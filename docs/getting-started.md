@@ -21,9 +21,10 @@ if the compiler isn't Clang.
 | **Linux only** | **libc++ with its module source** (`libc++.modules.json`; the LLVM release archives have it, the `clang-linux-debug` preset passes `-stdlib=libc++`). For windows, SDL needs the **X11 or Wayland development packages** (`libx11-dev libxext-dev`, better also `libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev`, and `libgl-dev libegl-dev` for SDL's OpenGL support; or `libwayland-dev libxkbcommon-dev wayland-protocols`): without either SDL's configure stops, unless you add `-DSDL_UNIX_CONSOLE_BUILD=ON` for a build without windows (the headless tests run, the window tests can't). |
 | Direct3D 12, Vulkan, Metal | For the SDL_GPU renderer (`ApplicationWindow { renderer = "gpu" }`): Direct3D 12 comes with the Windows SDK and the OS, Metal with macOS; Vulkan needs no SDK (SDL carries its headers and loads the system's loader at run time). |
 
-You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34 and zstd
-1.5.7 are vendored in imlui's `external/` and built as plain static libraries. Roboto Regular/Medium and Material
-Icons Round are in `external/fonts/`, and the library embeds them.
+You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image
+2.34 and zstd 1.5.7 are vendored in imlui's `external/` and built as plain static libraries. The fonts (Roboto
+Regular/Medium, Material Icons Round, Selawik, Fluent UI System Icons) are in `external/fonts/`; each skin and icon pack
+embeds its own, so an app carries only those of the skins it chooses.
 
 ## Using imlui in your app
 
@@ -48,10 +49,11 @@ module globs (`*.cppm`) don't see the scripts.
 
 ### 1. Adding imlui to your project
 
-Every way gives the app the same names: the targets `imlui::imlui` and `imlui::skin_fluent`, the helpers
-`imlui_add_app`, `imlui_add_resources`, `imlui_add_pak`, `imlui_set_skins`, `imlui_add_skin`, `imlui_add_icon_pack`,
-`imlui_set_warnings` and `imlui_set_hardening`, and the options `IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`, `IMLUI_SKINS`
-and `IMLUI_ICONS` (table below). The top-level `CMakeLists.txt` starts the same way in all three:
+Every way gives the app the same names: the targets `imlui::imlui`, `imlui::skin_material` and `imlui::skin_fluent`, the
+helpers `imlui_add_app`, `imlui_add_resources`, `imlui_add_pak`, `imlui_set_skins`, `imlui_skin`, `imlui_icon_pack`,
+`imlui_add_skin`, `imlui_add_icon_pack`, `imlui_set_warnings` and `imlui_set_hardening`, and the options
+`IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`, `IMLUI_SKINS` and `IMLUI_ICONS` (table below). The top-level
+`CMakeLists.txt` starts the same way in all three:
 
 ```cmake
 cmake_minimum_required(VERSION 4.5)
@@ -141,12 +143,13 @@ the install either way.
 
 | What | Notes |
 |---|---|
-| target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`, the fonts). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
+| target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`; no fonts: they are the skins' and icon packs'). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
 | `imlui_add_app(<target> <source>... SKINS <skin>... [PACKAGE <id>] [LABEL <text>] [ICONS <pack>...] ...)` | Creates `<target>` and links `imlui::imlui`, the skins `SKINS` names (required) and their icon packs, and the packs `ICONS` adds: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
 | `imlui_set_skins(<target> <skin>... [ICONS <pack>...])` | The skins and icon packs program `<target>` links ([Designs](theming.md#designs), [Icons](theming.md#icons)): one or more of `material`, `fluent` and your own, the first being the default design (a theme with no `design`). Only the skins named are registered: `imlui_set_skins(app fluent)` has no Material design. Each skin brings its icon pack (`material` brings `material`, `fluent` brings `fluent`); `ICONS` adds packs (`material`, `fluent`, `all`). `imlui_add_app` calls it with its `SKINS` and `ICONS`; call it yourself for a target made with `add_executable`. Every program that links `imlui::imlui` must choose: one that doesn't stops the configure with an error naming it. Once per target. |
-| `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])` | Declares a skin of your own, which `SKINS` and `imlui_set_skins` then accept by name ([Adding a design](extending.md#adding-a-design)). `ICONS` names the icon pack it draws with, which a program that chooses the skin links too. imlui declares `material` (`ICONS material`) and `fluent` (`ICONS fluent`). |
-| `imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)` | Declares an icon pack of your own, which `ICONS`, `imlui_set_skins` and `imlui_add_skin` then accept by name ([Adding an icon pack](extending.md#adding-an-icon-pack)). imlui declares `material` and `fluent`. |
-| target `imlui::skin_fluent` | The Fluent skin (`import imlui.skin.fluent;`: `FluentSkin`, `fluent::design()`) and its fonts. Linked by the programs that choose it; link it yourself only to name Fluent's C++ API in a library of yours. |
+| `imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [LINKS <target>...] ...)` | Builds a skin of your own from its folder (its `*.cppm` modules, `*.cpp` units and `resources.lua`) and declares it, which `SKINS` and `imlui_set_skins` then accept by name: `imlui_skin(myskin DIR src/myskin ICONS material LINKS imlui::skin_material)` for one deriving from `MaterialSkin` ([Adding a design](extending.md#adding-a-design)): its entry module is `myskin.skin`, declaring `myskin::linkedSkin` (`MODULE` and `ENTRY` name others). `ICONS` names the icon pack it draws with, which a program that chooses the skin links too. imlui's own skins are declared this way: `imlui_skin(material ICONS material)`, `imlui_skin(fluent ICONS fluent)`. |
+| `imlui_icon_pack(<name> [DIR <dir>] ...)` | The same for an icon pack of your own (entry module `<name>.icons`, declaring `<name>::linkedIconPack`), which `ICONS`, `imlui_set_skins` and a skin's `ICONS` then accept by name ([Adding an icon pack](extending.md#adding-an-icon-pack)). imlui declares `material` and `fluent`. |
+| `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])`, `imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)` | The lower-level declarations `imlui_skin` and `imlui_icon_pack` make: for a skin or pack whose target you build yourself. |
+| targets `imlui::skin_material`, `imlui::skin_fluent` | The Material skin (`import imlui.skin.material;`: `MaterialSkin`, the `md::` controls, `material::design()`) and the Fluent skin (`import imlui.skin.fluent;`: `FluentSkin`, `fluent::design()`), each with its fonts. Linked by the programs that choose them; link one yourself to derive from its skin class in a library of yours. |
 | `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead (in an Android app's APK, `imlui_add_app` puts it into `assets/`). `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_add_app`'s `ICON` or `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own or `imlui_add_app`'s `ICON` (before or after `imlui_add_resources`, after `imlui_add_app`; e.g. a multi-size `.ico` drawn for small sizes); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
 | `imlui_add_pak(<name> <manifest> [OUTPUT <file>])` | A target that builds a `.pak` archive (default: `<name>.pak` in `CMAKE_RUNTIME_OUTPUT_DIRECTORY`). |
@@ -712,7 +715,7 @@ all three).
 A packed build (`-DIMLUI_PACK_RESOURCES=ON -DIMLUI_EMBED_RESOURCES=OFF`, as the desktop's `clang-pak` preset) keeps
 them out of the library: `imlui_add_app` puts the `.pak` archives of the app's target (its `imlui_add_resources`
 calls, which may come before or after `imlui_add_app`), the library's `imlui.pak` and those of the skins it chose
-(`imlui_skin_fluent.pak`) into the APK's `assets/`,
+and icon packs (`imlui_skin_material.pak`, `imlui_icons_material.pak`, ...) into the APK's `assets/`,
 stored uncompressed like `libmain.so`. On Android the executable is the system's app process, so there is nothing
 next to it: `defaultConfig()` mounts every `*.pak` at the root of the APK's assets instead (`mountAssetPaks`, in file
 name order, where the desktop mounts those next to the executable), and a packed module's `mount()` opens its

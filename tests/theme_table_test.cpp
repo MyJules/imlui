@@ -13,6 +13,7 @@ import imlui.theme.style_fields;
 import imlui.theme.theme;
 import imlui.lua.errors;
 import imlui.lua.theme_table;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -182,9 +183,9 @@ TEST_F(ThemeTableTest, TextAlignmentsAreFractions) {
     } })");
     ASSERT_EQ(t.style.size(), 1u);
     EXPECT_EQ(t.style[0].name, "SeparatorTextAlign");
-    for (const char* error : {"theme.style.WindowTitleAlign: must be in 0..1",
-                              "theme.style.ButtonTextAlign: must be in 0..1",
-                              "theme.style.SelectableTextAlign: must be in 0..1"})
+    for (const char* error :
+         {"theme.style.WindowTitleAlign: must be in 0..1", "theme.style.ButtonTextAlign: must be in 0..1",
+          "theme.style.SelectableTextAlign: must be in 0..1"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 3u);
     EXPECT_EQ(styleValueProblem("ButtonTextAlign", {0.0f, 1.0f}), "");
@@ -194,10 +195,12 @@ TEST_F(ThemeTableTest, TextAlignmentsAreFractions) {
 // A number beyond the float range is narrowed like every other Lua number (toFloat), not by a cast (undefined
 // behavior): it is reported as too large, and a NaN still as not finite.
 TEST_F(ThemeTableTest, StyleValuesBeyondTheFloatRangeAreTooLarge) {
-    Theme t = parse("return { style = { IndentSpacing = 1e300, ItemSpacing = { 4, -1e300 }, FrameRounding = -(0/0) } }");
+    Theme t =
+        parse("return { style = { IndentSpacing = 1e300, ItemSpacing = { 4, -1e300 }, FrameRounding = -(0/0) } }");
     EXPECT_TRUE(t.style.empty());
-    for (const char* error : {"theme.style.IndentSpacing: larger than 10000", "theme.style.ItemSpacing: larger than 10000",
-                              "theme.style.FrameRounding: not a finite number"})
+    for (const char* error :
+         {"theme.style.IndentSpacing: larger than 10000", "theme.style.ItemSpacing: larger than 10000",
+          "theme.style.FrameRounding: not a finite number"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 3u);
 }
@@ -283,15 +286,23 @@ TEST_F(ThemeTableTest, UnknownStyleFieldIsReported) {
 TEST_F(ThemeTableTest, UnknownPresetIsReported) {
     Theme t = parse(R"(return { preset = "imgui-drak", seed = "#006A6A" })");
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_TRUE(hasError("theme.preset: unknown preset 'imgui-drak' (one of: 'material', 'imgui-dark', "
+    EXPECT_TRUE(hasError("theme.preset: unknown preset 'imgui-drak' (one of: 'design', 'imgui-dark', "
                          "'imgui-light', 'imgui-classic')"))
         << luaui::errors()[0];
-    EXPECT_EQ(t.preset, ThemePreset::Material);
+    EXPECT_EQ(t.preset, ThemePreset::Design);
     EXPECT_EQ(t.seed, *parseHex("#006A6A")); // the rest still applies
     luaui::clearErrors();
     t = parse("return { preset = 3 }");
     EXPECT_TRUE(hasError("theme.preset: unknown preset '3'"));
-    EXPECT_EQ(t.preset, ThemePreset::Material);
+    EXPECT_EQ(t.preset, ThemePreset::Design);
+}
+
+// "design" maps the theme onto ImGui's style through the design; "material", its old name, still reads as it.
+TEST_F(ThemeTableTest, MaterialIsAnAliasOfTheDesignPreset) {
+    EXPECT_EQ(parse(R"(return { preset = "imgui-dark" })").preset, ThemePreset::ImguiDark);
+    EXPECT_EQ(parse(R"(return { preset = "design" })").preset, ThemePreset::Design);
+    EXPECT_EQ(parse(R"(return { preset = "material" })").preset, ThemePreset::Design);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 TEST_F(ThemeTableTest, InvalidSeedIsReported) {
@@ -445,9 +456,9 @@ TEST_F(ThemeTableTest, NonStringKeysAreReportedAndSkipped) {
 TEST_F(ThemeTableTest, NonTableSectionsAreReported) {
     Theme t = parse(R"(return { colors = "red", imgui = 4, style = true, shape = "round", tokens = "big",
                                 seed = "#00FF00" })");
-    for (const char* error : {"theme.colors: expected a table", "theme.imgui: expected a table",
-                              "theme.style: expected a table", "theme.shape: expected a table",
-                              "theme.tokens: expected a table"})
+    for (const char* error :
+         {"theme.colors: expected a table", "theme.imgui: expected a table", "theme.style: expected a table",
+          "theme.shape: expected a table", "theme.tokens: expected a table"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 5u);
     // The rest of the theme is read, and the sections keep their defaults.
@@ -484,13 +495,13 @@ TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
     } })");
     ASSERT_EQ(t.tokens.size(), 1u);
     EXPECT_EQ(t.tokens[0].name, "strokeWidth");
-    for (const char* error : {"theme.tokens: unknown token 'nope' (known: controlHeight, compactHeight",
-                              "theme.tokens.controlHeight: expected a number in 8..200",
-                              "theme.tokens.controlRadius: expected a number in 0..100",
-                              "theme.tokens.density: expected a number in 0.5..2",
-                              "theme.tokens.inputUnderline: expected a boolean",
-                              R"(theme.tokens.buttonFill: expected "filled" or "outline")",
-                              "theme.tokens.gap: expected a number in 0..100", "theme.tokens: keys must be token names"})
+    for (const char* error :
+         {"theme.tokens: unknown token 'nope' (known: controlHeight, compactHeight",
+          "theme.tokens.controlHeight: expected a number in 8..200",
+          "theme.tokens.controlRadius: expected a number in 0..100",
+          "theme.tokens.density: expected a number in 0.5..2", "theme.tokens.inputUnderline: expected a boolean",
+          R"(theme.tokens.buttonFill: expected "filled" or "outline")", "theme.tokens.gap: expected a number in 0..100",
+          "theme.tokens: keys must be token names"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 8u);
     const SkinTokens k = fluent::tokensFor(t);
@@ -506,8 +517,12 @@ TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
 // A Theme built in C++ is held to the same limits: setTheme drops a token override with a problem.
 TEST_F(ThemeTableTest, SetThemeDropsBadTokenOverrides) {
     Theme t;
-    t.tokens = {{"controlHeight", 1.0f}, {"nope", 1.0f}, {"inputUnderline", 2.0f}, {"gap", 4.0f},
-                {"buttonFill", std::string{"outline"}}, {"density", std::numeric_limits<float>::infinity()}};
+    t.tokens = {{"controlHeight", 1.0f},
+                {"nope", 1.0f},
+                {"inputUnderline", 2.0f},
+                {"gap", 4.0f},
+                {"buttonFill", std::string{"outline"}},
+                {"density", std::numeric_limits<float>::infinity()}};
     setTheme(t);
     ASSERT_TRUE(applyPendingTheme());
     ASSERT_EQ(theme().tokens.size(), 2u);

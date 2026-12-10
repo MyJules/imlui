@@ -9,9 +9,10 @@
 // v9's medium button: the label in body1Strong (14dp Semibold), paddingX (spacingHorizontalM, 12dp) on each side,
 // iconSize (20dp) icons 6dp from the label (spacingHorizontalSNudge: three quarters of `gap`), at least 96dp wide
 // (64dp for v9's small size: 8 x paddingX, at most 96dp x density); icon-only, a controlHeight square. Height:
-// controlHeight (unless `size.y` is set); `size.x` resolves like md::itemWidth. Keyboard focus: v9's 2dp strokeFocus2
-// at the edge, and on a primary button a 1dp neutralForegroundOnBrand ring inside it (not while hovered). Background,
-// border and colors fade between states over durationFaster along curveEasyEase (v9's transition; fadedColors()).
+// controlHeight (unless `size.y` is set); `size.x` resolves like layout::itemWidth. Keyboard focus: v9's 2dp
+// strokeFocus2 at the edge, and on a primary button a 1dp neutralForegroundOnBrand ring inside it (not while hovered).
+// Background, border and colors fade between states over durationFaster along curveEasyEase (v9's transition;
+// fadedColors()).
 //
 // The reference pattern for the Fluent controls (docs/architecture.md, "Adding a Fluent control"): a layout function
 // both the draw and the size function use, state from the item, colors from controlColors(), the background from
@@ -27,12 +28,11 @@ import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
 import imlui.theme.typography;
-import imlui.widgets.button;
 import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a button (md::button's parameters); returns whether it was clicked.
+/// Draws a button (Skin::button's parameters); returns whether it was clicked.
 bool button(const Look& look, const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName);
 /// The size button() takes with the same arguments, without drawing it.
 [[nodiscard]] ImVec2 buttonSize(const Look& look, const char* label, ButtonVariant variant, ImVec2 size,
@@ -78,15 +78,15 @@ ButtonLayout buttonLayout(const Look& look, const char* label, ButtonVariant var
                           std::string_view iconName) {
     const bool fab = variant == ButtonVariant::Fab;
     ButtonLayout l;
-    l.content = fab ? content(look, md::visibleLabel(label), iconName, strongStyle, iconSize(look) + 4.0f)
-                    : buttonContent(look, md::visibleLabel(label), iconName);
+    l.content = fab ? content(look, widgets::visibleLabel(label), iconName, strongStyle, iconSize(look) + 4.0f)
+                    : buttonContent(look, widgets::visibleLabel(label), iconName);
     l.h = size.y > 0 ? size.y : controlHeight(look) + (fab ? dp(16) : 0.0f);
     float natural = std::max(l.content.width + 2.0f * paddingX(look), l.h);
     if (l.content.text.empty())
         natural = l.h; // icon-only (v9's iconOnly: a controlHeight square), or a FAB without a label
     else if (!fab)
         natural = std::max(natural, buttonMinWidth(look));
-    l.w = md::itemWidth(size.x, natural);
+    l.w = layout::itemWidth(size.x, natural);
     l.radius = fab ? overlayRadius(look) : controlRadius(look);
     return l;
 }
@@ -112,10 +112,10 @@ Content buttonContent(const Look& look, std::string_view text, std::string_view 
 void drawButtonContent(ImDrawList* dl, const Content& c, float x, float cy, Color textColor, Color iconColor,
                        TextStyle style) {
     if (c.iconPx > 0) {
-        md::drawIcon(dl, c.icon, {x + c.iconPx * 0.5f, cy}, c.iconDp, iconColor);
+        draw::drawIcon(dl, c.icon, {x + c.iconPx * 0.5f, cy}, c.iconDp, iconColor);
         x += c.iconPx + c.gap;
     }
-    if (!c.text.empty()) md::drawText(dl, style, {x, md::textTop(style, cy)}, textColor, c.text);
+    if (!c.text.empty()) draw::drawText(dl, style, {x, draw::textTop(style, cy)}, textColor, c.text);
 }
 
 Color subtleIconColor(const Look& look, State state, Color rest) {
@@ -135,8 +135,8 @@ void drawButtonFocus(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, float
     if (look.tokens.focusStrokeWidth <= 0 || look.tokens.focusOffset > 0) return;
     const float outer = std::max(1.0f, std::round(dp(look.tokens.focusStrokeWidth)));
     const float inner = std::max(1.0f, std::round(dp(1)));
-    md::strokeRoundRect(dl, {a.x + outer, a.y + outer}, {b.x - outer, b.y - outer}, std::max(0.0f, radius - outer),
-                        look.colors.neutralForegroundOnBrand, inner);
+    draw::strokeRoundRect(dl, {a.x + outer, a.y + outer}, {b.x - outer, b.y - outer}, std::max(0.0f, radius - outer),
+                          look.colors.neutralForegroundOnBrand, inner);
 }
 
 Fill variantFill(ButtonVariant variant) {

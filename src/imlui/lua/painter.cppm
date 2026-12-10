@@ -2,7 +2,7 @@
 // canvas' ImGui draw list, in dp relative to the canvas origin. Lines, rects and
 // circles use the Material shape helpers (imlui.widgets.common): true radii, smooth
 // arcs and pixel-snapped strokes. Polygons, gradients, curves and paths use
-// imlui.widgets.gradient and imlui.widgets.curves, flattened in pixels.
+// imlui.draw.gradient and imlui.draw.curves, flattened in pixels.
 export module imlui.lua.painter;
 
 import std;
@@ -21,8 +21,8 @@ import imlui.lua.value;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.widgets.common;
-import imlui.widgets.curves;
-import imlui.widgets.gradient;
+import imlui.draw.curves;
+import imlui.draw.gradient;
 import imlui.diag.cache_registry;
 import imlui.theme.icons;
 
@@ -253,14 +253,14 @@ constexpr lua::Integer maxStops = 256;
 
 /// The gradient stops at `idx`: `{c1, c2, ...}` evenly spaced, `{{pos, c}, ...}` placed, or both mixed (a bare color
 /// sits where it would evenly). Positions keep their order: one before the last is moved up to it.
-std::vector<md::GradientStop> readStops(lua::State* state, int idx, std::string_view method) {
+std::vector<draw::GradientStop> readStops(lua::State* state, int idx, std::string_view method) {
     idx = lua::absindex(state, idx);
     if (!lua::istable(state, idx))
         fail(state, method, std::format("stops must be a list of colors, got {}", lua::typeName(state, idx)));
     const lua::Integer n = lua::lastIndex(state, idx);
     if (n < 1) fail(state, method, "stops must hold at least one color");
     if (n > maxStops) fail(state, method, std::format("at most {} stops, got {}", maxStops, n));
-    std::vector<md::GradientStop> stops;
+    std::vector<draw::GradientStop> stops;
     stops.reserve(static_cast<std::size_t>(n));
     for (lua::Integer i = 1; i <= n; ++i) {
         lua::rawgeti(state, idx, i);
@@ -323,8 +323,8 @@ std::optional<ImVec2> pointField(lua::State* state, int idx, const char* name, s
 /// the inverse transpose of the transform's (a skew or an uneven scale turns it off the mapped from-to line). A radial
 /// one is mapped by its center and, unless the transform keeps circles, warped by the inverse (its circles show as
 /// ellipses); its radius stays in local pixels.
-md::Gradient screenGradient(md::Gradient g) {
-    if (g.kind == md::Gradient::Kind::Radial) {
+draw::Gradient screenGradient(draw::Gradient g) {
+    if (g.kind == draw::Gradient::Kind::Radial) {
         g.center = map(g.center);
         if (!translateOnly()) {
             const float det = xf.det();
@@ -352,7 +352,7 @@ md::Gradient screenGradient(md::Gradient g) {
 /// `{radial = stops, center = {x, y}, radius = r}`), on screen (screenGradient()), none otherwise. What it leaves out
 /// follows the shape's bounds [lo, hi] (local pixels): from its top to its bottom, around its center to half its
 /// larger side.
-std::optional<md::Gradient> gradientArg(lua::State* state, int idx, std::string_view method, ImVec2 lo, ImVec2 hi) {
+std::optional<draw::Gradient> gradientArg(lua::State* state, int idx, std::string_view method, ImVec2 lo, ImVec2 hi) {
     if (!lua::istable(state, idx)) return std::nullopt;
     idx = lua::absindex(state, idx);
     const bool linear = lua::rawgetfield(state, idx, "linear") != lua::Type::Nil;
@@ -362,16 +362,16 @@ std::optional<md::Gradient> gradientArg(lua::State* state, int idx, std::string_
         return std::nullopt;
     }
     if (linear && radial) fail(state, method, "a gradient is either linear or radial, not both");
-    md::Gradient g;
+    draw::Gradient g;
     g.stops = readStops(state, linear ? -2 : -1, method);
     lua::pop(state, 2);
     const ImVec2 middle{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f};
     if (linear) {
-        g.kind = md::Gradient::Kind::Linear;
+        g.kind = draw::Gradient::Kind::Linear;
         g.from = pointField(state, idx, "from", method).value_or(ImVec2{middle.x, lo.y});
         g.to = pointField(state, idx, "to", method).value_or(ImVec2{middle.x, hi.y});
     } else {
-        g.kind = md::Gradient::Kind::Radial;
+        g.kind = draw::Gradient::Kind::Radial;
         g.center = pointField(state, idx, "center", method).value_or(middle);
         lua::rawgetfield(state, idx, "radius");
         g.radius = lua::isnil(state, -1) ? std::max(hi.x - lo.x, hi.y - lo.y) * 0.5f
@@ -394,14 +394,14 @@ void fillShapes(lua::State* state, int idx, std::string_view method, std::span<c
             hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
         }
     if (lo.x > hi.x) return; // no points
-    if (const std::optional<md::Gradient> g = gradientArg(state, idx, method, lo, hi)) {
+    if (const std::optional<draw::Gradient> g = gradientArg(state, idx, method, lo, hi)) {
         for (const auto shape : shapes)
-            md::fillPolygon(target, shape, *g);
+            draw::fillPolygon(target, shape, *g);
         return;
     }
     const Color c = colorArg(state, idx, theme().scheme.primary);
     for (const auto shape : shapes)
-        md::fillPolygon(target, shape, c);
+        draw::fillPolygon(target, shape, c);
 }
 
 /// Strokes the polyline `points` (pixels), centered on it, with anti-aliased ends. Repeated points are dropped;
@@ -421,7 +421,7 @@ void strokePoints(std::span<const ImVec2> points, bool closed, Color c, float th
     }
     if (pts.size() < 2) return;
     const float half = thickness * 0.5f + 1.0f;
-    if (!md::rectVisible(target, {lo.x - half, lo.y - half}, {hi.x + half, hi.y + half})) return;
+    if (!draw::rectVisible(target, {lo.x - half, lo.y - half}, {hi.x + half, hi.y + half})) return;
     target->AddPolyline(pts.data(), static_cast<int>(pts.size()), u32(c), thickness,
                         (closed ? ImDrawFlags_Closed : ImDrawFlags_None) | ImDrawFlags_AALineEnds);
 }
@@ -435,12 +435,12 @@ std::vector<ImVec2> curve;
 void appendArcDegrees(std::vector<ImVec2>& out, ImVec2 c, float r, float a0, float a1) {
     const float span = std::clamp(a1 - a0, -360.0f, 360.0f);
     if (translateOnly()) {
-        md::appendArc(out, map(c), r, a0 * degrees, (a0 + span) * degrees);
+        draw::appendArc(out, map(c), r, a0 * degrees, (a0 + span) * degrees);
         return;
     }
     const float k = maxScale();
     const std::size_t first = out.size();
-    md::appendArc(out, {0.0f, 0.0f}, r * k, a0 * degrees, (a0 + span) * degrees);
+    draw::appendArc(out, {0.0f, 0.0f}, r * k, a0 * degrees, (a0 + span) * degrees);
     for (std::size_t i = first; i < out.size(); ++i)
         out[i] = map({c.x + out[i].x / k, c.y + out[i].y / k});
 }
@@ -501,9 +501,9 @@ int line(lua::State* state) {
     const float px = std::max(1.0f, std::floor(thickness + 0.5f));
     const float offset = 0.5f - px * 0.5f;
     if (a.y == b.y)
-        md::hLine(target, std::min(a.x, b.x), std::max(a.x, b.x), a.y + offset, c, px);
+        draw::hLine(target, std::min(a.x, b.x), std::max(a.x, b.x), a.y + offset, c, px);
     else
-        md::vLine(target, a.x + offset, std::min(a.y, b.y), std::max(a.y, b.y), c, px);
+        draw::vLine(target, a.x + offset, std::min(a.y, b.y), std::max(a.y, b.y), c, px);
     return 0;
 }
 
@@ -520,9 +520,9 @@ int rect(lua::State* state) {
         // Still a rect on screen: the Material helpers draw it, snapped to whole pixels.
         const auto [a, b] = screenRect(la, lb);
         if (outline)
-            md::strokeRoundRect(target, a, b, r * std::fabs(xf.a), c, thickness * meanScale());
+            draw::strokeRoundRect(target, a, b, r * std::fabs(xf.a), c, thickness * meanScale());
         else
-            md::fillRoundRect(target, a, b, r * std::fabs(xf.a), c);
+            draw::fillRoundRect(target, a, b, r * std::fabs(xf.a), c);
         return 0;
     }
     // Turned or skewed: its outline as a polygon. A stroke lies inside the rect, as strokeRoundRect()'s does.
@@ -535,7 +535,7 @@ int rect(lua::State* state) {
         return 0;
     }
     appendRoundRect(curve, la, lb, r);
-    md::fillPolygon(target, curve, c);
+    draw::fillPolygon(target, curve, c);
     return 0;
 }
 
@@ -550,9 +550,9 @@ int circle(lua::State* state) {
     if (conformal()) { // still a circle
         const float s = meanScale();
         if (outline)
-            md::strokeCircle(target, map(lc), r * s, col, thickness * s);
+            draw::strokeCircle(target, map(lc), r * s, col, thickness * s);
         else
-            md::fillCircle(target, map(lc), r * s, col);
+            draw::fillCircle(target, map(lc), r * s, col);
         return 0;
     }
     // An ellipse: its outline as a polygon; a stroke inside it, as strokeCircle()'s.
@@ -565,7 +565,7 @@ int circle(lua::State* state) {
         return 0;
     }
     appendArcDegrees(curve, lc, r, 0.0f, 360.0f);
-    md::fillPolygon(target, curve, col);
+    draw::fillPolygon(target, curve, col);
     return 0;
 }
 
@@ -607,14 +607,14 @@ int text(lua::State* state) {
     // with none.
     if ((u32(c) >> 24) == 0) return 0; // as AddText: nothing to see
     const std::array<float, 4> m = linearOver(px / base);
-    const ImVec2 size = f->CalcTextSizeA(px, md::hugeExtent, 0.0f, begin, end);
+    const ImVec2 size = f->CalcTextSizeA(px, draw::hugeExtent, 0.0f, begin, end);
     ImVec2 lo{p}, hi{p};
     for (const ImVec2 corner : {ImVec2{size.x, 0.0f}, ImVec2{0.0f, size.y}, size}) {
         const ImVec2 q{p.x + m[0] * corner.x + m[2] * corner.y, p.y + m[1] * corner.x + m[3] * corner.y};
         lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)};
         hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)};
     }
-    if (!md::rectVisible(target, lo, hi)) return 0;
+    if (!draw::rectVisible(target, lo, hi)) return 0;
     const int from = target->VtxBuffer.Size;
     constexpr float far = 1e30f;
     f->RenderText(target, px, p, u32(c), ImVec4{-far, -far, far, far}, begin, end);
@@ -622,8 +622,8 @@ int text(lua::State* state) {
     return 0;
 }
 
-/// p:icon(cx, cy, name, size = 24, color) — centered at (cx, cy). md::drawIcon: nothing below a pixel, at most
-/// md::maxIconPixels. Under a transform, drawn at the size it shows at, then turned or stretched like text.
+/// p:icon(cx, cy, name, size = 24, color) — centered at (cx, cy). draw::drawIcon: nothing below a pixel, at most
+/// draw::maxIconPixels. Under a transform, drawn at the size it shows at, then turned or stretched like text.
 int icon(lua::State* state) {
     ready(state);
     const ImVec2 lc = localPt(state, 2);
@@ -634,14 +634,14 @@ int icon(lua::State* state) {
     if (collapsed()) return 0;
     const ImVec2 c = map(lc);
     if (translateOnly()) {
-        md::drawIcon(target, name, c, size, col);
+        draw::drawIcon(target, name, c, size, col);
         return 0;
     }
     const bool upright = uniformUpright();
     const float k = upright ? xf.a : maxScale();
     const int from = target->VtxBuffer.Size;
-    md::drawIcon(target, name, c, size * k, col);
-    const float base = dp(size), px = std::min(dp(size * k), md::maxIconPixels);
+    draw::drawIcon(target, name, c, size * k, col);
+    const float base = dp(size), px = std::min(dp(size * k), draw::maxIconPixels);
     if (!upright && base > 0.0f && px > 0.0f) mapVertices(from, c, linearOver(px / base));
     return 0;
 }
@@ -665,7 +665,7 @@ int gradientRect(lua::State* state) {
     ready(state);
     const float x = need(state, 2, m, "x"), y = need(state, 3, m, "y");
     const float w = need(state, 4, m, "w"), h = need(state, 5, m, "h");
-    md::Gradient g;
+    draw::Gradient g;
     g.stops = readStops(state, 6, m);
     float angle = 90.0f, rounding = 0.0f;
     if (!lua::isnoneornil(state, 7)) {
@@ -695,17 +695,17 @@ int gradientRect(lua::State* state) {
     g.from = {middle.x - dir.x * half, middle.y - dir.y * half};
     g.to = {middle.x + dir.x * half, middle.y + dir.y * half};
     if (collapsed()) return 0;
-    const md::Gradient sg = screenGradient(std::move(g));
+    const draw::Gradient sg = screenGradient(std::move(g));
     const float r = dp(rounding);
     if (keepsRoundRect(r)) {
         const auto [sa, sb] = screenRect(a, b);
-        md::fillGradientRect(target, sa, sb, r * std::fabs(xf.a), sg);
+        draw::fillGradientRect(target, sa, sb, r * std::fabs(xf.a), sg);
         return 0;
     }
     if (!(b.x > a.x) || !(b.y > a.y)) return 0;
     curve.clear();
     appendRoundRect(curve, a, b, r);
-    md::fillPolygon(target, curve, sg);
+    draw::fillPolygon(target, curve, sg);
     return 0;
 }
 
@@ -713,8 +713,8 @@ int gradientRect(lua::State* state) {
 int radialGradient(lua::State* state) {
     constexpr std::string_view m = "painter:radialGradient";
     ready(state);
-    md::Gradient g;
-    g.kind = md::Gradient::Kind::Radial;
+    draw::Gradient g;
+    g.kind = draw::Gradient::Kind::Radial;
     const ImVec2 c{dp(need(state, 2, m, "cx")), dp(need(state, 3, m, "cy"))}; // local pixels
     const float r = dp(need(state, 4, m, "r"));
     g.stops = readStops(state, 5, m);
@@ -722,7 +722,7 @@ int radialGradient(lua::State* state) {
     g.center = map(c);
     if (conformal()) { // still a disc
         g.radius = r * meanScale();
-        md::fillRadialGradient(target, g);
+        draw::fillRadialGradient(target, g);
         return 0;
     }
     // An ellipse: the disc drawn at the transform's largest scale (it covers the ellipse, so culling it culls only
@@ -730,7 +730,7 @@ int radialGradient(lua::State* state) {
     const float k = maxScale();
     g.radius = r * k;
     const int from = target->VtxBuffer.Size;
-    md::fillRadialGradient(target, g);
+    draw::fillRadialGradient(target, g);
     mapVertices(from, g.center, linearOver(k));
     return 0;
 }
@@ -747,7 +747,7 @@ int arc(lua::State* state) {
     if (!(r > 0.0f) || a0 == a1 || collapsed()) return 0;
     const ImVec2 c = map(lc);
     const float reach = r * maxScale() + thickness * 0.5f + 1.0f;
-    if (!md::rectVisible(target, {c.x - reach, c.y - reach}, {c.x + reach, c.y + reach})) return 0;
+    if (!draw::rectVisible(target, {c.x - reach, c.y - reach}, {c.x + reach, c.y + reach})) return 0;
     curve.clear();
     appendArcDegrees(curve, lc, r, a0, a1);
     strokePoints(curve, false, col, thickness);
@@ -769,9 +769,9 @@ int bezier(lua::State* state) {
     const float reach = thickness * 0.5f + 1.0f;
     const ImVec2 lo{std::min({p0.x, c0.x, c1.x, p1.x}) - reach, std::min({p0.y, c0.y, c1.y, p1.y}) - reach};
     const ImVec2 hi{std::max({p0.x, c0.x, c1.x, p1.x}) + reach, std::max({p0.y, c0.y, c1.y, p1.y}) + reach};
-    if (!md::rectVisible(target, lo, hi)) return 0;
+    if (!draw::rectVisible(target, lo, hi)) return 0;
     curve.assign(1, p0);
-    md::appendCubic(curve, p0, c0, c1, p1);
+    draw::appendCubic(curve, p0, c0, c1, p1);
     strokePoints(curve, false, col, thickness);
     return 0;
 }
@@ -789,9 +789,9 @@ int quadBezier(lua::State* state) {
     const float reach = thickness * 0.5f + 1.0f;
     const ImVec2 lo{std::min({p0.x, c.x, p1.x}) - reach, std::min({p0.y, c.y, p1.y}) - reach};
     const ImVec2 hi{std::max({p0.x, c.x, p1.x}) + reach, std::max({p0.y, c.y, p1.y}) + reach};
-    if (!md::rectVisible(target, lo, hi)) return 0;
+    if (!draw::rectVisible(target, lo, hi)) return 0;
     curve.assign(1, p0);
-    md::appendQuadratic(curve, p0, c, p1);
+    draw::appendQuadratic(curve, p0, c, p1);
     strokePoints(curve, false, col, thickness);
     return 0;
 }
@@ -945,14 +945,14 @@ Flattened flatten(const PathData& path) {
         case PathData::Op::Quad: {
             const ImVec2 cp = toPixels(v[0], v[1]), p = toPixels(v[2], v[3]);
             ensure(cp);
-            md::appendQuadratic(f.points, current, cp, p);
+            draw::appendQuadratic(f.points, current, cp, p);
             current = p;
             break;
         }
         case PathData::Op::Cubic: {
             const ImVec2 c0 = toPixels(v[0], v[1]), c1 = toPixels(v[2], v[3]), p = toPixels(v[4], v[5]);
             ensure(c0);
-            md::appendCubic(f.points, current, c0, c1, p);
+            draw::appendCubic(f.points, current, c0, c1, p);
             current = p;
             break;
         }

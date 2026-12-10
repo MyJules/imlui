@@ -99,18 +99,18 @@ private:
     bool m_dockable = true;
     std::string m_layoutName;
     bool m_docked = false;
-    std::string m_dockedTo;           ///< the `dock` it docked to last
+    std::string m_dockedTo;               ///< the `dock` it docked to last
     std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
     std::uint64_t m_placedGeneration = 0; ///< the layout build that placed it last (docking::placement)
     bool m_dockFromLayout = false;        ///< dockIfDue() docked it where a layout placed it (else at `dock`)
-    int m_firstFrame = -1;            ///< the ImGui frame it first tried to dock on
-    bool m_warnedDock = false;        ///< an area not found was logged
+    int m_firstFrame = -1;                ///< the ImGui frame it first tried to dock on
+    bool m_warnedDock = false;            ///< an area not found was logged
     /// A frame its area (or the layout placing it) was published on the frame before only: told on the next frame
     /// whether its DockSpace rendered after it (an error) or not at all (culled, hidden). -1: none.
     int m_orderCheck = -1;
     bool m_orderCheckPlaced = false; ///< m_orderCheck is about a layout's placement (else the `dock` area)
-    /// The window's name (md::scopedWindowName: the title, and an ID from the element's scope), made again only when
-    /// the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
+    /// The window's name (widgets::scopedWindowName: the title, and an ID from the element's scope), made again only
+    /// when the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
     std::string m_name;
     std::string m_nameTitle;
     ImGuiID m_nameScope = 0;
@@ -175,7 +175,7 @@ void Window::declare(TypeBuilder<Window>& type) {
 void Window::render(Frame& frame) {
     if (!m_open) return;
     if (const ImGuiID scope = ImGui::GetID("win"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
-        m_name = md::scopedWindowName(m_title, "win"); // its ID part is this same GetID("win")
+        m_name = widgets::scopedWindowName(m_title, "win"); // its ID part is this same GetID("win")
         m_nameScope = scope;
         m_nameTitle = m_title;
         m_windowId = ImHashStr(m_name.c_str(), 0, 0); // ImGui's window ID: the part after "###"
@@ -205,7 +205,7 @@ void Window::render(Frame& frame) {
     if (autoResize) {
         // `width` / `height` are the minimum size.
         ImGui::SetNextWindowSizeConstraints({frame.dp(std::max(0.0f, m_width)), frame.dp(std::max(0.0f, m_height))},
-                                            {md::hugeExtent, md::hugeExtent});
+                                            {draw::hugeExtent, draw::hugeExtent});
     } else if (m_width > 0 || m_height > 0) {
         ImGui::SetNextWindowSize({frame.dp(m_width), frame.dp(m_height)}, ImGuiCond_FirstUseEver);
     }
@@ -254,14 +254,14 @@ void Window::render(Frame& frame) {
     m_docked = ImGui::IsWindowDocked();
     if (shown && !m_docked) skin().windowShadow();
     if (shown) {
-        md::pushSurface(m_docked ? skin().dockChrome().pane : chrome.background);
+        widgets::pushSurface(m_docked ? skin().dockChrome().pane : chrome.background);
         if (menu) frame.renderElementProp("menuBar");
         if (autoResize && !m_docked) {
             // The window takes its content's width: a fill is the minimum width (`width`, else defaultFillWidth),
             // not the window's current width, and content may grow up to the viewport's right edge, where text
             // wraps.
             // That edge is the app window's, or the monitor's once the window was dragged out of it.
-            const float right = md::windowWorkArea().second.x;
+            const float right = layout::windowWorkArea().second.x;
             const float pad = ImGui::GetStyle().WindowPadding.x, x = ImGui::GetCursorScreenPos().x;
             const float fill = m_width > 0 ? frame.dp(m_width) - 2.0f * pad : frame.dp(defaultFillWidth);
             const float max = right - pad - x;
@@ -271,7 +271,7 @@ void Window::render(Frame& frame) {
             const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
             frame.renderStack();
         }
-        md::popSurface();
+        widgets::popSurface();
     }
     ImGui::End();
     if (!keep) {

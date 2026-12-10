@@ -1,6 +1,6 @@
-// Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for md::textField,
-// md::spinBox, md::dropdown and md::colorField. Same items, IDs, editing, callbacks and return values as the md::
-// widgets; only the look and the metrics are Fluent's:
+// Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for Skin::textField,
+// Skin::spinBox, Skin::dropdown and Skin::colorField. Same items, IDs, editing, callbacks and return values as the
+// Material skin's (the core's shared input behaviour, imlui.widgets); only the look and the metrics are Fluent's:
 //
 //   the field  -> v9's Field (vertical): the label (body1, neutralForeground1) above the control, 2dp above and 4dp
 //                 below its 20dp line; the hint below it (caption1, neutralForeground3, 2dp above its 16dp line); with
@@ -32,7 +32,7 @@
 //   colorField -> a Dropdown showing a swatch and the hex value; its flyout holds ImGui's color picker and a Fluent hex
 //                 text box.
 //
-// `outlined` (Material's variant) doesn't change the Fluent look. Natural widths are the md:: widgets' (280, 200,
+// `outlined` (Material's variant) doesn't change the Fluent look. Natural widths are the Material skin's (280, 200,
 // 240dp), so a layout keeps its widths across designs.
 export module imlui.skin.fluent.inputs;
 
@@ -50,10 +50,8 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_box;
-import imlui.widgets.button;
 import imlui.widgets.color_field;
 import imlui.widgets.common;
-import imlui.widgets.dropdown;
 import imlui.widgets.field;
 import imlui.widgets.spin_box;
 import imlui.widgets.text_field;
@@ -67,29 +65,29 @@ inline constexpr float listboxPadding = 4.0f;    ///< a combo box's listbox padd
 inline constexpr float listboxRowGap = 2.0f;     ///< between its rows (v9's spacingHorizontalXXS)
 inline constexpr float swatchInset = 6.0f;       ///< a color field's swatch inset from the box's top and bottom
 inline constexpr float pickerPadding = 16.0f;    ///< the color flyout's padding
-inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (md::colorField's)
+inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (Skin::colorField's)
 /// The focus underline's durations, seconds: v9's durationNormal growing in, durationUltraFast shrinking out.
 inline constexpr float underlineGrowSeconds = 0.2f, underlineShrinkSeconds = 0.05f;
 
-/// md::textField's parameters: a Fluent text box.
+/// Skin::textField's parameters: a Fluent text box.
 TextFieldResult textField(const Look& look, const char* id, std::string& value, const TextFieldOptions& o);
 /// The size textField() takes with the same options.
 [[nodiscard]] ImVec2 textFieldSize(const Look& look, const TextFieldOptions& o);
 
-/// md::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
+/// Skin::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
 bool spinBox(const Look& look, const char* id, double* v, double vmin, double vmax, double step, int decimals,
              std::string_view label, float width, bool outlined, const FieldOptions& field);
 /// The size spinBox() takes with the same label, width and field options.
 [[nodiscard]] ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool outlined,
                                  const FieldOptions& field);
 
-/// md::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
+/// Skin::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
 bool dropdown(const Look& look, const char* id, const std::vector<std::string>& items, int* current,
               const DropdownOptions& o, const std::vector<std::string>& icons);
 /// The size dropdown() takes with the same options.
 [[nodiscard]] ImVec2 dropdownSize(const Look& look, const DropdownOptions& o);
 
-/// md::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
+/// Skin::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
 bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width,
                 const FieldOptions& field);
 /// The size colorField() takes with the same color, label, width and field options.
@@ -117,8 +115,8 @@ struct FieldBox {
 };
 /// The field box of a field `w` pixels wide with `label` and `field`'s orientation.
 [[nodiscard]] FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field);
-/// A field's width for `width` (resolved by md::itemWidth) whose control's natural width is `natural`: horizontal, the
-/// label column comes on top of the natural width.
+/// A field's width for `width` (resolved by layout::itemWidth) whose control's natural width is `natural`: horizontal,
+/// the label column comes on top of the natural width.
 [[nodiscard]] float fieldWidth(float width, float natural, const FieldOptions& field);
 /// The height of a hint or validation message below a control: 2dp and a caption line (at least 16dp); 0 without one.
 [[nodiscard]] float descriptionHeight(std::string_view text);
@@ -201,7 +199,7 @@ void drawInputState(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, const 
     const float radius = controlRadius(look);
     const Color brand = s.pressed ? look.colors.compoundBrandStrokePressed : look.colors.compoundBrandStroke;
     if (!look.tokens.inputUnderline) {
-        if (s.focused && strokeWidth(look) > 0) md::strokeRoundRect(dl, a, b, radius, brand, strokeWidth(look));
+        if (s.focused && strokeWidth(look) > 0) draw::strokeRoundRect(dl, a, b, radius, brand, strokeWidth(look));
         return;
     }
     const auto [x0, x1] = underlineSpan(a.x, b.x, progress);
@@ -231,10 +229,10 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
     const float over = lineOverhang(bodyStyle); // cut at the column's width only, not the letters' ends
     dl->PushClipRect({p.x, top - over}, {p.x + w, top + line + over}, true);
     const Colors& c = look.colors;
-    md::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
+    draw::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
     if (field.required)
-        md::drawText(dl, bodyStyle, {p.x + md::measure(bodyStyle, label).x + dp(requiredGapDp), top},
-                     dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
+        draw::drawText(dl, bodyStyle, {p.x + draw::measure(bodyStyle, label).x + dp(requiredGapDp), top},
+                       dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
     dl->PopClipRect();
 }
 
@@ -252,16 +250,16 @@ void drawDescription(ImDrawList* dl, const Look& look, ImVec2 at, float w, std::
     if (error) {
         // v9's validation icon: 12dp, 4dp (spacingHorizontalXS) before the message.
         constexpr float iconDp = 12.0f;
-        md::drawIcon(dl, "error_circle", {x + dp(iconDp) * 0.5f, top + box * 0.5f}, iconDp, color);
+        draw::drawIcon(dl, "error_circle", {x + dp(iconDp) * 0.5f, top + box * 0.5f}, iconDp, color);
         x += dp(iconDp) + dp(4);
     }
-    md::drawText(dl, captionStyle, {x, top + (box - linePixels(captionStyle)) * 0.5f}, color, text);
+    draw::drawText(dl, captionStyle, {x, top + (box - linePixels(captionStyle)) * 0.5f}, color, text);
     dl->PopClipRect();
 }
 
 /// Pushes the colors an input's ImGui item is drawn with: no frame (the box is drawn around it), Fluent's text and
 /// placeholder colors, the caret, and no ImGui nav rectangle; its font, on lines of its line height when `multiline`,
-/// and the `margin` above and below a single line (md::field::inputMargin()). popInputStyle() after.
+/// and the `margin` above and below a single line (widgets::field::inputMargin()). popInputStyle() after.
 void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = false) {
     const Colors& c = look.colors;
     ImGui::PushStyleColor(ImGuiCol_FrameBg, clear.vec4());
@@ -324,9 +322,9 @@ bool listboxRow(const Look& look, const char* id, std::string_view label, std::s
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + w, p.y + h};
     const float radius = controlRadius(look);
-    if (fill.a > 0) md::fillRoundRect(dl, p, q, radius, fill);
+    if (fill.a > 0) draw::fillRoundRect(dl, p, q, radius, fill);
     const float cy = p.y + h * 0.5f;
-    if (selected) md::drawIcon(dl, "checkmark", {p.x + checkX + check * 0.5f, cy}, checkDp, text);
+    if (selected) draw::drawIcon(dl, "checkmark", {p.x + checkX + check * 0.5f, cy}, checkDp, text);
     drawContent(dl, ct, p.x + checkX + check + afterCheck, cy, text);
     // v9's active option: a 2dp strokeFocus2 border 2dp outside the row.
     if (item.focused) {
@@ -360,8 +358,8 @@ bool spinButton(const Look& look, const char* id, ImVec2 a, ImVec2 b, std::strin
     case State::Rest: break;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (fill.a > 0) md::fillRoundRect(dl, a, b, controlRadius(look), fill, corners);
-    md::drawIcon(dl, icon, {std::round((a.x + b.x) * 0.5f), iconCy}, iconSize(look) * 0.8f, glyph);
+    if (fill.a > 0) draw::fillRoundRect(dl, a, b, controlRadius(look), fill, corners);
+    draw::drawIcon(dl, icon, {std::round((a.x + b.x) * 0.5f), iconCy}, iconSize(look) * 0.8f, glyph);
     if (item.focused) drawFocusRect(dl, a, b, controlRadius(look), look);
     return clicked;
 }
@@ -376,7 +374,7 @@ struct TextFieldLayout {
     float lineH = 0;
     float inputDy = 0;                   ///< the input's top, from the box's
     float inputH = 0;                    ///< multiline: the input's height
-    float inputMargin = 0;               ///< one line: the margin above and below it (md::field::inputMargin())
+    float inputMargin = 0;               ///< one line: the margin above and below it (widgets::field::inputMargin())
     float inputLeft = 0, inputRight = 0; ///< the input's insets from the box's left and right
     float leadX = 0;                     ///< the leading icon's center, from the box's left
     float trailX = 0;                    ///< the trailing icon's center, from the box's right
@@ -404,9 +402,9 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     if (o.multiline)
         l.inputH = std::max(l.boxH - 2.0f * l.inputDy, l.lineH);
     else
-        l.inputMargin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
+        l.inputMargin = widgets::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
     l.lead = showsIcon(o.leadingIcon);
-    l.trail = showsIcon(md::textFieldTrailingIcon(o, false, "eye", "eye_off"));
+    l.trail = showsIcon(widgets::textFieldTrailingIcon(o, false, "eye", "eye_off"));
     const float icon = dp(iconSize(look));
     const float inset = contentInset(look);
     l.leadX = inset + icon * 0.5f;
@@ -447,15 +445,16 @@ FieldBox fieldBox(const Look& look, float w, std::string_view label, const Field
 
 float fieldWidth(float width, float natural, const FieldOptions& field) {
     // A horizontal field's control keeps its natural width: the whole is that over the control's share.
-    return md::itemWidth(width, field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
+    return layout::itemWidth(width,
+                             field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
 }
 
 float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
 
 float underlineProgress(ImGuiID id, bool focused) {
     // v9's Input: in along curveDecelerateMid, out along curveAccelerateMid.
-    return md::tween(id, focused ? 1.0f : 0.0f, focused ? underlineGrowSeconds : underlineShrinkSeconds,
-                     focused ? motion::curveDecelerateMid : motion::curveAccelerateMid);
+    return imlui::motion::tween(id, focused ? 1.0f : 0.0f, focused ? underlineGrowSeconds : underlineShrinkSeconds,
+                                focused ? motion::curveDecelerateMid : motion::curveAccelerateMid);
 }
 
 std::pair<float, float> underlineSpan(float x0, float x1, float progress) {
@@ -470,12 +469,12 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     TextFieldResult res;
     const TextFieldLayout l = textFieldLayout(look, o);
     ImGui::PushID(id);
-    md::TextFieldState st = md::textFieldState();
-    const std::string_view trailing = md::textFieldTrailingIcon(o, st.reveal, "eye", "eye_off");
+    widgets::TextFieldState st = widgets::textFieldState();
+    const std::string_view trailing = widgets::textFieldTrailingIcon(o, st.reveal, "eye", "eye_off");
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
-    md::field::FieldFrame f;
+    widgets::field::FieldFrame f;
     f.p = a;
     f.w = l.w;
     f.h = l.boxH;
@@ -488,15 +487,15 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     st.boxMax = b;
     ImGui::BeginGroup();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const bool scopeDis = md::field::scopeDisabled();
-    const bool hovered = md::field::containerHovered(f);
+    const bool scopeDis = widgets::field::scopeDisabled();
+    const bool hovered = widgets::field::containerHovered(f);
     // The box goes under the input: drawn with the last frame's editing state.
     drawInputBox(dl, look, a, b, {.focused = st.focused, .hovered = hovered, .disabled = scopeDis, .error = o.error});
 
     ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy - l.inputMargin});
     pushInputStyle(look, scopeDis, l.inputMargin, o.multiline);
     // The label is above the box, so the placeholder shows whenever the text is empty (v9's).
-    md::textFieldInput(st, value, o, {inputW, l.inputH}, o.placeholder, res);
+    widgets::textFieldInput(st, value, o, {inputW, l.inputH}, o.placeholder, res);
     const bool active = st.active, dis = st.disabled;
     const bool keyboardFocus = focusVisible() && !active;
     popInputStyle();
@@ -506,19 +505,19 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     const float trailCx = b.x - l.trailX;
     const ImVec2 ta{std::round(trailCx - l.trailSide * 0.5f), std::round(iconCy - l.trailSide * 0.5f)};
     const bool claimContainer =
-        o.opener != FieldOpener::Button && md::textFieldContainerClick(st, f, l.trail, ta.x);
+        o.opener != FieldOpener::Button && widgets::textFieldContainerClick(st, f, l.trail, ta.x);
     const Colors& c = look.colors;
     const Color iconColor = dis ? c.neutralForegroundDisabled : c.neutralForeground3;
     if (l.trail) {
         // v9's contentAfter as a transparent button: no fill, the icon turning brand on hover and press; inside the
         // box, not a tab stop (like md's trailing icon).
         ImGui::SetCursorScreenPos(ta);
-        md::textFieldTrailingButton(st, o, {l.trailSide, l.trailSide}, res);
+        widgets::textFieldTrailingButton(st, o, {l.trailSide, l.trailSide}, res);
         const State ts = stateOf(itemState());
-        md::drawIcon(dl, trailing, {trailCx, iconCy}, iconSize(look),
-                     dis ? iconColor : subtleIconColor(look, ts, iconColor));
+        draw::drawIcon(dl, trailing, {trailCx, iconCy}, iconSize(look),
+                       dis ? iconColor : subtleIconColor(look, ts, iconColor));
     }
-    if (l.lead) md::drawIcon(dl, o.leadingIcon, {a.x + l.leadX, iconCy}, iconSize(look), iconColor);
+    if (l.lead) draw::drawIcon(dl, o.leadingIcon, {a.x + l.leadX, iconCy}, iconSize(look), iconColor);
     const bool focused = active || keyboardFocus;
     drawInputState(dl, look, a, b,
                    {.focused = focused,
@@ -528,7 +527,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     drawFieldLabel(dl, look, p, l.box, o.label, o.field, dis);
     drawDescription(dl, look, {a.x, a.y + l.size.y - l.headerH - descriptionHeight(o.supporting)}, l.w, o.supporting,
                     o.error, dis);
-    md::textFieldClaimHover(claimContainer);
+    widgets::textFieldClaimHover(claimContainer);
 
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -575,7 +574,7 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     ImGui::BeginGroup();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
-    md::field::FieldFrame f;
+    widgets::field::FieldFrame f;
     f.p = a;
     f.w = l.w;
     f.h = l.boxH;
@@ -587,16 +586,16 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     const double old = *v;
     int steps = 0;
     // The input's focus from the last frame: the box is drawn before the input, to stay under its text.
-    const bool focused = md::spinBoxFocused();
+    const bool focused = widgets::spinBoxFocused();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const bool scopeDis = md::field::scopeDisabled();
-    const bool hovered = md::field::containerHovered(f);
+    const bool scopeDis = widgets::field::scopeDisabled();
+    const bool hovered = widgets::field::containerHovered(f);
     drawInputBox(dl, look, a, b, {.focused = focused, .hovered = hovered, .disabled = scopeDis});
 
-    const float margin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
+    const float margin = widgets::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
     ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy - margin});
     pushInputStyle(look, scopeDis, margin);
-    const md::SpinBoxInput in = md::spinBoxInput(v, decimals, inputW);
+    const widgets::SpinBoxInput in = widgets::spinBoxInput(v, decimals, inputW);
     const bool active = in.active, dis = in.disabled;
     const bool keyboardFocus = focusVisible() && !active;
     popInputStyle();
@@ -608,7 +607,7 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     const float nudge = dp(1.5f * look.tokens.density);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an
-    // exiting element's inert scope reads (md::inertOnly) to keep its controls from looking disabled.
+    // exiting element's inert scope reads (widgets::inertOnly) to keep its controls from looking disabled.
     const bool atMax = *v >= vmax, atMin = *v <= vmin;
     if (atMax) ImGui::BeginDisabled();
     if (spinButton(look, "##inc", {buttonsX, a.y + stroke}, {b.x - stroke, midY}, "chevron_up",
@@ -621,7 +620,7 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
         steps = -1;
     if (atMin) ImGui::EndDisabled();
     ImGui::PopStyleVar();
-    const bool changed = md::spinBoxApply(v, old, steps, step, vmin, vmax);
+    const bool changed = widgets::spinBoxApply(v, old, steps, step, vmin, vmax);
 
     drawInputState(dl, look, a, b,
                    {.focused = active || keyboardFocus,
@@ -663,8 +662,8 @@ float chevronLeft(const Look& look, ImVec2 b) { return b.x - contentInset(look) 
 /// neutralForegroundDisabled.
 void drawChevron(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, bool disabled) {
     const float icon = dp(iconSize(look));
-    md::drawIcon(dl, "chevron_down", {chevronLeft(look, b) + icon * 0.5f, (a.y + b.y) * 0.5f}, iconSize(look),
-                 disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStrokeAccessible);
+    draw::drawIcon(dl, "chevron_down", {chevronLeft(look, b) + icon * 0.5f, (a.y + b.y) * 0.5f}, iconSize(look),
+                   disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStrokeAccessible);
 }
 
 /// A drop-down's box state: open or focused shows the Pressed strokes and the underline.
@@ -702,17 +701,17 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
     float textX = a.x + paddingX(look);
     if (showsIcon(o.leadingIcon)) {
         const float x = a.x + contentInset(look);
-        md::drawIcon(dl, o.leadingIcon, {x + icon * 0.5f, cy}, iconSize(look),
-                     item.disabled ? c.neutralForegroundDisabled : c.neutralForeground3);
+        draw::drawIcon(dl, o.leadingIcon, {x + icon * 0.5f, cy}, iconSize(look),
+                       item.disabled ? c.neutralForegroundDisabled : c.neutralForeground3);
         textX = x + icon + contentGap(look);
     }
     const bool has = *current >= 0 && *current < static_cast<int>(items.size());
     if (has) {
         const float textRight = chevronLeft(look, b) - dp(2);
         dl->PushClipRect({textX, a.y}, {std::max(textX, textRight), b.y}, true);
-        md::drawText(dl, bodyStyle, {textX, md::textTop(bodyStyle, cy)},
-                     item.disabled ? c.neutralForegroundDisabled : c.neutralForeground1,
-                     items[static_cast<std::size_t>(*current)]);
+        draw::drawText(dl, bodyStyle, {textX, draw::textTop(bodyStyle, cy)},
+                       item.disabled ? c.neutralForegroundDisabled : c.neutralForeground1,
+                       items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();
     }
     drawChevron(dl, look, a, b, item.disabled);
@@ -728,7 +727,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, rowGap});
         // The listbox takes its rows' width, at least the control's less its padding; a row fills the widest, never
         // the current width.
-        layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, l.w - 2.0f * pad), md::hugeExtent));
+        layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, l.w - 2.0f * pad), draw::hugeExtent));
         for (int i = 0; i < static_cast<int>(items.size()); ++i) {
             ImGui::PushID(i);
             const auto idx = static_cast<std::size_t>(i);
@@ -768,12 +767,12 @@ ColorFieldLayout colorFieldLayout(const Look& look, std::string_view hex, std::s
     l.boxH = controlHeight(look);
     l.swatch = std::max(1.0f, l.boxH - 2.0f * dp(swatchInset));
     const float px = paddingX(look), g = gap(look);
-    const float box = px + l.swatch + g + md::measure(bodyStyle, hex).x + g + dp(iconSize(look)) + contentInset(look);
+    const float box = px + l.swatch + g + draw::measure(bodyStyle, hex).x + g + dp(iconSize(look)) + contentInset(look);
     // Above the box, the label (and its asterisk) widens a field with a short value; in the column, it doesn't.
     float header = 0;
     if (!label.empty() && !field.horizontal) {
-        header = md::measure(bodyStyle, label).x;
-        if (field.required) header += dp(requiredGapDp) + md::measure(bodyStyle, "*").x;
+        header = draw::measure(bodyStyle, label).x;
+        if (field.required) header += dp(requiredGapDp) + draw::measure(bodyStyle, "*").x;
     }
     l.box = fieldBox(look, fieldWidth(width, std::max(box, header), field), label, field);
     l.w = l.box.controlW;
@@ -809,12 +808,12 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     const float px = paddingX(look), g = gap(look);
     const ImVec2 sa{a.x + px, a.y + (l.boxH - l.swatch) * 0.5f}, sb{sa.x + l.swatch, sa.y + l.swatch};
     const float sr = controlRadius(look) * 0.5f;
-    md::fillRoundRect(dl, sa, sb, sr, c->withAlpha(1.0f));
-    md::strokeRoundRect(dl, sa, sb, sr, item.disabled ? fc.neutralStrokeDisabled : fc.neutralStrokeAccessible,
-                        std::max(1.0f, strokeWidth(look)));
+    draw::fillRoundRect(dl, sa, sb, sr, c->withAlpha(1.0f));
+    draw::strokeRoundRect(dl, sa, sb, sr, item.disabled ? fc.neutralStrokeDisabled : fc.neutralStrokeAccessible,
+                          std::max(1.0f, strokeWidth(look)));
     const float cy = (a.y + b.y) * 0.5f;
-    md::drawText(dl, bodyStyle, {sb.x + g, md::textTop(bodyStyle, cy)},
-                 item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
+    draw::drawText(dl, bodyStyle, {sb.x + g, draw::textTop(bodyStyle, cy)},
+                   item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
     drawChevron(dl, look, a, b, item.disabled);
     drawInputState(dl, look, a, b, box);
     drawFieldLabel(dl, look, p, l.box, label, field, item.disabled);
@@ -822,8 +821,8 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     bool changed = false;
     // The picker and the padding on each side: the width assumed before the first open.
     const float pad = dp(pickerPadding), pw = dp(pickerWidth);
-    if (beginFlyout(look, "##picker", a, b, pw + 2.0f * pad, dp(flyoutGap), {pad, pad}, md::hugeExtent)) {
-        changed = md::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const TextFieldOptions& o) {
+    if (beginFlyout(look, "##picker", a, b, pw + 2.0f * pad, dp(flyoutGap), {pad, pad}, draw::hugeExtent)) {
+        changed = widgets::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const TextFieldOptions& o) {
             TextFieldOptions fluentOptions = o;
             fluentOptions.leadingIcon = "number_symbol"; // Fluent's for Material's "tag"
             return textField(look, "##hex", value, fluentOptions);

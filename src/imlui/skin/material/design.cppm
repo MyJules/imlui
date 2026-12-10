@@ -1,20 +1,18 @@
 // The Material design: what the theme layer draws with under `theme { design = "material" }` (an imlui::Design), next
 // to the skin that draws its controls (MaterialSkin). Material 3's tokens, #6750A4 as the default seed, Material 3's
-// type scale, the font library's built-in Roboto faces, the icon pack "material" (Material Icons, by imlui's icon
-// names) and the ImGui style the scheme and the tokens make. imlui.skin.registry registers it with MaterialSkin,
-// through registerSkin(name, design, factory) as it registers Fluent's and an app registers its own.
+// type scale, Roboto (the skin's own files), the icon pack "material" (Material Icons, by its own names) and the
+// ImGui style the scheme and the tokens make. The skin's linked entry (imlui.skin.material.linked) registers it with
+// MaterialSkin through registerSkin(name, design, factory), as Fluent's registers Fluent's and an app registers its
+// own.
 //
-// Material is a design like Fluent: the theme layer holds none of its data, only its name as the fallback design.
-// What stays Material outside this folder is the controls: the Skin base class's bodies are the md:: widgets
-// (src/imlui/widgets/), the controls any skin falls back to, and those widgets read tokens() from here when called
-// outside a skin (imlui.widgets.tokens; the widgets and the skins are one layer).
+// Material is an add-on like Fluent (the CMake target imlui_skin_material): the library holds none of its data nor
+// its controls (md::, this folder), only the Material 3 color roles of the theme's scheme, which every skin reads.
 export module imlui.skin.material.design;
 
 import std;
 
 import imgui;
 import imlui.color;
-import imlui.theme.font_library;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -27,12 +25,11 @@ inline constexpr std::string_view designName = "material";
 /// The seed of a Lua theme with the Material design and no `seed` of its own: Material 3's baseline purple, #6750A4.
 inline constexpr Color seed{0x67 / 255.0f, 0x50 / 255.0f, 0xA4 / 255.0f, 1.0f};
 
-/// The faces the Material design draws with: Roboto Regular and Medium, the font library's built-in faces
-/// (builtinRegularFont, builtinMediumFont). The design leaves Design::regularFont and mediumFont empty, which is the
-/// built-in face: a Roboto that fails to load is then the library's failure (logged), not the theme's (a
-/// `theme.fonts` error), as it always was. A face a theme sets in `fonts` wins.
-inline constexpr std::string_view regularFont = builtinRegularFont;
-inline constexpr std::string_view mediumFont = builtinMediumFont;
+/// The faces the Material design draws with: Roboto Regular and Medium, the skin's own files (resources.lua here, at
+/// imlui:/fonts/). As the default design they are the font library's built-in faces too (setBuiltinFaces()): what text
+/// draws with before the first theme. A face a theme sets in `fonts` wins.
+inline constexpr std::string_view regularFont = "imlui:/fonts/Roboto-Regular.ttf";
+inline constexpr std::string_view mediumFont = "imlui:/fonts/Roboto-Medium.ttf";
 
 /// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
 /// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).
@@ -152,7 +149,8 @@ Design design() {
     d.seed = seed;
     d.tokens = underTheme;
     d.typeScale = typeScale();
-    // regularFont, mediumFont: empty, the built-in Roboto faces (see regularFont above).
+    d.regularFont = regularFont;
+    d.mediumFont = mediumFont;
     d.iconPack = "material"; // Material Icons Round: the pack imlui_icons_material (src/imlui/icons/material/)
     d.imguiStyle = applyImGuiStyle;
     return d;

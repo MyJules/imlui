@@ -1,11 +1,11 @@
-// Inline Markdown as text spans (imlui.widgets.markdown): the subset it reads, what it leaves as typed, and that any
+// Inline Markdown as text spans (imlui.text.markdown): the subset it reads, what it leaves as typed, and that any
 // input is read in time proportional to its length.
 #include <gtest/gtest.h>
 
 import std;
 
-import imlui.widgets.markdown;
-import imlui.widgets.text_span;
+import imlui.text.markdown;
+import imlui.text.text_span;
 
 using namespace imlui;
 
@@ -15,7 +15,7 @@ namespace {
 /// is.
 std::string show(std::string_view markdown) {
     std::string out;
-    for (const md::TextSpan& s : md::markdownSpans(markdown)) {
+    for (const text::TextSpan& s : text::markdownSpans(markdown)) {
         std::string look;
         if (s.bold) look += 'b';
         if (s.code) look += 'c';
@@ -81,12 +81,12 @@ TEST(MarkdownTest, LeavesTheRestAsTyped) {
                              "[a\n\nb](c)"})
         EXPECT_EQ(show(text), text);
     EXPECT_EQ(show("[a [b](c) d](e)"), "[a {l=c:b} d](e)"); // no link in a link
-    EXPECT_EQ(show(std::string{"[a]("} + std::string(md::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
+    EXPECT_EQ(show(std::string{"[a]("} + std::string(text::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
 }
 
 TEST(MarkdownTest, MergesPartsThatLookTheSame) {
-    EXPECT_EQ(md::markdownSpans("a \\* b [c] **").size(), 1u);
-    for (const md::TextSpan& s : md::markdownSpans("**a** ** `` `x` [](y) ~~ ~~"))
+    EXPECT_EQ(text::markdownSpans("a \\* b [c] **").size(), 1u);
+    for (const text::TextSpan& s : text::markdownSpans("**a** ** `` `x` [](y) ~~ ~~"))
         EXPECT_FALSE(s.text.empty());
 }
 
@@ -96,14 +96,14 @@ TEST(MarkdownTest, AnyInputIsReadInLinearTime) {
     std::string backticks;
     for (std::size_t n = 1; backticks.size() < 300'000; ++n)
         backticks += std::string(n % 1400 + 1, '`') + " ";
-    EXPECT_FALSE(md::markdownSpans(backticks).empty());
+    EXPECT_FALSE(text::markdownSpans(backticks).empty());
     for (const std::string_view unit : {"**", "**a", "__a ", "~~a", "[", "]", "[a](", "[a](b)", "[a](<b", "(", "`a",
                                         "\\", "***a** ", "\n\n**", "[**", "\xFF", "\xE2\x82"}) {
         std::string text;
         while (text.size() < 300'000)
             text += unit;
         std::size_t shown = 0;
-        for (const md::TextSpan& s : md::markdownSpans(text))
+        for (const text::TextSpan& s : text::markdownSpans(text))
             shown += s.text.size();
         EXPECT_LE(shown, text.size()) << unit;
     }
@@ -120,7 +120,7 @@ TEST(MarkdownTest, RandomMarkupNeverLosesText) {
         std::string letters, shown;
         for (const char c : text)
             if (c == 'a' || static_cast<unsigned char>(c) >= 0x80) letters += c;
-        for (const md::TextSpan& s : md::markdownSpans(text))
+        for (const text::TextSpan& s : text::markdownSpans(text))
             for (const char c : s.text)
                 if (c == 'a' || static_cast<unsigned char>(c) >= 0x80) shown += c;
         EXPECT_EQ(shown, letters) << text;

@@ -23,7 +23,7 @@ public:
             .method("reset", &Gauge::reset);
     }
 
-    void render(imlui::Frame& frame) override; // draw with skin() controls, md:: helpers or frame.drawList()
+    void render(imlui::Frame& frame) override; // draw with skin() controls, draw:: helpers or frame.drawList()
 
     double value() const { return m_value; }
     void setValue(double v) {
@@ -138,9 +138,9 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.runtime.item_size`): fixed, `-1` fill, `< -1` fill minus, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
 | `labelId(text, id)`, `alignFactor(align)` | `"text###id"` for labels whose text changes; an `Align` (`Align::Start`/`Center`/`End`, module `imlui.types.props`) as 0/0.5/1. |
 | `dp(v)` | dp to pixels at the current scale (monitor content scale times the user zoom). |
-| `drawList()` | The current window's `ImDrawList*`. Use the [md shape helpers](development.md#adding-an-element) (`strokeArc`, `fillRoundRect`, `textTop`, ...) for Material-quality shapes; they build nothing outside the clip rect, and `md::rectVisible(dl, a, b)` lets your own drawing skip an off-screen element the same way. |
+| `drawList()` | The current window's `ImDrawList*`. Use the [md shape helpers](development.md#adding-an-element) (`strokeArc`, `fillRoundRect`, `textTop`, ...) for Material-quality shapes; they build nothing outside the clip rect, and `draw::rectVisible(dl, a, b)` lets your own drawing skip an off-screen element the same way. |
 | `requestFrame()`, `requestFrameAfter(s)` | Frames are [rendered on demand](architecture.md#on-demand-rendering): anything that changes on its own asks for the next one. |
-| `theme()`, `scheme()` | The current theme and Material color scheme. The md surface stack (`md::pushSurface`/`popSurface`/`surfaceColor`, `imlui.widgets`) works as in the widgets. |
+| `theme()`, `scheme()` | The current theme and Material color scheme. The md surface stack (`widgets::pushSurface`/`popSurface`/`surfaceColor`, `imlui.widgets`) works as in the widgets. |
 | `images()` | The `ImageCache` (module `imlui.image.image_cache`) that `Image` draws from: `images()->get("app:/x.png")` gives a decoded image (`ready()`, `width()`, `texture()` for `drawList()->AddImage`), or its `error()`. The reference is valid until the end of the frame: an image not drawn for two frames may be evicted (the cache's byte budget) and is decoded again on the next `get`. Null when the host set none. |
 | `setWindowTitle(title)` | The native window title (what `ApplicationWindow`'s `title` sets). |
 | `node()` | The element table as a `luaui::Node`: an escape hatch to raw Lua (`node().pushRaw("__children")`, a painter callback, a table of rows). |
@@ -216,16 +216,16 @@ under content of last frame's height, a total), use the cache directly (module `
 Layout boxes (module `imlui.runtime.layout_box`, namespace `imlui::layout`) are what `available()` reads. To give all
 your children a narrower width, push one around them: `const layout::BoxScope box{layout::boxTo(right)};` (for one
 child, `child.render(right)` does it). An element that opens its own region (`ImGui::BeginChild`, a popup) can push
-`layout::BoxScope{layout::regionBox(), layout::Mirror::None}` after it; without one, its children measure
-that window's content region anyway. A region that **takes its content's size** (an `ImGuiWindowFlags_AlwaysAutoResize`
-window, a popup) must push `layout::BoxScope{layout::shrinkToFitBox(minWidth, maxWidth)}` instead: there a fill is
-`minWidth`, never the window's current width (which would keep the window from ever shrinking), and text wraps at
-`maxWidth`. An item that spans the window but needs its own width (a menu row) takes `layout::claimWidth(natural)`:
-the fill width, which grows to the widest claim from the next frame on. For begin/end APIs, `layout::pushBox(box)`
-and `layout::popBox()` do the same as a `BoxScope`; pop before `ImGui::End()`/`EndPopup()`. A box also sets ImGui's item width and text wrap position, so **raw ImGui
-widgets follow it**: `ImGui::SliderFloat` takes the box's width and `ImGui::TextWrapped` wraps at its edge, inside a
-fixed `Column` too. (Plain `ImGui::Text` wraps there as well while a box is pushed; `md::text` without `wrap` stays on
-one line.)
+`layout::BoxScope{layout::regionBox(), layout::Mirror::None}` after it; without one, its children measure that window's
+content region anyway. A region that **takes its content's size** (an `ImGuiWindowFlags_AlwaysAutoResize` window, a
+popup) must push `layout::BoxScope{layout::shrinkToFitBox(minWidth, maxWidth)}` instead: there a fill is `minWidth`,
+never the window's current width (which would keep the window from ever shrinking), and text wraps at `maxWidth`. An
+item that spans the window but needs its own width (a menu row) takes `layout::claimWidth(natural)`: the fill width,
+which grows to the widest claim from the next frame on. For begin/end APIs, `layout::pushBox(box)` and
+`layout::popBox()` do the same as a `BoxScope`; pop before `ImGui::End()`/`EndPopup()`. A box also sets ImGui's item
+width and text wrap position, so **raw ImGui widgets follow it**: `ImGui::SliderFloat` takes the box's width and
+`ImGui::TextWrapped` wraps at its edge, inside a fixed `Column` too. (Plain `ImGui::Text` wraps there as well while a
+box is pushed; `text::text` without `wrap` stays on one line.)
 
 For a child that is still a handler-function element, read its props through `child.node()`
 (`child.node().string("title")`).
@@ -431,8 +431,8 @@ type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
   for `Button { "OK" }`. A table in that position is a child, not a value.
 - `type.fillsWidth()` is the type's **size policy**: an unset `width` fills the available width (like
   `width = -1`), as for `Card`, `TextField` or `Slider`. It is the one place the default lives: the element's
-  `frame.size("width")` reads `-1` and `frame.resolvedWidth()` fills, so `render()` passes them on and the `md::`
-  widgets need no default of their own (to them, 0 is their natural width). A `Row` reads it **before** rendering
+  `frame.size("width")` reads `-1` and `frame.resolvedWidth()` fills, so `render()` passes them on and the skins'
+  controls need no default of their own (to them, 0 is their natural width). A `Row` reads it **before** rendering
   the child and gives it a share of the free width instead of letting it run to the row's edge.
   `type.fillsWidthWhen(pred)` decides it per element from the synced instance, `pred(const T&)`: `Text` declares
   `.fillsWidthWhen(&Text::wrap)`, `Spacer` `.fillsWidthWhen(&Spacer::fill)`. A `width` prop always wins
@@ -448,10 +448,10 @@ first frame and on the frame it changes, with no extra frame and no unseen first
 `std::nullopt` (unknown: layouts use the layout cache, one frame behind). **Implement it whenever your size is
 predictable** from your props, the font and the theme; every built-in leaf does.
 
-It must be **exactly** the size of what `render()` then draws (its group), or the layout cache keeps requesting
-frames to settle. Don't compute the size twice: **share a size helper with your render**, the way the `md::`
-widgets do (`md::button` draws at `md::buttonSize`, `md::checkbox` at `md::checkboxSize`, `md::textField` at
-`md::textFieldSize`, `md::text` at `md::textSize`), so the two can't drift. Mind ImGui's whole pixels: ImGui starts
+It must be **exactly** the size of what `render()` then draws (its group), or the layout cache keeps requesting frames
+to settle. Don't compute the size twice: **share a size helper with your render**, the way the skins' controls do
+(Material's `md::button` draws at `md::buttonSize`, `md::checkbox` at `md::checkboxSize`, `md::textField` at
+`md::textFieldSize`, `text::text` at `text::textSize`), so the two can't drift. Mind ImGui's whole pixels: ImGui starts
 each new line (after an item) on a whole pixel, and sizes a child window in whole pixels.
 
 - **Fills report too.** A fill's size is the width it takes of `maxWidth` (resolve the `width` prop against it with
@@ -802,11 +802,13 @@ type.property("series", &Plot::series, &Plot::setSeries); // const Series& serie
 Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }, quality = "low" } }
 ```
 
-- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it
-  pushes the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
-  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors
-  (`Quality ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional
-  `doc` is its hover text there.
+- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
+  the first, so list the canonical name first and an alias (an older spelling) after it. An alias that should no longer
+  be offered goes in an optional `aliases` list of the same shape instead: it reads, but isn't pushed, listed in the
+  definitions nor named in an error (the theme's `preset = "material"`, the old name of `"design"`). An optional `name`
+  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
+  ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
+  hover text there.
 - The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`imlui::ButtonVariant`
   is `ButtonVariant`, ...), so a property of yours can take one of them too (`type.property("variant", ...)` with a
   `ButtonVariant` getter and setter).
@@ -1257,7 +1259,7 @@ TEST(GaugeTest, RendersAndSyncs) {
 ```
 
 `render()`, `componentComplete()` and children rendering through `Frame` run exactly as in the app. The harness
-loads the Roboto text fonts and the icon font, so the Material widgets measure as in the app. `h.click(root, x, y)`
+loads the linked skins' text fonts and icon fonts, so the controls measure as in the app. `h.click(root, x, y)`
 injects a left click (move, press, release, a frame each). Errors that scripts report land in `luaui::errors()`.
 `tests/support/` also has two small test elements to register under any name: `test::LastItemProbe` (renders its
 children and remembers the last one's rect, to know where to click) and `test::RenderCounter`. See
@@ -2069,24 +2071,24 @@ look changes over time by itself (a clock, an indeterminate animation, a timer) 
 `render()`: `frame.requestFrame()` for "as soon as possible", or `frame.requestFrameAfter(seconds)` for the next
 due time. The built-in `Timer` does the latter.
 
-A transition doesn't need either: the animation helpers of `imlui.runtime.animation` (namespace `imlui::md`; `imlui.widgets.animation` and `import imlui;`
-re-export them) request frames while their value
-moves and stop once it has settled. Each is called every frame from `render()` with the current target, keyed by an
+A transition doesn't need either: the animation helpers of `imlui.runtime.animation` (namespace `imlui::motion`;
+`imlui.widgets.common` and `import imlui;` re-export them) request frames while their value moves and stop once it has
+settled. Each is called every frame from `render()` with the current target, keyed by an
 ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
 call (nothing animates on appear). They run at the same pace at any frame rate.
 
 | Function | Motion |
 |---|---|
-| `md::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `md::pixelEpsilon` for a value in pixels. |
-| `md::tween(id, target, seconds, easing = md::Easing::Standard)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`: Material 3's, the default). A new target while it moves bends the curve and keeps its progress, so the move still ends on time; at rest (and near the curve's end, or past `OutBack`'s overshoot) it starts over from the current value. `md::easingByName("outCubic")` reads a script's name. |
-| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots; cut to 0.05..10), `stiffness` at most 1e6. The best fit for a target that changes all the time (a value that streams in). |
-| `md::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel (each under its own id, `md::channelId(id, channel)`). |
+| `motion::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `motion::pixelEpsilon` for a value in pixels. |
+| `motion::tween(id, target, seconds, easing = motion::Easing::Standard)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`: Material 3's, the default). A new target while it moves bends the curve and keeps its progress, so the move still ends on time; at rest (and near the curve's end, or past `OutBack`'s overshoot) it starts over from the current value. `motion::easingByName("outCubic")` reads a script's name. |
+| `motion::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots; cut to 0.05..10), `stiffness` at most 1e6. The best fit for a target that changes all the time (a value that streams in). |
+| `motion::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel (each under its own id, `motion::channelId(id, channel)`). |
 
-Each settles on its target once within `epsilon`, or once a frame's step no longer moves it (near a large value a
-step is below a float's resolution), and then stops requesting frames. `md::jumpTo(id, value)` puts a value at rest
-(a widget set it itself), `md::forget(id)` drops it, `md::hasValue(id)` and `md::valueOf(id)` look at the store. Two
-readers that ask for one id with different targets in the same frame each frame don't request frames forever: the
-last one's target is taken for the next frame, but only the first such frame asks for one.
+Each settles on its target once within `epsilon`, or once a frame's step no longer moves it (near a large value a step
+is below a float's resolution), and then stops requesting frames. `motion::jumpTo(id, value)` puts a value at rest (a
+widget set it itself), `motion::forget(id)` drops it, `motion::hasValue(id)` and `motion::valueOf(id)` look at the
+store. Two readers that ask for one id with different targets in the same frame each frame don't request frames forever:
+the last one's target is taken for the next frame, but only the first such frame asks for one.
 
 ## Ticking elements
 
@@ -2137,49 +2139,52 @@ property (like the built-in `Timer`) when scripts need to stop it. `timer.cppm` 
 ## Skins
 
 What the controls look like is a **skin**: an `imlui::Skin` (module `imlui.skin`, part of `import imlui;`) draws and
-measures every control the elements show, and gives the chrome some elements draw themselves. The base class *is* the
-Material skin (`"material"` is made from `MaterialSkin`, a final subclass that only names itself): each of its
-virtual functions calls the `md::` widget the elements used to call. A skin
-of your own subclasses it (or `FluentSkin`, the built-in `"fluent"`) and overrides only the controls it draws
-differently; everything else stays what the base class draws. So **a skin's controls fall back to Material's** (the
-`Skin` base class's bodies are Material's `md::` widgets), while **a design's data has no fallback** and lives in its
-folder: Material's in `src/imlui/skin/material/`, Fluent's in `src/imlui/skin/fluent/`
-([Registering a design](#registering-a-design)). Register it by name, and a script selects it with
-the theme ([Designs](theming.md#designs)). [Adding a design](#adding-a-design) walks through a complete one:
+measures every control the elements show, and gives the chrome some elements draw themselves. The base class is abstract
+and draws nothing: every control is a pure virtual function (only `tokens()` has a default). Each look is an add-on
+skin: `MaterialSkin` (`"material"`, module `imlui.skin.material`, target `imlui::skin_material`) draws Material 3's
+controls (the `md::` widgets), `FluentSkin` (`"fluent"`, `imlui.skin.fluent`, `imlui::skin_fluent`) Fluent 2's. A skin
+of your own usually **derives from one of them** and overrides only the controls it draws differently; everything else
+stays what that skin draws. Its program chooses that skin too (`SKINS material`, which links `imlui::skin_material`), or
+the skin's own target links it (`LINKS imlui::skin_material` when the skin is an add-on of its own, [Adding a
+design](#adding-a-design)): then a program that chooses your skin alone carries the base skin's files too (Roboto:
+`linkedBaseSkins()`), without registering its design. **A design's data** lives in its folder: Material's in `src/imlui/skin/material/`, Fluent's
+in `src/imlui/skin/fluent/` ([Registering a design](#registering-a-design)). Register it by name, and a script selects
+it with the theme ([Designs](theming.md#designs)). [Adding a design](#adding-a-design) walks through a complete one:
 
 ```cpp
 import std;
 import imgui;
 import imlui;
+import imlui.skin.material; // MaterialSkin: the program chooses `material` (SKINS material)
 
 // Flat, square buttons; every other control (and the FAB) stays Material.
-class SquareSkin : public imlui::Skin {
+class SquareSkin : public imlui::MaterialSkin {
 public:
     std::string_view name() const override { return "square"; }
 
     bool button(const char* label, imlui::ButtonVariant variant, ImVec2 size,
                 std::string_view icon) const override {
         using namespace imlui;
-        if (variant == ButtonVariant::Fab) return Skin::button(label, variant, size, icon);
+        if (variant == ButtonVariant::Fab) return MaterialSkin::button(label, variant, size, icon);
         const ImVec2 sz = buttonSize(label, variant, size, icon); // draw exactly what layouts measured
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const bool clicked = ImGui::InvisibleButton(label, sz);
-        const Scheme& s = md::scheme();
-        const bool dis = md::itemDisabled();
+        const Scheme& s = widgets::scheme();
+        const bool dis = widgets::itemDisabled();
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        md::fillRoundRect(dl, p, {p.x + sz.x, p.y + sz.y}, 0.0f,
-                          dis ? md::disabledContainer() : ImGui::IsItemHovered() ? s.primaryContainer : s.primary);
-        md::drawTextV(dl, TextStyle::LabelLarge, p.x + dp(16), p.y + sz.y * 0.5f,
-                      dis ? md::disabledContent() : s.onPrimary, md::visibleLabel(label));
+        draw::fillRoundRect(dl, p, {p.x + sz.x, p.y + sz.y}, 0.0f,
+                          dis ? widgets::disabledContainer() : ImGui::IsItemHovered() ? s.primaryContainer : s.primary);
+        draw::drawTextV(dl, TextStyle::LabelLarge, p.x + dp(16), p.y + sz.y * 0.5f,
+                      dis ? widgets::disabledContent() : s.onPrimary, widgets::visibleLabel(label));
         return clicked;
     }
 
     ImVec2 buttonSize(const char* label, imlui::ButtonVariant variant, ImVec2 size,
                       std::string_view icon) const override {
         using namespace imlui;
-        if (variant == ButtonVariant::Fab) return Skin::buttonSize(label, variant, size, icon);
-        const float natural = md::measure(TextStyle::LabelLarge, md::visibleLabel(label)).x + dp(32);
-        return {md::itemWidth(size.x, natural), size.y > 0 ? size.y : dp(32)};
+        if (variant == ButtonVariant::Fab) return MaterialSkin::buttonSize(label, variant, size, icon);
+        const float natural = draw::measure(TextStyle::LabelLarge, widgets::visibleLabel(label)).x + dp(32);
+        return {layout::itemWidth(size.x, natural), size.y > 0 ? size.y : dp(32)};
     }
 };
 
@@ -2198,12 +2203,13 @@ theme { design = "square" }
   `checkboxSize`, ...). Layouts place a control by its size before it draws ([intrinsic sizes](#intrinsic-sizes)),
   so the two must agree; have the draw function call the size function, as above. Containers come as begin/end pairs
   (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both.
-- **The parameters are the `md::` widgets'**: the same vocabulary types (`ButtonVariant`, `TextFieldOptions`, ...,
-  module `imlui.controls`, namespace `imlui`: they belong to no skin) and the same meaning (a width of 0 is the natural size, -1 fills: resolve it with
-  `md::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call means the same through any
-  subclass. See each widget's declaration in `src/imlui/widgets/` for what its arguments mean.
+- **The parameters are the same for every skin**: the vocabulary types (`ButtonVariant`, `TextFieldOptions`, ..., module
+  `imlui.controls`, namespace `imlui`: they belong to no skin) and the same meaning (a width of 0 is the natural size,
+  -1 fills: resolve it with `layout::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call
+  means the same through any subclass. See `src/imlui/skin/base.cppm` and the Material controls' declarations in
+  `src/imlui/skin/material/` for what the arguments mean.
 - **One instance draws every control**, from the main thread, through `const` functions: keep per-control state in
-  ImGui (`md::animate(id, target)`, `md::tween`, `md::spring`, `md::animateColor`, `md::stateLayer`, the window's
+  ImGui (`motion::animate(id, target)`, `motion::tween`, `motion::spring`, `motion::animateColor`, the window's
   storage) keyed by the item's ID, not in members.
   The factory runs when the design becomes active (and again when its registration changed); the instance lives
   until another design is picked.
@@ -2215,28 +2221,32 @@ theme { design = "square" }
   factory, while registering another name leaves the active instance alone. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
   built in C++ with an unknown `design` draws the default design, the first skin the build chose (and logs a
   warning).
-- **Use the drawing helpers.** `md::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `md::scheme()`, the
-  disabled colors and the rest of `imlui.widgets.common` decide no look, so they're shared by every skin (and cull
+- **Use the drawing helpers.** `draw::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `widgets::scheme()`,
+  the disabled colors and the rest of `imlui.widgets.common` (the core's `imlui::draw`, `imlui::text`,
+  `imlui::motion`, `imlui::layout` and `imlui::widgets`) decide no look, so they're shared by every skin (and cull
   off-screen drawing for you). Colors come from the scheme's roles, so `theme { colors = ... }` works under any skin.
-- **Reuse the behaviour, draw your own look.** Where a control has rules beyond its drawing, the `md::` module
-  exports them for other skins (the Fluent skin draws with them): `md::spinBoxApply`/`spinStepSize` (a spin box's
-  value), `md::sliderRange`/`sliderDragTo`/`sliderFraction`/`sliderStops`/`sliderStopAt` (a slider's drag, snap and
-  ticks), `md::colorPickerBody` (a color field's popup content, with your hex box), `md::beginModal`/
+- **Reuse the behaviour, draw your own look.** Where a control has rules beyond its drawing, the core's
+  `imlui.widgets.*` modules export them for every skin (Material and Fluent draw with them):
+  `widgets::spinBoxApply`/`spinStepSize` (a spin box's value),
+  `widgets::sliderRange`/`sliderDragTo`/`sliderFraction`/`sliderStops`/`sliderStopAt` (a slider's drag, snap and ticks),
+  `widgets::colorPickerBody` (a color field's popup content, with your hex box), `widgets::beginModal`/
   `closeModalOnRequest` (a dialog's open and close rules; `modalCloseRequested` and `closeModal` apart, for a dialog
-  that plays an exit before it goes), `md::beginModalDrawerWindow`/`beginModalDrawerSheet` (a
-  modal drawer's slide, window and dismissal), `imlui.widgets.calendar_view` (a calendar's days, limits, keyboard and
-  month and year views: your `calendar()` places and paints `md::calendarDay`s), and `md::drawChart` with a `ChartPalette` (a chart in your colors).
-  Your controls then behave like the built-in ones, edge cases included.
-- **Your own elements** can draw controls with `imlui::skin().button(...)` instead of `md::button(...)`, so they
-  follow the design too.
+  that plays an exit before it goes), `widgets::beginModalDrawerWindow`/`beginModalDrawerSheet` (a modal drawer's slide,
+  window and dismissal), `imlui.widgets.calendar_view` (a calendar's days, limits, keyboard and month and year views:
+  your `calendar()` places and paints `widgets::calendarDay`s), and `widgets::drawChart` with a `ChartPalette` (a chart
+  in your colors). Your controls then behave like the built-in ones, edge cases included.
+- **Your own elements** draw controls with `imlui::skin().button(...)`, so they follow the design.
+- **A skin of your own from scratch** derives from `Skin` and implements every function, `focusRing` (the ring around
+  a focused element with a pointer prop) included; the compiler lists what is missing.
 
-What goes through the skin and what stays a direct `md::` call is listed in
-[Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too:
-override `iconButton` and the spin box's steppers and the snackbar's close button follow it; `menuItem` and
-`beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box, `button` the
-date and time popups' actions. Override the composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`,
-`calendar` with `calendarSize`, `datePopup`, `timePopup`) when its own frame should change too. A date or time field is
-your `textField()` with `TextFieldOptions::opener` set (`md::textFieldInput` does its part) and `pickerChrome()`'s icon.
+What goes through the skin and what stays a direct call into the core is listed in
+[Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too (when it
+derives from `MaterialSkin`): override `iconButton` and the spin box's steppers and the snackbar's close button follow
+it; `menuItem` and `beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex
+box, `button` the date and time popups' actions. Override the composite itself (`snackbar`, `spinBox`, `dropdown`,
+`colorField`, `calendar` with `calendarSize`, `datePopup`, `timePopup`) when its own frame should change too. A date or
+time field is your `textField()` with `TextFieldOptions::opener` set (`widgets::textFieldInput` does its part) and
+`pickerChrome()`'s icon.
 
 **Run your skin through the conformance suite.** imlui's tests have one suite every skin runs
 (`tests/skin_conformance_test.cpp`, see [The skin conformance suite](development.md#the-skin-conformance-suite)): each
@@ -2258,14 +2268,14 @@ const bool squareInSuite = imlui::test::addConformanceSkin(
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
-`iconSize`, `density` ([Tokens](theming.md#tokens)). Both skins draw from it. The Material skin (the `Skin` base
-class) returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin registered
-without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's `tokens`
-overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its
-forwards makes `tokens()` the `md::` widgets' tokens for the call (`md::pushTokens`/`md::popTokens`, module
-`imlui.widgets.tokens`), so a `Skin` subclass that overrides `tokens()` restyles every Material control it keeps; an
-`md::` call outside a skin draws with `material::tokens()`. `FluentSkin` returns `fluent::tokensFor(theme())` the same way,
-and its controls draw from it. A skin of your own can change the defaults:
+`iconSize`, `density` ([Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
+`MaterialSkin` keeps, returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin
+registered without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's
+`tokens` overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its forwards makes
+`tokens()` the `md::` widgets' tokens for the call (`md::pushTokens`/`md::popTokens`, module
+`imlui.skin.material.tokens`), so a `MaterialSkin` subclass that overrides `tokens()` restyles every Material control it
+keeps; an `md::` call outside a skin draws with `material::tokens()`. `FluentSkin` returns `fluent::tokensFor(theme())`
+the same way, and its controls draw from it. A skin of your own can change the defaults:
 
 ```cpp
 class RoundSkin : public imlui::FluentSkin {
@@ -2300,14 +2310,16 @@ and ImGui's own style for scrollbars, popups, trees and menu bars) is its **desi
 `imlui.theme.theme`). Register both under one name with `registerSkin(name, design, factory)`, and
 `theme { design = name }` takes all of it; no core code needs to know the name. Set every part: a default `Design`
 is neutral, not Material's (its parts are the theme layer's own defaults, the table below). To start from Material's,
-copy `imlui::material::design()` (module `imlui.skin.material.design`, in `import imlui;`) or take its parts
-(`material::tokens()`, `material::typeScale()`, `material::applyImGuiStyle`). `registerSkin(name, factory)` alone draws
-with the fallback design's data (`"material"`'s) for the name (or the one `registerDesign(name, design)` gave it).
+copy `imlui::material::design()` (module `imlui.skin.material.design`, in `import imlui.skin.material;`, in a
+program that links the Material skin) or take its parts (`material::tokens()`, `material::typeScale()`,
+`material::applyImGuiStyle`). `registerSkin(name, factory)` alone draws with the default design's data (the first
+skin the program's build chose) for the name (or the one `registerDesign(name, design)` gave it).
 
 ```cpp
 import std;
 import imgui;
 import imlui;
+import imlui.skin.material;
 
 imlui::Design squareDesign() {
     imlui::Design d;
@@ -2323,7 +2335,8 @@ imlui::Design squareDesign() {
     // Type ramp: size, weight and line height of each TextStyle (here: Material's, a little tighter).
     d.typeScale = imlui::material::typeScale();
     d.typeScale[static_cast<std::size_t>(imlui::TextStyle::BodyMedium)].lineHeight = 18.0f;
-    // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: the built-in faces, Roboto).
+    // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: the built-in faces, the default
+    // design's; Material's are imlui::material::regularFont and mediumFont, Roboto in the Material skin's files).
     d.regularFont = "app:/fonts/Inter-Regular.ttf";
     d.mediumFont = "app:/fonts/Inter-Medium.ttf";
     // Icons: the icon pack a plain name tries first. SquareSkin keeps Material's controls, which draw Material
@@ -2333,7 +2346,7 @@ imlui::Design squareDesign() {
     imlui::addIconPack({.name = "square",
                         .font = "app:/fonts/MyIcons.ttf",
                         .codepoints = "app:/fonts/MyIcons.codepoints"}); // "name hex" per line, its own names
-    // ImGui's own style under the "material" preset: start from Material's, then change it.
+    // ImGui's own style under the "design" preset: start from Material's, then change it.
     d.imguiStyle = [](const imlui::Theme& t, ImGuiStyle& st) {
         imlui::material::applyImGuiStyle(t, st);
         st.ScrollbarRounding = 0.0f;
@@ -2353,23 +2366,23 @@ int main(int argc, char** argv) {
 | `seed` | the seed of a Lua theme with the design and no `seed` | the `Theme`'s own | `material::seed`, `#6750A4` |
 | `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
 | `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `baseTypeScale()`: 16dp Regular | `material::typeScale()` |
-| `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`) | the built-in faces, Roboto | the built-in faces |
+| `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`); the default design's are the built-in faces, what an unset or failing face draws with | the built-in faces (the default design's; none: ImGui's own default font) | `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) |
 | `iconPack` | the name of the [icon pack](theming.md#icons) a plain icon name tries first; the app's other linked packs follow | none first: the packs in their order | `"material"` (Material Icons) |
 | `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `material::applyImGuiStyle` (that plus the tokens) are there to start from | `applySchemeStyle` | `material::applyImGuiStyle` |
 
-- **Your skin's own colors** come from the theme: the scheme's roles (`md::scheme()`), or a palette of your own made
-  from `keyColor(theme())` (the seed, or a `primary` override), as Fluent's brand ramp is. Keep it in the skin's
+- **Your skin's own colors** come from the theme: the scheme's roles (`widgets::scheme()`), or a palette of your own
+  made from `keyColor(theme())` (the seed, or a `primary` override), as Fluent's brand ramp is. Keep it in the skin's
   module and cache it per `themeGeneration()`, as `fluent::Look` does.
 - **The fonts and the icon font** are read from the app's resources (`app:/...`), like a theme's `fonts`. The icon
   font is loaded the first time the design is applied.
 - **A design takes effect with the next theme applied**, between frames; registering the design of the theme in effect
   applies that theme again. Main thread only.
-- **The built-in `"material"` and `"fluent"`** are registered the same way, `registerSkin("material",
+- **imlui's `"material"` and `"fluent"`** are registered the same way, `registerSkin("material",
   material::design(), ...)` and `registerSkin("fluent", fluent::design(), ...)`, at static initialization: their data
   is all under `src/imlui/skin/material/` (`material::design()` in `imlui.skin.material.design`) and
   `src/imlui/skin/fluent/` (`fluent::design()` in `imlui.skin.fluent.design`), and `design_isolation_test` keeps it
-  there. Read Fluent's as the full example. Material's controls are the exception that stays outside its folder: they
-  are the `md::` widgets (`src/imlui/widgets/`), the `Skin` base class's bodies, which every skin falls back to.
+  there, with their controls (Material's `md::` widgets, Fluent's `fluent::` functions). Read either as the full
+  example.
 
 ### Element chrome
 
@@ -2401,24 +2414,25 @@ design.
 
 ### Adding a design
 
-imlui ships two designs, `"material"` (part of the library) and `"fluent"` (an add-on skin, linked by the apps that
-choose it: [Designs](theming.md#designs)). A third is added from outside the library: a `Design` (data) and a `Skin`
+imlui ships two designs, `"material"` and `"fluent"`, both add-on skins linked by the apps that choose them
+([Designs](theming.md#designs)). A third is added from outside the library: a `Design` (data) and a `Skin`
 subclass (drawing), registered together under one name, by the app's code or, packaged as an add-on, by the build
 (step 5). The worked example is the **test skin
 `"flat"`**, `tests/example_skin/flat_skin.cppm` (module `example.flat_skin`, about 400 lines with its comments): it
-exists to check that a design can be added through the public API alone. It imports only `std`, `imgui` and
-`imlui`, its CMake target (`imlui_example_skin`) links only `imlui`, and only the tests register it
+exists to check that a design can be added through the public API alone. It imports only `std`, `imgui`, `imlui`
+and `imlui.skin.material` (it derives from `MaterialSkin`), its CMake target (`imlui_example_skin`) links only `imlui`
+and `imlui::skin_material`, and only the tests register it
 (`tests/example_skin_test.cpp`); it is not a design imlui ships. The walk-through below follows it.
 
-**What you provide, and what falls back to Material.**
+**What you provide, and what stays Material's** (the example derives from `MaterialSkin`):
 
 | Part | You provide | Left out |
 |---|---|---|
 | The name | `registerSkin(name, design, factory)`, before `engine.run()` | none: a name is required |
 | `Design` fields | the ones that differ (start from a default `Design`) | Material's, per field ([table above](#registering-a-design)) |
-| Skin virtuals | the controls drawn differently, each draw function with its size function | the base class: Material's control, drawn with your design's tokens |
+| Skin virtuals | the controls drawn differently, each draw function with its size function | `MaterialSkin`'s: Material's control, drawn with your design's tokens |
 | Element chrome | the hooks whose look differs ([Element chrome](#element-chrome)) | Material's chrome |
-| Colors | from the scheme's roles (`md::scheme()`) and `keyColor(theme())` | the Material scheme made from the seed |
+| Colors | from the scheme's roles (`widgets::scheme()`) and `keyColor(theme())` | the Material scheme made from the seed |
 
 A design with only a `Design` and no overrides already looks different: every Material control reads its tokens
 (corners, heights, paddings, icon size, density), the type ramp, the fonts and the icons.
@@ -2428,9 +2442,9 @@ A design with only a `Design` and no overrides already looks different: every Ma
 - `seed`: `#E8590C`. A Lua theme with `design = "flat"` and no `seed` starts from it; the Material scheme the
   fallback controls draw with is generated from it, and the skin's one accent is `keyColor(theme())` (the seed, or the
   theme's `primary` override), so `theme { design = "flat", seed = "#006A6A" }` recolors the accent.
-- `tokens(theme)`: `material::tokens()` with `controlRadius` and `overlayRadius` 0 (square), `strokeWidth` 1,
-  `iconSize` 16 and `density` 0.875 (compact). The base `Skin::tokens()` returns them with the theme's `tokens`
-  overrides applied, so a radio button or a text field, which "flat" doesn't draw, is square and compact too.
+- `tokens(theme)`: `material::tokens()` with `controlRadius` and `overlayRadius` 0 (square), `strokeWidth` 1, `iconSize`
+  16 and `density` 0.875 (compact). `Skin::tokens()`'s default (`MaterialSkin` keeps it) returns them with the theme's
+  `tokens` overrides applied, so a radio button or a text field, which "flat" doesn't draw, is square and compact too.
 - `typeScale`: `material::typeScale()` with Body Medium and Label Large at 13dp and Label Large in Regular. Index it by
   `TextStyle` (`d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)]`).
 - `regularFont`, `mediumFont`: resource names of the faces; the example uses Selawik (`imlui:/fonts/...`), which the
@@ -2446,16 +2460,16 @@ A design with only a `Design` and no overrides already looks different: every Ma
 
 **2. The `Skin` subclass** (`FlatSkin`). Override first what the eye meets most: `button`, `checkbox`,
 `switchToggle`, then the containers (`beginCard`) and overlays (`tooltip`), then `divider` and the chrome hooks
-(`scrollViewRounding`). The rest of the virtuals keep Material's control. Rules the example follows:
+(`scrollViewRounding`). The rest of the virtuals keep `MaterialSkin`'s control. Rules the example follows:
 
 - **Size and draw agree.** Each draw function calls its own size function and submits one item of exactly that size
-  (`md::navButton(label, size)`, which also takes part in keyboard navigation). `dividerSize` changes because
+  (`widgets::navButton(label, size)`, which also takes part in keyboard navigation). `dividerSize` changes because
   `divider` draws a taller band. A layout measures before it draws; when they disagree, the next control overlaps or
-  leaves a gap. `md::itemWidth(size.x, natural)` resolves a width (`> 0` fixed, 0 natural, -1 fill).
-- **Reuse the base class where only the paint differs.** `FlatSkin::beginCard` calls `Skin::beginCard` with the
+  leaves a gap. `layout::itemWidth(size.x, natural)` resolves a width (`> 0` fixed, 0 natural, -1 fill).
+- **Reuse the base class where only the paint differs.** `FlatSkin::beginCard` calls `MaterialSkin::beginCard` with the
   outlined variant, its own fill and `tokens().overlayRadius`: Material's child window, size, card stack and
   `endCard()` are kept, so `endCard` and `cardSize` need no override.
-- **Token scopes.** The base class pushes `tokens()` around its own forwards (`md::pushTokens`), so a Material
+- **Token scopes.** `MaterialSkin` pushes `tokens()` around its own forwards (`md::pushTokens`), so a Material
   control reads your tokens. An override that draws itself has nothing pushed: read `tokens()` (the skin's), not
   `md::controlHeight()` and the like, which would read `material::tokens()` there. The example converts them once per
   call (`metrics()`: `dp(controlHeight * density)`, whole-pixel strokes).
@@ -2463,13 +2477,13 @@ A design with only a `Design` and no overrides already looks different: every Ma
   through the skin. Overriding `iconButton`, `menuItem`, `beginAnchoredMenu`/`endAnchoredMenu` or `textField`
   restyles them inside those composites too; "flat" overrides none, so they are Material's with the flat tokens.
 - **Light and dark.** Take every color from the scheme's roles (`surface`, `onSurface`, `outline`,
-  `onSurfaceVariant`, `inverseSurface`, ...) and the disabled colors (`md::disabledContent()`,
-  `md::disabledContainer()`), never a literal: they follow `dark`, the seed and `colors` overrides. A color of your
+  `onSurfaceVariant`, `inverseSurface`, ...) and the disabled colors (`widgets::disabledContent()`,
+  `widgets::disabledContainer()`), never a literal: they follow `dark`, the seed and `colors` overrides. A color of your
   own (the accent) is derived from the theme (`keyColor`), and its contrast color is chosen from it.
 - **DPI.** Tokens and constants are dp: convert with `dp()` when drawing and measuring, round strokes to whole pixels
-  (`std::max(1.0f, std::round(dp(w)))`), place marks on whole pixels. `md::drawIcon` takes its size in dp.
+  (`std::max(1.0f, std::round(dp(w)))`), place marks on whole pixels. `draw::drawIcon` takes its size in dp.
 - **State lives in ImGui, not in members.** One instance draws every control through `const` functions; "flat" has
-  no motion, a skin that animates keys `md::animate`/`md::tween` by the item's ID.
+  no motion, a skin that animates keys `motion::animate`/`motion::tween` by the item's ID.
 
 **3. Register and select it.** One call before the engine runs (the example's `registerFlatSkin()`):
 
@@ -2487,7 +2501,7 @@ theme { design = "flat", tokens = { gap = 6 } } -- a theme's own values still wi
 **4. Test it.** `tests/example_skin_test.cpp` shows the checks a design needs: it is registered and selected from
 Lua; each `Design` field takes effect (seed, tokens with overrides, type ramp, fonts, icon names and code points, the
 ImGui style) and goes again under Material; each overridden control's drawn item is its measured size, in light and
-dark, with and without a label; a control it doesn't override has the base class's size; a click toggles; sizes
+dark, with and without a label; a control it doesn't override has `MaterialSkin`'s size; a click toggles; sizes
 scale with the zoom; and switching material -> flat -> fluent -> flat repeatedly keeps the same layouts and leaves
 the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to the conformance suite as well, with
 one declaration in your test file: the suite then runs it through each control's footprint, balanced ImGui stacks, the
@@ -2503,64 +2517,83 @@ const bool flatInConformanceSuite = imlui::test::addConformanceSkin(
 ```
 
 **5. Ship it as an add-on skin** (optional). Registered by the app's code as in step 3, the design is part of that
-app. To offer it to several apps as Fluent is offered, chosen in their CMake and carrying its own fonts only into the
-apps that choose it, make it a target of its own the way `src/imlui/skin/fluent/CMakeLists.txt` does
-([Add-on skins](architecture.md#add-on-skins)):
+app. To offer it to several apps as Material and Fluent are offered, chosen in their CMake and carrying its own fonts
+only into the apps that choose it, give it a folder of its own and one line of CMake, the way
+`src/imlui/skin/material/CMakeLists.txt` (`imlui_skin(material ICONS material)`) does
+([Add-on skins](architecture.md#add-on-skins)). The folder holds the skin's modules (`*.cppm`), a module that declares
+its entry, an `imlui::LinkedSkin`, and optionally its implementation units (`*.cpp`) and its files (`resources.lua`):
 
 ```cpp
-// flat_linked.cppm: what a program that links the skin lists (imlui.skin.linked)
-export module example.flat_skin.linked;
+// skins/flat/linked.cppm: what a program that links the skin lists (imlui.skin.linked)
+export module flat.skin;
 
 import std;
 import imlui;
 
-export namespace example {
-void addFlatSkin();                                       // registerSkin("flat", flatDesign(), makeFlatSkin)
-std::vector<imlui::ResourcePackage> flatPackages();       // imlui::embedded::flat::packages(), or {}
-void mountFlat(imlui::Resources& resources);              // imlui::embedded::flat::mount(resources)
-inline constexpr imlui::LinkedSkin flatSkin{.name = "flat", .add = &addFlatSkin, .packages = &flatPackages,
-                                           .mount = &mountFlat};
-} // namespace example
+export namespace flat {
+void addSkin();                                     // registerSkin("flat", flatDesign(), makeFlatSkin)
+std::vector<imlui::ResourcePackage> packages();     // imlui::embedded::imlui_skin_flat::packages()
+void mount(imlui::Resources& resources);            // imlui::embedded::imlui_skin_flat::mount(resources)
+inline constexpr imlui::LinkedSkin linkedSkin{.name = "flat", .add = &addSkin, .packages = &packages,
+                                              .mount = &mount};
+} // namespace flat
 ```
 
 ```cmake
-add_library(flat_skin STATIC)
-target_sources(flat_skin PUBLIC FILE_SET CXX_MODULES FILES flat_skin.cppm flat_linked.cppm)
-target_sources(flat_skin PRIVATE flat_linked.cpp) # the definitions, importing imlui.embedded.flat
-target_link_libraries(flat_skin PUBLIC imlui::imlui)
-imlui_add_resources(flat_skin resources.lua NAME flat PRIVATE) # its fonts, e.g. at app:/flat/ or flat:/
-# ICONS: the icon pack its design names (Design::iconPack), linked with the skin; a pack of its own is declared with
-# imlui_add_icon_pack (below).
-imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin ICONS material)
+# Every *.cppm in skins/flat/ (the modules), its *.cpp (linked.cpp: the definitions, importing the generated
+# imlui.embedded.imlui_skin_flat) and skins/flat/resources.lua (its fonts). LINKS: the skin it derives from.
+# ICONS: the icon pack its design names (Design::iconPack), linked with the skin.
+imlui_skin(flat DIR skins/flat ICONS material LINKS imlui::skin_material)
 
 imlui_add_app(my_app main.cpp SKINS flat fluent) # flat first: the app's default design
 imlui_add_ui_tests(my_app_uitests SKINS flat fluent) # its UI tests draw with the same skins
 ```
 
-The build then generates the app's list of linked skins with `example::flatSkin` in it, the registry registers
+`imlui_skin(<name>)` makes the targets `imlui_skin_<name>_core` (the modules) and `imlui_skin_<name>` (what a program
+that chooses it links: the `.cpp` files and the files, embedded as `imlui.embedded.imlui_skin_<name>` or packed into
+`imlui_skin_<name>.pak`), and declares the skin with the defaults `MODULE <name>.skin` and `ENTRY ::<name>::linkedSkin`
+(an app's skin: the module `flat.skin`, the entry `flat::linkedSkin`; imlui's own skins are `imlui.skin.<name>.linked`
+and `imlui::<name>::linkedSkin`). Each can be named instead: `TARGET`, `MODULE`, `ENTRY` (an entry in another
+namespace: `MODULE example.flat_skin.linked ENTRY example::flatSkin`), `RESOURCES` (another manifest) and `BASE_DIR`
+(the folder the module file set is relative to; default the skin's folder). A skin with neither `.cpp` files nor
+`resources.lua` is one target, with `packages` and `mount` left null in its entry (the package test's
+`tests/package/consumer/src/skin/plain.cppm`, a `MaterialSkin` under another name, is one).
+
+`imlui_skin` is the convenient form of the lower-level declaration, `imlui_add_skin(<name> TARGET <target> MODULE
+<module> ENTRY <expression> [ICONS <pack>])`, which it calls once its targets exist. Use `imlui_add_skin` directly for a
+skin you build some other way (your own targets and `imlui_add_resources`, a prebuilt library): it only tells the
+build which target a program that chooses `<name>` links and which entry its generated list names.
+
+**A skin that links another** (`LINKS imlui::skin_material`, or any target that reaches a declared skin's) gets that
+skin's files with it: the build finds the declared skins a chosen skin's target links (through the targets those link,
+as they are when the program chooses its skins) and lists them in the program's `linkedBaseSkins()`. Their packages
+and mounts come with the program (`defaultConfig()`, the test harnesses, a packed build's and an APK's `.pak`
+archives), so a `MaterialSkin` subclass draws with Roboto even when the program doesn't choose `material`; their
+designs aren't registered, so `material` isn't a design such a program offers. Link the base skin when you declare
+yours (`LINKS`), not later with `target_link_libraries`, so the program sees it.
+
+The build then generates the app's list of linked skins with `flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
 function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
 app that doesn't name it links none of its code or files; listed first, it is the app's default design. A skin
 declared without `ICONS`, chosen alone (`SKINS flat`) and with no `ICONS` of the app's, would leave the program with
 no icon pack, so every control icon would draw as a placeholder: the configure stops with an error instead
-(`the skins chosen (flat) name no icon pack and ICONS adds none ...`). Give the skin `ICONS`, or the app `ICONS`. The definitions of `flat_linked.cppm`'s functions go in an
-implementation unit, as Fluent's `linked.cpp`, when they import the generated `imlui.embedded.*` module privately.
-In a packed build (`IMLUI_PACK_RESOURCES=ON`) the skin's files go to `<NAME>.pak` next to the executables, and
-`defaultConfig()` mounts every archive there; name the manifest `imlui_skin_<name>` (`NAME imlui_skin_flat`, as
-Fluent's is `imlui_skin_fluent`) and it mounts the archive only in the programs that link the skin, so a program
-built without it doesn't see its files even when another program's build put them in the same folder.
+(`the skins chosen (flat) name no icon pack and ICONS adds none ...`). Give the skin `ICONS`, or the app `ICONS`. In a
+packed build (`IMLUI_PACK_RESOURCES=ON`) the skin's files go to `imlui_skin_flat.pak` next to the executables, which
+`defaultConfig()` mounts only in the programs that link the skin, so a program built without it doesn't see its files
+even when another program's build put them in the same folder.
 
 **Pitfalls.**
 
 - A size function that ignores an argument the draw function uses (an icon, a fixed height, `##` hidden label
-  parts: measure `md::visibleLabel(label)`) makes the two disagree for some calls only.
+  parts: measure `widgets::visibleLabel(label)`) makes the two disagree for some calls only.
 - A `begin...`/`end...` pair half overridden, or an early return between ImGui pushes and pops, unbalances ImGui's
   stacks; ImGui asserts at the end of the frame.
-- The theme layer can't ask a skin: raw ImGui and the Material fallbacks follow the *design's* tokens, not an
-  override of `tokens()`. Put the metrics in `Design::tokens`, as "flat" does.
+- The theme layer can't ask a skin: raw ImGui follows the *design's* tokens, not an override of `tokens()`. Put the
+  metrics in `Design::tokens`, as "flat" does.
 - An icon name the skin draws but its pack lacks draws with the next pack, or the missing-icon placeholder. List
-  every name the skin draws in `iconNames()` (a control drawn by a `md::` body draws Material Icons' names: override
-  it, or pass your names where the `md::` helper takes them, as `FluentSkin` does for the sort arrows and the reveal
+  every name the skin draws in `iconNames()` (a control `MaterialSkin` draws draws Material Icons' names: override
+  it, or pass your names where a helper takes them, as `FluentSkin` does for the sort arrows and the reveal
   toggle); the conformance suite checks both.
 - A face the app's resources don't carry is logged (`theme.fonts.regular: ...`) and a built-in face is drawn
   instead; an icon font that can't be loaded is logged and its names draw with the other packs. Run the design once
@@ -2586,11 +2619,13 @@ There are two ways to add one:
   `imlui::removeIconPack(name)` takes it back (a test cleans up with it).
 - **As an add-on**, chosen in an app's CMake and carried only into the apps that link it, as imlui's packs are: a
   target with the font, the codepoints and the license in a manifest of their own, and a module whose entry is an
-  `imlui::LinkedIconPack` (`imlui.theme.linked_icons`), declared with `imlui_add_icon_pack`
-  (`src/imlui/icons/CMakeLists.txt` and `src/imlui/icons/fluent/` are the worked example):
+  `imlui::LinkedIconPack` (`imlui.theme.linked_icons`). One line builds and declares it from its folder,
+  `imlui_icon_pack(<name> [DIR <dir>])`, as `src/imlui/icons/fluent/` (`imlui_icon_pack(fluent)`) is the worked
+  example:
 
 ```cpp
-// mine_linked.cppm: what a program that links the pack lists (imlui.theme.linked_icons)
+// mine_linked.cppm: what a program that links the pack lists (imlui.theme.linked_icons), under names of the app's own
+// rather than the defaults (mine.icons, ::mine::linkedIconPack)
 export module example.icons.mine.linked;
 
 import std;
@@ -2606,21 +2641,23 @@ inline constexpr imlui::LinkedIconPack mineIcons{.name = "mine", .pack = &minePa
 ```
 
 ```cmake
-add_library(mine_icons STATIC)
-target_sources(mine_icons PUBLIC FILE_SET CXX_MODULES FILES mine_linked.cppm)
-target_sources(mine_icons PRIVATE mine_linked.cpp) # the definitions, importing imlui.embedded.imlui_icons_mine
-target_link_libraries(mine_icons PUBLIC imlui::imlui)
-imlui_add_resources(mine_icons resources.lua NAME imlui_icons_mine PRIVATE) # the font, codepoints, license
-imlui_add_icon_pack(mine TARGET mine_icons MODULE example.icons.mine.linked ENTRY example::mineIcons)
+# icons/mine/: mine_linked.cppm (the module), mine_linked.cpp (the definitions, importing
+# imlui.embedded.imlui_icons_mine) and resources.lua (the font, codepoints, license).
+imlui_icon_pack(mine DIR icons/mine MODULE example.icons.mine.linked ENTRY example::mineIcons)
 
 imlui_add_app(my_app main.cpp SKINS fluent ICONS mine) # Fluent's pack, then this one
 ```
 
-The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the packs were
-declared), `defaultConfig()` mounts its files, and `iconPacks()` lists it. Name the manifest `imlui_icons_<name>`: in
-a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons_<name>.pak` is then mounted only by the programs
-that link the pack. A skin that draws with the pack names it in its `imlui_add_skin(... ICONS mine)`, so choosing the
-skin links it, and in its `Design::iconPack`; its controls draw the pack's names and its `iconNames()` lists them,
+Its defaults are the target `imlui_icons_<name>`, the module `<name>.icons` and the entry `::<name>::linkedIconPack`
+(imlui's own packs: `imlui.icons.<name>.linked` and `imlui::<name>_icons::linkedIconPack`); the files are embedded as
+`imlui.embedded.imlui_icons_<name>`. A pack built some other way is declared with the lower-level
+`imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)`, which `imlui_icon_pack` calls.
+
+The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the program names
+them: its skins' packs in the skins' order, then its `ICONS`), `defaultConfig()` mounts its files, and `iconPacks()`
+lists it. In a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons_<name>.pak` is mounted only by the
+programs that link the pack. A skin that draws with the pack names it in its `imlui_skin(... ICONS mine)`, so choosing
+the skin links it, and in its `Design::iconPack`; its controls draw the pack's names and its `iconNames()` lists them,
 which the conformance suite checks for every skin it runs.
 
 ## The built-ins as examples
@@ -2658,11 +2695,12 @@ build/clang-debug/bin/imlui_gallery                               # the last pag
 - `src/main.cpp` is an import-only translation unit (per CODE_STYLE). It calls
   `defaultConfig(argc, argv, imlui::embedded::gallery::packages())` (no paths, the entry script is
   `app:/main.lua`), registers `Gauge` and the `backend` singleton, and starts the singleton's worker thread.
-- `src/gauge.cppm` (module `gallery.gauge`): **`Gauge`**, a Material arc gauge drawn with `md::strokeArc`,
-  `md::textTop` and `md::animate` (the other animation helpers: [Frame requests](#frame-requests)). Properties `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the
-  setter when the value rises past `0.9 * max`), method `reset()`, default property `value`. Clicking a gauge
-  advances it by a tenth of the range and calls `notify("value")`: the first gauge is bound with
-  `bind(s, "level")`, so the click writes `s.level`, and the slider and the other two gauges follow.
+- `src/gauge.cppm` (module `gallery.gauge`): **`Gauge`**, a Material arc gauge drawn with `draw::strokeArc`,
+  `draw::textTop` and `motion::animate` (the other animation helpers: [Frame requests](#frame-requests)). Properties
+  `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the setter when the value rises past `0.9 * max`),
+  method `reset()`, default property `value`. Clicking a gauge advances it by a tenth of the range and calls
+  `notify("value")`: the first gauge is bound with `bind(s, "level")`, so the click writes `s.level`, and the slider and
+  the other two gauges follow.
 - `src/system_info.cppm` (module `gallery.system_info`): **`SystemInfo`**, the singleton `backend`. Read-only
   `time`, `frame` and `load`, read/write `paused`, signal `onTick`, method `tick()`. A worker thread posts
   `tick()` to the main thread twice a second with `Engine::post`. The gallery pauses it while another page is

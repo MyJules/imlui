@@ -19,7 +19,7 @@ export namespace imlui {
 /// Two-way: value (written only when the user moves the slider: an untouched value keeps its exact double)
 ///
 /// `format` defaults to "%.0f" for stepSize >= 1, else "%.2f"; an invalid format is reported once and replaced
-/// (md::slider).
+/// (Skin::slider).
 class Slider final : public Element {
 public:
     static void declare(TypeBuilder<Slider>& type);

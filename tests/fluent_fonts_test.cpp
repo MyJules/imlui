@@ -17,6 +17,7 @@ import imlui.theme.typography;
 import imlui.skin.fluent.design;
 import imlui.skin.material.design;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -53,8 +54,11 @@ TEST(SystemFonts, NamesAreFilesOfTheFontFolder) {
 TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
     Theme t;
     t.fonts.regular = "app:/fonts/Mine.ttf";
-    EXPECT_EQ(designFonts(t), t.fonts);
-    EXPECT_EQ(designFonts(Theme{}), FontSet{});
+    // The theme's face, and Material's own (Roboto, in its skin's files) for the one it leaves unset.
+    EXPECT_EQ(designFonts(t).regular, "app:/fonts/Mine.ttf");
+    EXPECT_EQ(designFonts(t).medium, material::mediumFont);
+    EXPECT_EQ(designFonts(Theme{}).regular, material::regularFont);
+    EXPECT_EQ(designFonts(Theme{}).medium, material::mediumFont);
     applyTheme("theme {}");
     EXPECT_EQ(activeIconPack(), "material");
     EXPECT_EQ(iconGlyph("home").pack, "material");
@@ -148,13 +152,42 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
 TEST_F(FluentFontsTest, BundlesTheCommonFluentIcons) {
     applyTheme(R"(theme { design = "fluent" })");
     ASSERT_NE(iconPackFont("fluent"), nullptr);
-    for (const char* name :
-         {"add",          "checkmark",     "dismiss",          "chevron_down", "chevron_up",   "chevron_left",
-          "chevron_right", "home",         "search",           "settings",     "navigation",   "delete",
-          "edit",         "info",          "warning",          "error_circle", "heart",        "star",
-          "person",       "folder",        "mail",             "calendar_ltr", "eye",          "copy",
-          "arrow_left",   "arrow_right",   "more_vertical",    "more_horizontal", "arrow_clockwise", "arrow_download",
-          "arrow_upload", "share",         "lock_closed",      "alert",        "question_circle", "image_off"})
+    for (const char* name : {"add",
+                             "checkmark",
+                             "dismiss",
+                             "chevron_down",
+                             "chevron_up",
+                             "chevron_left",
+                             "chevron_right",
+                             "home",
+                             "search",
+                             "settings",
+                             "navigation",
+                             "delete",
+                             "edit",
+                             "info",
+                             "warning",
+                             "error_circle",
+                             "heart",
+                             "star",
+                             "person",
+                             "folder",
+                             "mail",
+                             "calendar_ltr",
+                             "eye",
+                             "copy",
+                             "arrow_left",
+                             "arrow_right",
+                             "more_vertical",
+                             "more_horizontal",
+                             "arrow_clockwise",
+                             "arrow_download",
+                             "arrow_upload",
+                             "share",
+                             "lock_closed",
+                             "alert",
+                             "question_circle",
+                             "image_off"})
         for (const float px : {16.0f, 20.0f, 24.0f}) {
             const unsigned code = iconPackCode("fluent", name, px);
             EXPECT_NE(code, 0u) << name << " " << px;

@@ -17,6 +17,7 @@ import imlui.ui.elements.table;
 import imlui.widgets.table;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.skin.material;
 
 namespace tabletest {
 
@@ -288,8 +289,8 @@ TEST_F(TableTest, WithoutSelectionAClickOnlyTells) {
     EXPECT_LUA("got == 1 and (t.currentRow or 0) == 0");
 }
 
-// A Dialog's content is right in its popup, where ImGui's Selectable closes the popup it is clicked in: the dialog would
-// open again on the next frame, without its focus.
+// A Dialog's content is right in its popup, where ImGui's Selectable closes the popup it is clicked in: the dialog
+// would open again on the next frame, without its focus.
 TEST_F(TableTest, AClickOnARowLeavesTheDialogItIsInOpen) {
     run(R"(s, closed = state { open = true }, 0
            root = Column { Dialog { title = "Files", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,

@@ -50,7 +50,7 @@ namespace {
 /// A pill `thickness` pixels high along the bottom of [x0, x1] at `bottom`.
 void drawBar(ImDrawList* dl, float x0, float x1, float bottom, float thickness, Color color) {
     if (x1 - x0 < 1.0f) return;
-    md::fillRoundRect(dl, {x0, bottom - thickness}, {x1, bottom}, thickness * 0.5f, color);
+    draw::fillRoundRect(dl, {x0, bottom - thickness}, {x1, bottom}, thickness * 0.5f, color);
 }
 
 } // namespace
@@ -85,7 +85,7 @@ void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
     const State state = tab.pressed ? State::Pressed : tab.hovered ? State::Hover : State::Rest;
     const float radius = controlRadius(look);
     if (state != State::Rest)
-        md::fillRoundRect(dl, tab.min, tab.max, radius, controlColors(look, Fill::Subtle, state).fill);
+        draw::fillRoundRect(dl, tab.min, tab.max, radius, controlColors(look, Fill::Subtle, state).fill);
     // The pending indicator: where a hovered or pressed unselected tab's would be.
     if (!tab.selected && state != State::Rest) {
         const float inset = std::min(dp(tabIndicatorInset), (tab.max.x - tab.min.x) * 0.25f);
@@ -96,17 +96,19 @@ void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
     const TabColors colors = tabColors(look, state, tab.selected);
     const TextStyle style = tab.selected ? tabSelectedStyle : bodyStyle;
     // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
-    const float room = tab.labelMax - tab.labelMin, w = md::measure(style, tab.label).x;
+    const float room = tab.labelMax - tab.labelMin, w = draw::measure(style, tab.label).x;
     const float x = w < room ? std::round(tab.labelMin + (room - w) * 0.5f) : tab.labelMin;
-    md::drawTextFit(dl, style, {x, md::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, colors.label, tab.label);
+    draw::drawTextFit(dl, style, {x, draw::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, colors.label,
+                      tab.label);
     if (tab.closeButton) {
         const ImVec2 center{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            md::fillRoundRect(dl, {center.x - side * 0.5f - dp(2), center.y - side * 0.5f - dp(2)},
-                              {center.x + side * 0.5f + dp(2), center.y + side * 0.5f + dp(2)}, radius,
-                              controlColors(look, Fill::Subtle, tab.closePressed ? State::Pressed : State::Hover).fill);
-        md::drawIcon(dl, "dismiss", center, std::min(side / dp(1.0f), iconSize(look) - 4.0f), colors.label);
+            draw::fillRoundRect(
+                dl, {center.x - side * 0.5f - dp(2), center.y - side * 0.5f - dp(2)},
+                {center.x + side * 0.5f + dp(2), center.y + side * 0.5f + dp(2)}, radius,
+                controlColors(look, Fill::Subtle, tab.closePressed ? State::Pressed : State::Hover).fill);
+        draw::drawIcon(dl, "dismiss", center, std::min(side / dp(1.0f), iconSize(look) - 4.0f), colors.label);
     }
     if (tab.focused) {
         // Inside the tab: its tab bar clips what lies outside.

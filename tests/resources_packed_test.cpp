@@ -18,6 +18,7 @@ import imlui.resources.pak_mount;
 import imlui.resources.package;
 import imlui.app.config;
 import imlui.embedded.imlui;
+import imlui.skin.material.linked;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.platform.app_assets;
@@ -778,7 +779,7 @@ TEST(PackedResources, OnlyDirectoriesMayChange) {
 
 // ------------------------------------------------------------------ the library's own embedded files
 
-TEST(EmbeddedLibrary, CarriesTheLuaSideAndTheFonts) {
+TEST(EmbeddedLibrary, CarriesTheLuaSide) {
     Resources res;
     embedded::imlui::mount(res);
     EXPECT_EQ(text(res.read("imlui:/imlui.lua")), readSource(std::string{IMLUI_RESOURCES_DIR} + "/imlui.lua"));
@@ -791,20 +792,28 @@ TEST(EmbeddedLibrary, CarriesTheLuaSideAndTheFonts) {
         ++parts;
     }
     EXPECT_GT(parts, 0);
+    // No fonts: every face is a skin's (below).
+    EXPECT_FALSE(res.exists("imlui:/fonts/Roboto-Regular.ttf"));
+    EXPECT_TRUE(res.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
+}
+
+// A skin's fonts, as the Material skin carries them (imlui.embedded.imlui_skin_material).
+TEST(EmbeddedLibrary, ASkinCarriesItsFonts) {
+    Resources res;
+    material::mount(res);
     for (const char* font : {"Roboto-Regular.ttf", "Roboto-Medium.ttf"})
         EXPECT_EQ(text(res.read(std::string{"imlui:/fonts/"} + font)),
                   readSource(std::string{IMLUI_FONT_DIR} + "/" + font))
             << font;
-    EXPECT_TRUE(res.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
-    const auto packages = embedded::imlui::packages();
-    ASSERT_EQ(packages.size(), 2U);
-    if (!libraryEmbedded) { // the source folders, or imlui.pak, mounted by mount()
-        EXPECT_EQ(packages[1].files, nullptr);
-        EXPECT_EQ(packages[1].sourceDir.empty(), libraryPacked);
+    const auto packages = material::packages();
+    ASSERT_EQ(packages.size(), 1U);
+    if (!libraryEmbedded) { // the source folder, or imlui_skin_material.pak, mounted by mount()
+        EXPECT_EQ(packages[0].files, nullptr);
+        EXPECT_EQ(packages[0].sourceDir.empty(), libraryPacked);
         return;
     }
-    // Text and fonts are worth compressing.
-    const auto* fonts = dynamic_cast<const PackedMount*>(packages[1].files.get());
+    // Fonts are worth compressing.
+    const auto* fonts = dynamic_cast<const PackedMount*>(packages[0].files.get());
     ASSERT_NE(fonts, nullptr);
     for (const auto& e : fonts->entries())
         if (e.path.ends_with(".ttf")) EXPECT_TRUE(e.compressed) << e.path;
@@ -833,14 +842,14 @@ void writeFile(const std::filesystem::path& file, std::span<const std::byte> byt
 
 TEST(EmbeddedLibrary, PackagesNameTheirMountPointAndSourceFolder) {
     const std::vector<ResourcePackage> packages = embedded::imlui::packages();
-    ASSERT_EQ(packages.size(), 2U); // src/resources/resources.lua: src/resources/ and the fonts
+    ASSERT_EQ(packages.size(), 1U); // src/resources/resources.lua: src/resources/ (the fonts are the skins')
     const ResourcePackage& lua = packages[0];
     EXPECT_EQ(lua.mountPoint, "imlui:/");
     EXPECT_EQ(lua.files, embedded::imlui::packages()[0].files); // one mount per group, shared by every caller
     // The source folder is baked in only with IMLUI_DEV_PATHS=ON.
     if (!lua.sourceDir.empty())
         EXPECT_TRUE(std::filesystem::equivalent(std::filesystem::path{lua.sourceDir}, IMLUI_RESOURCES_DIR));
-    const ResourcePackage& fonts = packages[1];
+    const ResourcePackage fonts = material::packages()[0]; // a skin's fonts
     EXPECT_EQ(fonts.mountPoint, "imlui:/fonts/");
     if (!fonts.sourceDir.empty())
         EXPECT_TRUE(std::filesystem::equivalent(std::filesystem::path{fonts.sourceDir}, IMLUI_FONT_DIR));
@@ -876,7 +885,7 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     // Not embedded (dev builds), the library's source folders are its only copy, mounted despite IMLUI_DEV_PATHS=0.
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
-    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf")); // the linked Fluent skin's
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf"));            // the linked Fluent skin's
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/MaterialIconsRound-Regular.otf")); // the linked packs'
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
     EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its add-ons and the app: no folders

@@ -25,7 +25,7 @@ local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
   ui.theme {
       design    = "material",   -- the skin that draws the controls: one the build chose (SKINS) or the app registered; default: the first SKINS names
       tokens    = { controlHeight = 32, controlRadius = 4 },  -- override the design's metrics (Fluent draws with them)
-      preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
+      preset    = "design",     -- or "imgui-dark" | "imgui-light" | "imgui-classic"
       seed      = "#6750A4",    -- Material 3 scheme is generated from this color
       dark      = true,         -- or "system": the OS's light or dark mode, followed when it changes
       dynamicColor = true,      -- Android 12+: the scheme from the system's (wallpaper) colors; elsewhere the seed's
@@ -35,7 +35,7 @@ local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
       colors    = { primary = "#FF5722", surface = "#101010" },   -- override any role
       imgui     = { WindowBg = "#000000" },                      -- override raw ImGuiCol_*
       style     = { FrameRounding = 6, ItemSpacing = { 10, 6 } }, -- override raw ImGuiStyle fields
-      fonts     = {                     -- resource names, full or relative to this script's folder; unset: Roboto
+      fonts     = {                     -- resource names, full or relative to this script's folder; unset: the design's
           regular  = "app:/fonts/Inter-Regular.ttf",   -- type-scale faces
           medium   = "fonts/Inter-Medium.ttf",
           fallback = { "app:/fonts/NotoSansJP.otf" },  -- merged into every text font for missing glyphs

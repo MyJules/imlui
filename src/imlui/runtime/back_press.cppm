@@ -2,10 +2,11 @@
 // Browser Back key on a desktop. One press does one thing, the first that applies, innermost first:
 //
 //   1. a shortcut("AppBack", fn) the app bound takes it before anything else (ui.shortcut, at the start of the frame);
-//   2. while the tree renders, the top-most surface that closes on Escape closes: a Dialog (md::modalCloseRequested),
-//      a ModalNavigationDrawer (md::beginModalDrawer), a BottomSheet (md::beginBottomSheetWindow), each through
-//      dismissPressed(), with the same conditions as for
-//      Escape (no popup over it, not inert), and not while a text field is being typed in;
+//   2. while the tree renders, the top-most surface that closes on Escape closes: a Dialog
+//   (widgets::modalCloseRequested),
+//      a ModalNavigationDrawer (widgets::beginModalDrawerWindow), a BottomSheet (widgets::beginBottomSheetWindow), each
+//      through dismissPressed(), with the same conditions as for Escape (no popup over it, not inert), and not while a
+//      text field is being typed in;
 //   3. at the end of the frame (finishFrame(), the host calls it after the tree and the overlays): an active text
 //      field stops being edited, else the top popup closes if it isn't modal (a menu, a ComboBox's list, a flyout),
 //      as ImGui's Escape does; a modal popup left open (a dialog that can't close now) keeps the press;

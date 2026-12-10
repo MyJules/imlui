@@ -6,10 +6,11 @@
 // @ 38% content) instead of ImGui's global alpha.
 //
 // Inert scopes (beginInert): items take no input, through the same item flag, but don't look disabled: an element
-// that plays its `exit` (imlui.types.presence) fades out as it was. The flag can't tell them apart, so a scope remembers
-// ImGui's disabled stack depth when it began: the items look disabled only inside a BeginDisabled() opened since (or
-// one the scope began in). The disabled flag doesn't release an item that is active already (a focused TextField
-// would keep typing): an active item submitted inside the scope (ImGui's ActiveIdIsAlive) is released when it ends.
+// that plays its `exit` (imlui.types.presence) fades out as it was. The flag can't tell them apart, so a scope
+// remembers ImGui's disabled stack depth when it began: the items look disabled only inside a BeginDisabled() opened
+// since (or one the scope began in). The disabled flag doesn't release an item that is active already (a focused
+// TextField would keep typing): an active item submitted inside the scope (ImGui's ActiveIdIsAlive) is released when it
+// ends.
 export module imlui.widgets.theme_access;
 
 import std;
@@ -19,7 +20,7 @@ import imlui.color;
 import imlui.theme.scheme;
 import imlui.theme.theme;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Color scheme of the current theme.
 [[nodiscard]] const Scheme& scheme();
@@ -51,11 +52,11 @@ void restoreInertDepth(std::size_t depth);
 [[nodiscard]] Color disabledContent();
 [[nodiscard]] Color disabledContainer();
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 const Scheme& scheme() { return theme().scheme; }
 const Theme::Shape& shape() { return theme().shape; }
@@ -121,4 +122,4 @@ void restoreInertDepth(std::size_t depth) {
 Color disabledContent() { return scheme().onSurface.withAlpha(0.38f); }
 Color disabledContainer() { return scheme().onSurface.withAlpha(0.12f); }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

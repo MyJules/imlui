@@ -2,7 +2,8 @@
 //
 // A runtime service, like the clock and the frame requests it uses: the common props that ease (imlui.types.transition,
 // imlui.types.presence, imlui.types.props, the property sync of imlui.types.registry) and the widgets and skins all
-// step their motion here. imlui.widgets.animation re-exports it with the widgets' own state layer (md::stateLayer).
+// step their motion here (namespace imlui::motion). The Material skin's imlui.skin.material.animation re-exports it
+// with its state layer.
 //
 // Every function here is called every frame with the value's current target, keyed by an ImGuiID, and returns this
 // frame's value: the widget keeps no state of its own, and a target that changes mid-way just bends the motion. They
@@ -22,7 +23,7 @@ import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 
-export namespace imlui::md {
+export namespace imlui::motion {
 
 /// The settling distances of animate() and spring(). A fraction (an opacity, a 0..1 progress) needs a fine one to end
 /// without a visible step; a length doesn't: with the fraction's, a tab indicator sliding 300px kept requesting frames
@@ -118,11 +119,11 @@ void forget(ImGuiID id);
 /// Frames a value of these functions is kept without being asked for.
 inline constexpr int animateKeepFrames = 600;
 
-} // namespace imlui::md
+} // namespace imlui::motion
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::motion {
 
 namespace {
 
@@ -477,11 +478,11 @@ std::optional<float> valueOf(ImGuiID id) {
 namespace {
 
 // The cache registry (imlui.diag.cache_registry): its size and bound.
-/// The animated values of both skins (md::animate, md::tween, md::spring; Fluent's motion and state fades).
+/// The animated values of both skins (motion::animate, motion::tween, motion::spring; Fluent's motion and state fades).
 const bool registeredValues =
     diag::registerCache("animation.values", diag::Bound::age(animateKeepFrames),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = animated.byId.size()}; });
 
 } // namespace
 
-} // namespace imlui::md
+} // namespace imlui::motion

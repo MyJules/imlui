@@ -90,8 +90,8 @@ the design changes is data the theme layer reads.
    `imlui.skin.material.design`), registered by the registry through `registerSkin(name, design, factory)` like
    Fluent's. The theme layer keeps only the fallback design's name, `"material"`, and a neutral `Design{}` it applies
    before any design is registered; no `Design` field means "Material" when empty any more. `design_isolation_test`
-   checks Material's folder the same way, with its listed exceptions. A skin's controls still fall back to Material's:
-   the `Skin` base class's bodies are the `md::` widgets.
+   checks Material's folder the same way, with its listed exceptions. (Since step 9 the `Skin` base class is abstract
+   and Material's controls are its own skin's.)
 4. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
    box's steppers, the dropdown's rows and the color field's hex box are drawn through `skin()`
    (`md::NestedControls`), not `md::` directly, so a skin restyles them without overriding the composite.
@@ -119,9 +119,15 @@ the design changes is data the theme layer reads.
    the others; `"pack:name"` is that pack's glyph; a name nothing draws is a placeholder box and warns once in a dev
    build. Each skin draws its own pack's names and lists them (`Skin::iconNames()`), which the conformance suite
    checks ([Icons](theming.md#icons)).
-9. **Material optional.** *Next*: Material's skin an add-on like Fluent (`imlui_skin_material`), so a Fluent-only app
-   carries neither Material's controls' design data nor Roboto. It is already chosen like any skin (a Fluent-only
-   program doesn't register it) and its pack is optional (step 8); what's left is moving its code out of the core.
+9. **Material optional.** *Done* ([changelog](changelog.md)): Material's skin is an add-on like Fluent
+   (`imlui_skin_material`, `imlui::skin_material`, with Roboto in its own files and `imlui_skin_material.pak`), so a
+   Fluent-only app carries neither Material's controls nor its design data nor Roboto. The `Skin` base class is
+   abstract (`MaterialSkin` and `FluentSkin` implement every control; an app's skin derives from one of them); what
+   the skins share stays in the core under neutral names (`imlui::draw`, `imlui::text`, `imlui::motion`,
+   `imlui::layout`, `imlui::widgets`), and the core names no font (the default design's faces, else ImGui's own).
+   `design_isolation_test` keeps the core from naming Material. Skins and icon packs are found by folder, each built
+   and declared by one line (`imlui_skin(<name> ICONS <pack>)`, `imlui_icon_pack(<name>)`), and the installed
+   package's declarations are generated.
 10. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 

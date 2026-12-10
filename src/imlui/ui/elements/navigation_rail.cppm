@@ -126,13 +126,13 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     // Along the safe area's left edge (a cutout or a system bar there, in landscape), the rail owns that inset: its
     // background goes on under it, and under the top and bottom insets it touches; its destinations stay inside.
     const auto [bgMin, bgMax] =
-        md::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.top = true, .bottom = true, .left = true});
+        layout::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.top = true, .bottom = true, .left = true});
     ImDrawList* dl = frame.drawList();
     const bool bleeds = bgMin.x != p.x || bgMin.y != p.y || bgMax.y != p.y + h;
     if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
-    md::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
+    draw::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
     if (bleeds) dl->PopClipRect();
-    md::pushSurface(bg);
+    widgets::pushSurface(bg);
 
     float y = p.y + frame.dp(12);
     frame.withElementProp("header", [&](Frame::Child& header) {
@@ -149,9 +149,8 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     ImGui::SetCursorScreenPos({p.x, y});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
-    const bool visible =
-        ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoBackground | scrollbarFlags(std::nullopt));
+    const bool visible = ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None,
+                                           ImGuiWindowFlags_NoBackground | scrollbarFlags(std::nullopt));
     windows::note();
     ImGui::PopStyleVar(2);
     // Clipped away (scrolled out of view): the destinations aren't rendered, so their sizes in the layout cache stay
@@ -188,7 +187,7 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     }
     drawScrollIndicator(std::nullopt);
     ImGui::EndChild();
-    md::popSurface();
+    widgets::popSurface();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});
 }

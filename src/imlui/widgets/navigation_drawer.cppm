@@ -13,29 +13,24 @@ import imlui.runtime.animation;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
-/// Modal navigation drawer driven by `*open`. It covers the main viewport with a 32% scrim and slides a
-/// surfaceContainerLow sheet, `width` dp wide (at most 80% of the viewport), in from the left. Clicking the scrim
-/// or pressing Escape or Back sets `*open` to false; the sheet then slides out. Returns true while the sheet's
-/// contents should be rendered (a scrolling region with 12dp padding); then call endModalDrawer().
-bool beginModalDrawer(const char* id, bool* open, float width = 360.0f);
 void endModalDrawer();
 
 /// How a modal drawer slides: in over `enterSeconds` along `enterCurve`, out over `exitSeconds` along `exitCurve` (a
 /// skin's motion). Without one, Material's: an exponential approach, eased out.
 struct DrawerMotion {
     float enterSeconds = 0.25f;
-    CubicBezier enterCurve{};
+    motion::CubicBezier enterCurve{};
     float exitSeconds = 0.25f;
-    CubicBezier exitCurve{};
+    motion::CubicBezier exitCurve{};
 };
 
 /// Where a modal drawer is in its slide, from beginModalDrawerWindow().
 struct ModalDrawerFrame {
-    float t = 0.0f;                   ///< how far it is open, 0..1 (animated)
-    ImVec2 viewportMin, viewportMax;  ///< the main viewport, which the window covers
-    ImVec2 sheetMin, sheetMax;        ///< the sheet, slid in from the left by `t` (eased)
+    float t = 0.0f;                  ///< how far it is open, 0..1 (animated)
+    ImVec2 viewportMin, viewportMax; ///< the main viewport, which the window covers
+    ImVec2 sheetMin, sheetMax;       ///< the sheet, slid in from the left by `t` (eased)
     /// The sheet's contents: the sheet less the safe area's insets it covers (a phone's status bar above, its
     /// navigation bar below, a cutout on the left), which its background reaches under. The sheet itself on a desktop.
     ImVec2 contentMin, contentMax;
@@ -43,17 +38,18 @@ struct ModalDrawerFrame {
 /// beginModalDrawer()'s behaviour, shared with the other skins' drawers: slides the sheet (`width` dp, at most 80% of
 /// the viewport) by `*open`, and begins the window over the viewport, focused when it appears. A click on the scrim
 /// right of the sheet, or Escape or Back (unless a popup over the drawer takes it), sets `*open` to false, unless it is
-/// inert (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
+/// inert (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and
+/// the sheet, then calls beginModalDrawerSheet().
 [[nodiscard]] std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width,
                                                                      const DrawerMotion* motion = nullptr);
 /// Begins the sheet's scrolling region, `padding` inside it, over `surface` (pushSurface()); endModalDrawer() ends it.
 void beginModalDrawerSheet(const ModalDrawerFrame& f, float padding, Color surface);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width,
                                                        const DrawerMotion* motion) {
@@ -62,9 +58,9 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     const ImGuiID shownKey = key + 1;
     windows::noteStorage(shownKey);
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
-    const float t = motion ? tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
-                                   *open ? motion->enterCurve : motion->exitCurve)
-                           : animate(key, *open ? 1.0f : 0.0f, 16.0f);
+    const float t = motion ? motion::tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
+                                           *open ? motion->enterCurve : motion->exitCurve)
+                           : motion::animate(key, *open ? 1.0f : 0.0f, 16.0f);
     if (t <= 0.0f) {
         st->SetBool(shownKey, false);
         return std::nullopt;
@@ -128,19 +124,6 @@ void beginModalDrawerSheet(const ModalDrawerFrame& f, float padding, Color surfa
     pushSurface(surface);
 }
 
-bool beginModalDrawer(const char* id, bool* open, float width) {
-    const Scheme& s = scheme();
-    const std::optional<ModalDrawerFrame> f = beginModalDrawerWindow(id, open, width);
-    if (!f) return false;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f, s.scrim.withAlpha(0.32f * f->t));
-    const float radius = dp(shape().large);
-    drawShadow(dl, f->sheetMin, f->sheetMax, radius, f->t);
-    fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundRight);
-    beginModalDrawerSheet(*f, dp(12), s.surfaceContainerLow);
-    return true;
-}
-
 void endModalDrawer() {
     popSurface();
     ImGui::EndChild();
@@ -148,4 +131,4 @@ void endModalDrawer() {
     ImGui::End();
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

@@ -10,10 +10,10 @@
 // `fillWidth = true`) share what the others leave of that width, as in a Row: a fill splits a start group from an end
 // group.
 //
-// Content taller than the dialog may be (md::modalMaxHeight(): 90% of the work area, the safe area above the on-screen
-// keyboard) scrolls between the title and the actions, which stay where they are, as Material 3's and Fluent 2's
-// dialogs do. While it fits, it renders in the dialog's own window as before, and the dialog fits it exactly. Once it
-// doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
+// Content taller than the dialog may be (widgets::modalMaxHeight(): 90% of the work area, the safe area above the
+// on-screen keyboard) scrolls between the title and the actions, which stay where they are, as Material 3's and Fluent
+// 2's dialogs do. While it fits, it renders in the dialog's own window as before, and the dialog fits it exactly. Once
+// it doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
 // frame on in a child window between them, as tall as the room they leave; it goes back once its content fits again.
 // The child window spans the dialog's whole width (the content keeps its padding inside it), so the scrollbar or the
 // overlay thumb is at the dialog's edge, and the dialog is still as wide as the content. Its items keep the IDs they
@@ -126,7 +126,7 @@ private:
     /// gap included), pixels.
     float m_contentWidth = 0.0f;
     float m_actionsHeight = 0.0f;
-    /// The popup's window name (md::scopedWindowName: the title, and an ID from the element's scope), made again
+    /// The popup's window name (widgets::scopedWindowName: the title, and an ID from the element's scope), made again
     /// only when the title or the scope (m_nameScope, the ID it hashes) changed: a dialog renders, closed too, on
     /// every frame, and formatting the name allocates.
     std::string m_name;
@@ -192,7 +192,7 @@ bool otherModalAtThisLevel(ImGuiID id) {
 void Dialog::render(Frame& frame) {
     bool open = m_open;
     if (const ImGuiID scope = ImGui::GetID("dlg"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
-        m_name = md::scopedWindowName(m_title, "dlg"); // its ID part is this same GetID("dlg")
+        m_name = widgets::scopedWindowName(m_title, "dlg"); // its ID part is this same GetID("dlg")
         m_nameScope = scope;
         m_nameTitle = m_title;
     }
@@ -219,7 +219,7 @@ void Dialog::render(Frame& frame) {
         const float left = start.x;
         // The room for the content: the dialog's tallest, less its padding, the title above and the actions below.
         const auto room = [&] {
-            return window->DC.CursorStartPos.y + md::modalMaxHeight() - 2.0f * window->WindowPadding.y - start.y -
+            return window->DC.CursorStartPos.y + widgets::modalMaxHeight() - 2.0f * window->WindowPadding.y - start.y -
                    m_actionsHeight;
         };
         float contentHeight = 0.0f;
@@ -324,7 +324,7 @@ float Dialog::renderScrolling(Frame& frame, float left, float height) {
     if (const Skin::DialogActionsChrome chrome = skin().dialogActionsChrome(); chrome.dividerSize > 0.0f) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float x0 = left - pad, x1 = left + width + pad, t = chrome.dividerSize;
-        const ImU32 color = md::col(chrome.divider);
+        const ImU32 color = widgets::col(chrome.divider);
         if (scrollY >= 1.0f) dl->AddRectFilled({x0, top.y}, {x1, top.y + t}, color);
         if (scrollY <= scrollMaxY - 1.0f) dl->AddRectFilled({x0, top.y + height - t}, {x1, top.y + height}, color);
     }

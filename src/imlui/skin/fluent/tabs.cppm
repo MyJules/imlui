@@ -1,5 +1,5 @@
-// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for md::tabs. The two Material variants are TabList's two
-// rectangular appearances:
+// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for Skin::tabs. The two Material variants are TabList's
+// two rectangular appearances:
 //
 //   primary   -> `transparent` (TabList's default): no fill; a hovered or pressed tab shows the pending indicator
 //                (neutralStroke1Hover / Pressed) where the selected one has its active indicator.
@@ -26,11 +26,10 @@ import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
-import imlui.widgets.tabs;
 
 export namespace imlui::fluent {
 
-/// Draws a tab bar (md::tabs' parameters); returns true when the user picked another tab.
+/// Draws a tab bar (Skin::tabs' parameters); returns true when the user picked another tab.
 bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
           float width);
 /// The size tabs() takes with the same arguments.
@@ -81,7 +80,7 @@ TabsLayout tabsLayout(const Look& look, const std::vector<TabInfo>& items, float
     for (const TabInfo& t : items)
         widest = std::max(widest, tabContent(look, t, tabSelectedStyle).width);
     const float n = static_cast<float>(std::max<std::size_t>(1, items.size()));
-    l.w = md::itemWidth(width, (widest + 2.0f * dp(tabPaddingX)) * n);
+    l.w = layout::itemWidth(width, (widest + 2.0f * dp(tabPaddingX)) * n);
     l.h = controlHeight(look) + dp(barExtra * look.tokens.density);
     l.tabW = l.w / n;
     return l;
@@ -103,7 +102,7 @@ Color indicatorColor(const Look& look, State state, bool selected) {
 void drawBar(ImDrawList* dl, float x0, float x1, float bottom, Color color) {
     if (x1 - x0 < 1.0f) return;
     const float th = std::max(1.0f, std::round(dp(tabIndicatorThickness)));
-    md::fillRoundRect(dl, {x0, bottom - th}, {x1, bottom}, th * 0.5f, color);
+    draw::fillRoundRect(dl, {x0, bottom - th}, {x1, bottom}, th * 0.5f, color);
 }
 
 } // namespace
@@ -158,7 +157,7 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         const State state = stateOf(item);
         const ImVec2 b{a.x + l.tabW, a.y + l.h};
 
-        if (secondary) md::fillRoundRect(dl, a, b, radius, controlColors(look, Fill::Subtle, state).fill);
+        if (secondary) draw::fillRoundRect(dl, a, b, radius, controlColors(look, Fill::Subtle, state).fill);
         // The pending indicator: where a hovered or pressed unselected tab's would be.
         if (!sel && (state == State::Hover || state == State::Pressed))
             drawBar(dl, a.x + inset, b.x - inset, b.y, indicatorColor(look, state, false));
@@ -168,9 +167,9 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         // A label wider than its tab is clipped to it rather than running into the next one.
         dl->PushClipRect(a, b, true);
         const float x = std::round(a.x + (l.tabW - c.width) * 0.5f), cy = a.y + l.h * 0.5f;
-        if (c.iconPx > 0) md::drawIcon(dl, c.icon, {x + c.iconPx * 0.5f, cy}, c.iconDp, colors.icon);
+        if (c.iconPx > 0) draw::drawIcon(dl, c.icon, {x + c.iconPx * 0.5f, cy}, c.iconDp, colors.icon);
         if (!c.text.empty())
-            md::drawText(dl, style, {x + c.iconPx + c.gap, md::textTop(style, cy)}, colors.label, c.text);
+            draw::drawText(dl, style, {x + c.iconPx + c.gap, draw::textTop(style, cy)}, colors.label, c.text);
         dl->PopClipRect();
         if (item.focused) ring = std::pair{a, b};
         if (sel) {
@@ -185,10 +184,10 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         const ImGuiID key = ImGui::GetID("##ind");
         const float scale = dpiScale();
         // v9's TabList: the indicator slides over durationSlow along curveDecelerateMax.
-        const float x0 =
-            p.x + dp(md::tween(key, indicator->first / scale, motion::durationSlow, motion::curveDecelerateMax));
-        const float x1 =
-            p.x + dp(md::tween(key + 1, indicator->second / scale, motion::durationSlow, motion::curveDecelerateMax));
+        const float x0 = p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
+        const float x1 = p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
         drawBar(dl, x0, x1, p.y + l.h, indicatorColor(look, selectedState, true));
     }
     if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);

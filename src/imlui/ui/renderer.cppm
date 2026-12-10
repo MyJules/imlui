@@ -221,8 +221,8 @@ private:
     /// The memos above in the cache registry (imlui.diag.cache_registry), for as long as this renderer lives.
     std::vector<diag::CacheRegistration> m_registrations;
     std::uint64_t m_provisional = 0; ///< noteProvisional() calls
-    int m_convergeAsked = -1; ///< the last frame requestConvergeFrame() ran on
-    int m_convergeStreak = 0; ///< consecutive frames it ran on, up to that one
+    int m_convergeAsked = -1;        ///< the last frame requestConvergeFrame() ran on
+    int m_convergeStreak = 0;        ///< consecutive frames it ran on, up to that one
 };
 
 } // namespace imlui
@@ -235,27 +235,27 @@ using luaui::Node;
 
 namespace {
 
-/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard, md::beginInert) to their depth before an
-/// element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these,
-/// and a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
-class MaterialStacksGuard {
+/// Restores the widgets' own stacks (widgets::pushSurface, widgets::beginCard, widgets::beginInert) to their depth
+/// before an element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but
+/// not these, and a stale surface would color what renders after it (widgets::surfaceColor) for the rest of the frame.
+class WidgetStacksGuard {
 public:
-    MaterialStacksGuard() = default;
-    ~MaterialStacksGuard() {
+    WidgetStacksGuard() = default;
+    ~WidgetStacksGuard() {
         if (std::uncaught_exceptions() == m_exceptions) return;
-        md::restoreSurfaceDepth(m_surfaces);
-        md::restoreCardDepth(m_cards);
-        md::restoreInertDepth(m_inert);
+        widgets::restoreSurfaceDepth(m_surfaces);
+        widgets::restoreCardDepth(m_cards);
+        widgets::restoreInertDepth(m_inert);
     }
-    MaterialStacksGuard(const MaterialStacksGuard&) = delete;
-    MaterialStacksGuard& operator=(const MaterialStacksGuard&) = delete;
-    MaterialStacksGuard(MaterialStacksGuard&&) = delete;
-    MaterialStacksGuard& operator=(MaterialStacksGuard&&) = delete;
+    WidgetStacksGuard(const WidgetStacksGuard&) = delete;
+    WidgetStacksGuard& operator=(const WidgetStacksGuard&) = delete;
+    WidgetStacksGuard(WidgetStacksGuard&&) = delete;
+    WidgetStacksGuard& operator=(WidgetStacksGuard&&) = delete;
 
 private:
-    std::size_t m_surfaces = md::surfaceDepth();
-    std::size_t m_cards = md::cardDepth();
-    std::size_t m_inert = md::inertDepth();
+    std::size_t m_surfaces = widgets::surfaceDepth();
+    std::size_t m_cards = widgets::cardDepth();
+    std::size_t m_inert = widgets::inertDepth();
     int m_exceptions = std::uncaught_exceptions();
 };
 
@@ -370,9 +370,8 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     const auto add = [&](const char* name, diag::Bound bound, auto size) {
         m_registrations.emplace_back(name, bound, [size](const diag::CacheContext&) { return size(); });
     };
-    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] {
-        return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()};
-    });
+    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames),
+        [this] { return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()}; });
     add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] {
         const TrackedStates::Size size = m_pointer.trackedSize() + m_dragDrop.trackedSize();
         return diag::CacheSize{.entries = size.entries, .bytes = size.bytes};
@@ -432,9 +431,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         return false;
     }
     const ImGuiID id = imguiId(key);
-    const MaterialStacksGuard stacks;
+    const WidgetStacksGuard stacks;
     const scroll_link::Level linkLevel; // a TopAppBar's link to the view below it closes with its parent
-    ImGui::PushOverrideID(id); // what imguiId(key) is, without hashing it again
+    ImGui::PushOverrideID(id);          // what imguiId(key) is, without hashing it again
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);
     if (disabled) ImGui::BeginDisabled();
     const std::uint64_t provisional = m_provisional;
@@ -467,7 +466,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     }
     // An element that plays its `exit` takes no input, and keeps its look (not the disabled colors).
     const bool inert = look.exiting;
-    if (inert) md::beginInert();
+    if (inert) widgets::beginInert();
     // An element with an `enter`: its children know whether it enters now (they don't play their own then).
     std::optional<presence::EnterScope> enterScope;
     if (look.enterScope) enterScope.emplace(look.entering);
@@ -510,7 +509,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             if ((keys & dragKeys) != 0) m_dragDrop.track(n, key, drags && m_pointer.holds(key));
             // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
             // the pointer, moves the window. Not while it exits.
-            if (md::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))
+            if (widgets::inertDepth() == 0 && n.has(luaui::keys::windowDrag) &&
+                n.boolean(luaui::keys::windowDrag, false))
                 window_drag::note(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         }
         // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.
@@ -521,7 +521,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     // delay, and the frames it asks for meanwhile, start there.
     // None inside an exiting element (an inert scope, its own or an ancestor's): what shows it is going. A clickable
     // element focused by the keyboard shows it too: its press item has the focus, so it is the last item meanwhile.
-    if (md::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
+    if (widgets::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
         if (focusedPress != 0) {
             auto& last = ImGui::GetCurrentContext()->LastItemData;
             const ImGuiID group = std::exchange(last.ID, focusedPress);
@@ -531,7 +531,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             hoveredTooltip(n);
         }
     }
-    if (inert) md::endInert();
+    if (inert) widgets::endInert();
     if (disabled) ImGui::EndDisabled();
     ImGui::PopID();
     return true;

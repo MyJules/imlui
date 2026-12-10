@@ -4,10 +4,10 @@
 // the scale. Its layout is not involved: the element keeps its slot, its item rect and its size in the layout cache;
 // only the pixels move.
 //
-// Why the vertices and not ImGui's style Alpha: the widgets draw with explicit colors (md::col, the skins, a Canvas's
-// painter, Image's tint), converted without the style's Alpha (their disabled colors are explicit too), so a pushed
-// Alpha would fade only what ImGui's own widgets draw. Every pixel reaches the GPU as a vertex color, so scaling the
-// alpha of the vertices is right for all of them, text and images included, and nested opacities multiply (an inner
+// Why the vertices and not ImGui's style Alpha: the widgets draw with explicit colors (widgets::col, the skins, a
+// Canvas's painter, Image's tint), converted without the style's Alpha (their disabled colors are explicit too), so a
+// pushed Alpha would fade only what ImGui's own widgets draw. Every pixel reaches the GPU as a vertex color, so scaling
+// the alpha of the vertices is right for all of them, text and images included, and nested opacities multiply (an inner
 // element's vertices are scaled again by its parent's). Overlapping shapes inside a faded element show through each
 // other (it isn't drawn to a layer first, like CSS's group opacity).
 //
@@ -43,11 +43,11 @@ export namespace imlui::draw {
 /// Where an element's drawing begins in the current window: what was added to its draw list and its child windows
 /// after it is the element's.
 struct DrawMark {
-    ImGuiWindow* window = nullptr; ///< null: nothing marked, transform() does nothing
-    int vertices = 0;              ///< the draw list's VtxBuffer.Size
-    int commands = 0;              ///< the first of its draw commands that is the element's
-    int children = 0;              ///< the window's DC.ChildWindows.Size
-    ImVec4 bound{};                ///< the clip rect its moved clip rects are cut to
+    ImGuiWindow* window = nullptr;    ///< null: nothing marked, transform() does nothing
+    int vertices = 0;                 ///< the draw list's VtxBuffer.Size
+    int commands = 0;                 ///< the first of its draw commands that is the element's
+    int children = 0;                 ///< the window's DC.ChildWindows.Size
+    ImVec4 bound{};                   ///< the clip rect its moved clip rects are cut to
     ImDrawList* foreground = nullptr; ///< the viewport's foreground draw list
     int foregroundVertices = 0;       ///< its VtxBuffer.Size
     bool widened = false;             ///< mark() pushed a wider clip rect (ImGui::PushClipRect); transform() pops it
@@ -151,14 +151,16 @@ void transformList(ImDrawList& list, int vertex, int command, const DrawTransfor
         list.CmdBuffer.Data[i].ClipRect = placeClip(list.CmdBuffer.Data[i].ClipRect, t, bound);
 }
 
-bool sameTexture(const ImTextureRef& a, const ImTextureRef& b) { return a._TexData == b._TexData && a._TexID == b._TexID; }
+bool sameTexture(const ImTextureRef& a, const ImTextureRef& b) {
+    return a._TexData == b._TexData && a._TexID == b._TexID;
+}
 
 bool sameRect(ImVec4 a, ImVec4 b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
 
-/// Appends the commands from `command` on, a moved element's, to the one before them, when that changes no pixel: it has
-/// the clip rect, the texture and the vertex offset that the next drawing has, they have its texture and vertex offset,
-/// and every vertex from `vertex` on is inside all their clip rects. Whether it did: the last command is then the one
-/// ImGui may append to.
+/// Appends the commands from `command` on, a moved element's, to the one before them, when that changes no pixel: it
+/// has the clip rect, the texture and the vertex offset that the next drawing has, they have its texture and vertex
+/// offset, and every vertex from `vertex` on is inside all their clip rects. Whether it did: the last command is then
+/// the one ImGui may append to.
 bool joinCommands(ImDrawList& list, int vertex, int command) {
     constexpr int most = 8; // an element with more of them clips something
     const int size = list.CmdBuffer.Size;

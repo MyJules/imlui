@@ -67,8 +67,8 @@ void Icon::declare(TypeBuilder<Icon>& type) {
         .defaultProperty("text");
 }
 
-void Icon::render(Frame&) { md::icon(appIcon(glyph()), m_size, m_color); }
-std::optional<ImVec2> Icon::intrinsicSize(const Frame&, float) { return md::iconSize(m_size); }
+void Icon::render(Frame&) { text::icon(appIcon(glyph()), m_size, m_color); }
+std::optional<ImVec2> Icon::intrinsicSize(const Frame&, float) { return text::iconSize(m_size); }
 
 const std::optional<std::string>& Icon::name() const { return m_name; }
 void Icon::setName(std::optional<std::string> name) { m_name = std::move(name); }

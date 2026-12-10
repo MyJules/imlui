@@ -134,9 +134,8 @@ struct imlui::EnumNames<imlui::Scrollbars> {
     static constexpr std::string_view doc =
         "How a scrolling view shows that it scrolls: scrollbars in a gutter of their own, a thin thumb over its edge "
         "only while it scrolls (a phone's), or nothing.";
-    static constexpr std::pair<imlui::Scrollbars, std::string_view> values[] = {{imlui::Scrollbars::Bars, "bars"},
-                                                                                {imlui::Scrollbars::Overlay, "overlay"},
-                                                                                {imlui::Scrollbars::None, "none"}};
+    static constexpr std::pair<imlui::Scrollbars, std::string_view> values[] = {
+        {imlui::Scrollbars::Bars, "bars"}, {imlui::Scrollbars::Overlay, "overlay"}, {imlui::Scrollbars::None, "none"}};
 };
 // ---- end (A)
 
@@ -242,21 +241,27 @@ struct imlui::EnumNames<imlui::Align> {
 template <>
 struct imlui::EnumNames<imlui::ThemePreset> {
     static constexpr std::string_view name = "ThemePreset";
-    static constexpr std::string_view doc = "How ImGui's own style is set: from the scheme, or a stock ImGui style.";
+    static constexpr std::string_view doc =
+        "How ImGui's own style is set: from the design and the scheme, or a stock ImGui style.";
     static constexpr std::pair<imlui::ThemePreset, std::string_view> values[] = {
-        {imlui::ThemePreset::Material, "material"},
+        {imlui::ThemePreset::Design, "design"},
         {imlui::ThemePreset::ImguiDark, "imgui-dark"},
         {imlui::ThemePreset::ImguiLight, "imgui-light"},
         {imlui::ThemePreset::ImguiClassic, "imgui-classic"},
     };
+    /// The preset's name before the designs were add-ons, still read.
+    static constexpr std::pair<imlui::ThemePreset, std::string_view> aliases[] = {
+        {imlui::ThemePreset::Design, "material"},
+    };
 };
 
-// -- an animation's easing (md::tween): the names are md::easingNames, which C++ reads too (md::easingByName)
+// -- an animation's easing (motion::tween): the names are motion::easingNames, which C++ reads too
+// (motion::easingByName)
 template <>
-struct imlui::EnumNames<imlui::md::Easing> {
+struct imlui::EnumNames<imlui::motion::Easing> {
     static constexpr std::string_view name = "Easing";
     static constexpr std::string_view doc = "An animation's curve: the progress drawn over its duration.";
-    static constexpr const auto& values = imlui::md::easingNames;
+    static constexpr const auto& values = imlui::motion::easingNames;
 };
 
 // -- a Material 3 window size class (NavigationSuite's drawerFrom): the names sizeClass() returns

@@ -1,5 +1,5 @@
-// Fluent toggles: Fluent UI React v9's Checkbox, Radio and Switch (medium), for md::checkbox, md::radio and
-// md::switchToggle (same parameters and return values; only the look and the metrics are Fluent's).
+// Fluent toggles: Fluent UI React v9's Checkbox, Radio and Switch (medium), for Skin::checkbox, Skin::radio and
+// Skin::switchToggle (same parameters and return values; only the look and the metrics are Fluent's).
 //
 //   checkbox -> a 16dp box (iconSize - 4: v9's large 20dp at iconSize 24), half the control radius (2dp,
 //               borderRadiusSmall): unchecked a 1dp neutralStrokeAccessible outline (Hover, Pressed), checked a
@@ -36,16 +36,16 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A checkbox (md::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws v9's
-/// mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
+/// A checkbox (Skin::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws
+/// v9's mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
 bool checkbox(const Look& look, const char* label, bool* v, bool mixed);
 /// The size checkbox() takes with `label`.
 [[nodiscard]] ImVec2 checkboxSize(const Look& look, const char* label);
-/// A radio button (md::radio's parameters); returns whether it was clicked.
+/// A radio button (Skin::radio's parameters); returns whether it was clicked.
 bool radio(const Look& look, const char* label, bool selected);
 /// The size radio() takes with `label`.
 [[nodiscard]] ImVec2 radioSize(const Look& look, const char* label);
-/// A toggle switch (md::switchToggle's parameters): toggles `*v` on a click; returns whether it was clicked.
+/// A toggle switch (Skin::switchToggle's parameters): toggles `*v` on a click; returns whether it was clicked.
 /// `withIcons` is accepted and ignored (Fluent's knob has no icon).
 bool switchToggle(const Look& look, const char* label, bool* v, bool withIcons);
 /// The size switchToggle() takes with `label`.
@@ -82,13 +82,13 @@ struct MarkLayout {
 
 MarkLayout markLayout(const Look& look, const char* label, ImVec2 markSizeDp) {
     MarkLayout l;
-    l.text = md::visibleLabel(label);
+    l.text = widgets::visibleLabel(label);
     l.markW = dp(markSizeDp.x);
     l.markH = dp(markSizeDp.y);
     l.markX = gap(look);
     l.h = std::max(controlHeight(look), l.markH);
     l.w = l.markX + l.markW + gap(look);
-    if (!l.text.empty()) l.w += gap(look) * 0.5f + md::measure(bodyStyle, l.text).x + gap(look);
+    if (!l.text.empty()) l.w += gap(look) * 0.5f + draw::measure(bodyStyle, l.text).x + gap(look);
     return l;
 }
 
@@ -113,7 +113,7 @@ ImVec2 markOrigin(ImVec2 p, const MarkLayout& l) {
 
 void drawLabel(ImDrawList* dl, const Look& look, const MarkLayout& l, ImVec2 p, Color color) {
     if (l.text.empty()) return;
-    md::drawTextV(dl, bodyStyle, p.x + l.markX + l.markW + markLabelSpacing(look), p.y + l.h * 0.5f, color, l.text);
+    draw::drawTextV(dl, bodyStyle, p.x + l.markX + l.markW + markLabelSpacing(look), p.y + l.h * 0.5f, color, l.text);
 }
 
 ImVec2 square(float s) { return {s, s}; }
@@ -135,7 +135,7 @@ void drawMixedSquare(ImDrawList* dl, ImVec2 c, float box, Color color) {
     if (color.a <= 0 || box <= 0) return;
     const float u = box * 0.75f / 12.0f; // the 12-unit icon is 12dp in the 16dp box
     const float half = 4.0f * u;
-    md::fillRoundRect(dl, {c.x - half, c.y - half}, {c.x + half, c.y + half}, 1.5f * u, color);
+    draw::fillRoundRect(dl, {c.x - half, c.y - half}, {c.x + half, c.y + half}, 1.5f * u, color);
 }
 
 } // namespace
@@ -204,7 +204,7 @@ bool checkbox(const Look& look, const char* label, bool* v, bool mixed) {
     const Color off = strongStroke(look, state);
     const Color on = dis ? look.colors.neutralStrokeDisabled : accentToggleFill(look, state);
     const Color border = mix(off, on, t);
-    if (!dis && t > 0.01f) md::fillRoundRect(dl, a, b, radius, faded(on, t));
+    if (!dis && t > 0.01f) draw::fillRoundRect(dl, a, b, radius, faded(on, t));
     drawControl(dl, a, b, radius, {clear, border, border, clear}, strokeWidth(look));
     if (t > 0.01f)
         drawCheck(dl, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, dp(markDp(look) * 0.75f) * (0.6f + 0.4f * t),
@@ -245,10 +245,10 @@ bool radio(const Look& look, const char* label, bool selected) {
     case State::Rest: break;
     }
     if (strokeWidth(look) > 0)
-        md::strokeCircle(dl, c, r - strokeWidth(look) * 0.5f, mix(strongStroke(look, state), ring, t),
-                         strokeWidth(look));
+        draw::strokeCircle(dl, c, r - strokeWidth(look) * 0.5f, mix(strongStroke(look, state), ring, t),
+                           strokeWidth(look));
     const float dotR = selected ? dp(radioDotDp(look) * 0.5f) : 0.0f;
-    if (dotR > 0.5f) md::fillCircle(dl, c, dotR, faded(dot, t));
+    if (dotR > 0.5f) draw::fillCircle(dl, c, dotR, faded(dot, t));
     drawLabel(dl, look, l, p, markLabelColor(look, state, selected));
     if (item.focused) drawFocusRect(dl, p, {p.x + l.w, p.y + l.h}, controlRadius(look), look);
     return clicked;
@@ -268,7 +268,7 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     const ImVec2 a = markOrigin(p, l), b{a.x + l.markW, a.y + l.markH};
     const float pill = l.markH * 0.5f;
     // v9: the thumb's slide and the track's colors over durationNormal along curveEasyEase.
-    const float t = md::tween(item.id + 1, *v ? 1.0f : 0.0f, motion::durationNormal, motion::curveEasyEase);
+    const float t = imlui::motion::tween(item.id + 1, *v ? 1.0f : 0.0f, motion::durationNormal, motion::curveEasyEase);
     // Off: the strong outline, the thumb in its color; on: the brand fill, no border, the inverted thumb.
     const StateFade f = fadeState(item.id, state, motion::durationNormal, motion::curveEasyEase);
     const Color offStroke = dis ? strongStroke(look, state)
@@ -277,7 +277,7 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     const Color onFill = dis ? col.neutralBackgroundDisabled
                              : blend(accentToggleFill(look, State::Rest), accentToggleFill(look, State::Hover),
                                      accentToggleFill(look, State::Pressed), f);
-    if (t > 0.01f) md::fillRoundRect(dl, a, b, pill, faded(onFill, t));
+    if (t > 0.01f) draw::fillRoundRect(dl, a, b, pill, faded(onFill, t));
     if (t < 0.99f) {
         const Color stroke = faded(offStroke, 1 - t);
         drawControl(dl, a, b, pill, {clear, stroke, stroke, clear}, strokeWidth(look));
@@ -285,7 +285,7 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     const float kr = dp(switchThumbDp(look)) * 0.5f;
     const float cx = a.x + pill + (l.markW - 2.0f * pill) * t;
     const Color offThumb = dis ? col.neutralForegroundDisabled : offStroke;
-    md::fillCircle(dl, {cx, a.y + pill}, kr, mix(offThumb, accentToggleGlyph(look, state), t));
+    draw::fillCircle(dl, {cx, a.y + pill}, kr, mix(offThumb, accentToggleGlyph(look, state), t));
     drawLabel(dl, look, l, p, dis ? col.neutralForegroundDisabled : col.neutralForeground1);
     if (item.focused) drawFocusRect(dl, p, {p.x + l.w, p.y + l.h}, controlRadius(look), look);
     return clicked;

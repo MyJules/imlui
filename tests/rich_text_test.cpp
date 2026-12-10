@@ -1,4 +1,4 @@
-// A Text with parts, links and a selection (imlui.widgets.rich_text) through the headless frame: its size next to a
+// A Text with parts, links and a selection (imlui.text.rich_text) through the headless frame: its size next to a
 // plain Text's, what its properties take, links under the pointer and the keyboard, selecting with the mouse, the
 // keyboard and a finger, what is copied, and what a change, a reload and a scroll do to a selection.
 #include <gtest/gtest.h>

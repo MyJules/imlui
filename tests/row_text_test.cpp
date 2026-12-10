@@ -1,7 +1,7 @@
 // A row's text beside its trailing part, under both designs: a ListItem's headline gets the room its leading icon,
 // the gap and its trailingText leave, and is cut with an ellipsis; when the room is tight the trailing text yields
-// first (md::fitRowText). A navigation item's label is cut before its badge, a Section's title before its expand icon.
-// The text is read back from the frame's draw lists: each glyph quad's texture coordinates name the glyph.
+// first (text::fitRowText). A navigation item's label is cut before its badge, a Section's title before its expand
+// icon. The text is read back from the frame's draw lists: each glyph quad's texture coordinates name the glyph.
 #include <gtest/gtest.h>
 
 import std;
@@ -17,8 +17,8 @@ import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.draw;
-import imlui.widgets.row_text;
+import imlui.draw.primitives;
+import imlui.text.row_text;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -73,11 +73,11 @@ std::vector<Glyph> glyphsIn(TextStyle style, ImVec2 lo, ImVec2 hi) {
 
 /// The first code point of what cut text ends in.
 unsigned ellipsisOf(TextStyle style) {
-    const std::string end = md::ellipsis(style);
+    const std::string end = draw::ellipsis(style);
     return end.front() == '.' ? unsigned{'.'} : static_cast<unsigned>(font(style)->EllipsisChar);
 }
 
-std::string text(const std::vector<Glyph>& glyphs) {
+std::string textOf(const std::vector<Glyph>& glyphs) {
     std::string s;
     for (const Glyph& g : glyphs)
         s += g.codepoint < 0x80 ? static_cast<char>(g.codepoint) : '~';
@@ -133,25 +133,25 @@ protected:
 // The split itself: both whole when they fit; the trailing text cut to leave the text its share; dropped (and the gap
 // with it) when that would leave it less than minTrailingWidth.
 TEST(FitRowText, TheTrailingTextYieldsFirst) {
-    const float keep = dp(md::minRowTextWidth), gap = 10.0f;
-    EXPECT_EQ(md::fitRowText(300.0f, 100.0f, 40.0f, gap).trailing, 40.0f);
-    EXPECT_EQ(md::fitRowText(300.0f, 100.0f, 40.0f, gap).text, 250.0f);
-    EXPECT_EQ(md::fitRowText(300.0f, 100.0f, 0.0f, gap).text, 300.0f);
+    const float keep = dp(text::minRowTextWidth), gap = 10.0f;
+    EXPECT_EQ(text::fitRowText(300.0f, 100.0f, 40.0f, gap).trailing, 40.0f);
+    EXPECT_EQ(text::fitRowText(300.0f, 100.0f, 40.0f, gap).text, 250.0f);
+    EXPECT_EQ(text::fitRowText(300.0f, 100.0f, 0.0f, gap).text, 300.0f);
     // The headline is cut first, down to its share.
-    const md::RowTextFit tight = md::fitRowText(keep + gap + 40.0f, 200.0f, 40.0f, gap);
+    const text::RowTextFit tight = text::fitRowText(keep + gap + 40.0f, 200.0f, 40.0f, gap);
     EXPECT_EQ(tight.trailing, 40.0f);
     EXPECT_EQ(tight.text, keep);
     // Then the trailing text is cut.
-    const md::RowTextFit cut = md::fitRowText(keep + gap + dp(md::minTrailingWidth) + 1.0f, 200.0f, 200.0f, gap);
+    const text::RowTextFit cut = text::fitRowText(keep + gap + dp(text::minTrailingWidth) + 1.0f, 200.0f, 200.0f, gap);
     EXPECT_EQ(cut.text, keep);
-    EXPECT_EQ(cut.trailing, dp(md::minTrailingWidth) + 1.0f);
+    EXPECT_EQ(cut.trailing, dp(text::minTrailingWidth) + 1.0f);
     // Then dropped: the text takes everything.
-    const md::RowTextFit dropped = md::fitRowText(keep + gap + 4.0f, 200.0f, 200.0f, gap);
+    const text::RowTextFit dropped = text::fitRowText(keep + gap + 4.0f, 200.0f, 200.0f, gap);
     EXPECT_EQ(dropped.trailing, 0.0f);
     EXPECT_EQ(dropped.text, keep + gap + 4.0f);
     // A short text keeps only its own width.
-    EXPECT_EQ(md::fitRowText(100.0f, 20.0f, 60.0f, gap).trailing, 60.0f);
-    EXPECT_EQ(md::fitRowText(-5.0f, 20.0f, 60.0f, gap).text, 0.0f);
+    EXPECT_EQ(text::fitRowText(100.0f, 20.0f, 60.0f, gap).trailing, 60.0f);
+    EXPECT_EQ(text::fitRowText(-5.0f, 20.0f, 60.0f, gap).text, 0.0f);
 }
 
 // The repro: a ListItem with an icon and trailingText beside an IconButton, at a few widths. The headline never
@@ -165,22 +165,22 @@ TEST_P(RowTextTest, ListItemHeadlineYieldsToNothingButEllipsizes) {
         const std::vector<Glyph> head = glyphsIn(d.headline, lo, hi);
         const std::vector<Glyph> trail = glyphsIn(d.trailing, lo, hi);
         ASSERT_GE(head.size(), 2u) << "the headline vanished";
-        const bool cut = text(head) != "Microphone";
+        const bool cut = textOf(head) != "Microphone";
         if (cut) {
-            EXPECT_EQ(head.back().codepoint, ellipsisOf(d.headline)) << text(head);
-            EXPECT_TRUE(text(head).starts_with("Mic")) << text(head);
+            EXPECT_EQ(head.back().codepoint, ellipsisOf(d.headline)) << textOf(head);
+            EXPECT_TRUE(textOf(head).starts_with("Mic")) << textOf(head);
         }
         if (!trail.empty()) {
-            EXPECT_GE(trail.front().x0 - head.back().x1, d.gap - 1.0f) << text(head) << " | " << text(trail);
-            // Whole, or where the headline has no more than its share left (md::minRowTextWidth), cut.
-            if (text(trail) != "Source") {
+            EXPECT_GE(trail.front().x0 - head.back().x1, d.gap - 1.0f) << textOf(head) << " | " << textOf(trail);
+            // Whole, or where the headline has no more than its share left (text::minRowTextWidth), cut.
+            if (textOf(trail) != "Source") {
                 EXPECT_LT(width, 240.0f) << "the trailing text was cut with room for it";
-                EXPECT_EQ(trail.back().codepoint, ellipsisOf(d.trailing)) << text(trail);
+                EXPECT_EQ(trail.back().codepoint, ellipsisOf(d.trailing)) << textOf(trail);
             }
         } else {
             EXPECT_LT(width, 240.0f) << "the trailing text was dropped with room for it";
         }
-        if (width >= 320.0f) EXPECT_FALSE(cut) << text(head);
+        if (width >= 320.0f) EXPECT_FALSE(cut) << textOf(head);
     }
     EXPECT_TRUE(luaui::errors().empty());
 }
@@ -194,20 +194,20 @@ TEST_P(RowTextTest, LongTrailingTextIsCut) {
     const std::vector<Glyph> trail = glyphsIn(d.trailing, lo, hi);
     ASSERT_FALSE(head.empty());
     ASSERT_FALSE(trail.empty());
-    EXPECT_EQ(trail.back().codepoint, ellipsisOf(d.trailing)) << text(trail);
+    EXPECT_EQ(trail.back().codepoint, ellipsisOf(d.trailing)) << textOf(trail);
     EXPECT_GE(trail.front().x0 - head.back().x1, d.gap - 1.0f);
-    EXPECT_GE(head.back().x1 - head.front().x0, dp(40)) << text(head);
+    EXPECT_GE(head.back().x1 - head.front().x0, dp(40)) << textOf(head);
 }
 
 // Three dots show at the end of cut text, whatever the font's ellipsis glyph: Selawik's (Fluent) has a box as wide as
 // one dot, and ImGui draws no more than that. A Text with a width ends the same way.
 TEST_P(RowTextTest, CutTextEndsInThreeDots) {
     const RowDesign d = design();
-    EXPECT_EQ(md::ellipsis(d.headline) == "...", GetParam() == "fluent");
+    EXPECT_EQ(draw::ellipsis(d.headline) == "...", GetParam() == "fluent");
     const auto [lo, hi] = layOut(R"(Text { "A long name that has no room here", width = 100 })", 300);
     const auto glyphs = glyphsIn(TextStyle::BodyLarge, lo, hi);
     ASSERT_GT(glyphs.size(), 4u);
-    const std::string shown = text(glyphs);
+    const std::string shown = textOf(glyphs);
     if (GetParam() == "fluent")
         EXPECT_TRUE(shown.ends_with("...") && !shown.ends_with("....")) << shown;
     else
@@ -226,19 +226,19 @@ TEST_P(RowTextTest, NavigationLabelsAndSectionTitlesAreCut) {
         const TextStyle style = d.name == "fluent" ? fluent::bodyStyle : TextStyle::LabelLarge;
         std::vector<Glyph> label = glyphsIn(style, lo, hi);
         auto e = std::ranges::find(label, ellipsisOf(style), &Glyph::codepoint);
-        ASSERT_NE(e, label.end()) << text(label);
+        ASSERT_NE(e, label.end()) << textOf(label);
         while (e + 1 != label.end() && (e + 1)->codepoint == '.')
             ++e; // three periods: the last one
-        EXPECT_GE(e - label.begin(), 3) << text(label);
+        EXPECT_GE(e - label.begin(), 3) << textOf(label);
         // Material's badge is text in the label's style: it starts at least 12dp after the ellipsis.
-        if (e + 1 != label.end()) EXPECT_GE((e + 1)->x0 - e->x1, dp(12) - 1.0f) << text(label);
+        if (e + 1 != label.end()) EXPECT_GE((e + 1)->x0 - e->x1, dp(12) - 1.0f) << textOf(label);
         EXPECT_LT(e->x1, hi.x);
     }
     {
         const auto [lo, hi] = layOut(R"(Section { "A section title that is long", width = 180 })", dp(400));
         const std::vector<Glyph> title = glyphsIn(d.title, lo, hi);
         ASSERT_GE(title.size(), 3u);
-        EXPECT_EQ(title.back().codepoint, ellipsisOf(d.title)) << text(title);
+        EXPECT_EQ(title.back().codepoint, ellipsisOf(d.title)) << textOf(title);
         const float end = d.name == "fluent" ? lo.x + dp(180) - dp(12) : lo.x + dp(180) - dp(16) - dp(24) - dp(16);
         EXPECT_LE(title.back().x1, end + 0.5f);
     }

@@ -125,7 +125,7 @@ constexpr float tolerance = 0.5f;
 /// Entries used on this frame or the last are live: never dropped, whatever the cap.
 constexpr int liveFrames = 2;
 
-struct Entry {
+struct CacheEntry {
     std::optional<ImVec2> size;
     int touched = 0;                         ///< last frame it was read, assumed or recorded
     double touchedTime = 0.0;                ///< ImGui time of that frame
@@ -150,17 +150,17 @@ struct Cache {
     int ageSweptFrame = -1;
     int capBlockedFrame = -1;      ///< frame of the last drop over the cap that left the cache above it (-1: none)
     std::size_t capBlockedSize = 0; ///< the cache's size after it
-    IdMap<Entry> entries; ///< looked up for every element rendered (and every placement), thousands of times a frame
+    IdMap<CacheEntry> entries; ///< looked up for every element rendered (and every placement), thousands of times a frame
 };
 
 Cache cache; // main thread only, like all ImGui code
 
 /// Drops the entries that are old in frames and in time (every ageSweepFrames), then, above maxEntries, the least
 /// recently used ones that aren't live.
-void sweep(IdMap<Entry>& map, int frame, double now) {
+void sweep(IdMap<CacheEntry>& map, int frame, double now) {
     if (cache.ageSweptFrame < 0 || frame - cache.ageSweptFrame >= ageSweepFrames || frame < cache.ageSweptFrame) {
         cache.ageSweptFrame = frame;
-        map.eraseIf([&](std::uint64_t, const Entry& e) {
+        map.eraseIf([&](std::uint64_t, const CacheEntry& e) {
             return frame - e.touched >= keepFrames && now - e.touchedTime >= keepSeconds;
         });
     }
@@ -171,7 +171,7 @@ void sweep(IdMap<Entry>& map, int frame, double now) {
     // (last frame used, id) of the entries that may go. Not reserved for the whole map: on a page whose entries are
     // mostly live, few may go.
     std::vector<std::pair<int, std::uint64_t>> old;
-    map.forEach([&](std::uint64_t id, const Entry& e) {
+    map.forEach([&](std::uint64_t id, const CacheEntry& e) {
         if (frame - e.touched >= liveFrames) old.emplace_back(e.touched, id);
     });
     const std::size_t drop = std::min(old.size(), map.size() - capTarget);
@@ -184,7 +184,7 @@ void sweep(IdMap<Entry>& map, int frame, double now) {
 }
 
 /// The entries of the current ImGui context, swept once per frame.
-IdMap<Entry>& entries() {
+IdMap<CacheEntry>& entries() {
     const std::uint64_t context = contextKey();
     if (cache.context != context) {
         cache.entries.clear();
@@ -201,19 +201,19 @@ IdMap<Entry>& entries() {
     return cache.entries;
 }
 
-void markUsed(Entry& e) {
+void markUsed(CacheEntry& e) {
     e.touched = ImGui::GetFrameCount();
     e.touchedTime = ImGui::GetTime();
 }
 
-Entry& touch(ImGuiID id) {
-    Entry& e = entries()[id];
+CacheEntry& touch(ImGuiID id) {
+    CacheEntry& e = entries()[id];
     markUsed(e);
     return e;
 }
 
 void assume(ImGuiID id, std::size_t axis, float size) {
-    Entry& e = touch(id);
+    CacheEntry& e = touch(id);
     e.assumedFrame[axis] = e.touched;
     e.assumed[axis] = size;
 }
@@ -221,14 +221,14 @@ void assume(ImGuiID id, std::size_t axis, float size) {
 } // namespace
 
 std::optional<ImVec2> lastSize(ImGuiID id) {
-    Entry* e = entries().find(id);
+    CacheEntry* e = entries().find(id);
     if (!e) return std::nullopt;
     markUsed(*e);
     return e->size;
 }
 
 std::optional<ImVec2> settledSize(ImGuiID id) {
-    Entry* e = entries().find(id);
+    CacheEntry* e = entries().find(id);
     if (!e) return std::nullopt;
     markUsed(*e);
     if (!e->settled || e->scale != dpiScale()) return std::nullopt;
@@ -236,7 +236,7 @@ std::optional<ImVec2> settledSize(ImGuiID id) {
 }
 
 void unsettle(ImGuiID id) {
-    if (Entry* e = entries().find(id)) e->settled = false;
+    if (CacheEntry* e = entries().find(id)) e->settled = false;
 }
 
 void assumeWidth(ImGuiID id, float size) { assume(id, 0, size); }
@@ -245,7 +245,7 @@ void assumeHeight(ImGuiID id, float size) { assume(id, 1, size); }
 namespace {
 
 /// recordSize() into `e`, the entry of `id` just touched.
-void record(Entry& e, ImGuiID id, ImVec2 size, bool provisional) {
+void record(CacheEntry& e, ImGuiID id, ImVec2 size, bool provisional) {
     const int frame = e.touched;
     const std::array<float, 2> got{size.x, size.y};
     bool mismatch = false;
@@ -282,7 +282,7 @@ void record(Entry& e, ImGuiID id, ImVec2 size, bool provisional) {
 void recordSize(ImGuiID id, ImVec2 size, bool provisional) { record(touch(id), id, size, provisional); }
 
 void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional) {
-    Entry& e = touch(id);
+    CacheEntry& e = touch(id);
     e.element = element;
     e.min = min;
     e.recorded = e.touched;
@@ -291,7 +291,7 @@ void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, b
 }
 
 void recordShown(ImGuiID id, std::uint64_t element, std::uint32_t part, ImVec2 min, ImVec2 size) {
-    Entry& e = touch(id);
+    CacheEntry& e = touch(id);
     e.element = element;
     e.min = min;
     e.recorded = e.touched;
@@ -308,7 +308,7 @@ std::uint32_t partHash(std::string_view part) {
 std::optional<ElementRect> elementRect(std::uint64_t element, std::uint32_t part) {
     if (element == 0 || !ImGui::GetCurrentContext() || cache.context != contextKey()) return std::nullopt;
     std::optional<ElementRect> found;
-    cache.entries.forEach([&](std::uint64_t, const Entry& e) {
+    cache.entries.forEach([&](std::uint64_t, const CacheEntry& e) {
         if (e.element != element || e.part != part || !e.size || (found && found->frame >= e.recorded)) return;
         found = ElementRect{.min = e.min, .size = *e.size, .frame = e.recorded};
     });
@@ -339,7 +339,7 @@ const bool registeredCache = diag::registerCache(
     [] {
         if (cache.context == 0 || cache.context != contextKey()) return;
         const int frame = ImGui::GetFrameCount();
-        cache.entries.eraseIf([&](std::uint64_t, const Entry& e) { return frame - e.touched >= liveFrames; });
+        cache.entries.eraseIf([&](std::uint64_t, const CacheEntry& e) { return frame - e.touched >= liveFrames; });
         cache.capBlockedFrame = -1;
         cache.capBlockedSize = 0;
     });

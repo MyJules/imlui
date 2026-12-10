@@ -6,18 +6,23 @@
 #   imlui_core   every other module under src/
 #   imlui        what apps link in the build tree, with the alias imlui::imlui: the library's own files
 #                (resources/resources.lua, the generated module imlui.embedded.imlui), linking imlui_core PUBLIC
-#   imlui_icons_material, imlui_icons_fluent (imlui::icons_material, imlui::icons_fluent) and their _core targets:
-#                the icon packs, add-ons (imlui/icons/CMakeLists.txt)
-#   imlui_skin_fluent (imlui::skin_fluent) and imlui_skin_fluent_core: the Fluent skin, an add-on
-#                (imlui/skin/fluent/CMakeLists.txt)
+#   the add-ons: every folder under imlui/skin/ and imlui/icons/ that has a CMakeLists.txt (one imlui_skin or
+#                imlui_icon_pack call, cmake/ImluiSkins.cmake): the skins imlui_skin_material (imlui::skin_material)
+#                and imlui_skin_fluent (imlui::skin_fluent), the icon packs imlui_icons_material and
+#                imlui_icons_fluent (imlui::icons_material, imlui::icons_fluent), each with its _core target (the
+#                modules). Their modules aren't imlui_core's.
 #
-# Every program that links imlui names its skins (imlui_add_app's SKINS, imlui_set_skins: cmake/ImluiSkins.cmake);
-# Material's is `material`, whose target is imlui itself.
+# Every program that links imlui names its skins (imlui_add_app's SKINS, imlui_set_skins: cmake/ImluiSkins.cmake), and
+# links each skin's and icon pack's targets with them.
 #
 # An installed package exports imlui_core as imlui::imlui (the modules: CMake only builds the BMIs of the modules an
 # imported target holds itself, so that's the target an app must link), imlui_lua as imlui::imlui_lua, an embedded
-# copy of the files (imlui_files_install, below) as imlui::imlui_files, which imlui::imlui links, Fluent's targets as
-# imlui::skin_fluent and imlui::skin_fluent_files, and the packs' as imlui::icons_<name> and imlui::icons_<name>_files.
+# copy of the files (imlui_files_install, below) as imlui::imlui_files, which imlui::imlui links, the skins' targets as
+# imlui::skin_<name> and imlui::skin_<name>_files, and the packs' as imlui::icons_<name> and imlui::icons_<name>_files.
+
+# The library's own folder, for the add-ons below it (imlui_skin, imlui_icon_pack): they get imlui's aliases and
+# install rules, and their modules' file set is relative to src/, as the library's.
+set(_IMLUI_LIBRARY_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
 # ------------------------------------------------------------------ Lua wrapper (module `lua`)
 # Its own library: the resource tools evaluate manifests with it, and imlui_rc can't depend on the imlui library,
@@ -75,10 +80,21 @@ add_library(imlui_core STATIC)
 file(GLOB_RECURSE modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
 list(REMOVE_ITEM modules ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
                          ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
-# testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library. The add-on
-# skins' and icon packs' folders (imlui/skin/fluent/, imlui/icons/<pack>/): targets of their own, which a program links
-# only when it chooses them.
-list(FILTER modules EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/(testing|imlui/skin/fluent|imlui/icons)/")
+# testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library. The add-ons'
+# folders (every imlui/skin/<name>/ and imlui/icons/<name>/ with a CMakeLists.txt): targets of their own, which a
+# program links only when it chooses them.
+_imlui_addon_folders(imlui_icon_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/icons)
+_imlui_addon_folders(imlui_skin_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/skin)
+foreach(folder ${CMAKE_CURRENT_SOURCE_DIR}/testing ${imlui_icon_folders} ${imlui_skin_folders})
+    set(kept "")
+    foreach(module IN LISTS modules)
+        string(FIND "${module}" "${folder}/" at)
+        if(NOT at EQUAL 0)
+            list(APPEND kept ${module})
+        endif()
+    endforeach()
+    set(modules ${kept})
+endforeach()
 target_sources(imlui_core
     PUBLIC
         FILE_SET CXX_MODULES
@@ -184,16 +200,11 @@ if(IMLUI_INSTALL)
 endif()
 
 # ------------------------------------------------------------------ skins and icon packs: what a program chooses
-# The icon packs' targets, declared to imlui_set_skins as `material` and `fluent` (imlui/icons/CMakeLists.txt), before
-# the skins that draw with them.
-add_subdirectory(imlui/icons)
-# Material, declared as a skin like any other: a program registers it only when it names it (imlui_add_app's SKINS,
-# imlui_set_skins). Its code is part of imlui_core, so its target is the library itself (in an install:
-# imluiConfig.cmake.in declares it with imlui::imlui).
-imlui_add_skin(material TARGET imlui MODULE imlui.skin.material.linked ENTRY imlui::material::linkedSkin
-                        ICONS material)
-# The Fluent skin's targets, declared to imlui_set_skins as `fluent` (imlui/skin/fluent/CMakeLists.txt).
-add_subdirectory(imlui/skin/fluent)
+# Every add-on folder (above): the icon packs first (imlui/icons/<name>/: imlui_icon_pack(<name>)), then the skins
+# (imlui/skin/<name>/: imlui_skin(<name> ICONS <pack>)), each declared to imlui_set_skins under its folder's name.
+foreach(folder IN LISTS imlui_icon_folders imlui_skin_folders)
+    add_subdirectory(${folder})
+endforeach()
 
 # A program that links imlui chooses its skins: the check at the end of the configure (cmake/ImluiSkins.cmake) names one
 # that didn't, and so does this, for a program it can't see (linked through a generator expression): imlui's link

@@ -3,7 +3,7 @@
 // 12dp x 5dp padding (7dp below: Fluent's 11/4/6 plus its 1dp border; and half caption1's leading), caption text
 // (bodySmall, Fluent's caption1, 12dp) in neutralForeground1, wrapping at Tooltip's 240dp maximum width. The
 // `inverted` appearance is the same tooltip in neutralBackgroundStatic (dark in both themes) with
-// neutralForegroundStaticInverted (white) text. When it shows is md::tooltip's: on hover after ImGui's tooltip delay,
+// neutralForegroundStaticInverted (white) text. When it shows is Skin::tooltip's: on hover after ImGui's tooltip delay,
 // also over a disabled item, never inside an inert scope (an exiting element).
 export module imlui.skin.fluent.tooltip;
 
@@ -17,12 +17,12 @@ import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.runtime.frame_request;
-import imlui.widgets.text;
+import imlui.text.text;
 import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {
 
-/// A tooltip for the last item (md::tooltip's parameters), in `appearance`.
+/// A tooltip for the last item (Skin::tooltip's parameters), in `appearance`.
 void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance);
 
 /// The tooltip's fill and text colors in `appearance`.
@@ -52,7 +52,7 @@ TooltipColors tooltipColors(const Colors& c, TooltipAppearance appearance) {
 }
 
 void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance) {
-    if (md::inertDepth() != 0 || s.empty()) return; // inside an exiting element (see md::tooltip)
+    if (widgets::inertDepth() != 0 || s.empty()) return; // inside an exiting element (see Skin::tooltip)
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         // Hovered but the tooltip delay hasn't passed: keep frames coming until it shows.
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) requestFrameAfter(0.1);
@@ -72,14 +72,14 @@ void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance)
     {
         // At the element, not the mouse: centered 4dp above it (below without room), Fluent's default positioning
         // ("above", offset 4). Its size: the wrapped text, the padding at the sides, `top` above and `bottom` below.
-        const ImVec2 text = md::textBlockSize(s, tooltipStyle, wrap);
-        md::placeTooltip({text.x + 2.0f * padX, text.y + top + bottom}, true, dp(4));
+        const ImVec2 text = text::textBlockSize(s, tooltipStyle, wrap);
+        widgets::placeTooltip({text.x + 2.0f * padX, text.y + top + bottom}, true, dp(4));
     }
     ImGui::BeginTooltip();
     drawWindowShadow(c.shadow8, controlRadius(look));
     {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0.0f});
-        md::textBlock(s, tooltipStyle, wrap);
+        text::textBlock(s, tooltipStyle, wrap);
         // The padding below is larger than above: the window padding is the top's.
         ImGui::Dummy({0.0f, std::max(0.0f, bottom - top)});
         ImGui::PopStyleVar();

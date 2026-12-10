@@ -6,7 +6,7 @@ import std;
 import imgui;
 import imlui.runtime.owned_windows;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Whether a popup is open over the current window now, or was at the end of the last frame (notePopupOver()).
 /// ImGui's keyboard nav closes the top popup on Escape in NewFrame, before the window under it sees the key: a
@@ -17,11 +17,11 @@ export namespace imlui::md {
 /// window's contents, so a menu they opened this frame counts.
 void notePopupOver(ImGuiPopupFlags flags);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 bool popupOver(ImGuiPopupFlags flags) {
     return ImGui::IsPopupOpen("", flags) || ImGui::GetStateStorage()->GetBool(ImGui::GetID("##popupOver"));
@@ -33,4 +33,4 @@ void notePopupOver(ImGuiPopupFlags flags) {
     windows::noteStorage(key);
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

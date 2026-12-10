@@ -8,6 +8,7 @@ import std;
 import imgui;
 import lua;
 import imlui.lua.node;
+import imlui.controls;
 import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
@@ -19,7 +20,7 @@ import imlui.ui.enum_names;
 export namespace imlui {
 
 /// A sheet sliding up from the bottom edge over a scrim, above everything, with its children stacked in a scrolling
-/// region (md::beginBottomSheet). Dragging it down (a finger on it, the mouse on its handle), clicking the scrim or
+/// region (Skin::beginBottomSheet). Dragging it down (a finger on it, the mouse on its handle), clicking the scrim or
 /// pressing Escape or Back closes it: `open` becomes false, then `onClosed` fires. Non-visual.
 ///
 /// Props:   open = false, maxWidth = 640 (dp), padding = 16 (dp), dragHandle = true, align = "start" ("center",
@@ -92,7 +93,7 @@ void BottomSheet::declare(TypeBuilder<BottomSheet>& type) {
 
 void BottomSheet::render(Frame& frame) {
     bool open = shown();
-    const md::BottomSheetOptions options{.maxWidth = m_maxWidth, .padding = m_padding, .dragHandle = m_dragHandle};
+    const BottomSheetOptions options{.maxWidth = m_maxWidth, .padding = m_padding, .dragHandle = m_dragHandle};
     if (skin().beginBottomSheet("##sheet", &open, options)) {
         // Where it shows (the sheet's content region, sliding with it), for rectOf: not laid out, but on screen.
         if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !window->Hidden)

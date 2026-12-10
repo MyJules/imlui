@@ -1,5 +1,5 @@
 // Fluent list rows and expanders: a list row (WinUI's ListViewItem; Fluent 2's ListItem leaves its look to its
-// content) and Fluent 2's AccordionHeader, for md::listItem and md::expander.
+// content) and Fluent 2's AccordionHeader, for Skin::listItem and Skin::expander.
 //
 // A list row is a subtle item: transparent at rest, a subtle fill on hover and press, inside the row
 // (plateInsetX/plateInsetY from its edges, the control radius). Selected, subtleBackgroundSelected and a brand pill
@@ -7,7 +7,7 @@
 // with a supporting line controlHeight + 24dp (56dp), the extras scaled by the density. Natural width 320dp, md's
 // (the ListItem element measures a row by its supporting text and width alone). The headline and the supporting line
 // end the gap token before the trailing text, cut with an ellipsis; when tight the trailing text yields first
-// (md::fitRowText).
+// (text::fitRowText).
 //
 // An expander header is Fluent 2's AccordionHeader (size medium, its expand icon at the start, v9's default): no fill
 // (transparentBackground; v9's header shows no hover), controlHeight + 12dp high (44dp, the header's minHeight; with a
@@ -28,16 +28,15 @@ import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
-import imlui.widgets.list;
 
 export namespace imlui::fluent {
 
-/// Draws a list row (md::listItem's parameters); returns whether it was clicked.
+/// Draws a list row (Skin::listItem's parameters); returns whether it was clicked.
 bool listItem(const Look& look, const char* id, const ListItemOptions& o);
 /// The size listItem() takes with the same options.
 [[nodiscard]] ImVec2 listItemSize(const Look& look, const ListItemOptions& o);
 
-/// Draws an expander header (md::expander's parameters); toggles `*open` and returns true when clicked.
+/// Draws an expander header (Skin::expander's parameters); toggles `*open` and returns true when clicked.
 bool expander(const Look& look, const char* id, std::string_view title, std::string_view supporting, bool* open,
               float width);
 /// The size expander() takes with the same `supporting` and `width`.
@@ -72,7 +71,7 @@ struct RowLines {
 RowLines rowLines(float cy) {
     const float head = lineAdvance(bodyStyle), sub = lineAdvance(captionStyle);
     const float top = cy - (head + sub) * 0.5f;
-    return {md::textTop(bodyStyle, top + head * 0.5f), md::textTop(captionStyle, top + head + sub * 0.5f)};
+    return {draw::textTop(bodyStyle, top + head * 0.5f), draw::textTop(captionStyle, top + head + sub * 0.5f)};
 }
 
 struct RowLayout {
@@ -86,9 +85,9 @@ RowLayout rowLayout(const Look& look, const ListItemOptions& o) {
     RowLayout l;
     l.lead = content(look, {}, o.leadingIcon);
     l.trail = content(look, {}, o.trailingIcon);
-    l.trailingTextW = o.trailingText.empty() ? 0.0f : md::measure(captionStyle, o.trailingText).x;
+    l.trailingTextW = o.trailingText.empty() ? 0.0f : draw::measure(captionStyle, o.trailingText).x;
     // A fixed natural width, md's: ListItem measures itself with its supporting text and width alone.
-    l.w = md::itemWidth(o.width, dp(naturalWidth));
+    l.w = layout::itemWidth(o.width, dp(naturalWidth));
     l.h = controlHeight(look) + dp((o.supporting.empty() ? rowExtra : twoLineExtra) * density(look));
     return l;
 }
@@ -106,7 +105,7 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     const bool clicked = invisibleButton(id, {l.w, l.h});
     const ItemState item = itemState();
     const State state = stateOf(item);
-    const float sel = md::animate(item.id + 3, o.selected ? 1.0f : 0.0f, 18.0f);
+    const float sel = imlui::motion::animate(item.id + 3, o.selected ? 1.0f : 0.0f, 18.0f);
     const ControlColors c = rowColors(look, state, sel);
     const Colors& k = look.colors;
 
@@ -114,7 +113,7 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     const ImVec2 a{p.x + dp(plateInsetX), p.y + dp(plateInsetY)};
     const ImVec2 b{p.x + l.w - dp(plateInsetX), p.y + l.h - dp(plateInsetY)};
     const float radius = controlRadius(look);
-    md::fillRoundRect(dl, a, b, radius, c.fill);
+    draw::fillRoundRect(dl, a, b, radius, c.fill);
     const float cy = p.y + l.h * 0.5f;
     if (sel > 0.01f) {
         const float len = dp(item.pressed ? indicatorPressedLength : indicatorLength) * sel;
@@ -133,21 +132,22 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
         right -= l.trail.iconPx + gap(look);
     }
     // The headline and supporting line share what is left with the trailing text, the gap token apart; each is cut
-    // with an ellipsis, and the trailing text yields first (md::fitRowText).
-    const float textW = std::max(md::measure(bodyStyle, o.headline).x,
-                                 o.supporting.empty() ? 0.0f : md::measure(captionStyle, o.supporting).x);
-    const md::RowTextFit fit = md::fitRowText(right - x, textW, l.trailingTextW, gap(look));
+    // with an ellipsis, and the trailing text yields first (text::fitRowText).
+    const float textW = std::max(draw::measure(bodyStyle, o.headline).x,
+                                 o.supporting.empty() ? 0.0f : draw::measure(captionStyle, o.supporting).x);
+    const text::RowTextFit fit = text::fitRowText(right - x, textW, l.trailingTextW, gap(look));
     if (fit.trailing > 0) {
-        const std::string trailing = md::fitText(captionStyle, o.trailingText, fit.trailing);
-        md::drawText(dl, captionStyle, {right - md::measure(captionStyle, trailing).x, md::textTop(captionStyle, cy)},
-                     secondary, trailing);
+        const std::string trailing = draw::fitText(captionStyle, o.trailingText, fit.trailing);
+        draw::drawText(dl, captionStyle,
+                       {right - draw::measure(captionStyle, trailing).x, draw::textTop(captionStyle, cy)}, secondary,
+                       trailing);
     }
     if (o.supporting.empty()) {
-        md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);
+        draw::drawTextFit(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);
     } else {
         const RowLines lines = rowLines(cy);
-        md::drawTextFit(dl, bodyStyle, {x, lines.headline}, fit.text, c.text, o.headline);
-        md::drawTextFit(dl, captionStyle, {x, lines.supporting}, fit.text, secondary, o.supporting);
+        draw::drawTextFit(dl, bodyStyle, {x, lines.headline}, fit.text, c.text, o.headline);
+        draw::drawTextFit(dl, captionStyle, {x, lines.supporting}, fit.text, secondary, o.supporting);
     }
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
@@ -155,7 +155,7 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
 
 ImVec2 expanderSize(const Look& look, std::string_view supporting, float width) {
     const float extra = supporting.empty() ? expanderExtra : expanderTwoExtra;
-    return {md::itemWidth(width, dp(naturalWidth)), controlHeight(look) + dp(extra * density(look))};
+    return {layout::itemWidth(width, dp(naturalWidth)), controlHeight(look) + dp(extra * density(look))};
 }
 
 bool expander(const Look& look, const char* id, std::string_view title, std::string_view supporting, bool* open,
@@ -174,17 +174,17 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
     const Color secondary = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2;
     const float iconPx = dp(expandIconSize);
     const float ix = p.x + dp(headerPadStart);
-    md::drawIcon(dl, *open ? "chevron_down" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
+    draw::drawIcon(dl, *open ? "chevron_down" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
 
     const float x = ix + iconPx + dp(expandIconGap);
     // The title and supporting line end at the end padding, cut with an ellipsis.
     const float room = q.x - dp(headerPadEnd) - x;
     if (supporting.empty()) {
-        md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, room, fg, title);
+        draw::drawTextFit(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, room, fg, title);
     } else {
         const RowLines lines = rowLines(cy);
-        md::drawTextFit(dl, bodyStyle, {x, lines.headline}, room, fg, title);
-        md::drawTextFit(dl, captionStyle, {x, lines.supporting}, room, secondary, supporting);
+        draw::drawTextFit(dl, bodyStyle, {x, lines.headline}, room, fg, title);
+        draw::drawTextFit(dl, captionStyle, {x, lines.supporting}, room, secondary, supporting);
     }
     if (item.focused) drawFocusRect(dl, p, q, controlRadius(look), look);
     return clicked;

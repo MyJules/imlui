@@ -11,7 +11,7 @@
 // included), drawn and inert meanwhile (beginDialog() returns true: the content still renders); the backdrop fades
 // out with it (DialogBackdropMotion: durationGentle, curveEasyEase). Then the popup closes.
 //
-// Everything else is md::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
+// Everything else is Skin::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
 // renders in a shrink-to-fit layout box at least as wide as the title, and the dialog pushes its fill as the surface.
 export module imlui.skin.fluent.dialog;
 
@@ -29,11 +29,11 @@ import imlui.runtime.layout_box;
 import imlui.widgets.common;
 import imlui.widgets.dialog;
 import imlui.widgets.surface;
-import imlui.widgets.text;
+import imlui.text.text;
 
 export namespace imlui::fluent {
 
-/// Opens/closes a dialog driven by `*open` (md::beginDialog's parameters). Returns true while its content should be
+/// Opens/closes a dialog driven by `*open` (Skin::beginDialog's parameters). Returns true while its content should be
 /// rendered, also while it exits after `*open` turned false (its items inert); then call endDialog().
 bool beginDialog(const Look& look, const char* title, bool* open, float width, std::string_view heroIcon);
 void endDialog(const Look& look);
@@ -61,9 +61,9 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     Color backdrop = c.backgroundOverlay;
     if (ImGui::IsPopupOpen(title)) {
         const ImGuiID key = ImGui::GetID(title) ^ 0x62647270u; // "bdrp"
-        if (*open) md::jumpTo(key, 1.0f);
-        backdrop = backdrop.withAlpha(backdrop.a * md::tween(key, *open ? 1.0f : 0.0f, motion::durationGentle,
-                                                             motion::curveEasyEase));
+        if (*open) imlui::motion::jumpTo(key, 1.0f);
+        backdrop = backdrop.withAlpha(
+            backdrop.a * imlui::motion::tween(key, *open ? 1.0f : 0.0f, motion::durationGentle, motion::curveEasyEase));
     }
     ImGui::PushStyleColor(ImGuiCol_PopupBg, c.neutralBackground1.vec4());
     ImGui::PushStyleColor(ImGuiCol_Border, c.transparentStroke.vec4());
@@ -74,7 +74,7 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     const float minW = width > 0 ? width : dp(dialogMinWidth), maxW = width > 0 ? width : dp(dialogMaxWidth);
     // md's modal: opening, placing, and closing on `*open` or Escape (the top-most popup only).
-    const bool shown = md::beginModal(title, open, minW, maxW);
+    const bool shown = widgets::beginModal(title, open, minW, maxW);
     ImGui::PopStyleVar(4);
     ImGui::PopStyleColor(3);
     if (!shown) return false;
@@ -84,11 +84,11 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
                               .curve = motion::curveDecelerateMid,
                               .offset = {},
                               .scale = motion::dialogOutScale};
-    if (md::modalCloseRequested(open)) {
+    if (widgets::modalCloseRequested(open)) {
         beginSurfaceExit(surface, {.seconds = motion::durationGentle, .curve = motion::curveAccelerateMin});
         if (surfaceProgress() <= 0.0f) {
             endSurfaceMotion(); // (what the window drew as it began: faded out)
-            md::closeModal();
+            widgets::closeModal();
             return false;
         }
     } else {
@@ -98,25 +98,25 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     // The header without ImGui's item spacing: the title's 28dp line (subtitle1's: its 20dp text and half the 8dp of
     // leading above and below it), then exactly DIALOG_GAP.
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0.0f});
-    const bool titled = !md::visibleLabel(title).empty();
-    const float leading = std::max(0.0f, dp(dialogTitleLine) - md::measure(dialogTitleStyle, "Ag").y) * 0.5f;
+    const bool titled = !widgets::visibleLabel(title).empty();
+    const float leading = std::max(0.0f, dp(dialogTitleLine) - draw::measure(dialogTitleStyle, "Ag").y) * 0.5f;
     if (titled && !showsIcon(heroIcon)) ImGui::Dummy({0.0f, std::round(leading)});
-    md::beginDialogContent(title, heroIcon,
-                           {.surface = c.neutralBackground1,
-                            .minW = minW,
-                            .maxW = maxW,
-                            .padding = dp(dialogPadding),
-                            .titleStyle = dialogTitleStyle,
-                            .titleColor = c.neutralForeground1,
-                            .heroColor = c.brandBackground,
-                            .titleGap = titled ? std::round(leading) + dp(dialogGap) : 0.0f});
+    widgets::beginDialogContent(title, heroIcon,
+                                {.surface = c.neutralBackground1,
+                                 .minW = minW,
+                                 .maxW = maxW,
+                                 .padding = dp(dialogPadding),
+                                 .titleStyle = dialogTitleStyle,
+                                 .titleColor = c.neutralForeground1,
+                                 .heroColor = c.brandBackground,
+                                 .titleGap = titled ? std::round(leading) + dp(dialogGap) : 0.0f});
     ImGui::PopStyleVar();
     return true;
 }
 
 void endDialog(const Look&) {
     endSurfaceMotion();
-    md::endDialog();
+    widgets::endDialog();
 }
 
 } // namespace imlui::fluent

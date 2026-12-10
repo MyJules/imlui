@@ -10,7 +10,7 @@
 //   1. the active skin's pack (useIconPack(): the theme sets its design's Design::iconPack), by that pack's own name;
 //   2. the other linked packs, in their order, by their own names.
 // A qualified name ("fluent:dismiss", "material:home") is that pack's own glyph only. A name nothing draws is missing:
-// drawIcon() (imlui.widgets.draw) draws a placeholder box in its place, and reportMissingIcon() logs it once per name
+// drawIcon() (imlui.draw.primitives) draws a placeholder box in its place, and reportMissingIcon() logs it once per name
 // when missing-icon warnings are on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
 //
 // Each skin draws its own pack's names and lists them (Skin::iconNames(), imlui.skin.base); the skin conformance suite

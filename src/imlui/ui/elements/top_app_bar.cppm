@@ -14,7 +14,7 @@ import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.ui.scroll_link;
 import imlui.runtime.animation;
-import imlui.widgets.placement;
+import imlui.runtime.placement;
 import imlui.theme.icons;
 
 export namespace imlui {
@@ -119,13 +119,13 @@ void TopAppBar::render(Frame& frame) {
     // Material 3's on-scroll color: the content below scrolled (last frame's report) eases the container to it.
     scroll_link::openBar(&m_scrolledUnder);
     const float liftTarget = m_liftOnScroll && m_scrolledUnder ? 1.0f : 0.0f;
-    const float lift = md::spring(ImGui::GetID("##lift"), liftTarget, liftStiffness, 1.0f);
+    const float lift = motion::spring(ImGui::GetID("##lift"), liftTarget, liftStiffness, 1.0f);
     const Color rest = m_color.value_or(chrome.background);
     const Color bg = lift > 0.0f ? mix(rest, m_scrolledColor.value_or(chrome.scrolledBackground), lift) : rest;
     // On whole pixels: ImGui anti-aliases a filled rect's fractional edges. Along the safe area's top edge (a phone's
     // status bar above), the background goes on under the status bar, edge to edge; the bar's contents stay below it.
     const ImVec2 barMin{std::round(p.x), std::round(p.y)}, barMax{std::round(p.x + w), std::round(p.y + h)};
-    const auto [bgMin, bgMax] = md::bleedIntoSafeArea(barMin, barMax, {.top = true, .right = true, .left = true});
+    const auto [bgMin, bgMax] = layout::bleedIntoSafeArea(barMin, barMax, {.top = true, .right = true, .left = true});
     const bool bleeds = bgMin.x != barMin.x || bgMin.y != barMin.y || bgMax.x != barMax.x;
     if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
     dl->AddRectFilled(bgMin, bgMax, ImGui::ColorConvertFloat4ToU32(bg.vec4()));

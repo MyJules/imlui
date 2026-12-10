@@ -30,8 +30,8 @@ Save the script while the app runs and the window updates in place.
 - **Declarative Lua UI:** elements are tables, properties can be bindings, `state {}` is observable, and there are
   signals (`onClicked`), ids, components, repeaters and list views.
 - **Two designs:** Material 3 (a color scheme generated from one seed color, the M3 type scale, Material Icons) and
-  Fluent 2. Each comes in light and dark, and fonts and icons are bundled. Fluent is an add-on an app links only when
-  it chooses it, so a Material app carries none of it.
+  Fluent 2. Each comes in light and dark, and fonts and icons are bundled. Each is an add-on an app links only when it
+  chooses it, so a Material app carries none of Fluent and a Fluent app none of Material.
 - **About 60 built-in elements:** buttons, fields, menus, dialogs, navigation, tabs, tables, plots, a `Canvas` you
   draw on from Lua, and docking windows.
 - **Adaptive and DPI-aware:** window size classes, zoom, per-monitor DPI, and pen and touch input.

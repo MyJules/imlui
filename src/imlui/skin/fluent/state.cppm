@@ -17,7 +17,7 @@ struct ItemState {
     ImGuiID id = 0;
     bool hovered = false;
     bool pressed = false;  ///< held (ImGui::IsItemActive)
-    bool disabled = false; ///< inside BeginDisabled (md::itemDisabled)
+    bool disabled = false; ///< inside BeginDisabled (widgets::itemDisabled)
     bool focused = false;  ///< keyboard focus with the focus rectangle showing (focusVisible())
 };
 
@@ -42,7 +42,7 @@ ItemState itemState() {
     return {.id = ImGui::GetItemID(),
             .hovered = ImGui::IsItemHovered(),
             .pressed = ImGui::IsItemActive(),
-            .disabled = md::itemDisabled(),
+            .disabled = widgets::itemDisabled(),
             .focused = focusVisible()};
 }
 
@@ -53,8 +53,8 @@ State stateOf(const ItemState& item) {
     return State::Rest;
 }
 
-bool focusVisible() { return md::focusVisible(); }
+bool focusVisible() { return widgets::focusVisible(); }
 
-bool invisibleButton(const char* id, ImVec2 size) { return md::navButton(id, size); }
+bool invisibleButton(const char* id, ImVec2 size) { return widgets::navButton(id, size); }
 
 } // namespace imlui::fluent

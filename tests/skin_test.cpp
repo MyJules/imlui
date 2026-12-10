@@ -20,6 +20,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -36,7 +37,7 @@ int brokenImages = 0;
 constexpr float testBarHeight = 77.0f;
 
 /// Overrides the button only: every other control falls back to Material.
-class TestSkin final : public Skin {
+class TestSkin final : public MaterialSkin {
 public:
     [[nodiscard]] std::string_view name() const override { return "test"; }
     bool button(const char*, ButtonVariant, ImVec2, std::string_view) const override {
@@ -56,25 +57,25 @@ public:
 std::vector<std::string> nestedCalls;
 
 /// Overrides only the controls the Material composites nest, counting them, and draws them as Material does.
-class NestedSkin final : public Skin {
+class NestedSkin final : public MaterialSkin {
 public:
     [[nodiscard]] std::string_view name() const override { return "nested"; }
     bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
                     std::optional<Color> tint) const override {
         nestedCalls.push_back(std::format("iconButton {}", id));
-        return Skin::iconButton(id, iconName, variant, toggle, selected, tint);
+        return MaterialSkin::iconButton(id, iconName, variant, toggle, selected, tint);
     }
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override {
         nestedCalls.push_back(std::format("textField {}", id));
-        return Skin::textField(id, value, o);
+        return MaterialSkin::textField(id, value, o);
     }
     bool menuItem(const char* id, const MenuItemOptions& o) const override {
         nestedCalls.push_back(std::format("menuItem {} {}", id, o.label));
-        return Skin::menuItem(id, o);
+        return MaterialSkin::menuItem(id, o);
     }
     bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const override {
         nestedCalls.push_back(std::format("beginAnchoredMenu {}", popupId));
-        return Skin::beginAnchoredMenu(popupId, a, b, minWidth);
+        return MaterialSkin::beginAnchoredMenu(popupId, a, b, minWidth);
     }
 };
 
@@ -240,7 +241,7 @@ TEST_F(SkinTest, AnUnknownDesignIsReportedAndKeepsMaterial) {
     luaui::clearErrors();
 }
 
-// A Theme built in C++ isn't checked against the registry: an unknown name draws Material.
+// A Theme built in C++ isn't checked against the registry: an unknown name draws the default design (Material here).
 TEST_F(SkinTest, AnUnknownDesignFromCxxDrawsMaterial) {
     Theme t;
     t.design = "nope";
@@ -324,7 +325,7 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
 
     // A composite another skin draws nests that skin's controls, not the active skin's.
     EXPECT_EQ(drawn([&](const Skin&) {
-                  Skin material; // the base class: Material, its nested controls its own
+                  MaterialSkin material; // the base class: Material, its nested controls its own
                   material.spinBox("spin", &value, 0.0, 10.0, 1.0, 0, "Spin", 200.0f, false, {});
               }),
               std::vector<std::string>{});
@@ -360,7 +361,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     EXPECT_FLOAT_EQ(skin().tokens().gap, 6.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 15.0f);
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
-    EXPECT_TRUE(designFonts(theme()).medium.empty()); // Roboto
+    EXPECT_TRUE(designFonts(theme()).medium.empty()); // the built-in face: the default design's (Roboto Medium)
     EXPECT_EQ(activeIconPack(), "fluent");
     EXPECT_EQ(iconGlyph("dismiss").pack, "fluent");
     EXPECT_TRUE(iconGlyph("dismiss").centered);
@@ -413,8 +414,8 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(d.tokens(t), expected);
     EXPECT_EQ(material::tokensFor(t), expected);
     EXPECT_EQ(d.typeScale, material::typeScale());
-    EXPECT_TRUE(d.regularFont.empty()); // the built-in Roboto faces
-    EXPECT_TRUE(d.mediumFont.empty());
+    EXPECT_EQ(d.regularFont, material::regularFont); // Roboto, in the skin's files
+    EXPECT_EQ(d.mediumFont, material::mediumFont);
     EXPECT_EQ(d.iconPack, "material"); // Material Icons, the icon pack "material"
     EXPECT_TRUE(d.imguiStyle);
 

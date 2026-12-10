@@ -156,7 +156,7 @@ TEST(MaterialPhoneTest, TopAppBarLiftsOverScrolledContent) {
     Phone phone{"lift"};
     phone.run(listPage);
     phone.frames(10);
-    const Color surface = md::scheme().surface, container = md::scheme().surfaceContainer;
+    const Color surface = widgets::scheme().surface, container = widgets::scheme().surfaceContainer;
     ASSERT_FALSE(same(surface, container));
     EXPECT_TRUE(same(phone.pixel(barX, barY), surface)) << str(phone.pixel(barX, barY));
     EXPECT_TRUE(same(phone.pixel(barX, 10), surface)) << "under the status bar";
@@ -180,7 +180,7 @@ TEST(MaterialPhoneTest, TopAppBarWithoutLiftOnScrollStays) {
     phone.frames(10);
     phone.mouse(200, 400, "nil", -3.0f);
     phone.frames(60);
-    EXPECT_TRUE(same(phone.pixel(barX, barY), md::scheme().surface)) << str(phone.pixel(barX, barY));
+    EXPECT_TRUE(same(phone.pixel(barX, barY), widgets::scheme().surface)) << str(phone.pixel(barX, barY));
 }
 
 // A bar whose parent shows no scroll view after it, or one only before it, rests: the link goes to what follows the
@@ -196,7 +196,7 @@ TEST(MaterialPhoneTest, TopAppBarLinksOnlyToContentAfterIt) {
             },
         })");
     phone.frames(20);
-    EXPECT_TRUE(same(phone.pixel(barX, 20), md::scheme().surface)) << str(phone.pixel(barX, 20));
+    EXPECT_TRUE(same(phone.pixel(barX, 20), widgets::scheme().surface)) << str(phone.pixel(barX, 20));
 }
 
 // A press spreads a ripple from the press point in the button's content color; it fades once let go.

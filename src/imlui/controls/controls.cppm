@@ -1,6 +1,6 @@
 // The controls' vocabulary: the variants, options and results a control is drawn with, whatever the skin. The Skin
-// interface (imlui.skin.base) takes and returns these, the elements hold them, and each skin's widgets (md:: for
-// Material, fluent:: for Fluent) draw them. Their Lua names are in imlui.ui.enum_names.
+// interface (imlui.skin.base) takes and returns these, the elements hold them, and each skin's widgets (the add-on
+// skins': Material's, Fluent's, an app's) draw them. Their Lua names are in imlui.ui.enum_names.
 //
 // Below the widgets and the skins (both import it), so it decides no look and imports nothing that draws.
 export module imlui.controls;
@@ -53,6 +53,13 @@ enum class ToastIntent { Info, Success, Warning, Error };
 /// under design "fluent"; Material's plain tooltip is already the inverse surface and draws both alike. The renderer
 /// reads it from the common `tooltipAppearance` prop ("normal", "inverted").
 enum class TooltipAppearance { Normal, Inverted };
+
+/// A bottom sheet's layout options.
+struct BottomSheetOptions {
+    float maxWidth = 640.0f; ///< dp; the sheet is centered when the window is wider
+    float padding = 16.0f;   ///< dp, around the content (below the handle strip when it has one)
+    bool dragHandle = true;  ///< draws the handle in a 48dp strip at the sheet's top
+};
 
 /// How a table's header cell looks.
 struct TableHeaderOptions {
@@ -122,7 +129,7 @@ struct TextFieldOptions {
     /// when its width is unset).
     float width = 0, height = 0;
     /// The on-screen keyboard it asks for while it is edited (its type, capitalization, autocorrection, action key).
-    /// The input (md::textFieldInput) sets password, passwordVisible and multiline from the options above.
+    /// The input (widgets::textFieldInput) sets password, passwordVisible and multiline from the options above.
     keyboard::Options keyboard;
     /// A single line: the plain arrow keys (no modifier, repeats too) are reported in TextFieldResult::arrow instead of
     /// moving the caret or the keyboard focus.
@@ -142,11 +149,11 @@ enum class ArrowKey { None, Left, Right, Up, Down };
 /// What a text field did this frame.
 struct TextFieldResult {
     bool changed = false;
-    bool accepted = false;        ///< Enter pressed (single line)
-    bool canceled = false;        ///< Escape pressed while it was edited, which ended the editing
-    bool committed = false;       ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
-    bool trailingClicked = false; ///< trailing icon clicked
-    bool active = false;          ///< being edited (the on-screen keyboard keeps the field in view)
+    bool accepted = false;           ///< Enter pressed (single line)
+    bool canceled = false;           ///< Escape pressed while it was edited, which ended the editing
+    bool committed = false;          ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
+    bool trailingClicked = false;    ///< trailing icon clicked
+    bool active = false;             ///< being edited (the on-screen keyboard keeps the field in view)
     ArrowKey arrow = ArrowKey::None; ///< pressed while it was edited (TextFieldOptions::arrowKeys)
     bool opened = false;             ///< asked to open what is below it (TextFieldOptions::opener)
     DrawnRect box;                   ///< the field without a label or supporting text around it: a popup's anchor
@@ -165,12 +172,12 @@ enum class CalendarView { Days, Months, Years };
 
 /// A calendar's state between frames, kept by its element.
 struct CalendarState {
-    calendar::Month month{};               ///< shown; not ok(): not set yet (md::syncCalendar())
-    calendar::Date focus{};                ///< the day the arrow keys move
+    calendar::Month month{}; ///< shown; not ok(): not set yet (widgets::syncCalendar())
+    calendar::Date focus{};  ///< the day the arrow keys move
     CalendarView view = CalendarView::Days;
-    int firstYear = 0;                     ///< the first of the years shown
+    int firstYear = 0;                      ///< the first of the years shown
     std::optional<calendar::Date> selected; ///< CalendarOptions::selected, the last frame's: a new one is shown
-    bool grabFocus = false;                ///< the view takes the keyboard focus on the next frame
+    bool grabFocus = false;                 ///< the view takes the keyboard focus on the next frame
 };
 
 /// A calendar's content.
@@ -181,7 +188,7 @@ struct CalendarOptions {
     /// Whether a day within the limits can be picked; empty: each one can.
     std::function<bool(const calendar::Date&)> enabled;
     const calendar::Locale* locale = nullptr; ///< never null where a skin draws with it
-    float width = 0.0f;                       ///< resolved like md::itemWidth(); 0: the design's
+    float width = 0.0f;                       ///< resolved like layout::itemWidth(); 0: the design's
     float maxHeight = 0.0f;                   ///< its rows get lower to fit in that many pixels; 0: no limit
     bool large = false;                       ///< cells a finger hits (a phone, a tablet)
     bool monthsBeside = false;                ///< room for the months next to the days (a design that has that)
@@ -228,7 +235,7 @@ struct TimePopupOptions {
 struct TimePopupState {
     std::array<std::array<char, 3>, 3> text{}; ///< the hour's, the minute's and the second's digits, 0-terminated
     bool pm = false;
-    int grabFocus = -1; ///< the box that takes the keyboard focus on the next frame
+    int grabFocus = -1;  ///< the box that takes the keyboard focus on the next frame
     bool shown = false;  ///< the boxes were filled
     bool listed = false; ///< a list was scrolled to the time it starts at
     float scroll = 0.0f; ///< a list's

@@ -17,8 +17,9 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.progress;
+import imlui.skin.material.progress;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 

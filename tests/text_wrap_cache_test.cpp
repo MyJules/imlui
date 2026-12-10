@@ -1,4 +1,4 @@
-// md::WrapCache (imlui.widgets.text), the lines a wrapping Text keeps between frames: it draws and measures what a
+// text::WrapCache (imlui.text.text), the lines a wrapping Text keeps between frames: it draws and measures what a
 // fresh layout does, keeps the two widths used last, and lays the text out again for other bytes, another font or
 // size, a theme applied, another ImGui context; a Text keeps following its text, width, style, font, size, theme and
 // zoom.
@@ -40,21 +40,21 @@ protected:
         ImGui::Render();
     }
 
-    /// What md::text() draws of `s` wrapped `width` pixels wide at a fixed place, and the size it takes.
+    /// What text::text() draws of `s` wrapped `width` pixels wide at a fixed place, and the size it takes.
     struct Drawn {
         std::vector<std::array<float, 4>> vertices; ///< position and uv
         std::vector<ImU32> colors;
         std::array<float, 2> size{};
         bool operator==(const Drawn&) const = default;
     };
-    static Drawn draw(std::string_view s, float width, md::WrapCache* cache) {
+    static Drawn draw(std::string_view s, float width, text::WrapCache* cache) {
         const ImVec2 at{30.0f, 40.0f};
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const int first = dl->VtxBuffer.Size;
         ImGui::SetCursorScreenPos(at);
         {
             const layout::BoxScope box{layout::boxTo(at.x + width)};
-            md::text(s, TextStyle::BodyMedium, std::nullopt, true, 0.0f, cache);
+            text::text(s, TextStyle::BodyMedium, std::nullopt, true, 0.0f, cache);
         }
         Drawn d;
         for (int i = first; i < dl->VtxBuffer.Size; ++i) {
@@ -65,9 +65,9 @@ protected:
         d.size = {ImGui::GetItemRectSize().x, ImGui::GetItemRectSize().y};
         return d;
     }
-    static std::vector<std::string_view> lines(std::string_view s, float width) { return md::textLines(s, width); }
+    static std::vector<std::string_view> lines(std::string_view s, float width) { return text::textLines(s, width); }
     /// What the cache was laid out for is what is current.
-    static void expectCurrent(const md::WrapCache::Laid& l, std::string_view s, float width) {
+    static void expectCurrent(const text::WrapCache::Laid& l, std::string_view s, float width) {
         EXPECT_EQ(l.data, s.data());
         EXPECT_EQ(l.bytes, s.size());
         EXPECT_EQ(l.font, ImGui::GetFont());
@@ -89,14 +89,14 @@ TEST_F(WrapCacheTest, DrawsAndMeasuresAsAFreshLayout) {
                                            "short words " + std::string{paragraph.substr(0, 60)}, std::string{}};
     for (const std::string& s : texts) {
         for (const float width : {1.0f, dp(40.0f), 133.5f, dp(300.0f), 1000.0f}) {
-            md::WrapCache cache;
+            text::WrapCache cache;
             const Drawn fresh = draw(s, width, nullptr);
             EXPECT_EQ(draw(s, width, &cache), fresh) << width << ": " << s;
             EXPECT_EQ(draw(s, width, &cache), fresh) << width << " (kept): " << s;
-            const auto size = md::textSize(s, TextStyle::BodyMedium, true, 0.0f, width);
+            const auto size = text::textSize(s, TextStyle::BodyMedium, true, 0.0f, width);
             ASSERT_TRUE(size);
             for (int pass = 0; pass < 2; ++pass) {
-                const auto cached = md::textSize(s, TextStyle::BodyMedium, true, 0.0f, width, &cache);
+                const auto cached = text::textSize(s, TextStyle::BodyMedium, true, 0.0f, width, &cache);
                 ASSERT_TRUE(cached);
                 EXPECT_EQ(cached->x, size->x) << width << ": " << s;
                 EXPECT_EQ(cached->y, size->y) << width << ": " << s;
@@ -107,10 +107,10 @@ TEST_F(WrapCacheTest, DrawsAndMeasuresAsAFreshLayout) {
 
 TEST_F(WrapCacheTest, KeepsTheTwoWidthsUsedLast) {
     pushFont(TextStyle::BodyMedium);
-    md::WrapCache cache;
+    text::WrapCache cache;
     const float a = dp(120.0f), b = dp(200.0f), c = dp(310.0f);
-    const md::WrapCache::Laid* atA = &cache.lay(paragraph, a);
-    const md::WrapCache::Laid* atB = &cache.lay(paragraph, b);
+    const text::WrapCache::Laid* atA = &cache.lay(paragraph, a);
+    const text::WrapCache::Laid* atB = &cache.lay(paragraph, b);
     EXPECT_NE(atA, atB);
     EXPECT_EQ(&cache.lay(paragraph, a), atA); // a size asked for at one width, drawn at another: both kept
     EXPECT_EQ(&cache.lay(paragraph, b), atB);
@@ -129,7 +129,7 @@ TEST_F(WrapCacheTest, KeepsTheTwoWidthsUsedLast) {
 
 TEST_F(WrapCacheTest, LaysOutAgainForOtherBytesAnotherFontOrSize) {
     pushFont(TextStyle::BodyMedium);
-    md::WrapCache cache;
+    text::WrapCache cache;
     const float width = dp(180.0f);
     const std::string text{paragraph};
     expectCurrent(cache.lay(text, width), text, width);
@@ -153,10 +153,10 @@ TEST_F(WrapCacheTest, LaysOutAgainForOtherBytesAnotherFontOrSize) {
 }
 
 TEST_F(WrapCacheTest, LaysOutAgainForAThemeAppliedOrAnotherContext) {
-    md::WrapCache cache;
+    text::WrapCache cache;
     const float width = dp(180.0f);
     pushFont(TextStyle::BodyMedium);
-    const md::WrapCache::Laid& before = cache.lay(paragraph, width);
+    const text::WrapCache::Laid& before = cache.lay(paragraph, width);
     const std::uint64_t theme = before.theme;
     const std::uint64_t context = before.context;
     ImGui::PopFont();

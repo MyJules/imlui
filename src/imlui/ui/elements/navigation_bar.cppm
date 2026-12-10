@@ -17,10 +17,10 @@ export namespace imlui {
 
 /// The Material 3 bottom navigation bar: the skin's height (Skin::navigationBarSize: 80dp); the visible destinations
 /// share the width equally. Along the safe area's bottom edge it owns the bottom inset: its background reaches under a
-/// phone's gesture or navigation bar (md::bleedIntoSafeArea) and snackbars sit above it (md::reserveBottomEdge). There
-/// the on-screen keyboard slides over it rather than pushing it up: it shows (and lays out as) only its top part, the
-/// height the keyboard leaves of it (shownHeight), none once the keyboard is up, so the content above it gets the room
-/// only after the bar is covered (Compose's Scaffold, iOS).
+/// phone's gesture or navigation bar (layout::bleedIntoSafeArea) and snackbars sit above it
+/// (layout::reserveBottomEdge). There the on-screen keyboard slides over it rather than pushing it up: it shows (and
+/// lays out as) only its top part, the height the keyboard leaves of it (shownHeight), none once the keyboard is up, so
+/// the content above it gets the room only after the bar is covered (Compose's Scaffold, iOS).
 ///
 /// Props:   color = unset (surfaceContainer)
 /// Raw:     width
@@ -109,23 +109,23 @@ void NavigationBar::renderBar(Frame& frame, float width, float shown, Color colo
     const Color bg = color;
     // Along the safe area's bottom edge (a phone's gesture or navigation bar below), the bar owns that inset: its
     // background goes on under the system bar (and the side insets it touches), its destinations stay above it, and
-    // snackbars sit above it (md::overlayBottom). Not down into a keyboard covering it.
+    // snackbars sit above it (layout::overlayBottom). Not down into a keyboard covering it.
     const auto [bgMin, bgMax] =
-        md::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.right = true, .bottom = !covered, .left = true});
+        layout::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.right = true, .bottom = !covered, .left = true});
     ImDrawList* dl = frame.drawList();
     const bool bleeds = bgMin.x != p.x || bgMax.x != p.x + w || bgMax.y != p.y + h;
     if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
-    if (h > 0.0f) md::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
+    if (h > 0.0f) draw::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
     if (bleeds) dl->PopClipRect();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     if (ImGui::GetWindowViewport() == vp && p.y + h >= vp->WorkPos.y + vp->WorkSize.y - 1.0f)
-        md::reserveBottomEdge(p.y);
+        layout::reserveBottomEdge(p.y);
     // The destinations keep their place at the bar's top; what the keyboard covers is clipped (nor takes a click).
     // The bar's size (its group's, what a layout records) is the part shown: the destinations below it don't count.
     if (covered) ImGui::PushClipRect(p, {p.x + w, p.y + h}, true);
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const ImVec2 maxBefore = window->DC.CursorMaxPos;
-    md::pushSurface(bg);
+    widgets::pushSurface(bg);
     int count = 0;
     frame.forEachChild([&](Frame::Child& child) { count += child.isVisual() ? 1 : 0; });
     const float cell = count > 0 ? w / static_cast<float>(count) : w;
@@ -137,7 +137,7 @@ void NavigationBar::renderBar(Frame& frame, float width, float shown, Color colo
             child.render();
         });
     }
-    md::popSurface();
+    widgets::popSurface();
     if (covered) {
         ImGui::PopClipRect();
         window->DC.CursorMaxPos = maxBefore;

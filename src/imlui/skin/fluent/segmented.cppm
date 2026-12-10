@@ -1,5 +1,5 @@
 // Fluent segmented control: a group of Fluent UI React v9 ToggleButtons (secondary, medium) joined edge to edge, for
-// md::segmented. Fluent 2 has no segmented control; v9's TabList is navigation (and TabBar's look), so a choice of
+// Skin::segmented. Fluent 2 has no segmented control; v9's TabList is navigation (and TabBar's look), so a choice of
 // one value in a form draws as the toggle buttons a v9 app would group for it.
 //
 // One neutralStroke1 border around the group (the control radius on its outer corners) and a 1dp neutralStroke1
@@ -14,8 +14,8 @@
 // focus rectangle around the segment.
 //
 // Height: controlHeight. Width: equal segments, each paddingX + icon + spacing + the widest label + paddingX (room for
-// an icon whether or not one shows, like md's); `width` resolves like md::itemWidth. Same IDs, return value and
-// trailing item as md::segmented.
+// an icon whether or not one shows, like md's); `width` resolves like layout::itemWidth. Same IDs, return value and
+// trailing item as Skin::segmented.
 export module imlui.skin.fluent.segmented;
 
 import std;
@@ -31,7 +31,7 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A segmented control (md::segmented's parameters): one of `items` selected; returns whether `*current` changed.
+/// A segmented control (Skin::segmented's parameters): one of `items` selected; returns whether `*current` changed.
 /// Draws nothing without items.
 bool segmented(const Look& look, const char* id, const std::vector<std::string>& items, int* current, float width,
                const std::vector<std::string>& icons);
@@ -68,9 +68,9 @@ std::string_view iconAt(const std::vector<std::string>& icons, std::size_t i) {
 ImVec2 segmentedLayout(const Look& look, const std::vector<std::string>& items, float width) {
     float widest = 0;
     for (const std::string& item : items)
-        widest = std::max(widest, md::measure(strongStyle, item).x);
+        widest = std::max(widest, draw::measure(strongStyle, item).x);
     const float segment = widest + dp(iconSize(look)) + buttonIconSpacing(look) + 2.0f * paddingX(look);
-    return {md::itemWidth(width, segment * static_cast<float>(items.size())), controlHeight(look)};
+    return {layout::itemWidth(width, segment * static_cast<float>(items.size())), controlHeight(look)};
 }
 
 } // namespace
@@ -148,7 +148,7 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
         if (i == n - 1) corners |= ImDrawFlags_RoundRight;
         const float inset = stroke;
         const ImVec2 fa{a.x + (i == 0 ? inset : 0.0f), a.y + inset}, fb{b.x - (i == n - 1 ? inset : 0.0f), b.y - inset};
-        md::fillRoundRect(dl, fa, fb, std::max(0.0f, radius - inset), box.fill, corners);
+        draw::fillRoundRect(dl, fa, fb, std::max(0.0f, radius - inset), box.fill, corners);
         const auto idx = static_cast<std::size_t>(i);
         const Content c = buttonContent(look, items[idx], iconAt(icons, idx), sc.style);
         drawButtonContent(dl, c, a.x + (b.x - a.x - c.width) * 0.5f, p.y + h * 0.5f, box.text, box.text, sc.style);
@@ -158,24 +158,24 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
             indicatorColor = sc.indicator;
         }
         if (i > 0 && stroke > 0)
-            md::vLine(dl, x0, p.y, p.y + h, disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1,
-                      stroke);
+            draw::vLine(dl, x0, p.y, p.y + h, disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1,
+                        stroke);
         if (item.focused) ring = std::pair{a, b};
     }
     if (stroke > 0)
-        md::strokeRoundRect(dl, p, {p.x + w, p.y + h}, radius,
-                            disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1, stroke);
+        draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, radius,
+                              disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1, stroke);
     if (indicator && indicatorColor.a > 0) {
         // It slides like TabList's (in dp, relative to the group: no lag when the group moves, none on a zoom).
         const ImGuiID key = ImGui::GetID("##ind");
         const float scale = dpiScale();
-        const float i0 =
-            p.x + dp(md::tween(key, indicator->first / scale, motion::durationSlow, motion::curveDecelerateMax));
-        const float i1 =
-            p.x + dp(md::tween(key + 1, indicator->second / scale, motion::durationSlow, motion::curveDecelerateMax));
+        const float i0 = p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
+        const float i1 = p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
         const float th = std::max(1.0f, std::round(dp(segmentIndicatorThickness)));
         const float bottom = p.y + h - stroke;
-        if (i1 - i0 >= 1.0f) md::fillRoundRect(dl, {i0, bottom - th}, {i1, bottom}, th * 0.5f, indicatorColor);
+        if (i1 - i0 >= 1.0f) draw::fillRoundRect(dl, {i0, bottom - th}, {i1, bottom}, th * 0.5f, indicatorColor);
     }
     if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);
     ImGui::PopID();

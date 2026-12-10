@@ -134,6 +134,38 @@ TEST_F(FontsTest, BuiltinFacesAreLoadedThroughTheLibrary) {
     EXPECT_EQ(namedFont("mono"), nullptr);
 }
 
+// With no built-in faces (no design registered yet, or a default design that names none) the library names no font
+// itself: text draws with ImGui's own default font, compiled into ImGui. The default design's faces are the built-in
+// ones again once set.
+TEST_F(FontsTest, NoBuiltinFacesDrawWithImGuisDefaultFont) {
+    const Design& design = designFor(defaultDesign());
+    struct Restore {
+        const Design& design;
+        ~Restore() { setBuiltinFaces(design.regularFont, design.mediumFont); }
+    } restore{design};
+    const FontSet none;
+    setBuiltinFaces("", "");
+    useFontSet(none);
+    ImFont* fallback = regularFace();
+    ASSERT_NE(fallback, nullptr);
+    EXPECT_NE(fallback, m_builtinRegular);
+    EXPECT_EQ(mediumFace(), fallback);
+    EXPECT_TRUE(fallback->IsLoaded());
+    EXPECT_GT(widthIn(fallback, sample), 0.0f);
+    // A face that fails with none to fall back to: ImGui's default too, and the theme's error reported.
+    FontSet missing;
+    missing.regular = "app:/fonts/NoSuchFont.ttf";
+    EXPECT_FALSE(loadFontSet(missing).empty());
+    useFontSet(missing);
+    EXPECT_EQ(regularFace(), fallback);
+
+    // (Loaded again: the two sets before didn't need them, so the library let them go.)
+    setBuiltinFaces(design.regularFont, design.mediumFont);
+    useFontSet(none);
+    EXPECT_NE(regularFace(), fallback);
+    EXPECT_NE(mediumFace(), regularFace());
+}
+
 TEST_F(FontsTest, ThemeReplacesTheTypeScaleFaces) {
     apply(R"(ui.theme { fonts = { regular = "app:/fonts/Roboto-Medium.ttf" } })");
     EXPECT_TRUE(luaui::errors().empty());

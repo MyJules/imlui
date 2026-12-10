@@ -17,6 +17,8 @@ export module imlui.skin.registry;
 import std;
 
 import imgui;
+import imlui.color;
+import imlui.controls;
 import imlui.log;
 import imlui.skin.base;
 import imlui.skin.linked;
@@ -27,8 +29,8 @@ export namespace imlui {
 /// Makes a skin; registered by name with registerSkin().
 using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 
-/// The active skin: the one registered under theme().design (the default design's when no skin has that name; the base
-/// Skin, which draws Material, when that one isn't registered either). Called per control
+/// The active skin: the one registered under theme().design (the default design's when no skin has that name or its
+/// factory makes none; a skin that draws nothing, logged, when that one can't be made either). Called per control
 /// per frame: two compares and a pointer read, except on the first call after the theme or a registration changed,
 /// which resolves the name (and makes the skin when the name or its registration changed).
 [[nodiscard]] const Skin& skin();
@@ -36,7 +38,7 @@ using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 /// Registers `factory` under `name`, replacing a skin of that name (a linked one included). It takes effect from the
 /// next ImGui frame (or the next skin() call, when no ImGui context exists), never in the middle of a frame: replacing
 /// the active design's skin makes it again from the new factory. A factory that is empty or returns null draws with
-/// the base Skin (Material's drawing). The design registered under `name` stays (registerDesign()); a name with none
+/// the default design's skin. The design registered under `name` stays (registerDesign()); a name with none
 /// draws with the default design's.
 void registerSkin(std::string name, SkinFactory factory);
 
@@ -60,9 +62,135 @@ namespace imlui {
 
 namespace {
 
-/// Last resort when a factory gives no skin or no skin is registered under the name: the base class, which draws
-/// Material.
-const Skin baseFallback{};
+/// Last resort when neither the design's skin nor the default design's can be made (a factory that gives none, no skin
+/// registered at all): draws nothing and measures nothing. A program always links at least one skin (its build names
+/// them, cmake/ImluiSkins.cmake), so only an app that registers an empty factory for the default design gets here;
+/// resolve() logs it.
+class NullSkin final : public Skin {
+public:
+    void focusRing(ImDrawList*, ImVec2, ImVec2, float) const override {}
+    std::string_view name() const override { return {}; }
+    std::span<const std::string_view> iconNames() const override { return {}; }
+    bool button(const char*, ButtonVariant, ImVec2, std::string_view) const override { return false; }
+    ImVec2 buttonSize(const char*, ButtonVariant, ImVec2, std::string_view) const override { return {}; }
+    bool iconButton(const char*, std::string_view, IconButtonVariant, bool, bool, std::optional<Color>) const override {
+        return false;
+    }
+    ImVec2 iconButtonSize() const override { return {}; }
+    bool checkbox(const char*, bool*, bool) const override { return false; }
+    ImVec2 checkboxSize(const char*) const override { return {}; }
+    bool radio(const char*, bool) const override { return false; }
+    ImVec2 radioSize(const char*) const override { return {}; }
+    bool switchToggle(const char*, bool*, bool) const override { return false; }
+    ImVec2 switchSize(const char*) const override { return {}; }
+    ChipResult chip(const char*, bool, ChipVariant, std::string_view, bool) const override { return {}; }
+    ImVec2 chipSize(const char*, bool, ChipVariant, std::string_view, bool) const override { return {}; }
+    bool segmented(const char*, const std::vector<std::string>&, int*, float,
+                   const std::vector<std::string>&) const override {
+        return false;
+    }
+    ImVec2 segmentedSize(const std::vector<std::string>&, float) const override { return {}; }
+    bool slider(const char*, double*, double, double, double, float, const char*) const override { return false; }
+    ImVec2 sliderSize(float) const override { return {}; }
+    void progress(float, float) const override {}
+    ImVec2 progressSize(float) const override { return {}; }
+    void circularProgress(float, float, float) const override {}
+    ImVec2 circularProgressSize(float) const override { return {}; }
+    void refreshIndicator(ImDrawList*, ImVec2, float, bool) const override {}
+    float refreshIndicatorSize() const override { return 0.0f; }
+    TextFieldResult textField(const char*, std::string&, const TextFieldOptions&) const override { return {}; }
+    ImVec2 textFieldSize(const TextFieldOptions&) const override { return {}; }
+    bool spinBox(const char*, double*, double, double, double, int, std::string_view, float, bool,
+                 const FieldOptions&) const override {
+        return false;
+    }
+    ImVec2 spinBoxSize(std::string_view, float, bool, const FieldOptions&) const override { return {}; }
+    bool dropdown(const char*, const std::vector<std::string>&, int*, const DropdownOptions&,
+                  const std::vector<std::string>&) const override {
+        return false;
+    }
+    ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
+    bool colorField(const char*, Color*, std::string_view, bool, float, const FieldOptions&) const override {
+        return false;
+    }
+    ImVec2 colorFieldSize(Color, std::string_view, float, const FieldOptions&) const override { return {}; }
+    CalendarResult calendar(const char*, CalendarState&, const CalendarOptions&) const override { return {}; }
+    ImVec2 calendarSize(const CalendarOptions&) const override { return {}; }
+    DatePopupResult datePopup(const char*, ImVec2, ImVec2, DatePopupState&, const CalendarOptions&) const override {
+        return {};
+    }
+    TimePopupResult timePopup(const char*, ImVec2, ImVec2, TimePopupState&, const TimePopupOptions&) const override {
+        return {};
+    }
+    bool listItem(const char*, const ListItemOptions&) const override { return false; }
+    ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
+    bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
+    ImVec2 expanderSize(std::string_view, float) const override { return {}; }
+    bool menuItem(const char*, const MenuItemOptions&) const override { return false; }
+    bool beginMenu(const char*, float) const override { return false; }
+    SplitMenuResult beginSplitMenu(const char*, float) const override { return {}; }
+    void endMenu() const override {}
+    bool beginAnchoredMenu(const char*, ImVec2, ImVec2, float) const override { return false; }
+    void endAnchoredMenu() const override {}
+    bool tabs(const char*, const std::vector<TabInfo>&, int*, bool, float) const override { return false; }
+    ImVec2 tabsSize(const std::vector<TabInfo>&, bool, float) const override { return {}; }
+    bool navigationItem(const char*, std::string_view, std::string_view, bool, std::string_view, float) const override {
+        return false;
+    }
+    ImVec2 navigationItemSize(float) const override { return {}; }
+    bool navigationBarItem(const char*, std::string_view, std::string_view, bool, std::string_view,
+                           float) const override {
+        return false;
+    }
+    ImVec2 navigationBarItemSize(float) const override { return {}; }
+    ImVec2 navigationBarSize(float) const override { return {}; }
+    bool navigationRailItem(const char*, std::string_view, std::string_view, bool, std::string_view,
+                            float) const override {
+        return false;
+    }
+    ImVec2 navigationRailItemSize(float) const override { return {}; }
+    bool beginModalDrawer(const char*, bool*, float) const override { return false; }
+    void endModalDrawer() const override {}
+    bool beginCard(const char*, CardVariant, float, float, float, std::optional<Color>, float) const override {
+        return false;
+    }
+    void endCard() const override {}
+    ImVec2 cardSize(float, float, float, float) const override { return {}; }
+    bool beginDialog(const char*, bool*, float, std::string_view) const override { return false; }
+    void endDialog() const override {}
+    bool beginBottomSheet(const char*, bool*, const BottomSheetOptions&) const override { return false; }
+    void endBottomSheet() const override {}
+    SnackbarResult snackbar(const SnackbarContent&, float) const override { return {}; }
+    void tooltip(std::string_view, TooltipAppearance) const override {}
+    void divider(float, float, float) const override {}
+    ImVec2 dividerSize(float) const override { return {}; }
+    void tableHeaderCell(std::string_view, float, const TableHeaderOptions&) const override {}
+    void tableCell(std::string_view, float, std::optional<Color>, float) const override {}
+    void chart(const char*, const std::vector<float>&, const ChartOptions&) const override {}
+    ImVec2 chartSize(const ChartOptions&) const override { return {}; }
+    void brokenImage(ImVec2, ImVec2, float) const override {}
+    std::optional<Color> applicationBackground() const override { return {}; }
+    WindowChrome windowChrome() const override { return {}; }
+    void windowShadow() const override {}
+    float scrollViewRounding() const override { return 0.0f; }
+    Overscroll overscroll() const override { return Overscroll::None; }
+    Color navigationBarColor() const override { return {}; }
+    Color navigationRailColor() const override { return {}; }
+    TopAppBarChrome topAppBarChrome(TopAppBarVariant) const override { return {}; }
+    TableChrome tableChrome() const override { return {}; }
+    PickerChrome pickerChrome() const override { return {}; }
+    Color separatorTextColor() const override { return {}; }
+    std::optional<Color> linkColor() const override { return {}; }
+    SnackbarTiming snackbarTiming() const override { return {}; }
+    DialogActionsChrome dialogActionsChrome() const override { return {}; }
+    TitleBarChrome titleBarChrome() const override { return {}; }
+    bool captionButton(const char*, CaptionButton, ImVec2, bool) const override { return false; }
+    DockChrome dockChrome() const override { return {}; }
+    void dockTab(ImDrawList*, const DockTab&) const override {}
+    void dockFloatingFrame(ImDrawList*, ImVec2, ImVec2, float) const override {}
+};
+
+const NullSkin nullSkin{};
 
 /// A registered skin: its factory, and the Registry::version it was registered at. Not `Entry`: imported
 /// imlui.theme.font_library has a std::map<std::string, Entry, std::less<>> of its own `imlui::(anonymous)::Entry`,
@@ -114,8 +242,8 @@ void registerBuiltIns() {
 
 /// The skin in effect and what it was resolved from.
 struct Active {
-    std::unique_ptr<Skin> owned; ///< null: baseFallback
-    const Skin* skin = &baseFallback;
+    std::unique_ptr<Skin> owned; ///< null: nullSkin
+    const Skin* skin = &nullSkin;
     std::string design;     ///< the registry name it was made from ("" before the first resolve)
     std::uint64_t made = 0; ///< the SkinEntry::version of the registration it was made from
     std::uint64_t seen = 0; ///< Registry::version at the last resolve
@@ -139,9 +267,15 @@ void resolve() {
     if (design == active.design && version == active.made) return; // same skin: keep its instance
     std::unique_ptr<Skin> made;
     if (it != reg.factories.end() && it->second.make) made = it->second.make();
-    if (!made && it != reg.factories.end()) log::warn("the skin factory of '{}' made no skin: using Material", design);
+    if (!made && design != defaultDesign()) {
+        // The default design's skin instead.
+        const auto fallback = reg.factories.find(defaultDesign());
+        if (fallback != reg.factories.end() && fallback->second.make) made = fallback->second.make();
+        if (made) log::warn("the skin factory of '{}' made no skin: using '{}'", design, defaultDesign());
+    }
+    if (!made) log::error("no skin could be made for design '{}': the controls draw nothing", design);
     active.owned = std::move(made);
-    active.skin = active.owned ? active.owned.get() : &baseFallback;
+    active.skin = active.owned ? active.owned.get() : &nullSkin;
     active.design = std::string{design};
     active.made = version;
 }

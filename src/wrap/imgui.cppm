@@ -711,7 +711,7 @@ using ImGui::ScrollbarEx;
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
 using ImGui::SetHoveredID;
-// internal: selectable text and its links (imlui.widgets.rich_text)
+// internal: selectable text and its links (imlui.text.rich_text)
 using ImGui::ItemHoverable;
 using ImGui::SetFocusID;
 using ImGui::NavMoveRequestCancel;

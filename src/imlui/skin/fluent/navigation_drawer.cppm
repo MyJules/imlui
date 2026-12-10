@@ -1,4 +1,4 @@
-// Fluent modal navigation drawer: Fluent 2's NavDrawer as an OverlayDrawer, for md::beginModalDrawer/endModalDrawer.
+// Fluent modal navigation drawer: Fluent 2's NavDrawer as an OverlayDrawer, for Skin::beginModalDrawer/endModalDrawer.
 //
 // Over the main viewport, the backdrop (backgroundOverlay) dims the app; the pane, NavDrawer's neutralBackground4 with
 // OverlayDrawer's `shadow64` and square corners (a drawer has no radius, and its transparent border no visible edge),
@@ -24,7 +24,7 @@ import imlui.widgets.surface;
 
 export namespace imlui::fluent {
 
-/// Begins the overlay pane (md::beginModalDrawer's parameters); returns true while its contents should be rendered,
+/// Begins the overlay pane (Skin::beginModalDrawer's parameters); returns true while its contents should be rendered,
 /// then call endModalDrawer().
 bool beginModalDrawer(const Look& look, const char* id, bool* open, float width);
 void endModalDrawer();
@@ -49,21 +49,21 @@ DrawerFade drawerFade; // main thread only
 bool beginModalDrawer(const Look& look, const char* id, bool* open, float width) {
     const Colors& c = look.colors;
     // md's window, scrim click and Escape; v9's slide.
-    const md::DrawerMotion slide{.enterSeconds = motion::durationGentle,
-                                 .enterCurve = motion::curveDecelerateMid,
-                                 .exitSeconds = motion::durationGentle,
-                                 .exitCurve = motion::curveAccelerateMin};
-    const std::optional<md::ModalDrawerFrame> f = md::beginModalDrawerWindow(id, open, width, &slide);
+    const widgets::DrawerMotion slide{.enterSeconds = motion::durationGentle,
+                                      .enterCurve = motion::curveDecelerateMid,
+                                      .exitSeconds = motion::durationGentle,
+                                      .exitCurve = motion::curveAccelerateMin};
+    const std::optional<widgets::ModalDrawerFrame> f = widgets::beginModalDrawerWindow(id, open, width, &slide);
     if (!f) return false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    md::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f,
-                      c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
+    draw::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f,
+                        c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
     // The pane, its shadow and its content fade with the slide (endModalDrawer() applies it).
     drawerFade = {.mark = draw::mark(0, false, nullptr), .opacity = f->t};
     const ImVec2 a = f->sheetMin, b = f->sheetMax;
     drawShadow(dl, a, b, 0.0f, c.shadow64);
-    md::fillRoundRect(dl, a, b, 0.0f, c.neutralBackground4);
-    md::beginModalDrawerSheet(*f, 0.0f, c.neutralBackground4);
+    draw::fillRoundRect(dl, a, b, 0.0f, c.neutralBackground4);
+    widgets::beginModalDrawerSheet(*f, 0.0f, c.neutralBackground4);
     return true;
 }
 
@@ -71,7 +71,7 @@ void endModalDrawer() {
     const DrawerFade fade = std::exchange(drawerFade, {});
     // In the sheet's child window still: transform() rewrites the drawer window's list and the sheet's.
     if (fade.mark.window && fade.opacity < 1.0f) draw::transform(fade.mark, {.opacity = fade.opacity});
-    md::endModalDrawer();
+    widgets::endModalDrawer();
 }
 
 } // namespace imlui::fluent

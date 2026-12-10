@@ -77,9 +77,12 @@ setters, `notify`/`emit`, and methods callable from Lua. [Registering C++ types]
 the built-ins in `src/imlui/ui/elements/` are the examples (see
 [the built-ins as examples](extending.md#the-built-ins-as-examples)).
 
-**1. Widget (C++, `imlui::md`).** Add a Material widget in `src/imlui/widgets/<name>.cppm`
-(`export module imlui.widgets.<name>;`) and add it to the `imlui.widgets` umbrella. Draw it with ImGui primitives
-using `imlui.widgets.common`:
+**1. Widget (C++, `imlui::md`).** Add the Material control in the Material skin's folder,
+`src/imlui/skin/material/<name>.cppm` (`export module imlui.skin.material.<name>;`), and add it to the
+`imlui.skin.material` umbrella. Behaviour the other skins will share (value rules, keys, a window's open and close)
+goes into the core instead, `src/imlui/widgets/<name>.cppm` (`imlui.widgets.<name>`, namespace `imlui::widgets`, in
+the `imlui.widgets` umbrella), with no look of its own. Draw the control with ImGui primitives using
+`imlui.skin.material.common` (the core's `imlui.widgets.common` and Material's tokens, state layers and focus ring):
 
 - `navButton(id, size)` for interaction: an `InvisibleButton` that keyboard navigation reaches (Tab, arrows; Space or
   Enter activate it) without ImGui's nav rectangle. Right after it, `const bool focused = focusVisible();`, and
@@ -96,7 +99,7 @@ using `imlui.widgets.common`:
 - `animate(id, target)` for transitions. It requests frames while the value moves; for a value in pixels or dp pass
   `pixelEpsilon` as its settling distance (`animate(id, x, speed, pixelEpsilon)`). Anything else that changes on
   its own over time must call `requestFrame()` from `imlui.runtime.frame_request` (frames are rendered on demand).
-- `itemWidth(requested, natural)` so `width`/`fillWidth` behave like the other widgets.
+- `layout::itemWidth(requested, natural)` so `width`/`fillWidth` behave like the other widgets.
 - `scopedWindowName(label, id)` to name a top-level window or a modal popup (`ImGui::Begin`, `BeginPopupModal`).
   ImGui names those by the string alone, ignoring the ID stack, so a fixed name would make two instances share one
   window; this one adds the hash of `id` in the element's ID scope and stays the same when the label changes.
@@ -109,19 +112,22 @@ using `imlui.widgets.common`:
 - `drawTextV(style, x, cy, ...)`, or `textTop(style, cy)` for the y of `drawText`, to center a label vertically.
   It centers the cap height on a whole pixel, so labels line up the same way in every widget.
 - **Off-screen drawing is culled for you.** The shape, text, icon and shadow helpers check the draw list's clip rect
-  (`rectVisible(dl, a, b)`) and build nothing outside it, so a widget scrolled out of view adds no vertices. Submit
-  the item and update every animation (`animate`, `stateLayer`) as usual, out of view too, so a widget scrolling back
-  in isn't mid-transition; only the drawing is skipped. Drawing that bypasses the helpers (`ImDrawList::AddPolyline`,
-  `PrimReserve`, expensive label formatting) checks `rectVisible` over the item's rect first, as `md::chart` does.
-  Never skip side effects (tooltips, popups, an active item's value label in the foreground draw list) by it.
+  (`rectVisible(dl, a, b)`) and build nothing outside it, so a widget scrolled out of view adds no vertices. Submit the
+  item and update every animation (`animate`, `stateLayer`) as usual, out of view too, so a widget scrolling back in
+  isn't mid-transition; only the drawing is skipped. Drawing that bypasses the helpers (`ImDrawList::AddPolyline`,
+  `PrimReserve`, expensive label formatting) checks `rectVisible` over the item's rect first, as `widgets::drawChart`
+  does. Never skip side effects (tooltips, popups, an active item's value label in the foreground draw list) by it.
 
 Return what happened (`bool` changed/clicked, or a result struct).
 
-**Then route it through the skin.** Add a virtual pair to `Skin` (`src/imlui/skin/skin.cppm`), `rating` and
-`ratingSize`, with the widget's parameters and no default arguments, whose bodies call `md::rating` and
-`md::ratingSize`. The element calls `skin().rating(...)`, so another design can draw the control its own way
+**Then route it through the skin.** Add a pure virtual pair to `Skin` (`src/imlui/skin/base.cppm`), `rating` and
+`ratingSize`, with the control's parameters and no default arguments, and implement it in every skin: `MaterialSkin`
+(`src/imlui/skin/material/material_skin.cppm`, forwarding to `md::rating` and `md::ratingSize` inside its token and
+nested-controls scopes) and `FluentSkin` (a `fluent::rating(look, ...)` module, [Adding a Fluent
+control](architecture.md#adding-a-fluent-control)); the registry's `NullSkin` (`src/imlui/skin/registry.cppm`)
+needs an empty one too. The element calls `skin().rating(...)`, so each design draws the control its own way
 ([Skins](architecture.md#skins)). A helper that decides no look (a shape, text or icon drawing helper) stays a direct
-`md::` call.
+call into the core (`draw::`, `text::`).
 
 **2. Element (C++).** One class per module, `src/imlui/ui/elements/<snake_name>.cppm`
 (`export module imlui.ui.elements.<snake_name>;`), added to the `imlui.ui.elements` umbrella (`elements.cppm`) and
@@ -242,8 +248,8 @@ conventions they share, and new built-ins follow them:
    (see [Trying changes in an app](#trying-changes-in-an-app)) with screenshots from before the change, at desktop and
    phone size. The tag `full-gallery` of imlui-example has a page for every built-in element. Animated content (progress, canvas,
    chart) and timer texts differ by nature.
-9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the `md::` widget resolves it with
-   `md::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
+9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the skin resolves it with
+   `layout::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
    when the element sizes itself. Both use `resolveSize` (`imlui.runtime.item_size`), so `-1` is exactly the available
    space and `< -1` exactly that minus `|v|` dp everywhere. Don't compute `avail + w` by hand, and don't read
    `ImGui::GetContentRegionAvail()` for a width: `frame.available()` (the layout box, `imlui.runtime.layout_box`) knows
@@ -785,7 +791,7 @@ a headless frame (a `Composite` element whose `render` runs the test's body):
   and zoom 0.8; and disabled. A deviation a skin keeps on purpose goes in `footprintExceptions` with its reason.
 - **Balanced stacks**, around every call and every begin/end pair (a begin that returns false too): ImGui's window, ID,
   tree, color, style var, font, focus scope, group, item flag, popup, disabled and item width stacks, and imlui's
-  surfaces (`md::surfaceDepth()`), cards (`md::cardDepth()`), token scope (`md::tokens()`) and nested controls
+  surfaces (`widgets::surfaceDepth()`), cards (`widgets::cardDepth()`), token scope (`md::tokens()`) and nested controls
   (`md::NestedControls::current()`). An unbalanced call fails with what changed and is recovered from, so the run goes
   on; ImGui's recoverable errors (an `End()` finding a `PushID` left open inside a popup) are recorded and fail the test
   instead of asserting.

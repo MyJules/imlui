@@ -1,5 +1,5 @@
-// Fluent navigation destinations: Fluent 2's NavItem (NavDrawer), for md::navigationItem (a drawer item),
-// md::navigationRailItem (a compact pane's, with its label) and md::navigationBarItem (a bottom bar's).
+// Fluent navigation destinations: Fluent 2's NavItem (NavDrawer), for Skin::navigationItem (a drawer item),
+// Skin::navigationRailItem (a compact pane's, with its label) and Skin::navigationBarItem (a bottom bar's).
 //
 // All are subtle items: transparent at rest, the subtle hover and press fills on their highlight (the control radius).
 // Selected, NavItem keeps no fill: its label turns Semibold, its icon neutralForeground2BrandSelected, and the
@@ -34,17 +34,17 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a drawer item (md::navigationItem's parameters); returns whether it was clicked.
+/// Draws a drawer item (Skin::navigationItem's parameters); returns whether it was clicked.
 bool navigationItem(const Look& look, const char* id, std::string_view iconName, std::string_view label, bool selected,
                     std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationItemSize(const Look& look, float width);
-/// Draws a navigation bar destination (md::navigationBarItem's parameters); returns whether it was clicked.
+/// Draws a navigation bar destination (Skin::navigationBarItem's parameters); returns whether it was clicked.
 bool navigationBarItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                        bool selected, std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationBarItemSize(const Look& look, float width);
 /// The NavigationBar `width` (pixels, resolved) wide: as high as its destinations (80dp).
 [[nodiscard]] ImVec2 navigationBarSize(const Look& look, float width);
-/// Draws a navigation rail destination (md::navigationRailItem's parameters); returns whether it was clicked.
+/// Draws a navigation rail destination (Skin::navigationRailItem's parameters); returns whether it was clicked.
 bool navigationRailItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                         bool selected, std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationRailItemSize(const Look& look, float width);
@@ -96,7 +96,7 @@ bool isDot(std::string_view badge) { return badge == "\xE2\x80\xA2" || badge == 
 /// A badge's width, pixels.
 float badgeWidth(std::string_view badge) {
     if (isDot(badge)) return 2.0f * dp(badgeDot);
-    return std::max(dp(badgeHeight), md::measure(badgeStyle, badge).x + dp(8));
+    return std::max(dp(badgeHeight), draw::measure(badgeStyle, badge).x + dp(8));
 }
 
 /// An InfoBadge: a dot centered on `c`, or a pill `badgeHeight` high whose left edge (`leftAligned`) or right edge
@@ -104,14 +104,14 @@ float badgeWidth(std::string_view badge) {
 void drawBadge(ImDrawList* dl, ImVec2 c, std::string_view badge, bool leftAligned, bool disabled, const Look& look) {
     const Color fill = disabled ? look.colors.neutralBackgroundDisabled : look.colors.brandBackground;
     if (isDot(badge)) {
-        md::fillCircle(dl, c, dp(badgeDot), fill);
+        draw::fillCircle(dl, c, dp(badgeDot), fill);
         return;
     }
-    const float tw = md::measure(badgeStyle, badge).x, bh = dp(badgeHeight), bw = badgeWidth(badge);
+    const float tw = draw::measure(badgeStyle, badge).x, bh = dp(badgeHeight), bw = badgeWidth(badge);
     const float x0 = leftAligned ? c.x : c.x - bw;
-    md::fillRoundRect(dl, {x0, c.y - bh * 0.5f}, {x0 + bw, c.y + bh * 0.5f}, bh * 0.5f, fill);
-    md::drawText(dl, badgeStyle, {x0 + (bw - tw) * 0.5f, md::textTop(badgeStyle, c.y)},
-                 disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand, badge);
+    draw::fillRoundRect(dl, {x0, c.y - bh * 0.5f}, {x0 + bw, c.y + bh * 0.5f}, bh * 0.5f, fill);
+    draw::drawText(dl, badgeStyle, {x0 + (bw - tw) * 0.5f, draw::textTop(badgeStyle, c.y)},
+                   disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand, badge);
 }
 
 /// The item's button, state and highlight.
@@ -132,11 +132,12 @@ Plate plate(const Look& look, const char* id, bool selected, ImVec2 size, float 
     pl.clicked = invisibleButton(id, size);
     pl.item = itemState();
     // v9's NavItem: its background and indicator over durationFaster, linear.
-    pl.selected = md::tween(pl.item.id + 3, selected ? 1.0f : 0.0f, motion::durationFaster, motion::curveLinear);
+    pl.selected =
+        imlui::motion::tween(pl.item.id + 3, selected ? 1.0f : 0.0f, motion::durationFaster, motion::curveLinear);
     pl.colors = navColors(look, stateOf(pl.item), selected);
     pl.a = {p.x + insetStart, p.y + insetY};
     pl.b = {p.x + size.x - insetEnd, p.y + size.y - insetY};
-    md::fillRoundRect(ImGui::GetWindowDrawList(), pl.a, pl.b, controlRadius(look), pl.colors.fill);
+    draw::fillRoundRect(ImGui::GetWindowDrawList(), pl.a, pl.b, controlRadius(look), pl.colors.fill);
     return pl;
 }
 
@@ -145,8 +146,8 @@ void drawNavIndicator(ImDrawList* dl, ImVec2 c, bool vertical, float t, bool dis
     const float len = dp(navIndicatorLength) * t, th = std::max(1.0f, std::round(dp(navIndicatorThickness)));
     if (len < 1.0f) return;
     const ImVec2 half = vertical ? ImVec2{th * 0.5f, len * 0.5f} : ImVec2{len * 0.5f, th * 0.5f};
-    md::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
-                      disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandForeground1);
+    draw::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
+                        disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandForeground1);
 }
 
 /// A rail or bar destination: the icon over the caption label, centered in the item; the indicator at the left edge
@@ -162,23 +163,23 @@ bool destination(const Look& look, const char* id, std::string_view iconName, st
     const TextStyle labelStyle = selected ? selectedCaptionStyle : captionStyle;
 
     const float iconPx = dp(navIconDp(look));
-    const float labelH = label.empty() ? 0.0f : md::measure(labelStyle, "Ag").y;
+    const float labelH = label.empty() ? 0.0f : draw::measure(labelStyle, "Ag").y;
     const float blockH = iconPx + (label.empty() ? 0.0f : dp(labelGap) + labelH);
     const ImVec2 p = ImGui::GetItemRectMin();
     const float cx = p.x + size.x * 0.5f;
     const float top = std::round(p.y + (size.y - blockH) * 0.5f);
     const ImVec2 ic{cx, top + iconPx * 0.5f};
-    md::drawIcon(dl, iconName, ic, navIconDp(look), accent ? fg : pl.colors.icon);
+    draw::drawIcon(dl, iconName, ic, navIconDp(look), accent ? fg : pl.colors.icon);
     if (!badge.empty()) {
         const ImVec2 at = isDot(badge) ? ImVec2{ic.x + iconPx * 0.5f, ic.y - iconPx * 0.5f}
                                        : ImVec2{ic.x + iconPx * 0.25f, ic.y - iconPx * 0.5f};
         drawBadge(dl, at, badge, true, dis, look);
     }
     if (!label.empty()) {
-        const float lw = md::measure(labelStyle, label).x;
+        const float lw = draw::measure(labelStyle, label).x;
         // Long labels are clipped to the destination rather than running into the next one.
         dl->PushClipRect(p, {p.x + size.x, p.y + size.y}, true);
-        md::drawText(dl, labelStyle, {std::max(p.x + dp(2), cx - lw * 0.5f), top + iconPx + dp(labelGap)}, fg, label);
+        draw::drawText(dl, labelStyle, {std::max(p.x + dp(2), cx - lw * 0.5f), top + iconPx + dp(labelGap)}, fg, label);
         dl->PopClipRect();
     }
     if (pl.selected > 0.01f) {
@@ -202,7 +203,8 @@ NavColors navColors(const Look& look, State state, bool selected) {
 }
 
 ImVec2 navigationItemSize(const Look& look, float width) {
-    return {md::itemWidth(width, dp(drawerNatural)), dp((navDrawerItemHeight + navDrawerRowGap) * look.tokens.density)};
+    return {layout::itemWidth(width, dp(drawerNatural)),
+            dp((navDrawerItemHeight + navDrawerRowGap) * look.tokens.density)};
 }
 
 bool navigationItem(const Look& look, const char* id, std::string_view iconName, std::string_view label, bool selected,
@@ -225,11 +227,11 @@ bool navigationItem(const Look& look, const char* id, std::string_view iconName,
     }
     // The badge keeps its width; the label ends the gap token before it, cut with an ellipsis.
     dl->PushClipRect({x, pl.a.y}, {std::max(x, right), pl.b.y}, true);
-    if (showsIcon(iconName)) md::drawIcon(dl, iconName, {x + iconPx * 0.5f, cy}, navIconDp(look), pl.colors.icon);
+    if (showsIcon(iconName)) draw::drawIcon(dl, iconName, {x + iconPx * 0.5f, cy}, navIconDp(look), pl.colors.icon);
     dl->PopClipRect();
     const TextStyle style = selected ? selectedDrawerStyle : bodyStyle;
     const float labelX = x + iconPx + dp(drawerIconGap);
-    md::drawTextFit(dl, style, {labelX, md::textTop(style, cy)}, right - labelX, pl.colors.text, label);
+    draw::drawTextFit(dl, style, {labelX, draw::textTop(style, cy)}, right - labelX, pl.colors.text, label);
     if (pl.item.focused) drawFocusRect(dl, pl.a, pl.b, controlRadius(look), look);
     return pl.clicked;
 }

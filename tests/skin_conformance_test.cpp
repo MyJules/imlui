@@ -9,10 +9,10 @@
 //     font has), checked state and width (natural, fixed, fill); in light and dark, at the small, medium and large
 //     token presets, at DPI scales 1 and 1.5 and at a zoom of 0.8; and disabled.
 //   - Balanced stacks: ImGui's (windows, IDs, trees, colors, style vars, fonts, focus scopes, groups, item flags,
-//     popups, disabled, item widths) and imlui's (md::surfaceDepth(), md::cardDepth(), the token scope: md::tokens(),
-//     the nested controls: md::NestedControls::current()) are the same after every call as before, and after every
-//     begin/end pair (cards, dialogs, drawers, menus, submenus, split menus, anchored menus), a begin returning false
-//     included.
+//     popups, disabled, item widths) and imlui's (widgets::surfaceDepth(), widgets::cardDepth(), the token scope:
+//     md::tokens(), the nested controls: md::NestedControls::current()) are the same after every call as before, and
+//     after every begin/end pair (cards, dialogs, drawers, menus, submenus, split menus, anchored menus), a begin
+//     returning false included.
 //   - States: each control drawn hovered, pressed, clicked, focused by the keyboard (Tab) and disabled with the mouse
 //     on it, checked and not, through the harness's input (ImGui's io events), without an ImGui assertion (which
 //     aborts) or a script error.
@@ -51,11 +51,12 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.widgets.card;
-import imlui.widgets.nested_controls;
+import imlui.skin.material.nested_controls;
 import imlui.widgets.surface;
-import imlui.widgets.tokens;
+import imlui.skin.material.tokens;
 import imlui.test.headless_frame;
 import imlui.test.skin_conformance;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -97,8 +98,8 @@ Stacks stacks() {
     ImGui::ErrorRecoveryStoreState(&s.imgui);
     s.window = ImGui::GetCurrentWindow();
     s.itemWidths = s.window->DC.ItemWidthStack.Size;
-    s.surfaces = md::surfaceDepth();
-    s.cards = md::cardDepth();
+    s.surfaces = widgets::surfaceDepth();
+    s.cards = widgets::cardDepth();
     s.tokens = &md::tokens();
     s.nested = &md::NestedControls::current();
     return s;
@@ -148,8 +149,8 @@ void recover(const Stacks& s) {
     g.ErrorCallback = callback;
     while (ImGui::GetCurrentWindow()->DC.ItemWidthStack.Size > s.itemWidths)
         ImGui::PopItemWidth();
-    md::restoreSurfaceDepth(s.surfaces);
-    md::restoreCardDepth(s.cards);
+    widgets::restoreSurfaceDepth(s.surfaces);
+    widgets::restoreCardDepth(s.cards);
     for (int i = 0; i < 64 && &md::tokens() != s.tokens; ++i)
         md::popTokens();
     for (int i = 0; i < 64 && &md::NestedControls::current() != s.nested; ++i)
@@ -533,7 +534,6 @@ std::vector<Control> controls() {
 /// deviation is meant; a known bug goes here only with an issue to fix it.
 const std::map<std::string, std::string, std::less<>> footprintExceptions{};
 
-
 // ------------------------------------------------------------------ looks
 
 /// The token presets: Fluent 2's small, medium and large sizes (docs/theming.md, Tokens), generic tokens any design
@@ -654,9 +654,9 @@ protected:
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.width = displayW, .height = displayH, .builtins = true}};
     std::array<Values, labels.size() * icons.size() * 2> m_values{};
-    std::string m_iconPack;                         ///< the skin's design's pack
-    std::set<std::string, std::less<>> m_declared;  ///< its iconNames()
-    std::set<std::string, std::less<>> m_drawn;     ///< the icons its controls drew
+    std::string m_iconPack;                        ///< the skin's design's pack
+    std::set<std::string, std::less<>> m_declared; ///< its iconNames()
+    std::set<std::string, std::less<>> m_drawn;    ///< the icons its controls drew
 };
 
 void SkinConformanceTest::checkFootprints(const Control& c, const std::string& at, bool disabled) {
@@ -1003,9 +1003,8 @@ TEST_P(SkinConformanceTest, OverlaysAndChromeDrawBalanced) {
                 for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
                     ImGui::TableNextColumn();
                     balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
-                    balanced("sorted table header cell", [&] {
-                        s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true});
-                    });
+                    balanced("sorted table header cell",
+                             [&] { s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true}); });
                 }
                 ImGui::TableNextRow(0, 52.0f);
                 ImGui::TableNextColumn();

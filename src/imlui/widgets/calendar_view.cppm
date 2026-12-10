@@ -1,5 +1,5 @@
 // What a calendar does, whatever it looks like: which days, months and years it shows and which of them can be picked,
-// its state, and its keyboard. The skins draw it (md::calendar, fluent::calendar) with these.
+// its state, and its keyboard. The skins draw it (Skin::calendar) with these.
 //
 // The days are one tab stop: dayGrid() is an item over all of them that has the keyboard focus, and the focused day
 // moves in it by the arrows (a day, a week), Home and End (the week's first and last day), Page Up and Page Down (a
@@ -15,10 +15,10 @@ import imlui.calendar;
 import imlui.controls;
 import imlui.runtime.frame_request;
 import imlui.widgets.focus;
-import imlui.widgets.placement;
+import imlui.runtime.placement;
 import imlui.widgets.theme_access;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Before anything else of a calendar's frame: shows the selected day (else today, or the nearest day in the limits) on
 /// the first one, and when the selection became another.
@@ -76,18 +76,18 @@ void notePart(std::vector<PickerPart>& parts, std::string name);
 
 /// How large (pixels) a popup of the current window may be, `margin` from the work area's edges.
 [[nodiscard]] ImVec2 popupRoom(float margin);
-/// The anchor for md::placeAnchoredPopup() of a popup `width` pixels wide at a field's box [a, b]: the box, moved so
-/// that the popup keeps `margin` from the work area's sides (a field as wide as a phone, whose popup is wider).
+/// The anchor for widgets::placeAnchoredPopup() of a popup `width` pixels wide at a field's box [a, b]: the box, moved
+/// so that the popup keeps `margin` from the work area's sides (a field as wide as a phone, whose popup is wider).
 [[nodiscard]] std::pair<ImVec2, ImVec2> popupAnchor(ImVec2 a, ImVec2 b, float width, float margin);
 /// How high a popup at the box [a, b] may be, `gap` from it and `margin` from the work area's edges, without covering
 /// the box: the room below it or above it, whichever is larger.
 [[nodiscard]] float popupRoomBeside(ImVec2 a, ImVec2 b, float gap, float margin);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 using calendar::Date;
 using calendar::Month;
@@ -253,12 +253,12 @@ void notePart(std::vector<PickerPart>& parts, std::string name) {
 }
 
 ImVec2 popupRoom(float margin) {
-    const auto [lo, hi] = windowWorkArea();
+    const auto [lo, hi] = layout::windowWorkArea();
     return {std::max(1.0f, hi.x - lo.x - 2.0f * margin), std::max(1.0f, hi.y - lo.y - 2.0f * margin)};
 }
 
 std::pair<ImVec2, ImVec2> popupAnchor(ImVec2 a, ImVec2 b, float width, float margin) {
-    const auto [lo, hi] = windowWorkArea();
+    const auto [lo, hi] = layout::windowWorkArea();
     const float left = lo.x + margin, right = hi.x - margin;
     float x = a.x;
     if (x + width > right) x = b.x - width >= left ? b.x - width : right - width;
@@ -267,8 +267,8 @@ std::pair<ImVec2, ImVec2> popupAnchor(ImVec2 a, ImVec2 b, float width, float mar
 }
 
 float popupRoomBeside(ImVec2 a, ImVec2 b, float gap, float margin) {
-    const auto [lo, hi] = windowWorkArea();
+    const auto [lo, hi] = layout::windowWorkArea();
     return std::max(hi.y - b.y, a.y - lo.y) - gap - margin;
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

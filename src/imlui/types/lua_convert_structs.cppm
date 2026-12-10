@@ -78,6 +78,9 @@ private:
         const std::string_view text = lua::tostring(s, idx);
         for (const auto& [value, n] : EnumNames<E>::values)
             if (n == text) return value;
+        if constexpr (requires { EnumNames<E>::aliases; })
+            for (const auto& [value, n] : EnumNames<E>::aliases)
+                if (n == text) return value;
         return std::nullopt;
     }
 };

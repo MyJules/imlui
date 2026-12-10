@@ -11,7 +11,7 @@ import imlui.skin.fluent.control_colors;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.state;
 import imlui.theme.dpi;
-import imlui.widgets.draw;
+import imlui.draw.primitives;
 
 export namespace imlui::fluent {
 
@@ -73,8 +73,8 @@ void drawIndicator(ImDrawList* dl, ImVec2 c, float length, bool vertical, bool d
     if (length < 1.0f) return;
     const float th = std::max(1.0f, std::round(dp(indicatorThickness)));
     const ImVec2 half = vertical ? ImVec2{th * 0.5f, length * 0.5f} : ImVec2{length * 0.5f, th * 0.5f};
-    md::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
-                      disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandStroke);
+    draw::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
+                        disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandStroke);
 }
 
 } // namespace imlui::fluent

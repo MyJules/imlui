@@ -117,7 +117,7 @@ void hideImGuiTab(ImGuiWindow& window) {
 /// The x of `bar`'s left edge in dp from its tab bar, for the sliding indicator: a zoom moves it with the tabs.
 float slide(ImGuiID key, float px) {
     const float scale = dpiScale();
-    return dp(md::animate(key, px / scale, 16.0f, md::pixelEpsilon / scale));
+    return dp(motion::animate(key, px / scale, 16.0f, motion::pixelEpsilon / scale));
 }
 
 struct Pass {
@@ -132,8 +132,8 @@ struct Pass {
         if (!node.IsVisible) return;
         if (node.IsLeafNode()) {
             if (!(node.IsEmpty() && (node.MergedFlags & ImGuiDockNodeFlags_PassthruCentralNode)))
-                md::fillRoundRect(dl, node.Pos, {node.Pos.x + node.Size.x, node.Pos.y + node.Size.y},
-                                  chrome.paneRounding, chrome.pane);
+                draw::fillRoundRect(dl, node.Pos, {node.Pos.x + node.Size.x, node.Pos.y + node.Size.y},
+                                    chrome.paneRounding, chrome.pane);
             node.IsBgDrawnThisFrame = true; // ImGui draws no background of its own for it at the end of the frame
             return;
         }
@@ -157,7 +157,7 @@ struct Pass {
         if (look.tabs.empty()) return;
         const ImGuiTabBar& bar = *node.TabBar;
         const ImRect row{bar.ScrollingRectMinX, bar.BarRect.Min.y, bar.ScrollingRectMaxX, bar.BarRect.Max.y};
-        if (look.divider) md::fillRoundRect(dl, look.divider->Min, look.divider->Max, 0.0f, chrome.divider);
+        if (look.divider) draw::fillRoundRect(dl, look.divider->Min, look.divider->Max, 0.0f, chrome.divider);
         const ImRect tabsClip = clipped(row, clip);
         dl->PushClipRect(tabsClip.Min, tabsClip.Max, false);
         const Skin::DockTab* selected = nullptr;
@@ -176,8 +176,8 @@ struct Pass {
             const float x0 = left + slide(key, look.indicator->Min.x - left);
             const float x1 = left + slide(key + 1, look.indicator->Max.x - left);
             if (x1 > x0)
-                md::fillRoundRect(dl, {x0, look.indicator->Min.y}, {x1, look.indicator->Max.y},
-                                  chrome.indicatorRounding, chrome.indicator);
+                draw::fillRoundRect(dl, {x0, look.indicator->Min.y}, {x1, look.indicator->Max.y},
+                                    chrome.indicatorRounding, chrome.indicator);
         }
         dl->PopClipRect();
     }
@@ -196,7 +196,7 @@ struct Pass {
         if (!active && !hovered) return;
         const ImRect r = handleRect(split, active, chrome);
         const float radius = std::min(r.GetWidth(), r.GetHeight()) * 0.5f;
-        md::fillRoundRect(dl, r.Min, r.Max, radius, active ? chrome.handleActive : chrome.handle);
+        draw::fillRoundRect(dl, r.Min, r.Max, radius, active ? chrome.handleActive : chrome.handle);
     }
 
     void tree(ImGuiDockNode& root) {
@@ -214,11 +214,11 @@ struct Pass {
         const bool floating = !root.IsDockSpace();
         const ImRect r = host->Rect();
         const float rounding = host->ViewportOwned ? 0.0f : chrome.paneRounding;
-        if (floating) md::fillRoundRect(dl, r.Min, r.Max, rounding, chrome.background);
+        if (floating) draw::fillRoundRect(dl, r.Min, r.Max, rounding, chrome.background);
         // A DockSpace: its own background when the skin gives one (square: the DockSpace's rect).
         else if (chrome.dockSpace)
-            md::fillRoundRect(dl, root.Pos, {root.Pos.x + root.Size.x, root.Pos.y + root.Size.y}, 0.0f,
-                              *chrome.dockSpace);
+            draw::fillRoundRect(dl, root.Pos, {root.Pos.x + root.Size.x, root.Pos.y + root.Size.y}, 0.0f,
+                                *chrome.dockSpace);
         backgrounds(root);
         dl->PopClipRect();
 

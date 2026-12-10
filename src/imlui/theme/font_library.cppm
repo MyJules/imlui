@@ -1,6 +1,6 @@
 // Font library: the text fonts in the atlas, loaded by resource name, and the set of them in use.
 //
-// Every text font, the built-in Roboto faces included, is loaded through here: one atlas font per resource name
+// Every text font, the default design's faces included, is loaded through here: one atlas font per resource name
 // and fallback list, created on first use and reused while the resource returns the same bytes. Fonts are
 // size-independent (ImGui 1.92 rasterizes glyphs on demand), so one atlas font per face is enough. A theme
 // declares its faces as a FontSet (Lua: `ui.theme { fonts = { ... } }`); useFontSet() makes it current.
@@ -18,19 +18,22 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
-/// The built-in faces of the type scale.
-constexpr std::string_view builtinRegularFont = "imlui:/fonts/Roboto-Regular.ttf";
-constexpr std::string_view builtinMediumFont = "imlui:/fonts/Roboto-Medium.ttf";
-
 /// The fonts a theme declares. Every value is a full resource name ("app:/fonts/Inter-Regular.ttf").
 struct FontSet {
-    std::string regular;               ///< the type scale's Regular face; empty: Roboto Regular
-    std::string medium;                ///< the type scale's Medium face; empty: Roboto Medium
+    std::string regular;               ///< the type scale's Regular face; empty: the built-in face (setBuiltinFaces())
+    std::string medium;                ///< the type scale's Medium face; empty: the built-in face
     std::vector<std::string> fallback; ///< merged into every text font, in order, for the glyphs it lacks
     std::map<std::string, std::string, std::less<>> named; ///< extra faces, selected per element by name
 
     bool operator==(const FontSet&) const = default;
 };
+
+/// The faces a FontSet that leaves `regular` or `medium` empty draws with, and what a face that fails to load falls
+/// back to: the default design's (Design::regularFont and mediumFont; imlui.theme.theme sets them when the default
+/// design is registered or changes). Their failures are logged, not reported as a theme's. Empty (no design registered
+/// yet, or a design with no faces), or when they fail too: ImGui's own default font (ImFontAtlas::AddFontDefault(),
+/// compiled into ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
+void setBuiltinFaces(std::string regular, std::string medium);
 
 /// Forgets every font loaded so far (call right after clearing the atlas) and reads fonts from `resources` from now
 /// on. The atlas doesn't copy font data, it points into the bytes Resources::read returned; the library keeps their
@@ -107,7 +110,7 @@ struct SourceBytes {
     bool operator==(const SourceBytes&) const = default;
 };
 
-struct Entry {
+struct FontEntry {
     ImFont* font = nullptr;
     std::vector<SourceBytes> sources; ///< the face, then each fallback (empty span: missing)
     /// The bytes the atlas font points into (FontDataOwnedByAtlas = false): kept alive with it. While they are, a
@@ -119,10 +122,10 @@ struct Entry {
 };
 
 const Resources* library = nullptr;
-std::map<std::string, Entry, std::less<>> cache; ///< by cacheKey()
-std::vector<Entry> replaced;                     ///< removed from the atlas (and their bytes released) at useFontSet()
+std::map<std::string, FontEntry, std::less<>> cache; ///< by cacheKey()
+std::vector<FontEntry> replaced;                     ///< removed from the atlas (and their bytes released) at useFontSet()
 ImFont* defaultFont = nullptr;                   ///< ImGui's own, when the built-in Regular face is missing
-/// How many times useFontSet() ran since the last resetFontLibrary(): what Entry::lastUse counts in.
+/// How many times useFontSet() ran since the last resetFontLibrary(): what FontEntry::lastUse counts in.
 std::uint64_t setsUsed = 0;
 
 ImFont* currentRegular = nullptr;
@@ -207,7 +210,7 @@ ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float
                                                       static_cast<int>(bytes.size()), referencePixels, &cfg);
 }
 
-/// Adds the atlas font of a face and its fallbacks (`data`, as Entry::data; empty ones left out), its em the font size
+/// Adds the atlas font of a face and its fallbacks (`data`, as FontEntry::data; empty ones left out), its em the font size
 /// over `lines` (see faceOnLines()); nullptr when the face can't be added.
 ImFont* addFace(std::span<const ResourceData> data, float lines = 1.0f) {
     // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
@@ -247,7 +250,7 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
     if (!library) return nullptr;
     auto face = readFont(name, error);
     if (!face) return nullptr;
-    Entry entry;
+    FontEntry entry;
     entry.sources.push_back({face->data(), face->size()});
     entry.data.push_back(std::move(*face));
     for (const ResourceData& bytes : fallback.bytes) {
@@ -287,12 +290,21 @@ ImFont* loadFace(std::string_view role, std::string_view name, const Fallbacks& 
     return font;
 }
 
-/// The type scale face `role` declared as `name` (empty: the built-in `builtin`), falling back to the built-in
-/// face. Failures of the built-in face are logged, not added to `errors`: they are the library's, not the script's.
-ImFont* typeScaleFace(std::string_view role, const std::string& name, std::string_view builtin,
+/// setBuiltinFaces()'s. Function-local: the default design may be registered at static initialization, before this
+/// module's globals are made.
+std::pair<std::string, std::string>& builtinFaces() {
+    static std::pair<std::string, std::string> faces;
+    return faces;
+}
+
+/// The type scale face `role` declared as `name` (empty: the built-in `builtin`), falling back to the built-in face;
+/// nullptr when there is none or it fails too (the caller falls back to ImGui's default font). Failures of the built-in
+/// face are logged, not added to `errors`: they are the default design's, not the script's.
+ImFont* typeScaleFace(std::string_view role, const std::string& name, const std::string& builtin,
                       const Fallbacks& fallback, std::vector<std::string>& errors) {
-    if (!name.empty())
+    if (!name.empty() && name != builtin)
         if (ImFont* f = loadFace(role, name, fallback, errors)) return f;
+    if (builtin.empty()) return nullptr;
     std::string error;
     if (ImFont* f = fontFor(builtin, fallback, error)) return f;
     log::warn("{}", error);
@@ -300,6 +312,10 @@ ImFont* typeScaleFace(std::string_view role, const std::string& name, std::strin
 }
 
 } // namespace
+
+void setBuiltinFaces(std::string regular, std::string medium) {
+    builtinFaces() = {std::move(regular), std::move(medium)};
+}
 
 void resetFontLibrary(const Resources& resources) {
     clearFontLibrary();
@@ -322,8 +338,8 @@ void clearFontLibrary() {
 std::vector<std::string> loadFontSet(const FontSet& set) {
     Fallbacks fallback = readFallbacks(set);
     std::vector<std::string> errors = std::move(fallback.errors);
-    typeScaleFace("regular", set.regular, builtinRegularFont, fallback, errors);
-    typeScaleFace("medium", set.medium, builtinMediumFont, fallback, errors);
+    typeScaleFace("regular", set.regular, builtinFaces().first, fallback, errors);
+    typeScaleFace("medium", set.medium, builtinFaces().second, fallback, errors);
     for (const auto& [name, resource] : set.named)
         loadFace(name, resource, fallback, errors);
     return errors;
@@ -334,8 +350,8 @@ void useFontSet(const FontSet& set) {
     ++setsUsed; // every font `set` needs is marked with this call below (fontFor())
     Fallbacks fallback = readFallbacks(set);
     std::vector<std::string> errors = std::move(fallback.errors);
-    currentRegular = typeScaleFace("regular", set.regular, builtinRegularFont, fallback, errors);
-    currentMedium = typeScaleFace("medium", set.medium, builtinMediumFont, fallback, errors);
+    currentRegular = typeScaleFace("regular", set.regular, builtinFaces().first, fallback, errors);
+    currentMedium = typeScaleFace("medium", set.medium, builtinFaces().second, fallback, errors);
     if (!currentRegular) {
         if (!defaultFont) defaultFont = ImGui::GetIO().Fonts->AddFontDefault();
         currentRegular = defaultFont;
@@ -365,7 +381,7 @@ void useFontSet(const FontSet& set) {
     // Between frames nothing is pushed (the face override is a FontFaceScope's, inside a frame), no widget keeps a
     // font across frames, and the faces in use were just looked up again, so the fonts replaced by newer bytes and
     // the ones no set needs are unused now.
-    for (const Entry& e : replaced) {
+    for (const FontEntry& e : replaced) {
         ImGui::GetIO().Fonts->RemoveFont(e.font);
         for (const auto& [lines, font] : e.onLines)
             ImGui::GetIO().Fonts->RemoveFont(font);

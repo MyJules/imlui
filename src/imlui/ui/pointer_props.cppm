@@ -10,6 +10,7 @@ import lua;
 import imgui;
 import imlui.runtime.context_key;
 import imlui.theme.dpi;
+import imlui.skin.registry;
 import imlui.widgets.focus;
 import imlui.widgets.theme_access;
 import imlui.lua.node;
@@ -53,8 +54,8 @@ private:
     /// that holds it: the element is pressed while that item is active from the pointer and the button is down.
     struct Press {
         std::uint64_t context = 0; ///< the ImGui context's key (contextKey())
-        int frame = -1;        ///< the frame the button went down on
-        std::uint64_t key = 0; ///< the element (elementId()), 0: none
+        int frame = -1;            ///< the frame the button went down on
+        std::uint64_t key = 0;     ///< the element (elementId()), 0: none
         ImGuiID item = 0;
     };
 
@@ -106,7 +107,7 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     constexpr ImGuiHoveredFlags windowFlags = ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy |
                                               ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
     // Not inside an exiting element (an inert scope): it is false from the frame its exit starts.
-    const bool now = md::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
+    const bool now = widgets::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
                      ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (!m_hover.write(n, luaui::keys::hovered, "hovered", key, now)) return;
     // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
@@ -163,7 +164,7 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     // element rendered (a Card's) for its own window, like ImGuiButtonFlags_FlattenChildren but only for those.
     // An item hovered before it in this frame keeps the pointer also when it allows overlap (a Table row's
     // Selectable, which ImGui would let a later item take: the row would never be hovered again), and so does a field
-    // that claims its container (md::textField's padding and label).
+    // that claims its container (a text field's padding and label).
     // `enabled = false` and an exit's inert scope set the disabled item flag: it takes no press then, and lets go of
     // one under way (ImGui releases a disabled item only where it is hovered). Navigable (Tab, then Space or Enter),
     // and focused by a click as a Button is, only for a common onClicked: a press of a `pressed`-only element doesn't
@@ -200,8 +201,8 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
         m_press = {contextKey(), ImGui::GetFrameCount(), key, item};
     // A key (Space, Enter on the focused element) clicks it at once, at its center.
     const bool byKey = clicked && g.ActiveId == item && g.ActiveIdSource != ImGuiInputSource_Mouse;
-    const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !md::itemDisabled();
-    if (focused) md::focusRing(window->DrawList, rect.Min, rect.Max, dp(md::shape().medium));
+    const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !widgets::itemDisabled();
+    if (focused) skin().focusRing(window->DrawList, rect.Min, rect.Max, dp(widgets::shape().medium));
 
     if (pressed) {
         // Held: the press went to this element (an item of its own, or its press item) and still holds. Not while

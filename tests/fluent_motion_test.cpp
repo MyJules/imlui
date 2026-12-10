@@ -68,43 +68,46 @@ protected:
 
 // The tokens are v9's (packages/tokens/src/global/durations.ts and curves.ts).
 TEST_F(FluentMotionTest, TokensAreV9s) {
-    EXPECT_FLOAT_EQ(motion::durationUltraFast, 0.05f);
-    EXPECT_FLOAT_EQ(motion::durationFaster, 0.1f);
-    EXPECT_FLOAT_EQ(motion::durationFast, 0.15f);
-    EXPECT_FLOAT_EQ(motion::durationNormal, 0.2f);
-    EXPECT_FLOAT_EQ(motion::durationGentle, 0.25f);
-    EXPECT_FLOAT_EQ(motion::durationSlow, 0.3f);
-    EXPECT_FLOAT_EQ(motion::durationSlower, 0.4f);
-    EXPECT_FLOAT_EQ(motion::durationUltraSlow, 0.5f);
-    EXPECT_EQ(motion::curveEasyEase, (md::CubicBezier{0.33f, 0.0f, 0.67f, 1.0f}));
-    EXPECT_EQ(motion::curveDecelerateMid, (md::CubicBezier{0.0f, 0.0f, 0.0f, 1.0f}));
-    EXPECT_EQ(motion::curveDecelerateMax, (md::CubicBezier{0.1f, 0.9f, 0.2f, 1.0f}));
-    EXPECT_EQ(motion::curveAccelerateMid, (md::CubicBezier{1.0f, 0.0f, 1.0f, 1.0f}));
-    EXPECT_EQ(motion::curveAccelerateMin, (md::CubicBezier{0.8f, 0.0f, 0.78f, 1.0f}));
-    EXPECT_EQ(motion::curveLinear, (md::CubicBezier{0.0f, 0.0f, 1.0f, 1.0f}));
+    EXPECT_FLOAT_EQ(fluent::motion::durationUltraFast, 0.05f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationFaster, 0.1f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationFast, 0.15f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationNormal, 0.2f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationGentle, 0.25f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationSlow, 0.3f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationSlower, 0.4f);
+    EXPECT_FLOAT_EQ(fluent::motion::durationUltraSlow, 0.5f);
+    EXPECT_EQ(fluent::motion::curveEasyEase, (imlui::motion::CubicBezier{0.33f, 0.0f, 0.67f, 1.0f}));
+    EXPECT_EQ(fluent::motion::curveDecelerateMid, (imlui::motion::CubicBezier{0.0f, 0.0f, 0.0f, 1.0f}));
+    EXPECT_EQ(fluent::motion::curveDecelerateMax, (imlui::motion::CubicBezier{0.1f, 0.9f, 0.2f, 1.0f}));
+    EXPECT_EQ(fluent::motion::curveAccelerateMid, (imlui::motion::CubicBezier{1.0f, 0.0f, 1.0f, 1.0f}));
+    EXPECT_EQ(fluent::motion::curveAccelerateMin, (imlui::motion::CubicBezier{0.8f, 0.0f, 0.78f, 1.0f}));
+    EXPECT_EQ(fluent::motion::curveLinear, (imlui::motion::CubicBezier{0.0f, 0.0f, 1.0f, 1.0f}));
 }
 
 // A cubic-bezier runs from 0 to 1: linear is the identity, easy-ease symmetric, decelerate early and accelerate late.
 TEST_F(FluentMotionTest, CubicBezierCurves) {
-    for (const md::CubicBezier& c : {motion::curveEasyEase, motion::curveDecelerateMid, motion::curveAccelerateMid,
-                                     motion::curveDecelerateMax, motion::curveLinear}) {
-        EXPECT_FLOAT_EQ(md::ease(c, 0.0f), 0.0f);
-        EXPECT_FLOAT_EQ(md::ease(c, 1.0f), 1.0f);
-        EXPECT_FLOAT_EQ(md::ease(c, -1.0f), 0.0f);
-        EXPECT_FLOAT_EQ(md::ease(c, 2.0f), 1.0f);
-        EXPECT_FLOAT_EQ(md::ease(c, std::numeric_limits<float>::quiet_NaN()), 0.0f);
+    for (const imlui::motion::CubicBezier& c :
+         {fluent::motion::curveEasyEase, fluent::motion::curveDecelerateMid, fluent::motion::curveAccelerateMid,
+          fluent::motion::curveDecelerateMax, fluent::motion::curveLinear}) {
+        EXPECT_FLOAT_EQ(imlui::motion::ease(c, 0.0f), 0.0f);
+        EXPECT_FLOAT_EQ(imlui::motion::ease(c, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(imlui::motion::ease(c, -1.0f), 0.0f);
+        EXPECT_FLOAT_EQ(imlui::motion::ease(c, 2.0f), 1.0f);
+        EXPECT_FLOAT_EQ(imlui::motion::ease(c, std::numeric_limits<float>::quiet_NaN()), 0.0f);
         float last = 0.0f;
         for (int i = 1; i <= 20; ++i) {
-            const float v = md::ease(c, static_cast<float>(i) / 20.0f);
+            const float v = imlui::motion::ease(c, static_cast<float>(i) / 20.0f);
             EXPECT_GE(v, last - 1e-5f);
             last = v;
         }
     }
-    EXPECT_NEAR(md::ease(motion::curveLinear, 0.3f), 0.3f, 1e-4f);
-    EXPECT_NEAR(md::ease(motion::curveEasyEase, 0.5f), 0.5f, 1e-4f);
-    EXPECT_NEAR(md::ease(motion::curveEasyEase, 0.25f) + md::ease(motion::curveEasyEase, 0.75f), 1.0f, 1e-4f);
-    EXPECT_GT(md::ease(motion::curveDecelerateMid, 0.25f), 0.6f);
-    EXPECT_LT(md::ease(motion::curveAccelerateMid, 0.5f), 0.2f);
+    EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveLinear, 0.3f), 0.3f, 1e-4f);
+    EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveEasyEase, 0.5f), 0.5f, 1e-4f);
+    EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveEasyEase, 0.25f) +
+                    imlui::motion::ease(fluent::motion::curveEasyEase, 0.75f),
+                1.0f, 1e-4f);
+    EXPECT_GT(imlui::motion::ease(fluent::motion::curveDecelerateMid, 0.25f), 0.6f);
+    EXPECT_LT(imlui::motion::ease(fluent::motion::curveAccelerateMid, 0.5f), 0.2f);
 }
 
 // tween() along a curve: starts at its target, then moves to a new one in exactly the duration (here each of v9's),
@@ -112,38 +115,39 @@ TEST_F(FluentMotionTest, CubicBezierCurves) {
 TEST_F(FluentMotionTest, TweenAlongACurveTakesTheDuration) {
     struct Case {
         float seconds;
-        md::CubicBezier curve;
+        imlui::motion::CubicBezier curve;
     };
     ImGuiID id = 100;
-    for (const Case& c :
-         {Case{motion::durationFaster, motion::curveEasyEase}, Case{motion::durationNormal, motion::curveEasyEase},
-          Case{motion::durationGentle, motion::curveDecelerateMid},
-          Case{motion::durationSlow, motion::curveDecelerateMax},
-          Case{motion::durationSlower, motion::curveDecelerateMid}}) {
+    for (const Case& c : {Case{fluent::motion::durationFaster, fluent::motion::curveEasyEase},
+                          Case{fluent::motion::durationNormal, fluent::motion::curveEasyEase},
+                          Case{fluent::motion::durationGentle, fluent::motion::curveDecelerateMid},
+                          Case{fluent::motion::durationSlow, fluent::motion::curveDecelerateMax},
+                          Case{fluent::motion::durationSlower, fluent::motion::curveDecelerateMid}}) {
         ++id;
-        EXPECT_FLOAT_EQ(frame([&] { return md::tween(id, 0.0f, c.seconds, c.curve); }), 0.0f);
+        EXPECT_FLOAT_EQ(frame([&] { return imlui::motion::tween(id, 0.0f, c.seconds, c.curve); }), 0.0f);
         const int frames = static_cast<int>(std::lround(c.seconds / step));
         float v = 0.0f;
         for (int i = 1; i < frames; ++i) {
-            v = frame([&] { return md::tween(id, 10.0f, c.seconds, c.curve); });
+            v = frame([&] { return imlui::motion::tween(id, 10.0f, c.seconds, c.curve); });
             if (i == frames / 2)
-                EXPECT_NEAR(v, 10.0f * md::ease(c.curve, static_cast<float>(i) * step / c.seconds), 0.05f) << c.seconds;
+                EXPECT_NEAR(v, 10.0f * imlui::motion::ease(c.curve, static_cast<float>(i) * step / c.seconds), 0.05f)
+                    << c.seconds;
         }
         EXPECT_LT(v, 10.0f) << c.seconds;
         // At the duration (the float clock may land a hair short: one more frame), then at rest there.
-        v = frame([&] { return md::tween(id, 10.0f, c.seconds, c.curve); });
-        if (v != 10.0f) v = frame([&] { return md::tween(id, 10.0f, c.seconds, c.curve); });
+        v = frame([&] { return imlui::motion::tween(id, 10.0f, c.seconds, c.curve); });
+        if (v != 10.0f) v = frame([&] { return imlui::motion::tween(id, 10.0f, c.seconds, c.curve); });
         EXPECT_FLOAT_EQ(v, 10.0f) << c.seconds;
-        EXPECT_FLOAT_EQ(frame([&] { return md::tween(id, 10.0f, c.seconds, c.curve); }), 10.0f);
+        EXPECT_FLOAT_EQ(frame([&] { return imlui::motion::tween(id, 10.0f, c.seconds, c.curve); }), 10.0f);
     }
 
     // Half way in along decelerate, out along accelerate: no jump where the curve changes.
     const ImGuiID d = 500;
-    frame([&] { return md::tween(d, 0.0f, 0.25f, motion::curveDecelerateMid); });
+    frame([&] { return imlui::motion::tween(d, 0.0f, 0.25f, fluent::motion::curveDecelerateMid); });
     float before = 0.0f;
     for (int i = 0; i < 5; ++i)
-        before = frame([&] { return md::tween(d, 1.0f, 0.25f, motion::curveDecelerateMid); });
-    const float after = frame([&] { return md::tween(d, 0.0f, 0.25f, motion::curveAccelerateMin); });
+        before = frame([&] { return imlui::motion::tween(d, 1.0f, 0.25f, fluent::motion::curveDecelerateMid); });
+    const float after = frame([&] { return imlui::motion::tween(d, 0.0f, 0.25f, fluent::motion::curveAccelerateMin); });
     EXPECT_LE(after, before);
     EXPECT_GT(after, before - 0.1f);
 }
@@ -197,8 +201,8 @@ TEST_F(FluentMotionTest, SurfaceEnterMotion) {
                 ImGui::SetNextWindowPos({100, 100});
                 ImGui::SetNextWindowSize({200, 100});
                 ImGui::Begin("surface", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
-                fluent::beginSurfaceMotion({.seconds = motion::durationSlower,
-                                            .curve = motion::curveDecelerateMid,
+                fluent::beginSurfaceMotion({.seconds = fluent::motion::durationSlower,
+                                            .curve = fluent::motion::curveDecelerateMid,
                                             .offset = {0.0f, -10.0f},
                                             .scale = 0.5f});
                 const float t = fluent::surfaceProgress();
@@ -264,8 +268,8 @@ TEST_F(FluentMotionTest, ContainersEnterAtV9sDurations) {
     EXPECT_EQ(activeWindow("##sheet"), nullptr);
 
     const Skin::SnackbarTiming toast = skin().snackbarTiming();
-    EXPECT_DOUBLE_EQ(toast.enterSeconds, static_cast<double>(motion::durationSlower));
-    EXPECT_DOUBLE_EQ(toast.exitSeconds, static_cast<double>(motion::durationSlower));
+    EXPECT_DOUBLE_EQ(toast.enterSeconds, static_cast<double>(fluent::motion::durationSlower));
+    EXPECT_DOUBLE_EQ(toast.exitSeconds, static_cast<double>(fluent::motion::durationSlower));
 }
 
 // A surface's exit runs its progress back from where it is to 0 along the exit curve, inert meanwhile; one that enters
@@ -276,15 +280,17 @@ TEST_F(FluentMotionTest, SurfaceExitMotion) {
             ImGui::SetNextWindowPos({100, 100});
             ImGui::SetNextWindowSize({200, 100});
             ImGui::Begin("leaving", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
-            const fluent::EnterMotion in{.seconds = motion::durationGentle,
-                                         .curve = motion::curveDecelerateMid,
+            const fluent::EnterMotion in{.seconds = fluent::motion::durationGentle,
+                                         .curve = fluent::motion::curveDecelerateMid,
                                          .offset = {},
-                                         .scale = motion::dialogOutScale};
-            if (exiting) fluent::beginSurfaceExit(in, {});
-            else fluent::beginSurfaceMotion(in);
-            const auto r = std::pair{fluent::surfaceProgress(), md::inertDepth()};
+                                         .scale = fluent::motion::dialogOutScale};
+            if (exiting)
+                fluent::beginSurfaceExit(in, {});
+            else
+                fluent::beginSurfaceMotion(in);
+            const auto r = std::pair{fluent::surfaceProgress(), widgets::inertDepth()};
             fluent::endSurfaceMotion();
-            const std::size_t after = md::inertDepth();
+            const std::size_t after = widgets::inertDepth();
             ImGui::End();
             EXPECT_EQ(after, 0u);
             return r;

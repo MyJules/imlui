@@ -21,10 +21,11 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.button;
+import imlui.skin.material.button;
 import imlui.widgets.common;
-import imlui.widgets.selection;
+import imlui.skin.material.selection;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -94,7 +95,7 @@ protected:
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 
-float textW(std::string_view s) { return md::measure(fluent::bodyStyle, s).x; }
+float textW(std::string_view s) { return draw::measure(fluent::bodyStyle, s).x; }
 
 } // namespace
 
@@ -270,7 +271,7 @@ TEST_F(FluentTogglesTest, DismissibleTagHasADismissButton) {
 
 TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
     const ImVec2 seg = laidOut(R"(SegmentedButton { model = { "Day", "Week", "Month" } })");
-    const auto strongW = [](std::string_view t) { return md::measure(fluent::strongStyle, t).x; };
+    const auto strongW = [](std::string_view t) { return draw::measure(fluent::strongStyle, t).x; };
     const float widest = std::max({strongW("Day"), strongW("Week"), strongW("Month")});
     EXPECT_FLOAT_EQ(seg.y, dp(32));
     // Joined toggle buttons: each paddingX, an icon's room, 6dp, the widest Semibold label, paddingX.

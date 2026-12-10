@@ -1,5 +1,5 @@
-// Fluent menus: Fluent 2's Menu (MenuPopover, MenuList, MenuItem, MenuDivider), for md::menuItem,
-// md::beginMenu/endMenu and md::beginAnchoredMenu/endAnchoredMenu.
+// Fluent menus: Fluent 2's Menu (MenuPopover, MenuList, MenuItem, MenuDivider), for Skin::menuItem,
+// Skin::beginMenu/endMenu and Skin::beginAnchoredMenu/endAnchoredMenu.
 //
 // The flyout (MenuPopover): neutralBackground1, the control radius (borderRadiusMedium), no visible border, a
 // `shadow16`, 4dp padding above and below the rows (no side padding: the rows are the menu's width, like md's, and
@@ -12,10 +12,10 @@
 // hovered row's icon turns neutralForeground2BrandSelected. The shortcut (secondary content) in the caption style and
 // neutralForeground3, right-aligned 8dp inside the highlight. Disabled: neutralForegroundDisabled.
 //
-// The checkmark slot (MenuItemCheckbox, MenuItemRadio): while any row of the menu is checkable (md::menuHasChecks(),
-// v9's hasCheckmarks), every row, a submenu's included, has a 16dp column with v9's 4dp gap before its icon slot; a
-// checked row shows the 16dp `checkmark` there (v9's Checkmark16Filled; the bundled icons are Regular), in the icon's
-// color. The icon slot stays the item's own, so a checkable row can have an icon too.
+// The checkmark slot (MenuItemCheckbox, MenuItemRadio): while any row of the menu is checkable
+// (widgets::menuHasChecks(), v9's hasCheckmarks), every row, a submenu's included, has a 16dp column with v9's 4dp gap
+// before its icon slot; a checked row shows the 16dp `checkmark` there (v9's Checkmark16Filled; the bundled icons are
+// Regular), in the icon's color. The icon slot stays the item's own, so a checkable row can have an icon too.
 //
 // `subText` (v9's MenuItem subText): a second line under the label, in the caption style (caption1: imlui maps no
 // Regular caption2, v9's) and neutralForeground3 (Hover / Pressed; disabled neutralForegroundDisabled). The row grows
@@ -35,8 +35,8 @@
 // 4dp and the list's gap around it.
 //
 // The behavior is md's: the same ImGui popups and IDs, ImGui::Selectable rows (closing the menu unless
-// `closeOnClick` is false), the same shrink-to-fit menu box (md::pushMenuBox) and the anchored placement (below the
-// anchor, kept inside the main viewport; at most 8 rows high, then scrolling).
+// `closeOnClick` is false), the same shrink-to-fit menu box (widgets::pushMenuBox) and the anchored placement (below
+// the anchor, kept inside the main viewport; at most 8 rows high, then scrolling).
 export module imlui.skin.fluent.menu;
 
 import std;
@@ -57,15 +57,15 @@ import imlui.widgets.menu;
 
 export namespace imlui::fluent {
 
-/// Draws a menu row (md::menuItem's options); returns whether it was chosen.
+/// Draws a menu row (Skin::menuItem's options); returns whether it was chosen.
 bool menuItem(const Look& look, const char* id, const MenuItemOptions& o);
-/// Begins a menu-bar menu or a submenu with the flyout style (md::beginMenu's parameters); endMenu() after it
+/// Begins a menu-bar menu or a submenu with the flyout style (Skin::beginMenu's parameters); endMenu() after it
 /// returned true.
 bool beginMenu(const Look& look, const char* label, float minWidth);
-/// Begins a split submenu row (md::beginSplitMenu's parameters); endMenu() after it returned `open`.
+/// Begins a split submenu row (Skin::beginSplitMenu's parameters); endMenu() after it returned `open`.
 SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWidth);
 void endMenu();
-/// Begins a flyout anchored to [a, b] (md::beginAnchoredMenu's parameters); endAnchoredMenu() after it returned true.
+/// Begins a flyout anchored to [a, b] (Skin::beginAnchoredMenu's parameters); endAnchoredMenu() after it returned true.
 bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth);
 void endAnchoredMenu();
 
@@ -165,7 +165,7 @@ bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, 
 void openSubmenu(const Look& look, ImVec2 a, ImVec2 b, float minWidth) {
     beginFlyoutSurface(look, a, b);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-    md::pushMenuBox(minWidth);
+    widgets::pushMenuBox(minWidth);
 }
 
 } // namespace
@@ -195,16 +195,16 @@ MenuRowColors menuRowColors(const Look& look, State state, bool selected) {
 }
 
 bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
-    if (o.checkable) md::noteMenuCheck();
+    if (o.checkable) widgets::noteMenuCheck();
     const bool two = !o.subText.empty();
     const float h = two ? menuRowHeightWithSubText(look) : menuRowHeight(look);
     const bool lead = showsIcon(o.icon) || o.reserveIcon;
-    const bool checks = o.checkable || md::menuHasChecks();
+    const bool checks = o.checkable || widgets::menuHasChecks();
     const Content icon = content(look, {}, o.icon);
-    const float trailW = o.shortcut.empty() ? 0.0f : md::measure(captionStyle, o.shortcut).x;
+    const float trailW = o.shortcut.empty() ? 0.0f : draw::measure(captionStyle, o.shortcut).x;
     const float inner = dp(itemPadding) + dp(contentPad); // the highlight's edge to the shortcut's
     const float textW =
-        std::max(md::measure(bodyStyle, o.label).x, two ? md::measure(captionStyle, o.subText).x : 0.0f);
+        std::max(draw::measure(bodyStyle, o.label).x, two ? draw::measure(captionStyle, o.subText).x : 0.0f);
     float natural = 2.0f * dp(menuRowInsetX) + labelStart(look, lead, checks) + textW + inner;
     if (trailW > 0) natural += dp(shortcutGap) + trailW;
     natural = std::max(natural, dp(menuMinWidth));
@@ -226,22 +226,23 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const auto [a, b] = highlight(p, w, h);
     const float radius = controlRadius(look);
-    md::fillRoundRect(dl, a, b, radius, c.fill);
+    draw::fillRoundRect(dl, a, b, radius, c.fill);
     // The label's line: the row's middle, or with a subText the first line's (the single row's middle).
     const float cy = (a.y + b.y) * 0.5f;
     const float labelCy = two ? a.y + (menuRowHeight(look) - dp(menuRowGap)) * 0.5f : cy;
     if (o.checkable && o.checked)
-        md::drawIcon(dl, "checkmark", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize, c.icon);
+        draw::drawIcon(dl, "checkmark", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize,
+                       c.icon);
     if (icon.iconPx > 0) drawContent(dl, icon, a.x + checkEnd(checks), labelCy, c.icon);
     const float x = a.x + labelStart(look, lead, checks);
-    md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, labelCy)}, c.text, o.label);
+    draw::drawText(dl, bodyStyle, {x, draw::textTop(bodyStyle, labelCy)}, c.text, o.label);
     if (two) {
         const float subCy = labelCy + lineAdvance(bodyStyle) * 0.5f + lineAdvance(captionStyle) * 0.5f;
-        md::drawText(dl, captionStyle, {x, md::textTop(captionStyle, subCy)}, c.secondary, o.subText);
+        draw::drawText(dl, captionStyle, {x, draw::textTop(captionStyle, subCy)}, c.secondary, o.subText);
     }
     if (trailW > 0)
-        md::drawText(dl, captionStyle, {b.x - inner - trailW, md::textTop(captionStyle, cy)}, c.secondary,
-                     o.shortcut);
+        draw::drawText(dl, captionStyle, {b.x - inner - trailW, draw::textTop(captionStyle, cy)}, c.secondary,
+                       o.shortcut);
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
 }
@@ -258,17 +259,17 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
             // ImGui's BeginMenu leaves the title's item as the last one.
             beginFlyoutSurface(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-            md::pushMenuBox(minWidth);
+            widgets::pushMenuBox(minWidth);
         }
         return open;
     }
 
     // A submenu's row.
     const float h = menuRowHeight(look);
-    const std::string_view text = md::visibleLabel(label);
-    const bool checks = md::menuHasChecks();
+    const std::string_view text = widgets::visibleLabel(label);
+    const bool checks = widgets::menuHasChecks();
     const float natural = std::max(dp(menuMinWidth), 2.0f * dp(menuRowInsetX) + labelStart(look, false, checks) +
-                                                         md::measure(bodyStyle, text).x + dp(shortcutGap) +
+                                                         draw::measure(bodyStyle, text).x + dp(shortcutGap) +
                                                          dp(chevronSize) + dp(itemPadding));
     const float w = layout::claimWidth(natural);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -281,10 +282,10 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
     const MenuRowColors c = menuRowColors(look, open ? State::Hover : stateOf(item), false);
     const auto [a, b] = highlight(p, w, h);
     const float radius = controlRadius(look);
-    md::fillRoundRect(dl, a, b, radius, c.fill);
+    draw::fillRoundRect(dl, a, b, radius, c.fill);
     const float cy = (a.y + b.y) * 0.5f;
-    md::drawText(dl, bodyStyle, {a.x + labelStart(look, false, checks), md::textTop(bodyStyle, cy)}, c.text, text);
-    md::drawIcon(dl, "chevron_right", {b.x - dp(itemPadding) - dp(chevronSize) * 0.5f, cy}, chevronSize, c.icon);
+    draw::drawText(dl, bodyStyle, {a.x + labelStart(look, false, checks), draw::textTop(bodyStyle, cy)}, c.text, text);
+    draw::drawIcon(dl, "chevron_right", {b.x - dp(itemPadding) - dp(chevronSize) * 0.5f, cy}, chevronSize, c.icon);
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
 
     if (open) openSubmenu(look, a, b, minWidth);
@@ -292,14 +293,15 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
 }
 
 SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWidth) {
-    if (ImGui::GetCurrentContext()->CurrentWindow->DC.MenuBarAppending) return {beginMenu(look, label, minWidth), false};
+    if (ImGui::GetCurrentContext()->CurrentWindow->DC.MenuBarAppending)
+        return {beginMenu(look, label, minWidth), false};
     const float h = menuRowHeight(look);
-    const std::string_view text = md::visibleLabel(label);
-    const bool checks = md::menuHasChecks();
+    const std::string_view text = widgets::visibleLabel(label);
+    const bool checks = widgets::menuHasChecks();
     const float trigger = dp(menuSplitTriggerWidth);
     const float natural =
         std::max(dp(menuMinWidth), 2.0f * dp(menuRowInsetX) + labelStart(look, false, checks) +
-                                       md::measure(bodyStyle, text).x + dp(contentPad) + dp(itemPadding) + trigger);
+                                       draw::measure(bodyStyle, text).x + dp(contentPad) + dp(itemPadding) + trigger);
     const float w = layout::claimWidth(natural);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -316,8 +318,8 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     ImGui::PopStyleColor(4);
     const ItemState main = itemState();
     ImGui::PopID();
-    // The trigger is ImGui's BeginMenu item of the title, as a plain submenu's (BeginMenu leaves the child menu's window
-    // current, with its own ID stack).
+    // The trigger is ImGui's BeginMenu item of the title, as a plain submenu's (BeginMenu leaves the child menu's
+    // window current, with its own ID stack).
     const bool open = beginMenuItemOver(look, label, p, split - p.x, w, h);
     const ItemState part =
         open ? ItemState{.id = 0, .hovered = false, .pressed = false, .disabled = main.disabled, .focused = false}
@@ -326,14 +328,14 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     const float radius = controlRadius(look);
     const MenuRowColors mc = menuRowColors(look, stateOf(main), false);
     const MenuRowColors tc = menuRowColors(look, open ? State::Hover : stateOf(part), false);
-    md::fillRoundRect(dl, a, {split, b.y}, radius, mc.fill, ImDrawFlags_RoundLeft);
-    md::fillRoundRect(dl, {split, a.y}, b, radius, tc.fill, ImDrawFlags_RoundRight);
+    draw::fillRoundRect(dl, a, {split, b.y}, radius, mc.fill, ImDrawFlags_RoundLeft);
+    draw::fillRoundRect(dl, {split, a.y}, b, radius, tc.fill, ImDrawFlags_RoundRight);
     const float cy = (a.y + b.y) * 0.5f;
-    md::drawText(dl, bodyStyle, {a.x + labelStart(look, false, checks), md::textTop(bodyStyle, cy)}, mc.text, text);
+    draw::drawText(dl, bodyStyle, {a.x + labelStart(look, false, checks), draw::textTop(bodyStyle, cy)}, mc.text, text);
     const Color line = main.disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStroke1;
-    md::vLine(dl, split, std::round(cy - dp(splitLine) * 0.5f), std::round(cy + dp(splitLine) * 0.5f), line,
-              strokeWidth(look));
-    md::drawIcon(dl, "chevron_right", {b.x - dp(itemPadding) - dp(chevronSize) * 0.5f, cy}, chevronSize, tc.icon);
+    draw::vLine(dl, split, std::round(cy - dp(splitLine) * 0.5f), std::round(cy + dp(splitLine) * 0.5f), line,
+                strokeWidth(look));
+    draw::drawIcon(dl, "chevron_right", {b.x - dp(itemPadding) - dp(chevronSize) * 0.5f, cy}, chevronSize, tc.icon);
     if (main.focused) drawFocusRect(dl, a, {split, b.y}, radius, look);
     if (part.focused) drawFocusRect(dl, {split, a.y}, b, radius, look);
 
@@ -342,7 +344,7 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
 }
 
 void endMenu() {
-    md::popMenuBox();
+    widgets::popMenuBox();
     ImGui::PopStyleVar();
     endFlyoutSurface();
     ImGui::EndMenu();
@@ -351,26 +353,26 @@ void endMenu() {
 bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth) {
     // beginFlyout's steps, with the rows' zero item spacing already set for BeginPopup (md's anchored menu sets it
     // there too: ImGui sizes a window's menu columns from it).
-    const md::AnchoredPopup placed = placeFlyout(look, popupId, a, b, minWidth, dp(anchorGap));
-    ImGui::SetNextWindowSizeConstraints({minWidth, 0},
-                                        {md::hugeExtent, menuRowHeight(look) * visibleRows + 2.0f * dp(menuPaddingY)});
+    const widgets::AnchoredPopup placed = placeFlyout(look, popupId, a, b, minWidth, dp(anchorGap));
+    ImGui::SetNextWindowSizeConstraints(
+        {minWidth, 0}, {draw::hugeExtent, menuRowHeight(look) * visibleRows + 2.0f * dp(menuPaddingY)});
     pushFlyoutStyle(look, menuPadding());
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
     if (open) windows::note(); // the menu's window, the element's
     ImGui::PopStyleVar();
     popFlyoutStyle();
-    md::trackAnchoredPopup(placed, open);
+    widgets::trackAnchoredPopup(placed, open);
     if (open) {
         beginFlyoutSurface(look, a, b);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        md::pushMenuBox(minWidth);
+        widgets::pushMenuBox(minWidth);
     }
     return open;
 }
 
 void endAnchoredMenu() {
-    md::popMenuBox();
+    widgets::popMenuBox();
     ImGui::PopStyleVar();
     endFlyoutSurface();
     ImGui::EndPopup();

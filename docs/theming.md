@@ -5,7 +5,7 @@ that draws the controls), a Material 3 color scheme generated from one seed colo
 and the text fonts. It can also override
 any color role, any raw `ImGuiCol_*` color and many `ImGuiStyle` fields. The engine applies it **between frames**. Scripts start
 from the default theme on every (re)load: the app's default design (the first skin its build lists, see
-[Designs](#designs)), seed `#6750A4`, dark, `preset = "material"`.
+[Designs](#designs)), seed `#6750A4`, dark, `preset = "design"`.
 
 ## The theme table
 
@@ -13,7 +13,7 @@ from the default theme on every (re)load: the app's default design (the first sk
 theme {
     design    = "material",   -- the skin that draws the controls: "material" or "fluent"; see Designs
     tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics; see Tokens
-    preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
+    preset    = "design",     -- or "imgui-dark" | "imgui-light" | "imgui-classic"
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
     dark      = true,         -- or "system": the OS's light or dark mode; see System colors and dynamic color
     dynamicColor = false,     -- true: Android 12+'s dynamic color (the wallpaper's colors); elsewhere the seed's
@@ -31,7 +31,7 @@ theme {
 |---|---|---|---|
 | `design` | string | `"material"` | The skin that draws and measures the controls: `"material"`, `"fluent"`, or a skin the app registered in C++. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material')`) and keeps `"material"`. See [Designs](#designs). |
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
-| `preset` | string | `"material"` | `"material"` maps the scheme and the tokens onto `ImGuiStyle` (see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
+| `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"material"`, its name before the designs were add-ons, is still accepted. `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
 | `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
@@ -41,7 +41,7 @@ theme {
 | `colors` | `{ role = color }` | — | Overrides generated roles. Values are [color specs](#color-specs); role names refer to the scheme generated from this table's `seed`/`dark` (before any overrides). An unknown role or invalid color reports an error. |
 | `imgui` | `{ ImGuiColName = color }` | — | Raw ImGui color overrides by name (`"WindowBg"`, `"Text"`, ...), applied after the preset. Values are [color specs](#color-specs), with roles from this table's generated scheme. An unknown name or invalid color reports an error. |
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
-| `fonts` | `{ key = resource name }` | Roboto | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
+| `fonts` | `{ key = resource name }` | the design's faces (Material's Roboto) | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
 | `icons` | `{ name = icon name }` | none | The app's icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the icon packs (see [Icons](#icons)). A key that isn't a plain name or a value that isn't an icon name reports an error (`theme.icons.close: expected an icon name ...`) and is left out. |
 
 The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
@@ -101,10 +101,11 @@ theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of t
 ```
 
 **Which skins an app has** is decided when it is built, and every app decides: there is no default. Its CMake lists
-the skins it draws with, and only those are registered. Fluent is an *add-on skin*: its code and its fonts (Selawik)
-are in a target of their own, `imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws
-with Material alone doesn't carry them (an Android app's library and APK stay smaller, and stay so as more skins are
-added). Material is chosen the same way (its code is still part of the library for now). Each skin draws with an
+the skins it draws with, and only those are registered. Every skin is an *add-on skin*: its code and its fonts are
+in a target of their own, Material's in `imlui::skin_material` (with Roboto), Fluent's in `imlui::skin_fluent` (with
+Selawik), which an app links only when it chooses it, so an app that draws with one doesn't carry the other (an
+Android app's library and APK stay smaller, and stay so as more skins are added). The library itself has no look and
+no fonts of its own. Each skin draws with an
 [icon pack](#icons), an add-on too, which comes with it: Material's is `material` (Material Icons), Fluent's `fluent`
 (Fluent UI System Icons).
 
@@ -148,15 +149,16 @@ that frame. `themeState` works too (`themeState { design = "material" }`).
 Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Material's `#6750A4`,
 Fluent's brand blue), its tokens, its type ramp, its text faces, its icons and its mapping of ImGui's own style. A
 theme's own values still win over them (`seed`, `tokens`, `fonts`, `style`, `imgui`). A design registered with a skin
-alone takes Material's.
+alone takes the default design's.
 
-Material and Fluent are peers: each design's data lives in its own folder, `src/imlui/skin/material/`
-(`material::design()`, module `imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the built-in
-Roboto faces, the name of its icon pack and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`, with the
-skin's own manifest of fonts, `resources.lua`). The icon packs have folders of their own, `src/imlui/icons/material/`
-and `src/imlui/icons/fluent/`. The theme layer knows only the name `"material"`, the default and the design an unknown
-name falls back to. A skin's *controls* fall back to Material's too (the `Skin` base class draws Material's controls),
-but a design's *data* has no fallback.
+Material and Fluent are peers: each skin, with its controls and its design's data, lives in its own folder,
+`src/imlui/skin/material/` (`MaterialSkin`, the `md::` controls, and `material::design()`, module
+`imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the Roboto faces, the name of its icon pack
+and its ImGui style) and `src/imlui/skin/fluent/` (`FluentSkin` and `fluent::design()`), each with its own manifest of
+fonts, `resources.lua`. The icon packs have folders of their own, `src/imlui/icons/material/` and
+`src/imlui/icons/fluent/`. The core knows no design by name: an unknown name falls back to the app's default design,
+the first skin its build chose. A skin of your own usually derives from `MaterialSkin` or `FluentSkin`, and keeps that
+skin's controls where it overrides none ([Writing a skin](extending.md#skins)).
 
 ### The Fluent design
 
@@ -180,9 +182,9 @@ styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus 
 `react-motion-components-preview` and the components' `*Motion` and `*.styles.ts` files).
 
 **Fonts and icons.** Fluent draws text with **Selawik** Regular and Semibold (the Medium weight: titles, labels),
-Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System
-Icons** Regular (MIT, its icon pack `fluent`), both bundled with the library (`imlui:/fonts/`). A face the theme sets
-in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
+Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System Icons**
+Regular (MIT, its icon pack `fluent`), bundled with the Fluent skin and its pack (`imlui:/fonts/`). A face the theme
+sets in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
 `settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
 any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
 gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
@@ -277,7 +279,7 @@ Every control is Fluent-drawn:
 | `NavigationBar`, `NavigationRail`, `NavigationSuite` | The bar on `neutralBackground1`, the rail on the window background (`neutralBackground2`), unless they have a `color`. The bar is as high as its destinations (80dp). A `NavigationSuite` draws its bar and rail layouts as these, and its permanent drawer on the rail's color with NavItem drawer items (a NavDrawer inline, as Fluent 2's NavigationView pane). |
 | `Image` (broken) | A missing or undecodable image's placeholder: the standard control fill with its stroke and a broken-image icon in `neutralForeground2`. |
 | `ModalNavigationDrawer` | Fluent 2's NavDrawer as an OverlayDrawer: the `backgroundOverlay` backdrop over the window, the pane in `neutralBackground4` (NavDrawer's) with OverlayDrawer's `shadow64` (fading in with it) and square corners, sliding in from the left; its content from the pane's edges (the navigation items carry the drawer body's padding). Escape, Back and a click on the backdrop close it, as under Material. |
-| ImGui's own style | With the `"material"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
+| ImGui's own style | With the `"design"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
 
 ### Docking
 
@@ -391,7 +393,7 @@ sits on the outline, and multi-line ones are unaffected.
 
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
-ImGui's own style (the `"material"` preset, under design `"material"` or any design that keeps Material's mapping,
+ImGui's own style (the `"design"` preset, under design `"material"` or any design that keeps Material's mapping,
 `material::applyImGuiStyle`) follows the same
 tokens, Material's values being the defaults, so without overrides it is the scheme, `spacing` and `shape` mapping it
 always was. `spacing` and `shape` still set it; each token moves a field relative to Material's value:
@@ -582,7 +584,7 @@ All 34 roles, usable anywhere a color is accepted and in `theme{ colors = ... }`
 `inverseSurface`, `inverseOnSurface`, `inversePrimary`,
 `scrim`, `shadow`.
 
-With the `material` preset (and design `"material"`), ImGui's own colors are mapped from the roles: `WindowBg` = `surface`,
+With the `design` preset (and design `"material"`), ImGui's own colors are mapped from the roles: `WindowBg` = `surface`,
 `Text` = `onSurface`, `PopupBg` = `surfaceContainer`, `FrameBg` = `surfaceContainerHighest`,
 `Border` and `Separator` = `outlineVariant`, `TextLink` = `primary`, and so on. That way raw ImGui widgets, such
 as those in `ImGuiDemo`, match the theme. Under design `"fluent"` they map from the
@@ -666,15 +668,20 @@ stays crisp at any zoom and DPI scale, up to the 512-pixel limit below. In C++, 
 (`imlui.theme.typography`) gives every style that size while it lives. On a canvas, `p:scale` draws `p:text` larger,
 rasterized at its size too ([transforms](elements.md#canvas-transforms)).
 
-Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a
-pushed font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside
-ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 em wide or tall, or 14 em by 4 (Arabic fonts have a
-ligature 12 em long), and `checkFont` rejects a font with a larger one (see [Fonts](#fonts)). So one is at most 4096
-pixels, or 7168 by 2048, where a glyph larger than the atlas would abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
-the atlas; ImGui frees sizes no longer drawn (two frames unused, when the atlas needs room). Each whole-pixel size
-drawn is baked once: a `size` that animates bakes the sizes it passes through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
-font file per weight covers everything. If a Roboto file is missing, a warning is logged and ImGui's default font
-is used. A theme can replace both faces with the app's own typeface (see [Fonts](#fonts)).
+Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a pushed
+font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside ImGui's
+8192-pixel font atlas: a font's glyphs may be at most 8 em wide or tall, or 14 em by 4 (Arabic fonts have a ligature 12
+em long), and `checkFont` rejects a font with a larger one (see [Fonts](#fonts)). So one is at most 4096 pixels, or 7168
+by 2048, where a glyph larger than the atlas would abort the program ("Out of texture memory"). Very large text with
+many distinct glyphs in one frame can still fill the atlas; ImGui frees sizes no longer drawn (two frames unused, when
+the atlas needs room). Each whole-pixel size drawn is baked once: a `size` that animates bakes the sizes it passes
+through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one font file per weight
+covers everything. The faces come with the design (Roboto with the Material skin, Selawik with the Fluent skin). The
+app's default design's faces are the built-in ones: when one of them is missing (its skin's files aren't mounted), a
+warning is logged and ImGui's own default font is used. Another design's face that is missing (a theme that selects
+that design in an app whose default is another) is logged like a theme's own font that fails, as a
+`theme.fonts.regular` or `theme.fonts.medium` warning (once), and the default design's face is used instead. A theme
+can replace both faces with the app's own typeface (see [Fonts](#fonts)).
 
 ## Fonts
 
@@ -698,7 +705,7 @@ theme {
 
 | Key | Meaning |
 |---|---|
-| `regular`, `medium` | Replace Roboto Regular / Medium (under Fluent, Selawik Regular / Semibold) for every text style of that weight, app-wide. Unset: the design's face. |
+| `regular`, `medium` | Replace the design's faces, Roboto Regular / Medium under Material (Selawik Regular / Semibold under Fluent, carried by each skin), for every text style of that weight, app-wide. Unset: the design's face. |
 | `fallback` | Fonts merged, in order, into every text font (the type-scale faces, built-in or not, and the named fonts), for the glyphs it lacks: other scripts, symbols. The icon font is separate and unaffected. A list runs to its largest index: an entry that isn't a name (a `nil` too) is reported, and the names after it still count. |
 | any other key | A **named font**, drawn by elements with `font = "<key>"` (`Text`, `Label`, `Button`), by `p:text(..., style, font)` in a Canvas and measured by `textSize(text, style, font)`, at the size of their text style. `"regular"` and `"medium"` name the type-scale faces. |
 
@@ -710,7 +717,8 @@ theme {
   (`../../x.ttf`) or a value that isn't a string is reported in the error overlay
   (`theme.fonts.regular: font 'app:/fonts/Inter.ttf' not found`,
   `theme.fonts.mono: font 'app:/fonts/Mono.ttf' is damaged: table 'glyf' lies outside the file`). The type-scale
-  face then stays Roboto, a named font draws in its style's face, and a missing fallback is left out. Fonts are
+  face then stays the built-in one (the app's default design's: Roboto in an app whose first skin is Material; with
+  none, ImGui's own default font), a named font draws in its style's face, and a missing fallback is left out. Fonts are
   checked before they reach ImGui (a truncated or garbled file would otherwise abort the program inside its font
   parser); see `imlui.theme.font_check` in [Architecture](architecture.md#resources).
 - **System fonts.** A font installed with the OS is named `system:/fonts/<file>` (`"system:/fonts/segoeui.ttf"`,
@@ -754,7 +762,8 @@ imlui_add_app(my_app main.cpp SKINS material)              # material alone
 imlui_set_skins(my_tool fluent ICONS material)             # the same for a target made with add_executable
 ```
 
-`ICONS all` links every pack declared; the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
+`ICONS all` links every pack declared (after the skins' packs, the others in declaration order: imlui's own in folder
+name order, `fluent` then `material`, then the app's own); the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
 lists the packs with `iconPacks()` (`ui.iconPacks()`), in their order: `{ "material", "fluent" }` with both skins. A
 skin of your own that names no pack, in an app that adds none with `ICONS`, stops the configure: every icon would be a
 placeholder. An app or
@@ -766,8 +775,8 @@ a third party adds a pack of its own with `imlui_add_icon_pack` (see
 1. the theme's **`icons` map**, the app's aliases (below; only for the app's own names, not the icons a skin draws for
    its controls);
 2. the design's own pack (Material's design names `material`, Fluent's `fluent`), by that pack's own name;
-3. the app's other packs, in the order they were declared (imlui's `material`, `fluent`, then the app's own), by
-   their own names;
+3. the app's other packs, in the order the app names them (its skins' packs in the order of its `SKINS`, then its
+   `ICONS`: `material`, `fluent` in an app built with `SKINS material fluent`), by their own names;
 4. else it is missing (below).
 
 So switching the design switches the icons whose name both packs have. A **qualified name**, `"<pack>:<name>"`, is
@@ -864,10 +873,10 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
   buttons, tabs, list items and expanders, navigation items (drawer, bar, rail), checkboxes, radio buttons, switches,
   the color field and the snackbar's action ripple; a slider's handle keeps its uniform 10% pressed layer, and menu
   rows ImGui's 10% pressed fill. imlui has no reduced-motion setting yet, so the ripple always plays. C++:
-  `md::drawStateLayer` (`imlui.widgets.state_layer`).
+  `md::drawStateLayer` (`imlui.skin.material.state_layer`).
 - **Disabled.** `enabled = false` wraps the element in `ImGui::BeginDisabled()`. Widgets detect this and use the
   Material disabled colors instead of ImGui's global alpha: **containers at 12%** and **content at 38%** of
-  `onSurface`. Elevation shadows are dropped. With the `material` preset, ImGui's own `DisabledAlpha` is also set
+  `onSurface`. Elevation shadows are dropped. With the `design` preset, ImGui's own `DisabledAlpha` is also set
   to 0.38 for raw ImGui widgets.
 - **Surfaces.** Cards, dialogs, colored `ScrollView`s and windows push their background as the "current surface".
   Widgets that need a cutout (for example, the `TopAppBar` default background) read it.

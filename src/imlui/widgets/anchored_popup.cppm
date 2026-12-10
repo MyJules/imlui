@@ -12,12 +12,12 @@ import imlui.runtime.owned_windows;
 import imlui.theme.dpi;
 import imlui.widgets.common;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Returned by placeAnchoredPopup(); pass it to trackAnchoredPopup().
 struct AnchoredPopup {
-    ImGuiStorage* storage = nullptr;  ///< state storage of the anchor's window
-    ImGuiID key = 0;                  ///< base key of the stored popup size
+    ImGuiStorage* storage = nullptr; ///< state storage of the anchor's window
+    ImGuiID key = 0;                 ///< base key of the stored popup size
 };
 
 /// Positions the next window (call right before ImGui::BeginPopup(popupId), in the anchor's window) next to the
@@ -36,11 +36,11 @@ inline constexpr float noPopupShadow = -1.0f;
 /// result (while inside the popup when it is open).
 void trackAnchoredPopup(const AnchoredPopup& popup, bool open);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 namespace {
 
@@ -51,10 +51,10 @@ constexpr ImGuiID shownSlot = 5;
 
 ImVec2 placeInViewport(ImVec2 a, ImVec2 b, ImVec2 size, float gap) {
     // The anchor's window decides: the app window, or the monitor of a Window dragged out of it.
-    const auto [lo, hi] = windowWorkArea();
+    const auto [lo, hi] = layout::windowWorkArea();
 
     float x = a.x;
-    if (x + size.x > hi.x) x = b.x - size.x;  // align right edges
+    if (x + size.x > hi.x) x = b.x - size.x; // align right edges
     x = std::max(lo.x, std::min(x, hi.x - size.x));
 
     float y = b.y + gap;
@@ -88,7 +88,7 @@ AnchoredPopup placeAnchoredPopup(const char* popupId, ImVec2 a, ImVec2 b, float 
     if (shadowRadius >= 0 && ImGui::IsPopupOpen(popupId) && st->GetBool(popup.key + shownSlot, false) && size.y > 0) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRectFullScreen();
-        drawShadow(dl, pos, {pos.x + size.x, pos.y + size.y}, shadowRadius, 2.0f);
+        draw::drawShadow(dl, pos, {pos.x + size.x, pos.y + size.y}, shadowRadius, 2.0f);
         dl->PopClipRect();
     }
     return popup;
@@ -107,4 +107,4 @@ void trackAnchoredPopup(const AnchoredPopup& popup, bool open) {
     popup.storage->SetFloat(popup.key + heightSlot, sz.y);
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

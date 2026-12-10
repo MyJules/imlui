@@ -93,12 +93,12 @@ namespace {
 void renderDrawer(Frame& frame, float width, float height, Color color) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const auto [bgMin, bgMax] =
-        md::bleedIntoSafeArea(p, {p.x + width, p.y + height}, {.top = true, .bottom = true, .left = true});
+        layout::bleedIntoSafeArea(p, {p.x + width, p.y + height}, {.top = true, .bottom = true, .left = true});
     ImDrawList* dl = frame.drawList();
     dl->PushClipRect(bgMin, bgMax, false);
-    md::fillRoundRect(dl, bgMin, bgMax, 0.0f, color);
+    draw::fillRoundRect(dl, bgMin, bgMax, 0.0f, color);
     dl->PopClipRect();
-    md::pushSurface(color);
+    widgets::pushSurface(color);
     const float pad = frame.dp(12);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
@@ -116,7 +116,7 @@ void renderDrawer(Frame& frame, float width, float height, Color color) {
     }
     drawScrollIndicator(std::nullopt);
     ImGui::EndChild();
-    md::popSurface();
+    widgets::popSurface();
 }
 
 } // namespace

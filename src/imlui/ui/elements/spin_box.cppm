@@ -129,7 +129,7 @@ void SpinBox::setFrom(double from) { m_from = from; }
 double SpinBox::to() const { return m_to; }
 void SpinBox::setTo(double to) { m_to = to; }
 double SpinBox::stepSize() const { return m_stepSize; }
-void SpinBox::setStepSize(double step) { m_stepSize = md::spinStepSize(step); }
+void SpinBox::setStepSize(double step) { m_stepSize = widgets::spinStepSize(step); }
 int SpinBox::decimals() const { return m_decimals; }
 void SpinBox::setDecimals(int decimals) { m_decimals = decimals; }
 const std::string& SpinBox::label() const { return m_label; }

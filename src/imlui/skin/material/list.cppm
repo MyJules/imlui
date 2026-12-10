@@ -1,0 +1,146 @@
+// List items and collapsible section headers (expanders).
+export module imlui.skin.material.list;
+
+import std;
+
+import imgui;
+import imlui.color;
+import imlui.controls;
+import imlui.theme.dpi;
+import imlui.theme.scheme;
+import imlui.theme.typography;
+import imlui.theme.icons;
+import imlui.skin.material.common;
+
+export namespace imlui::md {
+
+/// One- or two-line list item. Returns true when clicked.
+bool listItem(const char* id, const ListItemOptions& o);
+/// The size of listItem() with the same options (`o.width` resolved like itemWidth(): 0 is the natural 320dp).
+[[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o);
+
+/// Collapsible section header; toggles `*open`. Returns true when clicked.
+bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open, float width = -1.0f);
+/// The size of expander() with the same `supporting` text and `width`.
+[[nodiscard]] ImVec2 expanderSize(std::string_view supporting, float width = -1.0f);
+
+} // namespace imlui::md
+
+module :private;
+
+namespace imlui::md {
+
+namespace {
+
+/// Material 3's line heights of a list row's text: a headline (bodyLarge, or titleMedium for an expander) on a 24dp
+/// line, the supporting text (bodyMedium) on a 20dp line. ImGui's own lines are the font size (16 and 14dp), which
+/// packed two lines into 30dp of a 72dp row instead of 44dp.
+constexpr float headlineLine = 24.0f, supportingLine = 20.0f;
+
+/// Where the text of a row centered on `cy` goes: the headline's and the supporting text's tops, each line's text
+/// centered (its cap height) in its line, the lines stacked and centered on `cy`.
+struct RowLines {
+    float headline;
+    float supporting;
+};
+RowLines rowLines(float cy, TextStyle headline, bool two) {
+    const float head = dp(headlineLine), sub = two ? dp(supportingLine) : 0.0f;
+    const float top = cy - (head + sub) * 0.5f;
+    return {draw::textTop(headline, top + head * 0.5f), draw::textTop(TextStyle::BodyMedium, top + head + sub * 0.5f)};
+}
+
+} // namespace
+
+ImVec2 listItemSize(const ListItemOptions& o) {
+    return {layout::itemWidth(o.width, dp(320)), controlHeight(o.supporting.empty() ? 16 : 32)};
+}
+
+ImVec2 expanderSize(std::string_view supporting, float width) {
+    return {layout::itemWidth(width, dp(320)), controlHeight(supporting.empty() ? 8 : 24)};
+}
+
+bool listItem(const char* id, const ListItemOptions& o) {
+    const Scheme& s = widgets::scheme();
+    const bool two = !o.supporting.empty();
+    const ImVec2 size = listItemSize(o);
+    const float w = size.x, h = size.y;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    bool clicked = widgets::navButton(id, size);
+    const bool dis = widgets::itemDisabled();
+    const ImGuiID iid = ImGui::GetItemID();
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const bool focused = widgets::focusVisible();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rnd = dp(widgets::shape().medium);
+    float st = motion::animate(iid + 3, o.selected ? 1.0f : 0.0f, 18.0f);
+    if (st > 0.01f) {
+        // Disabled: the disabled container, faded in with its own (12%) alpha like the enabled one (navigationItem).
+        const Color sel = dis ? widgets::disabledContainer() : s.secondaryContainer;
+        draw::fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, sel.withAlpha(sel.a * st));
+    }
+    if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
+
+    const float cy = p.y + h * 0.5f;
+    const float pad = controlPadding(16);
+    float x = p.x + pad;
+    Color fg = dis ? widgets::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
+    Color sub = dis ? widgets::disabledContent() : s.onSurfaceVariant;
+    if (showsIcon(o.leadingIcon)) {
+        draw::drawIcon(dl, o.leadingIcon, {x + dp(12), cy}, 24.0f, o.selected ? fg : sub);
+        x += dp(24) + dp(16);
+    }
+    float right = p.x + w - pad;
+    if (showsIcon(o.trailingIcon)) {
+        draw::drawIcon(dl, o.trailingIcon, {right - dp(12), cy}, 24.0f, sub);
+        right -= dp(24) + dp(16);
+    }
+    // The headline and supporting text share what is left with the trailing text, 16dp apart; each is cut with an
+    // ellipsis, and the trailing text yields first (fitRowText).
+    const float textW = std::max(draw::measure(TextStyle::BodyLarge, o.headline).x,
+                                 two ? draw::measure(TextStyle::BodyMedium, o.supporting).x : 0.0f);
+    const float trailW = o.trailingText.empty() ? 0.0f : draw::measure(TextStyle::LabelSmall, o.trailingText).x;
+    const text::RowTextFit fit = text::fitRowText(right - x, textW, trailW, dp(16));
+    if (fit.trailing > 0) {
+        const std::string trailing = draw::fitText(TextStyle::LabelSmall, o.trailingText, fit.trailing);
+        draw::drawTextV(dl, TextStyle::LabelSmall, right - draw::measure(TextStyle::LabelSmall, trailing).x, cy, sub,
+                        trailing);
+    }
+    const RowLines lines = rowLines(cy, TextStyle::BodyLarge, two);
+    draw::drawTextFit(dl, TextStyle::BodyLarge, {x, lines.headline}, fit.text, fg, o.headline);
+    if (two) draw::drawTextFit(dl, TextStyle::BodyMedium, {x, lines.supporting}, fit.text, sub, o.supporting);
+    if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
+    return clicked;
+}
+
+bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open, float width) {
+    const Scheme& s = widgets::scheme();
+    const bool two = !supporting.empty();
+    const ImVec2 size = expanderSize(supporting, width);
+    const float w = size.x, h = size.y;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    bool clicked = widgets::navButton(id, size);
+    if (clicked) *open = !*open;
+    const bool dis = widgets::itemDisabled();
+    const ImGuiID iid = ImGui::GetItemID();
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const bool focused = widgets::focusVisible();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rnd = dp(widgets::shape().medium);
+    if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
+    const float cy = p.y + h * 0.5f;
+    const Color fg = dis ? widgets::disabledContent() : s.onSurface;
+    const float pad = controlPadding(16);
+    // The title and supporting text end 16dp before the expand icon, cut with an ellipsis.
+    const float room = w - 2.0f * pad - dp(24) - dp(16);
+    const RowLines lines = rowLines(cy, TextStyle::TitleMedium, two);
+    draw::drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, lines.headline}, room, fg, title);
+    if (two)
+        draw::drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, lines.supporting}, room,
+                          dis ? widgets::disabledContent() : s.onSurfaceVariant, supporting);
+    draw::drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
+                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
+    if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
+    return clicked;
+}
+
+} // namespace imlui::md

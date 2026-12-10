@@ -6,12 +6,12 @@
 // changed tables ran in between (luaui::changes(): a handler, a write-back), or the element's own declared fields
 // changed since (a fingerprint of their raw values, which catches a write that bypassed the count: a raw
 // lua_setfield from C++, a binding that writes), which syncs it again. The fingerprint is taken again only when the
-// table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build reports such a bypass.
-// The render's sync (prepareRender) also answers which of the fields the visual props read the table holds
-// (imlui::visualKeys), kept with the stamp they were taken at: the renderer looks up none of them on a steady frame.
-// Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the fingerprint and
-// the theme are what they were at the last full sync: the static ones (plain values) would convert to what the
-// instance holds already.
+// table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build
+// reports such a bypass. The render's sync (prepareRender) also answers which of the fields the visual props read the
+// table holds (imlui::visualKeys), kept with the stamp they were taken at: the renderer looks up none of them on a
+// steady frame. Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the
+// fingerprint and the theme are what they were at the last full sync: the static ones (plain values) would convert to
+// what the instance holds already.
 //
 // The element's `transition` eases the declared float, double and color properties it names: the sync converts this
 // frame's eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only
@@ -230,10 +230,10 @@ std::string mismatchMessage(lua::State* state, int idx, const TypeInfo& info, co
 
 namespace {
 
-/// The settling distance of a declared number property eased to `target`: md::fractionEpsilon for a 0..1 value, and
+/// The settling distance of a declared number property eased to `target`: motion::fractionEpsilon for a 0..1 value, and
 /// relative to the target beyond it (a padding of 300 dp needs no 0.0015 precision; a fraction's epsilon there kept
 /// frames coming for a move no one sees).
-float propertyEpsilon(float target) { return std::max(md::fractionEpsilon, std::fabs(target) * 1e-4f); }
+float propertyEpsilon(float target) { return std::max(motion::fractionEpsilon, std::fabs(target) * 1e-4f); }
 
 /// Replaces the number on top of the stack, the value of animatable property `p` of b's element, with this frame's
 /// value of its transition `spec`. Returns whether it is still moving (not on the target). An optional number the
@@ -250,13 +250,13 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     const float held = std::isnan(heldNumber) ? std::numeric_limits<float>::quiet_NaN() : luaui::toFloat(heldNumber);
     lua::pop(state);
     if (unset) {
-        md::jumpTo(id, to);
+        motion::jumpTo(id, to);
         return false;
     }
     // The instance holds the target: at rest there, or a widget set it itself and wrote it back (a bind, a plain
     // field): taken at once, never eased.
     if (held == to) {
-        md::jumpTo(id, to);
+        motion::jumpTo(id, to);
         return false;
     }
     // The move starts from what the instance holds when that isn't what the sync assigned last (the store's value):
@@ -265,13 +265,13 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     // field changes. (Not on the first sync: nothing animates on appear.)
     // (Not a value held at 0 while the move overshoots below it: see below.)
     if (b.complete && std::isfinite(held))
-        if (const std::optional<float> last = md::valueOf(id);
+        if (const std::optional<float> last = motion::valueOf(id);
             !last || (*last != held && !(held == 0.0f && *last < 0.0f && to >= 0.0f)))
-            md::jumpTo(id, held);
+            motion::jumpTo(id, held);
     const float v = transition::animateTo(id, spec, to, propertyEpsilon(to));
     if (v == to) return false; // settled: the target itself, not its float
     if (!std::isfinite(v)) {   // a distance or a speed beyond a float's range, near its largest values: no move
-        md::jumpTo(id, to);
+        motion::jumpTo(id, to);
         return false;
     }
     lua::pop(state);
@@ -284,7 +284,7 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
 }
 
 /// Replaces the color on top of the stack, the value of animatable color property `p` of b's element, with this
-/// frame's color of its transition `spec`: each channel eased on its own (md::channelId of the property's id), and
+/// frame's color of its transition `spec`: each channel eased on its own (motion::channelId of the property's id), and
 /// pushed as an exact {r, g, b, a} table. Returns whether it is still moving. A color the instance holds already is
 /// taken at once, like a number (and one it doesn't hold, unset: no color to ease from); so is every color after a
 /// theme change (`themeChanged`): the roles all resolve to the new theme's colors at once, and easing them all would
@@ -297,11 +297,11 @@ bool easeColorTop(lua::State* state, Box& b, const TypeInfo::Property& p, const 
     const ImGuiID id = transition::typedPropId(t.element, p.name);
     std::array<ImGuiID, 4> ids{};
     for (unsigned c = 0; c < 4; ++c)
-        ids[c] = md::channelId(id, c);
+        ids[c] = motion::channelId(id, c);
     const std::optional<Color> held = p.heldColor(*b.object);
     const auto jump = [&](const std::array<float, 4>& to4) {
         for (std::size_t c = 0; c < 4; ++c)
-            md::jumpTo(ids[c], to4[c]);
+            motion::jumpTo(ids[c], to4[c]);
     };
     if (!b.complete || themeChanged || !held || *held == to) {
         jump(target);
@@ -310,7 +310,7 @@ bool easeColorTop(lua::State* state, Box& b, const TypeInfo::Property& p, const 
     // From what the instance holds when that isn't what the sync assigned last (see easeTop).
     const std::array<float, 4> from{held->r, held->g, held->b, held->a};
     for (std::size_t c = 0; c < 4; ++c) {
-        if (const std::optional<float> last = md::valueOf(ids[c]); !last || *last != from[c]) {
+        if (const std::optional<float> last = motion::valueOf(ids[c]); !last || *last != from[c]) {
             jump(from);
             break;
         }
@@ -318,7 +318,7 @@ bool easeColorTop(lua::State* state, Box& b, const TypeInfo::Property& p, const 
     std::array<float, 4> eased{};
     bool moving = false;
     for (std::size_t c = 0; c < 4; ++c) {
-        eased[c] = clampUnit(transition::animateTo(ids[c], spec, target[c], md::fractionEpsilon));
+        eased[c] = clampUnit(transition::animateTo(ids[c], spec, target[c], motion::fractionEpsilon));
         moving = moving || eased[c] != target[c];
     }
     if (!moving) return false; // settled: the color itself, as the table gives it

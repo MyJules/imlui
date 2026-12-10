@@ -17,7 +17,7 @@ import imlui.resources;
 import imlui.theme.icons;
 import imlui.theme.linked_icons;
 import imlui.theme.theme;
-import imlui.widgets.draw;
+import imlui.draw.primitives;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -276,10 +276,10 @@ TEST(IconPacksMissing, AMissingIconDrawsAPlaceholderAndWarnsOnce) {
         .builtins = true, .afterTree = [&] {
             ImDrawList* dl = ImGui::GetForegroundDrawList();
             int before = dl->VtxBuffer.Size;
-            md::drawIcon(dl, "", {100.0f, 100.0f}, 24.0f, Color{1, 0, 0, 1});
+            draw::drawIcon(dl, "", {100.0f, 100.0f}, 24.0f, Color{1, 0, 0, 1});
             empty = dl->VtxBuffer.Size - before;
             before = dl->VtxBuffer.Size;
-            md::drawIcon(dl, "zz_no_such_icon", {100.0f, 100.0f}, 24.0f, Color{1, 0, 0, 1});
+            draw::drawIcon(dl, "zz_no_such_icon", {100.0f, 100.0f}, 24.0f, Color{1, 0, 0, 1});
             drawn = dl->VtxBuffer.Size - before;
         }}};
     EXPECT_FALSE(hasIcon("zz_no_such_icon"));

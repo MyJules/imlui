@@ -8,7 +8,7 @@
 //   tonal, outlined     -> secondary (standard); a checked toggle is a checked secondary ToggleButton
 //                          (neutralBackground1Selected inside neutralStroke1)
 //
-// `tint` colors the icon unless disabled. Same return value as md::iconButton (clicked); the element flips a toggle.
+// `tint` colors the icon unless disabled. Same return value as Skin::iconButton (clicked); the element flips a toggle.
 export module imlui.skin.fluent.icon_button;
 
 import std;
@@ -19,12 +19,11 @@ import imlui.controls;
 import imlui.skin.fluent.button;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
-import imlui.widgets.button;
 import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// An icon button (md::iconButton's parameters); returns whether it was clicked.
+/// An icon button (Skin::iconButton's parameters); returns whether it was clicked.
 bool iconButton(const Look& look, const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                 bool selected, std::optional<Color> tint);
 /// The size iconButton() takes: controlHeight square.
@@ -73,7 +72,8 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
     const ImVec2 q{p.x + size.x, p.y + size.y};
     const float radius = controlRadius(look);
     drawControl(dl, p, q, radius, c, strokeWidth(look));
-    md::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look), icon);
+    draw::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look),
+                   icon);
     if (item.focused) drawButtonFocus(dl, look, p, q, radius, fill, item.hovered);
     return clicked;
 }

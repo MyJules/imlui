@@ -32,7 +32,8 @@ TEST(MaterialOnlyTest, LinksMaterialAlone) {
     ASSERT_EQ(linkedSkins().size(), 1u);
     EXPECT_EQ(linkedSkins()[0].name, "material");
     EXPECT_EQ(defaultDesign(), "material");
-    EXPECT_TRUE(linkedSkinPackages().empty());
+    ASSERT_EQ(linkedSkinPackages().size(), 1u); // Material's fonts, imlui_skin_material's files
+    EXPECT_EQ(linkedSkinPackages()[0].mountPoint, "imlui:/fonts/");
     EXPECT_FALSE(hasSkin("fluent"));
     EXPECT_FALSE(hasDesign("fluent"));
     EXPECT_TRUE(hasSkin("material"));
@@ -59,7 +60,7 @@ TEST(MaterialOnlyTest, AFluentThemeIsAnUnknownDesign) {
     luaui::clearErrors();
 }
 
-// The library's files without Fluent's: the harness's (the library's packages and the linked skins', none) and
+// The library's files without Fluent's: the harness's (the library's packages and the linked skin's, Material's) and
 // defaultConfig()'s have Roboto and Material Icons at imlui:/fonts/, and no Selawik nor Fluent UI System Icons.
 TEST(MaterialOnlyTest, ItsFilesHaveNoFluentFonts) {
     imlui::testing::HeadlessFrame h;

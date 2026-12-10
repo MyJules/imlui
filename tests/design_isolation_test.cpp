@@ -1,10 +1,10 @@
-// A design lives with its skin: no code outside src/imlui/skin/fluent/ knows the Fluent design (an add-on skin the
-// library itself never imports: programs link it when they choose it, imlui.skin.linked), and none outside
-// src/imlui/skin/material/ knows the Material design's data, so a design is added by registering it
-// (registerSkin(name, design, factory)), with no edit to the theme, icon, Lua or element code. The sources are read
-// from the source tree (IMLUI_SOURCE_DIR): no module outside a design's folder imports one of its imlui.skin.<design>.*
-// modules, names <design>:: or compares a design with "<design>" in its code (comments may mention its look), except
-// the files each design lists below with the reason.
+// A design lives with its skin: no code outside src/imlui/skin/fluent/ knows the Fluent design and none outside
+// src/imlui/skin/material/ knows the Material design (both add-on skins the library itself never imports: programs
+// link them when they choose them, imlui.skin.linked), so a design is added by registering it (registerSkin(name,
+// design, factory)), with no edit to the core's theme, icon, Lua, widget or element code. The sources are read from the
+// source tree (IMLUI_SOURCE_DIR): no module outside a design's folder imports one of its imlui.skin.<design>.*
+// modules, names its namespaces (<design>::, Material's controls' md::) or its skin class, or compares a design with
+// "<design>" in its code (comments may mention its look), except the files each design lists below with the reason.
 #include <gtest/gtest.h>
 
 import std;
@@ -19,8 +19,8 @@ struct BuiltInDesign {
     std::string_view name;
     std::string folder;
     std::regex import;
-    std::string qualifier; ///< "<design>::"
-    std::string literal;   ///< "\"<design>\""
+    std::vector<std::string> qualifiers; ///< "<design>::", its other namespaces, its skin class
+    std::string literal;                 ///< "\"<design>\""
     std::set<std::string, std::less<>> allowed;
 };
 
@@ -29,7 +29,7 @@ const std::vector<BuiltInDesign>& designs() {
         {"fluent",
          "imlui/skin/fluent/",
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.fluent\b)"},
-         "fluent::",
+         {"fluent::", "FluentSkin"},
          "\"fluent\"",
          // Fluent is an add-on (its own target), which a program links when it chooses it. The library reaches it
          // only through the generated linkedSkins() (imlui.skin.linked), never by name.
@@ -41,20 +41,12 @@ const std::vector<BuiltInDesign>& designs() {
         {"material",
          "imlui/skin/material/",
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.material\b)"},
-         "material::",
+         {"material::", "md::", "MaterialSkin"},
          "\"material\"",
+         // Material is an add-on (its own target, its controls the md:: widgets, its skin MaterialSkin) as Fluent is.
          {
-             // The umbrella that exports Material's modules. The registry doesn't import it: Material is registered
-             // only when the program's build chose it (imlui.skin.material.linked, through linkedSkins()).
-             "imlui/skin/skin.cppm",
-             // The md:: widgets are Material's controls: called outside a skin, md::tokens() is material::tokens()
-             // (the widgets and the skins are one layer).
-             "imlui/widgets/tokens.cppm",
-             // The Skin base class's bodies are Material's controls (the md:: widgets), the fallback every skin
-             // inherits: Skin::name()'s default is "material".
-             "imlui/skin/base.cppm",
-             // "material" there is the Lua name of ThemePreset::Material (ImGui's style from the design), not the
-             // design.
+             // "material" there is the old Lua name of ThemePreset::Design (ImGui's style from the design), an alias
+             // still read, not the design.
              "imlui/ui/enum_names.cppm",
              // The icon pack "material", an add-on of its own that the design names: the pack's name.
              "imlui/icons/material/linked.cppm",
@@ -70,11 +62,11 @@ std::string_view code(std::string_view line) {
     return comment == std::string_view::npos ? line : line.substr(0, comment);
 }
 
-/// Whether `line`'s code names `design`: imports one of its modules, names <design>::, or says "<design>".
+/// Whether `line`'s code names `design`: imports one of its modules, names one of its qualifiers, or says "<design>".
 bool names(const BuiltInDesign& design, std::string_view line) {
     const std::string c{code(line)};
-    return std::regex_search(c, design.import) || c.find(design.qualifier) != std::string::npos ||
-           c.find(design.literal) != std::string::npos;
+    return std::regex_search(c, design.import) || c.find(design.literal) != std::string::npos ||
+           std::ranges::any_of(design.qualifiers, [&](const std::string& q) { return c.find(q) != std::string::npos; });
 }
 
 const BuiltInDesign& design(std::string_view name) { return *std::ranges::find(designs(), name, &BuiltInDesign::name); }
@@ -122,6 +114,7 @@ TEST(DesignIsolation, TheCheckSeesImportsAndCode) {
     EXPECT_TRUE(names(fluent, "export import imlui.skin.fluent.design;"));
     EXPECT_TRUE(names(fluent, "    if (t.design == \"fluent\") x();"));
     EXPECT_TRUE(names(fluent, "    t.seed = fluent::webBrandKey;"));
+    EXPECT_TRUE(names(fluent, "    const FluentSkin& s = fluentSkin();"));
     EXPECT_FALSE(names(fluent, "// under design \"fluent\", fluent::Colors"));
     EXPECT_FALSE(names(fluent, "/// Fluent's ToastTitle"));
     EXPECT_FALSE(names(fluent, "import imlui.skin.base;"));
@@ -133,7 +126,9 @@ TEST(DesignIsolation, TheCheckSeesImportsAndCode) {
     EXPECT_TRUE(names(material, "    if (t.design == \"material\") x();"));
     EXPECT_TRUE(names(material, "    SkinTokens k = material::tokens();"));
     EXPECT_FALSE(names(material, "// Material's tokens, material::tokens()"));
-    EXPECT_FALSE(names(material, "    md::button(label, variant, size, icon);")); // the md:: widgets aren't its data
-    EXPECT_FALSE(names(material, "import imlui.widgets.button;"));
+    EXPECT_TRUE(names(material, "    md::button(label, variant, size, icon);")); // Material's controls
+    EXPECT_TRUE(names(material, "class FlatSkin : public MaterialSkin {"));
+    EXPECT_FALSE(names(material, "    widgets::beginCard(id, style, width, padding, height);"));
+    EXPECT_FALSE(names(material, "import imlui.widgets.card;"));
     EXPECT_FALSE(names(material, "import imlui.skin.fluent.design;"));
 }

@@ -10,7 +10,7 @@
 //
 // A selected filter chip shows no check (the selected fill shows it); its leading icon, when it has one, stays.
 // Height: controlHeight. Width (v9's medium tag): 7dp (paddingX / 2 + 1dp), the icon and 4dp (`gap` / 2), the label in
-// body1 with 2dp on each side, 7dp. The control radius. md::chip's behavior: it reports clicks, and the element
+// body1 with 2dp on each side, 7dp. The control radius. Skin::chip's behavior: it reports clicks, and the element
 // decides what a click toggles.
 //
 // dismissible -> v9's InteractionTagSecondary after the primary part: its own button, square corners on its left,
@@ -31,14 +31,13 @@ import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.widgets.common;
-import imlui.widgets.selection;
 
 export namespace imlui::fluent {
 
 /// v9's tag appearances imlui's chips draw with.
 enum class TagAppearance { Filled, Outline };
 
-/// A chip (md::chip's parameters); reports a click on it and, `dismissible`, its dismissal.
+/// A chip (Skin::chip's parameters); reports a click on it and, `dismissible`, its dismissal.
 ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
                 bool dismissible);
 /// The size chip() takes with the same arguments.
@@ -75,7 +74,7 @@ struct ChipLayout {
 
 ChipLayout chipLayout(const Look& look, const char* label, std::string_view leadingIcon, bool dismissible) {
     ChipLayout l;
-    l.content = content(look, md::visibleLabel(label), leadingIcon);
+    l.content = content(look, widgets::visibleLabel(label), leadingIcon);
     if (l.content.gap > 0) {
         // v9's tag icon: spacingHorizontalXS (4dp) after it, half the gap.
         l.content.width -= l.content.gap * 0.5f;
@@ -164,7 +163,7 @@ ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant 
     if (dismissible) ImGui::BeginGroup();
     res.clicked = invisibleButton(label, {l.w - l.dismissW, l.h});
     const ItemState item = itemState();
-    if (dismissible && md::dismissKeyPressed()) res.dismissed = true;
+    if (dismissible && widgets::dismissKeyPressed()) res.dismissed = true;
     ItemState dismissItem;
     if (dismissible) {
         ImGui::SetCursorScreenPos({p.x + l.w - l.dismissW, p.y});
@@ -199,9 +198,9 @@ ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant 
         drawControl(dl, p, q, radius, dc, strokeWidth(look));
         dl->PopClipRect();
         if (strokeWidth(look) > 0)
-            md::vLine(dl, split, p.y, q.y, dividerColor(look, appearance, sel, ds), strokeWidth(look));
+            draw::vLine(dl, split, p.y, q.y, dividerColor(look, appearance, sel, ds), strokeWidth(look));
         const Color glyph = sel || ds == State::Disabled ? dc.text : subtleIconColor(look, ds, dc.text);
-        md::drawIcon(dl, "dismiss", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
+        draw::drawIcon(dl, "dismiss", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
         if (dismissItem.focused) drawFocusRect(dl, {split, p.y}, q, radius, look);
     } else {
         drawControl(dl, p, q, radius, c, strokeWidth(look));
