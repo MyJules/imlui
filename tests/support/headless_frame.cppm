@@ -4,8 +4,9 @@
 //
 // The one difference is where the library's files come from: unless Options::embedded, from the source tree through
 // the compile definitions IMLUI_RESOURCES_DIR (src/resources/ at imlui:/) and IMLUI_FONT_DIR (external/fonts at
-// imlui:/fonts/), which every target compiling this file sets; with it, the library's packages
-// (imlui.embedded.imlui's mount()), like a release build running without the source tree.
+// imlui:/fonts/: every font there, the add-on skins' too, as the tests link every skin), which every target compiling
+// this file sets; with it, the library's packages and the linked skins' (imlui.embedded.imlui's mount(),
+// mountLinkedSkins()), like a release build running without the source tree.
 export module imlui.test.headless_frame;
 
 import std;
@@ -13,6 +14,7 @@ import std;
 import imlui.embedded.imlui;
 import imlui.resources;
 import imlui.resources.directory_mount;
+import imlui.skin.linked;
 import imlui.testing.headless_frame;
 
 export namespace imlui::test {
@@ -26,8 +28,8 @@ public:
         float deltaTime = 1.0f / 60.0f; ///< seconds between frames
         /// Registers the built-in element types first, like the Engine does.
         bool builtins = false;
-        /// Mounts the library's embedded files (imlui.embedded.imlui: imlui:/ and imlui:/fonts/) instead of
-        /// src/resources/ and external/fonts from the source tree, like a release build running without it.
+        /// Mounts the library's embedded files (imlui.embedded.imlui: imlui:/ and imlui:/fonts/) and the linked skins'
+        /// instead of src/resources/ and external/fonts from the source tree, like a release build running without it.
         bool embedded = false;
         bool fullDebug = false;   ///< Options::fullDebug of the harness
         bool systemFonts = false; ///< Options::systemFonts of the harness
@@ -64,7 +66,10 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
         .afterTree = std::move(o.afterTree),
     };
     if (o.embedded) {
-        h.mountLibrary = [](Resources& resources) { embedded::imlui::mount(resources); };
+        h.mountLibrary = [](Resources& resources) {
+            embedded::imlui::mount(resources);
+            mountLinkedSkins(resources);
+        };
     } else {
         h.mountLibrary = [](Resources& resources) {
             resources.mount("imlui:/", std::make_shared<DirectoryMount>(IMLUI_RESOURCES_DIR));

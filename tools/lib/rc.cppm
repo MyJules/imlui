@@ -249,7 +249,7 @@ std::string moduleSource(std::string_view name, std::string_view manifest, const
     s += "std::vector<ResourcePackage> packages() {\n    return {\n";
     for (std::size_t i = 0; i < groups.size(); ++i)
         s += "        {\"" + escaped(groups[i].mountPoint) + "\", files" + std::to_string(i) + "(), \"" +
-             escaped(groups[i].sourceDir) + "\", " + selectionSource(groups[i]) + "},\n";
+             escaped(groups[i].sourceDir) + "\", " + selectionSource(groups[i]) + ", \"" + n + ".pak\"},\n";
     s += "    };\n}\n\n";
     s += "void mount(Resources& resources) {\n";
     s += "    for (const ResourcePackage& p : packages())\n        resources.mount(p.mountPoint, p.files);\n}\n\n";
@@ -280,7 +280,7 @@ std::string sourceDirsModuleSource(std::string_view name, std::string_view manif
     s += "std::vector<ResourcePackage> packages() {\n    return {\n";
     for (const auto& g : groups)
         s += "        {\"" + escaped(g.mountPoint) + "\", nullptr, \"" + escaped(g.sourceDir) + "\", " +
-             selectionSource(g) + "},\n";
+             selectionSource(g) + ", \"" + n + ".pak\"},\n";
     s += "    };\n}\n\n";
     s += "void mount(Resources& resources) {\n";
     s += "    for (const ResourcePackage& p : packages()) {\n";
@@ -319,7 +319,7 @@ std::string packedModuleSource(std::string_view name, std::string_view manifest,
     s += "namespace imlui::embedded::" + n + " {\n\n";
     s += "std::vector<ResourcePackage> packages() {\n    return {\n";
     for (const auto& g : groups)
-        s += "        {\"" + escaped(g.mountPoint) + "\", nullptr, \"\", std::nullopt},\n";
+        s += "        {\"" + escaped(g.mountPoint) + "\", nullptr, \"\", std::nullopt, \"" + n + ".pak\"},\n";
     s += "    };\n}\n\n";
     s += "void mount(Resources& resources) {\n";
     s += "    std::string error;\n";

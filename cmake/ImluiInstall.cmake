@@ -7,19 +7,24 @@
 #     bin/                       imlui_rc, imlui_pack (imported executables imlui::imlui_rc, imlui::imlui_pack), when
 #                                built natively: a cross-compiled install has no tools (see below)
 #     lib/                       imlui_core (the modules, exported as imlui::imlui), imlui_files (the library's own
-#                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob; all
-#                                static. The build tree's target `imlui` isn't installed.
+#                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob, the
+#                                Fluent skin's imlui_skin_fluent_core (its modules: imlui::skin_fluent) and
+#                                imlui_skin_fluent_files (its fonts, embedded: imlui::skin_fluent_files), and
+#                                imlui_skins_default (the skins of a program that chooses none: imlui::skins_default);
+#                                all static. The build tree's targets `imlui` and `imlui_skin_fluent` aren't installed.
 #     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
-#                                (module metadata), the helpers (ImluiResources.cmake, ImluiWarnings.cmake,
-#                                ImluiLuaDefinitions.cmake, ImluiUiTests.cmake and ImluiUiTestsDiscover.cmake, though
+#                                (module metadata), the helpers (ImluiResources.cmake, ImluiSkins.cmake,
+#                                ImluiWarnings.cmake, ImluiLuaDefinitions.cmake, ImluiUiTests.cmake and
+#                                ImluiUiTestsDiscover.cmake, though
 #                                imlui::testing isn't installed yet, ImluiAndroid.cmake and ImluiAndroidApk.cmake),
 #                                imlui_icon.ico (the executable icon ImluiResources.cmake compiles in) and android/
 #                                (what imlui_add_app packages: ImluiActivity, SDL's Java side, the manifest template,
 #                                the theme, the version script, the launcher icon), toolchains/android-clang.cmake
 #                                and presets/android.json (the Android presets; IMLUI_CMAKE_DIR is this folder)
-#     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
-#                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
+#     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...; Fluent's in
+#                                imlui/skin/fluent/); not imlui.embedded.imlui, private to imlui_files, whose archive
+#                                holds the blob, nor imlui.embedded.imlui_skin_fluent
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
@@ -35,8 +40,9 @@ include(CMakePackageConfigHelpers)
 set(IMLUI_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/imlui)
 set(_imlui_ext ${PROJECT_SOURCE_DIR}/external)
 
-# The library (imlui, imlui_lua, imlui_glob) and its modules are installed by src/CMakeLists.txt: CMake records where
-# a module file set is installed (for the exported module list) only from install rules in the target's own directory.
+# The library (imlui, imlui_lua, imlui_glob) and its modules are installed by src/CMakeLists.txt, the Fluent skin's by
+# src/imlui/skin/fluent/CMakeLists.txt: CMake records where a module file set is installed (for the exported module
+# list) only from install rules in the target's own directory.
 
 # ------------------------------------------------------------------ resource tools
 # Only when built here. Tools taken from IMLUI_HOST_TOOLS_DIR aren't installed: a cross-compiled install holds
@@ -97,7 +103,8 @@ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/imluiConfig.cmake.in
 # 0.x: a minor version may break the API, so only the same major.minor is compatible.
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake COMPATIBILITY SameMinorVersion)
 install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake
-              ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiSkins.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroid.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroidApk.cmake

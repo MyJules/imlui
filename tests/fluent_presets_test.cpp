@@ -11,6 +11,7 @@ import imgui;
 import imlui.color;
 import imlui.skin.fluent.colors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
 import imlui.theme.dpi;

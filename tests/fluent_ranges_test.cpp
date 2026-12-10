@@ -8,6 +8,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.progress;
 import imlui.skin.fluent.slider;

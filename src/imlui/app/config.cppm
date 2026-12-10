@@ -91,15 +91,18 @@ void applyMemoryOverlayEnvironment(EngineConfig& config);
 /// Mounts every `*.pak` archive in `folder` (the extension in any case), in file name order, each at the mount point
 /// stored in it. Archives that can't be read or aren't valid (logged: junk, a truncated or oversized file) are
 /// skipped, and so are those whose mount point is in prefix `skipPrefix`, which are read no further than their
-/// header; never throws. Returns how many were mounted, and adds their mount points to `mountPoints` when given.
+/// header; never throws. An add-on skin's archive (`imlui_skin_*.pak`, any case) is skipped too unless one of the
+/// program's linked skins (imlui.skin.linked) names it: a program built without a skin doesn't mount its files when
+/// another program's build put them next to it. Returns how many were mounted, and adds their mount points to
+/// `mountPoints` and their file names to `archives` when given.
 int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {},
-              std::vector<std::string>* mountPoints = nullptr);
+              std::vector<std::string>* mountPoints = nullptr, std::vector<std::string>* archives = nullptr);
 
 /// mountPaks() for the app's assets (platform::listAppAssets(): on Android every `*.pak` at the root of the APK's
 /// assets/, where imlui_add_app puts them), in file name order, each used in place (PakMount::openAppAsset()). Does
 /// nothing on a platform without app assets.
 int mountAssetPaks(Resources& resources, std::string_view skipPrefix = {},
-                   std::vector<std::string>* mountPoints = nullptr);
+                   std::vector<std::string>* mountPoints = nullptr, std::vector<std::string>* archives = nullptr);
 
 /// defaultConfig() with the library's own packages given: `library` and then `app`. defaultConfig() passes
 /// `imlui::embedded::imlui::packages()`. It's defined (default_config.cpp, an implementation unit of this module) by
@@ -119,8 +122,9 @@ int mountAssetPaks(Resources& resources, std::string_view skipPrefix = {},
 ///     (mountAssetPaks()). The executable's folder is where the OS says it runs from
 ///     when argv is the process's own command line (not argv[0], which may be a bare name found through PATH), or
 ///     the folder of argv[0] when the host passes a list of its own. A package built with IMLUI_PACK_RESOURCES=ON
-///     (no files, no source folder) has its files in one of them; when none provides its mount point, an error
-///     names it;
+///     (no files, no source folder) has its files in one of them, its own (ResourcePackage::archive); when that
+///     archive isn't there, an error names the package. An add-on skin's archive is mounted only when the skin is
+///     linked (mountPaks());
 ///  3. override folders next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
 ///     `app:/`, `<exe folder>/imlui/` at `imlui:/`, and likewise for the prefix of every package;
 ///  4. dev builds (IMLUI_DEV_PATHS=ON): each package's source folder at its mount point, where it exists, so editing

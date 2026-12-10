@@ -11,6 +11,7 @@ import imlui.color;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.theme.icons;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;

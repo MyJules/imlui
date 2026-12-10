@@ -87,14 +87,50 @@ skins round their strokes, so a 1dp border is 1px at 50% or 90% zoom (truncated,
 `design` picks the **skin**: the C++ object that draws every control (buttons, toggles, fields, menus, cards,
 dialogs, tooltips, ...), reports its natural size, and gives the chrome some elements draw themselves (window and bar
 backgrounds, table rules). imlui has two, `"material"` (Material 3, the default) and `"fluent"` (Fluent 2 as Fluent
-UI React v9 draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app adds its own in C++ with `registerSkin(name, factory)` (see
-[Writing a skin](extending.md#skins)), or a whole design with `registerSkin(name, design, factory)` (see
-[Registering a design](extending.md#registering-a-design)), and a script picks it by name:
+UI React v9 draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app
+adds its own in C++ with `registerSkin(name, factory)` (see [Writing a skin](extending.md#skins)), or a whole design
+with `registerSkin(name, design, factory)` (see [Registering a design](extending.md#registering-a-design)), and a
+script picks it by name:
 
 ```lua
 theme { design = "fluent", dark = false }               -- Fluent's own brand blue, #0F6CBD
 theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of this hue
 ```
+
+**Which skins an app has** is decided when it is built. Material is part of the library and always there. Fluent is
+an *add-on skin*: its code and its fonts (Selawik, Fluent UI System Icons) are in a target of their own,
+`imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws with Material alone doesn't
+carry them (an Android app's library and APK stay smaller, and stay so as more skins are added). An app chooses in
+its CMake:
+
+```cmake
+imlui_add_app(my_app main.cpp)                 # every skin imlui ships (the default: IMLUI_SKINS, "all")
+imlui_add_app(my_app main.cpp SKINS fluent)    # Material and Fluent
+imlui_add_app(my_app main.cpp SKINS material)  # Material only (SKINS "" too)
+imlui_set_skins(my_tool material)              # the same for a target made with add_executable
+```
+
+The cache variable `IMLUI_SKINS` is the default of `imlui_add_app`'s `SKINS` (`-DIMLUI_SKINS=material` for every app
+of a build). A program that chooses nothing (a plain `add_executable` linking `imlui::imlui`) links every skin imlui
+ships. The app's UI test executable is a program of its own: `imlui_add_ui_tests` links `IMLUI_SKINS` too, and takes
+`SKINS` to match an app that chose differently (`imlui_add_ui_tests(my_app_uitests SKINS material)`, see
+[UI tests](ui-tests.md)). How it works: [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on:
+[Adding a design](extending.md#adding-a-design).
+
+A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
+alphabetically (`{ "fluent", "material" }` by default): `"material"`, which is always there, the add-ons the app links
+and the skins it registered in C++, so a settings page can offer exactly those:
+
+```lua
+ComboBox {
+    label = "Look", model = skins(),
+    onActivated = function(self, index, name) theme { design = name } end,
+}
+```
+
+A design the app doesn't have is an error, reported with the ones it has, and the theme keeps Material:
+`theme { design = "fluent" }` in an app built with `SKINS material` logs `theme.design: unknown design 'fluent'
+(registered: 'material')`.
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
 the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fontScale`, the fonts and the ImGui
@@ -108,7 +144,8 @@ alone takes Material's.
 
 Material and Fluent are peers: each design's data lives in its own folder, `src/imlui/skin/material/`
 (`material::design()`, module `imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the built-in
-Roboto faces, Material Icons and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`). The theme layer
+Roboto faces, Material Icons and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`, with the skin's
+own manifest of fonts, `resources.lua`). The theme layer
 knows only the name `"material"`, the default and the design an unknown name falls back to. A skin's *controls* fall
 back to Material's too (the `Skin` base class draws Material's controls), but a design's *data* has no fallback.
 

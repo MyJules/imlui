@@ -9,6 +9,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.motion;
 import imlui.theme.dpi;

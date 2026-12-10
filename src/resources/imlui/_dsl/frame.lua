@@ -164,6 +164,7 @@ ui.time = native.time
 ui.deltaTime = native.deltaTime
 ui.fps = native.fps
 ui.isDark = native.isDark
+ui.skins = native.skins -- skins() -> { "fluent", "material", ... }: the names `theme { design = ... }` accepts
 ui.imguiVersion = native.imguiVersion
 ui.renderer = native.renderer -- renderer() -> { api, backend, version?, device?, requested, fallback } | nil
 ui.quit = native.quit

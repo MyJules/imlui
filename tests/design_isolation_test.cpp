@@ -1,4 +1,5 @@
-// A design lives with its skin: no code outside src/imlui/skin/fluent/ knows the Fluent design, and none outside
+// A design lives with its skin: no code outside src/imlui/skin/fluent/ knows the Fluent design (an add-on skin the
+// library itself never imports: programs link it when they choose it, imlui.skin.linked), and none outside
 // src/imlui/skin/material/ knows the Material design's data, so a design is added by registering it
 // (registerSkin(name, design, factory)), with no edit to the theme, icon, Lua or element code. The sources are read
 // from the source tree (IMLUI_SOURCE_DIR): no module outside a design's folder imports one of its imlui.skin.<design>.*
@@ -30,10 +31,9 @@ const std::vector<BuiltInDesign>& designs() {
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.fluent\b)"},
          "fluent::",
          "\"fluent\"",
-         {
-             "imlui/skin/registry.cppm", // registers it built in, through registerSkin(name, design, factory)
-             "imlui/skin/skin.cppm",     // the umbrella that exports the built-in skins
-         }},
+         // None: Fluent is an add-on (its own target), which a program links when it chooses it. The library reaches
+         // it only through the generated linkedSkins() (imlui.skin.linked), never by name.
+         {}},
         {"material",
          "imlui/skin/material/",
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.material\b)"},

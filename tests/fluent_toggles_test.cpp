@@ -10,6 +10,7 @@ import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin.fluent.colors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.chip;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.icon_button;

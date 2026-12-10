@@ -154,17 +154,22 @@ constexpr TypeScale textStyles = {{
     {"labelSmall", 16, Weight::Regular},
 }};
 
-TypeScale currentScale = textStyles;
+/// The type scale text measures and draws with: a function-local static, as theme.cppm's currentTheme(), because
+/// registerDesign() sets it during static initialization, possibly before this module's globals are initialized.
+TypeScale& currentScale() {
+    static TypeScale scale = textStyles;
+    return scale;
+}
 float sizeOverride = 0.0f; ///< TextSizeScope's size (dp); 0: none (main thread only, like all ImGui code)
 
 } // namespace
 
 const TypeScale& baseTypeScale() { return textStyles; }
 
-void useTypeScale(const TypeScale& scale) { currentScale = scale; }
-const TypeScale& typeScale() { return currentScale; }
+void useTypeScale(const TypeScale& scale) { currentScale() = scale; }
+const TypeScale& typeScale() { return currentScale(); }
 
-const TextStyleInfo& textStyleInfo(TextStyle s) { return textStyleInfo(s, currentScale); }
+const TextStyleInfo& textStyleInfo(TextStyle s) { return textStyleInfo(s, currentScale()); }
 const TextStyleInfo& textStyleInfo(TextStyle s, const TypeScale& scale) { return scale[static_cast<std::size_t>(s)]; }
 
 std::optional<TextStyle> textStyleFromName(std::string_view name) {

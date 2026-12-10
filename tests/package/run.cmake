@@ -4,7 +4,8 @@
 # with the files next to it (its .pak, DLLs) into an empty folder, with IMLUI_DEV_PATHS=0 (only packages that aren't
 # embedded read their source folders) and IMLUI_EXIT_AFTER_FRAMES (exit code 1 on a script error). Fails unless it
 # exits with 0 and logged no error. With imlui added from source (subdirectory, fetchcontent), the consumer's own
-# GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too.
+# GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too. In every mode
+# consumer_skins and consumer_material (the skins a program links) must exit with 0.
 #
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
@@ -86,6 +87,16 @@ foreach(level error critical)
     string(FIND "${out}" "] [${level}]" found)
     if(NOT found EQUAL -1)
         message(FATAL_ERROR "the consumer logged an error")
+    endif()
+endforeach()
+
+# The skins of a program that chooses none (every skin imlui ships) and of a Material-only one (skins_check.cpp).
+foreach(check consumer_skins consumer_material)
+    execute_process(COMMAND ${build}/out/${check} WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
+                    OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
+    message("${out}")
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "${check} exited with '${result}'")
     endif()
 endforeach()
 

@@ -106,7 +106,12 @@ the design changes is data the theme layer reads.
    ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
    the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
    [Adding a design](extending.md#adding-a-design) walks through it.
-7. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
+7. **Skins chosen at build time.** *Done* ([changelog](changelog.md)): Material is part of the library, Fluent an
+   add-on skin (target `imlui::skin_fluent`, with its fonts) that a program links only when it chooses it
+   (`imlui_add_app(... SKINS ...)`, `imlui_set_skins`, `IMLUI_SKINS`; default: every skin), so the binary and the
+   packed files don't grow with every skin added. An app's or a third party's skin target plugs in the same way
+   (`imlui_add_skin`), and scripts list the skins with `skins()` ([Add-on skins](architecture.md#add-on-skins)).
+8. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 
 ## Next

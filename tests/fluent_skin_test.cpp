@@ -11,6 +11,7 @@ import imlui.color;
 import imlui.lua.errors;
 import imlui.skin.fluent.colors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.button;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;

@@ -171,7 +171,14 @@ namespace imlui {
 
 namespace {
 
-Theme currentTheme{};
+/// The theme in effect. A function-local static, not a global: designs are registered during static initialization
+/// (imlui.skin.registry's built-ins, before main()) and registerDesign() reads it, possibly before this module's own
+/// globals are initialized (the order across modules is the link order, not the imports: a program's own objects come
+/// first, and one of them may register). A global set before its initializer runs would be set again by it.
+Theme& currentTheme() {
+    static Theme t{};
+    return t;
+}
 std::optional<Theme> pendingTheme{};
 std::uint64_t generation = 0; ///< themeGeneration()
 
@@ -365,16 +372,16 @@ void applyNow(const Theme& t) {
 
 } // namespace
 
-const Theme& theme() { return currentTheme; }
+const Theme& theme() { return currentTheme(); }
 
 void registerDesign(std::string name, Design design) {
-    const bool ofTheme = name == currentTheme.design;
+    const bool ofTheme = name == currentTheme().design;
     // No theme applied yet (the built-in designs, registered before main()): the default theme's design brings the
     // type scale text measures with until the first theme applies.
     if (ofTheme && generation == 0) useTypeScale(design.typeScale);
     designs().insert_or_assign(std::move(name), std::move(design));
     // The theme in effect was applied with the design this one replaces: apply it again (unless another is pending).
-    if (ofTheme && generation > 0 && !pendingTheme) pendingTheme = currentTheme;
+    if (ofTheme && generation > 0 && !pendingTheme) pendingTheme = currentTheme();
 }
 
 bool hasDesign(std::string_view name) { return designs().contains(name); }
@@ -433,17 +440,17 @@ FontSet designFonts(const Theme& t) {
 
 bool applyPendingTheme() {
     if (!pendingTheme) return false;
-    currentTheme = std::move(*pendingTheme);
+    currentTheme() = std::move(*pendingTheme);
     pendingTheme.reset();
     ++generation;
-    applyNow(currentTheme);
-    const Design& design = designFor(currentTheme.design);
+    applyNow(currentTheme());
+    const Design& design = designFor(currentTheme().design);
     useTypeScale(design.typeScale);
-    useFontSet(designFonts(currentTheme));
+    useFontSet(designFonts(currentTheme()));
     useIconSet(design.icons);
     return true;
 }
 
-void reapplyTheme() { applyNow(currentTheme); }
+void reapplyTheme() { applyNow(currentTheme()); }
 
 } // namespace imlui

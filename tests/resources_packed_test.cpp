@@ -18,6 +18,7 @@ import imlui.resources.pak_mount;
 import imlui.resources.package;
 import imlui.app.config;
 import imlui.embedded.imlui;
+import imlui.log;
 import imlui.lua.errors;
 import imlui.platform.app_assets;
 import imlui.platform.process;
@@ -55,19 +56,21 @@ constexpr bool libraryPacked = true;
 constexpr bool libraryPacked = false;
 #endif
 
-/// The mounts defaultConfig() makes for the library's files: its two packages, or the one imlui.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 1 : 2;
+/// The mounts defaultConfig() makes for the library's files and the linked skins' (the tests link every skin imlui
+/// ships: Fluent): the library's two packages and Fluent's one, or the archives imlui.pak and imlui_skin_fluent.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 2 : 3;
 
-/// Copies the library's imlui.pak (next to the test executable) into `folder`, as shipping a packed build
-/// (IMLUI_PACK_RESOURCES=ON) puts it next to the app; nothing in other builds, whose library files are embedded or in
-/// their source folders.
+/// Copies the library's imlui.pak and the Fluent skin's imlui_skin_fluent.pak (next to the test executable) into
+/// `folder`, as shipping a packed build (IMLUI_PACK_RESOURCES=ON) puts them next to the app; nothing in other builds,
+/// whose library files are embedded or in their source folders.
 void shipLibraryTo(const std::filesystem::path& folder) {
     if (!libraryPacked) return;
     const std::optional<std::filesystem::path> self = platform::executablePath();
     ASSERT_TRUE(self);
     std::filesystem::create_directories(folder);
-    std::filesystem::copy_file(self->parent_path() / "imlui.pak", folder / "imlui.pak",
-                               std::filesystem::copy_options::overwrite_existing);
+    for (const std::string_view pak : {"imlui.pak", "imlui_skin_fluent.pak"})
+        std::filesystem::copy_file(self->parent_path() / pak, folder / pak,
+                                   std::filesystem::copy_options::overwrite_existing);
 }
 
 /// How the origin of a library file starts: `embedded 'imlui (imlui:/fonts/)'`, `pak '` or `directory '`.
@@ -871,7 +874,8 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     // Not embedded (dev builds), the library's source folders are its only copy, mounted despite IMLUI_DEV_PATHS=0.
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
-    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library and the app: no folders
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf")); // the linked Fluent skin's
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its skins and the app: no folders
 
     // No app package: the library alone, and the entry is still app:/main.lua (reported missing by the Engine).
     const EngineConfig bare = defaultConfig(1, argv);
@@ -1026,7 +1030,7 @@ TEST(DefaultConfig, CombinesThePackagesOfSeveralModules) {
     const EngineConfig cfg = defaultConfig(1, argv, {app, plugin});
     EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(cfg.resources.read("plugin:/charts/chart.lua")), "-- chart");
-    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 2); // the library, the app, the plugin
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 2); // the library and its skins, the app, the plugin
 }
 
 TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
@@ -1057,7 +1061,7 @@ TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
     EXPECT_EQ(text(res.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(res.read("app:/data.txt")), "b.pak");
     EXPECT_EQ(text(res.read("app:/pak.txt")), "loose");
-    // the library, the embedded app, two archives, two folders
+    // the library and its skins, the embedded app, two archives, two folders
     EXPECT_EQ(res.describe().size(), libraryMounts + 5);
 }
 
@@ -1174,6 +1178,46 @@ TEST(DefaultConfig, PackedPackagesComeFromTheirArchive) {
     EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'packed' }");
     EXPECT_EQ(text(cfg.resources.read("app:/images/a.txt")), "image");
     EXPECT_TRUE(cfg.resources.origin("app:/main.lua").starts_with("pak '"));
+}
+
+// A packed package that names its archive (ResourcePackage::archive, as imlui_add_resources' generated packages do)
+// needs that archive: another one whose mount point holds its own doesn't serve it. imlui.pak at imlui:/ doesn't hold
+// a skin's files at imlui:/fonts/, so a missing imlui_skin_fluent.pak is reported. The log goes to a file sink, which
+// stays open for the rest of the process (each test runs in its own under ctest): a fixed name in the temp folder.
+TEST(DefaultConfig, APackedPackageNeedsItsOwnArchive) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    const std::filesystem::path logFile = std::filesystem::temp_directory_path() / "imlui_packed_archive_test.log";
+    std::error_code ec;
+    std::filesystem::remove(logFile, ec);
+    ASSERT_TRUE(log::addFileSink(logFile));
+    test::TempDir dir;
+    writeFile(dir.path() / "lib.pak", makePak(dir, "lib:/", {{"init.lua", "-- lib"}}));
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+    const std::vector<ResourcePackage> packed{{"lib:/", nullptr, "", std::nullopt, "lib.pak"},
+                                              {"lib:/fonts/", nullptr, "", std::nullopt, "lib_skin.pak"}};
+    const EngineConfig cfg = defaultConfig(1, argv, packed);
+    log::flush();
+    EXPECT_EQ(text(cfg.resources.read("lib:/init.lua")), "-- lib");
+    std::ifstream in{logFile, std::ios::binary};
+    const std::string logged{std::istreambuf_iterator<char>{in}, {}};
+    EXPECT_NE(logged.find("the files of lib:/fonts/ are packed"), std::string::npos) << logged;
+    EXPECT_EQ(logged.find("the files of lib:/ are packed"), std::string::npos) << logged;
+}
+
+// An add-on skin's archive (imlui_skin_*.pak, any case) is mounted only when a linked skin's package names it: these
+// tests link Fluent, so imlui_skin_fluent.pak is, and a skin they don't link isn't, even next to the executable.
+TEST(PakMount, MountPaksSkipsTheArchiveOfASkinNotLinked) {
+    test::TempDir dir;
+    writeFile(dir.path() / "imlui_skin_fluent.pak", makePak(dir, "imlui:/linked/", {{"a.txt", "linked"}}));
+    std::filesystem::remove_all(dir.path() / "pak_src");
+    writeFile(dir.path() / "IMLUI_SKIN_OTHER.PAK", makePak(dir, "imlui:/other/", {{"b.txt", "not linked"}}));
+    Resources res;
+    std::vector<std::string> archives;
+    EXPECT_EQ(mountPaks(res, dir.path(), {}, nullptr, &archives), 1);
+    EXPECT_EQ(archives, std::vector<std::string>{"imlui_skin_fluent.pak"});
+    EXPECT_EQ(text(res.read("imlui:/linked/a.txt")), "linked");
+    EXPECT_FALSE(res.exists("imlui:/other/b.txt"));
 }
 
 TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {

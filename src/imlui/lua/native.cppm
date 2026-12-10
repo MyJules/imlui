@@ -33,6 +33,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
+import imlui.skin.registry;
 import imlui.app.file_dialogs;
 import imlui.app.permissions;
 import imlui.app.notifications;
@@ -366,6 +367,18 @@ constexpr NativeFn nativeFns[] = {
     {"isDark",
      [](lua::State* state) -> int {
          lua::pushboolean(state, theme().dark);
+         return 1;
+     }},
+    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts ("material", the add-on skins
+    // the program links, the app's own).
+    {"skins",
+     [](lua::State* state) -> int {
+         const std::vector<std::string> names = skinNames();
+         lua::createtable(state, static_cast<int>(names.size()), 0);
+         for (std::size_t i = 0; i < names.size(); ++i) {
+             lua::pushstring(state, names[i]);
+             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+         }
          return 1;
      }},
     {"systemColors",

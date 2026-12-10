@@ -1,4 +1,5 @@
-// defaultConfig() (declared in imlui.app.config): defaultConfigWith() with the library's own files. An implementation
+// defaultConfig() (declared in imlui.app.config): defaultConfigWith() with the library's own files and those of the
+// add-on skins the program links (imlui.skin.linked: Fluent's fonts when it chose Fluent). An implementation
 // unit of imlui.app.config compiled into the target that holds the generated module imlui.embedded.imlui (`imlui` in
 // the build tree, imlui_files_install for an install: src/CMakeLists.txt), not into imlui_core. So imlui_core never
 // refers to the library's files: one compiled imlui_core serves both variants, and an app's link line (imlui, then
@@ -9,15 +10,19 @@ import std;
 
 import imlui.embedded.imlui;
 import imlui.resources.package;
+import imlui.skin.linked;
 
 namespace imlui {
 
 namespace {
 
-/// defaultConfigWith() with this variant's files and `debug` policy: IMLUI_FULL_DEBUG_LIBRARY is set on the target that
-/// compiles this file (src/CMakeLists.txt), from IMLUI_DEV_PATHS for the build tree's `imlui`, off for an install.
+/// defaultConfigWith() with this variant's files, the linked skins' after them, and `debug` policy:
+/// IMLUI_FULL_DEBUG_LIBRARY is set on the target that compiles this file (src/CMakeLists.txt), from IMLUI_DEV_PATHS for
+/// the build tree's `imlui`, off for an install.
 EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage> app) {
-    EngineConfig cfg = defaultConfigWith(argc, argv, embedded::imlui::packages(), std::move(app));
+    std::vector<ResourcePackage> library = embedded::imlui::packages();
+    std::ranges::move(linkedSkinPackages(), std::back_inserter(library));
+    EngineConfig cfg = defaultConfigWith(argc, argv, std::move(library), std::move(app));
 #if IMLUI_FULL_DEBUG_LIBRARY
     cfg.fullDebugLibrary = true;
     cfg.memoryDiagnostics = true; // the memory overlay's hotkey and the leak warnings: dev builds only

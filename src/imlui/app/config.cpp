@@ -21,6 +21,7 @@ import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.resources.pak_mount;
 import imlui.resources.path_text;
+import imlui.skin.linked;
 
 namespace imlui {
 
@@ -106,9 +107,27 @@ bool isPakName(const fs::path& file) {
 /// The prefix of mount point `point` (`app` for `app:/x/`).
 std::string_view prefixOf(std::string_view point) { return point.substr(0, point.find(':')); }
 
+/// `s` with ASCII letters in lowercase: archive names compare so (`IMLUI.PAK` on Windows, where names don't differ by
+/// case; the names imlui_add_resources gives are lowercase).
+std::string lowerAscii(std::string_view s) {
+    std::string out{s};
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+/// False for an add-on skin's archive (`imlui_skin_*.pak`) that no linked skin's package names: the program was
+/// built without that skin, and another program's build put its archive there.
+bool wantedArchive(std::string_view fileName) {
+    const std::string name = lowerAscii(fileName);
+    if (!name.starts_with("imlui_skin_")) return true;
+    return std::ranges::any_of(linkedSkinPackages(),
+                               [&](const ResourcePackage& p) { return lowerAscii(p.archive) == name; });
+}
+
 /// Mounts `pak` (nullptr: failed, `error` says why: logged) at its mount point. True when it was mounted.
-bool mountPak(Resources& resources, std::shared_ptr<PakMount> pak, const std::string& error,
-              std::vector<std::string>* mountPoints) {
+bool mountPak(Resources& resources, std::shared_ptr<PakMount> pak, const std::string& error, std::string_view name,
+              std::vector<std::string>* mountPoints, std::vector<std::string>* archives) {
     if (!pak) {
         log::warn("skipping {}", error);
         return false;
@@ -116,13 +135,14 @@ bool mountPak(Resources& resources, std::shared_ptr<PakMount> pak, const std::st
     const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
     if (!resources.mount(at, std::move(pak))) return false;
     if (mountPoints) mountPoints->push_back(at);
+    if (archives) archives->emplace_back(name);
     return true;
 }
 
 } // namespace
 
 int mountPaks(Resources& resources, const fs::path& folder, std::string_view skipPrefix,
-              std::vector<std::string>* mountPoints) {
+              std::vector<std::string>* mountPoints, std::vector<std::string>* archives) {
     std::vector<fs::path> paks;
     std::error_code ec;
     for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
@@ -132,27 +152,32 @@ int mountPaks(Resources& resources, const fs::path& folder, std::string_view ski
     std::ranges::sort(paks);
     int mounted = 0;
     for (const auto& file : paks) {
+        const std::string name = pathToUtf8Lossy(file.filename());
+        if (!wantedArchive(name)) continue;
         std::string error;
         // The header first: an archive whose prefix is skipped (a script on the command line replaces app:/) isn't
         // read whole. Neither call throws: a junk or huge file is an error like any other.
         const auto point = PakMount::readMountPoint(file, &error);
         if (point && !skipPrefix.empty() && prefixOf(*point) == skipPrefix) continue;
-        if (mountPak(resources, point ? PakMount::open(file, &error) : nullptr, error, mountPoints)) ++mounted;
+        if (mountPak(resources, point ? PakMount::open(file, &error) : nullptr, error, name, mountPoints, archives))
+            ++mounted;
     }
     return mounted;
 }
 
-int mountAssetPaks(Resources& resources, std::string_view skipPrefix, std::vector<std::string>* mountPoints) {
+int mountAssetPaks(Resources& resources, std::string_view skipPrefix, std::vector<std::string>* mountPoints,
+                   std::vector<std::string>* archives) {
     std::vector<std::string> paks = platform::listAppAssets(""); // none without app assets
     std::erase_if(paks, [](const std::string& name) { return !isPakName(pathFromUtf8(name)); });
     std::ranges::sort(paks);
     int mounted = 0;
     for (const std::string& name : paks) {
+        if (!wantedArchive(name)) continue;
         std::string error;
         // Used in place (mapped from the APK when stored), so the header is no cheaper to read alone.
         auto pak = PakMount::openAppAsset(name, &error);
         if (pak && !skipPrefix.empty() && prefixOf(pak->mountPoint()) == skipPrefix) continue;
-        if (mountPak(resources, std::move(pak), error, mountPoints)) ++mounted;
+        if (mountPak(resources, std::move(pak), error, name, mountPoints, archives)) ++mounted;
     }
     return mounted;
 }
@@ -193,13 +218,22 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
         if (p.files) res.mount(p.mountPoint, p.files);
     // Archives next to the executable override embedded files, and so do those in an Android app's assets (where the
     // executable is the system's app process, with nothing of the app next to it). A packed package
-    // (IMLUI_PACK_RESOURCES=ON: no files, no source folder) has nothing else: one of them must hold its mount point.
+    // (IMLUI_PACK_RESOURCES=ON: no files, no source folder) has nothing else: its own archive must be there (by name:
+    // the library's imlui.pak at imlui:/ doesn't hold a skin's files at imlui:/fonts/). A package made by hand, which
+    // names no archive, needs one whose mount point holds its own.
     std::vector<std::string> pakPoints;
-    mountPaks(res, exeDir, replaced, &pakPoints);
-    mountAssetPaks(res, replaced, &pakPoints);
+    std::vector<std::string> pakNames;
+    mountPaks(res, exeDir, replaced, &pakPoints, &pakNames);
+    mountAssetPaks(res, replaced, &pakPoints, &pakNames);
+    for (std::string& name : pakNames)
+        name = lowerAscii(name);
     for (const ResourcePackage& p : packages) {
         if (p.files || !p.sourceDir.empty()) continue;
-        if (std::ranges::none_of(pakPoints, [&](const std::string& at) { return p.mountPoint.starts_with(at); })) {
+        const bool provided =
+            p.archive.empty()
+                ? std::ranges::any_of(pakPoints, [&](const std::string& at) { return p.mountPoint.starts_with(at); })
+                : std::ranges::contains(pakNames, lowerAscii(p.archive));
+        if (!provided) {
             if constexpr (platform::hasAppAssets)
                 log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive in the app's "
                            "assets provides them",

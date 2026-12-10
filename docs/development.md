@@ -567,6 +567,13 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
+- **Skins in the tests.** Every test program chooses no skins, so it links every add-on skin imlui ships
+  (`imlui_skins_default`: Fluent; [Add-on skins](architecture.md#add-on-skins)): the Fluent tests, the conformance
+  suite and the leak suite's design churn always have `"fluent"`. `linked_skins_test.cpp` checks that list, Fluent's
+  registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
+  (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
+  Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik or Fluent
+  icons in its files. `ctest` runs both.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -1272,6 +1279,11 @@ Added as source (`package.subdirectory`, `package.fetchcontent`), the consumer a
 (`gtest_test.cpp`, one GoogleTest test of an imlui function) against `imlui::gtest_main`, without
 `IMLUI_BUILD_TESTS`; its `CMakeLists.txt` checks that imlui's GoogleTest targets are `EXCLUDE_FROM_ALL` there (built
 only because the test links them), and `run.cmake` runs it and expects `[  PASSED  ] 1 test.`.
+
+In every mode the consumer also builds two programs from `skins_check.cpp` that check the skins a program links:
+`consumer_skins` chooses none (so it links every skin imlui ships: `imlui::imlui`'s default, the object of
+`imlui_skins_default`, from the install too) and `consumer_material` chooses Material only (`imlui_set_skins`).
+`run.cmake` runs both and expects 0.
 
 | Test (label `package`) | imlui added with |
 |---|---|

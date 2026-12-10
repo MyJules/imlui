@@ -8,9 +8,10 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 
 # imlui is a library. An app consumes it in one of three ways (docs/getting-started.md, "Adding imlui to your
 # project"): add_subdirectory (e.g. a git submodule in vendor/imlui), FetchContent, or find_package(imlui CONFIG) on
-# an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::imlui_rc and imlui::imlui_pack and
-# the CMake helpers imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_set_warnings, imlui_set_hardening,
-# imlui_add_lua_definitions and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
+# an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::skin_fluent (the Fluent skin, an
+# add-on), imlui::imlui_rc and imlui::imlui_pack and the CMake helpers imlui_add_app, imlui_add_resources,
+# imlui_add_pak, imlui_add_skin, imlui_set_skins, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions
+# and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
 # it builds the library, the tools and the tests. Cross-compiling (Android, in progress: docs/getting-started.md), it
 # builds the library only and runs build-machine copies of the tools, which it builds itself (ImluiResources.cmake).
 # Paths below are relative to this project (PROJECT_SOURCE_DIR, CMAKE_CURRENT_*), never to the top-level project, and
@@ -43,6 +44,7 @@ include(ImluiWarnings)
 include(ImluiSanitizers)
 include(ImluiCheckCache) # SDL's configure-check results, shared between build folders
 include(ImluiResources)
+include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which add-on skins a program links
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
