@@ -99,7 +99,7 @@ Color indicatorColor(const Look& look, State state, bool selected) {
     return c.compoundBrandStroke;
 }
 
-void drawBar(ImDrawList* dl, float x0, float x1, float bottom, Color color) {
+void drawTabBar(ImDrawList* dl, float x0, float x1, float bottom, Color color) {
     if (x1 - x0 < 1.0f) return;
     const float th = std::max(1.0f, std::round(dp(tabIndicatorThickness)));
     draw::fillRoundRect(dl, {x0, bottom - th}, {x1, bottom}, th * 0.5f, color);
@@ -160,7 +160,7 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         if (secondary) draw::fillRoundRect(dl, a, b, radius, controlColors(look, Fill::Subtle, state).fill);
         // The pending indicator: where a hovered or pressed unselected tab's would be.
         if (!sel && (state == State::Hover || state == State::Pressed))
-            drawBar(dl, a.x + inset, b.x - inset, b.y, indicatorColor(look, state, false));
+            drawTabBar(dl, a.x + inset, b.x - inset, b.y, indicatorColor(look, state, false));
         const TabColors colors = tabColors(look, state, sel);
         const TextStyle style = sel ? tabSelectedStyle : bodyStyle;
         const Content c = tabContent(look, items[static_cast<std::size_t>(i)], style);
@@ -188,7 +188,7 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
                                                        motion::curveDecelerateMax));
         const float x1 = p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow,
                                                        motion::curveDecelerateMax));
-        drawBar(dl, x0, x1, p.y + l.h, indicatorColor(look, selectedState, true));
+        drawTabBar(dl, x0, x1, p.y + l.h, indicatorColor(look, selectedState, true));
     }
     if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);
     ImGui::PopID();

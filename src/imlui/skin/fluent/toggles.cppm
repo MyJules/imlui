@@ -70,7 +70,7 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color togglesClear{0, 0, 0, 0};
 
 /// A toggle's measurements: the mark (box, circle or track) and the label after it.
 struct MarkLayout {
@@ -192,7 +192,7 @@ bool checkbox(const Look& look, const char* label, bool* v, bool mixed) {
             break;
         case State::Rest: break;
         }
-        drawControl(dl, a, b, radius, {clear, border, border, clear}, strokeWidth(look));
+        drawControl(dl, a, b, radius, {togglesClear, border, border, togglesClear}, strokeWidth(look));
         drawMixedSquare(dl, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, l.markW, dot);
         drawLabel(dl, look, l, p, markLabelColor(look, state, true));
         if (item.focused) drawFocusRect(dl, p, {p.x + l.w, p.y + l.h}, controlRadius(look), look);
@@ -205,7 +205,7 @@ bool checkbox(const Look& look, const char* label, bool* v, bool mixed) {
     const Color on = dis ? look.colors.neutralStrokeDisabled : accentToggleFill(look, state);
     const Color border = mix(off, on, t);
     if (!dis && t > 0.01f) draw::fillRoundRect(dl, a, b, radius, faded(on, t));
-    drawControl(dl, a, b, radius, {clear, border, border, clear}, strokeWidth(look));
+    drawControl(dl, a, b, radius, {togglesClear, border, border, togglesClear}, strokeWidth(look));
     if (t > 0.01f)
         drawCheck(dl, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, dp(markDp(look) * 0.75f) * (0.6f + 0.4f * t),
                   faded(accentToggleGlyph(look, state), t));
@@ -280,7 +280,7 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     if (t > 0.01f) draw::fillRoundRect(dl, a, b, pill, faded(onFill, t));
     if (t < 0.99f) {
         const Color stroke = faded(offStroke, 1 - t);
-        drawControl(dl, a, b, pill, {clear, stroke, stroke, clear}, strokeWidth(look));
+        drawControl(dl, a, b, pill, {togglesClear, stroke, stroke, togglesClear}, strokeWidth(look));
     }
     const float kr = dp(switchThumbDp(look)) * 0.5f;
     const float cx = a.x + pill + (l.markW - 2.0f * pill) * t;

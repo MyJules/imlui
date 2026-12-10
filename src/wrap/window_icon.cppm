@@ -108,7 +108,7 @@ HICON makeIcon(std::span<const std::uint8_t> rgba, int width, int height) {
                                     LR_DEFAULTSIZE);
 }
 #else
-void logSdlError(std::string_view what) {
+void logIconSdlError(std::string_view what) {
     log::write(log::Level::Error, std::format("{}: {}", what, SDL_GetError()), "sdl");
 }
 #endif
@@ -136,11 +136,11 @@ bool WindowIcon::set(SDL_Window* window, std::span<const std::uint8_t> rgba, int
     SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
                                                  const_cast<std::uint8_t*>(rgba.data()), width * 4);
     if (!surface) {
-        logSdlError("SDL_CreateSurfaceFrom");
+        logIconSdlError("SDL_CreateSurfaceFrom");
         return false;
     }
     const bool ok = SDL_SetWindowIcon(window, surface);
-    if (!ok) logSdlError("SDL_SetWindowIcon");
+    if (!ok) logIconSdlError("SDL_SetWindowIcon");
     SDL_DestroySurface(surface);
     if (!ok) return false;
 #endif

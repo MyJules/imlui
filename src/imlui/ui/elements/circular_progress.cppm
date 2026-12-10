@@ -48,7 +48,7 @@ namespace imlui {
 namespace {
 
 /// The thickness the skin draws with: the prop when the script set it, else 0 (the design's default).
-float thicknessFor(const Frame& frame, double thickness) {
+float ringThicknessFor(const Frame& frame, double thickness) {
     return frame.node().has("thickness") ? static_cast<float>(thickness) : 0.0f;
 }
 
@@ -71,7 +71,7 @@ void CircularProgress::render(Frame& frame) {
     // A NaN or out-of-range value is clamped here: the widget reads any negative fraction as indeterminate.
     // `size` goes through the common size path (sizeProp); 0 lets the widget pick its default diameter.
     skin().circularProgress(m_indeterminate ? -1.0f : progressFraction(m_value), frame.size("size"),
-                            thicknessFor(frame, m_thickness));
+                            ringThicknessFor(frame, m_thickness));
 }
 
 double CircularProgress::value() const { return m_value; }

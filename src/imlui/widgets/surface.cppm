@@ -35,20 +35,20 @@ std::vector<Surface> surfaces; // main thread only, like all ImGui code
 
 /// Every frame ends with an empty stack, unless a render pass threw past a popSurface() and nothing restored the
 /// depth: drop what an earlier frame left.
-void dropStale() {
+void dropStaleSurfaces() {
     if (!surfaces.empty() && surfaces.front().frame != ImGui::GetFrameCount()) surfaces.clear();
 }
 
 } // namespace
 
 Color surfaceColor() {
-    dropStale();
+    dropStaleSurfaces();
     if (!surfaces.empty()) return surfaces.back().color;
     return Color::from(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
 }
 
 void pushSurface(Color c) {
-    dropStale();
+    dropStaleSurfaces();
     surfaces.push_back({c, ImGui::GetFrameCount()});
 }
 
@@ -57,7 +57,7 @@ void popSurface() {
 }
 
 std::size_t surfaceDepth() {
-    dropStale();
+    dropStaleSurfaces();
     return surfaces.size();
 }
 

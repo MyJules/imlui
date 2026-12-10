@@ -80,7 +80,7 @@ namespace {
 constexpr float padding = 13.0f;    ///< dp: the Toast's 12dp padding inside its 1dp border
 constexpr float padEndClose = 6.0f; ///< dp after the close button (its glyph then lies about 12dp inside)
 constexpr float iconDp = 16.0f;     ///< the intent icon's size (ToastTitle's media)
-constexpr float iconGap = 8.0f;     ///< dp between the icon and the message
+constexpr float snackbarIconGap = 8.0f; ///< dp between the icon and the message
 constexpr float actionGap = 12.0f;  ///< dp between the message and the action
 constexpr float closeGap = 4.0f;    ///< dp before the close button
 constexpr float lineHeight = 20.0f; ///< dp a message line
@@ -119,7 +119,7 @@ SnackbarLayout snackbarLayout(const Look& look, const SnackbarContent& content, 
     const std::string_view message = content.message, body = content.body, action = content.action;
     const bool closeIcon = content.closeIcon;
     SnackbarLayout l;
-    const float start = dp(padding) + dp(iconDp) + dp(iconGap);
+    const float start = dp(padding) + dp(iconDp) + dp(snackbarIconGap);
     const float end = closeIcon ? dp(padEndClose) : dp(padding);
     const float lineH = dp(lineHeight);
     if (!action.empty()) l.actionSize = {draw::measure(bodyStyle, action).x, lineH};

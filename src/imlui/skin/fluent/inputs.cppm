@@ -137,7 +137,7 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color inputsClear{0, 0, 0, 0};
 constexpr float bodyLineDp = 20.0f;    ///< v9's lineHeightBase300 (body1)
 constexpr float captionLineDp = 16.0f; ///< v9's lineHeightBase200 (caption1)
 constexpr float fieldSpacingDp = 2.0f; ///< v9's spacingVerticalXXS around a field's label and hint
@@ -262,10 +262,10 @@ void drawDescription(ImDrawList* dl, const Look& look, ImVec2 at, float w, std::
 /// and the `margin` above and below a single line (widgets::field::inputMargin()). popInputStyle() after.
 void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = false) {
     const Colors& c = look.colors;
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, clear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, inputsClear.vec4());
     ImGui::PushStyleColor(ImGuiCol_Text, (dis ? c.neutralForegroundDisabled : c.neutralForeground1).vec4());
     // The placeholder (hint).
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, (dis ? c.neutralForegroundDisabled : c.neutralForeground4).vec4());
@@ -306,17 +306,17 @@ bool listboxRow(const Look& look, const char* id, std::string_view label, std::s
     const float h = height > 0 ? height : flyoutRowHeight(look);
     const float w = layout::claimWidth(checkX + check + afterCheck + ct.width + padX);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleColor(ImGuiCol_Header, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, clear.vec4());
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, clear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Header, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, inputsClear.vec4());
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, inputsClear.vec4());
     const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_None, {w, h});
     ImGui::PopStyleColor(4);
     const ItemState item = itemState();
     const State state = stateOf(item);
     const Color fill = state == State::Hover     ? col.neutralBackground1Hover
                        : state == State::Pressed ? col.neutralBackground1Pressed
-                                                 : clear;
+                                                 : inputsClear;
     const Color text = state == State::Disabled ? col.neutralForegroundDisabled : col.neutralForeground1;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -344,7 +344,7 @@ bool spinButton(const Look& look, const char* id, ImVec2 a, ImVec2 b, std::strin
     const bool clicked = invisibleButton(id, {std::max(1.0f, b.x - a.x), std::max(1.0f, b.y - a.y)});
     const ItemState item = itemState();
     const Colors& c = look.colors;
-    Color fill = clear, glyph = c.neutralForeground3;
+    Color fill = inputsClear, glyph = c.neutralForeground3;
     switch (stateOf(item)) {
     case State::Hover:
         fill = c.subtleBackgroundHover;

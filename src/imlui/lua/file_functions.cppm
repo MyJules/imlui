@@ -180,7 +180,7 @@ std::string pathProblem(lua::State* state) {
     return platform::userPathProblem(lua::tostring(state, 1));
 }
 
-void setString(lua::State* state, const char* key, std::string_view value) {
+void setFileString(lua::State* state, const char* key, std::string_view value) {
     if (value.empty()) return;
     lua::pushstring(state, value);
     lua::setfield(state, -2, key);
@@ -223,18 +223,18 @@ int openFileDialog(lua::State* state) {
         return 1;
     }
     lua::createtable(state, 0, 5);
-    setString(state, "kind",
-              open->kind == Kind::OpenFile    ? "file"
-              : open->kind == Kind::OpenFiles ? "files"
-              : open->kind == Kind::SaveFile  ? "save"
-                                              : "folder");
-    setString(state, "folder", open->folder);
-    setString(state, "name", open->name);
-    setString(state, "title", open->title);
+    setFileString(state, "kind",
+                  open->kind == Kind::OpenFile    ? "file"
+                  : open->kind == Kind::OpenFiles ? "files"
+                  : open->kind == Kind::SaveFile  ? "save"
+                                                  : "folder");
+    setFileString(state, "folder", open->folder);
+    setFileString(state, "name", open->name);
+    setFileString(state, "title", open->title);
     lua::createtable(state, static_cast<int>(open->filters.size()), 0);
     for (lua::Integer i = 1; const file_dialogs::Filter& f : open->filters) {
         lua::createtable(state, 0, 2);
-        setString(state, "name", f.name);
+        setFileString(state, "name", f.name);
         LuaConvert<std::vector<std::string>>::push(state, f.extensions);
         lua::setfield(state, -2, "extensions");
         lua::rawseti(state, -2, i++);

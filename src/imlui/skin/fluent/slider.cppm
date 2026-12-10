@@ -50,7 +50,7 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr float naturalWidthDp = 200.0f;
+constexpr float sliderNaturalWidthDp = 200.0f;
 
 /// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the formatted value.
 void drawValueTip(const Look& look, float x, float top, double value, const char* valueFormat) {
@@ -73,7 +73,7 @@ float sliderThumbDp(const Look& look) { return look.tokens.iconSize; }
 float sliderRailDp(const Look& look) { return std::max(1.0f, (look.tokens.iconSize - 12.0f) * 0.5f); }
 
 ImVec2 sliderSize(const Look& look, float width) {
-    return {layout::itemWidth(width, dp(naturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp(look)))};
+    return {layout::itemWidth(width, dp(sliderNaturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp(look)))};
 }
 
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,

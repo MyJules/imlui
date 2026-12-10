@@ -73,7 +73,7 @@ void readNumber(lua::State* state, int tbl, const char* k, float& out, float lo,
 
 /// The color at `i`: a string may be hex, a role name or "role/alpha" (roles resolve against `scheme`); a table is
 /// {r, g, b, a}.
-std::optional<Color> colorAt(lua::State* state, int i, const Scheme& scheme) {
+std::optional<Color> schemeColorAt(lua::State* state, int i, const Scheme& scheme) {
     if (lua::type(state, i) == lua::Type::String) return resolveColor(lua::tostring(state, i), scheme);
     if (lua::type(state, i) == lua::Type::Table) return Node::colorFromTable(state, i);
     return std::nullopt;
@@ -149,7 +149,7 @@ void readBase(lua::State* state, int idx, Theme& t) {
     if (const std::optional<Color>& seed = designFor(t.design).seed) t.seed = *seed;
     // The seed has no scheme of its own yet, so its roles come from the current theme.
     if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
-        if (auto c = colorAt(state, lua::gettop(state), theme().scheme))
+        if (auto c = schemeColorAt(state, lua::gettop(state), theme().scheme))
             t.seed = *c;
         else
             reportError("theme: invalid seed color '" + toDisplayString(state, -1) + "'" +
@@ -201,7 +201,7 @@ void readShape(lua::State* state, int idx, Theme& t) {
 void readColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
     forEachEntry(state, idx, "colors", "role names", [&](const std::string& role) {
         Color* target = findRole(t.scheme, role);
-        auto c = colorAt(state, lua::gettop(state), generated);
+        auto c = schemeColorAt(state, lua::gettop(state), generated);
         if (!target)
             reportError("theme.colors: unknown role '" + role + "'");
         else if (!c)
@@ -215,7 +215,7 @@ void readColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
 void readImguiColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
     forEachEntry(state, idx, "imgui", "ImGuiCol names", [&](const std::string& name) {
         int ci = imguiColorIndex(name);
-        auto c = colorAt(state, lua::gettop(state), generated);
+        auto c = schemeColorAt(state, lua::gettop(state), generated);
         if (ci < 0)
             reportError("theme.imgui: unknown ImGuiCol '" + name + "'");
         else if (!c)

@@ -559,7 +559,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     gives each translation unit's anonymous namespace a name of its own. When a module imports another (directly or
     not) and both instantiate a template with a file-local type of the same name (`std::map<std::string, Entry>` in
     both `imlui.theme.font_library` and `imlui.skin.registry`), clang emits two definitions with one mangled name
-    ("definition with same mangled name"). Give such a type a name of its own (`SkinEntry`).
+    ("definition with same mangled name"). Give such a type a name of its own (`SkinEntry`): the
+    [code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment) asks it of every name
+    in a module's anonymous namespace, for the same clash on Windows (`tools/repro/anon-namespace-mangling/`).
   - Function arguments are evaluated in no set order: right to left on Windows, left to right on Linux.
     `f(std::move(p), use(*p))` worked on Windows only. Take what needs `p` into a local first.
 
@@ -1476,6 +1478,11 @@ Before a change merges:
   (`imlui::diag::registerCache`, see [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings));
   a never-deleted singleton is made by `platform::newUntilExit<T>()`. C++ holds no strong reference to a Lua value that can refer back to its C++ owner (a `LuaFunction` kept with the
   element table, a weak handle). See [Memory: owned or bounded](../CODE_STYLE.md#memory-owned-or-bounded).
+- **Anonymous-namespace names are unique across modules.** A type, function or variable declared in a module's
+  anonymous namespace has a name no other module's anonymous namespace uses in the same enclosing namespace (common
+  ones such as `registered`, `Entry`, `state()` and `clear` are taken): grep `src/` for it. A clang bug makes
+  an importer of a full BMI (an installed imlui) emit them under its own name, so two of one name clash or become one
+  object. See [the rule](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment).
 - A new kind of UI churn (an element that opens windows or popups, a cache, a timer source) has a leak suite scenario
   ([The leak suite](#the-leak-suite)); the exit-time leak report stays empty.
 - Docs updated in the same change ([Changelog](changelog.md), the reference pages, this page for build or test

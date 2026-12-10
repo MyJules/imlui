@@ -562,7 +562,7 @@ const bool registeredListening =
 /// Registry key of the userdata whose finalizer takes its state off listeningStates.
 constexpr const char* closeSentinelKey = "imlui.listmodel.listening";
 
-int sentinelGc(lua::State* state) {
+int listSentinelGc(lua::State* state) {
     std::erase(listeningStates(), lua::mainthread(state));
     return 0;
 }
@@ -574,7 +574,7 @@ void addListeningState(lua::State* state) {
     lua::checkstack(state, 3);
     lua::newuserdata(state, 1, 0);
     lua::createtable(state, 0, 1);
-    lua::pushcfunction(state, &sentinelGc);
+    lua::pushcfunction(state, &listSentinelGc);
     lua::setfield(state, -2, "__gc");
     lua::setmetatable(state, -2);
     lua::setfield(state, lua::registryIndex, closeSentinelKey);

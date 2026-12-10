@@ -61,7 +61,7 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color calendarClear{0, 0, 0, 0};
 constexpr TextStyle captionStrongStyle = TextStyle::LabelMedium;
 constexpr float cellDp = 28.0f, largeCellDp = 44.0f, minCellDp = 24.0f;
 constexpr float itemDp = 40.0f, itemGapXDp = 12.0f, itemGapYDp = 16.0f;
@@ -108,10 +108,10 @@ PartColors partColors(const Look& look, const ItemState& item, Color rest) {
     switch (stateOf(item)) {
     case State::Hover: return {c.brandBackgroundInvertedHover, c.brandForegroundOnLightHover};
     case State::Pressed: return {c.brandBackgroundInvertedPressed, c.brandForegroundOnLightPressed};
-    case State::Disabled: return {clear, c.neutralForegroundDisabled};
+    case State::Disabled: return {calendarClear, c.neutralForegroundDisabled};
     case State::Rest: break;
     }
-    return {clear, rest};
+    return {calendarClear, rest};
 }
 
 /// A header's arrow, `side` pixels square at the cursor.
@@ -134,8 +134,8 @@ bool arrow(const Look& look, const char* id, std::string_view icon, float side, 
 bool title(const Look& look, const char* id, std::string_view text, ImVec2 size, bool button) {
     const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + size.x, p.y + size.y};
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    PartColors c{clear, widgets::field::scopeDisabled() ? look.colors.neutralForegroundDisabled
-                                                        : look.colors.neutralForeground1};
+    PartColors c{calendarClear, widgets::field::scopeDisabled() ? look.colors.neutralForegroundDisabled
+                                                                : look.colors.neutralForeground1};
     bool clicked = false, focused = false;
     if (button) {
         clicked = invisibleButton(id, size);
@@ -208,7 +208,7 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
         const ImVec2 a{std::round(at.x + (cellW - side) * 0.5f), std::round(at.y + (l.rowH - side) * 0.5f)};
         const ImVec2 b{a.x + side, a.y + side}, c{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
         const bool off = dis || !day->allowed;
-        Color fill = clear, text = day->outside ? col.neutralForeground4 : col.neutralForeground1;
+        Color fill = calendarClear, text = day->outside ? col.neutralForeground4 : col.neutralForeground1;
         if (off) text = col.neutralForegroundDisabled;
         if (day->selected) fill = off ? col.neutralBackgroundDisabled : col.brandBackgroundInvertedSelected;
         if (state == State::Hover) fill = col.brandBackgroundInvertedHover;
@@ -292,13 +292,13 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
                           years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
         const bool today = m.year() == o.today.year() && (years || m.month() == o.today.month());
         const State state = stateOf(item);
-        Color fill = clear, text = col.neutralForeground3;
+        Color fill = calendarClear, text = col.neutralForeground3;
         if (selected) fill = col.brandBackgroundInvertedSelected;
         if (state == State::Hover) fill = col.brandBackgroundInvertedHover;
         if (state == State::Pressed) fill = col.brandBackgroundInvertedPressed;
         if (fill.a > 0) text = col.neutralForeground1Static;
         if (today) fill = col.brandBackground, text = col.neutralForegroundOnBrand;
-        if (state == State::Disabled) fill = clear, text = col.neutralForegroundDisabled;
+        if (state == State::Disabled) fill = calendarClear, text = col.neutralForegroundDisabled;
         if (fill.a > 0) draw::fillRoundRect(dl, a, b, radius, fill);
         const TextStyle style = today ? captionStrongStyle : captionStyle;
         const std::string label = years ? std::format("{}", y) : o.locale->monthsShort[static_cast<std::size_t>(i)];

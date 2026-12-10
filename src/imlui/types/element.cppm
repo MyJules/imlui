@@ -164,7 +164,7 @@ std::size_t liveElements = 0; ///< Element::liveCount(); main thread only, like 
 
 /// The ticking elements, which stop ticking when they die, and their start order, whose stale entries are swept once
 /// they outnumber the live ones (TickingList::sweep).
-const bool registered =
+const bool tickingRegistered =
     diag::registerCache("element.ticking", diag::Bound::ownedByElement(),
                         [](const auto&) { return diag::CacheSize{.entries = ticking().live.size()}; }) &&
     diag::registerCache("element.tickingOrder", diag::Bound::swept(16),

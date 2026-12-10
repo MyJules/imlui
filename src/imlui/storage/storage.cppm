@@ -127,10 +127,10 @@ std::string componentProblem(std::string_view name, std::string_view what) {
     return {};
 }
 
-fs::path pathFromUtf8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
+fs::path storagePathFromUtf8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
 
 /// `p` in UTF-8, nullopt when it has none (an unpaired surrogate on Windows).
-std::optional<std::string> utf8(const fs::path& p) {
+std::optional<std::string> storageUtf8(const fs::path& p) {
     try {
         const std::u8string s = p.u8string();
         return std::string{s.begin(), s.end()};
@@ -139,7 +139,7 @@ std::optional<std::string> utf8(const fs::path& p) {
     }
 }
 
-std::string shown(const fs::path& p) { return utf8(p).value_or("?"); }
+std::string shown(const fs::path& p) { return storageUtf8(p).value_or("?"); }
 
 /// A name for a temporary file next to `name`: unique enough that two writers (two instances of the app) don't meet.
 std::string tempName(std::string_view name) {
@@ -207,7 +207,7 @@ std::optional<fs::path> Storage::pathOf(std::string_view name, std::string* erro
     if (std::string p = problem(name); !p.empty()) throw std::invalid_argument{p};
     std::optional<fs::path> dir = folder(error);
     if (!dir) return std::nullopt;
-    return *dir / pathFromUtf8(name);
+    return *dir / storagePathFromUtf8(name);
 }
 
 std::optional<std::string> Storage::read(std::string_view name, std::string* error) {
@@ -235,7 +235,7 @@ std::string Storage::write(std::string_view name, std::string_view bytes) {
     std::string error;
     const std::optional<fs::path> file = pathOf(name, &error);
     if (!file) return error;
-    error = platform::replaceFileAtomically(*file, file->parent_path() / pathFromUtf8(tempName(name)), bytes);
+    error = platform::replaceFileAtomically(*file, file->parent_path() / storagePathFromUtf8(tempName(name)), bytes);
     if (error.empty()) platform::persistPrefFile(*file);
     return error;
 }
@@ -266,7 +266,7 @@ std::optional<std::vector<std::string>> Storage::list(std::string* error) {
     for (auto it = fs::directory_iterator(*dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
         std::error_code entryEc;
         if (!it->is_regular_file(entryEc)) continue;
-        std::optional<std::string> name = utf8(it->path().filename());
+        std::optional<std::string> name = storageUtf8(it->path().filename());
         if (name && nameProblem(*name).empty()) names.push_back(*std::move(name));
     }
     if (ec) {

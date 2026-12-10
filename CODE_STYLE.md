@@ -96,6 +96,15 @@ const std::string& Example::name() const { return m_name; }
   declarations, and types.
 - All function bodies, static/global state and helpers go **after `module :private;`**. Helpers that are not
   exported go in an anonymous namespace there.
+- **A name declared in a module's anonymous namespace is unique across imlui's modules** within the same enclosing
+  namespace: a type (struct, class, union, enum), a function or a variable, whatever its module (`FontEntry` and
+  `CacheEntry`, not two `imlui::(anon)::Entry`; `saveHooksRegistered`, not a `registered` in every module that
+  registers a cache). Aliases (`using X = ...;`, `namespace fs = ...;`) name no symbol and may repeat. The reason is a
+  clang bug: a file that imports a module through a full BMI (an installed imlui's modules) emits that module's
+  anonymous-namespace variables, what they use and their initializers under the *importer's* anonymous namespace, so
+  two modules' entities of one name clash ("definition with same mangled name") or, for two variables of one name and
+  type, silently become one object constructed and destroyed twice. A prefix of the module's subject is enough
+  (`pakShown`, `tokenStack`). The repro and what is known: `tools/repro/anon-namespace-mangling/`.
 - Exceptions, because importers need the body: **templates** (e.g. `log::info<Args...>`,
   `Renderer::forEachChild<F>`), **`constexpr`** functions and constants, **`= default` / `= delete`**
   special members, and **`inline`** functions that other modules call on a hot path (clang inlines no function of

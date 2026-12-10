@@ -367,7 +367,7 @@ char childrenCacheKey = 0;
 /// An element id as the "pointer" ImGui hashes for an ID (ImGui::GetID/PushID(const void*) hash the pointer's bytes,
 /// unlike the string overloads, which treat "###" specially). With 32-bit pointers (WebAssembly) the upper half is mixed
 /// into the lower one: ImGui's hash is 32 bits anyway.
-const void* idKey(std::uint64_t id) {
+const void* hostIdKey(std::uint64_t id) {
     if constexpr (sizeof(void*) < sizeof(std::uint64_t)) id ^= (id >> 32) * 0x9E3779B1u;
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(id));
 }
@@ -415,7 +415,7 @@ void RenderHost::reportTooDeep(int depth, bool stack) {
 
 std::uint64_t RenderHost::elementId(const Node& node) { return m_types.elementId(node); }
 RenderHost::Types::Identity RenderHost::identity(const Node& node) { return m_types.identity(node); }
-ImGuiID RenderHost::imguiId(std::uint64_t id) { return ImGui::GetID(idKey(id)); }
+ImGuiID RenderHost::imguiId(std::uint64_t id) { return ImGui::GetID(hostIdKey(id)); }
 ImGuiID RenderHost::elementImGuiId(const Node& node) { return imguiId(elementId(node)); }
 void RenderHost::pushElementId(const Node& node) { ImGui::PushOverrideID(elementImGuiId(node)); }
 

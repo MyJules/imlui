@@ -118,9 +118,9 @@ void putString(std::vector<std::byte>& out, std::string_view s) {
 }
 
 /// Reads little-endian fields from the archive, failing (and staying failed) at its end.
-class Reader {
+class PakReader {
 public:
-    explicit Reader(std::span<const std::byte> bytes) : m_bytes{bytes} {}
+    explicit PakReader(std::span<const std::byte> bytes) : m_bytes{bytes} {}
 
     [[nodiscard]] bool ok() const { return m_ok; }
     /// How many bytes have been read.
@@ -168,7 +168,7 @@ std::string mountPointTooLong(std::uint64_t length) {
 
 /// Reads the header after the magic (version, file count, mount point) and checks the version and the mount point;
 /// nullopt, with the reason in `error`, when they aren't valid.
-std::optional<std::string> readHeaderAfterMagic(Reader& in, std::uint64_t& count, std::string* error) {
+std::optional<std::string> readHeaderAfterMagic(PakReader& in, std::uint64_t& count, std::string* error) {
     const auto version = in.number(4);
     if (!in.ok()) return failed(error, "truncated header");
     if (version != pakVersion) return failed(error, "unsupported .pak version " + std::to_string(version));
@@ -212,7 +212,7 @@ std::optional<std::string_view> fileAndFolder(std::span<const std::string_view> 
 }
 
 /// `path` for an error message: its start when it is long.
-std::string shown(std::string_view path) {
+std::string pakShown(std::string_view path) {
     return path.size() > 64 ? std::string{path.substr(0, 64)} + "..." : std::string{path};
 }
 
@@ -229,7 +229,7 @@ std::string pathLimitProblem(std::string_view path) {
 } // namespace
 
 std::optional<std::string> parsePakMountPoint(std::span<const std::byte> head, std::string* error) {
-    Reader in{head};
+    PakReader in{head};
     if (in.string(pakMagic.size()) != pakMagic || !in.ok()) return failed(error, "not a .pak archive (bad magic)");
     std::uint64_t count = 0;
     return readHeaderAfterMagic(in, count, error);
@@ -246,7 +246,7 @@ std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std:
     paths.reserve(files.size());
     for (const auto& f : files) {
         if (const std::string problem = pathLimitProblem(f.path); !problem.empty())
-            return failed(error, "'" + shown(f.path) + "' " + problem);
+            return failed(error, "'" + pakShown(f.path) + "' " + problem);
         if (f.size > pakMaxFileSize)
             return failed(error, "'" + f.path + "' is too large (" + std::to_string(f.size) + " bytes, at most " +
                                      std::to_string(pakMaxFileSize) + ")");
@@ -296,7 +296,7 @@ std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std:
 }
 
 std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string* error) {
-    Reader in{archive};
+    PakReader in{archive};
     if (in.string(pakMagic.size()) != pakMagic || !in.ok()) return failed(error, "not a .pak archive (bad magic)");
     if (std::uint64_t{archive.size()} > pakMaxArchiveSize) return failed(error, "too large for a .pak archive");
     std::uint64_t count = 0;
@@ -325,7 +325,7 @@ std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string
         // Before anything else looks at the path: the checks below are linear in its length, but not all of them
         // are once a path is compared with many others.
         if (const std::string problem = pathLimitProblem(e.path); !problem.empty())
-            return failed(error, "path '" + shown(e.path) + "' in the index " + problem);
+            return failed(error, "path '" + pakShown(e.path) + "' in the index " + problem);
         const auto normalized = normalizePath(e.path);
         if (!normalized || *normalized != e.path || e.path.empty())
             return failed(error, "invalid path '" + e.path + "' in the index");

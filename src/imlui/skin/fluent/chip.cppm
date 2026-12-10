@@ -63,7 +63,7 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color chipClear{0, 0, 0, 0};
 
 struct ChipLayout {
     Content content;
@@ -125,8 +125,8 @@ ControlColors tagColors(const Look& look, TagAppearance appearance, bool selecte
     const Colors& c = look.colors;
     if (state == State::Disabled) {
         if (appearance == TagAppearance::Outline && !selected)
-            return {clear, c.neutralStrokeDisabled, c.neutralStrokeDisabled, c.neutralForegroundDisabled};
-        return {c.neutralBackgroundDisabled, clear, clear, c.neutralForegroundDisabled};
+            return {chipClear, c.neutralStrokeDisabled, c.neutralStrokeDisabled, c.neutralForegroundDisabled};
+        return {c.neutralBackgroundDisabled, chipClear, chipClear, c.neutralForegroundDisabled};
     }
     if (selected) {
         const Color fill = state == State::Hover     ? c.brandBackgroundHover
@@ -146,7 +146,7 @@ ControlColors tagColors(const Look& look, TagAppearance appearance, bool selecte
     const Color fill = state == State::Hover     ? c.neutralBackground3Hover
                        : state == State::Pressed ? c.neutralBackground3Pressed
                                                  : c.neutralBackground3;
-    return {fill, clear, clear, text};
+    return {fill, chipClear, chipClear, text};
 }
 
 ImVec2 chipSize(const Look& look, const char* label, [[maybe_unused]] bool selected,

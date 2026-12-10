@@ -141,7 +141,7 @@ lua::Type pushSlot(lua::State* state, int slot) {
     return type;
 }
 
-void forget(lua::State* state) {
+void forgetDrags(lua::State* state) {
     lua::pushnil(state);
     lua::setfield(state, lua::registryIndex, dragField);
 }
@@ -319,7 +319,7 @@ void DragDrop::endDrag(lua::State* state) {
     if (ImGui::GetActiveID() == dragItem()) ImGui::ClearActiveID();
     if (pushSlot(state, sourceSlot) == lua::Type::Table) {
         const Node source{state, lua::gettop(state)};
-        forget(state);
+        forgetDrags(state);
         if (source.has(luaui::keys::dragging) || source.has(luaui::keys::onDraggingChanged))
             writeDragging(source, drag.key, false);
     }

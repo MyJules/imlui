@@ -69,7 +69,7 @@ struct Timers {
     std::set<std::pair<double, MainTimerId>> byDue; ///< (due, id): the run order
 };
 
-Timers& state() {
+Timers& timerState() {
     // Emptied before the exit leak report only when no timer is left: a timer's function may run code as it goes.
     static Timers* const instance = platform::newUntilExit<Timers>([](Timers& t) {
         if (t.byId.empty()) t = Timers{};
@@ -81,7 +81,7 @@ Timers& state() {
 
 MainTimerId addMainTimer(double seconds, std::function<void()> fn) {
     if (!fn) return 0;
-    Timers& t = state();
+    Timers& t = timerState();
     const MainTimerId id = ++t.lastId;
     if (std::isnan(seconds) || seconds < 0.0) seconds = 0.0;
     // +infinity: never due, kept (removeMainTimer still finds it) but secondsUntilMainTimer() stays infinite.
@@ -92,7 +92,7 @@ MainTimerId addMainTimer(double seconds, std::function<void()> fn) {
 }
 
 bool removeMainTimer(MainTimerId id) {
-    Timers& t = state();
+    Timers& t = timerState();
     const auto it = t.byId.find(id);
     if (it == t.byId.end()) return false;
     t.byDue.erase({it->second.due, id});
@@ -102,7 +102,7 @@ bool removeMainTimer(MainTimerId id) {
 }
 
 std::size_t runDueMainTimers() {
-    Timers& t = state();
+    Timers& t = timerState();
     const double now = clockTime();
     const MainTimerId newest = t.lastId; // timers added from here on wait for the next call
     std::size_t ran = 0;
@@ -129,13 +129,13 @@ std::size_t runDueMainTimers() {
 }
 
 double secondsUntilMainTimer() {
-    const Timers& t = state();
+    const Timers& t = timerState();
     if (t.byDue.empty()) return std::numeric_limits<double>::infinity();
     return std::max(0.0, t.byDue.begin()->first - clockTime());
 }
 
 void clearMainTimers() {
-    Timers& t = state();
+    Timers& t = timerState();
     std::map<MainTimerId, MainTimer> dropped;
     dropped.swap(t.byId);
     t.byDue.clear();
@@ -143,7 +143,7 @@ void clearMainTimers() {
     // itself, which may start another).
 }
 
-std::size_t mainTimerCount() { return state().byId.size(); }
+std::size_t mainTimerCount() { return timerState().byId.size(); }
 
 namespace {
 

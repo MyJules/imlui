@@ -56,7 +56,7 @@ namespace imlui {
 
 namespace {
 
-constexpr int maxColumns = 511; // BeginTable() asserts columns < IMGUI_TABLE_MAX_COLUMNS (512)
+constexpr int gridMaxColumns = 511; // BeginTable() asserts columns < IMGUI_TABLE_MAX_COLUMNS (512)
 constexpr float defaultSpacing = 8.0f;
 
 /// The spacing render() uses for `spacing` (dp): at least 0 (ImGui's cell padding), the default for NaN or infinity.
@@ -87,15 +87,15 @@ void Grid::declare(TypeBuilder<Grid>& type) {
 }
 
 void Grid::render(Frame& frame) {
-    if (m_columns > maxColumns) {
+    if (m_columns > gridMaxColumns) {
         // On every frame while it lasts: formatted into a buffer that keeps its capacity, and passed on (a copy)
         // only when it isn't recorded already (what reportError would find, and drop).
         m_message.clear();
         std::format_to(std::back_inserter(m_message), "Grid: columns = {}, at most {} are allowed", m_columns,
-                       maxColumns);
+                       gridMaxColumns);
         if (std::ranges::find(luaui::errors(), m_message) == luaui::errors().end()) luaui::reportError(m_message);
     }
-    const int cols = std::clamp(m_columns, 1, maxColumns);
+    const int cols = std::clamp(m_columns, 1, gridMaxColumns);
     ImGuiTableFlags f = ImGuiTableFlags_SizingStretchSame;
     if (m_border) f |= ImGuiTableFlags_Borders;
     if (!m_clip) f |= ImGuiTableFlags_NoClip;

@@ -36,13 +36,13 @@ namespace {
 
 constexpr const char* storageKey = "imlui.storage.instance";
 
-Storage& self(lua::State* state) { return *static_cast<Storage*>(lua::touserdata(state, lua::upvalueindex(1))); }
+Storage& storageSelf(lua::State* state) { return *static_cast<Storage*>(lua::touserdata(state, lua::upvalueindex(1))); }
 
 /// What's wrong with argument `idx` as a name now, "" when nothing.
 std::string argProblem(lua::State* state, int idx) {
     if (lua::type(state, idx) != lua::Type::String)
         return std::format("the name must be a string, got {}", lua::typeName(state, idx));
-    return self(state).problem(lua::tostring(state, idx));
+    return storageSelf(state).problem(lua::tostring(state, idx));
 }
 
 /// Argument `idx` as a name that can be used; raises problem() otherwise.
@@ -77,7 +77,8 @@ int setAppFn(lua::State* state) {
     };
     const std::string_view org = text(1);
     const std::string_view app = text(2);
-    const std::string error = catchCxx(state, [&] { return self(state).setApp(org, app); }, "imlui.storage.setApp");
+    const std::string error =
+        catchCxx(state, [&] { return storageSelf(state).setApp(org, app); }, "imlui.storage.setApp");
     if (error.empty()) return 0;
     lua::pushstring(state, error);
     return 1;
@@ -85,18 +86,19 @@ int setAppFn(lua::State* state) {
 
 int problemFn(lua::State* state) {
     const std::string p = catchCxx(
-        state, [&] { return lua::type(state, 1) == lua::Type::None ? self(state).appProblem() : argProblem(state, 1); },
+        state,
+        [&] { return lua::type(state, 1) == lua::Type::None ? storageSelf(state).appProblem() : argProblem(state, 1); },
         "imlui.storage.problem");
     if (p.empty()) return 0;
     lua::pushstring(state, p);
     return 1;
 }
 
-int readFn(lua::State* state) {
+int storageReadFn(lua::State* state) {
     const std::string_view name = nameArg(state, 1);
     std::string error;
     const std::optional<std::string> bytes =
-        catchCxx(state, [&] { return self(state).read(name, &error); }, "imlui.storage.read");
+        catchCxx(state, [&] { return storageSelf(state).read(name, &error); }, "imlui.storage.read");
     if (bytes) {
         lua::pushstring(state, *bytes);
         return 1;
@@ -113,25 +115,25 @@ int writeFn(lua::State* state) {
     if (lua::type(state, 2) != lua::Type::String)
         lua::error(state, std::format("the contents must be a string, got {}", lua::typeName(state, 2)));
     const std::string_view bytes = lua::tostring(state, 2);
-    return status(state, catchCxx(state, [&] { return self(state).write(name, bytes); }, "imlui.storage.write"));
+    return status(state, catchCxx(state, [&] { return storageSelf(state).write(name, bytes); }, "imlui.storage.write"));
 }
 
 int removeFn(lua::State* state) {
     const std::string_view name = nameArg(state, 1);
-    return status(state, catchCxx(state, [&] { return self(state).remove(name); }, "imlui.storage.remove"));
+    return status(state, catchCxx(state, [&] { return storageSelf(state).remove(name); }, "imlui.storage.remove"));
 }
 
-int existsFn(lua::State* state) {
+int storageExistsFn(lua::State* state) {
     const std::string_view name = nameArg(state, 1);
-    lua::pushboolean(state, catchCxx(state, [&] { return self(state).exists(name); }, "imlui.storage.exists"));
+    lua::pushboolean(state, catchCxx(state, [&] { return storageSelf(state).exists(name); }, "imlui.storage.exists"));
     return 1;
 }
 
 int listFn(lua::State* state) {
-    if (const std::string p = self(state).appProblem(); !p.empty()) lua::error(state, p);
+    if (const std::string p = storageSelf(state).appProblem(); !p.empty()) lua::error(state, p);
     std::string error;
     const std::optional<std::vector<std::string>> names =
-        catchCxx(state, [&] { return self(state).list(&error); }, "imlui.storage.list");
+        catchCxx(state, [&] { return storageSelf(state).list(&error); }, "imlui.storage.list");
     if (!names) return nilAnd(state, error);
     lua::createtable(state, static_cast<int>(names->size()), 0);
     lua::Integer i = 0;
@@ -143,12 +145,12 @@ int listFn(lua::State* state) {
 }
 
 int folderFn(lua::State* state) {
-    if (const std::string p = self(state).appProblem(); !p.empty()) lua::error(state, p);
+    if (const std::string p = storageSelf(state).appProblem(); !p.empty()) lua::error(state, p);
     std::string error;
     const std::optional<std::string> folder = catchCxx(
         state,
         [&]() -> std::optional<std::string> {
-            const std::optional<std::filesystem::path> dir = self(state).folder(&error);
+            const std::optional<std::filesystem::path> dir = storageSelf(state).folder(&error);
             if (!dir) return std::nullopt;
             const std::u8string s = dir->u8string();
             return std::string{s.begin(), s.end()};
@@ -163,11 +165,11 @@ constexpr struct {
     const char* name;
     lua::CFunction fn;
 } libraryFns[] = {
-    {"setApp", &setAppFn}, {"problem", &problemFn}, {"read", &readFn}, {"write", &writeFn},
-    {"remove", &removeFn}, {"exists", &existsFn},   {"list", &listFn}, {"folder", &folderFn},
+    {"setApp", &setAppFn}, {"problem", &problemFn},      {"read", &storageReadFn}, {"write", &writeFn},
+    {"remove", &removeFn}, {"exists", &storageExistsFn}, {"list", &listFn},        {"folder", &folderFn},
 };
 
-int openLibrary(lua::State* state) {
+int openStorageLibrary(lua::State* state) {
     void* storage = lua::touserdata(state, lua::upvalueindex(1));
     lua::createtable(state, 0, static_cast<int>(std::size(libraryFns)));
     for (const auto& f : libraryFns) {
@@ -186,7 +188,7 @@ void registerStorage(lua::State* state, Storage* storage) {
     lua::getglobal(state, "package");
     lua::getfield(state, -1, "preload");
     lua::pushlightuserdata(state, storage);
-    lua::pushcclosure(state, &openLibrary, 1);
+    lua::pushcclosure(state, &openStorageLibrary, 1);
     lua::setfield(state, -2, "imlui.storage");
     lua::pop(state, 2);
 }
