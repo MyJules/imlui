@@ -2143,8 +2143,9 @@ skin: `MaterialSkin` (`"material"`, module `imlui.skin.material`, target `imlui:
 controls (the `md::` widgets), `FluentSkin` (`"fluent"`, `imlui.skin.fluent`, `imlui::skin_fluent`) Fluent 2's. A skin
 of your own usually **derives from one of them** and overrides only the controls it draws differently; everything else
 stays what that skin draws. Its program chooses that skin too (`SKINS material`, which links `imlui::skin_material`), or
-links its target (`LINKS imlui::skin_material` when the skin is an add-on of its own, [Adding a
-design](#adding-a-design)). **A design's data** lives in its folder: Material's in `src/imlui/skin/material/`, Fluent's
+the skin's own target links it (`LINKS imlui::skin_material` when the skin is an add-on of its own, [Adding a
+design](#adding-a-design)): then a program that chooses your skin alone carries the base skin's files too (Roboto:
+`linkedBaseSkins()`), without registering its design. **A design's data** lives in its folder: Material's in `src/imlui/skin/material/`, Fluent's
 in `src/imlui/skin/fluent/` ([Registering a design](#registering-a-design)). Register it by name, and a script selects
 it with the theme ([Designs](theming.md#designs)). [Adding a design](#adding-a-design) walks through a complete one:
 
@@ -2559,6 +2560,14 @@ namespace: `MODULE example.flat_skin.linked ENTRY example::flatSkin`), `RESOURCE
 <module> ENTRY <expression> [ICONS <pack>])`, which it calls once its targets exist. Use `imlui_add_skin` directly for a
 skin you build some other way (your own targets and `imlui_add_resources`, a prebuilt library): it only tells the
 build which target a program that chooses `<name>` links and which entry its generated list names.
+
+**A skin that links another** (`LINKS imlui::skin_material`, or any target that reaches a declared skin's) gets that
+skin's files with it: the build finds the declared skins a chosen skin's target links (through the targets those link,
+as they are when the program chooses its skins) and lists them in the program's `linkedBaseSkins()`. Their packages
+and mounts come with the program (`defaultConfig()`, the test harnesses, a packed build's and an APK's `.pak`
+archives), so a `MaterialSkin` subclass draws with Roboto even when the program doesn't choose `material`; their
+designs aren't registered, so `material` isn't a design such a program offers. Link the base skin when you declare
+yours (`LINKS`), not later with `target_link_libraries`, so the program sees it.
 
 The build then generates the app's list of linked skins with `imlui::flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and

@@ -37,11 +37,17 @@ struct LinkedSkin {
 /// The skins this program links, in the order its build listed them (the first: the default design). Defined by the
 /// unit the build generates for the program (see above), not by imlui_core.
 [[nodiscard]] std::span<const LinkedSkin> linkedSkins();
+/// The skins the linked skins derive from without the program choosing them (a skin whose target links
+/// imlui::skin_material, its MaterialSkin subclass drawing with Roboto): their files come with the program, their
+/// designs aren't registered. Generated with linkedSkins(), in declaration order.
+[[nodiscard]] std::span<const LinkedSkin> linkedBaseSkins();
 
-/// The resource packages of every linked skin, in order: what defaultConfig() adds to the library's own.
+/// The resource packages of every linked skin, in order, then those of the skins they derive from (linkedBaseSkins()),
+/// each skin's once: what defaultConfig() adds to the library's own.
 [[nodiscard]] std::vector<ResourcePackage> linkedSkinPackages();
 
-/// Mounts the files of every linked skin (LinkedSkin::mount), after the library's own.
+/// Mounts the files of every linked skin (LinkedSkin::mount), then those of the skins they derive from, after the
+/// library's own.
 void mountLinkedSkins(Resources& resources);
 
 } // namespace imlui

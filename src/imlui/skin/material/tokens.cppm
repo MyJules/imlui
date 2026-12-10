@@ -2,11 +2,10 @@
 //
 // The md:: widgets read their metrics (control heights, paddings, the gap, icon size, stroke widths, the focus ring,
 // the focused input indicator, the accent button fill, the control and overlay radii) from tokens(): the tokens of
-// the innermost pushTokens() scope, else Material's (material::tokens(), imlui.skin.material.design: the widgets and
-// the skins are one layer, and the md:: widgets are Material's controls). The Skin base class (the Material skin)
-// pushes its tokens() around every md:: call it forwards, so a theme's `tokens` overrides (and a Skin subclass
-// overriding tokens()) restyle the Material controls; a direct md:: call outside a skin (another skin reusing an md::
-// helper) draws with Material's defaults.
+// the innermost pushTokens() scope, else Material's (material::tokens(), imlui.skin.material.design:
+// the md:: widgets are Material's controls). MaterialSkin pushes its tokens() around every md:: call it forwards, so a
+// theme's `tokens` overrides (and a MaterialSkin subclass overriding tokens()) restyle the Material controls; a direct
+// md:: call outside the skin draws with Material's defaults.
 //
 // Material's metrics are the defaults, expressed relative to the token they follow: a height is the token's plus an
 // offset (a text field is controlHeight + 16dp, 56dp), a padding scales with paddingX (Material's 24dp is 1), so with

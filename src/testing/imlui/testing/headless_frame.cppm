@@ -4,8 +4,8 @@
 //
 // It owns Resources like the Engine's (the library's files at `imlui:/` and `imlui:/fonts/`, and the UI test library
 // at `imlui:/uitest/`, as Options::mountLibrary says; tests may mount `app:/` and more before start()), an ImGui
-// context (with the Roboto text fonts and the Material icon font loaded through those resources, as the Material
-// widgets measure and draw with them), a TypeRegistry, a Renderer and, once started, a Lua state set up like the
+// context (with the default design's text faces and the icon packs' fonts loaded through those resources, as the
+// skins' widgets measure and draw with them), a TypeRegistry, a Renderer and, once started, a Lua state set up like the
 // Engine's: the registered types installed, the real `imlui.native` (with empty host hooks), painter, `imlui.resource`
 // and `imlui.storage` libraries (storage in Options::storageDir), and imlui:/imlui.lua loaded through the resource
 // searcher. Lua code runs in the UI script environment (ui.env), so element constructors, `state`, `bind`, ids and the
@@ -319,7 +319,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;      // like the platform window
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;  // no backend: fonts needn't be prebuilt
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset; // like the OpenGL 3 backend: 64k+ vertices per window
-    // Roboto and the icon packs' fonts in this context's atlas, like the Engine: the widgets measure text and draw
+    // The design's faces and the icon packs' fonts in this context's atlas, like the Engine: the widgets measure text and draw
     // icons with them. Every harness loads them, so the font pointers never outlive their context into the next
     // harness.
     loadFonts(m_resources);

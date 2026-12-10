@@ -17,7 +17,7 @@ target_sources(imlui_test_support
         FILES ${test_modules}
 )
 target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
-# The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the Roboto fonts from
+# The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the skins' fonts from
 # external/fonts.
 target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                       IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
@@ -49,7 +49,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_example_skin 
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
-# lua_library_test loads src/resources/imlui.lua (and its parts) from the source tree, other tests the Roboto fonts
+# lua_library_test loads src/resources/imlui.lua (and its parts) from the source tree, other tests the skins' fonts
 # from external/fonts.
 target_compile_definitions(imlui_tests PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                IMLUI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
@@ -137,7 +137,27 @@ add_test(NAME leak_report.exit
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
 set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
-# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links no add-on skin and only
+# The order of a program's icon packs (cmake/ImluiSkins.cmake, _imlui_resolve_icons), checked at configure time: its
+# skins' packs in the order of its skins, then ICONS, `all` adding the other declared packs in declaration order
+# (imlui's own in folder name order, then an app's in the order it declared them).
+foreach(case "material,fluent|all|material,fluent" "fluent,material|all|fluent,material" "fluent|all|fluent,material"
+             "material|-|material" "fluent|material|fluent,material")
+    string(REPLACE "|" ";" parts "${case}")
+    list(GET parts 0 skins)
+    list(GET parts 1 icons)
+    list(GET parts 2 expected)
+    string(REPLACE "," ";" skins "${skins}")
+    string(REPLACE "," ";" expected "${expected}")
+    if(icons STREQUAL "-")
+        set(icons "")
+    endif()
+    _imlui_resolve_icons(packs "icon pack order check" "${skins}" "${icons}")
+    if(NOT packs STREQUAL expected)
+        message(FATAL_ERROR "icon pack order: SKINS ${skins} ICONS ${icons} gave '${packs}', expected '${expected}'")
+    endif()
+endforeach()
+
+# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links the Material skin and only
 # Material's icon pack, so it has no "fluent" design and none of Fluent's files (material_only/material_only_test.cpp).
 # Every other test program chooses `material fluent`, every skin and icon pack imlui ships.
 add_executable(imlui_material_only_tests material_only/material_only_test.cpp)

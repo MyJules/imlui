@@ -1,4 +1,4 @@
-// text::WrapCache (imlui.widgets.text), the lines a wrapping Text keeps between frames: it draws and measures what a
+// text::WrapCache (imlui.text.text), the lines a wrapping Text keeps between frames: it draws and measures what a
 // fresh layout does, keeps the two widths used last, and lays the text out again for other bytes, another font or
 // size, a theme applied, another ImGui context; a Text keeps following its text, width, style, font, size, theme and
 // zoom.

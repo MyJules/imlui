@@ -1,4 +1,4 @@
-// Inline Markdown as text spans (imlui.widgets.markdown): the subset it reads, what it leaves as typed, and that any
+// Inline Markdown as text spans (imlui.text.markdown): the subset it reads, what it leaves as typed, and that any
 // input is read in time proportional to its length.
 #include <gtest/gtest.h>
 

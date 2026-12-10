@@ -1,6 +1,6 @@
 // RichText: a paragraph of differently looking parts (TextSpan) with links, whose text can be selected and copied.
 //
-// One object per paragraph, kept by its element: it keeps the text, its layout (imlui.widgets.text_layout) and the
+// One object per paragraph, kept by its element: it keeps the text, its layout (imlui.text.text_layout) and the
 // selection. The layout is built when the text, a font, a size or the width changed; a frame looks only at the lines in
 // view and the links, so a long text costs what its visible lines do.
 //

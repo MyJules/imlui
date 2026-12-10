@@ -10,7 +10,7 @@
 // paragraph's own font counts in every line, so a line of small parts is as high as the others.
 //
 // Positions are whole pixels down and fractions across, from the layout's top left corner. Offsets are bytes of the
-// text, which must be valid UTF-8 (imlui.widgets.rich_text makes it so) with no NUL in it: they are always at the start
+// text, which must be valid UTF-8 (imlui.text.rich_text makes it so) with no NUL in it: they are always at the start
 // of a character. Built once for a text, its fonts and a width; the queries then look at a line, never at the whole
 // text.
 export module imlui.text.text_layout;

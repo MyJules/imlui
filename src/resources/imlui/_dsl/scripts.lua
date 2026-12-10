@@ -35,7 +35,7 @@ local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
       colors    = { primary = "#FF5722", surface = "#101010" },   -- override any role
       imgui     = { WindowBg = "#000000" },                      -- override raw ImGuiCol_*
       style     = { FrameRounding = 6, ItemSpacing = { 10, 6 } }, -- override raw ImGuiStyle fields
-      fonts     = {                     -- resource names, full or relative to this script's folder; unset: Roboto
+      fonts     = {                     -- resource names, full or relative to this script's folder; unset: the design's
           regular  = "app:/fonts/Inter-Regular.ttf",   -- type-scale faces
           medium   = "fonts/Inter-Medium.ttf",
           fallback = { "app:/fonts/NotoSansJP.otf" },  -- merged into every text font for missing glyphs

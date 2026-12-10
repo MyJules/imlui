@@ -12,8 +12,8 @@ import imlui.resources.package;
 export namespace imlui {
 
 struct EngineConfig {
-    /// Where every file comes from: `imlui:/` (src/resources/imlui.lua), `imlui:/fonts/` (Roboto, Material Icons and
-    /// their codepoints) and `app:/` (the app's scripts and data). Must outlive the font atlas, which points
+    /// Where every file comes from: `imlui:/` (src/resources/imlui.lua), `imlui:/fonts/` (the linked skins' faces and
+    /// the icon packs' fonts and codepoints) and `app:/` (the app's scripts and data). Must outlive the font atlas, which points
     /// into the font files; the Engine keeps it for its whole lifetime.
     Resources resources;
     std::string entry = "app:/main.lua"; ///< the main UI script, a full resource name

@@ -676,8 +676,11 @@ by 2048, where a glyph larger than the atlas would abort the program ("Out of te
 many distinct glyphs in one frame can still fill the atlas; ImGui frees sizes no longer drawn (two frames unused, when
 the atlas needs room). Each whole-pixel size drawn is baked once: a `size` that animates bakes the sizes it passes
 through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one font file per weight
-covers everything. The faces come with the design (Roboto with the Material skin, Selawik with the Fluent skin); if one
-is missing, a warning is logged and the app's default design's face, or else ImGui's own default font, is used. A theme
+covers everything. The faces come with the design (Roboto with the Material skin, Selawik with the Fluent skin). The
+app's default design's faces are the built-in ones: when one of them is missing (its skin's files aren't mounted), a
+warning is logged and ImGui's own default font is used. Another design's face that is missing (a theme that selects
+that design in an app whose default is another) is logged like a theme's own font that fails, as a
+`theme.fonts.regular` or `theme.fonts.medium` warning (once), and the default design's face is used instead. A theme
 can replace both faces with the app's own typeface (see [Fonts](#fonts)).
 
 ## Fonts
@@ -759,7 +762,8 @@ imlui_add_app(my_app main.cpp SKINS material)              # material alone
 imlui_set_skins(my_tool fluent ICONS material)             # the same for a target made with add_executable
 ```
 
-`ICONS all` links every pack declared; the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
+`ICONS all` links every pack declared (after the skins' packs, the others in declaration order: imlui's own in folder
+name order, `fluent` then `material`, then the app's own); the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
 lists the packs with `iconPacks()` (`ui.iconPacks()`), in their order: `{ "material", "fluent" }` with both skins. A
 skin of your own that names no pack, in an app that adds none with `ICONS`, stops the configure: every icon would be a
 placeholder. An app or

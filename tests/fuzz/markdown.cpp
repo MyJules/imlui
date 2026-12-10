@@ -1,4 +1,4 @@
-// Fuzz target `markdown`: a Text's `format = "markdown"` (imlui.widgets.markdown), which a script may feed with text
+// Fuzz target `markdown`: a Text's `format = "markdown"` (imlui.text.markdown), which a script may feed with text
 // from anywhere. No span is empty, two spans next to each other look different, a span's text is made of the input's
 // bytes in their order, and a link's target is a piece of the input. Nothing may crash or hang.
 import std;

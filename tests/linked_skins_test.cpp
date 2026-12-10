@@ -32,6 +32,8 @@ TEST(LinkedSkinsTest, AProgramLinksTheSkinsItNames) {
     EXPECT_EQ(skins[1].packages, fluent::linkedSkin.packages);
     EXPECT_EQ(skins[1].mount, fluent::linkedSkin.mount);
     EXPECT_EQ(defaultDesign(), "material");
+    // Both chosen: neither is only another's base.
+    EXPECT_TRUE(linkedBaseSkins().empty());
 }
 
 // Registered by the registry before any test ran (at static initialization), with its design.

@@ -2195,7 +2195,11 @@ once per build tree while the tree holds programs with different skins (the test
 
 - `imlui.skin.linked` (in `imlui_core`) declares `linkedSkins()`, a `std::span<const LinkedSkin>`: each chosen skin's
   name, its `add` function (which calls `registerSkin(name, design, factory)`), and its `packages` and `mount`
-  functions (its files). `linkedSkinPackages()` and `mountLinkedSkins()` go over them.
+  functions (its files). `linkedBaseSkins()` lists the declared skins those link without being chosen (an app's
+  `MaterialSkin` subclass whose target links `imlui::skin_material`: the build walks each chosen skin's target's
+  links), whose files a chosen skin draws with but whose designs aren't registered. `linkedSkinPackages()` and
+  `mountLinkedSkins()` go over both, each skin's files once; the bases' targets are linked and their `.pak` archives
+  go into an APK too.
 - The build generates `linkedSkins()`'s definition for each program, an implementation unit of `imlui.skin.linked`
   that imports each chosen skin's module and lists its entry (`material::linkedSkin`, `fluent::linkedSkin`), compiled
   into the program (`imlui_set_skins`, `cmake/ImluiSkins.cmake`: `imlui_app/<target>/imlui_skins.cpp` in the target's
@@ -2273,7 +2277,8 @@ span of `LinkedIconPack` (name, `pack`, `packages`, `mount`), and `linkedIconPac
 
 1. each chosen skin's pack (`imlui_skin`'s and `imlui_add_skin`'s `ICONS`: Material's is `material`, Fluent's
    `fluent`), in the order of the skins;
-2. the `ICONS` extras (names, or `all`: every declared pack, in declaration order);
+2. the `ICONS` extras (names, or `all`: the other declared packs, in declaration order: imlui's own in folder name
+   order, `fluent` before `material`, then an app's in the order it declared them);
 3. none at all (a skin declared without `ICONS`, chosen alone, and no `ICONS`) is a configure error: every icon would
    draw as a placeholder.
 
@@ -2706,7 +2711,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 |---|---|
 | `imlui.skin.base` | `Skin`, abstract: one pure virtual draw and size function per control, `focusRing`, `iconNames()` (the icon names its controls draw), the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TitleBarChrome` with `captionButton`, `TableChrome`), `tokens()` (the only default). See [Skins](#skins) |
 | `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`; the linked add-on skins (`linkedSkins()`), all registered through `registerSkin(name, design, factory)` at static initialization; a factory that makes none gets the default design's skin, else a `NullSkin` that draws nothing |
-| `imlui.skin.linked` | `LinkedSkin` (a chosen skin's name, `add`, `packages`, `mount`), `linkedSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
+| `imlui.skin.linked` | `LinkedSkin` (a chosen skin's name, `add`, `packages`, `mount`), `linkedSkins()` and `linkedBaseSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
 | `imlui.skin` | Umbrella: `export import` of `base`, `linked` and `registry` |
 | `imlui.skin.material.linked` | Material as an add-on: `addSkin()` (`registerSkin("material", material::design(), MaterialSkin)`), `packages()` and `mount()` (its files, Roboto, `imlui.embedded.imlui_skin_material`; defined in `linked.cpp`, compiled into `imlui_skin_material`), `linkedSkin` (its `LinkedSkin`): what a program whose build chose `material` lists in `linkedSkins()` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): every control through the `md::` widgets, with its `tokens()` pushed and itself as the nested controls for the call; not final, the base of a skin that keeps most of Material's look |

@@ -1,4 +1,4 @@
-// TextLayout (imlui.widgets.text_layout): a text in one font has the lines text::text() gives it, parts don't change
+// TextLayout (imlui.text.text_layout): a text in one font has the lines text::text() gives it, parts don't change
 // where a text wraps, the parts of a line share a baseline, and offsets and positions agree.
 #include <gtest/gtest.h>
 

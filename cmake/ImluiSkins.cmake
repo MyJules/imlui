@@ -96,10 +96,13 @@
 #     them; the first is its default design. Naming none is an error. Packs: those of the skins listed
 #     (`imlui_set_skins(app fluent)`: `fluent` alone), then ICONS, each a name declared with imlui_add_icon_pack or
 #     `all` (every pack declared so far). `imlui_set_skins(app fluent ICONS material)` adds Material Icons, for an
-#     app's own icons named the Material way. The program lists its packs in the order it names them (its skins'
-#     packs in the skins' order, then ICONS; `all` in declaration order). Generates imlui_app/<target>/imlui_skins.cpp and imlui_icons.cpp in the
-#     current binary dir (the definitions of linkedSkins() and linkedIconPacks()), adds them to <target>, links the
-#     skins' and packs' targets, and sets <target>'s properties IMLUI_SKINS_CHOSEN (ON), IMLUI_SKINS (the skin names)
+#     app's own icons named the Material way. The program lists its packs in the order it names them: its skins'
+#     packs in the skins' order, then ICONS (`all`: the other declared packs, in declaration order: imlui's own in
+#     folder name order, then an app's in the order it declared them). Skins the chosen ones link without being chosen
+#     (a MaterialSkin subclass's target linking imlui::skin_material) are their bases: their files come with the
+#     program (linkedBaseSkins()), their designs aren't registered. Generates imlui_app/<target>/imlui_skins.cpp and
+#     imlui_icons.cpp in the current binary dir (the definitions of linkedSkins(), linkedBaseSkins() and
+#     linkedIconPacks()), adds them to <target>, links the skins', their bases' and the packs' targets, and sets <target>'s properties IMLUI_SKINS_CHOSEN (ON), IMLUI_SKINS (the skin names)
 #     and IMLUI_ICONS (the pack names). Once per target. imlui_add_app and imlui_add_ui_tests call it (their SKINS and
 #     ICONS, else IMLUI_SKINS and IMLUI_ICONS); a program made with add_executable calls it itself.
 #
@@ -190,14 +193,18 @@ function(_imlui_addon_is_own out)
 endfunction()
 
 # The targets of add-on <name> of <kind> (skin, icons) from folder <dir>: <target>_core (the modules) and <target>
-# (the *.cpp and the files), or <target> alone, holding the modules, when it has neither. Sets <out_target> to what a
-# program links.
+# (the *.cpp and the files), or <target> alone, holding the modules, when it has neither. A program links <target>.
 function(_imlui_add_addon_targets kind name dir target base_dir resources links)
     _imlui_addon_is_own(own)
     file(GLOB modules CONFIGURE_DEPENDS ${dir}/*.cppm)
     file(GLOB units CONFIGURE_DEPENDS ${dir}/*.cpp)
     if(NOT modules)
-        message(FATAL_ERROR "imlui_${kind}(${name}): no modules (*.cppm) in ${dir}")
+        if(kind STREQUAL "skin")
+            set(caller "imlui_skin(${name})")
+        else()
+            set(caller "imlui_icon_pack(${name})")
+        endif()
+        message(FATAL_ERROR "${caller}: no modules (*.cppm) in ${dir}")
     endif()
     if(own)
         set(imlui_modules imlui_core)
@@ -352,13 +359,13 @@ endfunction()
 # Adds every add-on folder under <dir> (src/imlui/skin/, src/imlui/icons/): each folder there that has a CMakeLists.txt,
 # in name order. Sets <out> to those folders, which the library's own module glob leaves out (src/CMakeLists.txt).
 function(_imlui_addon_folders out dir)
-    file(GLOB entries LIST_DIRECTORIES true ${dir}/*)
-    list(SORT entries)
+    # CONFIGURE_DEPENDS: a build re-runs the glob, so a folder that gains (or loses) its CMakeLists.txt re-configures.
+    file(GLOB lists CONFIGURE_DEPENDS ${dir}/*/CMakeLists.txt)
+    list(SORT lists)
     set(folders "")
-    foreach(entry IN LISTS entries)
-        if(IS_DIRECTORY ${entry} AND EXISTS ${entry}/CMakeLists.txt)
-            list(APPEND folders ${entry})
-        endif()
+    foreach(list_file IN LISTS lists)
+        cmake_path(GET list_file PARENT_PATH folder)
+        list(APPEND folders ${folder})
     endforeach()
     set(${out} ${folders} PARENT_SCOPE)
 endfunction()
@@ -433,28 +440,111 @@ function(_imlui_resolve_skins out caller target skins)
     set(${out} ${names} PARENT_SCOPE)
 endfunction()
 
-# Writes <file>, the definition of linkedSkins() for the declared skins <names>, and sets <out> to their targets.
+# The declared skins that the skins <names> link (their targets, through the targets those link) without being among
+# them, in <out>, in declaration order: a skin that derives from another (imlui_skin(... LINKS imlui::skin_material))
+# needs that skin's files (its fonts), not its design. Links added to a skin's target after the program chose it aren't
+# seen.
+function(_imlui_skin_bases out names)
+    get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+    set(candidates "")
+    foreach(skin IN LISTS declared)
+        if(skin IN_LIST names)
+            continue()
+        endif()
+        get_property(target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${skin})
+        if(TARGET "${target}")
+            get_target_property(aliased ${target} ALIASED_TARGET)
+            if(aliased)
+                set(target ${aliased})
+            endif()
+            list(APPEND candidates ${skin})
+            set(resolved_${skin} ${target})
+        endif()
+    endforeach()
+    set(queue "")
+    foreach(skin IN LISTS names)
+        get_property(target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${skin})
+        list(APPEND queue ${target})
+    endforeach()
+    set(seen "")
+    set(reached "")
+    while(queue)
+        list(POP_FRONT queue item)
+        if(item MATCHES "^\\$<LINK_ONLY:([^$<>]+)>$")
+            set(item ${CMAKE_MATCH_1})
+        endif()
+        if(item MATCHES "^::@" OR item MATCHES "\\$<" OR NOT TARGET "${item}")
+            continue()
+        endif()
+        get_target_property(aliased ${item} ALIASED_TARGET)
+        if(aliased)
+            set(item ${aliased})
+        endif()
+        if(item IN_LIST seen)
+            continue()
+        endif()
+        list(APPEND seen ${item})
+        foreach(skin IN LISTS candidates)
+            if(resolved_${skin} STREQUAL item)
+                list(APPEND reached ${skin})
+            endif()
+        endforeach()
+        foreach(property IN ITEMS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+            get_target_property(type ${item} TYPE)
+            if(property STREQUAL "LINK_LIBRARIES" AND type STREQUAL "INTERFACE_LIBRARY")
+                continue()
+            endif()
+            get_target_property(imported ${item} IMPORTED)
+            if(property STREQUAL "LINK_LIBRARIES" AND imported)
+                continue()
+            endif()
+            get_target_property(links ${item} ${property})
+            if(links)
+                list(APPEND queue ${links})
+            endif()
+        endforeach()
+    endwhile()
+    set(bases "")
+    foreach(skin IN LISTS candidates)
+        if(skin IN_LIST reached)
+            list(APPEND bases ${skin})
+        endif()
+    endforeach()
+    set(${out} ${bases} PARENT_SCOPE)
+endfunction()
+
+# Writes <file>, the definitions of linkedSkins() for the declared skins <names> and linkedBaseSkins() for <bases>
+# (_imlui_skin_bases), and sets <out> to their targets.
 # file(CONFIGURE) writes only when the text changed, so a re-configure doesn't rebuild the program.
-function(_imlui_write_skins_source out file label names)
+function(_imlui_write_skins_source out file label names bases)
     set(imports "")
-    set(entries "")
     set(targets "")
-    foreach(name IN LISTS names)
-        get_property(target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${name})
-        get_property(module GLOBAL PROPERTY _IMLUI_SKIN_MODULE_${name})
-        get_property(entry GLOBAL PROPERTY _IMLUI_SKIN_ENTRY_${name})
-        string(APPEND imports "import ${module};\n")
-        list(APPEND entries "${entry}")
-        list(APPEND targets ${target})
+    foreach(kind IN ITEMS names bases)
+        set(${kind}_entries "")
+        foreach(name IN LISTS ${kind})
+            get_property(target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${name})
+            get_property(module GLOBAL PROPERTY _IMLUI_SKIN_MODULE_${name})
+            get_property(entry GLOBAL PROPERTY _IMLUI_SKIN_ENTRY_${name})
+            string(APPEND imports "import ${module};\n")
+            list(APPEND ${kind}_entries "${entry}")
+            list(APPEND targets ${target})
+        endforeach()
     endforeach()
     list(LENGTH names count)
-    list(JOIN entries ", " entries)
+    list(LENGTH bases base_count)
+    list(JOIN names_entries ", " entries)
+    list(JOIN bases_entries ", " base_entries)
     list(JOIN names ", " listed)
+    set(based "")
+    if(bases)
+        list(JOIN bases ", " based)
+        set(based " Their files also come from ${based}, which they derive from.")
+    endif()
     # `static const`, not constexpr: an entry may be a call. An implementation unit of imlui.skin.linked, compiled
     # into the program, as default_config.cpp is an implementation unit compiled outside imlui_core.
     file(CONFIGURE OUTPUT ${file} CONTENT [=[
-// Generated by cmake/ImluiSkins.cmake for @label@: the skins it links, @listed@ (the first: its default design). Do not
-// edit.
+// Generated by cmake/ImluiSkins.cmake for @label@: the skins it links, @listed@ (the first: its default design).@based@
+// Do not edit.
 module imlui.skin.linked;
 
 import std;
@@ -464,6 +554,11 @@ namespace imlui {
 
 std::span<const LinkedSkin> linkedSkins() {
     static const std::array<LinkedSkin, @count@> skins{@entries@};
+    return skins;
+}
+
+std::span<const LinkedSkin> linkedBaseSkins() {
+    static const std::array<LinkedSkin, @base_count@> skins{@base_entries@};
     return skins;
 }
 
@@ -566,7 +661,8 @@ function(imlui_set_skins target)
     _imlui_resolve_skins(names "${caller}" ${target} "${arg_UNPARSED_ARGUMENTS}")
     _imlui_resolve_icons(packs "${caller}" "${names}" "${arg_ICONS}")
     set(folder ${CMAKE_CURRENT_BINARY_DIR}/imlui_app/${target})
-    _imlui_write_skins_source(targets ${folder}/imlui_skins.cpp ${target} "${names}")
+    _imlui_skin_bases(bases "${names}")
+    _imlui_write_skins_source(targets ${folder}/imlui_skins.cpp ${target} "${names}" "${bases}")
     _imlui_write_icons_source(icon_targets ${folder}/imlui_icons.cpp ${target} "${packs}")
     target_sources(${target} PRIVATE ${folder}/imlui_skins.cpp ${folder}/imlui_icons.cpp)
     target_link_libraries(${target} PRIVATE ${targets} ${icon_targets})

@@ -10,19 +10,38 @@ import imlui.resources.package;
 
 namespace imlui {
 
+namespace {
+
+/// Calls `f` with each skin whose files the program carries: the linked skins, then the ones they derive from, each
+/// once.
+template <typename F>
+void forEachSkinWithFiles(F f) {
+    for (const std::span<const LinkedSkin> list : {linkedSkins(), linkedBaseSkins()})
+        for (const LinkedSkin& skin : list)
+            f(skin);
+}
+
+} // namespace
+
 std::vector<ResourcePackage> linkedSkinPackages() {
     std::vector<ResourcePackage> all;
-    for (const LinkedSkin& skin : linkedSkins()) {
-        if (!skin.packages) continue;
+    std::vector<std::vector<ResourcePackage> (*)()> seen;
+    forEachSkinWithFiles([&](const LinkedSkin& skin) {
+        if (!skin.packages || std::ranges::contains(seen, skin.packages)) return;
+        seen.push_back(skin.packages);
         std::vector<ResourcePackage> packages = skin.packages();
         all.insert(all.end(), std::make_move_iterator(packages.begin()), std::make_move_iterator(packages.end()));
-    }
+    });
     return all;
 }
 
 void mountLinkedSkins(Resources& resources) {
-    for (const LinkedSkin& skin : linkedSkins())
-        if (skin.mount) skin.mount(resources);
+    std::vector<void (*)(Resources&)> seen;
+    forEachSkinWithFiles([&](const LinkedSkin& skin) {
+        if (!skin.mount || std::ranges::contains(seen, skin.mount)) return;
+        seen.push_back(skin.mount);
+        skin.mount(resources);
+    });
 }
 
 } // namespace imlui

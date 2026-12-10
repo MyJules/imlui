@@ -1,11 +1,11 @@
 // The controls an md:: widget draws inside another one: a snackbar's close button, a spin box's steppers, a dropdown's
 // menu and rows, a color field's hex box, a date or time popup's actions.
 //
-// The widgets are below the skins (the skins import them), so a composite can't call skin().iconButton(). It calls
-// NestedControls::current() instead: the innermost push()'s controls, else Material's (the md:: widgets). The Skin base
-// class pushes itself, behind this interface, around each composite it forwards to md::, so a skin that overrides
+// The md:: widgets are below MaterialSkin (it imports them), so a composite can't call skin().iconButton(). It calls
+// NestedControls::current() instead: the innermost push()'s controls, else Material's (the md:: widgets). MaterialSkin
+// pushes itself, behind this interface, around each composite it forwards to md::, so a subclass that overrides
 // iconButton() restyles the spin box's steppers too, and the composite stays Material around them. A direct md:: call
-// outside a skin (another skin reusing an md:: helper) draws Material's nested controls, as it draws Material's tokens.
+// outside the skin draws Material's nested controls, as it draws Material's tokens.
 export module imlui.skin.material.nested_controls;
 
 import std;
@@ -22,7 +22,7 @@ import imlui.widgets.text_field;
 export namespace imlui::md {
 
 /// The controls a composite md:: widget nests. Each function has the parameters of the Skin function of the same
-/// name; the base class's bodies are the md:: widgets (Material).
+/// name; this class's bodies are the md:: widgets (Material).
 class NestedControls {
 public:
     NestedControls() = default;

@@ -11,7 +11,7 @@ export namespace imlui::md {
 
 /// Hover/press state-layer opacity (Material: 8% hover, 10% pressed), animated: a uniform layer, for a part that shows
 /// no ripple (a slider's handle, a dock tab). A finger hovers nothing. The controls draw theirs with drawStateLayer()
-/// (imlui.widgets.state_layer).
+/// (imlui.skin.material.state_layer).
 float stateLayer(ImGuiID id, bool hovered, bool active);
 
 } // namespace imlui::md

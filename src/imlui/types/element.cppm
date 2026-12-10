@@ -46,7 +46,7 @@ public:
     /// layouts that place children by their sizes (Row, the stack `align`, TopAppBar actions) use it instead of the
     /// size of the last frame, so the element is in place from its first frame and on the frame it changes. It must
     /// match what render() then takes exactly (the group of what it draws), or the layout cache keeps asking for
-    /// frames to settle: measure with the helper render() draws with (md::buttonSize for md::button, ...). A fill
+    /// frames to settle: measure with the helper render() draws with (Skin::buttonSize for Skin::button, ...). A fill
     /// reports the width it takes in `maxWidth` (its parent passes the width it gives it: a Row a fill's share), and
     /// a container composes its children's sizes (Frame::stackSize). nullopt (the default): unknown, the layout
     /// uses the last frame's size. An element whose width depends on `maxWidth` must fill (TypeBuilder::fillsWidth,

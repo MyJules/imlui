@@ -241,7 +241,7 @@ TEST_F(SkinTest, AnUnknownDesignIsReportedAndKeepsMaterial) {
     luaui::clearErrors();
 }
 
-// A Theme built in C++ isn't checked against the registry: an unknown name draws Material.
+// A Theme built in C++ isn't checked against the registry: an unknown name draws the default design (Material here).
 TEST_F(SkinTest, AnUnknownDesignFromCxxDrawsMaterial) {
     Theme t;
     t.design = "nope";
@@ -361,7 +361,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     EXPECT_FLOAT_EQ(skin().tokens().gap, 6.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 15.0f);
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
-    EXPECT_TRUE(designFonts(theme()).medium.empty()); // Roboto
+    EXPECT_TRUE(designFonts(theme()).medium.empty()); // the built-in face: the default design's (Roboto Medium)
     EXPECT_EQ(activeIconPack(), "fluent");
     EXPECT_EQ(iconGlyph("dismiss").pack, "fluent");
     EXPECT_TRUE(iconGlyph("dismiss").centered);

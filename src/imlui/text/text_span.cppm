@@ -1,4 +1,4 @@
-// TextSpan: a part of a rich text with a look of its own (a Text's `spans`, imlui.widgets.rich_text).
+// TextSpan: a part of a rich text with a look of its own (a Text's `spans`, imlui.text.rich_text).
 export module imlui.text.text_span;
 
 import std;

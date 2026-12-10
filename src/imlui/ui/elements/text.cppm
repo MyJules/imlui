@@ -1,7 +1,7 @@
 // Text (alias Label): a line or paragraph in a Material type-scale style, as a typed element.
 //
 // Plain text is text::text(). With `spans`, `format = "markdown"` or `selectable` it is an text::RichText
-// (imlui.widgets.rich_text), made when one of them is set: a plain Text has none, and pays a null check for it.
+// (imlui.text.rich_text), made when one of them is set: a plain Text has none, and pays a null check for it.
 export module imlui.ui.elements.text;
 
 import std;
