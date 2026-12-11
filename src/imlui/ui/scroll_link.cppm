@@ -3,8 +3,9 @@
 //
 // A bar opens a link while it renders (openBar()). The link stays open while the bar's parent renders the rest of its
 // children, and closes when the parent's render ends (a bar that is the root of a render: with its own render, as
-// nothing follows it). The first scroll view that renders while it is open (a later sibling of the bar, or anywhere
-// inside one: a ScrollView or ListView in the page a Loader shows) claims it and reports every frame whether it is
+// nothing follows it). The first scroll view that renders while it is open and scrolls vertically (a later sibling of
+// the bar, or anywhere inside one: a ScrollView or ListView in the page a Loader shows; one whose content fits reports
+// nothing, so it doesn't hide the page after it) claims it and reports every frame whether it is
 // scrolled away from its top (report()); a view inside the claiming one, or after it, finds the link claimed and
 // leaves it. A link nothing claimed on a frame reads "not scrolled".
 //

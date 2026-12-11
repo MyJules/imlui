@@ -59,6 +59,32 @@ protected:
 
 } // namespace
 
+// ------------------------------------------------------------------ labels
+
+// A label's text is shown verbatim, a "##" in it too: the visible part ends at labelId's "###", and ImGui, which ends
+// what it draws at the first "##", draws and measures imguiText/imguiLabel whole, a label under its "###" ID.
+TEST_F(WidgetsTest, ALabelsTextIsShownVerbatim) {
+    EXPECT_EQ(widgets::visibleLabel("Issue ##42###btn"), "Issue ##42");
+    EXPECT_EQ(widgets::visibleLabel("C#######btn"), "C####");
+    EXPECT_EQ(widgets::visibleLabel("Text##id"), "Text");
+    EXPECT_EQ(widgets::visibleLabel("Text"), "Text");
+    EXPECT_EQ(widgets::visibleLabel("##hidden"), "");
+    frame([] {
+        for (const char* text : {"Issue ##42", "a###b", "ends in ##", "#", "plain"}) {
+            const std::string shown = widgets::imguiText(text);
+            EXPECT_FLOAT_EQ(ImGui::CalcTextSize(shown.c_str(), nullptr, true).x,
+                            ImGui::CalcTextSize(text, nullptr, false).x)
+                << text;
+            const std::string label = std::string{text} + "###menu";
+            const std::string imgui = widgets::imguiLabel(label.c_str());
+            EXPECT_EQ(ImGui::GetID(imgui.c_str()), ImGui::GetID("###menu")) << text;
+            EXPECT_FLOAT_EQ(ImGui::CalcTextSize(imgui.c_str(), nullptr, true).x,
+                            ImGui::CalcTextSize(text, nullptr, false).x)
+                << text;
+        }
+    });
+}
+
 // ------------------------------------------------------------------ icon
 
 // icon()'s item is the square drawIcon() draws: never infinite or NaN (ImGui converts the cursor to int, and an

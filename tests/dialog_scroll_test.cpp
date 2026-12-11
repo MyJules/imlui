@@ -198,14 +198,24 @@ TEST_P(DialogScrollTest, TallContentShowsTheAppsScrollbars) {
     ImGuiWindow* content = spot("first").window();
     EXPECT_FALSE(content->ScrollbarY);
     EXPECT_FALSE(dialogWindow()->ScrollbarY);
+    // The thumb is drawn on the region's overlay (imlui.ui.view_overlay): a child window of it, under what opens over
+    // the dialog.
+    const auto thumb = [] {
+        int n = 0;
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && std::string_view{w->Name}.find("##viewOverlay") != std::string_view::npos)
+                n += w->DrawList->VtxBuffer.Size;
+        return n;
+    };
     const auto foreground = [] { return ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size; };
-    EXPECT_EQ(foreground(), 0); // at rest: no thumb
+    EXPECT_EQ(thumb(), 0); // at rest: no thumb
     wheel(content->Pos.x + content->Size.x * 0.5f, content->Pos.y + 100.0f, -2.0f);
     EXPECT_GT(content->Scroll.y, 0.0f);
-    EXPECT_GT(foreground(), 0); // scrolling: the thumb
+    EXPECT_GT(thumb(), 0); // scrolling: the thumb
+    EXPECT_EQ(foreground(), 0);
     now += 2.0;
     frames(2);
-    EXPECT_EQ(foreground(), 0); // faded out
+    EXPECT_EQ(thumb(), 0); // faded out
 }
 
 // Material draws a divider under the title while the content is scrolled down and one over the actions while there

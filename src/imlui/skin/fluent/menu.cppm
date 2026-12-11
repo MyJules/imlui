@@ -148,7 +148,7 @@ bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, 
     for (const ImGuiCol hidden :
          {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(hidden, none);
-    const bool open = ImGui::BeginMenu(label);
+    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar();
@@ -252,7 +252,8 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
     if (parent->DC.MenuBarAppending) {
         // A menu bar's title: ImGui's item, the menu bar keeping its own item spacing.
         pushFlyoutStyle(look, menuPadding());
-        const bool open = ImGui::BeginMenu(label);
+        // ImGui draws the title: the text verbatim, a "##" in it too.
+        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
         popFlyoutStyle();
         if (open) {
             windows::note(); // the submenu's window, the element's

@@ -8,10 +8,18 @@ import imgui;
 
 export namespace imlui::widgets {
 
-/// End of the visible part of an ImGui label ("Text##id" -> "Text").
+/// End of the visible part of an ImGui label: its last "###" when it has one (labelId's "text###id": the text is
+/// shown verbatim, a "##" in it too: "Issue ##42###btn" -> "Issue ##42"), else its first "##" ("Text##id" -> "Text").
 [[nodiscard]] const char* labelEnd(const char* label);
-/// Visible part of an ImGui label ("Text##id" -> "Text").
+/// Visible part of an ImGui label (see labelEnd).
 [[nodiscard]] std::string_view visibleLabel(const char* label);
+/// `text` as ImGui draws and measures it verbatim: a '\r' (which ImGui's text drawing and measuring skip) after every
+/// '#', so no "##" in it ends ImGui's shown part. For text ImGui draws itself (a link, a separator's label, a title).
+[[nodiscard]] std::string imguiText(std::string_view text);
+/// `label` for an ImGui call that draws it (BeginMenu): its visible part (labelEnd) through imguiText, the rest
+/// ("###id") as it is, so ImGui shows what visibleLabel() gives. With a "###" its ID is the part after it, as ImGui
+/// gives a "text###id" whose text doesn't end in '#'.
+[[nodiscard]] std::string imguiLabel(const char* label);
 
 /// Name for a top-level window or a modal popup owned by the current ID scope: "label###id<hash>". ImGui names
 /// top-level windows by their name alone, ignoring the ID stack, so the hash of `id` in the current scope (an
@@ -30,12 +38,30 @@ module :private;
 namespace imlui::widgets {
 
 const char* labelEnd(const char* label) {
-    std::string_view sv{label};
-    auto pos = sv.find("##");
+    const std::string_view sv{label};
+    auto pos = sv.rfind("###");
+    if (pos == std::string_view::npos) pos = sv.find("##");
     return label + (pos == std::string_view::npos ? sv.size() : pos);
 }
 
 std::string_view visibleLabel(const char* label) { return {label, static_cast<std::size_t>(labelEnd(label) - label)}; }
+
+std::string imguiText(std::string_view text) {
+    std::string s;
+    s.reserve(text.size() + static_cast<std::size_t>(std::ranges::count(text, '#')));
+    for (const char c : text) {
+        s += c;
+        if (c == '#') s += '\r';
+    }
+    return s;
+}
+
+std::string imguiLabel(const char* label) {
+    const char* end = labelEnd(label);
+    std::string s = imguiText({label, static_cast<std::size_t>(end - label)});
+    s += end;
+    return s;
+}
 
 std::string scopedWindowName(std::string_view label, std::string_view id) {
     return std::format("{}###{}{:08X}", label, id, ImGui::GetID(id.data(), id.data() + id.size()));

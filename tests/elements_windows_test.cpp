@@ -310,6 +310,35 @@ TEST_F(WindowsTest, TheCloseButtonWritesOpenBackAndEmitsOnClosed) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// Under a function binding the close button hides the window (one onClosed) until the function returned false and
+// then true again: it doesn't come back on the next frame.
+TEST_F(WindowsTest, TheCloseButtonUnderAFunctionBindingHidesTheWindow) {
+    run(R"(
+        s = state { open = true }
+        closed = 0
+        root = Column { Window { id = "win", title = "W", width = 200, height = 100,
+                                 open = function() return s.open end,
+                                 onClosed = function() closed = closed + 1 end, Probe { id = "p" } } })");
+    m_h.renderFrames("root", 2);
+    const float fontSize = ImGui::GetFontSize();
+    const float barHeight = fontSize + ImGui::GetStyle().FramePadding.y * 2.0f;
+    click("root", 60.0f + 200.0f - ImGui::GetStyle().FramePadding.x - fontSize * 0.5f, 60.0f + barHeight * 0.5f);
+    run("assert(closed == 1, 'onClosed: ' .. closed)");
+    run("assert(s.open == true)");
+    const int before = renders("p");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(renders("p"), before);
+    EXPECT_FALSE(m_h.instance<Window>("win")->shown());
+
+    run("s.open = false");
+    m_h.renderFrames("root", 2);
+    run("s.open = true");
+    m_h.renderFrames("root", 2);
+    EXPECT_GT(renders("p"), before);
+    run("assert(closed == 1, 'onClosed: ' .. closed)");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(WindowsTest, AnAutoResizedWindowKeepsItsWidthWithAFillAndShrinksBack) {
     // A fill used to take the window's width, so the window kept the widest width it ever had.
     run(R"(
@@ -422,6 +451,37 @@ TEST_F(WindowsTest, DialogShowsItsChildrenWhileOpen) {
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
     run("assert(s.open == false and closed == 1 and seen == false, 'closed ' .. closed .. ' ' .. tostring(seen))");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A function binding owns `open`, as on a BottomSheet: Escape closes the dialog once (one onClosed) and it stays
+// closed while the function still returns true; once it returned false, true opens it again.
+TEST_F(WindowsTest, DialogWithAFunctionBindingStaysClosedUntilTheBindingTurnsFalse) {
+    run(R"(
+        s = state { open = true }
+        closed = 0
+        root = Column { Dialog { id = "dlg", open = function() return s.open end,
+                                 onClosed = function() closed = closed + 1 end, Probe { id = "p" } } })");
+    m_h.renderFrames("root", 3);
+    auto* d = m_h.instance<Dialog>("dlg");
+    EXPECT_TRUE(d->shown());
+    run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
+    m_h.renderFrames("root", 30);
+    run("assert(closed == 1, 'onClosed: ' .. closed)");
+    run("assert(s.open == true)"); // the dialog can't change what the function returns
+    EXPECT_TRUE(d->open());
+    EXPECT_FALSE(d->shown());
+    const int shown = renders("p");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(renders("p"), shown); // stays closed
+
+    run("s.open = false");
+    m_h.renderFrames("root", 2);
+    run("s.open = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(d->shown());
+    EXPECT_GT(renders("p"), shown);
+    run("assert(closed == 1, 'onClosed: ' .. closed)");
     EXPECT_TRUE(luaui::errors().empty());
 }
 

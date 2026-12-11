@@ -535,6 +535,10 @@ These elements take a positional string as their `text` (their default property)
 | `Chip` | the label |
 | `ListItem` | the headline |
 
+Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
+ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
+`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
+
 Other elements ignore a positional string. Tables in the array part are always children. A `nil` among them (`cond
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
@@ -638,7 +642,7 @@ when the title changes.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `"Window"` | Title bar text. |
-| `open` | bool | `true` | **two-way.** `false` hides the window. When the prop is present the window has a close button, which writes `open = false`. |
+| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (then `onClosed`). |
 | `x`, `y` | number | `60`, `60` | Position from the app window's top-left corner, applied when the window first appears. Negative values or values past the app window's size place it outside, where it shows only with the root's `viewports = true`. |
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
@@ -652,7 +656,7 @@ when the title changes.
 A docked window takes its dock area's size: `x`, `y`, `width`, `height` and `autoResize` apply only while it floats,
 and inside a docked window a fill takes the area's width.
 
-**Signals:** `onClosed(self)` after the close button wrote `open = false`.
+**Signals:** `onClosed(self)` after the close button closed the window (`open` was updated as above).
 **Two-way:** `open`.
 
 ### DockSpace
@@ -814,7 +818,7 @@ content starts to scroll, and is scrolled into view above the keyboard.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape, Back) writes `false`. |
+| `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the dialog stays closed under until it has returned `false` and then `true` again). Shows the dialog. Closing it (Escape, Back) writes `false` to a plain value or a `bind(...)`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
 | `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
@@ -822,7 +826,7 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = -1`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the dialog closes.
+**Signals:** `onClosed(self)` when the dialog closes (after `open` was updated as above).
 **Two-way:** `open`.
 
 ```lua
@@ -1091,7 +1095,9 @@ scrollbar, and content wider than it (a zoomed image, a `Row` of fixed widths, a
 horizontal one, at the bottom; each only while it's needed, in a gutter of its own. With `"overlay"` (a phone's views; set it
 app-wide on the ApplicationWindow, per platform with `byPlatform`) there is no gutter and nothing at rest: while the view scrolls (a finger, a fling,
 the wheel, `scrollTo`), a thin 4dp thumb shows over its right edge (and over its bottom edge for a horizontal scroll),
-held half a second after it stops and then faded out in a quarter of one. The thumb takes no input. `"none"` shows
+held half a second after it stops and then faded out in a quarter of one. The thumb takes no input; it is drawn over
+the view's content (cards and nested views too) and under what opens over the view (a dialog, a menu, a tooltip), as
+is the pull-to-refresh indicator. `"none"` shows
 nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
 less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
@@ -1448,8 +1454,8 @@ the status bar, while its title and actions stay below it.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `""` | `titleLarge` for `small` and `center`, `headlineSmall` for `medium`, `headlineMedium` for `large`. |
-| `variant` | `"small"` \| `"center"` \| `"medium"` \| `"large"` | `"small"` | Height 64, 64, 112 or 152dp. `center` centers the title; `medium` and `large` put it below the top row. |
+| `title` | string | `""` | `titleLarge` for `small` and `center`, `headlineSmall` for `medium`, `headlineMedium` for `large`. Cut with an ellipsis to its room: in the top row up to 8dp before the first action (16dp before the bar's end without actions), below it the bar's width less 16dp each side. |
+| `variant` | `"small"` \| `"center"` \| `"medium"` \| `"large"` | `"small"` | Height 64, 64, 112 or 152dp. `center` centers the title (at the start, after the navigation icon, when centered it wouldn't clear the icon and the actions); `medium` and `large` put it below the top row. |
 | `navigationIcon` | icon | `""` | A leading icon button; empty for none. |
 | `color` | color | — | Container color. Unset: the current surface. |
 | `scrolledColor` | color | — | Container color while content scrolls under the bar. Unset: the design's (Material: `surfaceContainer`; Fluent: the same as at rest). |
@@ -1459,11 +1465,12 @@ the status bar, while its title and actions stay below it.
 **Signals:** `onNavigation(self)` when the navigation icon is clicked.
 
 **On scroll.** Material 3's top app bar rests in the surface color and takes the on-scroll container color while
-content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it: a
-later sibling, or one inside a sibling (a `Loader`'s page, a `Column` with a header above its list). It tells the bar
-whether it is scrolled away from its top; the bar eases to its color (a frame later: it renders first), its
-background under the status bar too. A view inside that one, or after it, doesn't count, nor one that scrolls only
-sideways or has `scrollable = false`; a bar with no such view after it rests.
+content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it that
+scrolls vertically (its content is taller than it): a later sibling, or one inside a sibling (a `Loader`'s page, a
+`Column` with a header above its list). It tells the bar whether it is scrolled away from its top; the bar eases to its
+color (a frame later: it renders first), its background under the status bar too. A view inside that one, or after
+it, doesn't count, nor one whose content fits (it doesn't hide a page after it), that scrolls only sideways or has
+`scrollable = false`; a bar with no such view after it rests.
 
 ```lua
 TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,

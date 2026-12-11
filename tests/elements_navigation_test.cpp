@@ -31,6 +31,7 @@ import imlui.test.headless_frame;
 import imlui.controls;
 import imlui.types.props;
 import imlui.widgets;
+import imlui.skin;
 import imlui.skin.material;
 
 using namespace imlui;
@@ -219,6 +220,20 @@ TEST_F(NavigationElementsTest, LinkDefaultsItsUrlToTheText) {
     expectNoErrors();
 }
 
+// A "##" in a control's text is text: the control shows (and is as wide as) all of it, not the part before it.
+TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
+    for (const char* type : {"Button", "Checkbox", "Switch", "RadioButton", "Chip", "Link"}) {
+        rects.clear();
+        run(std::format(R"(root = Probe {{ {0} {{ id = "cut{0}", "Issue number " }},
+                                           {0} {{ id = "whole{0}", "Issue number ##42" }} }})",
+                        type));
+        frames(2);
+        EXPECT_GT(rects[std::format("whole{}", type)].width(), rects[std::format("cut{}", type)].width() + 10.0f)
+            << type;
+    }
+    expectNoErrors();
+}
+
 TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
     run(R"(
         root = Probe {
@@ -280,6 +295,72 @@ TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigation) 
 
     click({b.min.x + 4.0f + 24.0f, b.min.y + 32.0f}); // the 48dp navigation icon button
     check("navigations == 1");
+    expectNoErrors();
+}
+
+// A title longer than its room is cut with an ellipsis: in the top row it ends 8dp before the first action (it ran
+// under the actions), below it (medium, large) 16dp before the bar's end; a centered title that doesn't fit between
+// the navigation icon and the actions starts after the icon instead. A short centered title stays centered.
+TEST_F(NavigationElementsTest, TopAppBarTitleIsCutToItsRoom) {
+    const ImU32 title = widgets::col(skin().topAppBarChrome(TopAppBarVariant::Small).title);
+    // The x range of the title's glyphs (right of the navigation icon's 56dp).
+    const auto titleSpan = [&](const Rect& bar) {
+        ImVec2 span{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawVert& v : list->VtxBuffer)
+                if (v.col == title && v.pos.x > bar.min.x + 54.0f && v.pos.y >= bar.min.y && v.pos.y <= bar.max.y) {
+                    span.x = std::min(span.x, v.pos.x);
+                    span.y = std::max(span.y, v.pos.x);
+                }
+        return span;
+    };
+    const std::string longTitle = "A title far too long for a bar this narrow, it goes on and on";
+    for (const char* variant : {"small", "center", "large"}) {
+        rects.clear();
+        run(std::format(R"(root = Probe {{ TopAppBar {{ id = "{0}Bar", variant = "{0}", navigationIcon = "menu",
+                                           width = 320, title = "{1}", Box {{ id = "{0}Action", w = 48 }} }} }})",
+                        variant, longTitle));
+        frames(2);
+        const Rect bar = rects[std::format("{}Bar", variant)];
+        const ImVec2 span = titleSpan(bar);
+        ASSERT_LT(span.x, span.y) << variant << ": no title drawn";
+        if (std::string_view{variant} == "large") {
+            EXPECT_LE(span.y, bar.max.x - 16.0f + 0.5f) << variant;
+        } else {
+            EXPECT_LE(span.y, rects[std::format("{}Action", variant)].min.x - 8.0f + 0.5f) << variant;
+            EXPECT_LT(span.x, bar.min.x + 56.0f + 4.0f) << variant << ": starts after the navigation icon";
+        }
+    }
+    rects.clear();
+    run(R"(root = Probe { TopAppBar { id = "shortBar", variant = "center", navigationIcon = "menu", width = 320,
+                                      title = "Short", Box { w = 48 } } })");
+    frames(2);
+    const ImVec2 span = titleSpan(rects["shortBar"]);
+    EXPECT_NEAR((span.x + span.y) * 0.5f, rects["shortBar"].center().x, 2.0f);
+    expectNoErrors();
+}
+
+// The content under a bar is the first view after it that scrolls vertically: one whose content fits (or that scrolls
+// only sideways) doesn't take the link from the scrolled page after it, which lifts the bar.
+TEST_F(NavigationElementsTest, TopAppBarLiftsOverTheFirstViewThatScrolls) {
+    run(R"(
+        root = Probe {
+            TopAppBar { id = "bar", title = "Page", width = 300, color = "#ff0000", scrolledColor = "#0000ff" },
+            ScrollView { id = "fits", width = 300, height = 60, Text { "fits" } },
+            ScrollView { id = "page", width = 300, height = 200, contentY = 200,
+                         Column { spacing = 0, Spacer { width = 100, height = 3000 } } },
+        })");
+    frames(60);
+    // The bar's background: the first vertex at its corner.
+    const ImVec2 corner = rects["bar"].min;
+    std::optional<ImU32> background;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (!background && v.pos.x == std::round(corner.x) && v.pos.y == std::round(corner.y)) background = v.col;
+    ASSERT_TRUE(background.has_value());
+    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(*background);
+    EXPECT_LT(c.x, 0.05f) << "the bar rests: a fitting view took its link";
+    EXPECT_GT(c.z, 0.95f);
     expectNoErrors();
 }
 

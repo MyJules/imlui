@@ -11,6 +11,7 @@ import imlui.theme.font_scope;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.widgets.labels;
 
 export namespace imlui {
 
@@ -56,7 +57,8 @@ void Link::render(Frame&) {
     const FontScope font{TextStyle::BodyLarge};
     const std::optional<Color> color = skin().linkColor();
     if (color) ImGui::PushStyleColor(ImGuiCol_TextLink, color->vec4());
-    ImGui::TextLinkOpenURL(m_text.c_str(), m_url.value_or(m_text).c_str());
+    // The text verbatim: ImGui's link would end it at a "##".
+    ImGui::TextLinkOpenURL(widgets::imguiText(m_text).c_str(), m_url.value_or(m_text).c_str());
     if (color) ImGui::PopStyleColor();
 }
 
@@ -66,9 +68,9 @@ const std::optional<std::string>& Link::url() const { return m_url; }
 void Link::setUrl(std::optional<std::string> url) { m_url = std::move(url); }
 
 std::optional<ImVec2> Link::intrinsicSize(const Frame&, float) {
-    // ImGui::TextLink's item: its label up to a "##" (TextLinkOpenURL draws one).
+    // ImGui::TextLink's item: its whole text (TextLinkOpenURL draws one).
     const FontScope font{TextStyle::BodyLarge};
-    return ImGui::CalcTextSize(m_text.c_str(), nullptr, true);
+    return ImGui::CalcTextSize(m_text.data(), m_text.data() + m_text.size());
 }
 
 } // namespace imlui

@@ -8,8 +8,10 @@
 // it sets as the default for the frame before its content renders (setDefaultScrollbars); bars when it has none. The
 // app picks per platform in Lua (`byPlatform { mobile = "overlay", default = "bars" }`): nothing here knows the OS.
 //
-// The thumb is drawn on the viewport's foreground draw list, clipped to the part of the view in sight: the content's
-// own child windows (a Box, a Card, a nested view) draw after the view's draw list, and would cover it there.
+// The thumb is drawn on a ViewOverlay (imlui.ui.view_overlay), clipped to the part of the view in sight: over the
+// content's own child windows (a Box, a Card, a nested view), which draw after the view's draw list and would cover it
+// there, and under the windows above the view (a dialog, a menu, a tooltip), which the viewport's foreground draw list
+// it was drawn on before painted it over.
 export module imlui.ui.scroll_indicator;
 
 import std;
@@ -19,6 +21,7 @@ import imlui.controls;
 import imlui.theme.dpi;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
+import imlui.ui.view_overlay;
 
 export namespace imlui {
 
@@ -110,17 +113,15 @@ void drawScrollIndicator(std::optional<Scrollbars> mode, float top) {
 
     ImRect inner = window->InnerRect;
     inner.Min.y = std::min(inner.Min.y + top, inner.Max.y);
-    ImRect clip = window->InnerClipRect;
-    clip.ClipWithFull(window->ClipRect);
-    if (clip.GetWidth() <= 0.0f || clip.GetHeight() <= 0.0f) return;
     const float thickness = dp(thicknessDp);
     const float margin = dp(marginDp);
     const bool both = max.x > 0.0f && max.y > 0.0f;
     ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_ScrollbarGrabHovered);
     color.w *= alpha;
     const ImU32 col = ImGui::GetColorU32(color);
-    ImDrawList* dl = ImGui::GetForegroundDrawList(window->Viewport);
-    dl->PushClipRect(clip.Min, clip.Max, false);
+    const ViewOverlay overlay;
+    ImDrawList* dl = overlay.drawList();
+    if (!dl) return;
     // Each thumb leaves the corner to the other one when both show.
     if (max.y > 0.0f) {
         const auto [y0, y1] = thumbSpan(inner.Min.y + margin, inner.Max.y - margin - (both ? thickness + margin : 0.0f),
@@ -134,7 +135,6 @@ void drawScrollIndicator(std::optional<Scrollbars> mode, float top) {
         const float y1 = inner.Max.y - margin;
         dl->AddRectFilled({x0, y1 - thickness}, {x1, y1}, col, thickness * 0.5f);
     }
-    dl->PopClipRect();
 }
 
 } // namespace imlui

@@ -74,7 +74,7 @@ bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) 
     for (const ImGuiCol hidden :
          {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(hidden, none);
-    const bool open = ImGui::BeginMenu(label);
+    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar(4);
@@ -235,7 +235,8 @@ void menuDivider() {
 bool beginMenu(const char* label, float minWidth) {
     pushMenuStyle();
     ImGui::PopStyleVar(); // keep the menubar's own item spacing
-    const bool open = ImGui::BeginMenu(label);
+    // ImGui draws the title (in a menu bar) or the row (in a menu): the text verbatim, a "##" in it too.
+    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
