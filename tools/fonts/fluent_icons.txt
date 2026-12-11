@@ -101,6 +101,7 @@ map
 maximize
 megaphone
 mic
+mic_off
 money
 more_circle
 more_horizontal
