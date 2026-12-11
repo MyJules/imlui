@@ -14,10 +14,11 @@ project(imlui_consumer LANGUAGES C CXX)
 # It sets its own output folder (out/), as an app may, and uses every helper: imlui_add_app,
 # imlui_set_warnings/_hardening, imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak
 # (src/pak/, consumer.pak). Added from source, it also builds its own C++ tests with imlui's GoogleTest
-# (consumer_gtest: imlui::gtest_main). Three small programs check the skins a program links (skins_check.cpp,
+# (consumer_gtest: imlui::gtest_main). Small programs check the skins a program links (skins_check.cpp,
 # imlui_set_skins): consumer_skins chooses both, Fluent first (its default design), consumer_material Material only and
-# consumer_fluent Fluent only, each with its skins' icon packs, and consumer_plain the app's own skin (imlui_skin's DIR
-# form: src/skin/, deriving from MaterialSkin) alone.
+# consumer_fluent Fluent only, each with its skins' icon packs, consumer_plain the app's own skin (imlui_skin's DIR
+# form: src/skin/, deriving from MaterialSkin) alone, consumer_no_skins `none` (it draws no UI), and, added from source,
+# consumer_ui_tests the app's choice (imlui_add_ui_tests' APP).
 #
 #   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
 #                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
@@ -84,6 +85,15 @@ if(NOT imlui_VERSION VERSION_EQUAL 0.1.0)
     message(FATAL_ERROR "imlui_VERSION is '${imlui_VERSION}'")
 endif()
 
+# The app's UI tests take its skins and packs (imlui_add_ui_tests' APP), declared before the app: they take them when
+# the app chooses. A stand-in runner (skins_check.cpp) checks it got the app's choice. imlui::testing only comes
+# with imlui added from source.
+if(TARGET imlui::testing)
+    add_executable(consumer_ui_tests skins_check.cpp)
+    target_compile_definitions(consumer_ui_tests PRIVATE CONSUMER_APP_TESTS=1)
+    imlui_add_ui_tests(consumer_ui_tests APP consumer LUA_DEFINITIONS NONE)
+endif()
+
 # imlui_add_app: the executable here (on Android it would be libmain.so and consumer_apk), linking imlui::imlui. ICON
 # is the Android launcher icon and, on Windows, the executable's icon (made by imlui's imlui_rc --png-ico). PERMISSIONS
 # adds a generated source (imlui::declarePermissions, before main), which main.lua checks: the names declared work, the
@@ -119,6 +129,12 @@ add_executable(consumer_plain skins_check.cpp)
 target_link_libraries(consumer_plain PRIVATE imlui::imlui)
 target_compile_definitions(consumer_plain PRIVATE CONSUMER_PLAIN_ONLY=1)
 imlui_set_skins(consumer_plain plain)
+
+# A program that links imlui and draws no UI: SKINS none, no skin and no icon pack.
+add_executable(consumer_no_skins skins_check.cpp)
+target_link_libraries(consumer_no_skins PRIVATE imlui::imlui)
+target_compile_definitions(consumer_no_skins PRIVATE CONSUMER_NO_SKINS=1)
+imlui_set_skins(consumer_no_skins none)
 
 # A program that chooses no skin: a configure error (the check at the end of the configure, cmake/ImluiSkins.cmake).
 if(IMLUI_CONSUMER_UNCHOSEN)

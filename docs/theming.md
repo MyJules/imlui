@@ -122,8 +122,10 @@ The first skin listed is the app's default design: a theme with no `design` draw
 that names it and shows the line to add; so does `imlui_add_app` without `SKINS` (unless the cache variable
 `IMLUI_SKINS` gives the list, e.g. `-DIMLUI_SKINS=material` for every app of a build; it is empty by default).
 `ICONS` adds packs besides the skins' (see [Icons](#icons)); `IMLUI_ICONS` is its default. The app's UI test
-executable is a program of its own: give `imlui_add_ui_tests` the app's list, in the same order
-(`imlui_add_ui_tests(my_app_uitests SKINS material)`, see [UI tests](ui-tests.md)). How it works:
+executable is a program of its own that takes the app's list, in the same order
+(`imlui_add_ui_tests(my_app_uitests APP my_app)`, see [UI tests](ui-tests.md)). A program that links imlui and draws
+no UI chooses `none` (`imlui_set_skins(my_tool none)`, see [Getting started](getting-started.md#2-srccmakeliststxt)).
+How it works:
 [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
 A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
@@ -744,7 +746,7 @@ An icon name belongs to an **icon pack**: an icon font with its codepoints, whos
 | Pack | Font | Names | Skin |
 |---|---|---|---|
 | `material` | Material Icons Round (`MaterialIconsRound-Regular.otf`, Apache 2.0, about 400 KB) | about 2,200: `"add"`, `"home"`, `"close"`, `"favorite_border"`, ... (browse them at <https://fonts.google.com/icons>, Round style) | Material |
-| `fluent` | a subset of Fluent UI System Icons Regular (`FluentSystemIcons-Regular.ttf`, MIT, about 90 KB) | 177: `"add"`, `"home"`, `"dismiss"`, `"chevron_down"`, `"checkmark"`, ... (listed below) | Fluent |
+| `fluent` | a subset of Fluent UI System Icons Regular (`FluentSystemIcons-Regular.ttf`, MIT, about 90 KB) | 178: `"add"`, `"home"`, `"dismiss"`, `"chevron_down"`, `"checkmark"`, ... (listed below) | Fluent |
 
 There is no translation between packs: `"close"` is Material Icons' close, and Fluent's is `"dismiss"`. A name both
 packs have (`"home"`, `"add"`, `"search"`) draws each pack's own glyph.
@@ -820,7 +822,7 @@ draw no other, so an app that links only its skins' packs draws its controls who
 [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
 `a3de63245b4fa49c30e20d9838593a105affe774`). Fluent draws each icon for a pixel size, so the bundled font has the 16,
 20 and 24px designs and a glyph takes the one nearest the pixels drawn (below 18px the 16, up to 22px the 20, else the
-24). The bundled font is a subset: the 17 icons the Fluent skin draws and 160 common ones for apps. An app under the
+24). The bundled font is a subset: the 17 icons the Fluent skin draws and 161 common ones for apps. An app under the
 Fluent design can use only these by Fluent's names, unless it adds a pack of its own (the whole Fluent font, re-encoded
 below U+10000, see [Adding an icon pack](extending.md#adding-an-icon-pack)). The bundled names:
 `add`, `add_circle`, `add_square`, `alert`, `alert_off`, `apps`, `archive`, `arrow_clockwise`, `arrow_down`,
@@ -836,7 +838,7 @@ below U+10000, see [Adding an icon pack](extending.md#adding-an-icon-pack)). The
 `eyedropper`, `fast_forward`, `filter`, `flag`, `flash`, `folder`, `folder_open`, `full_screen_maximize`,
 `full_screen_minimize`, `globe`, `grid`, `heart`, `history`, `home`, `image`, `image_off`, `info`, `key`, `keyboard`,
 `laptop`, `layer`, `lightbulb`, `link`, `list`, `location`, `lock_closed`, `lock_open`, `mail`, `mail_inbox`, `map`,
-`maximize`, `megaphone`, `mic`, `money`, `more_circle`, `more_horizontal`, `more_vertical`, `music_note_2`,
+`maximize`, `megaphone`, `mic`, `mic_off`, `money`, `more_circle`, `more_horizontal`, `more_vertical`, `music_note_2`,
 `navigation`, `next`, `note`, `number_symbol`, `open`, `options`, `paint_brush`, `paint_bucket`, `pause`, `people`,
 `people_team`, `person`, `person_add`, `person_circle`, `phone`, `pin`, `play`, `power`, `previous`, `print`,
 `prohibited`, `question_circle`, `re_order_dots_horizontal`, `rewind`, `save`, `search`, `send`, `server`, `settings`,

@@ -5,7 +5,9 @@
 // consumer_plain chooses the app's own skin (src/skin/, derived from MaterialSkin) alone, with Material's pack, and
 // gets Material's files with it (Roboto: linkedBaseSkins()) but not its design. Each also loads its default design's
 // text face from the linked skins' files and checks it is the design's font file (Roboto under Material and
-// "plain", Selawik under Fluent), not ImGui's own default font. Each exits with 0 when all of that holds.
+// "plain", Selawik under Fluent), not ImGui's own default font. consumer_ui_tests takes the app's choice (`material
+// fluent`, through imlui_add_ui_tests' APP): both, Material the default, both packs. consumer_no_skins chose `none`: no
+// skin, no pack, no default design, no font to load. Each exits with 0 when all of that holds.
 // tests/package/run.cmake runs them.
 import std;
 import imgui;
@@ -16,7 +18,7 @@ namespace {
 /// Whether the default design's Regular face, loaded from the linked skins' files (mountLinkedSkins(), what
 /// defaultConfig() adds to the library's), is `file` (its bytes' size: the atlas font made from that file), and not
 /// ImGui's default font.
-bool drawsWith(std::string_view file) {
+[[maybe_unused]] bool drawsWith(std::string_view file) { // unused by consumer_no_skins
     imlui::Resources resources;
     imlui::mountLinkedSkins(resources);
     const auto bytes = resources.read(std::string{"imlui:/fonts/"} + std::string{file});
@@ -47,12 +49,22 @@ int main() {
         linked.push_back(skin.name);
     const std::vector<std::string> skins = imlui::skinNames(); // registers them first (also done before main())
     const std::string_view design = imlui::theme().design;
-#if CONSUMER_MATERIAL_ONLY || CONSUMER_PLAIN_ONLY
+#if CONSUMER_NO_SKINS
+    // Nothing to draw with, so no face to load.
+    const bool none = skins.empty() && linked.empty() && design.empty() && packs.empty() && !imlui::hasAnySkin();
+    std::println("skins: none, icon packs: none{}", none ? "" : " (not the expected ones)");
+    return none ? 0 : 1;
+#else
+#if CONSUMER_MATERIAL_ONLY || CONSUMER_PLAIN_ONLY || CONSUMER_APP_TESTS
     constexpr std::string_view face = "Roboto-Regular.ttf";
 #else
     constexpr std::string_view face = "Selawik-Regular.ttf";
 #endif
-#if CONSUMER_MATERIAL_ONLY
+#if CONSUMER_APP_TESTS
+    const bool ok = skins == std::vector<std::string>{"fluent", "material"} &&
+                    linked == std::vector<std::string_view>{"material", "fluent"} && design == "material" &&
+                    packs == std::vector<std::string_view>{"material", "fluent"};
+#elif CONSUMER_MATERIAL_ONLY
     const bool ok = skins == std::vector<std::string>{"material"} &&
                     linked == std::vector<std::string_view>{"material"} && design == "material" &&
                     packs == std::vector<std::string_view>{"material"};
@@ -72,4 +84,5 @@ int main() {
                  ok ? "" : " (not the expected ones)");
     const bool drawn = drawsWith(face);
     return ok && drawn ? 0 : 1;
+#endif
 }

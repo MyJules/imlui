@@ -2546,7 +2546,7 @@ inline constexpr imlui::LinkedSkin linkedSkin{.name = "flat", .add = &addSkin, .
 imlui_skin(flat DIR skins/flat ICONS material LINKS imlui::skin_material)
 
 imlui_add_app(my_app main.cpp SKINS flat fluent) # flat first: the app's default design
-imlui_add_ui_tests(my_app_uitests SKINS flat fluent) # its UI tests draw with the same skins
+imlui_add_ui_tests(my_app_uitests APP my_app) # its UI tests draw with the same skins
 ```
 
 `imlui_skin(<name>)` makes the targets `imlui_skin_<name>_core` (the modules) and `imlui_skin_<name>` (what a program

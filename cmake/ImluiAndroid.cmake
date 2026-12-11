@@ -35,7 +35,8 @@
 #                     icon packs (imlui_set_skins, cmake/ImluiSkins.cmake): names declared with imlui_add_skin
 #                     (`material`, `fluent`, the app's own), the first being the app's default design (a theme with
 #                     no `design`). `SKINS fluent` registers Fluent alone. Without it, the cache variable IMLUI_SKINS
-#                     (default empty); no skin at all is a configure error. In a packed Android build the chosen skins'
+#                     (default empty); no skin at all is a configure error, and so is `none` (imlui_set_skins' choice
+#                     for a program that draws no UI: an app draws). In a packed Android build the chosen skins'
 #                     archives go into the APK's assets with the library's
 #       ICONS         on every platform: the icon packs the app links besides those of its skins (imlui_set_skins'
 #                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` adds Material Icons, for app

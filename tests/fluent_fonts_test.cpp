@@ -187,7 +187,9 @@ TEST_F(FluentFontsTest, BundlesTheCommonFluentIcons) {
                              "lock_closed",
                              "alert",
                              "question_circle",
-                             "image_off"})
+                             "image_off",
+                             "mic",
+                             "mic_off"})
         for (const float px : {16.0f, 20.0f, 24.0f}) {
             const unsigned code = iconPackCode("fluent", name, px);
             EXPECT_NE(code, 0u) << name << " " << px;

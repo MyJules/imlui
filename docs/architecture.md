@@ -2226,6 +2226,16 @@ once per build tree while the tree holds programs with different skins (the test
   `$<$<AND:<program>,$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>>:$<TARGET_PROPERTY:imlui_no_skins_chosen_see_imlui_set_skins,TYPE>>`
   (in a link interface, `$<TARGET_PROPERTY:prop>` is the property of the program being linked) names a target that
   doesn't exist, so generating fails with that name. The installed `imlui::imlui` carries the same expression.
+- `imlui_set_skins(<target> none)` is a choice too (`IMLUI_SKINS_CHOSEN` set, `IMLUI_SKINS` `none`), for a program
+  that links imlui and draws no UI: its generated `linkedSkins()`, `linkedBaseSkins()` and `linkedIconPacks()` are
+  empty arrays, and it links no skin's or pack's target, so neither their code nor their files (nor their archives,
+  in an APK). Nothing is registered, `defaultDesign()` stays `""` and `hasAnySkin()` is false. What needs a skin then
+  says so rather than draw with none: the `Renderer`'s root `render()` reports `noSkinsError("a frame")` ("this
+  program was built with SKINS none ...") once per renderer and draws nothing, `theme {}` (native `setTheme`) reports
+  it instead of an unknown design (`schemeFor`, which sets no theme, doesn't), `Engine::run()` logs it, ends what the
+  host started (background pool, posted work, C++ timers) and returns 1 before opening a window, and `skin()` logs it
+  once and gives the `NullSkin`. `none` with a skin or with `ICONS` is a configure error, `imlui_add_app` and
+  `imlui_add_ui_tests` don't take it, and no skin may be declared as `none` (nor `all`).
 - `defaultConfig()` adds `linkedSkinPackages()` after the library's own packages, and the test harnesses mount them
   (`mountLinkedSkins()`), so the skin's fonts are at their usual names (`imlui:/fonts/Selawik-Regular.ttf`) in every
   mode: embedded, from the source folder in a dev build, or from `imlui_skin_fluent.pak` in a packed one (which
@@ -2246,17 +2256,29 @@ the cache variable `IMLUI_SKINS` (default empty); no skin at all is an error. A 
 `imlui_set_skins(<target> ...)` itself. imlui declares `material` (`imlui_skin_material`, `imlui.skin.material.linked`,
 `imlui::material::linkedSkin`, `ICONS material`) and `fluent` (`imlui_skin_fluent`, `imlui.skin.fluent.linked`,
 `imlui::fluent::linkedSkin`, `ICONS fluent`), the installed package's generated `imluiAddons.cmake` the same with
-`imlui::skin_material` and `imlui::skin_fluent`. `imlui_add_ui_tests` takes `SKINS` too (else the target's own choice,
-else `IMLUI_SKINS`): an app's UI test executable is a program of its own. imlui's own test programs name `material
-fluent`, except `imlui_material_only_tests` (`material`) and `imlui_fluent_only_tests` (`fluent`).
+`imlui::skin_material` and `imlui::skin_fluent`. An app's UI test executable is a program of its own:
+`imlui_add_ui_tests(<target> APP <app>)` gives it the app's choice, the app target's `IMLUI_SKINS` and `IMLUI_ICONS`
+(the pack list keeps its order: the skins' packs come first in both), else it takes `SKINS` and `ICONS` (else the
+target's own choice, else `IMLUI_SKINS`). When the app hasn't chosen at the call (made later, in a directory added
+later, or choosing with `imlui_set_skins` after it), the test target is put on a global list, and `_imlui_set_skins`
+of the app gives it the app's choice when the app chooses: in the app's directory, which sees the skins' and packs'
+targets (the top-level directory doesn't see the imported ones of an imlui found by a `find_package()` in a
+subdirectory; `target_link_libraries` from another directory looks its names up in the calling one). The generated
+sources still go to the test target's own binary folder. A UI test target that is another's `APP` passes its choice
+on the same way, so chains resolve in order. The checks for programs without skins skip the targets still waiting;
+the top-level one reports a target still waiting at the end of the configure, following its chain of `APP`s to the
+cause (no such target, no skins chosen, a cycle). imlui's own test programs name `material
+fluent`, except `imlui_material_only_tests` (`material`), `imlui_fluent_only_tests` (`fluent`) and
+`imlui_no_skins_tests` (`none`). `tests/cmake_skins/` checks the choices at configure time on stand-in targets
+(`cmake_skins.*`, label `cmake`).
 
 **What a program shows of the skins it left out.** Built with `SKINS material`: `hasSkin("fluent")` is false,
 `skinNames()` and `ui.skins()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
 `unknown design 'fluent' (registered: 'material'; ...): using 'material'` and keeps the default, and `imlui:/fonts/`
 holds no Selawik. Built with `SKINS fluent`: no `"material"` skin or design, Fluent is the default design (a theme
 with no `design` draws Fluent), no Roboto and no Material Icons, and no `md::` control nor `MaterialSkin` in the
-executable. `imlui_material_only_tests` and `imlui_fluent_only_tests` check
-them.
+executable. Built with `none`: no skin, design or icon pack at all, and a frame or theme is the SKINS none error.
+`imlui_material_only_tests`, `imlui_fluent_only_tests` and `imlui_no_skins_tests` check them.
 
 ### Icon packs
 

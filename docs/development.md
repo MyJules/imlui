@@ -586,8 +586,16 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   (`tests/fluent_only/fluent_only_test.cpp`, `imlui_set_skins(... fluent)`), checks a program that links Fluent's skin
   and pack only: Fluent the one design and the default (a theme with no `design` draws Fluent), `"material"` an
   unknown design, no Material Icons in its files or in `defaultConfig()`'s, every control icon from Fluent's glyphs, a
-  name only Material has drawn as a placeholder. `ctest` runs all three. `icon_packs_test.cpp`
-  checks the resolution order, qualified names, a skin switch and the placeholder and its warning.
+  name only Material has drawn as a placeholder. A fourth, `imlui_no_skins_tests` (`tests/no_skins/no_skins_test.cpp`,
+  `imlui_set_skins(... none)`), checks a program that draws no UI: empty linked lists, no skin or design registered,
+  scripts that run, and a frame, a theme, `skin()` and `Engine::run()` giving the "built with SKINS none" error.
+  `ctest` runs all four. `icon_packs_test.cpp` checks the resolution order, qualified names, a skin switch and the
+  placeholder and its warning. The CMake side of the choice is checked at configure time by `tests/cmake_skins/`: a
+  stand-in project that includes imlui's CMake helpers with INTERFACE targets for imlui, `imlui::testing` and two
+  skins and three packs, configured once per case (`cmake_skins.<case>`, label `cmake`, a few seconds each) by
+  `run.cmake`: `imlui_add_ui_tests`' `APP` (an app chosen before the call; one made later in another directory with
+  `imlui_add_app`; a chain of two `APP`s; imported stand-ins seen only in a subdirectory, as an installed imlui found
+  there), `SKINS none`, and each of their configure errors, matched by text.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -1299,10 +1307,13 @@ Added as source (`package.subdirectory`, `package.fetchcontent`), the consumer a
 `IMLUI_BUILD_TESTS`; its `CMakeLists.txt` checks that imlui's GoogleTest targets are `EXCLUDE_FROM_ALL` there (built
 only because the test links them), and `run.cmake` runs it and expects `[  PASSED  ] 1 test.`.
 
-In every mode the consumer also builds three programs from `skins_check.cpp` that check the skins a program links
+In every mode the consumer also builds programs from `skins_check.cpp` that check the skins a program links
 (`imlui_set_skins`): `consumer_skins` chooses `fluent material` (both registered, Fluent the default design, both icon
-packs), `consumer_material` Material only and `consumer_fluent` Fluent only (no Material design or icons).
-`run.cmake` runs them and expects 0. The consumer app itself names `SKINS material fluent`. With imlui added by
+packs), `consumer_material` Material only, `consumer_fluent` Fluent only (no Material design or icons),
+`consumer_plain` the app's own skin, and `consumer_no_skins` `none` (no skin, design or pack). Added as source, it
+also builds `consumer_ui_tests`, declared before the app with `imlui_add_ui_tests(consumer_ui_tests APP consumer)`, which
+must take the app's `SKINS material fluent` when `imlui_add_app` chooses them (Material the default, both packs). `run.cmake`
+runs them and expects 0. The consumer app itself names `SKINS material fluent`. With imlui added by
 `add_subdirectory` or `find_package`, `run.cmake` also configures the consumer in a folder of its own with
 `IMLUI_CONSUMER_UNCHOSEN=ON`, which adds `consumer_unchosen`, a plain `add_executable` linking `imlui::imlui` without
 choosing: the configure must fail with the error that names it and shows `imlui_set_skins(consumer_unchosen
