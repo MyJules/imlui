@@ -1,7 +1,8 @@
 // Fluent divider: a 1dp neutralStroke2 line across `width` (0: the available width), with Skin::divider's insets and
 // size. Inside a menu (a popup window but a modal: a menu, a submenu, a dropdown) it is Fluent 2's MenuDivider: the
 // line runs across the whole menu, its sides included, with 4dp and the menu list's 2dp gap above and below it (11dp
-// with the rows' half gaps: the line 5dp from the top), and the insets don't apply.
+// with the rows' half gaps: the line 5dp from the top), and the insets don't apply. verticalDivider() is Fluent 2's
+// vertical Divider: the same line down `height`, in a menu too.
 export module imlui.skin.fluent.divider;
 
 import std;
@@ -19,6 +20,10 @@ export namespace imlui::fluent {
 void divider(const Look& look, float insetStart, float insetEnd, float width);
 /// The size of divider() `width` wide: 1dp high (in a menu, menuDividerHeight).
 [[nodiscard]] ImVec2 dividerSize(const Look& look, float width);
+/// Draws a vertical divider `height` high, inset from the top and the bottom (dp).
+void verticalDivider(const Look& look, float insetTop, float insetBottom, float height);
+/// The size of verticalDivider() `height` high: 1dp wide.
+[[nodiscard]] ImVec2 verticalDividerSize(const Look& look, float height);
 
 /// A divider's height in a menu, dp, and where its line lies from its top.
 inline constexpr float menuDividerHeight = 11.0f;
@@ -64,6 +69,16 @@ void divider(const Look& look, float insetStart, float insetEnd, float width) {
     ImGui::Dummy(size);
     draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y,
                 look.colors.neutralStroke2, size.y);
+}
+
+ImVec2 verticalDividerSize(const Look&, float height) { return {dp(1), std::max(0.0f, height)}; }
+
+void verticalDivider(const Look& look, float insetTop, float insetBottom, float height) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 size = verticalDividerSize(look, height);
+    ImGui::Dummy(size);
+    draw::vLine(ImGui::GetWindowDrawList(), p.x, p.y + dp(insetTop), p.y + size.y - dp(insetBottom),
+                look.colors.neutralStroke2, size.x);
 }
 
 } // namespace imlui::fluent

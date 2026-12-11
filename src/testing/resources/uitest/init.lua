@@ -31,7 +31,8 @@
       uitest.step()           resumes it; returns
                                 "frames", n     render n frames, then step again
                                 "idle", seconds advance the clock by `seconds` without rendering, render one frame,
-                                                step again
+                                                step again (headless, a frame the app asked for right away is
+                                                rendered first, within the `seconds`, when they hold a frame)
                                 "pass"
                                 "fail", message the file:line of the failing call and why; for an unexpected error,
                                                 the error and a traceback

@@ -200,6 +200,8 @@ public:
     void tooltip(std::string_view s, TooltipAppearance appearance) const override;
     void divider(float insetStart, float insetEnd, float width) const override;
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
+    void verticalDivider(float insetTop, float insetBottom, float height) const override;
+    [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
     void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
     void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const override;
@@ -428,6 +430,10 @@ void FluentSkin::divider(float insetStart, float insetEnd, float width) const {
     fluent::divider(look(), insetStart, insetEnd, width);
 }
 ImVec2 FluentSkin::dividerSize(float width) const { return fluent::dividerSize(look(), width); }
+void FluentSkin::verticalDivider(float insetTop, float insetBottom, float height) const {
+    fluent::verticalDivider(look(), insetTop, insetBottom, height);
+}
+ImVec2 FluentSkin::verticalDividerSize(float height) const { return fluent::verticalDividerSize(look(), height); }
 void FluentSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
     fluent::tableHeaderCell(look(), text, rowH, o);
 }

@@ -235,9 +235,13 @@ without them and the script registers them again; a reload that fails puts them 
 registered in C++ are never touched.
 
 **Listing them.** `designs()` (`ui.designs()`) gives every name a theme accepts, sorted by name, as `{ name, label,
-base, skin }` (`base` nil for a skin): `{ { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
+base, skin, dark, source }` (`base` nil for a skin): `{ { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
 "material", label = "Material", skin = "material" }, { name = "ocean", label = "Ocean", base = "material", skin =
-"material" } }`. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
+"material", dark = "system", source = "app:/main.lua" } }`. `dark` is the design's default mode, the mode of a theme
+with no `dark` of its own (`true`, `false` or `"system"`; nil when the design has none, as Material and Fluent: a
+theme is then dark); `source` is the script that registered a Lua design (its full resource name; nil for a design
+registered in C++, or when the registering script isn't known: a tail call `return registerDesign(...)`, a chunk from
+`load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
 would have.
 
 **Under Fluent.** A design built on `"fluent"` draws with Fluent's skin (the same instance: switching between them

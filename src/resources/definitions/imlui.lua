@@ -727,6 +727,8 @@ function registerDesign(name, t) end
 ---@field label string Its label, else its name.
 ---@field base? string The design it was built on; nil for a skin.
 ---@field skin string The skin that draws it.
+---@field dark? boolean|"system" Its default mode, the mode of a theme with no `dark` of its own (a design table's `dark`); nil when it has none.
+---@field source? string The script that registered it (a full resource name, `app:/main.lua`); nil for a design registered in C++, or when the registering script isn't known (a tail call, a chunk from `load()` or C++).
 
 ---Every name `theme { design = ... }` accepts, sorted by name: the skins and the designs registered from Lua.
 ---@return DesignInfo[]
@@ -1132,7 +1134,7 @@ function culling() end
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
 ---@field skins fun(): string[]
----@field registerDesign fun(name: string, t: DesignTable, script?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name of the registering script; relative font names resolve against its folder.
+---@field registerDesign fun(name: string, t: DesignTable, script?: string, source?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name relative font names resolve against (its folder); `source`: the registering script, what `designs()` reports (nil: not known).
 ---@field designs fun(): DesignInfo[]
 ---@field designFollowsSystem fun(name?: string): boolean Whether design `name` (nil: the default one) gives a theme with no `dark` the OS's mode.
 ---@field iconPacks fun(): string[]

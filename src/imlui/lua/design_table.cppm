@@ -35,21 +35,26 @@ export namespace imlui::luaui {
 /// Registers the design table at `idx` under `name` (the Lua `registerDesign(name, t)`): checks the call, builds the
 /// Design on its base (designFromTable's rules, docs/theming.md "Designs from Lua"), registers it with the theme layer
 /// (registerDesign()) and its base's skin under its name (registerSkinAlias()), and remembers it as the script's.
-/// Relative font names resolve against the folder of `script`. A field's problem is reported (reportError()) and the
+/// Relative font names resolve against the folder of `script`; `source` is the script that registered it
+/// (luaDesignSource(); "": not known). A field's problem is reported (reportError()) and the
 /// field skipped; the error of a problem with the call itself is returned, and nothing is registered.
 std::expected<void, std::string> registerLuaDesign(lua::State* state, int idx, std::string_view name,
-                                                   std::string_view script);
+                                                   std::string_view script, std::string_view source);
 
 /// Whether `name` is a design a script registered (registerLuaDesign()).
 [[nodiscard]] bool isLuaDesign(std::string_view name);
 /// The Lua designs' names, in the order they were first registered.
 [[nodiscard]] std::vector<std::string> luaDesignNames();
+/// The script that registered Lua design `name` (registerLuaDesign()'s `source`, a full resource name); none for a C++
+/// design, an unknown name, or a design whose registering script isn't known.
+[[nodiscard]] std::optional<std::string> luaDesignSource(std::string_view name);
 
 /// The Lua designs, saved by saveLuaDesigns(): each one's name, Design and skin.
 struct SavedLuaDesign {
     std::string name;
     Design design;
     std::string skin;
+    std::string script; ///< luaDesignSource()
 };
 using SavedLuaDesigns = std::vector<SavedLuaDesign>;
 /// A copy of every Lua design, to put back with restoreLuaDesigns().
@@ -82,6 +87,13 @@ std::vector<std::string>& luaDesignOrder() {
     static std::vector<std::string> order;
     std::erase_if(order, [](const std::string& name) { return hasSkin(name); });
     return order;
+}
+
+/// The script each Lua design was registered from, by name (luaDesignSource()): as many as the Lua designs, cleared
+/// with them.
+std::map<std::string, std::string, std::less<>>& luaDesignScripts() {
+    static std::map<std::string, std::string, std::less<>> scripts;
+    return scripts;
 }
 
 /// `base`'s chain of bases (`base`, its base, ...) names `name`: `name` built on `base` would be its own ancestor.
@@ -353,11 +365,12 @@ std::string knownDesigns() {
     return out;
 }
 
-/// Registers a Lua design and its skin alias, remembering it.
-void addLuaDesign(const std::string& name, Design design, std::string_view skinName) {
+/// Registers a Lua design and its skin alias, remembering it and the script it came from.
+void addLuaDesign(const std::string& name, Design design, std::string_view skinName, std::string_view script) {
     registerDesign(name, std::move(design));
     (void)registerSkinAlias(name, skinName);
     if (!std::ranges::contains(luaDesignOrder(), name)) luaDesignOrder().push_back(name);
+    luaDesignScripts().insert_or_assign(name, std::string{script});
 }
 
 } // namespace
@@ -365,7 +378,7 @@ void addLuaDesign(const std::string& name, Design design, std::string_view skinN
 std::span<const std::string_view> designFields() { return designFieldNames; }
 
 std::expected<void, std::string> registerLuaDesign(lua::State* state, int idx, std::string_view name,
-                                                   std::string_view script) {
+                                                   std::string_view script, std::string_view source) {
     idx = lua::absindex(state, idx);
     lua::StackGuard guard{state};
     if (!isDesignName(name))
@@ -391,7 +404,7 @@ std::expected<void, std::string> registerLuaDesign(lua::State* state, int idx, s
         return std::unexpected{std::format("{}.base: '{}' {}; a design can't be its own ancestor", where, baseName,
                                            baseName == name ? "is this design" : std::format("is built on '{}'", name))};
     Design design = designFromTable(state, idx, name, baseName, script);
-    addLuaDesign(std::string{name}, std::move(design), *skinName);
+    addLuaDesign(std::string{name}, std::move(design), *skinName, source);
     return {};
 }
 
@@ -399,10 +412,20 @@ bool isLuaDesign(std::string_view name) { return std::ranges::contains(luaDesign
 
 std::vector<std::string> luaDesignNames() { return luaDesignOrder(); }
 
+std::optional<std::string> luaDesignSource(std::string_view name) {
+    if (!isLuaDesign(name)) return std::nullopt;
+    const auto& scripts = luaDesignScripts();
+    const auto it = scripts.find(name);
+    if (it == scripts.end() || it->second.empty()) return std::nullopt;
+    return it->second;
+}
+
 SavedLuaDesigns saveLuaDesigns() {
     SavedLuaDesigns saved;
     for (const std::string& name : luaDesignOrder())
-        if (hasDesign(name)) saved.push_back({name, designFor(name), skinOf(name).value_or(std::string{})});
+        if (hasDesign(name))
+            saved.push_back({name, designFor(name), skinOf(name).value_or(std::string{}),
+                             luaDesignSource(name).value_or(std::string{})});
     return saved;
 }
 
@@ -412,12 +435,13 @@ void clearLuaDesigns() {
         (void)removeSkinAlias(name);
     }
     luaDesignOrder().clear();
+    luaDesignScripts().clear();
 }
 
 void restoreLuaDesigns(SavedLuaDesigns saved) {
     clearLuaDesigns();
     for (SavedLuaDesign& s : saved)
-        if (!s.skin.empty() && hasSkin(s.skin)) addLuaDesign(s.name, std::move(s.design), s.skin);
+        if (!s.skin.empty() && hasSkin(s.skin)) addLuaDesign(s.name, std::move(s.design), s.skin, s.script);
 }
 
 } // namespace imlui::luaui

@@ -198,6 +198,8 @@ public:
     void tooltip(std::string_view, TooltipAppearance) const override {}
     void divider(float, float, float) const override {}
     ImVec2 dividerSize(float) const override { return {}; }
+    void verticalDivider(float, float, float) const override {}
+    ImVec2 verticalDividerSize(float) const override { return {}; }
     void tableHeaderCell(std::string_view, float, const TableHeaderOptions&) const override {}
     void tableCell(std::string_view, float, std::optional<Color>, float) const override {}
     void chart(const char*, const std::vector<float>&, const ChartOptions&) const override {}

@@ -1953,7 +1953,7 @@ Elements don't draw their controls themselves. They call the **active skin**: `s
 | Lists and menus | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem` (`MenuItemOptions`), `beginMenu`/`endMenu` (menu-bar menus and submenus), `beginSplitMenu` (a `split` submenu's row, `SplitMenuResult`; `endMenu` after it), `beginAnchoredMenu`/`endAnchoredMenu` (a `menu` prop's dropdown) |
 | Navigation | `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `navigationBarSize` (the NavigationBar's container), `beginModalDrawer`/`endModalDrawer` |
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
-| Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
+| Others | `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize` (a `Divider` with `vertical`), `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); `MaterialSkin`'s forwards make them the `md::` widgets' tokens for the call |
 | Focus | `focusRing(dl, a, b, radius)`: the focus indicator the renderer draws around an element with a pointer prop (Material's ring, Fluent's `drawFocusRect`) |
 | Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming`, `dialogActionsChrome` ([Element chrome](extending.md#element-chrome)) |
@@ -2396,7 +2396,7 @@ cleanly:
 |---|---|
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize`, `refreshIndicator`/`refreshIndicatorSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
 | (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize` (the module `inputs`), `calendar`/`calendarSize`, `datePopup`, `timePopup` (the module `calendar`) |
-| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
+| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
 | (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
 
 **Steps for one control family** (say the checkbox and radio, in group A):
@@ -2770,7 +2770,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.snackbar` | `snackbar` |
 | `imlui.skin.material.chart` | `chart` |
 | `imlui.skin.material.table` | `tableHeaderCell`, `tableCell` |
-| `imlui.skin.material.divider` | `tooltip`, `divider`, `dividerSize` |
+| `imlui.skin.material.divider` | `tooltip`, `divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` |
 
 ### Skin (`src/imlui/skin/`)
 
@@ -2818,7 +2818,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (Fluent 2's Dialog, its exit motion and backdrop fade), its metrics |
 | `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel`, `toastIntentIcon`, `toastIntentColor` (Fluent 2's Toast: v9's ToastTitle / ToastBody and intents) |
 | `imlui.skin.fluent.tooltip` | `fluent::tooltip`, `tooltipColors` (+ `TooltipColors`) (Fluent 2's Tooltip, `normal` and `inverted`) |
-| `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
+| `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
 | `imlui.skin.fluent.table` | `fluent::tableHeaderCell`, `tableCell` |
 | `imlui.skin.fluent.chart` | `fluent::chart`, `chartSize` |
 

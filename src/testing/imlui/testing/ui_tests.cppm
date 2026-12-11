@@ -34,6 +34,7 @@ import lua;
 import imlui.app.config;
 import imlui.app.engine;
 import imlui.log;
+import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.platform.graphics_api;
 import imlui.platform.process;
@@ -53,6 +54,7 @@ import imlui.types.element;
 import imlui.types.registry;
 import imlui.types.script_object;
 import imlui.types.type_info;
+import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.skin.linked;
 import imlui.theme.linked_icons;
@@ -252,6 +254,13 @@ constexpr std::string_view hostName = "__uitest_host";
 constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); native.injectFileDialogs(true); "
                                           "native.injectClipboard(true); "
                                           "require('uitest.clock').install()";
+
+/// The designs as a new process has them, before an app loads: the ones registered in C++, none from Lua, as the
+/// host's reload clears them (HostSettings::reload). The runner loads the app once to list a file's tests and again for
+/// every test, in one process; designs an earlier load registered (registerDesign) would still be there, so a later
+/// load couldn't tell the designs it adds. The theme is the default already: a harness puts it back when its test
+/// changed it (HeadlessFrame), and the Engine starts from it.
+void freshDesignState() { luaui::clearLuaDesigns(); }
 
 /// The Lua global of t:snapshot's side (Snapshots), registered in every test's state (headless only).
 constexpr std::string_view snapshotsName = "__uitest_snapshots";
@@ -662,6 +671,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         out.message = "can't create a storage folder for the test";
         return out;
     }
+    freshDesignState();
     // t:snapshot's side (imlui.testing.snapshots): the frame it asks for is drawn on the CPU right after its Render.
     const auto snapshots = std::make_shared<Snapshots>(snapshotSettings(test));
     HeadlessFrame* frame = nullptr;
@@ -781,7 +791,20 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         } else if (what == "idle") {
             if (!(amount >= 0.0))
                 return fail("uitest.step: \"idle\" needs a number of seconds >= 0, got '" + step.text + "'");
-            h.advanceTime(amount);
+            // A frame the app asked for as soon as possible (a handler changed its state, input's settle period, a
+            // moving animation) is rendered first, at the frame rate, as the Engine's loop renders it before it
+            // sleeps; the idle is what is left of the wait. Idling over it made the long frame after the idle the
+            // one a transition starts in, which steps a value at rest by at most imlui.runtime.animation's
+            // idleStepCap: a BottomSheet its own button closed then slid out over 30 more frames, its scrim taking
+            // the clicks meant for the page. A wait shorter than a frame has no room for it: it idles, as before,
+            // so the clock moves by the wait and a frame either way.
+            if (amount >= static_cast<double>(h.deltaTime()) && frameRequested()) {
+                const double before = h.time();
+                if (!renderFrame()) return frameFailure();
+                h.advanceTime(std::max(0.0, amount - (h.time() - before)));
+            } else {
+                h.advanceTime(amount);
+            }
             if (!renderFrame()) return frameFailure();
         } else {
             return fail("uitest.step: unknown step '" + what + "'");
@@ -910,6 +933,9 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                          }};
     int windowError = 0;
     if (session.hasTest()) {
+        // Listing the tests loaded the app headless; the window's first load starts as a new process's (the driver's
+        // reloads clear them for the tests after, HostSettings::reload).
+        freshDesignState();
         // The Engine as an app's host makes it, with the watch mode's driver for its entry script: the library's files
         // and the linked skins' (and the test library's, with the driver), the app's and the tests'. No hot reload:
         // the driver reloads.

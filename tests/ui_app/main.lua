@@ -8,9 +8,11 @@ counter = state { count = 0, name = "" }
 picks = state { picked = "", more = false }
 fruits = { "Apple", "Banana", "Cherry" }
 
--- For the overlays' tests (tests/overlay_test.lua): a Dialog and a ModalNavigationDrawer, opened by the tests through
--- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
-overlays = state { dialog = false, drawer = false, about = false, board = false, answer = "", went = "", link = "" }
+-- For the overlays' tests (tests/overlay_test.lua): a Dialog, a ModalNavigationDrawer and a BottomSheet, opened by the
+-- tests through this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
+overlays = state {
+    dialog = false, drawer = false, about = false, board = false, sheet = false, answer = "", went = "", link = "",
+}
 
 -- For the drag and drop tests (tests/drag_test.lua): a task dragged to a column, in a Dialog for the same reason.
 board = state { dropped = "", full = false }
@@ -118,6 +120,10 @@ return ApplicationWindow {
         ModalNavigationDrawer {
             id = "drawer", open = bind(overlays, "drawer"),
             NavigationItem { text = "Settings", icon = "settings", onClicked = function() overlays.went = "settings" end },
+        },
+        BottomSheet {
+            id = "sheet", open = bind(overlays, "sheet"),
+            Button { id = "sheetDone", "Done", onClicked = function() overlays.sheet = false end },
         },
     },
 }

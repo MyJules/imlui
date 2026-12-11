@@ -214,6 +214,8 @@ public:
     void advanceTime(double seconds);
     /// The simulated app clock's time (clockTime()).
     [[nodiscard]] double time() const;
+    /// How far a frame advances the clock (Options::deltaTime), seconds.
+    [[nodiscard]] float deltaTime() const { return m_options.deltaTime; }
 
     /// The C++ instance of the typed element held by `name` in the script environment, synced (like a
     /// parent's Frame::Child::as<T>()); nullptr when it isn't a T.

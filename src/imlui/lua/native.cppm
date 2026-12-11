@@ -386,35 +386,38 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
-    // registerDesign(name, t, script) -> true, or false and the error of a call that registers nothing (a bad name,
+    // registerDesign(name, t, script, source) -> true, or false and the error of a call that registers nothing (a bad name,
     // not a table, an unknown base, a C++ design's name): a design built on a registered one, drawn by its base's skin
-    // (imlui.lua.design_table). Argument 3: the script that registered it, for relative font names. ui.registerDesign
+    // (imlui.lua.design_table). Argument 3: the script relative font names resolve against; 4: the script that
+    // registered it (designs()' `source`), nil when not known. ui.registerDesign
     // raises the error at its caller and applies the theme again when it names the design.
     {"registerDesign",
      [](lua::State* state) -> int {
          if (lua::type(state, 1) != lua::Type::String) lua::error(state, "registerDesign expects a design name");
          const std::string name{lua::tostring(state, 1)};
          const std::string_view script = lua::type(state, 3) == lua::Type::String ? lua::tostring(state, 3) : "";
+         const std::string_view source = lua::type(state, 4) == lua::Type::String ? lua::tostring(state, 4) : "";
          if (!hasAnySkin()) {
              lua::pushboolean(state, false);
              lua::pushstring(state, std::format("registerDesign('{}'): {}", name, noSkinsError("a design")));
              return 2;
          }
-         const std::expected<void, std::string> done = registerLuaDesign(state, 2, name, script);
+         const std::expected<void, std::string> done = registerLuaDesign(state, 2, name, script, source);
          lua::pushboolean(state, done.has_value());
          if (done) return 1;
          lua::pushstring(state, done.error());
          return 2;
      }},
-    // designs() -> { { name, label, base, skin }, ... }, sorted by name: every name `theme { design = ... }` accepts,
-    // the skins (no base) and the designs built on them (Lua's registerDesign).
+    // designs() -> { { name, label, base, skin, dark, source }, ... }, sorted by name: every name `theme { design = ... }`
+    // accepts, the skins (no base) and the designs built on them (Lua's registerDesign). `dark`: the design's default
+    // mode (true, false, "system"; nil: none); `source`: the script that registered a Lua design (nil: a C++ one).
     {"designs",
      [](lua::State* state) -> int {
          const std::vector<DesignName> names = designNames();
          lua::createtable(state, static_cast<int>(names.size()), 0);
          for (std::size_t i = 0; i < names.size(); ++i) {
              const DesignName& d = names[i];
-             lua::createtable(state, 0, 4);
+             lua::createtable(state, 0, 6);
              lua::pushstring(state, d.name);
              lua::setfield(state, -2, "name");
              lua::pushstring(state, d.label);
@@ -425,6 +428,17 @@ constexpr NativeFn nativeFns[] = {
              }
              lua::pushstring(state, d.skin);
              lua::setfield(state, -2, "skin");
+             if (const std::optional<DesignMode> mode = hasDesign(d.name) ? designFor(d.name).mode : std::nullopt) {
+                 if (*mode == DesignMode::System)
+                     lua::pushstring(state, "system");
+                 else
+                     lua::pushboolean(state, *mode == DesignMode::Dark);
+                 lua::setfield(state, -2, "dark");
+             }
+             if (const std::optional<std::string> source = luaDesignSource(d.name)) {
+                 lua::pushstring(state, *source);
+                 lua::setfield(state, -2, "source");
+             }
              lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
          }
          return 1;

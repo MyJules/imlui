@@ -36,7 +36,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 115 UI tests.;[  PASSED  ] 115 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 118 UI tests.;[  PASSED  ] 118 tests." "-DNOT_LINES=FAILED"
                  "-DERR_LINES=watch mode: setUp mounted late:/ <- directory"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set(failing_lines

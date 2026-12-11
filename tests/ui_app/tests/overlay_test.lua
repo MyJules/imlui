@@ -47,3 +47,18 @@ test("a drawer's item is clicked", function(t)
     t:click({ text = "Settings", within = "drawer" })
     expect(overlays.went):eq("settings")
 end)
+
+-- The frame its button asked for is rendered before the wait idles (the runner's "idle" step), so the sheet slides out
+-- during the wait: it started in the long frame after it and slid out over 30 more, its scrim taking the next click.
+test("a click after a bottom sheet closed by its own button lands", function(t)
+    overlays.sheet = true
+    expect("sheet"):visible()
+    t:wait(400)
+    t:click("sheetDone")
+    expect(overlays.sheet):eq(false)
+    t:wait(400)
+    expect("sheet"):hidden()
+    local before = counter.count
+    t:click("increment")
+    expect(counter.count):eq(before + 1)
+end)
