@@ -210,11 +210,16 @@ Three findings, in the order the work goes:
    0.39 MB. Store a property as data (its member pointers, and one function per value type shared by every element)
    so the per-element cost goes. No change to apps or to element code beyond the registration calls. Expected:
    about -1.5 MB for every app, and faster builds.
-2. **SDL without its dynamic API.** SDL's dynamic-API table (`SDL_dynapi.c`) refers to every SDL function, so the
-   linker keeps all of SDL, the subsystems switched off included: 567 KB of blitters, YUV conversion and image
-   decoding, 70 KB of the 2D renderer, 95 KB of joystick, gamepad, haptic and sensor code, 103 KB of audio. Build
-   SDL with `SDL_DYNAMIC_API` off (an SDL build option, no patch to its sources), on every platform. Expected:
-   -0.7 MB or so.
+2. **SDL without its dynamic API.** *Done* ([changelog](changelog.md),
+   [Architecture](architecture.md#third-party-code)): SDL's dynamic-API table referred to every SDL function,
+   so the linker kept all of SDL, the subsystems switched off included. Now SDL is built without it
+   (`SDL_THREAD_SAFETY_ANALYSIS`, SDL's own flag that turns it off; no patch) and with a section per function. On
+   Windows, `imlui_smoke_host` (`clang-ship`): SDL 1,690 → 1,093 KB, the program 11.07 → 10.45 MB (-605 KB). Gone:
+   the table (132 KB), audio (103 KB), camera (12 KB), the 2D renderer (65 → 6 KB), most of joystick and gamepad
+   (111 → 49 KB). Kept, because SDL's own code reaches them: the blitters and pixel conversion (514 KB, through
+   `SDL_ConvertSurface` from `SDL_SetWindowIcon` and the Windows cursor code), and the joystick core Dear ImGui's
+   SDL backend asks for. Android and Emscripten had the dynamic API off already, and Android already built with a
+   section per function.
 3. **Optional features.** Major features become add-on targets like the skins: their own folder and target, an app
    names the ones it uses (`imlui_add_app(... FEATURES ...)`), and each registers its elements and Lua functions
    only when linked, so an unused one is neither linked nor packed. The core never imports a feature; a script that
