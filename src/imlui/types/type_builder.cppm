@@ -15,7 +15,8 @@
 // The docs are for the Lua definitions (the editor's hover text): Markdown, several lines allowed.
 //
 // Getters are anything std::invoke can call with a `const T&` (usually `V (T::*)() const`), setters
-// anything it can call with `(T&, V)`. V must have a LuaConvert<V> specialization. Methods are member
+// anything it can call with `(T&, V)`; both are kept as bytes, so a member function pointer or a lambda without
+// captures. V must have a LuaConvert<V> specialization. Methods are member
 // function pointers; their arguments and result convert through LuaConvert as well. Pick one of an
 // overloaded set with imlui::overload<Args...>(&T::fn) (imlui.types.overload).
 //
@@ -154,6 +155,118 @@ R guarded(const std::string& where, R fallback, const F& f) {
     return fallback;
 }
 
+// A property's operations on its value, one instantiation per value type V shared by every property of that type
+// (TypeInfo::Property): only the thunks that call the getter and setter depend on the element's type.
+
+using Callable = TypeInfo::Property::Callable;
+/// TypeInfo::Property::getThunk, typed: the getter's value on `o`, by address where the getter returns a reference,
+/// else put in `tmp`.
+template <class V>
+using GetThunk = const V* (*)(const Callable&, const ScriptObject&, std::optional<V>&);
+/// TypeInfo::Property::setThunk, typed: calls the setter with `v`.
+template <class V>
+using SetThunk = void (*)(const Callable&, ScriptObject&, V&&);
+
+template <class V>
+const V& propertyValue(const TypeInfo::Property& p, const ScriptObject& o, std::optional<V>& tmp) {
+    return *reinterpret_cast<GetThunk<V>>(p.getThunk)(p.getter, o, tmp);
+}
+
+/// Calls the setter with `v` unless the getter already returns it.
+template <class V>
+TypeInfo::Assign storeProperty(const TypeInfo::Property& p, ScriptObject& o, V v) {
+    if constexpr (std::equality_comparable<V>) {
+        std::optional<V> tmp;
+        if (propertyValue<V>(p, std::as_const(o), tmp) == v) return TypeInfo::Assign::Unchanged;
+    }
+    reinterpret_cast<SetThunk<V>>(p.setThunk)(p.setter, o, std::move(v));
+    return TypeInfo::Assign::Changed;
+}
+
+template <class V>
+void pushProperty(lua::State* s, const TypeInfo::Property& p, const ScriptObject& o) {
+    const int top = lua::gettop(s);
+    const bool pushed = guarded(p.where, false, [&] {
+        std::optional<V> tmp;
+        LuaConvert<V>::push(s, propertyValue<V>(p, o, tmp));
+        return true;
+    });
+    if (!pushed) { // a getter that threw reads as nil
+        lua::settop(s, top);
+        lua::pushnil(s);
+    }
+}
+
+template <class V>
+TypeInfo::Assign assignProperty(lua::State* s, int idx, const TypeInfo::Property& p, ScriptObject& o) {
+    return guarded(p.where, TypeInfo::Assign::Unchanged, [&] {
+        // Compared in place first (LuaConvert<V>::equals): an unchanged value, a table property synced every frame,
+        // isn't converted (and allocated) again only to compare equal.
+        if constexpr (LuaComparable<V>) {
+            std::optional<V> tmp;
+            if (LuaConvert<V>::equals(s, idx, propertyValue<V>(p, std::as_const(o), tmp)))
+                return TypeInfo::Assign::Unchanged;
+        }
+        // Then checked and read in one pass (luaTryGet): a changed table isn't walked twice more.
+        std::optional<V> v = luaTryGet<V>(s, idx);
+        if (!v) return TypeInfo::Assign::TypeMismatch;
+        return storeProperty<V>(p, o, std::move(*v));
+    });
+}
+
+template <class V>
+std::optional<Color> heldPropertyColor(const TypeInfo::Property& p, const ScriptObject& o) {
+    return guarded(p.where, std::optional<Color>{}, [&]() -> std::optional<Color> {
+        std::optional<V> tmp;
+        return propertyValue<V>(p, o, tmp);
+    });
+}
+
+template <class V>
+std::shared_ptr<const void> capturePropertyDefault(const TypeInfo::Property& p, const ScriptObject& o) {
+    if (p.declaredDefault) return p.declaredDefault;
+    return guarded(p.where, std::shared_ptr<const void>{}, [&]() -> std::shared_ptr<const void> {
+        std::optional<V> tmp;
+        return std::make_shared<const V>(propertyValue<V>(p, o, tmp));
+    });
+}
+
+template <class V>
+TypeInfo::Assign resetProperty(const void* value, const TypeInfo::Property& p, ScriptObject& o) {
+    return guarded(p.where, TypeInfo::Assign::Unchanged,
+                   [&] { return storeProperty<V>(p, o, V(*static_cast<const V*>(value))); });
+}
+
+/// Fills in what a read-only property of type V has.
+template <class V>
+void readableProperty(TypeInfo::Property& p) {
+    static_assert(LuaPushable<V>, "a property type needs a LuaConvert<V> specialization");
+    p.typeName = LuaConvert<V>::name;
+    p.luaType = luaTypeDescriber<V>();
+    p.pushFn = &pushProperty<V>;
+}
+
+/// Fills in what a read/write property of type V has.
+template <class V>
+void writableProperty(TypeInfo::Property& p) {
+    static_assert(LuaReadable<V>, "a writable property needs a LuaConvert<V> with check() and get()");
+    readableProperty<V>(p);
+    p.nullable = isOptional<V>;
+    p.mismatch = &luaMismatch<V>;
+    p.takesFunction = takesLuaFunction<V>();
+    p.numeric = std::is_same_v<V, float> || std::is_same_v<V, double> || std::is_same_v<V, std::optional<float>> ||
+                std::is_same_v<V, std::optional<double>>;
+    p.color = std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>;
+    p.animatable = p.numeric || p.color;
+    p.assignFn = &assignProperty<V>;
+    if constexpr (std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>)
+        p.heldColorFn = &heldPropertyColor<V>;
+    if constexpr (!isOptional<V> && std::copy_constructible<V>) {
+        p.captureFn = &capturePropertyDefault<V>;
+        p.resetFn = &resetProperty<V>;
+    }
+}
+
 } // namespace imlui::detail
 
 export namespace imlui {
@@ -206,18 +319,7 @@ public:
     /// nil is std::nullopt).
     template <class Getter, class Setter>
     TypeBuilder& property(std::string name, Getter getter, Setter setter) {
-        using V = ValueOf<Getter>;
-        TypeInfo::Property p = readWrite(std::move(name), getter, setter);
-        if constexpr (!detail::isOptional<V> && std::copy_constructible<V>) {
-            std::string where = m_info.name() + "." + p.name;
-            p.captureDefault = [getter, where](const ScriptObject& o) -> std::shared_ptr<const void> {
-                return detail::guarded(where, std::shared_ptr<const void>{}, [&]() -> std::shared_ptr<const void> {
-                    return std::make_shared<const V>(std::invoke(getter, static_cast<const T&>(o)));
-                });
-            };
-        }
-        declared(p.name);
-        m_info.addProperty(std::move(p));
+        add(readWrite(std::move(name), getter, setter));
         return *this;
     }
 
@@ -230,18 +332,15 @@ public:
         static_assert(std::copy_constructible<V>, "a property default must be copyable");
         static_assert(std::constructible_from<V, D&&>, "the default must convert to the property's type");
         TypeInfo::Property p = readWrite(std::move(name), getter, setter);
-        auto shared = std::make_shared<const V>(std::forward<D>(defaultValue));
-        p.captureDefault = [shared](const ScriptObject&) -> std::shared_ptr<const void> { return shared; };
-        declared(p.name);
-        m_info.addProperty(std::move(p));
+        p.declaredDefault = std::make_shared<const V>(std::forward<D>(defaultValue));
+        add(std::move(p));
         return *this;
     }
 
     /// A read-only property: readable from Lua (singletons, notify write-back), never synced.
     template <class Getter>
     TypeBuilder& property(std::string name, Getter getter) {
-        declared(name);
-        m_info.addProperty(readOnly<Getter>(std::move(name), getter));
+        add(readOnly(std::move(name), getter));
         return *this;
     }
 
@@ -419,81 +518,70 @@ private:
     template <class Getter>
     using ValueOf = std::remove_cvref_t<std::invoke_result_t<const Getter&, const T&>>;
 
+    // A property is data (TypeInfo::Property): the getter and setter as bytes, the two thunks below, which are all
+    // that depends on T, and the operations of its value type (detail::readableProperty, writableProperty), shared by
+    // every element.
+
+    /// `f` (a member function pointer, or a lambda without captures) as the bytes a property keeps.
+    template <class F>
+    static detail::Callable callable(const F& f) {
+        static_assert(std::is_trivially_copyable_v<F> && sizeof(F) <= sizeof(detail::Callable::bytes) &&
+                          alignof(F) <= alignof(detail::Callable),
+                      "a property's getter or setter is a member function pointer or a lambda without captures");
+        detail::Callable c;
+        std::construct_at(reinterpret_cast<F*>(c.bytes.data()), f);
+        return c;
+    }
+
+    template <class F>
+    static const F& stored(const detail::Callable& c) {
+        return *std::launder(reinterpret_cast<const F*>(c.bytes.data()));
+    }
+
+    /// detail::GetThunk<ValueOf<Getter>> for this type.
+    template <class Getter>
+    static const ValueOf<Getter>* getThunk(const detail::Callable& c, const ScriptObject& o,
+                                           std::optional<ValueOf<Getter>>& tmp) {
+        const T& self = static_cast<const T&>(o);
+        if constexpr (std::is_lvalue_reference_v<std::invoke_result_t<const Getter&, const T&>>) {
+            return std::addressof(std::invoke(stored<Getter>(c), self));
+        } else {
+            tmp.emplace(std::invoke(stored<Getter>(c), self));
+            return std::addressof(*tmp);
+        }
+    }
+
+    /// detail::SetThunk<V> for this type.
+    template <class Setter, class V>
+    static void setThunk(const detail::Callable& c, ScriptObject& o, V&& v) {
+        std::invoke(stored<Setter>(c), static_cast<T&>(o), std::move(v));
+    }
+
     template <class Getter, class Setter>
     TypeInfo::Property readWrite(std::string name, Getter getter, Setter setter) {
         using V = ValueOf<Getter>;
-        static_assert(LuaReadable<V>, "a writable property needs a LuaConvert<V> with check() and get()");
         static_assert(std::is_invocable_v<const Setter&, T&, V&&>, "the setter must accept the getter's type");
-        TypeInfo::Property p = readOnly<Getter>(std::move(name), getter);
-        p.nullable = detail::isOptional<V>;
-        p.mismatch = &luaMismatch<V>;
-        p.takesFunction = takesLuaFunction<V>();
-        p.numeric = std::is_same_v<V, float> || std::is_same_v<V, double> || std::is_same_v<V, std::optional<float>> ||
-                    std::is_same_v<V, std::optional<double>>;
-        p.color = std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>;
-        p.animatable = p.numeric || p.color;
-        std::string where = m_info.name() + "." + p.name;
-        if constexpr (std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>) {
-            p.heldColor = [getter, where](const ScriptObject& o) -> std::optional<Color> {
-                return detail::guarded(where, std::optional<Color>{}, [&]() -> std::optional<Color> {
-                    return std::invoke(getter, static_cast<const T&>(o));
-                });
-            };
-        }
-        p.assign = [getter, setter, where](lua::State* s, int idx, ScriptObject& o) -> TypeInfo::Assign {
-            T& self = static_cast<T&>(o);
-            return detail::guarded(where, TypeInfo::Assign::Unchanged, [&] {
-                // Compared in place first (LuaConvert<V>::equals): an unchanged value, a table property synced every
-                // frame, isn't converted (and allocated) again only to compare equal.
-                if constexpr (LuaComparable<V>)
-                    if (LuaConvert<V>::equals(s, idx, std::invoke(getter, std::as_const(self))))
-                        return TypeInfo::Assign::Unchanged;
-                // Then checked and read in one pass (luaTryGet): a changed table isn't walked twice more.
-                std::optional<V> v = luaTryGet<V>(s, idx);
-                if (!v) return TypeInfo::Assign::TypeMismatch;
-                return store(getter, setter, self, std::move(*v));
-            });
-        };
-        if constexpr (!detail::isOptional<V> && std::copy_constructible<V>) {
-            p.reset = [getter, setter, where](const void* value, ScriptObject& o) -> TypeInfo::Assign {
-                return detail::guarded(where, TypeInfo::Assign::Unchanged, [&] {
-                    return store(getter, setter, static_cast<T&>(o), V(*static_cast<const V*>(value)));
-                });
-            };
-        }
+        TypeInfo::Property p = readOnly(std::move(name), getter);
+        p.setter = callable(setter);
+        p.setThunk = reinterpret_cast<void (*)()>(static_cast<detail::SetThunk<V>>(&setThunk<Setter, V>));
+        detail::writableProperty<V>(p);
         return p;
-    }
-
-    /// Calls the setter with `v` unless the getter already returns it.
-    template <class Getter, class Setter, class V>
-    static TypeInfo::Assign store(const Getter& getter, const Setter& setter, T& self, V v) {
-        if constexpr (std::equality_comparable<V>) {
-            if (std::invoke(getter, std::as_const(self)) == v) return TypeInfo::Assign::Unchanged;
-        }
-        std::invoke(setter, self, std::move(v));
-        return TypeInfo::Assign::Changed;
     }
 
     template <class Getter>
     TypeInfo::Property readOnly(std::string name, Getter getter) {
         using V = ValueOf<Getter>;
-        static_assert(LuaPushable<V>, "a property type needs a LuaConvert<V> specialization");
         TypeInfo::Property p;
         p.name = std::move(name);
-        p.typeName = LuaConvert<V>::name;
-        p.luaType = luaTypeDescriber<V>();
-        p.push = [getter, where = m_info.name() + "." + p.name](lua::State* s, const ScriptObject& o) {
-            const int top = lua::gettop(s);
-            const bool pushed = detail::guarded(where, false, [&] {
-                LuaConvert<V>::push(s, std::invoke(getter, static_cast<const T&>(o)));
-                return true;
-            });
-            if (!pushed) { // a getter that threw reads as nil
-                lua::settop(s, top);
-                lua::pushnil(s);
-            }
-        };
+        p.getter = callable(getter);
+        p.getThunk = reinterpret_cast<void (*)()>(static_cast<detail::GetThunk<V>>(&getThunk<Getter>));
+        detail::readableProperty<V>(p);
         return p;
+    }
+
+    void add(TypeInfo::Property p) {
+        declared(p.name);
+        m_info.addProperty(std::move(p));
     }
 
     TypeInfo& m_info;

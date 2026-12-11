@@ -208,8 +208,9 @@ Three findings, in the order the work goes:
    738 element properties instantiates its own functions, a `std::function` with its vtable and its unwind tables,
    about 2.5 KB each (Spacer, 62 lines of source, is 9.7 KB; the median element 34 KB); the Lua conversions add
    0.39 MB. Store a property as data (its member pointers, and one function per value type shared by every element)
-   so the per-element cost goes. No change to apps or to element code beyond the registration calls. Expected:
-   about -1.5 MB for every app, and faster builds.
+   so the per-element cost goes. *Done* ([changelog](changelog.md)): no change to element code; the test host went
+   from 11.07 to 9.34 MB (release), the property code from 1847 KB to about 215 KB, frame and build times unchanged.
+   The Lua conversions (0.37 MB) are shared per value type already, and stay.
 2. **SDL without its dynamic API.** *Done* ([changelog](changelog.md),
    [Architecture](architecture.md#third-party-code)): SDL's dynamic-API table referred to every SDL function,
    so the linker kept all of SDL, the subsystems switched off included. Now SDL is built without it

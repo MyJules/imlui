@@ -133,7 +133,7 @@ std::uint64_t fingerprint(lua::State* state, int tbl, const TypeInfo& info) {
     lua::checkstack(state, 2);
     std::uint64_t h = 0;
     for (const TypeInfo::Property& p : info.properties()) {
-        if (!p.assign) continue;
+        if (!p.writable()) continue;
         lua::rawget(state, tbl, *p.key);
         h = mixValue(state, h);
         lua::pop(state);
@@ -191,7 +191,7 @@ void collectDynamicFields(lua::State* state, int tbl, const TypeInfo& info, std:
     const auto& properties = info.properties();
     for (std::size_t i = 0; i < properties.size(); ++i) {
         const TypeInfo::Property& p = properties[i];
-        if (!p.assign) continue;
+        if (!p.writable()) continue;
         const lua::Type t = lua::rawget(state, tbl, *p.key);
         lua::pop(state);
         bool dynamic = false;
@@ -214,7 +214,7 @@ void collectDynamicFields(lua::State* state, int tbl, const TypeInfo& info, std:
 
 void resetProperty(const Box& b, std::size_t index) {
     const TypeInfo::Property& p = b.type->properties()[index];
-    if (p.reset && b.defaults && index < b.defaults->size() && (*b.defaults)[index])
+    if (p.resettable() && b.defaults && index < b.defaults->size() && (*b.defaults)[index])
         p.reset((*b.defaults)[index].get(), *b.object);
 }
 
@@ -337,7 +337,7 @@ void reportInanimate(const Box& b, const transition::Transitions& t) {
     for (const auto& [name, spec] : t.props) {
         if (!spec) continue;
         const TypeInfo::Property* p = b.type->findProperty(name);
-        if (p && p->assign && !p->animatable)
+        if (p && p->writable() && !p->animatable)
             luaui::reportError(
                 b.type->name() + ".transition." + name + ": the property '" + name + "' doesn't animate (" +
                 (p->numeric || p->color ? "its type declares it animatable(false)" : std::string{p->typeName}) +
@@ -415,7 +415,7 @@ void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly, bool t
     if (t) reportInanimate(b, *t); // on a full sync: the entries change with the table
     const auto& properties = b.type->properties();
     for (std::size_t i = 0; i < properties.size() && b.object; ++i)
-        if (properties[i].assign) syncProperty(state, node, b, i, t, themeChanged);
+        if (properties[i].writable()) syncProperty(state, node, b, i, t, themeChanged);
 }
 
 /// Arg 1: the Box (light userdata), arg 2: the element table, arg 3: dynamicOnly, arg 4: themeChanged (booleans).
