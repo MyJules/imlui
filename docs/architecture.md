@@ -1672,6 +1672,56 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   (OpenGL or SDL_GPU) creates the texture before the first frame that draws it, so no graphics call happens outside
   the backend, and images work the same on both renderers.
 - Once uploaded, `collect()` frees the CPU copy, so an image costs its pixels once, on the GPU.
+- Small images share textures, in the atlas (below).
+
+**The atlas.** With Direct3D 12, SDL_GPU makes every texture a committed resource of its own, at least 64 KiB, so a
+48 x 48 icon (9 KiB of pixels) costs 64 KiB of GPU memory plus its commit. Measured with 330 icons on an RTX 5070 Ti:
+about 22 MB as separate 48 and 64 px textures, 6.5 to 10 MB packed in pages. The cache therefore packs small images
+into shared textures:
+
+- **Which images.** Both sides under `ImageCache::atlasMaxSide` (128 px). A 128 x 128 texture is exactly 64 KiB, so a
+  larger image keeps a texture of its own, as before: packing it would save nothing.
+- **Pages.** `atlasPageSize` x `atlasPageSize` RGBA8 (512 x 512, 1 MiB), made only when an image needs one, packed in
+  shelves (rows as high as their first image; a free slot of a freed image is used first, then a shelf about as high,
+  a new shelf, any shelf, any free slot). A page that no longer holds an image is released through the backend, like a
+  texture. 1 MiB keeps pages at most 2 MiB, the size up to which SDL's Vulkan allocator packs resources into shared
+  16 MiB blocks (anything larger gets a 64 MiB block of its own).
+- **Gutter.** Each image has `atlasGutter` (1) pixel around it that repeats its edge pixels (corners too), so linear
+  filtering at a scaled size reads the image's own edge, as clamp-to-edge does for a texture of its own, never a
+  neighbour; nearest sampling (`smooth = false`) reads inside the image anyway. `Image::uvMin()`/`uvMax()` give the
+  image's rect in the page, and the `Image` element maps its quads' texture coordinates (stretch, fit, crop, tile,
+  rounded: `AddImageRounded` maps them linearly over the rect and clamps them to the range given) into it.
+- **Threshold.** The atlas starts once `atlasThreshold` (16) small images are loaded at the same time, the image
+  that reaches it included: below that a 1 MiB page costs more than their textures. From then on new small images
+  go into pages for as long as a page holds an image, so the count going below 16 for a while changes nothing (no
+  switching back and forth); the atlas stops when its last page is released, and starts again at the threshold. The
+  15 images loaded before it started keep their own textures until they are evicted or dropped: their CPU pixels are
+  gone after the upload, so moving them would mean decoding them again.
+- **CPU pixels.** A page keeps no CPU copy. The backends read what they create or update from
+  `ImTextureData::Pixels`, by the page's width (the SDL_GPU uploader and the OpenGL backend upload the whole texture
+  on `WantCreate` and the `Updates` rects on `WantUpdates`), so a page has a zeroed buffer of its size (`calloc`) only
+  while an upload waits: an image put into it writes its slot and gutter there and queues the slot's rect
+  (`ImTextureDataQueueUpload`; on a page not created yet, the creation uploads it). `collect()` frees the buffer once
+  the backend's status is OK, as it frees an image's own pixels. So 1 MiB is held for a frame per page that got new
+  images, and none after (the headless harness's `keepTextures` copy applies the update rects to what it kept). This
+  relies on the renderer uploading the `Updates` rects, not their bounding box (`UpdateRect`): the buffer is zero
+  between two slots queued in the same frame. imlui's two renderers do; several stock ImGui backends
+  (`imgui_impl_sdlgpu3`, `imgui_impl_dx12`, `imgui_impl_vulkan`) upload the bounding box, so a new renderer must
+  upload the rects, or the atlas must be turned off for it.
+- **Slot reuse.** A slot freed by an image that goes (evicted, idle, trimmed, refreshed) is used again only two frames
+  after the frame it was freed in: draw lists of that frame and the one before may still sample it, the rule a
+  released texture follows (it is destroyed after the next frame).
+- **Budget.** `bytes()` and the budget count an image's pixels whether it is in a page or not; a page's empty space
+  isn't counted. `textureCount()` counts pages as textures; `atlasPageCount()` and `atlasImageCount()` say how many
+  pages and images there are.
+- **Off.** `ImageCache::setAtlas(false)`, the root `ApplicationWindow`'s `imageAtlas = false`: new images get
+  textures of their own; images already in a page stay there until they go, and the page with the last one.
+- **Device loss.** The backend's restart path calls `clear()` before its first frame, which drops every image and so
+  every page (a page made again by ImGui after the backend destroyed it has nothing to upload, and is never given new
+  images).
+- `image_atlas_test` covers it, including a rasterized comparison (an image in a page draws as with its own texture,
+  scaled up and down; without the gutter, neighbours bleed in) and 330 icons of 48 and 64 px taking 20 textures (15 of
+  their own, 5 pages) instead of 330.
 - A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
   such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
   then kept.
@@ -1715,7 +1765,8 @@ decodes are done, for tests and tools without a frame loop. The default is synch
   Metal, and `GpuBackend` asks Vulkan itself the first time an image is longer than 2048.
 - Failures are capped (`ImageCache::maxFailures`), so a script making up missing names can't grow the cache.
 - An evicted image is decoded again by its next `get()`.
-- The decode isn't scaled to the drawn size: one texture per name is shared by every element showing it.
+- The decode isn't scaled to the drawn size: one texture (or atlas slot) per name is shared by every element showing
+  it.
 - A reference from `get()` is valid until the end of the frame, or until `refresh()` or `clear()`.
 - `smooth = false` uses the backend's `DrawCallback_SetSamplerNearest`/`Linear` draw callbacks.
 
@@ -2973,7 +3024,7 @@ See [Registering C++ types](extending.md).
 |---|---|
 | `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
-| `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
+| `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 
 ### Diagnostics (`src/imlui/diag/`)
 

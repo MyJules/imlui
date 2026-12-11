@@ -461,8 +461,8 @@ std::string HeadlessFrame::reload(std::string_view code) {
 }
 
 void HeadlessFrame::updateTextures() {
-    // The whole texture is copied on an update too (not only its update rects): simpler, and rare (the font atlas
-    // when new glyphs are baked).
+    // As a GPU texture: made from the whole of Pixels, then updated in the rects asked for (`Updates`, else
+    // `UpdateRect`) only, since an update's Pixels may hold nothing else (the image cache's atlas pages).
     const auto keep = [this](const ImTextureData* tex) {
         if (!m_options.keepTextures || !tex->Pixels) return;
         const std::size_t bytes = static_cast<std::size_t>(tex->Width) * static_cast<std::size_t>(tex->Height) *
@@ -472,14 +472,35 @@ void HeadlessFrame::updateTextures() {
                               .alphaOnly = tex->Format != ImTextureFormat_RGBA32,
                               .pixels = std::vector<std::uint8_t>(tex->Pixels, tex->Pixels + bytes)};
     };
+    const auto update = [this, &keep](const ImTextureData* tex) {
+        if (!m_options.keepTextures || !tex->Pixels) return;
+        const auto it = m_kept.find(tex->TexID);
+        if (it == m_kept.end() || it->second.width != tex->Width || it->second.height != tex->Height) {
+            keep(tex);
+            return;
+        }
+        const auto copy = [&](const ImTextureRect& r) {
+            const auto bpp = static_cast<std::size_t>(tex->BytesPerPixel);
+            const auto pitch = static_cast<std::size_t>(tex->Width) * bpp;
+            for (int y = r.y; y < r.y + r.h; ++y) {
+                const std::size_t at = static_cast<std::size_t>(y) * pitch + r.x * bpp;
+                std::copy_n(tex->Pixels + at, r.w * bpp, it->second.pixels.begin() + static_cast<std::ptrdiff_t>(at));
+            }
+        };
+        if (tex->Updates.empty())
+            copy(tex->UpdateRect);
+        else
+            for (const ImTextureRect& r : tex->Updates)
+                copy(r);
+    };
     for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
         if (tex->Status == ImTextureStatus_WantCreate) {
             tex->SetTexID(static_cast<ImTextureID>(m_nextTexture++));
             tex->SetStatus(ImTextureStatus_OK);
             keep(tex);
         } else if (tex->Status == ImTextureStatus_WantUpdates) {
+            update(tex);
             tex->SetStatus(ImTextureStatus_OK);
-            keep(tex);
         } else if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0) {
             m_kept.erase(tex->TexID);
             tex->SetTexID(imgui::invalidTextureId);

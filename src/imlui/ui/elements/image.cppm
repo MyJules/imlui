@@ -279,11 +279,16 @@ void Image::render(Frame& frame) {
     const ImGuiPlatformIO& io = ImGui::GetPlatformIO();
     const bool nearest = !m_smooth && io.DrawCallback_SetSamplerNearest && io.DrawCallback_SetSamplerLinear;
     if (nearest) dl->AddCallback(io.DrawCallback_SetSamplerNearest, nullptr);
+    // The quads' texture coordinates are over the image; in an atlas page it is a part of the texture. (Rounded:
+    // AddImageRounded maps them linearly over the rect and clamps them to the range given, so they stay inside it.)
+    const ImVec2 uv0 = image->uvMin();
+    const ImVec2 uvSize{image->uvMax().x - uv0.x, image->uvMax().y - uv0.y};
+    const auto inTexture = [&](ImVec2 uv) { return ImVec2{uv0.x + uv.x * uvSize.x, uv0.y + uv.y * uvSize.y}; };
     for (const ImageQuad& q : quads) {
         if (radius > 0.0f && quads.size() == 1)
-            dl->AddImageRounded(texture, q.min, q.max, q.uvMin, q.uvMax, col, radius);
+            dl->AddImageRounded(texture, q.min, q.max, inTexture(q.uvMin), inTexture(q.uvMax), col, radius);
         else
-            dl->AddImage(texture, q.min, q.max, q.uvMin, q.uvMax, col);
+            dl->AddImage(texture, q.min, q.max, inTexture(q.uvMin), inTexture(q.uvMax), col);
     }
     if (nearest) dl->AddCallback(io.DrawCallback_SetSamplerLinear, nullptr);
 }

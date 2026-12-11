@@ -29,7 +29,9 @@ export namespace imlui {
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
 ///          0: no limit; applied every frame while the prop exists, else the cache's 64 MiB default stands),
 ///          imageCacheIdleSeconds = unset (an image not drawn for this long is released, ImageCache::setIdleSeconds;
-///          0: never; applied every frame while the prop exists, else the cache's 30 s default stands)
+///          0: never; applied every frame while the prop exists, else the cache's 30 s default stands),
+///          imageAtlas = unset (false: small images get textures of their own instead of sharing atlas pages,
+///          ImageCache::setAtlas; applied every frame while the prop exists, else the cache's default, on, stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
 ///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon
 ///          (the native window's icon: a PNG or JPEG resource name, relative to the entry script's folder; false: none
@@ -67,6 +69,9 @@ public:
     /// Seconds; 0: never. A negative value reads as 0.
     [[nodiscard]] double imageCacheIdleSeconds() const;
     void setImageCacheIdleSeconds(double seconds);
+    /// False: small images get textures of their own (ImageCache::setAtlas).
+    [[nodiscard]] bool imageAtlas() const;
+    void setImageAtlas(bool atlas);
 
 private:
     std::string m_title{"imlui"};
@@ -77,6 +82,7 @@ private:
     bool m_safeArea = true;
     std::int64_t m_imageCacheBudget = static_cast<std::int64_t>(ImageCache::defaultBudget);
     double m_imageCacheIdleSeconds = ImageCache::defaultIdleSeconds;
+    bool m_imageAtlas = true;
 };
 
 } // namespace imlui
@@ -120,6 +126,11 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
              "exists; without it the cache keeps its default, 30 s. Also while the app is idle (no frames): the "
              "engine wakes once per batch to release them. An image on screen is never released; one released is "
              "decoded again when next drawn.")
+        .property("imageAtlas", &ApplicationWindow::imageAtlas, &ApplicationWindow::setImageAtlas)
+        .doc("`true` (the default): images smaller than 128 x 128 pixels share textures (atlas pages of 512 x 512) "
+             "once 16 of them are loaded at the same time, which saves GPU memory where every texture costs at "
+             "least 64 KiB (Direct3D 12). `false`: every image has a texture of its own; images already in a page "
+             "stay there until they are released. Applied every frame while the prop exists.")
         .rawProperty("menuBar", "Element|false")
         .doc("A `MenuBar { ... }` at the top of the window.")
         .rawProperty("icon", "string|false")
@@ -176,6 +187,8 @@ void ApplicationWindow::render(Frame& frame) {
         images->setBudget(static_cast<std::size_t>(m_imageCacheBudget));
     if (ImageCache* images = frame.images(); images && frame.node().has("imageCacheIdleSeconds"))
         images->setIdleSeconds(m_imageCacheIdleSeconds);
+    if (ImageCache* images = frame.images(); images && frame.node().has("imageAtlas"))
+        images->setAtlas(m_imageAtlas);
     // The work rect is the safe area (imlui.runtime.safe_area): the whole window on a desktop.
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(m_safeArea ? vp->WorkPos : vp->Pos);
@@ -233,6 +246,8 @@ void ApplicationWindow::setSafeArea(bool safeArea) { m_safeArea = safeArea; }
 std::int64_t ApplicationWindow::imageCacheBudget() const { return m_imageCacheBudget; }
 void ApplicationWindow::setImageCacheBudget(std::int64_t bytes) { m_imageCacheBudget = std::max<std::int64_t>(bytes, 0); }
 double ApplicationWindow::imageCacheIdleSeconds() const { return m_imageCacheIdleSeconds; }
+bool ApplicationWindow::imageAtlas() const { return m_imageAtlas; }
+void ApplicationWindow::setImageAtlas(bool atlas) { m_imageAtlas = atlas; }
 void ApplicationWindow::setImageCacheIdleSeconds(double seconds) {
     m_imageCacheIdleSeconds = seconds > 0.0 ? seconds : 0.0; // NaN too
 }
