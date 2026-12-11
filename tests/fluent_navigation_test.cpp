@@ -188,6 +188,12 @@ TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
         // before it) plus 12dp on both sides.
         const float widest = dp(20) + dp(6) + draw::measure(fluent::tabSelectedStyle, "Second").x;
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 0).x, 2.0f * (widest + 2.0f * dp(12)));
+        // No tabs: nothing drawn and no size, as Material's.
+        for (const float width : {0.0f, 300.0f}) {
+            const ImVec2 none = fluent::tabsSize(l, {}, false, width);
+            EXPECT_FLOAT_EQ(none.x, 0.0f) << width;
+            EXPECT_FLOAT_EQ(none.y, 0.0f) << width;
+        }
     });
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 20, density = 1.5 } })");
     inFrame([&] { EXPECT_FLOAT_EQ(fluent::tabsSize(look(), items, false, 300).y, dp(30 + 18)); });

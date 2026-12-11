@@ -124,6 +124,7 @@ TabColors tabColors(const Look& look, State state, bool selected) {
 }
 
 ImVec2 tabsSize(const Look& look, const std::vector<TabInfo>& items, bool, float width) {
+    if (items.empty()) return {0.0f, 0.0f}; // tabs() draws nothing, as Material's
     const TabsLayout l = tabsLayout(look, items, width);
     return {l.w, l.h};
 }
