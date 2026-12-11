@@ -88,6 +88,7 @@ protected:
 
 private:
     std::string m_text;
+    bool m_scriptSet = false; ///< setText changed m_text since the last render: the field being edited reloads it
     std::string m_label;
     std::string m_placeholderText;
     std::string m_leadingIcon;
@@ -207,7 +208,11 @@ void TextField::render(Frame& frame) {
     // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the
     // buffer only on an edit (and grows it through the resize callback), which `changed` reports, and the skins' text
     // fields run no Lua, so nothing else touches m_text during the call. Lua runs after it: notify() and the signals
-    // (a handler may set `text` again; the sync assigns m_text, and the field shows it on the next frame).
+    // (a handler may set `text` again; setText assigns m_text, and the field shows it on the next frame).
+    // A text set by the script while the field is edited is reloaded into ImGui's copy, or ImGui would write its own
+    // back as an edit on every frame (and the script's text would show only once the editing ended).
+    o.reload = m_scriptSet ? FieldReload::KeepCaret : FieldReload::None;
+    m_scriptSet = false;
     const TextFieldResult res = skin().textField("##tf", m_text, o);
     // Being typed in: the whole field stays in view above the on-screen keyboard (imlui.runtime.keyboard_reveal).
     if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -225,7 +230,12 @@ void TextField::render(Frame& frame) {
 }
 
 const std::string& TextField::text() const { return m_text; }
-void TextField::setText(std::string text) { m_text = std::move(text); }
+void TextField::setText(std::string text) {
+    // The same text again (a binding's sync, the two-way write-back) isn't a change: one that was typed isn't reloaded.
+    if (text == m_text) return;
+    m_text = std::move(text);
+    m_scriptSet = true;
+}
 const std::string& TextField::label() const { return m_label; }
 void TextField::setLabel(std::string label) { m_label = std::move(label); }
 const std::string& TextField::placeholderText() const { return m_placeholderText; }

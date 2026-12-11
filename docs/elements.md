@@ -1263,7 +1263,9 @@ What virtualization changes:
 - **Keyboard and gamepad navigation** reach the items that are built: while a nav move picks its target, the
   margin grows by a view's height (as for [culling](architecture.md#culling)), so the arrow keys, Page Up / Down and
   Tab reach the next items and ImGui scrolls to them; a jump further than that (`Home`, `End`, Ctrl+Tab cycling
-  through the whole list) stops at the last built item.
+  through the whole list) stops at the last built item. `element:focus()` reaches the built items too: a request
+  doesn't build the rest of the model to look for its element (other containers render everything meanwhile), so an
+  item out of range is brought into view first (`positionViewAtIndex`).
 - **An item that holds the active item** (a `TextField` being edited, a `Slider` being dragged), the nav focus, an
   open popup or a non-visual element (a `Dialog`, a `Timer`) keeps rendering, at its place, after it scrolled out of
   range, like a culled child would ([culling](#stacking-containers)'s rules); at most 16 such items per list. Rows
@@ -2245,7 +2247,9 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---stop) doesn't see it),
 `onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
 `"up"` or `"down"`, again as a held key repeats.
-**Two-way:** `text`.
+**Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
+the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
+as it is typed. Setting the text it already has changes nothing.
 [`focus()`](#focus) starts the editing from a script.
 
 ```lua

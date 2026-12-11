@@ -8,7 +8,7 @@
 // flow). watch() before a child renders and held() after tell; pin() / pinned() remember it per child ID for a
 // frame. While a keyboard or gamepad nav move is scoring items, the view is widened by its own height on each side,
 // so the item the move lands on (an arrow key, Page Up / Down, Tab) is submitted and ImGui scrolls to it. While an
-// element asked to be focused is looked for (focus::searching()), nothing is out of view.
+// element asked to be focused is looked for (focus::searching()), nothing is out of view, except for outOfReach().
 //
 // Off with ui.setCulling(false) (all of it) or `cull = false` on a container (its own children).
 export module imlui.ui.culling;
@@ -37,6 +37,10 @@ inline constexpr float margin = 32.0f;
 
 /// The same for the rows `top`..`bottom` (screen y) at any x: a whole table row.
 [[nodiscard]] bool outOfView(float top, float bottom);
+/// outOfView(top, bottom) without the focus search: for a view that builds only the items near it (a ListView's
+/// delegates), where building them all to look for the one asked for would build a whole model. Such an item has to
+/// be brought into view to be focused.
+[[nodiscard]] bool outOfReach(float top, float bottom);
 /// Whether something that starts at screen y `top` is entirely below the view of the current window, past its clip
 /// rect widened like outOfView(): nothing in view is placed after it, and its size only adds to the scroll range (or
 /// to nothing, in a window that can't scroll). Only in a window whose height doesn't follow its content: false in an
@@ -112,6 +116,15 @@ int activePopups(const ImGuiContext& g) {
     return n;
 }
 
+bool outsideClip(const ImGuiContext& g, const ImGuiWindow& window, ImVec2 min, ImVec2 max) {
+    const ImVec2 clipMin = window.ClipRect.Min, clipMax = window.ClipRect.Max;
+    float m = dp(margin);
+    // A nav move (arrows, Page Up / Down, Tab) picks among the items submitted this frame, and ImGui then scrolls to
+    // the one it picked: the items up to a page away must be there.
+    if (g.NavMoveScoringItems) m += std::max(0.0f, clipMax.y - clipMin.y);
+    return max.y < clipMin.y - m || min.y > clipMax.y + m || max.x < clipMin.x - m || min.x > clipMax.x + m;
+}
+
 } // namespace
 
 bool enabled() { return on; }
@@ -120,13 +133,7 @@ void setEnabled(bool enable) { on = enable; }
 bool outOfView(ImVec2 min, ImVec2 max) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const ImGuiWindow* window = g.CurrentWindow;
-    if (!window || focus::searching()) return false;
-    const ImVec2 clipMin = window->ClipRect.Min, clipMax = window->ClipRect.Max;
-    float m = dp(margin);
-    // A nav move (arrows, Page Up / Down, Tab) picks among the items submitted this frame, and ImGui then scrolls to
-    // the one it picked: the items up to a page away must be there.
-    if (g.NavMoveScoringItems) m += std::max(0.0f, clipMax.y - clipMin.y);
-    return max.y < clipMin.y - m || min.y > clipMax.y + m || max.x < clipMin.x - m || min.x > clipMax.x + m;
+    return window && !focus::searching() && outsideClip(g, *window, min, max);
 }
 
 bool belowView(float top) {
@@ -146,6 +153,14 @@ bool outOfView(float top, float bottom) {
     if (!window) return false;
     const float x = window->ClipRect.Min.x;
     return outOfView({x, top}, {x, bottom});
+}
+
+bool outOfReach(float top, float bottom) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* window = g.CurrentWindow;
+    if (!window) return false;
+    const float x = window->ClipRect.Min.x;
+    return outsideClip(g, *window, {x, top}, {x, bottom});
 }
 
 float nextTableRow() {
