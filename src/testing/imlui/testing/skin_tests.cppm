@@ -27,13 +27,17 @@
 //   - SkinSwitch: from the Lua side, a page with an element of every registered type switched between this skin and
 //     every other skin of the program and back, in light and dark: no script error, no counter of the leak suite's
 //     (imlui.testing.leak_metrics) growing, and every element laid out at the same size once back.
+//   - DeclaredTokens: every token the design takes, the shared ones and its skin's own (Design::skinTokens), changes
+//     what it draws when set to another value alone, in light or dark: the overlays, menus, dialogs and every
+//     control's states drawn, each frame's draw lists hashed and compared where the default theme draws the same
+//     twice (what moves with the clock is left out), and ImGui's style. A token whose spec gives a reason
+//     (TokenSpec::unchecked) is listed as skipped.
+//   - TokenDefaults: every token set explicitly to the default tokensOf() lists changes nothing drawn.
 //
 // Lua designs (imlui_add_skin_tests' DESIGNS: scripts that call registerDesign, loadDesignScripts()) are checked like
-// skins, `SkinTest.<Check>/<design>`: each check runs the scripts first (each one's folder mounted at app:/designs/<n>/),
-// TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch switches between the
-// designs and the skins they are built on too.
-//
-// TODO (roadmap): when a skin can declare tokens of its own, a check that each declared token changes the drawing.
+// skins, `SkinTest.<Check>/<design>`: each check runs the scripts first (each one's folder mounted at
+// app:/designs/<n>/), TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch
+// switches between the designs and the skins they are built on too.
 export module imlui.testing.skin_tests;
 
 import std;
@@ -54,6 +58,7 @@ import imlui.theme.icon_pack;
 import imlui.theme.icons;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
@@ -804,6 +809,119 @@ KitExtent drawnExtent(const ImDrawList& dl, unsigned from, unsigned to) {
     return e;
 }
 
+/// What a run of the token checks' scenario drew: the ImGui style (styleSignature) and, per frame, each draw list's
+/// signature, in the frame's order.
+struct KitFrames {
+    std::uint64_t style = 0;
+    std::vector<std::vector<std::uint64_t>> frames;
+};
+
+/// One draw list's commands (clip rect, index count), indices and vertices (position and color) as one number: a
+/// token may change only a clip rect (Fluent's focus underline is a clipped band). Not the texture coordinates: where a
+/// glyph lies in the font atlas depends on the order the glyphs were first drawn in, which a theme applied again
+/// changes.
+std::uint64_t listSignature(const ImDrawList& list) {
+    std::uint64_t h = 0xcbf29ce484222325ull;
+    const auto mix = [&](std::uint32_t v) {
+        h ^= v;
+        h *= 0x100000001b3ull;
+    };
+    mix(static_cast<std::uint32_t>(list.IdxBuffer.Size));
+    for (const ImDrawCmd& cmd : list.CmdBuffer) {
+        mix(cmd.ElemCount);
+        for (const float v : {cmd.ClipRect.x, cmd.ClipRect.y, cmd.ClipRect.z, cmd.ClipRect.w})
+            mix(std::bit_cast<std::uint32_t>(v));
+    }
+    for (const auto i : list.IdxBuffer)
+        mix(static_cast<std::uint32_t>(i));
+    for (const ImDrawVert& v : list.VtxBuffer) {
+        mix(std::bit_cast<std::uint32_t>(v.pos.x));
+        mix(std::bit_cast<std::uint32_t>(v.pos.y));
+        mix(v.col);
+    }
+    return h;
+}
+
+/// ImGui's style as one number: its colors as ImGui draws them (8 bits a channel) and its metrics.
+std::uint64_t styleSignature(const ImGuiStyle& st) {
+    std::uint64_t h = 0xcbf29ce484222325ull;
+    const auto mix = [&](std::uint32_t v) {
+        h ^= v;
+        h *= 0x100000001b3ull;
+    };
+    const auto mixF = [&](float v) { mix(std::bit_cast<std::uint32_t>(v)); };
+    const auto mixV = [&](ImVec2 v) {
+        mixF(v.x);
+        mixF(v.y);
+    };
+    for (const ImVec4& c : st.Colors)
+        mix(ImGui::ColorConvertFloat4ToU32(c));
+    for (const float v :
+         {st.Alpha, st.DisabledAlpha, st.WindowRounding, st.WindowBorderSize, st.ChildRounding, st.ChildBorderSize,
+          st.PopupRounding, st.PopupBorderSize, st.FrameRounding, st.FrameBorderSize, st.IndentSpacing,
+          st.ScrollbarSize, st.ScrollbarRounding, st.GrabMinSize, st.GrabRounding, st.TabRounding, st.TabBorderSize})
+        mixF(v);
+    for (const ImVec2 v : {st.WindowPadding, st.WindowMinSize, st.FramePadding, st.ItemSpacing, st.ItemInnerSpacing,
+                           st.CellPadding, st.TouchExtraPadding, st.ButtonTextAlign, st.SelectableTextAlign})
+        mixV(v);
+    return h;
+}
+
+/// Where `run` draws differently from `base` (frame index; -1 for the style), counting only what `base` and `again`
+/// (the same run done twice) agree on: what moves with the clock (a spinner) is left out. nullopt: nowhere.
+std::optional<std::ptrdiff_t> firstDifference(const KitFrames& base, const KitFrames& again, const KitFrames& run) {
+    if (base.style == again.style && run.style != base.style) return -1;
+    const std::size_t n = std::min({base.frames.size(), again.frames.size(), run.frames.size()});
+    for (std::size_t f = 0; f < n; ++f) {
+        const std::vector<std::uint64_t>&b = base.frames[f], &a = again.frames[f], &r = run.frames[f];
+        if (a.size() != b.size()) continue; // not the same twice
+        if (r.size() != b.size()) return static_cast<std::ptrdiff_t>(f);
+        for (std::size_t l = 0; l < b.size(); ++l)
+            if (a[l] == b[l] && r[l] != b[l]) return static_cast<std::ptrdiff_t>(f);
+    }
+    return std::nullopt;
+}
+
+/// How many of `base`'s draw lists `again` drew the same: what the token checks compare.
+std::size_t stableLists(const KitFrames& base, const KitFrames& again) {
+    std::size_t out = 0;
+    for (std::size_t f = 0; f < std::min(base.frames.size(), again.frames.size()); ++f)
+        if (base.frames[f].size() == again.frames[f].size())
+            for (std::size_t l = 0; l < base.frames[f].size(); ++l)
+                out += base.frames[f][l] == again.frames[f][l] ? 1 : 0;
+    return out;
+}
+
+/// `value` as a Lua literal.
+std::string luaLiteral(const TokenValue& value) {
+    if (const float* f = std::get_if<float>(&value)) return std::format("{}", *f);
+    if (const bool* b = std::get_if<bool>(&value)) return *b ? "true" : "false";
+    return std::format("\"{}\"", std::get<std::string>(value));
+}
+
+/// Values of token `spec` other than `value`, clearly so, as Lua literals, to try in order: a number moved by 30% of
+/// its range up, then down (each within the range: a radius past a pill's may change nothing one way), a bool flipped,
+/// another choice, magenta (green for a magenta token).
+std::vector<std::string> perturbedTokens(const TokenSpec& spec, const TokenValue& value) {
+    switch (spec.kind) {
+    case TokenKind::Number: {
+        const float v = std::get<float>(value), step = (spec.max - spec.min) * 0.3f;
+        std::vector<std::string> out;
+        for (const float p : {std::min(v + step, spec.max), std::max(v - step, spec.min)})
+            if (p != v) out.push_back(luaLiteral(p));
+        return out;
+    }
+    case TokenKind::Bool: return {luaLiteral(!std::get<bool>(value))};
+    case TokenKind::Enum:
+        for (const std::string_view choice : spec.choices)
+            if (choice != std::get<std::string>(value)) return {luaLiteral(std::string{choice})};
+        return {};
+    case TokenKind::Color:
+        return {luaLiteral(std::string{std::get<std::string>(value).starts_with("#FF00FF") ? "#00FF00" : "#FF00FF"})};
+    }
+    return {};
+}
+
 // ------------------------------------------------------------------ the fixture
 
 /// A skin under test in a headless frame: registers SkinKitComposite, selects the skin, records the icons its controls
@@ -833,6 +951,8 @@ public:
     void textContrast();
     void visibleFocus();
     void bounds();
+    void declaredTokens();
+    void tokenDefaults();
 
 private:
     /// Makes `look` the theme (between frames, as the Engine does), with the skin under test.
@@ -845,8 +965,18 @@ private:
     static ImVec2 away() { return {displayW - 2.0f, displayH - 2.0f}; }
     /// Draws every variant of `c` stacked down the window and checks each one's footprint and stacks.
     void checkFootprints(const Control& c, const std::string& at, bool disabled);
+    /// states(), dialogs(), menus() and overlays() in one mode, its theme applied already: the token checks' scenario.
+    void statesIn(bool dark);
+    void dialogsIn(bool dark);
+    void menusIn(bool dark);
+    void overlaysIn(bool dark);
+    /// The token scenario in mode `dark` with `tokens` (a Lua expression, "" for none) the theme's: overlays, menus,
+    /// dialogs, states, each frame's draw lists hashed; after each part, stops early once `enough(what it recorded)`.
+    KitFrames recordScenario(bool dark, const std::string& tokens,
+                             const std::function<bool(const KitFrames&)>& enough = {});
 
     std::string m_skin;
+    std::string m_tokens; ///< apply()'s theme `tokens` (a Lua expression) when not empty, over its look's preset
     std::function<void()> m_afterRender; ///< called after each frame's ImGui::Render, while its draw data is there
     HeadlessFrame m_h;
     std::array<Values, labels.size() * icons.size() * 2> m_values{};
@@ -908,8 +1038,9 @@ void Fixture::finish() {
 void Fixture::apply(const Look& look) {
     setContentScale(look.scale);
     setZoom(look.zoom);
-    const std::string error = m_h.run(
-        std::format(R"(theme {{ design = "{}", dark = {}, tokens = {} }})", m_skin, look.dark, look.preset->tokens));
+    const std::string error =
+        m_h.run(std::format(R"(theme {{ design = "{}", dark = {}, tokens = {} }})", m_skin, look.dark,
+                            m_tokens.empty() ? std::string_view{look.preset->tokens} : std::string_view{m_tokens}));
     require(error.empty(), std::format("the theme didn't apply: {}", error));
     require(applyPendingTheme(), "the theme didn't change");
     require(theme().design == m_skin, std::format("the theme's design is '{}', not '{}'", theme().design, m_skin));
@@ -1007,46 +1138,50 @@ void Fixture::disabledFootprints() {
 void Fixture::states() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
-        for (const Control& c : controls())
-            for (const bool on : {false, true}) {
-                Values values;
-                bool disabled = false;
-                ImVec2 center{};
-                const std::string what = std::format("{} ({}) {}", c.name, on ? "on" : "off", dark ? "dark" : "light");
-                const auto body = [&](const Skin& s) {
-                    Args a{.label = labels[0], .icon = icons[1], .on = on, .width = 0.0f, .v = values};
-                    if (disabled) ImGui::BeginDisabled();
-                    balanced(what, [&] { c.draw(s, a); });
-                    if (disabled) ImGui::EndDisabled();
-                    center = itemCenter();
-                };
-                mouse(away());
-                render(body, 2);
-                mouse(center);
-                render(body, 2); // hovered
-                mouse(center, true);
-                render(body, 2); // pressed
-                mouse(center, false);
-                render(body, 2); // clicked: a popup may open
-                key(ImGuiKey_Escape, body);
-                mouse(away(), true);
-                render(body); // a click elsewhere: no focus
-                mouse(away(), false);
-                render(body);
-                key(ImGuiKey_Tab, body); // keyboard focus, the focus ring showing
-                render(body, 2);
-                key(ImGuiKey_Escape, body);
-                disabled = true;
-                mouse(center);
-                render(body, 2);
-                mouse(center, true);
-                render(body);
-                mouse(center, false);
-                render(body);
-                mouse(away());
-                if (!luaui::errors().empty()) fail() << what << ": " << luaui::errors().front();
-            }
+        statesIn(dark);
     }
+}
+
+void Fixture::statesIn(bool dark) {
+    for (const Control& c : controls())
+        for (const bool on : {false, true}) {
+            Values values;
+            bool disabled = false;
+            ImVec2 center{};
+            const std::string what = std::format("{} ({}) {}", c.name, on ? "on" : "off", dark ? "dark" : "light");
+            const auto body = [&](const Skin& s) {
+                Args a{.label = labels[0], .icon = icons[1], .on = on, .width = 0.0f, .v = values};
+                if (disabled) ImGui::BeginDisabled();
+                balanced(what, [&] { c.draw(s, a); });
+                if (disabled) ImGui::EndDisabled();
+                center = itemCenter();
+            };
+            mouse(away());
+            render(body, 2);
+            mouse(center);
+            render(body, 2); // hovered
+            mouse(center, true);
+            render(body, 2); // pressed
+            mouse(center, false);
+            render(body, 2); // clicked: a popup may open
+            key(ImGuiKey_Escape, body);
+            mouse(away(), true);
+            render(body); // a click elsewhere: no focus
+            mouse(away(), false);
+            render(body);
+            key(ImGuiKey_Tab, body); // keyboard focus, the focus ring showing
+            render(body, 2);
+            key(ImGuiKey_Escape, body);
+            disabled = true;
+            mouse(center);
+            render(body, 2);
+            mouse(center, true);
+            render(body);
+            mouse(center, false);
+            render(body);
+            mouse(away());
+            if (!luaui::errors().empty()) fail() << what << ": " << luaui::errors().front();
+        }
 }
 
 // A card's footprint is cardSize() around its content; the begin/end pair balances whether the card shows or not.
@@ -1091,218 +1226,259 @@ void Fixture::cards() {
 void Fixture::dialogs() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
-        bool dialogOpen = false, drawerOpen = false;
-        bool which = false; // false: the dialog, true: the drawer
-        std::string hero, text = "Text";
-        const auto body = [&](const Skin& s) {
-            if (!which)
-                balanced("dialog", [&] {
-                    if (s.beginDialog("Title##dialog", &dialogOpen, 0.0f, hero)) {
-                        balanced("button in a dialog", [&] { s.button("OK", ButtonVariant::Text, {}, ""); });
-                        balanced("text field in a dialog", [&] { s.textField("##field", text, TextFieldOptions{}); });
-                        s.endDialog();
-                    }
-                });
-            else
-                balanced("modal drawer", [&] {
-                    if (s.beginModalDrawer("##drawer", &drawerOpen, 300.0f)) {
-                        balanced("drawer item", [&] { s.navigationItem("##item", icons[1], "Home", true, "", -1.0f); });
-                        s.endModalDrawer();
-                    }
-                });
-        };
-        for (const std::string_view icon : icons) {
-            hero = icon;
-            which = false;
-            render(body, 2);
-            dialogOpen = true;
-            render(body, 4);
-            key(ImGuiKey_Tab, body);
-            key(ImGuiKey_Escape, body);
-            render(body, 30); // its exit
-            dialogOpen = false;
-            render(body, 30);
-        }
-        which = true;
-        render(body, 2);
-        drawerOpen = true;
-        render(body, 30);
-        key(ImGuiKey_Escape, body);
-        render(body, 30);
-        if (drawerOpen) fail() << "Escape didn't close the modal drawer (" << (dark ? "dark" : "light") << ")";
+        dialogsIn(dark);
     }
+}
+
+void Fixture::dialogsIn(bool dark) {
+    bool dialogOpen = false, drawerOpen = false;
+    bool which = false; // false: the dialog, true: the drawer
+    std::string hero, text = "Text";
+    const auto body = [&](const Skin& s) {
+        if (!which)
+            balanced("dialog", [&] {
+                if (s.beginDialog("Title##dialog", &dialogOpen, 0.0f, hero)) {
+                    balanced("button in a dialog", [&] { s.button("OK", ButtonVariant::Text, {}, ""); });
+                    balanced("text field in a dialog", [&] { s.textField("##field", text, TextFieldOptions{}); });
+                    s.endDialog();
+                }
+            });
+        else
+            balanced("modal drawer", [&] {
+                if (s.beginModalDrawer("##drawer", &drawerOpen, 300.0f)) {
+                    balanced("drawer item", [&] { s.navigationItem("##item", icons[1], "Home", true, "", -1.0f); });
+                    s.endModalDrawer();
+                }
+            });
+    };
+    for (const std::string_view icon : icons) {
+        hero = icon;
+        which = false;
+        render(body, 2);
+        dialogOpen = true;
+        render(body, 4);
+        key(ImGuiKey_Tab, body);
+        key(ImGuiKey_Escape, body);
+        render(body, 30); // its exit
+        dialogOpen = false;
+        render(body, 30);
+    }
+    which = true;
+    render(body, 2);
+    drawerOpen = true;
+    render(body, 30);
+    key(ImGuiKey_Escape, body);
+    render(body, 30);
+    if (drawerOpen) fail() << "Escape didn't close the modal drawer (" << (dark ? "dark" : "light") << ")";
 }
 
 // Menus in a menu bar (with a submenu and a split submenu), opened and walked; an anchored menu opened and closed.
 void Fixture::menus() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
-        ImVec2 header{}, submenu{}, split{};
-        bool anchoredOpen = false;
-        bool openAnchored = false;
-        const auto rows = [](const Skin& s) {
-            for (int i = 0; i < 4; ++i) {
-                MenuItemOptions o;
-                o.label = i == 3 ? "" : "Item";
-                o.icon = i == 1 || i == 2 ? icons[static_cast<std::size_t>(i)] : std::string_view{};
-                o.shortcut = i == 1 ? "Ctrl+N" : "";
-                o.subText = i == 2 ? "Sub text" : "";
-                o.checkable = i == 0;
-                o.checked = i == 0;
-                o.selected = i == 1;
-                ImGui::PushID(i);
-                if (i == 2) ImGui::BeginDisabled();
-                balanced("menu row", [&] { s.menuItem("##row", o); });
-                if (i == 2) ImGui::EndDisabled();
-                ImGui::PopID();
-            }
-        };
-        const auto body = [&](const Skin& s) {
-            ImGui::SetNextWindowPos({800.0f, 40.0f});
-            ImGui::SetNextWindowSize({500.0f, 400.0f});
-            ImGui::Begin("##menuhost", nullptr, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoSavedSettings);
-            balanced("window shadow", [&] { s.windowShadow(); });
-            if (ImGui::BeginMenuBar()) {
-                balanced("menu", [&] {
-                    const bool open = s.beginMenu("File##menu", 112.0f);
-                    header = itemCenter();
-                    if (open) {
-                        rows(s);
-                        balanced("submenu", [&] {
-                            const bool sub = s.beginMenu("More##sub", 0.0f);
-                            submenu = itemCenter();
-                            if (sub) {
-                                rows(s);
-                                s.endMenu();
-                            }
-                        });
-                        balanced("split menu", [&] {
-                            const SplitMenuResult r = s.beginSplitMenu("Split##split", 0.0f);
-                            split = {ImGui::GetItemRectMax().x - 4.0f,
-                                     (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f};
-                            if (r.open) {
-                                rows(s);
-                                s.endMenu();
-                            }
-                        });
-                        s.endMenu();
-                    }
-                });
-                ImGui::EndMenuBar();
-            }
-            ImGui::End();
-            ImGui::PushID("anchor");
-            if (openAnchored) ImGui::OpenPopup("##menu");
-            openAnchored = false;
-            const ImVec2 a = ImGui::GetCursorScreenPos();
-            balanced("anchored menu", [&] {
-                anchoredOpen = s.beginAnchoredMenu("##menu", a, {a.x + 200.0f, a.y + 40.0f}, 112.0f);
-                if (anchoredOpen) {
-                    rows(s);
-                    s.endAnchoredMenu();
-                }
-            });
-            ImGui::PopID();
-        };
-        mouse(away());
-        render(body, 2);
-        mouse(header);
-        render(body, 2);
-        mouse(header, true);
-        render(body);
-        mouse(header, false);
-        render(body, 3);
-        mouse(submenu);
-        render(body, 6); // the submenu opens on hover
-        mouse(split);
-        render(body, 6);
-        key(ImGuiKey_DownArrow, body);
-        key(ImGuiKey_Escape, body);
-        key(ImGuiKey_Escape, body);
-        mouse(away(), true);
-        render(body);
-        mouse(away(), false);
-        render(body, 2);
-        openAnchored = true;
-        render(body, 3);
-        if (!anchoredOpen) fail() << "the anchored menu didn't open";
-        key(ImGuiKey_DownArrow, body);
-        key(ImGuiKey_Escape, body);
-        render(body, 2);
-        if (anchoredOpen) fail() << "Escape didn't close the anchored menu";
+        menusIn(dark);
     }
 }
 
-// The overlays and the chrome that draws without items: snackbars, tooltips, table cells, a broken image, dock tabs and
-// a floating dock frame, in every state they take.
+void Fixture::menusIn(bool /*dark*/) {
+    ImVec2 header{}, submenu{}, split{};
+    bool anchoredOpen = false;
+    bool openAnchored = false;
+    const auto rows = [](const Skin& s) {
+        for (int i = 0; i < 4; ++i) {
+            MenuItemOptions o;
+            o.label = i == 3 ? "" : "Item";
+            o.icon = i == 1 || i == 2 ? icons[static_cast<std::size_t>(i)] : std::string_view{};
+            o.shortcut = i == 1 ? "Ctrl+N" : "";
+            o.subText = i == 2 ? "Sub text" : "";
+            o.checkable = i == 0;
+            o.checked = i == 0;
+            o.selected = i == 1;
+            ImGui::PushID(i);
+            if (i == 2) ImGui::BeginDisabled();
+            balanced("menu row", [&] { s.menuItem("##row", o); });
+            if (i == 2) ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+    };
+    const auto body = [&](const Skin& s) {
+        ImGui::SetNextWindowPos({800.0f, 40.0f});
+        ImGui::SetNextWindowSize({500.0f, 400.0f});
+        ImGui::Begin("##menuhost", nullptr, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoSavedSettings);
+        balanced("window shadow", [&] { s.windowShadow(); });
+        if (ImGui::BeginMenuBar()) {
+            balanced("menu", [&] {
+                const bool open = s.beginMenu("File##menu", 112.0f);
+                header = itemCenter();
+                if (open) {
+                    rows(s);
+                    balanced("submenu", [&] {
+                        const bool sub = s.beginMenu("More##sub", 0.0f);
+                        submenu = itemCenter();
+                        if (sub) {
+                            rows(s);
+                            s.endMenu();
+                        }
+                    });
+                    balanced("split menu", [&] {
+                        const SplitMenuResult r = s.beginSplitMenu("Split##split", 0.0f);
+                        split = {ImGui::GetItemRectMax().x - 4.0f,
+                                 (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f};
+                        if (r.open) {
+                            rows(s);
+                            s.endMenu();
+                        }
+                    });
+                    s.endMenu();
+                }
+            });
+            ImGui::EndMenuBar();
+        }
+        ImGui::End();
+        ImGui::PushID("anchor");
+        if (openAnchored) ImGui::OpenPopup("##menu");
+        openAnchored = false;
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        balanced("anchored menu", [&] {
+            anchoredOpen = s.beginAnchoredMenu("##menu", a, {a.x + 200.0f, a.y + 40.0f}, 112.0f);
+            if (anchoredOpen) {
+                rows(s);
+                s.endAnchoredMenu();
+            }
+        });
+        ImGui::PopID();
+    };
+    mouse(away());
+    render(body, 2);
+    mouse(header);
+    render(body, 2);
+    mouse(header, true);
+    render(body);
+    mouse(header, false);
+    render(body, 3);
+    mouse(submenu);
+    render(body, 6); // the submenu opens on hover
+    mouse(split);
+    render(body, 6);
+    key(ImGuiKey_DownArrow, body);
+    key(ImGuiKey_Escape, body);
+    key(ImGuiKey_Escape, body);
+    mouse(away(), true);
+    render(body);
+    mouse(away(), false);
+    render(body, 2);
+    openAnchored = true;
+    render(body, 3);
+    if (!anchoredOpen) fail() << "the anchored menu didn't open";
+    key(ImGuiKey_DownArrow, body);
+    key(ImGuiKey_Escape, body);
+    render(body, 2);
+    if (anchoredOpen) fail() << "Escape didn't close the anchored menu";
+}
+
+// The overlays and the chrome that draws without items: snackbars (an action hovered and pressed), tooltips (shown:
+// their button hovered past ImGui's delay), table cells, a broken image, dock tabs and a floating dock frame, in every
+// state they take.
 void Fixture::overlays() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
-        const auto body = [&](const Skin& s) {
-            int n = 0;
-            for (const ToastIntent intent :
-                 {ToastIntent::Info, ToastIntent::Success, ToastIntent::Warning, ToastIntent::Error})
-                for (const float t : {0.0f, 0.5f, 1.0f}) {
-                    SnackbarContent content;
-                    content.message = n % 2 ? "Saved" : labels[2];
-                    content.body = n % 3 ? "" : "Body text";
-                    content.action = n % 2 ? "Undo" : "";
-                    content.intent = intent;
-                    content.closeIcon = n % 2 == 0;
-                    ImGui::PushID(n++);
-                    balanced("snackbar", [&] { s.snackbar(content, t); });
-                    ImGui::PopID();
-                }
-            balanced("button", [&] { s.button("Tip", ButtonVariant::Text, {}, ""); });
-            for (const std::string_view tip : {std::string_view{"Tip"}, std::string_view{labels[2]}})
-                for (const TooltipAppearance appearance : {TooltipAppearance::Normal, TooltipAppearance::Inverted})
-                    balanced("tooltip", [&] { s.tooltip(tip, appearance); });
-            const Skin::TableChrome table = s.tableChrome();
-            if (ImGui::BeginTable("##table", 2)) {
-                ImGui::TableNextRow(0, table.headerHeight);
-                for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
-                    ImGui::TableNextColumn();
-                    balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
-                    balanced("sorted table header cell",
-                             [&] { s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true}); });
-                }
-                ImGui::TableNextRow(0, 52.0f);
-                ImGui::TableNextColumn();
-                balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt, 0.5f); });
-                ImGui::TableNextColumn();
-                balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText, 1.0f); });
-                ImGui::EndTable();
-            }
-            const ImVec2 p = ImGui::GetCursorScreenPos();
-            balanced("broken image", [&] { s.brokenImage(p, {p.x + 120.0f, p.y + 80.0f}, 8.0f); });
-            balanced("broken image, tiny", [&] { s.brokenImage(p, {p.x + 2.0f, p.y + 2.0f}, 0.0f); });
-            ImGui::Dummy({120.0f, 80.0f});
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            for (int state = 0; state < 32; ++state) {
-                const ImVec2 at{p.x + 200.0f, p.y + static_cast<float>(state) * 36.0f};
-                Skin::DockTab tab;
-                tab.id = ImGui::GetID(state);
-                tab.min = at;
-                tab.max = {at.x + 140.0f, at.y + 32.0f};
-                tab.label = state % 5 == 4 ? std::string_view{labels[2]} : std::string_view{"Tab"};
-                tab.labelMin = at.x + 8.0f;
-                tab.labelMax = at.x + 112.0f;
-                tab.selected = (state & 1) != 0;
-                tab.hovered = (state & 2) != 0;
-                tab.pressed = (state & 4) != 0;
-                tab.focused = (state & 8) != 0;
-                tab.closeButton = (state & 16) != 0;
-                tab.closeHovered = tab.closeButton && tab.hovered;
-                tab.closePressed = tab.closeButton && tab.pressed;
-                tab.closeMin = {at.x + 116.0f, at.y + 8.0f};
-                tab.closeMax = {at.x + 132.0f, at.y + 24.0f};
-                balanced("dock tab", [&] { s.dockTab(dl, tab); });
-            }
-            balanced("dock floating frame",
-                     [&] { s.dockFloatingFrame(dl, {p.x, p.y + 100.0f}, {p.x + 160.0f, p.y + 220.0f}, 8.0f); });
-        };
-        render(body, 3);
+        overlaysIn(dark);
     }
+}
+
+void Fixture::overlaysIn(bool /*dark*/) {
+    ImVec2 tipButton{}, action{};
+    // Only one snackbar, so the one hovered is the one whose action is: they all lie in one place.
+    bool oneSnackbar = false;
+    TooltipAppearance appearance = TooltipAppearance::Normal; // one per tooltip: ImGui merges a frame's tooltips
+    const auto body = [&](const Skin& s) {
+        int n = 0;
+        for (const ToastIntent intent :
+             {ToastIntent::Info, ToastIntent::Success, ToastIntent::Warning, ToastIntent::Error})
+            for (const float t : {0.0f, 0.5f, 1.0f}) {
+                SnackbarContent content;
+                content.message = n % 2 ? "Saved" : labels[2];
+                content.body = n % 3 ? "" : "Body text";
+                content.action = n % 2 ? "Undo" : "";
+                content.intent = intent;
+                content.closeIcon = n % 2 == 0;
+                ImGui::PushID(n++);
+                if (!oneSnackbar || (intent == ToastIntent::Error && t == 1.0f && !content.action.empty()))
+                    balanced("snackbar", [&] {
+                        // Above the root window, which an earlier click brought to the front.
+                        if (oneSnackbar) ImGui::SetNextWindowFocus();
+                        const SnackbarResult r = s.snackbar(content, t);
+                        if (!r.action.empty())
+                            action = {r.action.x + r.action.width * 0.5f, r.action.y + r.action.height * 0.5f};
+                    });
+                ImGui::PopID();
+            }
+        balanced("button", [&] { s.button("Tip", ButtonVariant::Text, {}, ""); });
+        tipButton = itemCenter();
+        for (const std::string_view tip : {std::string_view{"Tip"}, std::string_view{labels[2]}})
+            balanced("tooltip", [&] { s.tooltip(tip, appearance); });
+        const Skin::TableChrome table = s.tableChrome();
+        if (ImGui::BeginTable("##table", 2)) {
+            ImGui::TableNextRow(0, table.headerHeight);
+            for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
+                ImGui::TableNextColumn();
+                balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
+                balanced("sorted table header cell",
+                         [&] { s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true}); });
+            }
+            ImGui::TableNextRow(0, 52.0f);
+            ImGui::TableNextColumn();
+            balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt, 0.5f); });
+            ImGui::TableNextColumn();
+            balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText, 1.0f); });
+            ImGui::EndTable();
+        }
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        balanced("broken image", [&] { s.brokenImage(p, {p.x + 120.0f, p.y + 80.0f}, 8.0f); });
+        balanced("broken image, tiny", [&] { s.brokenImage(p, {p.x + 2.0f, p.y + 2.0f}, 0.0f); });
+        ImGui::Dummy({120.0f, 80.0f});
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        for (int state = 0; state < 32; ++state) {
+            const ImVec2 at{p.x + 200.0f, p.y + static_cast<float>(state) * 36.0f};
+            Skin::DockTab tab;
+            tab.id = ImGui::GetID(state);
+            tab.min = at;
+            tab.max = {at.x + 140.0f, at.y + 32.0f};
+            tab.label = state % 5 == 4 ? std::string_view{labels[2]} : std::string_view{"Tab"};
+            tab.labelMin = at.x + 8.0f;
+            tab.labelMax = at.x + 112.0f;
+            tab.selected = (state & 1) != 0;
+            tab.hovered = (state & 2) != 0;
+            tab.pressed = (state & 4) != 0;
+            tab.focused = (state & 8) != 0;
+            tab.closeButton = (state & 16) != 0;
+            tab.closeHovered = tab.closeButton && tab.hovered;
+            tab.closePressed = tab.closeButton && tab.pressed;
+            tab.closeMin = {at.x + 116.0f, at.y + 8.0f};
+            tab.closeMax = {at.x + 132.0f, at.y + 24.0f};
+            balanced("dock tab", [&] { s.dockTab(dl, tab); });
+        }
+        balanced("dock floating frame",
+                 [&] { s.dockFloatingFrame(dl, {p.x, p.y + 100.0f}, {p.x + 160.0f, p.y + 220.0f}, 8.0f); });
+    };
+    render(body, 3);
+    mouse(tipButton);
+    render(body, 60); // the tooltips show after ImGui's delay
+    appearance = TooltipAppearance::Inverted;
+    render(body, 3);
+    appearance = TooltipAppearance::Normal;
+    oneSnackbar = true;
+    mouse(away());
+    render(body, 2);
+    mouse(action);
+    render(body, 2);
+    mouse(action, true);
+    render(body, 2);
+    mouse(action, false);
+    render(body);
+    oneSnackbar = false;
+    mouse(away());
+    render(body, 2);
 }
 
 // Every chrome query and the tokens: finite, non-negative sizes and valid colors, in light and dark, at each preset.
@@ -1804,6 +1980,144 @@ void Fixture::bounds() {
     note(std::format("{}: {} triangles checked", m_skin, triangles));
 }
 
+// ------------------------------------------------------------------ tokens
+
+/// A token the design takes and its default in one mode (designTokenDefaults()).
+struct DefaultToken {
+    const TokenSpec* spec = nullptr;
+    TokenValue value;
+};
+
+/// The tokens design `design` takes, the shared ones then its skin's (Design::skinTokens), with the defaults a theme
+/// of the design in mode `dark` has (what tokensOf() lists as `default`).
+std::vector<DefaultToken> designTokenDefaults(std::string_view design, bool dark) {
+    std::vector<DefaultToken> out;
+    const Theme t = themeFor(design, dark);
+    const SkinTokens shared = designTokens(t);
+    for (const TokenField<SkinTokens>& f : sharedTokenFields())
+        out.push_back({&f.spec, tokenValueOf(f.spec, f.get(shared))});
+    if (const TokenSchema* schema = designFor(design).skinTokens) {
+        const std::vector<TokenResolved> values = resolveSkinTokens(t);
+        require(values.size() == schema->specs.size(), std::format("{}: its skin's token defaults are {}, its specs {}",
+                                                                   design, values.size(), schema->specs.size()));
+        for (std::size_t k = 0; k < values.size(); ++k)
+            out.push_back({&schema->specs[k], tokenValueOf(schema->specs[k], values[k])});
+    }
+    return out;
+}
+
+KitFrames Fixture::recordScenario(bool dark, const std::string& tokens,
+                                  const std::function<bool(const KitFrames&)>& enough) {
+    m_tokens = tokens;
+    apply({.dark = dark});
+    m_tokens.clear();
+    // From one state whatever ran before (a run that stopped early included): a click on the root window's empty
+    // corner closes what's open and focuses it, and nothing is hovered.
+    const auto nothing = [](const Skin&) {};
+    mouse(away(), true);
+    render(nothing);
+    mouse(away(), false);
+    render(nothing, 2);
+    KitFrames out;
+    out.style = styleSignature(ImGui::GetStyle());
+    m_afterRender = [&] {
+        std::vector<std::uint64_t>& lists = out.frames.emplace_back();
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            lists.push_back(listSignature(*list));
+    };
+    // The cheap parts that draw the most first, so a token that changes something is usually seen early.
+    static constexpr std::array parts{&Fixture::overlaysIn, &Fixture::menusIn, &Fixture::dialogsIn, &Fixture::statesIn};
+    if (!enough || !enough(out))
+        for (const auto part : parts) {
+            (this->*part)(dark);
+            if (enough && enough(out)) break;
+        }
+    m_afterRender = nullptr;
+    return out;
+}
+
+// Every token the design takes (designTokenDefaults()) changes what it draws: set to
+// another value (perturbedTokens()) alone, in light, else in dark, the scenario (overlays, menus, dialogs, every
+// control's states) draws something differently, or ImGui's style differs. A token whose spec says why it's unchecked
+// is listed as skipped; it's still tried, and one that does change the drawing is noted (its reason may be stale).
+void Fixture::declaredTokens() {
+    static_cast<void>(recordScenario(false, "")); // the first run after the fixture's start draws some things apart
+    std::array<KitFrames, 2> base, again;
+    std::array<std::vector<DefaultToken>, 2> defaults;
+    for (const bool dark : {false, true}) {
+        const auto i = static_cast<std::size_t>(dark);
+        base[i] = recordScenario(dark, "");
+        again[i] = recordScenario(dark, "");
+        defaults[i] = designTokenDefaults(m_skin, dark);
+        note(std::format("{} ({}): {} of {} draw lists drawn the same twice, compared", m_skin, dark ? "dark" : "light",
+                         stableLists(base[i], again[i]),
+                         std::ranges::fold_left(base[i].frames, std::size_t{0},
+                                                [](std::size_t n, const auto& f) { return n + f.size(); })));
+    }
+    require(defaults[0].size() == defaults[1].size(), "light and dark list different tokens");
+    int checked = 0, skipped = 0;
+    for (std::size_t k = 0; k < defaults[0].size(); ++k) {
+        const TokenSpec& spec = *defaults[0][k].spec;
+        bool changed = false;
+        std::string tried;
+        for (const bool dark : {false, true}) {
+            const auto i = static_cast<std::size_t>(dark);
+            for (const std::string& value : perturbedTokens(spec, defaults[i][k].value)) {
+                if (!dark) tried += (tried.empty() ? "" : " or ") + value;
+                recordScenario(dark, std::format("{{ {} = {} }}", spec.name, value), [&](const KitFrames& run) {
+                    changed = firstDifference(base[i], again[i], run).has_value();
+                    return changed;
+                });
+                if (changed) break;
+            }
+            if (changed) break;
+        }
+        if (!spec.unchecked.empty()) {
+            ++skipped;
+            note(std::format("skipped '{}': {}{}", spec.name, spec.unchecked,
+                             changed ? " (but changing it does change the drawing now)" : ""));
+        } else {
+            ++checked;
+            if (!changed)
+                fail() << m_skin << ": setting token '" << spec.name << "' to " << tried
+                       << " changes nothing drawn, in light or dark";
+        }
+    }
+    note(std::format("{}: {} tokens checked, {} skipped", m_skin, checked, skipped));
+}
+
+// Every token set explicitly to its default, as tokensOf() gives it (`default.light`, `default.dark`), changes nothing
+// drawn: the defaults it lists are the ones the design draws with. On a difference, the tokens that make it alone are
+// named.
+void Fixture::tokenDefaults() {
+    static_cast<void>(recordScenario(false, "")); // the first run after the fixture's start draws some things apart
+    for (const bool dark : {false, true}) {
+        const std::string_view mode = dark ? "dark" : "light";
+        const KitFrames base = recordScenario(dark, "");
+        const KitFrames again = recordScenario(dark, "");
+        const std::string tokens = std::format(
+            R"((function() local t = {{}} for _, k in ipairs(tokensOf("{}")) do t[k.name] = k.default.{} end return t end)())",
+            m_skin, mode);
+        const auto at = firstDifference(base, again, recordScenario(dark, tokens));
+        if (!at) continue;
+        std::string culprits;
+        for (const DefaultToken& t : designTokenDefaults(m_skin, dark)) {
+            const std::string one = std::format("{{ {} = {} }}", t.spec->name, luaLiteral(t.value));
+            bool changed = false;
+            recordScenario(dark, one, [&](const KitFrames& run) {
+                changed = firstDifference(base, again, run).has_value();
+                return changed;
+            });
+            if (changed)
+                culprits += std::format("{}{} = {}", culprits.empty() ? "" : ", ", t.spec->name, luaLiteral(t.value));
+        }
+        fail() << m_skin << " (" << mode << "): every token set to its default changes "
+               << (*at < 0 ? std::string{"ImGui's style"}
+                           : std::format("what frame {} of {} draws", *at, base.frames.size()))
+               << "; alone, " << (culprits.empty() ? std::string{"none does"} : culprits);
+    }
+}
+
 // ------------------------------------------------------------------ switching skins from Lua
 
 /// A page with an element of every registered type but ImGuiDemo (ImGui's own demo window: nothing of a skin), each
@@ -2025,7 +2339,7 @@ void fixtureCheck(std::string_view skinName, SkinTestReport&) {
 
 void skinSwitchCheck(std::string_view skinName, SkinTestReport&) { skinSwitch(skinName); }
 
-constexpr std::array<SkinTest, 14> kitTests{{
+constexpr std::array<SkinTest, 16> kitTests{{
     {"Footprints", "every control's item rect is its size function's, at every look",
      &fixtureCheck<&Fixture::footprints>},
     {"DisabledFootprints", "the same, disabled", &fixtureCheck<&Fixture::disabledFootprints>},
@@ -2042,6 +2356,10 @@ constexpr std::array<SkinTest, 14> kitTests{{
     {"VisibleFocus", "keyboard focus changes what a control draws", &fixtureCheck<&Fixture::visibleFocus>},
     {"Bounds", "a control draws inside its item rect and its declared outset", &fixtureCheck<&Fixture::bounds>},
     {"SkinSwitch", "switching to every other skin and back from Lua: no error, leak or size change", &skinSwitchCheck},
+    {"DeclaredTokens", "changing any token the design takes changes what it draws",
+     &fixtureCheck<&Fixture::declaredTokens>},
+    {"TokenDefaults", "every token set to tokensOf()'s default changes nothing",
+     &fixtureCheck<&Fixture::tokenDefaults>},
 }};
 
 } // namespace

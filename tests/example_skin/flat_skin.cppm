@@ -190,6 +190,11 @@ bool FlatSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std
     case ButtonVariant::Outlined: border = s.outline; break;
     case ButtonVariant::Text: fg = s.primary; break;
     }
+    if (fill.a > 0 && tokens().buttonFill == ButtonFill::Outline) {
+        // The theme's `buttonFill = "outline"`: the filled ones are an accent outline with accent text.
+        fill = clear;
+        border = fg = accent();
+    }
     if (st.disabled) {
         fg = widgets::disabledContent();
         if (fill.a > 0) fill = widgets::disabledContainer();

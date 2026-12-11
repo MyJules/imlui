@@ -223,7 +223,9 @@ bool unregisterDesign(std::string_view name);
 
 /// The values of the tokens `t`'s design's skin declares (Design::skinTokens), in its schema's order: the schema's
 /// defaults under `t`, then the design's overrides for both modes, its mode section's and `t.tokens`, each Color's
-/// roles resolved against `t.scheme`. Empty when the design's skin declares none.
+/// roles resolved against `t.scheme`; a color that is the one it overrides at 8 bits a channel keeps it (so
+/// tokensOf()'s
+/// "#RRGGBBAA" of a default is the default). Empty when the design's skin declares none.
 [[nodiscard]] std::vector<TokenResolved> resolveSkinTokens(const Theme& t);
 
 /// The theme in effect's resolveSkinTokens(), made when it was applied.
@@ -573,8 +575,12 @@ std::vector<TokenResolved> resolveSkinTokens(const Theme& t) {
             if (findToken(o.name)) continue;
             const auto it = std::ranges::find(schema->specs, o.name, &TokenSpec::name);
             if (it == schema->specs.end()) continue;
-            if (const std::optional<TokenResolved> v = resolveToken(*it, o.value, t.scheme))
-                values[static_cast<std::size_t>(it - schema->specs.begin())] = *v;
+            const std::optional<TokenResolved> v = resolveToken(*it, o.value, t.scheme);
+            if (!v) continue;
+            // A color that is, at 8 bits a channel, the one it replaces keeps it: tokensOf() lists "#RRGGBBAA", and a
+            // default it lists, written back, is the default exactly (a shadow's alpha of 0.12 isn't 0x1F's).
+            TokenResolved& value = values[static_cast<std::size_t>(it - schema->specs.begin())];
+            if (it->kind != TokenKind::Color || tokenValueOf(*it, *v) != tokenValueOf(*it, value)) value = *v;
         }
     };
     apply(design.both.tokens);
