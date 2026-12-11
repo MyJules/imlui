@@ -161,6 +161,7 @@ the install either way.
 | cache variable `IMLUI_SKINS` (default empty) | The skins `imlui_add_app` and `imlui_add_ui_tests` link when a call gives no `SKINS` (nor, for the UI tests, `APP`): names (`material fluent`). Empty, so each call names its own. Programs made with `add_executable` don't follow it. |
 | cache variable `IMLUI_ICONS` (default empty) | The icon packs `imlui_add_app` links besides its skins' when a call gives no `ICONS`: empty (the skins' packs alone), `all`, or names (`material`). `imlui_add_ui_tests` links them too, unless given `ICONS`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
+| option `IMLUI_IMGUI_DEMO` (default: `IMLUI_DEV_PATHS`) | Compiles Dear ImGui's demo window, which the [`ImGuiDemo`](elements.md#imguidemo) element shows. On in dev builds; off in a build you ship (`clang-ship`, `clang-pak`, Android, web), which then defines `IMGUI_DISABLE_DEMO_WINDOWS` for ImGui and everything that includes it: `ImGuiDemo` is still registered but shows nothing. |
 | option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
@@ -364,6 +365,8 @@ Scripts get the whole Lua `debug` library only in a dev build of imlui's own fil
 installed imlui (`find_package`), gives them `debug.traceback` alone. Set `EngineConfig::fullDebugLibrary` on the
 config `defaultConfig()` returns to choose yourself.
 For faster frames at the price of a slower build, add `-DIMLUI_LTO=ON` (link-time optimization) to a build you ship.
+Dear ImGui's demo window ([`ImGuiDemo`](elements.md#imguidemo)) follows `IMLUI_DEV_PATHS` too (`IMLUI_IMGUI_DEMO`): a
+build you ship doesn't carry it, and an `ImGuiDemo` in its UI shows nothing.
 `imlui_add_resources(... EMBED ON)` embeds one manifest whatever the option says (a test that runs an executable
 alone, say).
 
