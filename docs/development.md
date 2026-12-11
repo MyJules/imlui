@@ -817,7 +817,8 @@ state first, TextStyles checks the design's fonts, Icons that each of its icon a
 switches between the designs and the skins too (their bases must be among `SKINS`). imlui's own run is
 `imlui_skin_tests` (`tests/CMakeLists.txt`: `material fluent flat`, the test skin `"flat"` of `tests/example_skin/`
 included, and the designs of `tests/designs/`: `"ocean"` and `"highContrast"` built on Material, `"fluentHighContrast"`
-on Fluent with its alias color tokens; a configure check fails when one of
+on Fluent with its alias color tokens, and `"compactType"` on Material with only a denser type ramp (`compact_type.lua`,
+whose extra text sizes fill the font atlas's first texture: see the draw lists' hash below); a configure check fails when one of
 imlui's own add-on skins, those it ships and installs (`material`, `fluent`), is missing from it), about 30 seconds with
 `-j8` (DeclaredTokens on Fluent's 120 tokens is the longest test, about 25 seconds); `ctest --preset clang-debug -L skin` runs it alone. The
 package tests run it on the consumer app's own skin, from an installed imlui too (`consumer_plain_skin_tests`).
@@ -868,7 +869,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   control whose text the kit can't find fails rather than passes unseen. The notes give the lowest ratios a skin
   reaches and how many glyphs were measured.
 - **VisibleFocus**: for every control Tab gives the keyboard focus to (`NavId` set and the cursor shown), the draw
-  lists' vertices (positions, texture coordinates, colors, hashed) differ from the unfocused frame's, both settled. A
+  lists (hashed as the token checks hash them, `drawListSignature()`: see below) differ from the unfocused frame's, both
+  settled. A
   skin whose controls Tab never focuses fails.
 - **Bounds**: what a control adds to its window's draw list, triangle by triangle (the vertices that show, alpha
   above 0, clipped to the command's clip rect), lies inside its item rect, grown by what the skin declares it draws
@@ -883,15 +885,26 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   }`) to another value: a number 30% of its range up, else down (a radius past a pill's changes nothing one way), a
   bool flipped, another choice, magenta (green for a magenta default); in light, else in dark. The scenario is the
   Overlays, Menus, Dialogs and States checks' (in that order, the cheap ones that draw the most first), each run
-  starting from one state (a click on the root window's empty corner); each frame's draw lists are hashed (their
-  commands' clip rects and index counts, indices, vertex positions and colors: not texture coordinates, which move with
-  the font atlas's packing) with ImGui's style (its colors at 8 bits a channel and its metrics). A run is compared with
+  starting from one state (a click on the root window's empty corner); each frame's draw lists are hashed
+  (`drawListSignature()`, module `imlui.testing.draw_signature`: indices, vertex positions and colors, and the
+  commands as runs of one clip rect with their index counts) with ImGui's style (its colors at 8 bits a channel and its metrics). A run is compared with
   the default theme's, where the default drew the same twice (what moves with the clock, a spinner, is left out; a
   first warm-up run goes before), and stops at the first part that differs. A token that changes nothing fails; one
   whose `TokenSpec::unchecked` says why (not drawn yet, or only in a state the kit doesn't reach) is a note "skipped
   '<name>': <why>", and it is tried anyway: one that does change the drawing says so, its reason stale.
 - **TokenDefaults**: every token set at once to the default `tokensOf()` lists for the mode (`default.light`,
   `default.dark`) draws the same as no tokens. On a difference, the tokens that make one alone are named.
+
+The hash follows what is drawn, not the font atlas's history, which the same frame drawn twice doesn't share: it
+leaves out texture coordinates (where a glyph lies in the atlas: the order the glyphs were first baked in) and where a
+texture change split a command. ImGui packs the glyphs of every size drawn into one texture and, when it is full,
+drops the sizes not drawn for two frames and repacks the rest into a new texture (`ImFontAtlasTextureMakeSpace`), in
+the middle of a frame; the draw list starts a new command there. When that happens depends on every size baked
+before, so runs of one scenario split at different frames, and TokenDefaults failed for a design whose type ramp
+(`compactType`'s) baked a few sizes more than fit in the first 512x128 texture, naming every token alone, since any
+run after the first two could hit a repack. Consecutive commands with the same clip rect and vertex offset (no
+callback) are hashed as one, whatever their textures (`DrawSignatureTest`). VisibleFocus hashes its frames the same
+way, so a repack between the unfocused and the focused frame can't pass for a visible focus.
 
 ### The leak suite
 

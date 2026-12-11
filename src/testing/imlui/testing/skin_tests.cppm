@@ -66,6 +66,7 @@ import imlui.types.type_builder;
 import imlui.widgets.card;
 import imlui.widgets.surface;
 import imlui.testing.contrast;
+import imlui.testing.draw_signature;
 import imlui.testing.headless_frame;
 import imlui.testing.leak_metrics;
 
@@ -679,11 +680,12 @@ std::vector<Control> controls() {
          [](const Skin& s, Args& a) { s.divider(a.on ? 16.0f : 0.0f, a.on ? 8.0f : 0.0f, resolvedWidth(a.width)); },
          [](const Skin& s, const Args& a) { return s.dividerSize(resolvedWidth(a.width)); }});
     // Vertical: the Divider element passes its resolved height (its `height`, or 24dp), never 0 or -1.
-    out.push_back({"divider vertical",
-                   [](const Skin& s, Args& a) {
-                       s.verticalDivider(a.on ? 8.0f : 0.0f, a.on ? 4.0f : 0.0f, a.width > 0.0f ? a.width : dp(24));
-                   },
-                   [](const Skin& s, const Args& a) { return s.verticalDividerSize(a.width > 0.0f ? a.width : dp(24)); }});
+    out.push_back(
+        {"divider vertical",
+         [](const Skin& s, Args& a) {
+             s.verticalDivider(a.on ? 8.0f : 0.0f, a.on ? 4.0f : 0.0f, a.width > 0.0f ? a.width : dp(24));
+         },
+         [](const Skin& s, const Args& a) { return s.verticalDividerSize(a.width > 0.0f ? a.width : dp(24)); }});
     out.push_back({"chart", [](const Skin& s, Args& a) { s.chart("##chart", chartValues, chartOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.chartSize(chartOptions(a)); }});
     constexpr std::array<std::pair<CaptionButton, const char*>, 4> captions{{{CaptionButton::Minimize, "minimize"},
@@ -751,24 +753,13 @@ std::vector<Look> footprintLooks() {
 
 // ------------------------------------------------------------------ draw lists
 
-/// What a frame drew, as one number: every draw list's vertices (position, texture coordinates, color) and indices.
+/// What a frame drew, as one number: each draw list's drawListSignature() (not texture coordinates, nor where a font
+/// atlas repacked mid-frame split a command), in order.
 std::uint64_t drawSignature(const ImDrawData& data) {
     std::uint64_t h = 0xcbf29ce484222325ull;
-    const auto mix = [&](std::uint32_t v) {
-        for (int i = 0; i < 4; ++i) {
-            h ^= (v >> (i * 8)) & 0xFFu;
-            h *= 0x100000001b3ull;
-        }
-    };
     for (const ImDrawList* list : data.CmdLists) {
-        mix(static_cast<std::uint32_t>(list->IdxBuffer.Size));
-        for (const ImDrawVert& v : list->VtxBuffer) {
-            mix(std::bit_cast<std::uint32_t>(v.pos.x));
-            mix(std::bit_cast<std::uint32_t>(v.pos.y));
-            mix(std::bit_cast<std::uint32_t>(v.uv.x));
-            mix(std::bit_cast<std::uint32_t>(v.uv.y));
-            mix(v.col);
-        }
+        h ^= drawListSignature(*list);
+        h *= 0x100000001b3ull;
     }
     return h;
 }
@@ -815,32 +806,6 @@ struct KitFrames {
     std::uint64_t style = 0;
     std::vector<std::vector<std::uint64_t>> frames;
 };
-
-/// One draw list's commands (clip rect, index count), indices and vertices (position and color) as one number: a
-/// token may change only a clip rect (Fluent's focus underline is a clipped band). Not the texture coordinates: where a
-/// glyph lies in the font atlas depends on the order the glyphs were first drawn in, which a theme applied again
-/// changes.
-std::uint64_t listSignature(const ImDrawList& list) {
-    std::uint64_t h = 0xcbf29ce484222325ull;
-    const auto mix = [&](std::uint32_t v) {
-        h ^= v;
-        h *= 0x100000001b3ull;
-    };
-    mix(static_cast<std::uint32_t>(list.IdxBuffer.Size));
-    for (const ImDrawCmd& cmd : list.CmdBuffer) {
-        mix(cmd.ElemCount);
-        for (const float v : {cmd.ClipRect.x, cmd.ClipRect.y, cmd.ClipRect.z, cmd.ClipRect.w})
-            mix(std::bit_cast<std::uint32_t>(v));
-    }
-    for (const auto i : list.IdxBuffer)
-        mix(static_cast<std::uint32_t>(i));
-    for (const ImDrawVert& v : list.VtxBuffer) {
-        mix(std::bit_cast<std::uint32_t>(v.pos.x));
-        mix(std::bit_cast<std::uint32_t>(v.pos.y));
-        mix(v.col);
-    }
-    return h;
-}
 
 /// ImGui's style as one number: its colors as ImGui draws them (8 bits a channel) and its metrics.
 std::uint64_t styleSignature(const ImGuiStyle& st) {
@@ -2023,7 +1988,7 @@ KitFrames Fixture::recordScenario(bool dark, const std::string& tokens,
     m_afterRender = [&] {
         std::vector<std::uint64_t>& lists = out.frames.emplace_back();
         for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
-            lists.push_back(listSignature(*list));
+            lists.push_back(drawListSignature(*list));
     };
     // The cheap parts that draw the most first, so a token that changes something is usually seen early.
     static constexpr std::array parts{&Fixture::overlaysIn, &Fixture::menusIn, &Fixture::dialogsIn, &Fixture::statesIn};
