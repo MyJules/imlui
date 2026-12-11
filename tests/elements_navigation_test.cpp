@@ -340,6 +340,30 @@ TEST_F(NavigationElementsTest, TopAppBarTitleIsCutToItsRoom) {
     expectNoErrors();
 }
 
+// The content under a bar is the first view after it that scrolls vertically: one whose content fits (or that scrolls
+// only sideways) doesn't take the link from the scrolled page after it, which lifts the bar.
+TEST_F(NavigationElementsTest, TopAppBarLiftsOverTheFirstViewThatScrolls) {
+    run(R"(
+        root = Probe {
+            TopAppBar { id = "bar", title = "Page", width = 300, color = "#ff0000", scrolledColor = "#0000ff" },
+            ScrollView { id = "fits", width = 300, height = 60, Text { "fits" } },
+            ScrollView { id = "page", width = 300, height = 200, contentY = 200,
+                         Column { spacing = 0, Spacer { width = 100, height = 3000 } } },
+        })");
+    frames(60);
+    // The bar's background: the first vertex at its corner.
+    const ImVec2 corner = rects["bar"].min;
+    std::optional<ImU32> background;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (!background && v.pos.x == std::round(corner.x) && v.pos.y == std::round(corner.y)) background = v.col;
+    ASSERT_TRUE(background.has_value());
+    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(*background);
+    EXPECT_LT(c.x, 0.05f) << "the bar rests: a fitting view took its link";
+    EXPECT_GT(c.z, 0.95f);
+    expectNoErrors();
+}
+
 // A variant is one of the TopAppBarVariant names: a typo is reported with the names, and the bar keeps its variant.
 TEST_F(NavigationElementsTest, TopAppBarReportsAnUnknownVariant) {
     run(R"(root = TopAppBar { title = "T", variant = "large" })");

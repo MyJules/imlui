@@ -26,8 +26,8 @@ export namespace imlui {
 /// Props:   title = "", navigationIcon = "", variant = "small" ("center", "medium", "large"),
 ///          color = unset (the current surface), scrolledColor = unset (the skin's), liftOnScroll = true
 ///
-/// While the content below it is scrolled (the first ScrollView or ListView its parent renders after it, see
-/// imlui.ui.scroll_link) it takes its scrolled color, Material 3's on-scroll container.
+/// While the content below it is scrolled (the first ScrollView or ListView that scrolls vertically its parent renders
+/// after it, see imlui.ui.scroll_link) it takes its scrolled color, Material 3's on-scroll container.
 /// Raw:     width
 /// Signals: onNavigation(self) (the navigation icon was clicked)
 class TopAppBar final : public Element {
@@ -106,7 +106,8 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
              "`surfaceContainer`; Fluent: the same as at rest).")
         .property("liftOnScroll", &TopAppBar::liftOnScroll, &TopAppBar::setLiftOnScroll)
         .doc("Whether the bar takes its scrolled color while the content below it is scrolled: the first "
-             "`ScrollView` or `ListView` its parent renders after it (a sibling, or inside one: a `Loader`'s page).")
+             "`ScrollView` or `ListView` that scrolls vertically its parent renders after it (a sibling, or inside "
+             "one: a `Loader`'s page).")
         .signal<>("onNavigation")
         .doc("Called when the navigation icon is clicked.");
 }

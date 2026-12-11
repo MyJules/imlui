@@ -50,7 +50,8 @@ protected:
     [[nodiscard]] static ImGuiWindow* scrollWindow() {
         for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
             if ((w->Flags & ImGuiWindowFlags_ChildWindow) && w->Active &&
-                std::string_view{w->Name}.find("##scroll") != std::string_view::npos)
+                std::string_view{w->Name}.find("##scroll") != std::string_view::npos &&
+                std::string_view{w->Name}.find("##viewOverlay") == std::string_view::npos)
                 return w;
         return nullptr;
     }
@@ -80,6 +81,30 @@ TEST_F(ScrollPositionTest, ContentYFollowsTheScroll) {
     EXPECT_GT(y, 0.0f);
     check(std::format("math.abs(s.y - {}) < 1e-4", y / dp(1.0f)));
     check("s.changes == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The same scroll is other dp after the app's zoom (or the DPI) changes: contentX/contentY are told the new values
+// (they kept the old ones while the pixels didn't move).
+TEST_F(ScrollPositionTest, ContentYFollowsAScaleChange) {
+    run(R"(
+        s = state { x = 0, y = 0 }
+        root = ScrollView { id = "view", width = 300, height = 200, spacing = 0,
+                            contentX = bind(s, "x"), contentY = bind(s, "y"),
+            Column { spacing = 0, Spacer { width = 1000, height = 1000 } } })");
+    frames(3);
+    run("s.x = 100; s.y = 120");
+    frames(4);
+    check("s.x == 100 and s.y == 120");
+    for (const float zoom : {2.0f, 1.25f, 1.0f}) {
+        setZoom(zoom);
+        reapplyTheme();
+        frames(4);
+        const ImVec2 px = view().scroll();
+        EXPECT_GT(px.y, 0.0f);
+        check(std::format("math.abs(s.x - {}) < 1e-3", px.x / dp(1.0f)));
+        check(std::format("math.abs(s.y - {}) < 1e-3", px.y / dp(1.0f)));
+    }
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -434,7 +459,16 @@ TEST_F(ScrollPositionTest, ListRowsStayWithoutScrollbarsAcrossZoom) {
 
 namespace {
 
-/// The vertices on the main viewport's foreground draw list last frame: the overlay thumb's, in these tests.
+/// The vertices the views' overlays (imlui.ui.view_overlay) drew last frame: the overlay thumb's, in these tests.
+int overlayVertices() {
+    int n = 0;
+    for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        if (w->Active && std::string_view{w->Name}.find("##viewOverlay") != std::string_view::npos)
+            n += w->DrawList->VtxBuffer.Size;
+    return n;
+}
+
+/// The vertices on the main viewport's foreground draw list last frame.
 int foregroundVertices() { return ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size; }
 
 } // namespace
@@ -453,26 +487,33 @@ TEST_F(ScrollPositionTest, OverlayScrollbarsShowOnlyWhileScrolling) {
     ImGuiWindow* w = scrollWindow();
     ASSERT_NE(w, nullptr);
     EXPECT_FALSE(w->ScrollbarY);
-    EXPECT_EQ(foregroundVertices(), 0); // at rest: nothing
+    EXPECT_EQ(overlayVertices(), 0); // at rest: nothing
     run("native.injectMouse(100, 100)");
     frames();
     run("native.injectMouse(100, 100, nil, -2)");
     frames(2);
     EXPECT_GT(view().scroll().y, 0.0f);
-    EXPECT_GT(foregroundVertices(), 0); // scrolling: the thumb
+    EXPECT_GT(overlayVertices(), 0); // scrolling: the thumb
+    // On a child window of the view, after its content: over the content's own child windows, under the windows over
+    // the view (a dialog, a menu, a tooltip). Not on the foreground draw list, over all of them. The view's content
+    // size is its content's.
+    EXPECT_EQ(foregroundVertices(), 0);
+    ASSERT_GT(w->DC.ChildWindows.Size, 0);
+    EXPECT_NE(std::string_view{w->DC.ChildWindows.back()->Name}.find("##viewOverlay"), std::string_view::npos);
+    EXPECT_NEAR(w->ContentSize.y, dp(1000.0f), 1.0f);
     now += 0.3;
     frames();
-    EXPECT_GT(foregroundVertices(), 0); // held
+    EXPECT_GT(overlayVertices(), 0); // held
     now += 1.0;
     frames();
-    EXPECT_EQ(foregroundVertices(), 0); // faded out
+    EXPECT_EQ(overlayVertices(), 0); // faded out
 
     run("s.mode = 'none'");
     frames();
     run("native.injectMouse(100, 100, nil, -2)");
     frames(2);
     EXPECT_FALSE(scrollWindow()->ScrollbarY);
-    EXPECT_EQ(foregroundVertices(), 0);
+    EXPECT_EQ(overlayVertices(), 0);
 
     run("s.mode = nil");
     frames(2);

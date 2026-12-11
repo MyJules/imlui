@@ -1093,7 +1093,9 @@ scrollbar, and content wider than it (a zoomed image, a `Row` of fixed widths, a
 horizontal one, at the bottom; each only while it's needed, in a gutter of its own. With `"overlay"` (a phone's views; set it
 app-wide on the ApplicationWindow, per platform with `byPlatform`) there is no gutter and nothing at rest: while the view scrolls (a finger, a fling,
 the wheel, `scrollTo`), a thin 4dp thumb shows over its right edge (and over its bottom edge for a horizontal scroll),
-held half a second after it stops and then faded out in a quarter of one. The thumb takes no input. `"none"` shows
+held half a second after it stops and then faded out in a quarter of one. The thumb takes no input; it is drawn over
+the view's content (cards and nested views too) and under what opens over the view (a dialog, a menu, a tooltip), as
+is the pull-to-refresh indicator. `"none"` shows
 nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
 less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
@@ -1459,11 +1461,12 @@ the status bar, while its title and actions stay below it.
 **Signals:** `onNavigation(self)` when the navigation icon is clicked.
 
 **On scroll.** Material 3's top app bar rests in the surface color and takes the on-scroll container color while
-content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it: a
-later sibling, or one inside a sibling (a `Loader`'s page, a `Column` with a header above its list). It tells the bar
-whether it is scrolled away from its top; the bar eases to its color (a frame later: it renders first), its
-background under the status bar too. A view inside that one, or after it, doesn't count, nor one that scrolls only
-sideways or has `scrollable = false`; a bar with no such view after it rests.
+content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it that
+scrolls vertically (its content is taller than it): a later sibling, or one inside a sibling (a `Loader`'s page, a
+`Column` with a header above its list). It tells the bar whether it is scrolled away from its top; the bar eases to its
+color (a frame later: it renders first), its background under the status bar too. A view inside that one, or after
+it, doesn't count, nor one whose content fits (it doesn't hide a page after it), that scrolls only sideways or has
+`scrollable = false`; a bar with no such view after it rests.
 
 ```lua
 TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,

@@ -30,8 +30,8 @@
 // went. Let go past refreshThresholdDp, the view writes `refreshing = true` and emits onRefresh; the indicator settles
 // at the threshold and spins until the script sets `refreshing` back to false, then goes back up. Let go short of it,
 // it goes back up. Only touch pulls: the mouse, the wheel and the pen never refresh (an app keeps a refresh button for
-// them). The indicator is drawn over the content on the foreground list, clipped to the view, as the overlay scroll
-// thumb is (imlui.ui.scroll_indicator).
+// them). The indicator is drawn over the content (a ViewOverlay: imlui.ui.view_overlay), clipped to the view and under
+// the windows over it, as the overlay scroll thumb is (imlui.ui.scroll_indicator).
 //
 // A script reads and sets the scroll position through the two-way `contentX` / `contentY` (dp) and the methods
 // scrollTo(x, y), scrollToTop(), scrollToBottom(). A position set is put through the same restore as a move (ImGui
@@ -56,6 +56,7 @@ import imlui.types.type_builder;
 import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_link;
 import imlui.ui.scroll_region;
+import imlui.ui.view_overlay;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
@@ -206,6 +207,7 @@ private:
     /// a value set was clamped, so the view's real position is told once it settled).
     double m_toldX = 0.0, m_toldY = 0.0;
     ImVec2 m_toldPx{0.0f, 0.0f};
+    float m_toldUnit = 0.0f; ///< the pixels of a dp when they were told: a DPI or zoom change tells them again
     std::optional<float> m_requestX; ///< a position a script set (pixels), for the next render
     std::optional<float> m_requestY; ///< ... vertical
     bool m_scrollbarX = false;       ///< last frame: the window showed a horizontal scrollbar
@@ -433,9 +435,9 @@ void ScrollView::render(Frame& frame) {
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         // The content below a TopAppBar tells it whether it is scrolled (its on-scroll color, imlui.ui.scroll_link).
-        // A view that only scrolls sideways (a row of chips) isn't that content, nor is one that doesn't scroll.
-        if (m_scrollable && !(ImGui::GetScrollMaxY() <= 0.0f && ImGui::GetScrollMaxX() > 0.0f))
-            scroll_link::report(now.y >= 1.0f);
+        // Only a view that scrolls vertically is that content: one whose content fits, or that only scrolls sideways
+        // (a row of chips), would take the link from the page after it. Nor is one that doesn't scroll.
+        if (m_scrollable && ImGui::GetScrollMaxY() > 0.0f) scroll_link::report(now.y >= 1.0f);
         // Not scrollable: touch drags aren't this view's (an enclosing one takes them), nor is the wheel. With
         // onRefresh (and not refreshing already) it is pullable: it takes a vertical drag even when its content fits.
         const bool refreshable = m_scrollable && hasRefreshHandler(frame);
@@ -604,9 +606,6 @@ void ScrollView::updateRefresh(const touch::Pull& pull) {
 void ScrollView::drawRefreshIndicator() const {
     if (m_refreshPull <= 0.0f) return;
     const ImGuiWindow* window = ImGui::GetCurrentWindow();
-    ImRect clip = window->InnerClipRect;
-    clip.ClipWithFull(window->ClipRect);
-    if (clip.GetWidth() <= 0.0f || clip.GetHeight() <= 0.0f) return;
     const float threshold = dp(refreshThresholdDp);
     // Past the threshold the indicator follows at half the pace, up to half the threshold further.
     const float travel = m_refreshPull <= threshold
@@ -615,11 +614,11 @@ void ScrollView::drawRefreshIndicator() const {
     const float size = skin().refreshIndicatorSize();
     const ImRect inner = window->InnerRect;
     const ImVec2 center{std::floor((inner.Min.x + inner.Max.x) * 0.5f), inner.Min.y + travel - size * 0.5f};
-    // Over the content, child windows (cards, inner views) included: the foreground list, clipped to the view.
-    ImDrawList* dl = ImGui::GetForegroundDrawList(window->Viewport);
-    dl->PushClipRect(clip.Min, clip.Max, false);
-    skin().refreshIndicator(dl, center, m_refreshPull / threshold, m_refreshing);
-    dl->PopClipRect();
+    // Over the content, child windows (cards, inner views) included, and under the windows over the view (a dialog, a
+    // menu): a ViewOverlay, clipped to the view.
+    const ViewOverlay overlay;
+    if (ImDrawList* dl = overlay.drawList())
+        skin().refreshIndicator(dl, center, m_refreshPull / threshold, m_refreshing);
 }
 
 bool ScrollView::refreshing() const { return m_refreshing; }
@@ -636,15 +635,22 @@ void ScrollView::requestScroll(std::optional<float> x, std::optional<float> y) {
 
 void ScrollView::notifyScroll() {
     if (m_restoreFrames > 0) return; // a target, not where it is yet
-    const double unit = static_cast<double>(dp(1.0f));
-    if (m_scroll.x != m_toldPx.x) {
+    // The same pixels are other dp after a DPI or app zoom change (the content is laid out again at the new scale): a
+    // value that changed with it is told too.
+    const float unitPx = dp(1.0f);
+    const bool rescaled = unitPx != m_toldUnit;
+    m_toldUnit = unitPx;
+    const auto unit = static_cast<double>(unitPx);
+    if (const double x = static_cast<double>(m_scroll.x) / unit;
+        m_scroll.x != m_toldPx.x || (rescaled && x != m_toldX)) {
         m_toldPx.x = m_scroll.x;
-        m_toldX = static_cast<double>(m_scroll.x) / unit;
+        m_toldX = x;
         notify("contentX");
     }
-    if (m_scroll.y != m_toldPx.y) {
+    if (const double y = static_cast<double>(m_scroll.y) / unit;
+        m_scroll.y != m_toldPx.y || (rescaled && y != m_toldY)) {
         m_toldPx.y = m_scroll.y;
-        m_toldY = static_cast<double>(m_scroll.y) / unit;
+        m_toldY = y;
         notify("contentY");
     }
 }
