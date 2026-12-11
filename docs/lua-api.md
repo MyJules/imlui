@@ -1013,7 +1013,10 @@ the small icon `imlui_add_app`'s `NOTIFICATION_ICON` gives, and asks for the `no
 through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
 `text` is escaped for a server that reads markup in it (the capability `body-markup`), so `<b>` shows as `<b>`, the tap
 is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
-notification server has none (`notify` returns `nil`).
+notification server has none (`notify` returns `nil`). imlui talks to the bus on a thread of its own, so `notify` never
+waits for the server (one that refuses a notification later is logged), and when the connection drops (the bus or
+the server restarts) `notify` returns `nil` until imlui has connected again, which it tries after 1 s, then up to
+every minute.
 
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
 what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.

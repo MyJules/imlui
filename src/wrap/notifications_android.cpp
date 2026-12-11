@@ -273,6 +273,8 @@ void cancel(std::string_view tag) {
     env->DeleteLocalRef(t);
 }
 
+void dropConnection() {}
+
 } // namespace imlui::platform::notifications
 
 // ImluiActivity's report of a tap on a notification this process showed (its run token matched), on its UI thread:

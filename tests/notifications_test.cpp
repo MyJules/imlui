@@ -427,13 +427,12 @@ TEST(WindowsNotifications, AFolderNameOutsideTheAnsiCodePageIsOnlyAWarning) {
 
 #if defined(__linux__) && !defined(__ANDROID__)
 // The platform's own side on Linux, with the notification server of linux_notifications_run.py on a session bus of its
-// own, which checks what arrives (the ctest linux_notifications). libdbus ends the process over a string that isn't UTF-8.
+// own, which checks what arrives (the ctest linux_notifications). libdbus ends the process over a string that isn't
+// UTF-8.
 TEST(LinuxNotifications, TextThatIsntUtf8IsRepaired) {
     if (!std::getenv("IMLUI_TEST_NOTIFICATION_SERVER")) GTEST_SKIP() << "run by linux_notifications_run.py";
-    const pn::AppIdentity app{.id = "imlui.test.notifications",
-                              .displayName = "imlui \xFF test",
-                              .iconPng = {},
-                              .dataDir = {}};
+    const pn::AppIdentity app{
+        .id = "imlui.test.notifications", .displayName = "imlui \xFF test", .iconPng = {}, .dataDir = {}};
     ASSERT_TRUE(pn::initialize(app, {}));
     EXPECT_TRUE(pn::show({.tag = "a", .title = "caf\xE9", .text = "\xC3\xA9 and \xF0\x9F"}));
     pn::shutdown();
@@ -445,6 +444,38 @@ TEST(LinuxNotifications, MarkupInTheTextIsShownAsItIs) {
     ASSERT_TRUE(
         pn::initialize({.id = "imlui.test.notifications", .displayName = "", .iconPng = {}, .dataDir = {}}, {}));
     EXPECT_TRUE(pn::show({.tag = "a", .title = "<b>", .text = "a < b && <b>c</b>"}));
+    pn::shutdown();
+}
+
+// The D-Bus calls run on a thread of their own: the server answers a notification titled "slow" after 2 s, and neither
+// initialize() nor show() waits for it, nor shutdown() for the answer.
+TEST(LinuxNotifications, ShowDoesntWaitForTheServer) {
+    if (!std::getenv("IMLUI_TEST_NOTIFICATION_SERVER")) GTEST_SKIP() << "run by linux_notifications_run.py";
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(
+        pn::initialize({.id = "imlui.test.notifications", .displayName = "", .iconPng = {}, .dataDir = {}}, {}));
+    EXPECT_TRUE(pn::show({.tag = "s", .title = "slow", .text = ""}));
+    pn::shutdown();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
+}
+
+// A connection that drops (the bus daemon restarts, the server goes) is Unavailable, then connected again.
+TEST(LinuxNotifications, ConnectsAgainAfterTheConnectionDrops) {
+    if (!std::getenv("IMLUI_TEST_NOTIFICATION_SERVER")) GTEST_SKIP() << "run by linux_notifications_run.py";
+    const auto waitFor = [](pn::Availability wanted) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+        while (pn::availability() != wanted && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        return pn::availability() == wanted;
+    };
+    ASSERT_TRUE(
+        pn::initialize({.id = "imlui.test.notifications", .displayName = "", .iconPng = {}, .dataDir = {}}, {}));
+    EXPECT_TRUE(pn::show({.tag = "b", .title = "before", .text = ""}));
+    pn::dropConnection();
+    EXPECT_TRUE(waitFor(pn::Availability::Unavailable));
+    EXPECT_FALSE(pn::show({.tag = "x", .title = "while down", .text = ""}));
+    EXPECT_TRUE(waitFor(pn::Availability::Available)); // the first retry comes after 1 s
+    EXPECT_TRUE(pn::show({.tag = "a", .title = "after", .text = ""}));
     pn::shutdown();
 }
 #endif

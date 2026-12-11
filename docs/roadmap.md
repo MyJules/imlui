@@ -151,7 +151,7 @@ the design changes is data the theme layer reads.
 ## Audit fixes
 
 A read-through of the whole library (December 2026) found no crash or memory-safety bug on a normal path, and the
-items below. Groups 1 to 4 are done ([changelog](changelog.md)); group 5 is open.
+items below. Groups 1 to 4 are done ([changelog](changelog.md)), and group 5's Linux notifications; the rest of group 5 is open.
 
 1. **Elements: virtualization and editing.**
    - ListView builds and renders every item while a focus request searches (`cull::outOfView` and `belowView` say
@@ -193,7 +193,6 @@ items below. Groups 1 to 4 are done ([changelog](changelog.md)); group 5 is open
 5. **Later.**
    - Per-frame cost: a Fluent icon lookup allocates and sorts per icon; `ui.scheme()` copies its ~50 roles per call;
      Canvas paths keep their commands outside Lua's heap, so the collector doesn't see them.
-   - Linux notifications block the UI thread on D-Bus (5 s timeout) and never reconnect after the bus drops.
    - Storage never sweeps the temporary files a crash leaves.
    - Not read in the audit: docking, TextArea, `font_check`, most of `imlui.types`, the calendar module.
 

@@ -43,7 +43,8 @@ using TapHandler = std::function<void(std::string tag)>;
 /// Whether notifications can be shown now.
 enum class Availability {
     Available,  ///< show() works
-    Blocked,    ///< the user switched them off for the app (Windows' settings); Android's permission is imlui.app.permissions'
+    Blocked,    ///< the user switched them off for the app (Windows' settings); Android's permission is
+                ///< imlui.app.permissions'
     Unavailable ///< this platform has none, or no service (Linux without a notification server)
 };
 
@@ -55,10 +56,14 @@ bool initialize(const AppIdentity& app, TapHandler onTap);
 void shutdown();
 /// What show() would meet now. Before initialize(): Unavailable.
 [[nodiscard]] Availability availability();
-/// Shows `n`, replacing the one with the same tag (this run's or an earlier one's where the platform can). False when it
-/// couldn't (unavailable, blocked, the OS refused).
+/// Shows `n`, replacing the one with the same tag (this run's or an earlier one's where the platform can). False when
+/// it couldn't (unavailable, blocked, the OS refused). Linux: true once queued for the D-Bus thread, which never makes
+/// the caller wait; a server that refuses it later is logged.
 bool show(const Notification& n);
 /// Removes the notification with `tag`, if it is still shown.
 void cancel(std::string_view tag);
+/// For tests: the connection to the OS's service drops, as when it goes away (Linux: the session bus connection
+/// closes; the platform connects again). Elsewhere nothing.
+void dropConnection();
 
 } // namespace imlui::platform::notifications

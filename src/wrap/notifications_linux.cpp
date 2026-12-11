@@ -2,12 +2,23 @@
 // Notifications Specification), through libdbus-1 loaded at run time (SDL_LoadObject, as SDL's own D-Bus code does):
 // no build dependency, and a system without libdbus-1.so.3, a session bus or a notification server is Unavailable.
 //
-//  * One private connection to the session bus. A server may send its signals to the connection that showed the
-//    notification alone (KDE's does), so the same connection shows them and listens. Two threads use it, never at
-//    once: every libdbus call on it holds `mutex`. The main thread calls (Notify, CloseNotification); a small thread
-//    waits on the connection's socket (poll(), with a pipe that wakes it: a call of the main thread may have read
-//    signals into the connection's queue) and takes the signals: ActionInvoked with the "default" action is a tap
-//    (the TapHandler, called on that thread, outside the lock); NotificationClosed forgets the id.
+//  * One thread of its own, the worker, owns the connection: the main thread never waits on the bus. show() and
+//    cancel() queue a request and wake it (a pipe); it connects, sends the calls without waiting for their replies
+//    (dbus_connection_send) and takes the replies, by their serials, and the server's signals as they come, in a
+//    poll() on the connection's socket and the pipe. A call's reply has callTimeout to come. The worker blocks only in
+//    poll() and while it connects (libdbus's Hello to the bus daemon).
+//  * A private connection: a server may send its signals to the connection that showed the notification alone (KDE's
+//    does), so the same connection shows them and listens. ActionInvoked with the "default" action is a tap (the
+//    TapHandler, called on the worker); NotificationClosed forgets the id.
+//  * Connecting: the bus, then GetServerInformation (which starts a server that D-Bus activates, and fails without
+//    one) and GetCapabilities (`body-markup`), both answered before a notification is sent; requests wait in the
+//    queue meanwhile (show() is true for them: Available until the first attempt says otherwise). No bus or no server,
+//    or a connection that drops (the bus daemon restarts, the server goes): Unavailable, and the worker tries again
+//    after retryFirst, then twice as long each time up to retryMost, Available again once a server answers. Requests
+//    queued before a connection dropped are sent on the next one. shutdown() lets the worker send what is queued if
+//    the connection is (or gets) ready within drainTime.
+//  * Two requests for one tag are sent in order: one waits while a Notify for its tag waits for its reply (its id is
+//    what the next one replaces or cancels).
 //  * The server's ids map to the tags for this process only (an id of an earlier run is unknown here): an entry goes
 //    when the notification closes, is cancelled or replaced, and past maxIds the oldest goes.
 //  * The app's icon goes as the `image-data` hint (decoded with stb_image, scaled down to at most iconMaxSide by an
@@ -62,13 +73,25 @@ constexpr int typeArray = 'a';
 constexpr int typeVariant = 'v';
 constexpr int typeStruct = 'r';
 constexpr int typeDictEntry = 'e';
+constexpr int messageMethodReturn = 2; // DBUS_MESSAGE_TYPE_METHOD_RETURN
+constexpr int messageError = 3;        // DBUS_MESSAGE_TYPE_ERROR
 
 constexpr const char* service = "org.freedesktop.Notifications";
 constexpr const char* objectPath = "/org/freedesktop/Notifications";
 constexpr const char* interfaceName = "org.freedesktop.Notifications";
-constexpr int callTimeoutMs = 5000;
+
+using Clock = std::chrono::steady_clock;
+/// How long a call's reply has to come.
+constexpr Clock::duration callTimeout = std::chrono::seconds{5};
+/// The wait before connecting again after a failed attempt or a dropped connection, doubled each time up to retryMost.
+constexpr Clock::duration retryFirst = std::chrono::seconds{1};
+constexpr Clock::duration retryMost = std::chrono::seconds{60};
+/// How long shutdown() lets the worker send what is queued (see the file comment).
+constexpr Clock::duration drainTime = std::chrono::seconds{1};
 /// The most server ids remembered (see the file comment).
 constexpr std::size_t maxIds = 256;
+/// The most requests waiting to be sent: past it, the oldest is dropped.
+constexpr std::size_t maxQueued = 64;
 /// The icon's largest side in the image-data hint.
 constexpr int iconMaxSide = 128;
 
@@ -83,13 +106,15 @@ struct DBusApi {
     DBusMessage* (*connectionPopMessage)(DBusConnection*) = nullptr;
     DBusBool (*connectionSend)(DBusConnection*, DBusMessage*, std::uint32_t*) = nullptr;
     void (*connectionFlush)(DBusConnection*) = nullptr;
-    DBusMessage* (*connectionSendWithReplyAndBlock)(DBusConnection*, DBusMessage*, int, DBusErrorData*) = nullptr;
     void (*connectionClose)(DBusConnection*) = nullptr;
     void (*connectionUnref)(DBusConnection*) = nullptr;
     DBusMessage* (*messageNewMethodCall)(const char*, const char*, const char*, const char*) = nullptr;
     void (*messageUnref)(DBusMessage*) = nullptr;
+    int (*messageGetType)(DBusMessage*) = nullptr;
+    std::uint32_t (*messageGetReplySerial)(DBusMessage*) = nullptr;
     DBusBool (*messageIsSignal)(DBusMessage*, const char*, const char*) = nullptr;
     DBusBool (*messageGetArgs)(DBusMessage*, DBusErrorData*, int, ...) = nullptr;
+    DBusBool (*setErrorFromMessage)(DBusErrorData*, DBusMessage*) = nullptr;
     void (*freeStringArray)(char**) = nullptr;
     void (*messageIterInitAppend)(DBusMessage*, DBusIter*) = nullptr;
     DBusBool (*messageIterAppendBasic)(DBusIter*, int, const void*) = nullptr;
@@ -128,14 +153,15 @@ const DBusApi* dbusApi() {
                         loadFunction(lib, a.connectionPopMessage, "dbus_connection_pop_message") &&
                         loadFunction(lib, a.connectionSend, "dbus_connection_send") &&
                         loadFunction(lib, a.connectionFlush, "dbus_connection_flush") &&
-                        loadFunction(lib, a.connectionSendWithReplyAndBlock,
-                                     "dbus_connection_send_with_reply_and_block") &&
                         loadFunction(lib, a.connectionClose, "dbus_connection_close") &&
                         loadFunction(lib, a.connectionUnref, "dbus_connection_unref") &&
                         loadFunction(lib, a.messageNewMethodCall, "dbus_message_new_method_call") &&
                         loadFunction(lib, a.messageUnref, "dbus_message_unref") &&
+                        loadFunction(lib, a.messageGetType, "dbus_message_get_type") &&
+                        loadFunction(lib, a.messageGetReplySerial, "dbus_message_get_reply_serial") &&
                         loadFunction(lib, a.messageIsSignal, "dbus_message_is_signal") &&
                         loadFunction(lib, a.messageGetArgs, "dbus_message_get_args") &&
+                        loadFunction(lib, a.setErrorFromMessage, "dbus_set_error_from_message") &&
                         loadFunction(lib, a.freeStringArray, "dbus_free_string_array") &&
                         loadFunction(lib, a.messageIterInitAppend, "dbus_message_iter_init_append") &&
                         loadFunction(lib, a.messageIterAppendBasic, "dbus_message_iter_append_basic") &&
@@ -151,7 +177,7 @@ const DBusApi* dbusApi() {
             log::warn("notifications: libdbus-1.so.3 lacks a function ({})", SDL_GetError());
             return nullptr;
         }
-        a.threadsInitDefault(); // two threads use the connection (never at once); libdbus 1.7+ does it itself
+        a.threadsInitDefault(); // the connection is the worker's alone, but libdbus has globals; 1.7+ does it itself
         DBusApi* kept = platform::newUntilExit<DBusApi>();
         *kept = a;
         return kept;
@@ -178,19 +204,34 @@ private:
     DBusErrorData m_error;
 };
 
-/// The connection and what goes with it, while initialized.
+/// Where the connection is (see the file comment).
+enum class LinkState : std::uint8_t {
+    Connecting,  ///< the first attempt hasn't ended: show() queues (Available)
+    Ready,       ///< a server answered: show() queues and the worker sends at once (Available)
+    Unavailable, ///< no bus or no server, or the connection dropped: show() is false; the worker tries again
+};
+
+/// What the main thread asks the worker for.
+struct LinuxRequest {
+    bool cancel = false; ///< CloseNotification, else Notify
+    Notification n;      ///< the tag alone for a cancel
+};
+
+/// The worker and what the main thread shares with it, while initialized.
 struct LinuxNotifications {
-    std::mutex mutex; ///< every libdbus call on `connection`, and `ids` and `onTap`
-    DBusConnection* connection = nullptr;
+    std::mutex mutex;                         ///< `queue`, `ids` and `onTap`
+    std::deque<LinuxRequest> queue;           ///< what the worker is to send, in order
     std::map<std::uint32_t, std::string> ids; ///< the server's id -> the tag
     TapHandler onTap;
+    // Set before the worker starts, then read by it alone.
     std::string appName;
-    bool bodyMarkup = false;          ///< the server reads markup in the body (hasBodyMarkup())
     std::vector<unsigned char> image; ///< the icon, RGBA
     int imageWidth = 0, imageHeight = 0;
-    std::thread listener;
+
+    std::thread worker;
+    std::atomic<LinkState> link{LinkState::Unavailable};
     std::atomic<bool> stopping{false};
-    std::atomic<bool> connected{false};
+    std::atomic<bool> dropAsked{false}; ///< dropConnection(): the worker closes the connection as if it had dropped
     int wakeRead = -1, wakeWrite = -1;
 
     ~LinuxNotifications() { close(); }
@@ -217,22 +258,20 @@ void LinuxNotifications::wake() const {
 }
 
 void LinuxNotifications::close() {
-    if (listener.joinable()) {
+    if (worker.joinable()) {
         stopping = true;
         wake();
-        listener.join();
+        worker.join(); // the worker closes the connection
     }
     stopping = false;
-    connected = false;
-    const std::scoped_lock lock{mutex};
-    if (connection) {
-        const DBusApi& api = *dbusApi(); // loaded: it made the connection
-        api.connectionClose(connection); // a private connection: closed by its owner before the last unref
-        api.connectionUnref(connection);
+    dropAsked = false;
+    link = LinkState::Unavailable;
+    {
+        const std::scoped_lock lock{mutex};
+        queue.clear();
+        ids.clear();
+        onTap = {};
     }
-    connection = nullptr;
-    ids.clear();
-    onTap = {};
     if (wakeRead >= 0) ::close(wakeRead);
     if (wakeWrite >= 0) ::close(wakeWrite);
     wakeRead = wakeWrite = -1;
@@ -242,56 +281,6 @@ void LinuxNotifications::close() {
 std::string tagOf(const LinuxNotifications& s, std::uint32_t id) {
     const auto it = s.ids.find(id);
     return it == s.ids.end() ? std::string{} : it->second;
-}
-
-/// The listening thread (see the file comment).
-void listen(LinuxNotifications& s, int connectionFd) {
-    const DBusApi& api = *dbusApi();
-    std::vector<std::string> taps;
-    while (!s.stopping) {
-        std::array<pollfd, 2> fds{{{connectionFd, POLLIN, 0}, {s.wakeRead, POLLIN, 0}}};
-        if (::poll(fds.data(), fds.size(), -1) < 0 && errno != EINTR) break;
-        if (fds[1].revents & POLLIN) {
-            std::array<char, 64> drain{};
-            while (::read(s.wakeRead, drain.data(), drain.size()) > 0) {
-            }
-        }
-        if (s.stopping) break;
-        TapHandler onTap;
-        {
-            const std::scoped_lock lock{s.mutex};
-            if (!api.connectionReadWrite(s.connection, 0)) {
-                s.connected = false;
-                log::warn("notifications: the session bus connection closed");
-                break;
-            }
-            while (DBusMessage* m = api.connectionPopMessage(s.connection)) {
-                if (api.messageIsSignal(m, interfaceName, "ActionInvoked")) {
-                    std::uint32_t id = 0;
-                    const char* action = nullptr;
-                    DBusErrorHolder error{api};
-                    if (api.messageGetArgs(m, error.get(), typeUint32, &id, typeString, &action, typeInvalid) &&
-                        action && std::string_view{action} == "default")
-                        if (std::string tag = tagOf(s, id); !tag.empty()) taps.push_back(std::move(tag));
-                } else if (api.messageIsSignal(m, interfaceName, "NotificationClosed")) {
-                    std::uint32_t id = 0, reason = 0;
-                    DBusErrorHolder error{api};
-                    if (api.messageGetArgs(m, error.get(), typeUint32, &id, typeUint32, &reason, typeInvalid))
-                        s.ids.erase(id);
-                }
-                api.messageUnref(m);
-            }
-            if (!taps.empty()) onTap = s.onTap;
-            if (!api.connectionGetIsConnected(s.connection)) { // a hang-up: the socket would stay readable
-                s.connected = false;
-                log::warn("notifications: the session bus connection closed");
-                break;
-            }
-        }
-        for (std::string& tag : taps)
-            if (onTap) onTap(std::move(tag));
-        taps.clear();
-    }
 }
 
 /// Appends a message's arguments. A call that fails (libdbus is out of memory) leaves the message unusable: the rest is
@@ -317,7 +306,8 @@ public:
     void bytes(std::span<const unsigned char> value) {
         const unsigned char* p = value.data();
         if (m_ok)
-            m_ok = m_api.messageIterAppendFixedArray(&m_iters.back(), typeByte, &p, static_cast<int>(value.size())) != 0;
+            m_ok =
+                m_api.messageIterAppendFixedArray(&m_iters.back(), typeByte, &p, static_cast<int>(value.size())) != 0;
     }
     /// A container of `type` (its contents' `signature`; null for a struct and a dictionary's entry), filled by
     /// `contents`.
@@ -380,61 +370,18 @@ bool decodeIcon(LinuxNotifications& s, const std::vector<std::byte>& png) {
                 unsigned sum = 0, count = 0;
                 for (int dy = 0; dy < factor && y * factor + dy < h; ++dy)
                     for (int dx = 0; dx < factor && x * factor + dx < w; ++dx, ++count)
-                        sum += static_cast<unsigned>(pixels[(static_cast<std::size_t>(y * factor + dy) * static_cast<std::size_t>(w) +
-                                       static_cast<std::size_t>(x * factor + dx)) *
-                                          4 +
-                                      static_cast<std::size_t>(c)]);
-                s.image[(static_cast<std::size_t>(y) * static_cast<std::size_t>(ow) + static_cast<std::size_t>(x)) *
-                            4 +
+                        sum += static_cast<unsigned>(
+                            pixels[(static_cast<std::size_t>(y * factor + dy) * static_cast<std::size_t>(w) +
+                                    static_cast<std::size_t>(x * factor + dx)) *
+                                       4 +
+                                   static_cast<std::size_t>(c)]);
+                s.image[(static_cast<std::size_t>(y) * static_cast<std::size_t>(ow) + static_cast<std::size_t>(x)) * 4 +
                         static_cast<std::size_t>(c)] = static_cast<unsigned char>(sum / std::max(1u, count));
             }
     stbi::stbi_image_free(pixels);
     s.imageWidth = ow;
     s.imageHeight = oh;
     return true;
-}
-
-/// Calls GetServerInformation: it starts a server that D-Bus activates, and fails without one. Under the lock.
-bool serverPresent(const DBusApi& api, DBusConnection* connection) {
-    DBusMessage* call = api.messageNewMethodCall(service, objectPath, interfaceName, "GetServerInformation");
-    if (!call) return false;
-    DBusErrorHolder error{api};
-    DBusMessage* reply = api.connectionSendWithReplyAndBlock(connection, call, callTimeoutMs, error.get());
-    api.messageUnref(call);
-    if (!reply) {
-        log::info("notifications: no notification server on the session bus ({})", error.message());
-        return false;
-    }
-    const char *name = nullptr, *vendor = nullptr, *version = nullptr, *specVersion = nullptr;
-    if (api.messageGetArgs(reply, error.get(), typeString, &name, typeString, &vendor, typeString, &version,
-                           typeString, &specVersion, typeInvalid))
-        log::info("notifications: server {} {} ({}), spec {}", name ? name : "?", version ? version : "?",
-                  vendor ? vendor : "?", specVersion ? specVersion : "?");
-    api.messageUnref(reply);
-    return true;
-}
-
-/// Whether the server reads the body as markup (its capability `body-markup`), so that plain text must be escaped. One
-/// without it shows the body as it is, escapes too. Under the lock.
-bool hasBodyMarkup(const DBusApi& api, DBusConnection* connection) {
-    DBusMessage* call = api.messageNewMethodCall(service, objectPath, interfaceName, "GetCapabilities");
-    if (!call) return false;
-    DBusErrorHolder error{api};
-    DBusMessage* reply = api.connectionSendWithReplyAndBlock(connection, call, callTimeoutMs, error.get());
-    api.messageUnref(call);
-    char** names = nullptr;
-    int count = 0;
-    bool markup = false;
-    if (reply && api.messageGetArgs(reply, error.get(), typeArray, typeString, &names, &count, typeInvalid)) {
-        markup =
-            std::ranges::contains(std::span{names, static_cast<std::size_t>(count)}, std::string_view{"body-markup"},
-                                  [](const char* name) { return std::string_view{name}; });
-        api.freeStringArray(names);
-    } else {
-        log::warn("notifications: the server doesn't say what it can do ({})", error.message());
-    }
-    if (reply) api.messageUnref(reply);
-    return markup;
 }
 
 /// `text` for a body read as markup: what it shows is `text`.
@@ -454,6 +401,354 @@ std::string escapeMarkup(std::string_view text) {
     return out;
 }
 
+/// The worker's side (see the file comment): the connection and the calls waiting for their replies.
+class Worker {
+public:
+    Worker(LinuxNotifications& s, const DBusApi& api) : m_s{s}, m_api{api} {}
+    void run();
+
+private:
+    enum class Call : std::uint8_t { ServerInformation, Capabilities, Notify };
+    struct Waiting {
+        Call call;
+        std::string tag; ///< a Notify's
+        Clock::time_point deadline;
+    };
+
+    void connect();
+    /// Closes the connection: `why` logged when it was ready (or connecting, `quiet` aside), Unavailable, and the
+    /// next attempt scheduled.
+    void drop(std::string_view why);
+    void scheduleRetry();
+    /// Sends `call` (unref'd here); its reply is expected for `kind`. False when libdbus couldn't queue it.
+    bool send(DBusMessage* call, Call kind, std::string tag = {});
+    bool sendMethod(const char* method, Call kind);
+    void takeMessages(std::vector<std::string>& taps);
+    void onReply(DBusMessage* m, const Waiting& w);
+    void expire();
+    void sendQueued();
+    bool sendNotify(const Notification& n);
+    void sendClose(std::string_view tag);
+    [[nodiscard]] bool notifyWaits(std::string_view tag) const;
+    [[nodiscard]] int pollTimeoutMs(std::optional<Clock::time_point> stopBy) const;
+
+    LinuxNotifications& m_s;
+    const DBusApi& m_api;
+    DBusConnection* m_connection = nullptr;
+    int m_fd = -1;
+    bool m_ready = false;                       ///< both probes answered, GetServerInformation without an error
+    bool m_bodyMarkup = false;                  ///< the server reads markup in the body
+    int m_probes = 0;                           ///< probes still to answer
+    std::map<std::uint32_t, Waiting> m_waiting; ///< by serial
+    Clock::time_point m_nextAttempt = Clock::now();
+    Clock::duration m_retry = retryFirst;
+    bool m_wasReady = false; ///< for the log: a server answered once, so a later one is "again"
+    bool m_toldDown = false; ///< "not available" logged since the last ready connection
+};
+
+void Worker::scheduleRetry() {
+    m_nextAttempt = Clock::now() + m_retry;
+    m_retry = std::min(m_retry * 2, retryMost);
+}
+
+void Worker::connect() {
+    DBusErrorHolder error{m_api};
+    m_connection = m_api.busGetPrivate(busSession, error.get()); // the bus daemon's Hello: the one wait here
+    if (!m_connection) {
+        if (!m_toldDown) log::info("notifications: no session bus ({})", error.message());
+        m_toldDown = true;
+        m_s.link = LinkState::Unavailable;
+        scheduleRetry();
+        return;
+    }
+    m_api.connectionSetExitOnDisconnect(m_connection, 0);
+    // Without an error to fill, libdbus doesn't wait for the bus daemon's answer.
+    m_api.busAddMatch(m_connection, "type='signal',interface='org.freedesktop.Notifications'", nullptr);
+    if (!m_api.connectionGetUnixFd(m_connection, &m_fd)) return drop("no socket");
+    if (!sendMethod("GetServerInformation", Call::ServerInformation) ||
+        !sendMethod("GetCapabilities", Call::Capabilities))
+        return drop("no memory");
+    m_probes = 2;
+    m_api.connectionFlush(m_connection); // the match and the probes written: poll() then waits for the replies
+}
+
+void Worker::drop(std::string_view why) {
+    if (m_connection) {
+        m_api.connectionClose(m_connection); // a private connection: closed by its owner before the last unref
+        m_api.connectionUnref(m_connection);
+    }
+    m_connection = nullptr;
+    m_fd = -1;
+    if (m_ready || !m_toldDown) log::warn("notifications: not available ({}); trying again later", why);
+    m_toldDown = true;
+    m_ready = false;
+    m_probes = 0;
+    m_waiting.clear();
+    m_s.link = LinkState::Unavailable;
+    scheduleRetry();
+}
+
+bool Worker::send(DBusMessage* call, Call kind, std::string tag) {
+    std::uint32_t serial = 0;
+    const bool sent = m_api.connectionSend(m_connection, call, &serial) != 0;
+    m_api.messageUnref(call);
+    if (!sent) return false;
+    m_waiting.insert_or_assign(serial,
+                               Waiting{.call = kind, .tag = std::move(tag), .deadline = Clock::now() + callTimeout});
+    return true;
+}
+
+bool Worker::sendMethod(const char* method, Call kind) {
+    DBusMessage* call = m_api.messageNewMethodCall(service, objectPath, interfaceName, method);
+    return call && send(call, kind);
+}
+
+bool Worker::notifyWaits(std::string_view tag) const {
+    return std::ranges::any_of(m_waiting,
+                               [&](const auto& e) { return e.second.call == Call::Notify && e.second.tag == tag; });
+}
+
+bool Worker::sendNotify(const Notification& n) {
+    std::uint32_t replaces = 0;
+    {
+        const std::scoped_lock lock{m_s.mutex};
+        for (const auto& [id, tag] : m_s.ids)
+            if (tag == n.tag) replaces = id;
+    }
+    DBusMessage* call = m_api.messageNewMethodCall(service, objectPath, interfaceName, "Notify");
+    if (!call) return false;
+    ArgumentWriter args{m_api, call};
+    args.string(m_s.appName);
+    args.basic(typeUint32, replaces);
+    args.string("");                                           // app_icon: the image-data hint carries it
+    args.string(n.title);                                      // summary
+    args.string(m_bodyMarkup ? escapeMarkup(n.text) : n.text); // body
+    args.container(typeArray, "s", [&] {
+        args.string("default"); // the tap
+        args.string("");
+    });
+    args.container(typeArray, "{sv}", [&] {
+        if (!m_s.image.empty()) appendImage(args, m_s);
+    });
+    args.basic(typeInt32, std::int32_t{-1}); // expires when the server says
+    if (!args.ok()) {
+        m_api.messageUnref(call);
+        return false;
+    }
+    return send(call, Call::Notify, n.tag);
+}
+
+void Worker::sendClose(std::string_view tag) {
+    std::uint32_t id = 0;
+    {
+        const std::scoped_lock lock{m_s.mutex};
+        const auto it = std::ranges::find_if(m_s.ids, [&](const auto& e) { return e.second == tag; });
+        if (it == m_s.ids.end()) return;
+        id = it->first;
+        m_s.ids.erase(it);
+    }
+    DBusMessage* call = m_api.messageNewMethodCall(service, objectPath, interfaceName, "CloseNotification");
+    if (!call) return;
+    ArgumentWriter args{m_api, call};
+    args.basic(typeUint32, id);
+    if (args.ok()) m_api.connectionSend(m_connection, call, nullptr); // no reply needed
+    m_api.messageUnref(call);
+}
+
+void Worker::sendQueued() {
+    // Taken out of the queue under the lock, sent without it: a request whose tag's Notify waits for its reply stays.
+    std::vector<LinuxRequest> now;
+    {
+        const std::scoped_lock lock{m_s.mutex};
+        std::deque<LinuxRequest> later;
+        std::set<std::string, std::less<>> held; // tags with a request kept back: the ones after it wait too
+        for (LinuxRequest& r : m_s.queue) {
+            if (held.contains(r.n.tag) || notifyWaits(r.n.tag)) {
+                held.insert(r.n.tag);
+                later.push_back(std::move(r));
+            } else {
+                held.insert(r.n.tag); // one per tag at a time: a Notify's id is what the next one needs
+                now.push_back(std::move(r));
+            }
+        }
+        m_s.queue = std::move(later);
+    }
+    for (const LinuxRequest& r : now) {
+        if (r.cancel)
+            sendClose(r.n.tag);
+        else if (!sendNotify(r.n))
+            log::warn("notifications: no memory for the notification \"{}\"", r.n.tag);
+    }
+    if (!now.empty()) m_api.connectionFlush(m_connection);
+}
+
+void Worker::onReply(DBusMessage* m, const Waiting& w) {
+    DBusErrorHolder error{m_api};
+    const bool failed = m_api.messageGetType(m) == messageError && m_api.setErrorFromMessage(error.get(), m);
+    switch (w.call) {
+    case Call::ServerInformation: {
+        if (failed) return drop(std::format("no notification server on the session bus: {}", error.message()));
+        const char *name = nullptr, *vendor = nullptr, *version = nullptr, *specVersion = nullptr;
+        if (m_api.messageGetArgs(m, error.get(), typeString, &name, typeString, &vendor, typeString, &version,
+                                 typeString, &specVersion, typeInvalid))
+            log::info("notifications: server {} {} ({}), spec {}{}", name ? name : "?", version ? version : "?",
+                      vendor ? vendor : "?", specVersion ? specVersion : "?", m_wasReady ? ", connected again" : "");
+        --m_probes;
+        break;
+    }
+    case Call::Capabilities: {
+        char** names = nullptr;
+        int count = 0;
+        if (!failed && m_api.messageGetArgs(m, error.get(), typeArray, typeString, &names, &count, typeInvalid)) {
+            m_bodyMarkup = std::ranges::contains(std::span{names, static_cast<std::size_t>(count)},
+                                                 std::string_view{"body-markup"},
+                                                 [](const char* name) { return std::string_view{name}; });
+            m_api.freeStringArray(names);
+        } else {
+            m_bodyMarkup = false;
+            log::warn("notifications: the server doesn't say what it can do ({})", error.message());
+        }
+        --m_probes;
+        break;
+    }
+    case Call::Notify: {
+        std::uint32_t id = 0;
+        if (failed || !m_api.messageGetArgs(m, error.get(), typeUint32, &id, typeInvalid)) {
+            log::warn("notifications: Notify failed ({})", error.message());
+            return;
+        }
+        const std::scoped_lock lock{m_s.mutex};
+        std::erase_if(m_s.ids, [&](const auto& e) { return e.second == w.tag; });
+        m_s.ids.insert_or_assign(id, w.tag);
+        while (m_s.ids.size() > maxIds)
+            m_s.ids.erase(m_s.ids.begin()); // the server counts up: the smallest is the oldest
+        return;
+    }
+    }
+    if (m_connection && !m_ready && m_probes == 0) {
+        m_ready = true;
+        m_wasReady = true;
+        m_toldDown = false;
+        m_retry = retryFirst;
+        m_s.link = LinkState::Ready;
+    }
+}
+
+void Worker::takeMessages(std::vector<std::string>& taps) {
+    while (m_connection) {
+        DBusMessage* m = m_api.connectionPopMessage(m_connection);
+        if (!m) break;
+        const int type = m_api.messageGetType(m);
+        if (type == messageMethodReturn || type == messageError) {
+            const auto it = m_waiting.find(m_api.messageGetReplySerial(m));
+            if (it != m_waiting.end()) {
+                const Waiting w = std::move(it->second);
+                m_waiting.erase(it);
+                onReply(m, w); // may drop the connection: the loop ends
+            }
+        } else if (m_api.messageIsSignal(m, interfaceName, "ActionInvoked")) {
+            std::uint32_t id = 0;
+            const char* action = nullptr;
+            DBusErrorHolder error{m_api};
+            if (m_api.messageGetArgs(m, error.get(), typeUint32, &id, typeString, &action, typeInvalid) && action &&
+                std::string_view{action} == "default") {
+                const std::scoped_lock lock{m_s.mutex};
+                if (std::string tag = tagOf(m_s, id); !tag.empty()) taps.push_back(std::move(tag));
+            }
+        } else if (m_api.messageIsSignal(m, interfaceName, "NotificationClosed")) {
+            std::uint32_t id = 0, reason = 0;
+            DBusErrorHolder error{m_api};
+            if (m_api.messageGetArgs(m, error.get(), typeUint32, &id, typeUint32, &reason, typeInvalid)) {
+                const std::scoped_lock lock{m_s.mutex};
+                m_s.ids.erase(id);
+            }
+        }
+        m_api.messageUnref(m);
+    }
+}
+
+void Worker::expire() {
+    const Clock::time_point now = Clock::now();
+    for (auto it = m_waiting.begin(); it != m_waiting.end();) {
+        if (it->second.deadline > now) {
+            ++it;
+            continue;
+        }
+        if (it->second.call != Call::Notify) return drop("the notification server doesn't answer");
+        log::warn("notifications: no answer to the notification \"{}\"", it->second.tag);
+        it = m_waiting.erase(it);
+    }
+}
+
+int Worker::pollTimeoutMs(std::optional<Clock::time_point> stopBy) const {
+    std::optional<Clock::time_point> until = stopBy;
+    const auto sooner = [&](Clock::time_point t) { until = until ? std::min(*until, t) : t; };
+    if (!m_connection) sooner(m_nextAttempt);
+    for (const auto& [serial, w] : m_waiting)
+        sooner(w.deadline);
+    if (!until) return -1;
+    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(*until - Clock::now()).count();
+    return static_cast<int>(std::clamp<std::int64_t>(ms, 0, std::numeric_limits<int>::max()));
+}
+
+void Worker::run() {
+    std::vector<std::string> taps;
+    std::optional<Clock::time_point> stopBy;
+    for (;;) {
+        if (m_connection && m_s.dropAsked.exchange(false)) drop("the connection was closed");
+        // Stopping, only the first attempt still goes: what was queued before it waits for it.
+        if (!m_connection && Clock::now() >= m_nextAttempt && (!m_s.stopping || m_s.link == LinkState::Connecting))
+            connect();
+        if (m_ready) sendQueued();
+        if (m_s.stopping) {
+            // What is queued goes if the connection is (or gets) ready in time; the replies aren't waited for.
+            if (!stopBy) stopBy = Clock::now() + drainTime;
+            bool queued = false;
+            {
+                const std::scoped_lock lock{m_s.mutex};
+                queued = !m_s.queue.empty();
+            }
+            if (!queued || Clock::now() >= *stopBy || m_s.link == LinkState::Unavailable) break;
+        }
+
+        std::array<pollfd, 2> fds{{{m_s.wakeRead, POLLIN, 0}, {m_fd, POLLIN, 0}}};
+        const nfds_t count = m_connection ? 2 : 1;
+        if (::poll(fds.data(), count, pollTimeoutMs(stopBy)) < 0 && errno != EINTR) {
+            drop("poll failed");
+            break;
+        }
+        if (fds[0].revents & POLLIN) {
+            std::array<char, 64> drain{};
+            while (::read(m_s.wakeRead, drain.data(), drain.size()) > 0) {}
+        }
+        if (m_connection) {
+            if (!m_api.connectionReadWrite(m_connection, 0))
+                drop("the session bus connection closed");
+            else
+                takeMessages(taps);
+            // A hang-up: the socket would stay readable.
+            if (m_connection && !m_api.connectionGetIsConnected(m_connection))
+                drop("the session bus connection closed");
+        }
+        expire();
+        if (!taps.empty()) {
+            TapHandler onTap;
+            {
+                const std::scoped_lock lock{m_s.mutex};
+                onTap = m_s.onTap;
+            }
+            for (std::string& tag : taps)
+                if (onTap) onTap(std::move(tag));
+            taps.clear();
+        }
+    }
+    if (m_connection) {
+        m_api.connectionClose(m_connection);
+        m_api.connectionUnref(m_connection);
+        m_connection = nullptr;
+    }
+}
+
 } // namespace
 
 bool initialize(const AppIdentity& app, TapHandler onTap) {
@@ -461,41 +756,21 @@ bool initialize(const AppIdentity& app, TapHandler onTap) {
     s.close();
     const DBusApi* api = dbusApi();
     if (!api) return false;
-    DBusErrorHolder error{*api};
-    DBusConnection* connection = api->busGetPrivate(busSession, error.get());
-    if (!connection) {
-        log::info("notifications: no session bus ({})", error.message());
-        return false;
-    }
-    api->connectionSetExitOnDisconnect(connection, 0);
-    int fd = -1;
     std::array<int, 2> pipeFds{-1, -1};
-    const auto fail = [&] {
-        api->connectionClose(connection);
-        api->connectionUnref(connection);
-        if (pipeFds[0] >= 0) ::close(pipeFds[0]);
-        if (pipeFds[1] >= 0) ::close(pipeFds[1]);
+    if (::pipe2(pipeFds.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
+        log::warn("notifications: no pipe ({})", std::strerror(errno));
         return false;
-    };
-    if (!serverPresent(*api, connection)) return fail();
-    api->busAddMatch(connection, "type='signal',interface='org.freedesktop.Notifications'", error.get());
-    if (api->errorIsSet(error.get())) {
-        log::warn("notifications: can't listen for the server's signals ({})", error.message());
-        return fail();
     }
-    if (!api->connectionGetUnixFd(connection, &fd) || ::pipe2(pipeFds.data(), O_CLOEXEC | O_NONBLOCK) != 0)
-        return fail();
-
-    s.bodyMarkup = hasBodyMarkup(*api, connection);
-    s.connection = connection;
-    s.onTap = std::move(onTap);
-    s.appName = app.displayName.empty() ? app.id : app.displayName;
-    decodeIcon(s, app.iconPng);
     s.wakeRead = pipeFds[0];
     s.wakeWrite = pipeFds[1];
-    s.connected = true;
-    s.listener = std::thread{[&s, fd] { listen(s, fd); }};
-    s.wake(); // signals the calls above read into the connection's queue
+    s.appName = app.displayName.empty() ? app.id : app.displayName;
+    decodeIcon(s, app.iconPng);
+    {
+        const std::scoped_lock lock{s.mutex};
+        s.onTap = std::move(onTap);
+    }
+    s.link = LinkState::Connecting;
+    s.worker = std::thread{[&s, api] { Worker{s, *api}.run(); }};
     return true;
 }
 
@@ -503,82 +778,40 @@ void shutdown() { state().close(); }
 
 Availability availability() {
     const LinuxNotifications& s = state();
-    return s.connection && s.connected ? Availability::Available : Availability::Unavailable;
+    return s.worker.joinable() && s.link != LinkState::Unavailable ? Availability::Available
+                                                                   : Availability::Unavailable;
 }
 
 bool show(const Notification& n) {
     LinuxNotifications& s = state();
-    const DBusApi* api = dbusApi();
-    if (!api || !s.connection || !s.connected) return false;
-    bool shown = false;
+    if (availability() != Availability::Available) return false;
     {
         const std::scoped_lock lock{s.mutex};
-        std::uint32_t replaces = 0;
-        for (const auto& [id, tag] : s.ids)
-            if (tag == n.tag) replaces = id;
-        DBusMessage* call = api->messageNewMethodCall(service, objectPath, interfaceName, "Notify");
-        if (!call) return false;
-        ArgumentWriter args{*api, call};
-        args.string(s.appName);
-        args.basic(typeUint32, replaces);
-        args.string("");      // app_icon: the image-data hint carries it
-        args.string(n.title); // summary
-        args.string(s.bodyMarkup ? escapeMarkup(n.text) : n.text); // body
-        args.container(typeArray, "s", [&] {
-            args.string("default"); // the tap
-            args.string("");
-        });
-        args.container(typeArray, "{sv}", [&] {
-            if (!s.image.empty()) appendImage(args, s);
-        });
-        args.basic(typeInt32, std::int32_t{-1}); // expires when the server says
-        if (!args.ok()) {
-            api->messageUnref(call);
-            log::warn("notifications: no memory for the notification \"{}\"", n.tag);
-            return false;
+        if (s.queue.size() >= maxQueued) {
+            log::warn("notifications: too many waiting to be sent, \"{}\" dropped", s.queue.front().n.tag);
+            s.queue.pop_front();
         }
-
-        DBusErrorHolder error{*api};
-        DBusMessage* reply = api->connectionSendWithReplyAndBlock(s.connection, call, callTimeoutMs, error.get());
-        api->messageUnref(call);
-        if (!reply) {
-            log::warn("notifications: Notify failed ({})", error.message());
-        } else {
-            std::uint32_t id = 0;
-            if (api->messageGetArgs(reply, error.get(), typeUint32, &id, typeInvalid)) {
-                std::erase_if(s.ids, [&](const auto& e) { return e.second == n.tag; });
-                s.ids.insert_or_assign(id, n.tag);
-                while (s.ids.size() > maxIds)
-                    s.ids.erase(s.ids.begin()); // the server counts up: the smallest is the oldest
-                shown = true;
-            }
-            api->messageUnref(reply);
-        }
+        s.queue.push_back(LinuxRequest{.cancel = false, .n = n});
     }
-    s.wake(); // the call may have read signals into the queue: the listener takes them
-    return shown;
+    s.wake();
+    return true;
 }
 
 void cancel(std::string_view tag) {
     LinuxNotifications& s = state();
-    const DBusApi* api = dbusApi();
-    if (!api || !s.connection || !s.connected) return;
+    if (!s.worker.joinable()) return;
     {
         const std::scoped_lock lock{s.mutex};
-        const auto it = std::ranges::find_if(s.ids, [&](const auto& e) { return e.second == tag; });
-        if (it == s.ids.end()) return;
-        const std::uint32_t id = it->first;
-        s.ids.erase(it);
-        DBusMessage* call = api->messageNewMethodCall(service, objectPath, interfaceName, "CloseNotification");
-        if (!call) return;
-        ArgumentWriter args{*api, call};
-        args.basic(typeUint32, id);
-        if (args.ok()) {
-            api->connectionSend(s.connection, call, nullptr); // no reply needed
-            api->connectionFlush(s.connection);
-        }
-        api->messageUnref(call);
+        if (s.queue.size() >= maxQueued) s.queue.pop_front();
+        s.queue.push_back(LinuxRequest{.cancel = true, .n = {.tag = std::string{tag}, .title = {}, .text = {}}});
     }
+    s.wake();
+}
+
+void dropConnection() {
+    LinuxNotifications& s = state();
+    if (!s.worker.joinable()) return;
+    s.dropAsked = true;
     s.wake();
 }
 

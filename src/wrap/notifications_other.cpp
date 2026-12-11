@@ -10,5 +10,6 @@ void shutdown() {}
 Availability availability() { return Availability::Unavailable; }
 bool show(const Notification&) { return false; }
 void cancel(std::string_view) {}
+void dropConnection() {}
 
 } // namespace imlui::platform::notifications

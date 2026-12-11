@@ -500,4 +500,6 @@ void cancel(std::string_view tag) {
         log::debug("notifications: no toast \"{}\" to remove ({})", tag, hex(hr));
 }
 
+void dropConnection() {}
+
 } // namespace imlui::platform::notifications

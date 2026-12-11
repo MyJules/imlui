@@ -28,10 +28,15 @@ class Server(dbus.service.Object):
     def GetCapabilities(self):
         return capabilities
 
-    @dbus.service.method(NAME, in_signature="susssasa{sv}i", out_signature="u")
-    def Notify(self, app, replaces, icon, title, text, actions, hints, expire):
+    # A notification titled "slow" is answered after 2 s (LinuxNotifications.ShowDoesntWaitForTheServer).
+    @dbus.service.method(NAME, in_signature="susssasa{sv}i", out_signature="u", async_callbacks=("reply", "error"))
+    def Notify(self, app, replaces, icon, title, text, actions, hints, expire, reply, error):
         got.append((str(app), str(title), str(text)))
-        return len(got)
+        n = len(got)
+        if title == "slow":
+            GLib.timeout_add(2000, lambda: reply(dbus.UInt32(n)) and False)
+        else:
+            reply(dbus.UInt32(n))
 
 
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
@@ -53,11 +58,14 @@ def run():
 threading.Thread(target=run).start()
 loop.run()
 app = "imlui.test.notifications"
+later = [(app, "slow", ""), (app, "before", ""), (app, "after", "")]
 expected = [
     ("imlui � test", "caf�", "é and �"),
     (app, "<b>", "a < b && <b>c</b>"),
+    *later,
     ("imlui � test", "caf�", "é and �"),
     (app, "<b>", "a &lt; b &amp;&amp; &lt;b&gt;c&lt;/b&gt;"),
+    *later,
 ]
 if got != expected:
     print(f"the server got {got!a}, not {expected!a}")
