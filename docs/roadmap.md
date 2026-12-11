@@ -148,6 +148,55 @@ the design changes is data the theme layer reads.
    high-contrast design on Fluent made of them ([A skin's own tokens](theming.md#a-skins-own-tokens), [Declaring tokens
    for a new skin](extending.md#declaring-tokens-for-a-new-skin)).
 
+## Audit fixes
+
+A read-through of the whole library (December 2026) found no crash or memory-safety bug on a normal path, and the
+items below. Each group lands as its own branch; [changelog.md](changelog.md) records what landed.
+
+1. **Elements: virtualization and editing.**
+   - ListView builds and renders every item while a focus request searches (`cull::outOfView` and `belowView` say
+     nothing is out of view then), so `el:focus()` on a page with a 100k-item list freezes it for two frames.
+   - TextField: a script's write to `text` while the field is active is overwritten by ImGui's buffer, and
+     `onTextChanged` then fires every frame (the field never sets the widget's `reload`, as PickerField does).
+2. **Elements: labels, bars and overlays.**
+   - A label containing `##` is cut there (`labelEnd` takes the first `##`, not the `###` imlui appends): `Button {
+     "Issue ##42" }` shows "Issue ".
+   - TopAppBar's title is neither clipped nor ellipsized, and overdraws the actions in a narrow window.
+   - ScrollView's overlay thumb and pull-to-refresh indicator draw on the foreground list, over dialogs and menus;
+     `contentX` / `contentY` stay at the old scale after a DPI change; a view whose content fits still reports to the
+     TopAppBar's scroll link.
+   - Dialog under a function-bound `open` reopens after Escape and emits `onClosed` again (BottomSheet and the modal
+     drawer stay closed until the binding goes false).
+   - Fluent's `tabsSize()` gives an empty TabBar about 44 dp (Material's gives none).
+3. **Lua and hot reload.**
+   - `native.shortcutPressed` passes any integer to `ImGui::Shortcut`: `nil` or `5` asserts, and the assert aborts.
+   - A failed reload resets the app's date locale (`registerNative` resets it, `HostSettings::reload` doesn't put it
+     back), and consumes `ui.reload{ fresh = true }` (cleared before the load is known to succeed).
+   - With a script named on the command line, dropping a `require` makes the next scan reload a second time (the
+     snapshot keeps the dropped file).
+   - `Engine::run()` returns without `shutdownBackground()` and the rest when the window can't be created.
+   - `wallClock()` compiles a Lua chunk on every call, i.e. every frame a Calendar or a picker's popup is shown.
+   - Repeater and ListView take a string as a model (a typo for a variable builds `#s` nil items), and a missing
+     delegate fails every frame far from the script's line.
+   - A Table row's cells have no parent when the columns with a `cell` are sparse (the row's table has more holes
+     than `lastIndex` allows).
+   - `tokensOf()` indexes past its value lists for a skin whose token schema's defaults don't match its specs.
+4. **Tools, build and docs.**
+   - `tools/soak.ps1` passes a run whose app logged errors; its chart uses the current culture's decimal comma.
+   - The tidy stage passes when clang-tidy crashes on files, without saying how many.
+   - `package.install` and `package.licenses` need no window but carry the `package` label, so CI skips them.
+   - Every build links Dear ImGui's demo window; a web build against an installed imlui fails with "Unknown CMake
+     command" instead of saying a web build takes imlui as source.
+   - Stale docs: the getting-started submodule line and this page's header name `material-ui` (work lands on
+     `master`); the list of window tests in Development misses four; the README doesn't mention the Android and web
+     ports; the root `CMakeLists.txt` header comment.
+5. **Later.**
+   - Per-frame cost: a Fluent icon lookup allocates and sorts per icon; `ui.scheme()` copies its ~50 roles per call;
+     Canvas paths keep their commands outside Lua's heap, so the collector doesn't see them.
+   - Linux notifications block the UI thread on D-Bus (5 s timeout) and never reconnect after the bus drops.
+   - Storage never sweeps the temporary files a crash leaves.
+   - Not read in the audit: docking, TextArea, `font_check`, most of `imlui.types`, the calendar module.
+
 ## Next
 
 Follow-ups not scheduled yet:
