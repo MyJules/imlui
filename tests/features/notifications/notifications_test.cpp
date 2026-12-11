@@ -1,16 +1,17 @@
-// Notifications: the service (imlui.app.notifications: the ids, replacing by id, cancelling, the payloads kept for this
-// run and bounded, the taps posted from the platform's thread, the permission and the platform's availability, the
-// identity the platform is initialized with) with a backend that records what it is asked, and the Lua functions
+// The notifications feature, alone (imlui_add_feature_tests: the core and this feature, no other): the service
+// (imlui.features.notifications: the ids, replacing by id, cancelling, the payloads kept for this run and bounded, the
+// taps posted from the platform's thread, the permission and the platform's availability, the identity the platform is
+// initialized with) with a backend that records what it is asked, and the Lua functions
 // (notify(), cancelNotification(), onNotification(), native.injectNotificationTap and native.shownNotifications) in the
 // headless harness.
 #include <gtest/gtest.h>
 
 import std;
 
-import imlui.app.notifications;
+import imlui.features.notifications;
 import imlui.app.permissions;
 import imlui.lua.errors;
-import imlui.platform.notifications;
+import imlui.features.notifications.platform;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
 import imlui.test.headless_frame;

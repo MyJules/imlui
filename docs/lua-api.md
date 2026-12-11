@@ -973,11 +973,43 @@ Column {
 UI tests set a status with [`native.injectPermission`](#native), and record `openAppSettings()` instead of opening
 the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner does it for every test).
 
+## Optional features
+
+Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there is
+one: `notifications` ([Notifications](#notifications)).
+
+| Function | Description |
+|---|---|
+| `features() -> { name, ... }` | The features this program links, in the order the build resolved them (a feature's dependencies first): `{}` for a core-only program. A fresh table each call. |
+
+A known feature's functions exist in every program, so a script reads the same everywhere; in a program that doesn't
+link the feature each one raises an error at the caller's line that names the feature and what to add:
+
+```lua
+notify { title = "Hi" }
+-- main.lua:1: notify: the notifications feature isn't linked in this program: add it to the program's FEATURES
+-- (imlui_add_app(<target> ... FEATURES notifications))
+```
+
+So a script that runs with or without a feature checks the list, not the function:
+
+```lua
+local hasNotifications = false
+for _, name in ipairs(features()) do hasNotifications = hasNotifications or name == "notifications" end
+```
+
+A feature's editor definitions are its own file: `--lua-defs <dir>` writes `feature_<name>.lua` for each linked
+feature (and removes one of a feature no longer linked).
+
 ## Notifications
 
 The OS's notifications: one shows with the app's name and icon, the user taps it, the app hears it. Only what every
 platform does alike: no scheduled notifications, no buttons (actions), no images or progress, no launching a closed app
 by a tap.
+
+**A feature:** the program needs `FEATURES notifications` (`imlui_add_app`, `imlui_set_features`); without it these
+functions raise "the notifications feature isn't linked" ([Optional features](#optional-features)).
 
 ```lua
 local id = notify { title = "Export finished", text = "report.pdf is ready", payload = "export:42", id = "export" }
@@ -1620,6 +1652,7 @@ Script errors are logged at error level automatically.
 | `deltaTime() -> seconds` | Duration of the last frame. |
 | `fps() -> number` | Current frame rate (ImGui's moving average). |
 | `isDark() -> bool` | Whether the current theme is dark. |
+| `features() -> { name, ... }` | The optional features this program links ([Optional features](#optional-features)). |
 | `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts, besides the designs registered from Lua (`designs()` lists both). The skins the app's build chose (`SKINS`: `"material"`, `"fluent"`, see [Designs](theming.md#designs)) and those it registered in C++, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
 | `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` in an app built with `SKINS material fluent`, `{ "fluent" }` in one built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
 | `hasIcon(name) -> boolean` | Whether icon `name` draws: a plain name (`"home"`, looked up in the theme's `icons` map as an app's names are, then in the design's pack, then in the others, each by its own names) or a qualified one (`"fluent:dismiss"`, that pack's own glyph only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
@@ -1665,6 +1698,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.skins() -> { name, ... }` | Backs `skins()`. |
+| `native.features() -> { name, ... }` | Backs `features()`. |
 | `native.registerDesign(name, t, script?, source?) -> true \| false, error` | Backs `registerDesign()`: registers the design, or returns false and the error of a call that registers nothing (`registerDesign()` raises it). `script`: the full resource name relative font names resolve against; `source`: the registering script, what `designs()` reports (nil: not known). A `name` that isn't a string raises. |
 | `native.designs() -> { ... }` | Backs `designs()`. |
 | `native.tokensOf(design) -> { ... }` | Backs `tokensOf()`. |
@@ -1703,7 +1737,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectPermission(name, status, answer?)` | **Native only.** Makes `permission(name)` return `status` in place of the OS's (UI tests, a preview of a phone's states on a desktop). A request then settles at once with `answer` (default: `status`), which becomes the status, as if the user had answered the dialog; one on `"granted"` or `"blocked"` leaves it as it is, as on a device. `native.injectPermission(name, nil)` gives the OS's back. A new Lua state starts without. |
 | `native.injectOpenAppSettings(on)` | **Native only.** With `true`, `openAppSettings(name?)` records `name` and returns `true` instead of opening the OS's settings (UI tests: nothing leaves the test); the record starts empty (each call with `true` empties it). `false` opens the real page again. A name it doesn't know still raises. A new Lua state starts without; the [UI test runner](ui-tests.md) turns it on for every test. |
 | `native.openedAppSettings() -> {string \| false}` | **Native only.** What `openAppSettings` recorded while `injectOpenAppSettings(true)`, oldest first: the name, or `false` for a call without one. It keeps the last 64. |
-| `native.notify(options) -> id \| nil [, message]` | Backs `notify()`: `nil` alone when it can't show, `nil` and the message for a bad argument, an undeclared permission or an app without a name, which `notify()` raises at its caller's line. |
+| `native.notify(options) -> id \| nil [, message]` | Only with `FEATURES notifications`, like the five below. Backs `notify()`: `nil` alone when it can't show, `nil` and the message for a bad argument, an undeclared permission or an app without a name, which `notify()` raises at its caller's line. |
 | `native.cancelNotification(id) [-> nil, message]` | Backs `cancelNotification()`, likewise. |
 | `native.notificationTaps() -> list?` | **Internal.** The payloads of the notifications tapped since the last call (`false` for none), `nil` when there was no tap: `ui.__tick` runs the `onNotification` handlers with them. |
 | `native.injectNotifications(on)` | **Native only.** Replaces the platform's notifications with an in-memory one (UI tests, tools): always available, shows nothing on the desktop; `native.injectNotifications(false)` gives the platform's back, and what the in-memory one showed is forgotten. A new Lua state starts without. |

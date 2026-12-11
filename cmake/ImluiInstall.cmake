@@ -20,6 +20,7 @@
 #                                GoogleTest (imlui::gtest, imlui::gtest_main) for the test programs
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiSkins.cmake,
+#                                ImluiFeatures.cmake, ImluiFeatureTests.cmake,
 #                                ImluiWarnings.cmake, ImluiLuaDefinitions.cmake, ImluiUiTests.cmake,
 #                                ImluiUiTestsDiscover.cmake and uitest.lua (the UI test files' definitions),
 #                                ImluiSkinTests.cmake and skin_tests_main.cpp (a skin test program's main()),
@@ -122,13 +123,15 @@ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/imluiConfig.cmake.in
     INSTALL_DESTINATION ${IMLUI_INSTALL_CMAKEDIR}
 )
 # 0.x: a minor version may break the API, so only the same major.minor is compatible.
-# imlui's skins and icon packs as the package declares them (imluiConfig.cmake includes it), generated from what the
-# build declared (imlui_skin, imlui_icon_pack under src/imlui/), so a new add-on folder needs no edit here.
+# imlui's skins, icon packs and features as the package declares them (imluiConfig.cmake includes it), generated from
+# what the build declared (imlui_skin, imlui_icon_pack, imlui_feature under src/imlui/), so a new add-on folder needs no
+# edit here.
 _imlui_write_addons_declarations(${PROJECT_BINARY_DIR}/imluiAddons.cmake)
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake COMPATIBILITY SameMinorVersion)
 install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake
               ${PROJECT_BINARY_DIR}/imluiAddons.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiSkins.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatures.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatureTests.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake

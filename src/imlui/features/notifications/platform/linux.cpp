@@ -1,4 +1,4 @@
-// imlui.platform.notifications on Linux: org.freedesktop.Notifications over the session D-Bus (the Desktop
+// imlui.features.notifications.platform on Linux: org.freedesktop.Notifications over the session D-Bus (the Desktop
 // Notifications Specification), through libdbus-1 loaded at run time (SDL_LoadObject, as SDL's own D-Bus code does):
 // no build dependency, and a system without libdbus-1.so.3, a session bus or a notification server is Unavailable.
 //
@@ -32,7 +32,7 @@ module;
 #include <poll.h>
 #include <unistd.h>
 
-module imlui.platform.notifications;
+module imlui.features.notifications.platform;
 
 import std;
 

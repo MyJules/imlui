@@ -2,15 +2,15 @@
 // (same tag), cancel it, and hear when the user taps one this process showed. The cross-platform subset only: no
 // scheduling, no actions, no launching a closed app with a payload.
 //
-// One implementation unit per platform, chosen in src/CMakeLists.txt:
-//   notifications_android.cpp   NotificationManager through ImluiActivity (JNI), one channel named after the app
-//   notifications_windows.cpp   WinRT toasts through raw COM, under an AppUserModelID registered in HKCU
-//   notifications_linux.cpp     org.freedesktop.Notifications over D-Bus, the tap is the "default" action
-//   notifications_other.cpp     none (macOS, iOS until they're ported): unavailable
+// One implementation unit per platform, in platform/, chosen by this folder's CMakeLists.txt:
+//   android.cpp   NotificationManager through ImluiActivity (JNI), one channel named after the app
+//   windows.cpp   WinRT toasts through raw COM, under an AppUserModelID registered in HKCU
+//   linux.cpp     org.freedesktop.Notifications over D-Bus, the tap is the "default" action
+//   other.cpp     none (macOS, iOS until they're ported): unavailable
 //
-// The payloads stay on the C++ side (imlui.app.notifications): a platform knows a notification by its tag alone.
+// The payloads stay on the C++ side (imlui.features.notifications): a platform knows a notification by its tag alone.
 // Main thread only, except the TapHandler, which may be called on any thread (the caller posts it to the main thread).
-export module imlui.platform.notifications;
+export module imlui.features.notifications.platform;
 
 import std;
 

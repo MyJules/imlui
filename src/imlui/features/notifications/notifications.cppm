@@ -16,17 +16,17 @@
 // The subset every platform has: no scheduling, no actions, no launching a closed app with a payload (a payload only
 // reaches the run that showed it).
 //
-// The backend is the OS (imlui.platform.notifications); tests replace it (setBackend) to record what is shown and
-// play taps, and UI tests inject an in-memory one (setInjected: native.injectNotifications), which a new Lua state
+// The backend is the OS (imlui.features.notifications.platform); tests replace it (setBackend) to record what is shown
+// and play taps, and UI tests inject an in-memory one (setInjected: native.injectNotifications), which a new Lua state
 // drops. Main thread only, but postTapped().
-export module imlui.app.notifications;
+export module imlui.features.notifications;
 
 import std;
 
 import imlui.app.permissions;
 import imlui.diag.cache_registry;
 import imlui.log;
-import imlui.platform.notifications;
+import imlui.features.notifications.platform;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
@@ -36,7 +36,7 @@ export namespace imlui::notifications {
 using AppIdentity = platform::notifications::AppIdentity;
 using Availability = platform::notifications::Availability;
 
-/// What the OS side does: imlui.platform.notifications' functions.
+/// What the OS side does: imlui.features.notifications.platform' functions.
 struct Backend {
     std::function<bool(const AppIdentity& app, platform::notifications::TapHandler onTap)> initialize;
     std::function<void()> shutdown;

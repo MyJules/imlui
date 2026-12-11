@@ -98,9 +98,9 @@ import org.libsdl.app.SDLSurface;
  * resumed after its dialog: the result always comes before {@code onResume}. {@link #permissionRequestInFlight()}
  * tells the C++ side whether one is in flight, so it doesn't wait for a result no activity will deliver.
  *
- * <p><b>Notifications.</b> imlui's C++ side (src/wrap/notifications_android.cpp) makes the app's channel with
- * {@link #initializeNotifications(String)}, posts and removes a notification by its tag with
- * {@link #showNotification(String, String, String)} and {@link #cancelNotification(String)}, and asks
+ * <p><b>Notifications.</b> imlui's notifications feature (src/imlui/features/notifications/platform/android.cpp)
+ * makes the app's channel with {@link #initializeNotifications(String)}, posts and removes a notification by its tag
+ * with {@link #showNotification(String, String, String)} and {@link #cancelNotification(String)}, and asks
  * {@link #notificationsEnabled()}, each through JNI from SDL's thread. The small icon is the drawable
  * {@code imlui_notification} (imlui's, or imlui_add_app's {@code NOTIFICATION_ICON}). A tap opens this activity
  * (singleInstance: the running one gets {@link #onNewIntent}) with the tag and the process's {@link #RUN_TOKEN} in the

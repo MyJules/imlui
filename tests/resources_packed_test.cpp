@@ -57,22 +57,24 @@ constexpr bool libraryPacked = true;
 constexpr bool libraryPacked = false;
 #endif
 
-/// The mounts defaultConfig() makes for the library's files and the linked skins' and icon packs' (the tests link
-/// every skin and pack imlui ships: Fluent, material and fluent): the library's two packages, Fluent's one and a
-/// package per pack, or the archives imlui.pak, imlui_skin_fluent.pak, imlui_icons_material.pak and
-/// imlui_icons_fluent.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 4 : 5;
+/// The mounts defaultConfig() makes for the library's files and the linked skins', icon packs' and features' (the
+/// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications): the library's two
+/// packages, Fluent's one, a package per pack and the feature's one, or the archives imlui.pak, imlui_skin_fluent.pak,
+/// imlui_icons_material.pak, imlui_icons_fluent.pak and imlui_feature_notifications.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 5 : 6;
 
-/// Copies the library's imlui.pak, the Fluent skin's imlui_skin_fluent.pak and the packs' imlui_icons_*.pak (next to
-/// the test executable) into `folder`, as shipping a packed build (IMLUI_PACK_RESOURCES=ON) puts them next to the app;
-/// nothing in other builds, whose library files are embedded or in their source folders.
+/// Copies the library's imlui.pak, the Fluent skin's imlui_skin_fluent.pak, the packs' imlui_icons_*.pak and the
+/// feature's imlui_feature_notifications.pak (next to the test executable) into `folder`, as shipping a packed build
+/// (IMLUI_PACK_RESOURCES=ON) puts them next to the app; nothing in other builds, whose library files are embedded or in
+/// their source folders.
 void shipLibraryTo(const std::filesystem::path& folder) {
     if (!libraryPacked) return;
     const std::optional<std::filesystem::path> self = platform::executablePath();
     ASSERT_TRUE(self);
     std::filesystem::create_directories(folder);
     for (const std::string_view pak :
-         {"imlui.pak", "imlui_skin_fluent.pak", "imlui_icons_material.pak", "imlui_icons_fluent.pak"})
+         {"imlui.pak", "imlui_skin_fluent.pak", "imlui_icons_material.pak", "imlui_icons_fluent.pak",
+          "imlui_feature_notifications.pak"})
         std::filesystem::copy_file(self->parent_path() / pak, folder / pak,
                                    std::filesystem::copy_options::overwrite_existing);
 }

@@ -1,8 +1,9 @@
 /* libmain.so's dynamic symbols (imlui_add_app, cmake/ImluiAndroid.cmake): main, which ImluiActivity names to
    SDLActivity, SDL's JNI_OnLoad, which registers SDL's native methods when the library loads, and ImluiActivity's own
-   native methods (Java_org_imlui_ImluiActivity_*: nativeKeyboardInset, src/wrap/text_input.cppm, nativePermissionsResult,
-   src/wrap/permissions.cppm, and nativeNotificationTapped, src/wrap/notifications_android.cpp), which Java finds by
-   name. Everything else is local, so --gc-sections drops what nothing calls. */
+   native methods (Java_org_imlui_ImluiActivity_*: nativeKeyboardInset, src/wrap/text_input.cppm,
+   nativePermissionsResult, src/wrap/permissions.cppm, and nativeNotificationTapped, the notifications feature's
+   src/imlui/features/notifications/platform/android.cpp, when linked), which Java finds by name. Everything else is
+   local, so --gc-sections drops what nothing calls. */
 {
   global: main; JNI_OnLoad; Java_org_imlui_ImluiActivity_*;
   local: *;

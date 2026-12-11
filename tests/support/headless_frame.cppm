@@ -13,6 +13,7 @@ export module imlui.test.headless_frame;
 import std;
 
 import imlui.embedded.imlui;
+import imlui.features.linked;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.skin.linked;
@@ -72,11 +73,14 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
             embedded::imlui::mount(resources);
             mountLinkedSkins(resources);
             mountLinkedIconPacks(resources);
+            mountLinkedFeatures(resources);
         };
     } else {
         h.mountLibrary = [](Resources& resources) {
             resources.mount("imlui:/", std::make_shared<DirectoryMount>(IMLUI_RESOURCES_DIR));
             resources.mount("imlui:/fonts/", std::make_shared<DirectoryMount>(IMLUI_FONT_DIR));
+            // The linked features' parts (their own files: the source folders in a dev build).
+            mountLinkedFeatures(resources);
         };
     }
     return h;

@@ -245,6 +245,9 @@ Three findings, in the order the work goes:
    - *Everything*: the existing full suite, which also covers features working together.
    - *Isolation*: like `design_isolation_test`, no core source imports a feature module.
    - *Skins*: the skin test kit runs a feature's elements under every skin linked with it.
+
+   *Progress*: the mechanism, its tests and notifications are done ([Optional
+   features](architecture.md#optional-features)). Next: the other features of the first round, after step 1.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
    Android and the web.
 

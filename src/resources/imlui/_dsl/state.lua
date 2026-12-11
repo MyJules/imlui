@@ -638,19 +638,9 @@ function ui.__lifecycle(event)
     for i = 1, liveFns(list, fns) do callReporting(fns[i]) end
 end
 
-local notificationCallbacks = {} -- records (see newRecord)
---- Calls fn(payload) when the user taps a notification this run showed (notify's `payload`, nil without one): on the
---- main thread, at the start of the next frame. All of them run, in the order they were added. Scoped like onFrame:
---- inside a component instance or delegate, dropped with it. Returns a function that removes it.
-function ui.onNotification(fn)
-    if type(fn) ~= "function" then error("onNotification: a function expected, got " .. type(fn), 2) end
-    local rec = newRecord(fn)
-    addRecord(notificationCallbacks, rec)
-    return function()
-        dropRecord(rec)
-        removeFrom(notificationCallbacks, rec)
-    end
-end
+-- The callback lists of the features' parts (each a list of records: newRecord, addRecord), which ui.__memory counts
+-- with the lifecycle callbacks. A feature's part appends its lists (src/resources/imlui.lua, "The optional features").
+local callbackLists = {}
 
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
@@ -692,4 +682,4 @@ dsl.watchers, dsl.stores, dsl.watchedKeys, dsl.addWatcher = watchers, stores, wa
 dsl.connections, dsl.modelConnections, dsl.modelFnsOf = connections, modelConnections, modelFnsOf
 dsl.appModelHolds, dsl.scopeModelHolds = appModelHolds, scopeModelHolds
 dsl.timers, dsl.frameCallbacks, dsl.addTimer, dsl.checkDelay = timers, frameCallbacks, addTimer, checkDelay
-dsl.lifecycleCallbacks, dsl.notificationCallbacks = lifecycleCallbacks, notificationCallbacks
+dsl.lifecycleCallbacks, dsl.callbackLists, dsl.removeFrom = lifecycleCallbacks, callbackLists, removeFrom

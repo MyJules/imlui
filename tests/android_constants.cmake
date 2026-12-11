@@ -10,17 +10,17 @@
 #  * the permissions: platform::androidPermissionsRequestCode and the four methods' names (src/wrap/permissions.cppm),
 #    ImluiActivity.REQUEST_PERMISSIONS and its public permissionStates(String[]), requestPermissions(String[]),
 #    openAppSettings() and permissionRequestInFlight();
-#  * the notifications: the four methods' names and JNI signatures (src/wrap/notifications_android.cpp) and
-#    ImluiActivity's public initializeNotifications(String), notificationsEnabled(), showNotification(String, String,
-#    String) and cancelNotification(String), and its native nativeNotificationTapped(String), which the C++ file
-#    exports.
+#  * the notifications: the four methods' names and JNI signatures
+#    (src/imlui/features/notifications/platform/android.cpp) and ImluiActivity's public
+#    initializeNotifications(String), notificationsEnabled(), showNotification(String, String, String) and
+#    cancelNotification(String), and its native nativeNotificationTapped(String), which the C++ file exports.
 #
 #   cmake -DSOURCE=<imlui source> -P android_constants.cmake
 file(READ ${SOURCE}/src/wrap/window.cppm cpp)
 file(READ ${SOURCE}/src/wrap/system_appearance.cppm cpp_colors)
 file(READ ${SOURCE}/src/wrap/text_input.cppm text_input)
 file(READ ${SOURCE}/src/wrap/permissions.cppm cpp_permissions)
-file(READ ${SOURCE}/src/wrap/notifications_android.cpp cpp_notifications)
+file(READ ${SOURCE}/src/imlui/features/notifications/platform/android.cpp cpp_notifications)
 file(READ ${SOURCE}/android/java/org/imlui/ImluiActivity.java java)
 
 # A number both sides name: `cpp_name = <n>;` in `cpp_text` (from `cpp_file`), `java_name = <n>;` in the activity.
@@ -103,13 +103,13 @@ endforeach()
 # `<cpp_name>Signature = "<signature>";`) and the Java method with the result and parameters the signature says.
 function(check_notification_method cpp_name result parameters signature)
     if(NOT cpp_notifications MATCHES "${cpp_name}Method = \"([A-Za-z_0-9]+)\";")
-        message(FATAL_ERROR "no ${cpp_name}Method in src/wrap/notifications_android.cpp")
+        message(FATAL_ERROR "no ${cpp_name}Method in src/imlui/features/notifications/platform/android.cpp")
     endif()
     set(method ${CMAKE_MATCH_1})
     string(FIND "${cpp_notifications}" "${cpp_name}Signature = \"${signature}\";" at)
     if(at EQUAL -1)
-        message(FATAL_ERROR "${cpp_name}Signature in src/wrap/notifications_android.cpp isn't \"${signature}\", the "
-                            "JNI signature of ImluiActivity.${method}()")
+        message(FATAL_ERROR "${cpp_name}Signature in src/imlui/features/notifications/platform/android.cpp isn't "
+                            "\"${signature}\", the JNI signature of ImluiActivity.${method}()")
     endif()
     if(NOT java MATCHES "public ${result} ${method}\\(${parameters}\\)")
         message(FATAL_ERROR "ImluiActivity has no public ${method}() returning ${result} with the parameters the C++ "
@@ -130,7 +130,7 @@ if(NOT java MATCHES "static native void nativeNotificationTapped\\(String [A-Za-
 endif()
 if(NOT cpp_notifications MATCHES
    "void JNICALL Java_org_imlui_ImluiActivity_nativeNotificationTapped\\(JNIEnv\\* [a-z]*, *jclass,[ \t\r\n]*jstring")
-    message(FATAL_ERROR "src/wrap/notifications_android.cpp doesn't export "
+    message(FATAL_ERROR "src/imlui/features/notifications/platform/android.cpp doesn't export "
                         "Java_org_imlui_ImluiActivity_nativeNotificationTapped(JNIEnv*, jclass, jstring)")
 endif()
 message("notifications: nativeNotificationTapped(String) in both")

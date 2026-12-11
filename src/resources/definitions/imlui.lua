@@ -499,23 +499,6 @@ function requestPermission(name) end
 ---@return boolean
 function openAppSettings(name) end
 
----What `notify` shows.
----@class NotificationOptions
----@field title string The notification's title (plain text, not empty).
----@field text? string Its text (plain text).
----@field payload? string What `onNotification`'s handlers get when the user taps it (in this run only).
----@field id? string Replaces the notification shown with this id; without one, a new id.
-
----Shows a notification (the `notifications` permission must be declared). Its id, or nil when it can't be shown: the
----permission isn't granted, the platform has none or the user turned them off. Raises for a bad argument.
----@param options NotificationOptions
----@return string? id
-function notify(options) end
-
----Removes the notification `id` (notify's).
----@param id string
-function cancelNotification(id) end
-
 ---The text on the system's clipboard, "" when it holds none. Read it when the user pastes, not in a binding.
 ---@return string
 function clipboardText() end
@@ -826,6 +809,11 @@ function isDark() end
 ---@return string[]
 function skins() end
 
+---The optional features this program links, in its build's order (imlui_add_app's FEATURES: "notifications", ...).
+---A feature's functions raise "not linked" in a program built without it.
+---@return string[]
+function features() end
+
 ---The icon packs the app links, in the order a plain icon name tries them after its design's own pack: `"material"`
 ---(Material Icons), `"fluent"` (Fluent UI System Icons), an app's own. The packs of the skins its build chose
 ---(imlui_add_app's SKINS) and those it added (ICONS); what a qualified icon name `"<pack>:<name>"` accepts.
@@ -901,12 +889,6 @@ function onForeground(fn) end
 ---@param fn fun()
 ---@return fun() stop
 function onLowMemory(fn) end
-
----Calls `fn(payload)` when the user taps a notification this run showed (`notify`'s payload, nil without one), at the
----start of the next frame. Scoped like onFrame. Returns a function that removes it.
----@param fn fun(payload: string?)
----@return fun() stop
-function onNotification(fn) end
 
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
@@ -1196,12 +1178,6 @@ function culling() end
 ---@field injectPermission fun(name: PermissionName, status?: PermissionStatus, answer?: PermissionStatus) The permission's status from now on, in place of the OS's (UI tests): a request settles at once with `answer` (default: the status), which becomes the status; no status: the OS's again.
 ---@field injectOpenAppSettings fun(on: boolean) `openAppSettings()` records what it is asked for and returns true, opening nothing (UI tests); false or a new Lua state: the OS's settings again. Either way the record starts empty.
 ---@field openedAppSettings fun(): (PermissionName|false)[] What `openAppSettings()` was asked for while injected, oldest first (false: no name).
----@field notify fun(options: NotificationOptions): string?, string? Backs `notify()`: nil alone when it can't show; nil and the message for a bad argument or permission.
----@field cancelNotification fun(id: string): nil, string? Backs `cancelNotification()`.
----@field notificationTaps fun(): (string|false)[]? The payloads of the notifications tapped since the last call (false: none), nil when none. Internal: ui.__tick takes them.
----@field injectNotifications fun(on: boolean) An in-memory platform for the notifications (UI tests): always available, shows nothing on the desktop; false or a new Lua state: the OS's again.
----@field injectNotificationTap fun(id: string): boolean The user taps the notification `id`, as the platform reports it; false when this run doesn't show it.
----@field shownNotifications fun(): { id: string, title: string, text: string, payload: string? }[] The notifications this run shows, oldest first.
 ---@field clipboardText fun(): string
 ---@field setClipboardText fun(text: string): boolean?, string? Backs `setClipboardText()`: nil and the message for a bad argument.
 ---@field hasClipboardText fun(): boolean
@@ -1257,6 +1233,7 @@ function culling() end
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
 ---@field reportError fun(message: string)
 ---@field memoryStats fun(): imlui.MemoryStats Tooling: what the app holds now (process memory, ImGui, elements, Lua, images, every registered cache). Walks a few tables: a few calls a second, not per element.
+---@field features fun(): string[] Backs `features()`: the linked features' names.
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
@@ -1296,8 +1273,6 @@ ui.byPlatform = byPlatform
 ui.permission = permission
 ui.requestPermission = requestPermission
 ui.openAppSettings = openAppSettings
-ui.notify = notify
-ui.cancelNotification = cancelNotification
 ui.clipboardText = clipboardText
 ui.setClipboardText = setClipboardText
 ui.hasClipboardText = hasClipboardText
@@ -1331,6 +1306,7 @@ ui.dateLocale = dateLocale
 ui.color = color
 ui.isDark = isDark
 ui.skins = skins
+ui.features = features
 ui.iconPacks = iconPacks
 ui.hasIcon = hasIcon
 ui.setTimeout = setTimeout
@@ -1343,7 +1319,6 @@ ui.onBack = onBack
 ui.onBackground = onBackground
 ui.onForeground = onForeground
 ui.onLowMemory = onLowMemory
-ui.onNotification = onNotification
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

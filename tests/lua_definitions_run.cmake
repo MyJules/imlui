@@ -1,10 +1,11 @@
 # Runs an app host the way a build step or CI job asks for its editor definitions: copied alone into an empty folder
 # (like smoke_run.cmake, IMLUI_DEV_PATHS=0), once with `--lua-defs <dir>` and once with IMLUI_LUA_DEFS=<dir>. Each run
 # must exit with 0 without opening a window, log no error, and write imlui.lua (the DSL's definitions, from the
-# library's files), types.lua with the built-in elements and the host's own type (`Probe` in the test host), and the
-# editor plugin plugin.lua (from the library's files).
+# library's files), types.lua with the built-in elements and the host's own type (`Probe` in the test host), the
+# editor plugin plugin.lua (from the library's files), and feature_<name>.lua for each of the FEATURES the host links
+# (from the feature's files), and no other feature's file: one a feature it doesn't link left there is removed.
 #
-#   cmake -DEXE=<executable> -DWORK=<scratch folder> -P lua_definitions_run.cmake
+#   cmake -DEXE=<executable> -DWORK=<scratch folder> [-DFEATURES=<name>,...] -P lua_definitions_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -62,8 +63,19 @@ function(check_run dir)
             message(FATAL_ERROR "${dir}/types.lua lacks '${expect}'")
         endif()
     endforeach()
+    foreach(feature IN LISTS features)
+        if(NOT EXISTS ${WORK}/${dir}/feature_${feature}.lua)
+            message(FATAL_ERROR "${dir}/feature_${feature}.lua wasn't written (the host links the feature)")
+        endif()
+    endforeach()
+    if(EXISTS ${WORK}/${dir}/feature_stale.lua)
+        message(FATAL_ERROR "${dir}/feature_stale.lua, a feature's file the host doesn't link, wasn't removed")
+    endif()
 endfunction()
 
+string(REPLACE "," ";" features "${FEATURES}")
+# A definitions file of a feature this host doesn't link, left by an earlier build: the run removes it.
+file(WRITE ${WORK}/defs/feature_stale.lua "---@meta\n")
 check_run(defs --lua-defs defs)
 set(ENV{IMLUI_LUA_DEFS} from-env)
 check_run(from-env)
