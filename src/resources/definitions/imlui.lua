@@ -1231,7 +1231,7 @@ function culling() end
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
 ---@field keyChord fun(keys: string): integer Backs `shortcut()`: the chord, or an error.
----@field shortcutPressed fun(chord: integer): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut.
+---@field shortcutPressed fun(chord: integer): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut; an error for anything but a chord from `keyChord` (or one modifier alone).
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)

@@ -1131,8 +1131,12 @@ constexpr NativeFn nativeFns[] = {
     // shortcutPressed(chord) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused
     // window or an active item that claims the chord (a text field and its Ctrl+A, any plain key while typing) wins.
     // A shortcut on AppBack takes the Back press: imlui's own handling of Back (imlui.runtime.back_press) leaves it.
+    // `chord` is checked: ImGui asserts (an abort) on one that isn't a named key or a lone modifier.
     {"shortcutPressed",
      [](lua::State* state) -> int {
+         if (!lua::isinteger(state, 1) || !isKeyChord(lua::tointeger(state, 1)))
+             lua::error(state, std::format("shortcutPressed: a key chord from keyChord() expected, got {}",
+                                           lua::toStringAny(state, 1)));
          const auto chord = static_cast<ImGuiKeyChord>(lua::tointeger(state, 1));
          const bool pressed = ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
          if (pressed && chord == ImGuiKey_AppBack) back::take();

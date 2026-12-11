@@ -93,6 +93,25 @@ TEST_F(ShortcutTest, BadArgumentsRaiseAtTheCall) {
     EXPECT_NE(m_h.run("shortcut('F11')").find("shortcut: a function expected, got nil"), std::string::npos);
 }
 
+// native.shortcutPressed takes the integer keyChord() made; anything else is a Lua error, not ImGui's assert (an abort).
+TEST_F(ShortcutTest, ShortcutPressedRejectsWhatIsNoChord) {
+    for (const std::string_view arg : {"nil", "5", "0", "-1", "1.5", "'F11'", "0x10000", "0x3000", "2^40"}) {
+        const std::string error = m_h.run(std::format("require('imlui.native').shortcutPressed({})", arg));
+        EXPECT_NE(error.find("shortcutPressed: a key chord from keyChord() expected"), std::string::npos) << arg;
+    }
+}
+
+TEST(KeyChordTest, IsKeyChord) {
+    EXPECT_TRUE(isKeyChord(ImGuiKey_F11));
+    EXPECT_TRUE(isKeyChord(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R));
+    EXPECT_TRUE(isKeyChord(ImGuiMod_Alt)); // a modifier alone
+    EXPECT_FALSE(isKeyChord(0));
+    EXPECT_FALSE(isKeyChord(5));                             // below the named keys
+    EXPECT_FALSE(isKeyChord(ImGuiMod_Ctrl | ImGuiMod_Shift)); // two modifiers, no key
+    EXPECT_FALSE(isKeyChord(ImGuiMod_Ctrl | ImGuiKey_NamedKey_END));
+    EXPECT_FALSE(isKeyChord(std::int64_t{1} << 40));
+}
+
 TEST(KeyChordTest, ParsesOrSaysWhyNot) {
     EXPECT_EQ(tryParseKeyChord("F11"), ImGuiKey_F11);
     EXPECT_EQ(tryParseKeyChord(" Ctrl + Shift + R "), ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R);
