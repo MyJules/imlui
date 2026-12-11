@@ -337,7 +337,9 @@ doesn't depend on `Engine`.
   - **What the `tidy` target does about it.** Every file runs through `cmake/ImluiTidyFile.cmake`: a finding (or
     any other failure) fails the target, and a crash (an access violation or a segmentation fault) prints a warning,
     `clang-tidy crashed on <file>: not checked`, and passes. There is no list of files that crash, since it would go
-    stale with any change. Rebuild first (`cmake --build build/clang-debug`, which the `tidy` target does), and don't
+    stale with any change. [`tools/check.ps1 -Tidy`](#before-merging-toolscheckps1) counts those warnings in
+    `build/check/tidy.log`, shows the count, and fails when more than `-TidyCrashLimit` files crashed (20 by default;
+    2 of 406 crashed in December 2026): a few crashes are the bug, many mean the check hardly ran. Rebuild first (`cmake --build build/clang-debug`, which the `tidy` target does), and don't
     run it while another build rewrites the BMIs. The `clang-release` and `clang-asan` builds work too after a
     build; before one, their compile commands lack the new modules and clang-tidy falls back to a guessed command
     (errors about `module;`). Report upstream with a reduced repro when time allows: two or three modules with
@@ -1173,7 +1175,7 @@ pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
 pwsh tools/check.ps1 -Quick    # no leak-long stage: the leak suite once, at its default cycles, in `tests`
 pwsh tools/check.ps1 -Long     # 4000 cycles
 pwsh tools/check.ps1 -Release  # also build clang-release
-pwsh tools/check.ps1 -Tidy     # also clang-tidy
+pwsh tools/check.ps1 -Tidy     # also clang-tidy (-TidyCrashLimit <n>: files it may crash on, 20 by default)
 ```
 
 | Stage | What | Time (16 threads; incremental / first build) |
@@ -1184,7 +1186,7 @@ pwsh tools/check.ps1 -Tidy     # also clang-tidy
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
-| `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning | 2 min (all files; 2 of them crashed: warnings) |
+| `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
 
 It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
 ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without
