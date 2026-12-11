@@ -235,7 +235,7 @@ int singletonNewIndex(lua::State* state) {
     // A view of the key (arg 2 keeps the string alive): a property write is a lookup, the strings are for the errors.
     const std::string_view key = lua::tostring(state, 2);
     if (const TypeInfo::Property* p = b->type->findProperty(key)) {
-        if (!p->assign) lua::error(state, b->type->name() + "." + std::string{key} + " is read-only");
+        if (!p->writable()) lua::error(state, b->type->name() + "." + std::string{key} + " is read-only");
         const LuaFunction::Owner noOwner{0}; // a singleton keeps its functions in the registry
         if (lua::isnil(state, 3) && !p->nullable)
             resetProperty(*b, static_cast<std::size_t>(p - b->type->properties().data()));

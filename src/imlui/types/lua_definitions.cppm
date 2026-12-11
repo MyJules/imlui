@@ -171,7 +171,7 @@ std::string memberFields(const std::string& self, const TypeInfo& info, const st
                          LuaTypes& named) {
     std::string out;
     for (const TypeInfo::Property& p : info.properties()) {
-        if (p.assign) static_cast<void>(describe(p.luaType, named, Flow::Input));
+        if (p.writable()) static_cast<void>(describe(p.luaType, named, Flow::Input));
         out += field(p.doc, p.name + " " + describe(p.luaType, named, Flow::Output));
     }
     for (const TypeInfo::RawProperty& p : info.rawProperties())
@@ -239,7 +239,7 @@ std::string elementDefinitions(const std::string& name, const TypeInfo& info, Lu
     // ElementProps<Self> and Element<Self>: the `self` of the common props' bindings and handlers is this type.
     out += "---@class " + name + "Props: ElementProps<" + name + ">\n";
     for (const TypeInfo::Property& p : info.properties())
-        if (p.assign)
+        if (p.writable())
             out +=
                 field(p.doc, p.name + "? " + propType(name, p.takesFunction, describe(p.luaType, named, Flow::Input)));
     for (const TypeInfo::RawProperty& p : info.rawProperties())

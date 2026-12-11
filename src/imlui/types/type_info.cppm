@@ -29,23 +29,31 @@ public:
     /// Result of assigning a Lua value to a property.
     enum class Assign { Unchanged, Changed, TypeMismatch };
 
+    /// A property is data: the getter and setter TypeBuilder was given, kept as bytes (Callable), two small functions
+    /// that call them on the right C++ type (getThunk, setThunk, one per element type and getter or setter type),
+    /// and the operations on the value (pushFn, assignFn, ...), one per value type, shared by every property of that
+    /// type on every element. TypeBuilder fills them in (imlui.types.type_builder); the rest of the library calls
+    /// the member functions below.
     struct Property {
+        /// A getter or setter as declared: a member function pointer (an overload's included) or a lambda without
+        /// captures, copied in as bytes. Only the thunks TypeBuilder made for its type read it back.
+        struct Callable {
+            alignas(16) std::array<std::byte, 32> bytes{};
+        };
+
         std::string name;
         /// What it is, for the Lua definitions (TypeBuilder::doc); "" when undocumented.
         std::string doc;
         /// `name` as a lua::Key: the sync reads the property's field through it. Set by addProperty().
         std::optional<lua::Key> key;
+        /// "Type.name": what an exception thrown by the getter or setter is reported as. Set by addProperty().
+        std::string where;
         std::string_view typeName; ///< LuaConvert<V>::name, for error messages
         /// luaTypeOf<V>, for the Lua definitions.
         LuaTypes::Describe luaType = nullptr;
-        /// Pushes the getter's value.
-        std::function<void(lua::State*, const ScriptObject&)> push;
-        /// Converts the value at `idx` and calls the setter if it differs from the getter's value.
-        /// Empty for read-only properties.
-        std::function<Assign(lua::State*, int, ScriptObject&)> assign;
         /// Why the value at `idx` doesn't convert, after assign() returned TypeMismatch (luaMismatch<V>: "number
-        /// expected, got string", or with a path into the value "[2].x: number expected, got string"). Set with
-        /// `assign`.
+        /// expected, got string", or with a path into the value "[2].x: number expected, got string"). Set for a
+        /// writable property.
         std::string (*mismatch)(lua::State*, int) = nullptr;
         /// True when nil is a value of the property (std::optional): nil is then synced as std::nullopt.
         bool nullable = false;
@@ -61,16 +69,45 @@ public:
         /// The property's value type is a Color or std::optional<Color> (a theme role, a hex, a table): animatable
         /// too, channel by channel.
         bool color = false;
+
+        /// The declared getter and setter (Callable), and the functions that call them on the element's type:
+        /// typed per value type V (`const V* (*)(const Callable&, const ScriptObject&, std::optional<V>&)` and
+        /// `void (*)(const Callable&, ScriptObject&, V&&)`), kept erased here. setThunk is null when read-only.
+        Callable getter;
+        Callable setter;
+        void (*getThunk)() = nullptr;
+        void (*setThunk)() = nullptr;
+        /// The declared default (TypeBuilder::property(name, get, set, defaultValue)): a V. Null when there is none.
+        std::shared_ptr<const void> declaredDefault;
+
+        /// The value type's operations (see the member functions below for what each does).
+        void (*pushFn)(lua::State*, const Property&, const ScriptObject&) = nullptr;
+        Assign (*assignFn)(lua::State*, int, const Property&, ScriptObject&) = nullptr;
+        std::optional<Color> (*heldColorFn)(const Property&, const ScriptObject&) = nullptr;
+        std::shared_ptr<const void> (*captureFn)(const Property&, const ScriptObject&) = nullptr;
+        Assign (*resetFn)(const void*, const Property&, ScriptObject&) = nullptr;
+
+        /// Pushes the getter's value (nil when the getter throws, reported).
+        void push(lua::State* s, const ScriptObject& o) const { pushFn(s, *this, o); }
+        /// Whether the property has a setter: assign() may be called.
+        [[nodiscard]] bool writable() const { return assignFn != nullptr; }
+        /// Converts the value at `idx` and calls the setter if it differs from the getter's value. Writable only.
+        Assign assign(lua::State* s, int idx, ScriptObject& o) const { return assignFn(s, idx, *this, o); }
         /// A color property's value on an object (nullopt: unset, or a getter that threw), exact: what the sync
-        /// eases a color from (push() gives a hex string, rounded to 8 bits a channel). Set when `color` is.
-        std::function<std::optional<Color>(const ScriptObject&)> heldColor;
+        /// eases a color from (push() gives a hex string, rounded to 8 bits a channel). nullopt when not `color`.
+        [[nodiscard]] std::optional<Color> heldColor(const ScriptObject& o) const {
+            return heldColorFn ? heldColorFn(*this, o) : std::nullopt;
+        }
         /// The value nil resets the property to, captured for an object right after its construction:
-        /// the declared default (TypeBuilder::property(name, get, set, defaultValue)), or else a copy of
-        /// the getter's value. Empty for read-only and nullable properties, and for value types that
-        /// can't be copied (nil then keeps the current value).
-        std::function<std::shared_ptr<const void>(const ScriptObject&)> captureDefault;
+        /// the declared default, or else a copy of the getter's value. Null for read-only and nullable properties,
+        /// and for value types that can't be copied (nil then keeps the current value).
+        [[nodiscard]] std::shared_ptr<const void> captureDefault(const ScriptObject& o) const {
+            return captureFn ? captureFn(*this, o) : nullptr;
+        }
+        /// Whether reset() may be called.
+        [[nodiscard]] bool resettable() const { return resetFn != nullptr; }
         /// Sets the property to a value captured by captureDefault (the setter only runs when it differs).
-        std::function<Assign(const void*, ScriptObject&)> reset;
+        Assign reset(const void* value, ScriptObject& o) const { return resetFn(value, *this, o); }
     };
 
     /// Per-object defaults, one entry per property (nullptr where captureDefault is empty).
@@ -338,7 +375,7 @@ bool TypeInfo::setAnimatable(std::string_view name, bool animatable) {
     const Member* m = findMember(name);
     if (!m || m->kind != Member::Kind::Property) return false;
     Property& p = m_properties[m->index];
-    if (animatable && !((p.numeric || p.color) && p.assign)) return false;
+    if (animatable && !((p.numeric || p.color) && p.writable())) return false;
     p.animatable = animatable;
     m_animatable = std::ranges::any_of(m_properties, &Property::animatable);
     return true;
@@ -354,6 +391,7 @@ void TypeInfo::addMember(const std::string& name, Member::Kind kind, std::size_t
 void TypeInfo::addProperty(Property property) {
     addMember(property.name, Member::Kind::Property, m_properties.size());
     property.key.emplace(property.name);
+    property.where = m_name + "." + property.name;
     m_animatable = m_animatable || property.animatable;
     m_properties.push_back(std::move(property));
     if (m_properties.back().name == m_defaultProperty) resolveDefaultProperty();
@@ -386,7 +424,7 @@ TypeInfo::Defaults TypeInfo::captureDefaults(const ScriptObject& object) const {
     Defaults out;
     out.reserve(m_properties.size());
     for (const auto& p : m_properties)
-        out.push_back(p.captureDefault ? p.captureDefault(object) : nullptr);
+        out.push_back(p.captureDefault(object));
     return out;
 }
 

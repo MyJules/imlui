@@ -261,6 +261,11 @@ type.property("value", &Gauge::value, &Gauge::setValue)       // read/write
   (without `const`/`&`) is the property type `V`, which needs a [`LuaConvert<V>`](#value-conversion).
 - The **setter** is anything `std::invoke` can call with `(T&, V)`, usually `void (T::*)(V)` or
   `void (T::*)(const V&)`.
+- Both are kept as data, so they must be trivially copyable and at most 32 bytes: a member function pointer (a
+  base class's, or one picked with `overload` / `constOverload`) or a lambda without captures. A capturing lambda
+  doesn't compile ("a property's getter or setter is a member function pointer or a lambda without captures").
+  The property's conversions, comparisons and error handling are compiled once per value type and shared by every
+  element; only two small functions that call the getter and setter are compiled per element type.
 - Read-only properties are readable from Lua on singletons and through `notify` write-back, but never synced from
   the element table.
 - **Defaults.** When a property's Lua value is `nil` (never set, set back to `nil`, or a binding that returns

@@ -437,7 +437,7 @@ Model readModel(const TypeRegistry& registry) {
             if (!info || !info->factory()) continue;
             TypeModel t{.name = name, .visual = info->visual(), .declaresOnClicked = info->declaresOnClicked()};
             for (const TypeInfo::Property& p : info->properties()) {
-                if (!p.assign || !p.luaType) continue;
+                if (!p.writable() || !p.luaType) continue;
                 types.setFlow(LuaTypes::Flow::Input);
                 if (auto m = classify(name, p.name, p.luaType(types), types)) t.props.push_back(std::move(*m));
             }
