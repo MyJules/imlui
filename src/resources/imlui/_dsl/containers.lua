@@ -22,6 +22,29 @@ local function checkProps(name, p)
     if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
 end
 
+-- What a model can be (resolveModel's): a list, a count, a C++ list model, nil or false (none); as given (not
+-- `resolved`) also a function or a bind (a table), which give one of those when read. Anything else (a string, whose
+-- `#` would make a list of nils) is the message.
+local function modelProblem(name, model, resolved)
+    local t = type(model)
+    if t == "nil" or model == false or t == "table" or t == "number" or (t == "function" and not resolved) then
+        return nil
+    end
+    if t == "userdata" and modelFnsOf(model) ~= nil then return nil end
+    return ("%s: model must be a list, a count, a function or a list model, got %s"):format(name, t)
+end
+
+-- A Repeater's and a ListView's model and delegate, checked where the container is made (the caller's line, as
+-- checkProps): a missing or wrong delegate would otherwise fail on every frame inside the renderer.
+local function checkModelProps(name, p, delegateRequired)
+    local problem = modelProblem(name, p.model, false)
+    if problem then error(problem, 3) end
+    local d = p.delegate
+    if type(d) ~= "function" and (delegateRequired or (d ~= nil and d ~= false)) then
+        error(("%s: delegate must be a function(item, index, ids), got %s"):format(name, type(d)), 3)
+    end
+end
+
 -- The value of a container's prop `v`: v(self) for a function (in the scope `self` was built in, see scopeOf),
 -- the bound value for a bind, else v. A bind reads like the C++ side's (luaui::Node::resolveBind): its fields raw, t[k]
 -- for a truthy `t`, else get() when `get` is a function, else nil (bind(nil, k) reads nil, as on a C++ property).
@@ -93,6 +116,10 @@ local function resolveModel(self)
                 tostring(model)), 0)
         end
         return nil, math.floor(math.min(model, math.maxinteger)), nil
+    end
+    if model and type(model) ~= "table" then
+        local problem = modelProblem(kind, model, true)
+        if problem then error(problem, 0) end
     end
     model = model or EMPTY
     return model, #model, modelFnsOf(model)
@@ -287,6 +314,7 @@ end
 --- Each delegate instance has an id scope of its own, `ids` (see ui.component).
 function ui.Repeater(p)
     checkProps("Repeater", p)
+    checkModelProps("Repeater", p, true)
     p.__type = "Repeater"
     p.__inline = true
     if hasPresence(p) then p.__animates = true end
@@ -565,6 +593,7 @@ end
 --- delegates in view (see listCount). Without a delegate it shows its own children.
 function ui.ListView(p)
     checkProps("ListView", p)
+    checkModelProps("ListView", p, false)
     p.__type = "ListView"
     -- Read-only, written back by the C++ element when it changes: 0 until then.
     if rawget(p, "firstVisibleIndex") == nil then rawset(p, "firstVisibleIndex", 0) end
@@ -627,11 +656,14 @@ local function tableCount(self, cacheSize)
     return listCount(self, cacheSize)
 end
 
--- The delegate of row `row`: its columns' cells.
+-- The delegate of row `row`: its columns' cells. A column without a cell has `false` at its index, not a hole: the Row's
+-- children are read up to lastIndex, which stops at the border `#` picks when the holes outnumber the cells (a cell in
+-- the last of many columns only), and the cells past it would get no parent.
 local function tableCells(self, row, index, ids)
     local cells = {}
     local columns = resolve(self, self.columns) or EMPTY
     for i = 1, lastIndex(columns) do
+        cells[i] = false
         local c = columns[i]
         local cell = type(c) == "table" and c.cell
         if type(cell) == "function" then

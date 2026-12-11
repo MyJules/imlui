@@ -578,7 +578,10 @@ parent. A `Repeater` in a `Row` flows horizontally, and in a `Column` it stacks 
 one of them hides all of its children.
 
 These containers and `ListView` take a table of props: anything else raises an error at the call
-(`Repeater: a table of props expected, got string`).
+(`Repeater: a table of props expected, got string`). So do a `Repeater`'s or `ListView`'s `model` that is no model (a
+string, a boolean, a userdata that isn't a [C++ list model](#c-list-models): `Repeater: model must be a list, a count,
+a function or a list model, got string`) and a `delegate` that isn't a function (a `Repeater` needs one, a `ListView`
+without one shows its own children). A `model` function or `bind` that gives something else raises when it is read.
 
 ### `Repeater { model, delegate }`
 
