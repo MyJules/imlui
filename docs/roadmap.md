@@ -131,8 +131,16 @@ the design changes is data the theme layer reads.
    `design_isolation_test` keeps the core from naming Material. Skins and icon packs are found by folder, each built
    and declared by one line (`imlui_skin(<name> ICONS <pack>)`, `imlui_icon_pack(<name>)`), and the installed
    package's declarations are generated.
-10. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
-   icon table without C++, the skin staying Material's or a registered one.
+10. **Designs defined from Lua as data.** *Done* ([changelog](changelog.md)): `registerDesign(name, { base = ..., ... })`
+   registers a design from a script, a snapshot of its base design (C++ or Lua) with the seed, colors (both modes and
+   per mode), ImGui colors, tokens, shape, spacing, type ramp, fonts, icon aliases, style and default mode it changes,
+   drawn by its base's skin. A theme naming it starts from it and its own values win; `designs()` lists the designs,
+   `skins()` still the skins; the script owns its designs (a reload clears and, failing, restores them); the skin test
+   kit tests Lua designs too (`DESIGNS`) ([Designs from Lua](theming.md#designs-from-lua)).
+11. *(next)* **Skins declare their own tokens.** A skin names the tokens it reads beyond the shared `Tokens` (Fluent's
+   full alias colors: neutral, stroke and brand ramps), so a Lua design sets them as data and the kit's TODO in step 5
+   checks each one changes what the skin draws. Until then a Lua design over Fluent changes its brand (seed, primary)
+   and ImGui colors, not Fluent's alias colors.
 
 ## Next
 

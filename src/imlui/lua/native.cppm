@@ -23,6 +23,7 @@ import imlui.theme.theme;
 import imlui.lua.element_scope;
 import imlui.lua.errors;
 import imlui.lua.node;
+import imlui.lua.design_table;
 import imlui.lua.theme_table;
 import imlui.lua.value;
 import imlui.types.lua_convert;
@@ -383,6 +384,58 @@ constexpr NativeFn nativeFns[] = {
              lua::pushstring(state, names[i]);
              lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
          }
+         return 1;
+     }},
+    // registerDesign(name, t, script) -> true, or false and the error of a call that registers nothing (a bad name,
+    // not a table, an unknown base, a C++ design's name): a design built on a registered one, drawn by its base's skin
+    // (imlui.lua.design_table). Argument 3: the script that registered it, for relative font names. ui.registerDesign
+    // raises the error at its caller and applies the theme again when it names the design.
+    {"registerDesign",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "registerDesign expects a design name");
+         const std::string name{lua::tostring(state, 1)};
+         const std::string_view script = lua::type(state, 3) == lua::Type::String ? lua::tostring(state, 3) : "";
+         if (!hasAnySkin()) {
+             lua::pushboolean(state, false);
+             lua::pushstring(state, std::format("registerDesign('{}'): {}", name, noSkinsError("a design")));
+             return 2;
+         }
+         const std::expected<void, std::string> done = registerLuaDesign(state, 2, name, script);
+         lua::pushboolean(state, done.has_value());
+         if (done) return 1;
+         lua::pushstring(state, done.error());
+         return 2;
+     }},
+    // designs() -> { { name, label, base, skin }, ... }, sorted by name: every name `theme { design = ... }` accepts,
+    // the skins (no base) and the designs built on them (Lua's registerDesign).
+    {"designs",
+     [](lua::State* state) -> int {
+         const std::vector<DesignName> names = designNames();
+         lua::createtable(state, static_cast<int>(names.size()), 0);
+         for (std::size_t i = 0; i < names.size(); ++i) {
+             const DesignName& d = names[i];
+             lua::createtable(state, 0, 4);
+             lua::pushstring(state, d.name);
+             lua::setfield(state, -2, "name");
+             lua::pushstring(state, d.label);
+             lua::setfield(state, -2, "label");
+             if (!d.base.empty()) {
+                 lua::pushstring(state, d.base);
+                 lua::setfield(state, -2, "base");
+             }
+             lua::pushstring(state, d.skin);
+             lua::setfield(state, -2, "skin");
+             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+         }
+         return 1;
+     }},
+    // designFollowsSystem(name) -> whether design `name` (nil: the default design) gives a theme with no `dark` the
+    // OS's mode (its default mode "system"): ui.__systemColors makes such a theme again when the OS's mode changes.
+    {"designFollowsSystem",
+     [](lua::State* state) -> int {
+         const std::string_view name = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
+         const Design& design = designFor(name.empty() ? defaultDesign() : name);
+         lua::pushboolean(state, design.mode == DesignMode::System);
          return 1;
      }},
     // iconPacks() -> the linked icon packs' names, in the order a plain icon name tries them after the design's own

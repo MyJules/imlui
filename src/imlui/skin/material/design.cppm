@@ -146,11 +146,12 @@ void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
 
 Design design() {
     Design d;
-    d.seed = seed;
+    d.label = "Material";
+    d.colors.seed = toHex(seed);
     d.tokens = underTheme;
     d.typeScale = typeScale();
-    d.regularFont = regularFont;
-    d.mediumFont = mediumFont;
+    d.fonts.regular = regularFont;
+    d.fonts.medium = mediumFont;
     d.iconPack = "material"; // Material Icons Round: the pack imlui_icons_material (src/imlui/icons/material/)
     d.imguiStyle = applyImGuiStyle;
     return d;

@@ -360,7 +360,7 @@ Design flatDesign() {
     Design d;
     // Seed: a Lua theme with `design = "flat"` and no `seed` starts from it. The skin draws its accent from the key
     // color, and Material's scheme (what the fallback controls draw with) is generated from it too.
-    d.seed = parseHex("#E8590C");
+    d.colors.seed = "#E8590C";
 
     // Tokens: Material's, squared and compact. Skin::tokens() returns these (with the theme's `tokens`
     // overrides applied), so the Material controls FlatSkin doesn't draw are square and compact too.
@@ -389,8 +389,8 @@ Design flatDesign() {
     style(TextStyle::LabelLarge).weight = Weight::Regular;
 
     // Text faces: fonts bundled with the library (an app names its own, "app:/fonts/...").
-    d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
-    d.mediumFont = "imlui:/fonts/Selawik-Semibold.ttf";
+    d.fonts.regular = "imlui:/fonts/Selawik-Regular.ttf";
+    d.fonts.medium = "imlui:/fonts/Selawik-Semibold.ttf";
 
     // Icons: the controls it doesn't draw are Material's, which draw Material Icons' names (MaterialSkin::iconNames()),
     // so it draws with the icon pack "material". A skin whose controls draw another pack's names names that pack (an

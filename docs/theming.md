@@ -29,11 +29,11 @@ theme {
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `design` | string | `"material"` | The skin that draws and measures the controls: `"material"`, `"fluent"`, or a skin the app registered in C++. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material')`) and keeps `"material"`. See [Designs](#designs). |
+| `design` | string | `"material"` | The design: a skin that draws and measures the controls (`"material"`, `"fluent"`, or a skin the app registered in C++), or a design registered from Lua on one ([Designs from Lua](#designs-from-lua)). The theme starts from the design's values; its own win. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material'; ...)`) and keeps `"material"`. See [Designs](#designs). |
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
 | `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"material"`, its name before the designs were add-ons, is still accepted. `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
-| `dark` | bool or `"system"` | `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
+| `dark` | bool or `"system"` | the design's `dark` (its default mode), else `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
 | `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
 | `fontScale` | number | `1.0` | Multiplies every text size. Glyphs are rasterized at the final size, so text stays sharp. 0.25 to 4; text is at most 512 pixels tall whatever the scale, zoom and monitor (see [Typography](#typography)). |
@@ -161,6 +161,93 @@ fonts, `resources.lua`. The icon packs have folders of their own, `src/imlui/ico
 `src/imlui/icons/fluent/`. The core knows no design by name: an unknown name falls back to the app's default design,
 the first skin its build chose. A skin of your own usually derives from `MaterialSkin` or `FluentSkin`, and keeps that
 skin's controls where it overrides none ([Writing a skin](extending.md#skins)).
+
+### Designs from Lua
+
+A script makes a design of its own, without C++, by registering it on one the app has: `registerDesign(name, t)`
+(`ui.registerDesign`). The new design draws with its base's skin, and its table changes the rest: the seed and the
+colors (for both modes or for each), the tokens, the shape scale and spacing, the type ramp, the fonts, the icon
+aliases and ImGui's own style. A theme then picks it by name like a skin:
+
+```lua
+registerDesign("ocean", {
+    base = "material",                 -- required: the design it is built on, registered before it
+    label = "Ocean",                   -- what designs() lists; default: the name
+    seed = "#006874",                  -- both modes; a mode's section wins (below)
+    colors = { tertiary = "#7A5BA6" },
+    imgui = { TextSelectedBg = "primary/0.3" },
+    dark = "system",                   -- the mode of a theme with no `dark`: true, false or "system"
+    modes = {                          -- each mode's own, over the values for both
+        light = { colors = { surface = "#F5FAFB" } },
+        dark = { seed = "#4FD8EB", colors = { surface = "#0B1416" }, imgui = { WindowBg = "surface" } },
+    },
+    tokens = { controlRadius = 8, density = 0.95 },
+    shape = { medium = 16 }, spacing = 8,
+    type = { bodyMedium = { size = 15, lineHeight = 22 }, labelLarge = { weight = "regular" } },
+    fonts = { regular = "fonts/Inter-Regular.ttf", medium = "fonts/Inter-Medium.ttf" },
+    icons = { close = "material:close_fullscreen" },
+    style = { ScrollbarRounding = 0 },
+})
+
+theme { design = "ocean", tokens = { density = 1 } } -- the theme's own values win
+```
+
+| Field | Meaning |
+|---|---|
+| `base` | Required. The design it is built on: a skin (`"material"`, `"fluent"`, an app's) or a design a script registered before. Its skin draws the controls. |
+| `label` | The name a settings page shows (`designs()`); default: the design's name. |
+| `seed`, `colors`, `imgui` | As the theme's: the seed of a theme with this design and no `seed` of its own, color role overrides and raw ImGui colors, in both modes. Color specs whose roles are the scheme the theme generates (before any override). |
+| `dark` | The design's default mode, as the theme's `dark`: `true`, `false` or `"system"`, the mode of a theme with no `dark` of its own (the theme's `dark` wins). `"system"` follows the OS's mode, and the theme is made again when it changes, as `theme { dark = "system" }` is. A table here is reported (a mode's values go in `modes`). |
+| `modes` | `{ light = { ... }, dark = { ... } }`: each a table of `seed`, `colors` and `imgui` for that mode, over the ones for both. (`light` at the top level is reported as an unknown field that points here.) |
+| `tokens` | Its metrics over its base's ([Tokens](#tokens)). |
+| `shape`, `spacing` | The shape scale and spacing a theme with the design starts from. |
+| `type` | Its type ramp: the text styles it changes in its base's, by name, each `{ size = dp, lineHeight = dp, weight = "regular" \| "medium" }` (any of them). |
+| `fonts` | As the theme's ([Fonts](#fonts)), relative names resolved against the folder of the script that registers the design. Each must be a file when the design is registered (an app's or the library's, or a system font, `system:/fonts/<file>`, the OS has; a folder isn't one), else it is reported and the base's stays (a `fallback` list keeps the base's when none of its files is there); it loads when a theme uses it. |
+| `icons` | Icon aliases, as the theme's. |
+| `style` | Raw `ImGuiStyle` overrides, as the theme's. |
+
+**What wins.** A theme with the design is made from, in order: its base design, the design's values for both modes,
+the design's section for the theme's mode, the theme's own table. Maps merge per key (a theme's `colors = { primary =
+... }` keeps the design's `tertiary`; a theme's `fonts = { medium = ... }` keeps the design's `regular`), scalars
+replace. Only a theme sets `design`, `dynamicColor`, `fontScale` and `preset`; only a design `base`, `label`, `modes`
+and `type`; both set the rest (`dark` in both is the mode: the theme's, else the design's default).
+
+**A snapshot.** A design is its base as it was when it was registered, with its table over it: registering the base
+again later changes nothing in it. The base must be registered first (a skin, or a Lua design registered earlier),
+and a design can't be its own ancestor: registering it again on itself, or on a design built on it, is an error
+(`registerDesign('a').base: 'b' is built on 'a'; a design can't be its own ancestor`). Its icon pack is its base's. A
+Lua design can't take the name of a design registered in C++ (`"material"`, `"fluent"`, an app's skin); when C++
+registers a skin under a Lua design's name later (`registerSkin`), the name is the skin's from then on, and a reload
+no longer clears it. Registering a Lua design again replaces it; when the
+theme in effect names it, the theme is made again with it (its seed and colors are made with the theme).
+
+**Errors.** A problem with the call registers nothing and is an error at the caller: a name that isn't a letter
+followed by letters, digits, `_` or `-`, a `t` that isn't a table, an unknown `base` (`registerDesign('ocean').base:
+unknown design 'materia' (registered: 'fluent', 'material'; a Lua design is built on a design registered before
+it)`), a base that would make it its own ancestor, a C++ design's name. A field's problem is reported as the theme's are, named after the design, and the field is
+skipped: `registerDesign('ocean').tokens.controlHeight: expected a number in 8..200`, `registerDesign('ocean'): unknown
+field 'colours' (known: base, colors, dark, ...)`, `registerDesign('ocean').fonts.regular: no font file
+'app:/fonts/Inter.ttf'`. A theme that names a design before it is registered gets the unknown design error (which says
+to register it first).
+
+**The script's designs.** The designs a script registers are its own: a reload (a changed file, `ui.reload()`) starts
+without them and the script registers them again; a reload that fails puts them back with the theme. Designs
+registered in C++ are never touched.
+
+**Listing them.** `designs()` (`ui.designs()`) gives every name a theme accepts, sorted by name, as `{ name, label,
+base, skin }` (`base` nil for a skin): `{ { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
+"material", label = "Material", skin = "material" }, { name = "ocean", label = "Ocean", base = "material", skin =
+"material" } }`. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
+would have.
+
+**Under Fluent.** A design built on `"fluent"` draws with Fluent's skin (the same instance: switching between them
+makes no new skin), with its tokens and its brand: Fluent's controls make their brand ramp from the seed, or from
+`colors.primary`, and the design's `imgui` colors apply over Fluent's ImGui style. The other color roles don't change
+Fluent's controls yet: Fluent's own alias colors (`neutralBackground1`, ...) come when skins declare tokens of their
+own ([Roadmap](roadmap.md)).
+
+In C++, the same starting values make a `Theme` with `themeFor(design, dark)` (`imlui.theme.theme_for`); a design's
+parts are the fields of `Design` ([Registering a design](extending.md#registering-a-design)).
 
 ### The Fluent design
 

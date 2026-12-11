@@ -1,6 +1,7 @@
 // HostSettings: what a script sets on its host through imlui.native (the window title, the zoom, the zoom shortcuts,
-// the window size), and the reload transaction over them and over the global settings a script changes (the theme,
-// culling): a script that fails while it loads leaves all of them as they were before the attempt.
+// the window size), and the reload transaction over them and over the global settings a script changes (the theme, the
+// designs it registered, culling): a script that fails while it loads leaves all of them as they were before the
+// attempt.
 //
 // The zoom and the window size are deferred: the owner (the Engine) takes them between frames. The title goes to the
 // Renderer, which the root ApplicationWindow's `title` prop overrides every frame.
@@ -9,6 +10,7 @@ export module imlui.app.host_settings;
 
 import std;
 
+import imlui.lua.design_table;
 import imlui.lua.native;
 import imlui.theme.dpi;
 import imlui.theme.theme;
@@ -28,10 +30,12 @@ public:
     void install(luaui::NativeHooks& hooks);
 
     /// Runs `attempt` (it creates a Lua state and runs the script in it; true when that succeeded) as one
-    /// transaction: the theme starts from Theme{}, the zoom shortcuts on and the window title unset (the owner shows
-    /// its configured one) before the script runs, so a script can change them at its top level, and a script that no
-    /// longer sets one doesn't keep the last script's. When `attempt` returns false, the theme, culling, window title, zoom shortcuts
-    /// and pending zoom and window size are put back as they were before. Returns what `attempt` returned.
+    /// transaction: the theme starts from Theme{}, with no Lua design registered (the script registers its own again;
+    /// imlui.lua.design_table), the zoom shortcuts on and the window title unset (the owner shows its configured one)
+    /// before the script runs, so a script can change them at its top level, and a script that no longer sets one
+    /// doesn't keep the last script's. When `attempt` returns false, the Lua designs, the theme, culling, window title,
+    /// zoom shortcuts and pending zoom and window size are put back as they were before. Returns what `attempt`
+    /// returned.
     bool reload(const std::function<bool()>& attempt);
 
     /// Whether the built-in zoom shortcuts are on (ui.setZoomShortcuts).
@@ -73,6 +77,7 @@ void HostSettings::install(luaui::NativeHooks& hooks) {
 }
 
 bool HostSettings::reload(const std::function<bool()>& attempt) {
+    luaui::SavedLuaDesigns designs = luaui::saveLuaDesigns();
     Theme theme = imlui::theme();
     const bool culling = cull::enabled();
     std::string title = m_renderer.windowTitle();
@@ -81,11 +86,13 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     const std::optional<std::pair<int, int>> pendingWindowSize = m_pendingWindowSize;
 
     // Defaults before the script runs: what its top level sets wins. (Culling is reset by registerNative.)
+    luaui::clearLuaDesigns();
     setTheme(Theme{});
     m_zoomShortcuts = true;
     m_renderer.setWindowTitle({});
     if (attempt()) return true;
 
+    luaui::restoreLuaDesigns(std::move(designs));
     setTheme(std::move(theme));
     cull::setEnabled(culling);
     m_renderer.setWindowTitle(std::move(title));

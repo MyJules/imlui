@@ -12,6 +12,7 @@ import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.theme.color_spec;
 import imlui.theme.style_fields;
 import imlui.theme.system_colors;
@@ -27,13 +28,40 @@ export namespace imlui::luaui {
 
 /// Builds a Theme from a Lua table (see docs in src/resources/imlui/_dsl/scripts.lua `ui.theme`). Relative font names
 /// resolve against the folder of `script` (a full resource name, the script that declared the theme; see readFonts()).
+/// The theme starts from its design's starting values (imlui.theme.theme_for: its seed, mode, roles, ImGui colors,
+/// shape and spacing), then takes the table's own.
 Theme themeFromTable(lua::State* state, int idx, std::string_view script = {});
 
-/// Reads the `fonts` field of the theme table at `idx` into `fonts` (names only; nothing is loaded), reporting
-/// malformed entries. A relative name (`fonts/Inter.ttf`) is resolved against the folder of `script`; full names are
-/// normalized. A name that doesn't resolve (or any relative name without `script`) is kept as given, so loading it
-/// reports it as invalid.
-void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view script = {});
+// The readers the theme table shares with a design table (imlui.lua.design_table). Each reads one field of the table at
+// `idx` into its target, reporting what it can't take as "<where>.<field>...: why" (`where`: "theme",
+// "registerDesign('ocean')") and leaving the target's value for it as it was. An absent field changes nothing.
+
+/// The `fonts` field (names only; nothing is loaded), reporting malformed entries. A relative name (`fonts/Inter.ttf`)
+/// is resolved against the folder of `script`; full names are normalized. A name that doesn't resolve (or any relative
+/// name without `script`) is kept as given, so loading it reports it as invalid.
+void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view script = {},
+               std::string_view where = "theme");
+/// Field `key` when it is a number in lo..hi.
+void readNumber(lua::State* state, int idx, const char* key, float& out, float lo, float hi, std::string_view where);
+/// `shape = { extraSmall = 4, ... }`: the radii it sets.
+void readShape(lua::State* state, int idx, std::string_view where, Theme::Shape& shape);
+/// `style = { FrameRounding = 6, ItemSpacing = { 8, 4 } }`, appended.
+void readStyle(lua::State* state, int idx, std::string_view where, std::vector<Theme::StyleOverride>& style);
+/// `tokens = { controlHeight = 40, ... }`, appended.
+void readTokens(lua::State* state, int idx, std::string_view where, std::vector<TokenOverride>& tokens);
+/// `icons = { close = "dismiss" }`, appended.
+void readIcons(lua::State* state, int idx, std::string_view where, std::vector<IconAlias>& icons);
+
+/// What readColorSpecs() reads: color roles (`colors`) or raw ImGui colors (`imgui`).
+enum class ColorSpecKind { Roles, Imgui };
+/// `colors = { primary = "#FF5722" }` (Roles) or `imgui = { WindowBg = "surface" }` (Imgui) as color specs, appended:
+/// a string that is a color spec as given, a table {r, g, b, a} as hex. An unknown role or ImGuiCol name, or a value
+/// that isn't a color, is reported and skipped.
+void readColorSpecs(lua::State* state, int idx, ColorSpecKind kind, std::string_view where,
+                    std::vector<std::pair<std::string, std::string>>& specs);
+/// The color spec at `i` as text (a hex color, a role, "role/alpha"; a table {r, g, b, a} as hex), or nothing, with
+/// why in `problem` (": <why>", or "" when there's nothing to add).
+std::optional<std::string> colorSpecAt(lua::State* state, int i, std::string& problem);
 
 /// Pushes { primary = "#RRGGBB", ... } for `s`.
 void pushScheme(lua::State* state, const Scheme& s);
@@ -55,22 +83,6 @@ namespace {
 /// NaN, to be reported (toFloat reads it as 0).
 float styleFloat(double v) { return std::isnan(v) ? std::numeric_limits<float>::quiet_NaN() : toFloat(v); }
 
-/// Reads field `k` of the table at `tbl` into `out` when it is a number in lo..hi; another value is reported
-/// ("theme.<where><k>: ...") and `out` keeps its default.
-void readNumber(lua::State* state, int tbl, const char* k, float& out, float lo, float hi, std::string_view where) {
-    lua::Type type = lua::getfield(state, tbl, k);
-    if (type == lua::Type::Number) {
-        const double v = lua::tonumber(state, -1);
-        if (v >= static_cast<double>(lo) && v <= static_cast<double>(hi))
-            out = static_cast<float>(v); // not NaN
-        else
-            type = lua::Type::None;
-    }
-    if (type != lua::Type::Number && type != lua::Type::Nil)
-        reportError("theme." + std::string{where} + k + ": expected a number in " + std::format("{}..{}", lo, hi));
-    lua::pop(state);
-}
-
 /// The color at `i`: a string may be hex, a role name or "role/alpha" (roles resolve against `scheme`); a table is
 /// {r, g, b, a}.
 std::optional<Color> schemeColorAt(lua::State* state, int i, const Scheme& scheme) {
@@ -86,49 +98,62 @@ std::string problemOf(lua::State* state, int i) {
     return problem.empty() ? problem : ": " + problem;
 }
 
-/// Calls body(sectionIndex) with the section `key` of the theme table at `idx` (`colors`, `shape`, ...) when it is a
-/// table. Absent is fine; another value is reported ("theme.<key>: expected a table").
+/// Calls body(sectionIndex) with the section `key` of the table at `idx` (`colors`, `shape`, ...) when it is a table.
+/// Absent is fine; another value is reported ("<where>.<key>: expected a table").
 template <class Body>
-void withSection(lua::State* state, int idx, const char* key, const Body& body) {
+void withSection(lua::State* state, int idx, const char* key, std::string_view where, const Body& body) {
     const lua::Type type = lua::getfield(state, idx, key);
     if (type == lua::Type::Table)
         body(lua::gettop(state));
     else if (type != lua::Type::Nil)
-        reportError(std::format("theme.{}: expected a table", key));
+        reportError(std::format("{}.{}: expected a table", where, key));
     lua::pop(state);
 }
 
 /// withSection() over the section's entries: entry(name) for each one with a string key, with its value on top of
-/// the stack (entry() leaves the stack as it found it). Another key is reported ("theme.<key>: keys must be
+/// the stack (entry() leaves the stack as it found it). Another key is reported ("<where>.<key>: keys must be
 /// <keysAre>") and skipped.
 template <class Entry>
-void forEachEntry(lua::State* state, int idx, const char* key, std::string_view keysAre, const Entry& entry) {
-    withSection(state, idx, key, [&](int section) {
+void forEachEntry(lua::State* state, int idx, const char* key, std::string_view where, std::string_view keysAre,
+                  const Entry& entry) {
+    withSection(state, idx, key, where, [&](int section) {
         lua::pushnil(state);
         while (lua::next(state, section)) {
             // lua::tostring would convert a number key in place, which breaks lua::next.
             if (lua::type(state, -2) == lua::Type::String)
                 entry(std::string{lua::tostring(state, -2)});
             else
-                reportError(std::format("theme.{}: keys must be {}", key, keysAre));
+                reportError(std::format("{}.{}: keys must be {}", where, key, keysAre));
             lua::pop(state);
         }
     });
 }
 
-/// design, preset, seed, dark, spacing and fontScale, then the scheme they make.
+/// The quoted names, comma-separated: "'fluent', 'material'".
+std::string quotedList(const std::vector<std::string>& names) {
+    std::string out;
+    for (const auto& name : names)
+        out += (out.empty() ? "'" : ", '") + name + "'";
+    return out;
+}
+
+/// design, preset, dark, seed, dynamicColor, spacing and fontScale, then the scheme they make. The design's starting
+/// values come first (its shape and spacing, its mode, its seed), the table's own over them.
 void readBase(lua::State* state, int idx, Theme& t) {
-    // A design names a registered skin (one the program's build chose, or the app's own); another one would draw the
-    // default design while the theme claims something else, so it's reported and the theme keeps the default.
+    // A design names a registered skin (one the program's build chose, or the app's own) or a design built on one (a
+    // Lua design, registerDesign); another one would draw the default design while the theme claims something else,
+    // so it's reported and the theme keeps the default.
     if (lua::getfield(state, idx, "design") != lua::Type::Nil) {
-        if (lua::type(state, -1) == lua::Type::String && hasSkin(lua::tostring(state, -1))) {
+        if (lua::type(state, -1) == lua::Type::String && skinOf(lua::tostring(state, -1))) {
             t.design = std::string{lua::tostring(state, -1)};
         } else if (hasAnySkin()) {
-            std::string known;
-            for (const auto& name : skinNames())
-                known += (known.empty() ? "'" : ", '") + name + "'";
-            reportError("theme.design: unknown design '" + toDisplayString(state, -1) + "' (registered: " + known +
-                        "; the program's build links only the skins it chose, imlui_add_app's SKINS): using '" +
+            std::vector<std::string> known;
+            for (const DesignName& d : designNames())
+                known.push_back(d.name);
+            reportError("theme.design: unknown design '" + toDisplayString(state, -1) + "' (registered: " +
+                        quotedList(known) +
+                        "; the program's build links only the skins it chose, imlui_add_app's SKINS; register a Lua "
+                        "design with registerDesign before the theme names it): using '" +
                         t.design + "'");
         }
     }
@@ -145,19 +170,10 @@ void readBase(lua::State* state, int idx, Theme& t) {
         }
     }
     lua::pop(state);
-    // A design with a seed of its own starts from it (Fluent: its web brand, #0F6CBD, so its brand ramp is Fluent's).
-    if (const std::optional<Color>& seed = designFor(t.design).seed) t.seed = *seed;
-    // The seed has no scheme of its own yet, so its roles come from the current theme.
-    if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
-        if (auto c = schemeColorAt(state, lua::gettop(state), theme().scheme))
-            t.seed = *c;
-        else
-            reportError("theme: invalid seed color '" + toDisplayString(state, -1) + "'" +
-                        problemOf(state, lua::gettop(state)));
-    }
-    lua::pop(state);
+    const Design& design = designFor(t.design);
+    applyDesignMetrics(t);
     // dark = "system": the OS's light or dark mode (dark when it doesn't say). Another string would be a typo that
-    // toboolean() reads as dark.
+    // toboolean() reads as dark. No `dark`: the design's default mode, if it has one.
     if (const lua::Type type = lua::getfield(state, idx, "dark"); type == lua::Type::String) {
         if (lua::tostring(state, -1) == std::string_view{"system"}) {
             t.systemDark = true;
@@ -167,6 +183,21 @@ void readBase(lua::State* state, int idx, Theme& t) {
         }
     } else if (type != lua::Type::Nil) {
         t.dark = lua::toboolean(state, -1);
+    } else if (const std::optional<DesignDark> mode = designDark(design, systemColors().dark)) {
+        t.dark = mode->dark;
+        t.systemDark = mode->system;
+    }
+    lua::pop(state);
+    // A design with a seed of its own starts from it (Fluent: its web brand, #0F6CBD, so its brand ramp is Fluent's),
+    // its mode's when it has one for the theme's mode.
+    if (const std::optional<Color> seed = designSeed(design, t.dark)) t.seed = *seed;
+    // The seed has no scheme of its own yet, so its roles come from the current theme.
+    if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
+        if (auto c = schemeColorAt(state, lua::gettop(state), theme().scheme))
+            t.seed = *c;
+        else
+            reportError("theme: invalid seed color '" + toDisplayString(state, -1) + "'" +
+                        problemOf(state, lua::gettop(state)));
     }
     lua::pop(state);
     if (const lua::Type type = lua::getfield(state, idx, "dynamicColor"); type == lua::Type::Boolean)
@@ -174,8 +205,8 @@ void readBase(lua::State* state, int idx, Theme& t) {
     else if (type != lua::Type::Nil)
         reportError("theme.dynamicColor: expected a boolean, got '" + toDisplayString(state, -1) + "'");
     lua::pop(state);
-    readNumber(state, idx, "spacing", t.spacing, 0.0f, maxStyleValue, "");
-    readNumber(state, idx, "fontScale", t.fontScale, minFontScale, maxFontScale, "");
+    readNumber(state, idx, "spacing", t.spacing, 0.0f, maxStyleValue, "theme");
+    readNumber(state, idx, "fontScale", t.fontScale, minFontScale, maxFontScale, "theme");
     // Dynamic color where the OS has it: the system's palettes make the scheme, and its primary color (accent1 at
     // tone 40, light primary) is the seed, so a design that takes the seed (Fluent's brand) follows the system too.
     if (const auto& palettes = systemColors().palettes; t.dynamicColor && palettes) {
@@ -187,19 +218,9 @@ void readBase(lua::State* state, int idx, Theme& t) {
     }
 }
 
-/// Corner radii: shape = { extraSmall = 4, small = 8, ... }
-void readShape(lua::State* state, int idx, Theme& t) {
-    withSection(state, idx, "shape", [&](int s) {
-        for (auto [key, radius] : {std::pair{"extraSmall", &t.shape.extraSmall}, std::pair{"small", &t.shape.small},
-                                   std::pair{"medium", &t.shape.medium}, std::pair{"large", &t.shape.large},
-                                   std::pair{"extraLarge", &t.shape.extraLarge}})
-            readNumber(state, s, key, *radius, 0.0f, maxStyleValue, "shape.");
-    });
-}
-
 /// Role overrides: colors = { primary = "#...", surface = "#..." }. Role names in the values refer to `generated`.
 void readColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
-    forEachEntry(state, idx, "colors", "role names", [&](const std::string& role) {
+    forEachEntry(state, idx, "colors", "theme", "role names", [&](const std::string& role) {
         Color* target = findRole(t.scheme, role);
         auto c = schemeColorAt(state, lua::gettop(state), generated);
         if (!target)
@@ -213,7 +234,7 @@ void readColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
 
 /// Raw ImGui color overrides: imgui = { WindowBg = "#..." }. Role names in the values refer to `generated`.
 void readImguiColors(lua::State* state, int idx, Theme& t, const Scheme& generated) {
-    forEachEntry(state, idx, "imgui", "ImGuiCol names", [&](const std::string& name) {
+    forEachEntry(state, idx, "imgui", "theme", "ImGuiCol names", [&](const std::string& name) {
         int ci = imguiColorIndex(name);
         auto c = schemeColorAt(state, lua::gettop(state), generated);
         if (ci < 0)
@@ -225,9 +246,34 @@ void readImguiColors(lua::State* state, int idx, Theme& t, const Scheme& generat
     });
 }
 
-/// Raw ImGuiStyle overrides: style = { FrameRounding = 6, ItemSpacing = {8, 4} }
-void readStyle(lua::State* state, int idx, Theme& t) {
-    forEachEntry(state, idx, "style", "ImGuiStyle field names", [&](const std::string& name) {
+} // namespace
+
+void readNumber(lua::State* state, int idx, const char* key, float& out, float lo, float hi, std::string_view where) {
+    lua::Type type = lua::getfield(state, idx, key);
+    if (type == lua::Type::Number) {
+        const double v = lua::tonumber(state, -1);
+        if (v >= static_cast<double>(lo) && v <= static_cast<double>(hi))
+            out = static_cast<float>(v); // not NaN
+        else
+            type = lua::Type::None;
+    }
+    if (type != lua::Type::Number && type != lua::Type::Nil)
+        reportError(std::format("{}.{}: expected a number in {}..{}", where, key, lo, hi));
+    lua::pop(state);
+}
+
+void readShape(lua::State* state, int idx, std::string_view where, Theme::Shape& shape) {
+    const std::string at = std::format("{}.shape", where);
+    withSection(state, idx, "shape", where, [&](int s) {
+        for (auto [key, radius] : {std::pair{"extraSmall", &shape.extraSmall}, std::pair{"small", &shape.small},
+                                   std::pair{"medium", &shape.medium}, std::pair{"large", &shape.large},
+                                   std::pair{"extraLarge", &shape.extraLarge}})
+            readNumber(state, s, key, *radius, 0.0f, maxStyleValue, at);
+    });
+}
+
+void readStyle(lua::State* state, int idx, std::string_view where, std::vector<Theme::StyleOverride>& style) {
+    forEachEntry(state, idx, "style", where, "ImGuiStyle field names", [&](const std::string& name) {
         // A number sets both components; a table needs both, {x, y} (a missing y used to become 0).
         std::optional<ImVec2> value;
         if (lua::type(state, -1) == lua::Type::Number) {
@@ -240,20 +286,19 @@ void readStyle(lua::State* state, int idx, Theme& t) {
             lua::pop(state, 2);
         }
         if (!isStyleField(name)) {
-            reportError("theme.style: unknown ImGuiStyle field '" + name + "'");
+            reportError(std::format("{}.style: unknown ImGuiStyle field '{}'", where, name));
         } else if (!value) {
-            reportError("theme.style." + name + ": expected a number or {x, y}");
+            reportError(std::format("{}.style.{}: expected a number or {{x, y}}", where, name));
         } else if (const std::string problem = styleValueProblem(name, *value); !problem.empty()) {
-            reportError("theme.style." + name + ": " + problem);
+            reportError(std::format("{}.style.{}: {}", where, name, problem));
         } else {
-            t.style.push_back({name, *value});
+            style.push_back({name, *value});
         }
     });
 }
 
-/// Token overrides: tokens = { controlHeight = 40, inputUnderline = false, buttonFill = "outline" }
-void readTokens(lua::State* state, int idx, Theme& t) {
-    forEachEntry(state, idx, "tokens", "token names", [&](const std::string& name) {
+void readTokens(lua::State* state, int idx, std::string_view where, std::vector<TokenOverride>& tokens) {
+    forEachEntry(state, idx, "tokens", where, "token names", [&](const std::string& name) {
         // A value of another Lua type (a table, a function) reads as NaN, which every token rejects with what it
         // expects.
         TokenValue value = std::numeric_limits<float>::quiet_NaN();
@@ -267,26 +312,25 @@ void readTokens(lua::State* state, int idx, Theme& t) {
             std::string known;
             for (const TokenInfo& info : tokenInfos())
                 known += (known.empty() ? "" : ", ") + std::string{info.name};
-            reportError("theme.tokens: unknown token '" + name + "' (known: " + known + ")");
+            reportError(std::format("{}.tokens: unknown token '{}' (known: {})", where, name, known));
         } else if (const std::string problem = tokenProblem(name, value); !problem.empty()) {
-            reportError("theme.tokens." + name + ": " + problem);
+            reportError(std::format("{}.tokens.{}: {}", where, name, problem));
         } else {
-            t.tokens.push_back({name, std::move(value)});
+            tokens.push_back({name, std::move(value)});
         }
     });
 }
 
-/// Icon aliases: icons = { close = "dismiss", back = "material:arrow_back" }. A key is a plain icon name, a value a
-/// plain or a qualified one ("<pack>:<name>").
-void readIcons(lua::State* state, int idx, Theme& t) {
-    forEachEntry(state, idx, "icons", "icon names", [&](const std::string& name) {
+void readIcons(lua::State* state, int idx, std::string_view where, std::vector<IconAlias>& icons) {
+    forEachEntry(state, idx, "icons", where, "icon names", [&](const std::string& name) {
         if (name.empty() || name.find(':') != std::string::npos) {
-            reportError("theme.icons: '" + name + "' isn't a plain icon name (an alias can't name a pack)");
+            reportError(std::format("{}.icons: '{}' isn't a plain icon name (an alias can't name a pack)", where, name));
             return;
         }
         if (lua::type(state, -1) != lua::Type::String) {
-            reportError("theme.icons." + name + ": expected an icon name such as \"dismiss\" or \"material:close\", got '" +
-                        toDisplayString(state, -1) + "'");
+            reportError(std::format(
+                "{}.icons.{}: expected an icon name such as \"dismiss\" or \"material:close\", got '{}'", where, name,
+                toDisplayString(state, -1)));
             return;
         }
         std::string target{lua::tostring(state, -1)};
@@ -294,34 +338,69 @@ void readIcons(lua::State* state, int idx, Theme& t) {
         if (target.empty() ||
             (colon != std::string::npos && (colon == 0 || colon + 1 == target.size() ||
                                              target.find(':', colon + 1) != std::string::npos))) {
-            reportError("theme.icons." + name + ": '" + target +
-                        "' isn't an icon name (a name such as \"dismiss\", or \"<pack>:<name>\")");
+            reportError(std::format("{}.icons.{}: '{}' isn't an icon name (a name such as \"dismiss\", or "
+                                    "\"<pack>:<name>\")",
+                                    where, name, target));
             return;
         }
-        t.icons.push_back({name, std::move(target)});
+        icons.push_back({name, std::move(target)});
     });
 }
 
-} // namespace
+std::optional<std::string> colorSpecAt(lua::State* state, int i, std::string& problem) {
+    problem.clear();
+    if (lua::type(state, i) == lua::Type::String) {
+        const std::string_view spec = lua::tostring(state, i);
+        if (const std::string why = colorSpecProblem(spec); !why.empty()) {
+            problem = ": " + why;
+            return std::nullopt;
+        }
+        return std::string{spec};
+    }
+    if (lua::type(state, i) == lua::Type::Table)
+        if (const std::optional<Color> c = Node::colorFromTable(state, i)) return toHex(*c);
+    return std::nullopt;
+}
+
+void readColorSpecs(lua::State* state, int idx, ColorSpecKind kind, std::string_view where,
+                    std::vector<std::pair<std::string, std::string>>& specs) {
+    const bool roles = kind == ColorSpecKind::Roles;
+    const char* key = roles ? "colors" : "imgui";
+    forEachEntry(state, idx, key, where, roles ? "role names" : "ImGuiCol names", [&](const std::string& name) {
+        Scheme probe;
+        std::string problem;
+        const std::optional<std::string> spec = colorSpecAt(state, lua::gettop(state), problem);
+        if (roles ? findRole(probe, name) == nullptr : imguiColorIndex(name) < 0) {
+            reportError(std::format("{}.{}: unknown {} '{}'", where, key, roles ? "role" : "ImGuiCol", name));
+        } else if (!spec) {
+            reportError(std::format("{}.{}.{}: invalid color{}", where, key, name, problem));
+        } else {
+            std::erase_if(specs, [&](const auto& entry) { return entry.first == name; });
+            specs.emplace_back(name, *spec);
+        }
+    });
+}
 
 Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     idx = lua::absindex(state, idx);
     lua::StackGuard guard{state};
     Theme t;
     readBase(state, idx, t);
-    // `colors` / `imgui` role names refer to this table's generated scheme, before overrides.
+    // `colors` / `imgui` role names refer to this table's generated scheme, before overrides: the design's first, then
+    // the table's.
     const Scheme generated = t.scheme;
-    readShape(state, idx, t);
+    applyDesignColors(t, generated);
+    readShape(state, idx, "theme", t.shape);
     readColors(state, idx, t, generated);
     readImguiColors(state, idx, t, generated);
-    readStyle(state, idx, t);
-    readTokens(state, idx, t);
+    readStyle(state, idx, "theme", t.style);
+    readTokens(state, idx, "theme", t.tokens);
     readFonts(state, idx, t.fonts, script);
-    readIcons(state, idx, t);
+    readIcons(state, idx, "theme", t.icons);
     return t;
 }
 
-void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view script) {
+void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view script, std::string_view where) {
     idx = lua::absindex(state, idx);
     lua::StackGuard guard{state};
     const auto name = [&](int at) -> std::string {
@@ -334,14 +413,14 @@ void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view scri
     const lua::Type type = lua::getfield(state, idx, "fonts");
     if (type == lua::Type::Nil) return;
     if (type != lua::Type::Table) {
-        reportError("theme.fonts: expected a table");
+        reportError(std::format("{}.fonts: expected a table", where));
         return;
     }
     const int ft = lua::gettop(state);
     lua::pushnil(state);
     while (lua::next(state, ft)) {
         if (lua::type(state, -2) != lua::Type::String) {
-            reportError("theme.fonts: keys must be font names");
+            reportError(std::format("{}.fonts: keys must be font names", where));
             lua::pop(state);
             continue;
         }
@@ -357,14 +436,15 @@ void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view scri
                     if (lua::rawgeti(state, -1, i) == lua::Type::String)
                         fonts.fallback.push_back(name(-1));
                     else
-                        reportError("theme.fonts.fallback[" + std::to_string(i) + "]: expected a resource name");
+                        reportError(std::format("{}.fonts.fallback[{}]: expected a resource name", where, i));
                     lua::pop(state);
                 }
             } else {
-                reportError("theme.fonts.fallback: expected a resource name or a list of them");
+                reportError(std::format("{}.fonts.fallback: expected a resource name or a list of them", where));
             }
         } else if (!isName) {
-            reportError("theme.fonts." + key + ": expected a resource name such as \"app:/fonts/Inter.ttf\"");
+            reportError(
+                std::format("{}.fonts.{}: expected a resource name such as \"app:/fonts/Inter.ttf\"", where, key));
         } else if (key == "regular") {
             fonts.regular = name(-1);
         } else if (key == "medium") {

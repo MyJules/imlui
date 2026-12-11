@@ -35,6 +35,12 @@ struct FontSet {
 /// compiled into ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
 void setBuiltinFaces(std::string regular, std::string medium);
 
+/// Whether `name` is a font file there is: a file (not a folder) of the font library's resources (resetFontLibrary()),
+/// or a system font (`system:/fonts/<file>`, systemFont()). A design checks the fonts it names when it is registered,
+/// and loads them when a theme uses it. False for an invalid name; true for an app font when there are no resources
+/// yet (it can't tell), so the error, if any, comes when the font is loaded.
+[[nodiscard]] bool fontFileExists(std::string_view name);
+
 /// Forgets every font loaded so far (call right after clearing the atlas) and reads fonts from `resources` from now
 /// on. The atlas doesn't copy font data, it points into the bytes Resources::read returned; the library keeps their
 /// ResourceData handles as long as it keeps the atlas font, so `resources` (its mounts) must outlive the font atlas.
@@ -315,6 +321,18 @@ ImFont* typeScaleFace(std::string_view role, const std::string& name, const std:
 
 void setBuiltinFaces(std::string regular, std::string medium) {
     builtinFaces() = {std::move(regular), std::move(medium)};
+}
+
+bool fontFileExists(std::string_view name) {
+    const auto canonical = normalizeName(name);
+    if (!canonical) return false;
+    const std::size_t slash = canonical->rfind('/');
+    const std::string_view folder = std::string_view{*canonical}.substr(0, slash + 1);
+    const std::string_view file = std::string_view{*canonical}.substr(slash + 1);
+    if (file.empty()) return false;
+    if (isSystemFont(*canonical)) return folder == systemFontPrefix && systemFont(file).has_value();
+    // A file, not a folder: exists() is true for both, list() names a folder with a trailing '/'.
+    return library == nullptr || std::ranges::contains(library->list(folder), file);
 }
 
 void resetFontLibrary(const Resources& resources) {

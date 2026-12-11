@@ -168,11 +168,12 @@ void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
 
 Design design() {
     Design d;
-    d.seed = webBrandKey;
+    d.label = "Fluent";
+    d.colors.seed = toHex(webBrandKey);
     d.tokens = [](const Theme&) { return tokens(); };
     d.typeScale = typeScale();
-    d.regularFont = regularFont;
-    d.mediumFont = mediumFont;
+    d.fonts.regular = regularFont;
+    d.fonts.medium = mediumFont;
     // Fluent UI System Icons: the pack imlui_icons_fluent (src/imlui/icons/fluent/), which a program that chooses
     // this skin links with it (imlui_add_skin's ICONS).
     d.iconPack = "fluent";

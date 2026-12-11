@@ -39,7 +39,8 @@ using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 /// next ImGui frame (or the next skin() call, when no ImGui context exists), never in the middle of a frame: replacing
 /// the active design's skin makes it again from the new factory. A factory that is empty or returns null draws with
 /// the default design's skin. The design registered under `name` stays (registerDesign()); a name with none
-/// draws with the default design's.
+/// draws with the default design's. A design alias of that name (a Lua design, registerSkinAlias()) is replaced: the
+/// alias and its Design go, and the name is the skin's from then on.
 void registerSkin(std::string name, SkinFactory factory);
 
 /// Registers `design` under `name` (registerDesign(): from the next theme applied; the theme in effect, when it has
@@ -47,8 +48,32 @@ void registerSkin(std::string name, SkinFactory factory);
 /// call, `theme { design = name }` drawing its controls with the skin and the rest with the design.
 void registerSkin(std::string name, Design design, SkinFactory factory);
 
-/// Whether a skin is registered under `name` (what `theme { design = ... }` accepts).
+/// Registers `name` as a design drawn by the skin of `base` (a registered skin, or another alias: its skin), as a Lua
+/// design built on `base` is (`registerDesign(name, { base = ... })`, imlui.lua.design_table, which registers its Design
+/// under `name` too). The skin is looked up now: an alias of an alias draws with the first one's skin, whatever is
+/// registered later. Switching between designs of one skin keeps the skin's instance. Replaces an alias of that name;
+/// false (nothing registered) when `base` is neither a skin nor an alias, or `name` is a skin's. Takes effect as
+/// registerSkin() does.
+bool registerSkinAlias(std::string name, std::string_view base);
+/// Removes the alias `name`; false when there is none.
+bool removeSkinAlias(std::string_view name);
+
+/// Whether a skin is registered under `name` (skinNames(): a skin itself, not an alias).
 [[nodiscard]] bool hasSkin(std::string_view name);
+
+/// The skin a theme with `design = <design>` draws with: `design` itself when it is a skin, an alias's skin, nothing
+/// when it is neither (what `theme { design = ... }` accepts: a name with a skin).
+[[nodiscard]] std::optional<std::string> skinOf(std::string_view design);
+
+/// A design a theme can name: a skin, or an alias of one (a Lua design).
+struct DesignName {
+    std::string name;
+    std::string label; ///< Design::label, else the name
+    std::string base;  ///< the design it was built on (Design::base); empty for a skin
+    std::string skin;  ///< the skin that draws it (skinOf())
+};
+/// Every name `theme { design = ... }` accepts, sorted by name: the skins and the aliases (Lua's `designs()`).
+[[nodiscard]] std::vector<DesignName> designNames();
 
 /// The registered skin names, sorted: the skins the program's build chose ("material", "fluent", ...) and the app's
 /// own.
@@ -212,6 +237,8 @@ struct SkinEntry {
 
 struct Registry {
     std::map<std::string, SkinEntry, std::less<>> factories;
+    /// registerSkinAlias(): a design's name -> the skin that draws it.
+    std::map<std::string, std::string, std::less<>> aliases;
     /// Moves on every registerSkin(): skin() resolves again once the frame of `frame` is over (the active skin is made
     /// again only when its own registration is the one that changed).
     std::uint64_t version = 0;
@@ -253,7 +280,7 @@ void registerBuiltIns() {
 struct Active {
     std::unique_ptr<Skin> owned; ///< null: nullSkin
     const Skin* skin = &nullSkin;
-    std::string design;     ///< the registry name it was made from ("" before the first resolve)
+    std::string design;     ///< the skin's registry name it was made from ("" before the first resolve): an alias's skin
     std::uint64_t made = 0; ///< the SkinEntry::version of the registration it was made from
     std::uint64_t seen = 0; ///< Registry::version at the last resolve
     std::uint64_t generation = std::numeric_limits<std::uint64_t>::max(); ///< themeGeneration() it is current for
@@ -277,6 +304,8 @@ void resolve() {
     }
     std::string_view design = theme().design;
     if (design.empty()) design = defaultDesign(); // a theme made before the default was set: no warning
+    // A design that is an alias draws with its skin: the same instance as the skin's own name, when it is in effect.
+    if (const auto alias = reg.aliases.find(design); alias != reg.aliases.end()) design = alias->second;
     auto it = reg.factories.find(design);
     if (it == reg.factories.end() && design != defaultDesign()) {
         log::warn("theme design '{}' is not a registered skin: using '{}'", design, defaultDesign());
@@ -300,6 +329,14 @@ void resolve() {
     active.made = version;
 }
 
+/// Drops the alias `name` (registerSkin() of that name replacing a Lua design); whether there was one.
+bool dropSkinAlias(Registry& reg, std::string_view name) {
+    const auto it = reg.aliases.find(name);
+    if (it == reg.aliases.end()) return false;
+    reg.aliases.erase(it);
+    return true;
+}
+
 } // namespace
 
 const Skin& skin() {
@@ -318,19 +355,73 @@ const Skin& skin() {
 void registerSkin(std::string name, SkinFactory factory) {
     registerBuiltIns(); // first: a built-in registered later would replace this one
     Registry& reg = registry();
+    if (dropSkinAlias(reg, name)) (void)unregisterDesign(name); // the Lua design's Design isn't the skin's
     ++reg.version;
     reg.factories.insert_or_assign(std::move(name), SkinEntry{std::move(factory), reg.version});
     reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
 }
 
 void registerSkin(std::string name, Design design, SkinFactory factory) {
+    registerBuiltIns();
+    (void)dropSkinAlias(registry(), name); // before registerDesign(): the Design registered here is the skin's
     registerDesign(name, std::move(design));
     registerSkin(std::move(name), std::move(factory));
+}
+
+bool registerSkinAlias(std::string name, std::string_view base) {
+    registerBuiltIns();
+    Registry& reg = registry();
+    if (reg.factories.contains(name)) return false;
+    const std::optional<std::string> skinName = skinOf(base);
+    if (!skinName) return false;
+    ++reg.version;
+    reg.aliases.insert_or_assign(std::move(name), *skinName);
+    reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
+    return true;
+}
+
+bool removeSkinAlias(std::string_view name) {
+    Registry& reg = registry();
+    const auto it = reg.aliases.find(name);
+    if (it == reg.aliases.end()) return false;
+    reg.aliases.erase(it);
+    ++reg.version;
+    reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
+    return true;
 }
 
 bool hasSkin(std::string_view name) {
     registerBuiltIns();
     return registry().factories.contains(name);
+}
+
+std::optional<std::string> skinOf(std::string_view design) {
+    registerBuiltIns();
+    const Registry& reg = registry();
+    if (reg.factories.contains(design)) return std::string{design};
+    if (const auto it = reg.aliases.find(design); it != reg.aliases.end()) return it->second;
+    return std::nullopt;
+}
+
+std::vector<DesignName> designNames() {
+    registerBuiltIns();
+    const Registry& reg = registry();
+    std::vector<DesignName> out;
+    const auto add = [&](const std::string& name, const std::string& skinName) {
+        DesignName entry{.name = name, .label = name, .base = {}, .skin = skinName};
+        if (hasDesign(name)) {
+            const Design& design = designFor(name);
+            if (!design.label.empty()) entry.label = design.label;
+            entry.base = design.base;
+        }
+        out.push_back(std::move(entry));
+    };
+    for (const auto& [name, entry] : reg.factories)
+        add(name, name);
+    for (const auto& [name, skinName] : reg.aliases)
+        add(name, skinName);
+    std::ranges::sort(out, {}, &DesignName::name);
+    return out;
 }
 
 std::vector<std::string> skinNames() {

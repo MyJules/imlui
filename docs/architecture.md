@@ -2008,12 +2008,32 @@ skins](#add-on-skins)). The tokens (`imlui.theme.skin_tokens`) live in the theme
 
 | `Design` member | Used by | Material's (`material::design()`) | A default `Design{}` (neutral) |
 |---|---|---|---|
-| `seed` | `theme_table`: the seed of a Lua theme with this design and no `seed` | `material::seed`, `#6750A4` | none: the `Theme`'s own |
+| `base`, `label` | `designNames()` (Lua's `designs()`): what a design was built on, the name a settings page shows | none, `"Material"` | none, the name |
+| `colors`, `light`, `dark` (`DesignColors`: seed, roles, ImGui colors as color specs) | `imlui.theme.theme_for` (`themeFor`, `designSeed`, `applyDesignColors`), which `theme_table` calls: a theme made from the design starts from them, the mode's over both, specs resolved against the scheme it generates | `colors.seed` `#6750A4` (`material::seed`) | none: the `Theme`'s own |
+| `mode`, `shape`, `spacing` | `theme_for` (`designDark`, `applyDesignMetrics`): the default mode, shape scale and spacing of a theme made from the design | none | none |
 | `tokens(theme)` | `designTokens(theme)` (with `Theme::tokens` over it): `Skin::tokens()`'s default, the designs' ImGui styles | `material::tokens()`, `overlayRadius` = `shape.extraLarge` | `SkinTokens{}` |
 | `typeScale` | `applyPendingTheme()` → `useTypeScale` (`imlui.theme.typography`; `TypeScale` is the array of `TextStyleInfo`) | `material::typeScale()` | `baseTypeScale()`: every style 16dp Regular |
-| `regularFont`, `mediumFont` | `designFonts(theme)`: the faces the theme's `fonts` leaves unset; the default design's are the font library's built-in faces | `material::regularFont`, `mediumFont`: `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) | empty: the built-in faces |
+| `fonts` (`FontSet`) | `designFonts(theme)`: the design's fonts under the theme's, key by key; the default design's faces are the font library's built-in faces | `material::regularFont`, `mediumFont`: `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) | empty: the built-in faces |
 | `iconPack` | `applyPendingTheme()` → `useIconPack` (`imlui.theme.icons`): the pack a plain icon name tries first | `"material"` | empty: the linked packs in their order |
+| `icons` | `applyPendingTheme()` → `useIconAliases` with the design's aliases, then the theme's | none | none |
 | `imguiStyle(theme, style)` | `applyNow()` under the `"design"` preset | `material::applyImGuiStyle`: `applySchemeStyle` + the tokens | `applySchemeStyle` |
+| `style` | `applyNow()`, after the preset's style and before the theme's `style` | none | none |
+
+**Designs from Lua.** `registerDesign(name, t)` (`imlui.lua.design_table`, `native.registerDesign`, the DSL's
+`ui.registerDesign`) copies its base's `Design` (`designFor(base)`), sets the table's values over it (maps per key;
+both modes' colors also remove the base's mode-section values of the same key, so they win over them as the
+precedence says; `tokens` wraps the base's function with the overrides) and registers it with `registerDesign()`,
+and its name with the registry as an alias of the base's skin (`registerSkinAlias(name, base)`: the skin is resolved
+at registration, so the alias of an alias names the first skin). The skin resolution looks the theme's design up in
+the aliases first, so `Active` remembers the skin it made, and switching between `"fluent"` and a design built on
+it keeps the instance. `theme_table` accepts a design that `skinOf()` resolves (a skin or an alias). The Lua designs
+belong to the script: `HostSettings::reload` saves them (`saveLuaDesigns()`), clears them (`unregisterDesign`,
+`removeSkinAlias`) before the script runs, and puts them back when it fails. `registerSkin` of a Lua design's name
+drops its alias (and, without a design of its own, its `Design`), and `design_table` forgets as the script's any name
+that has become a skin (`luaDesignOrder()` prunes them), so a reload never unregisters a C++ design. A base whose
+chain of `Design::base` names the design is refused, so `designs()`' bases never loop. The DSL's wrapper makes the theme in
+effect again (`ui.__theme`) when it names the design registered, since its seed and roles were baked into that
+`Theme`.
 
 Every design sets its data; none is "empty means Material". What stays in the theme layer is design-neutral
 machinery: the types (`Design`, `SkinTokens` and its token table, `TypeScale`/`TextStyleInfo`, `IconPack`), the
@@ -2041,7 +2061,8 @@ checks that no source file outside `src/imlui/skin/fluent/` imports a `imlui.ski
 both only through `linkedSkins()`. The exceptions are the icon packs' own `linked.cppm`/`linked.cpp`
 (`src/imlui/icons/<pack>/`, which say the pack's name) and `imlui.ui.enum_names` (`"material"`, the Lua name of
 `ThemePreset::Material`, the design's ImGui style). Registering the design of the theme in effect applies the theme
-again at the next `applyPendingTheme()`.
+again at the next `applyPendingTheme()`. `imlui.lua.design_table` and `imlui.theme.theme_for` name no design either
+(`DesignIsolation.LuaDesignsNameNoDesign`).
 
 **Before the designs are registered.** The registry registers the linked skins' designs before `main()`, and every entry
 point of it registers them first. The theme layer still works without them (during static initialization, or in a
@@ -2067,11 +2088,12 @@ sizes relative to their token, so the defaults reproduce them exactly.
 `imlui.theme` can't import `imlui.skin`. `skin()` resolves the name itself, again after each `themeGeneration()` change.
 An unknown name (possible from C++) logs a warning and uses the default design's skin. The generation moves only in
 `applyPendingTheme()`, between frames, so a design switches at a frame's start, never mid-frame. Nothing that applies a
-theme has to tell the skin. `theme_table` checks a Lua `design` against `hasSkin()` and reports an unknown one, keeping
-the default design. Main thread only, like the theme.
+theme has to tell the skin. `theme_table` checks a Lua `design` against `skinOf()` (a skin, or a Lua design's alias of
+one) and reports an unknown one, keeping the default design. Main thread only, like the theme.
 
 **The Fluent skin.** `FluentSkin` (`imlui.skin.fluent.fluent_skin`, registered as `"fluent"`) draws from `look()`: a
-`fluent::Look` of its `tokens()` (`fluent::tokensFor(theme())`) and `colors()` (`fluent::colorsFor(theme())`: Fluent 2's
+`fluent::Look` of its `tokens()` (`designTokens(theme())`: `fluent::tokensFor(theme())` under `"fluent"`, a Fluent-based
+design's own tokens under that design) and `colors()` (`fluent::colorsFor(theme())`: Fluent 2's
 alias tokens over the brand ramp of the theme's seed or `primary`), both cached per `themeGeneration()`. Its overrides are one-line forwards to free functions, one module per control
 family under `src/imlui/skin/fluent/` (`fluent::button(look, ...)`), drawn with the shared primitives of
 `imlui.skin.fluent.common`. Under design `"fluent"` the theme draws text with the bundled Selawik and Fluent 2's
@@ -2623,8 +2645,9 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
 | `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `defaultDesign()`/`setDefaultDesign()` (the first skin the build chose, set by the registry: `Theme::design`'s default and what an unregistered name draws with), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
+| `imlui.theme.theme` | `defaultDesign()`/`setDefaultDesign()` (the first skin the build chose, set by the registry: `Theme::design`'s default and what an unregistered name draws with), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design` (+ `DesignColors`, `DesignMode`), `registerDesign`, `unregisterDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
+| `imlui.theme.theme_for` | A theme's starting values from its design: `themeFor(design, dark)` (a whole `Theme` made as a Lua theme naming the design is), `designSeed`, `designDark` (`DesignDark`), `applyDesignMetrics`, `applyDesignColors` (the design's `DesignColors`, its color specs resolved against the generated scheme) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillFromName` |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
@@ -2640,7 +2663,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.node` | `Node`: typed, binding-aware prop reads, `set`/`setTop` (write-back), `emit` (signals) |
 | `imlui.lua.element_scope` | `setScopeHooks` (the DSL's `scopeOf`, `inScope` and scope stack, at registry keys), `ElementScope` (a C++ call of an element's function runs in the element's id scope), `scopedArgs` (the same through `inScope`) |
 | `imlui.lua.listeners` | `setListenerDispatch` (the DSL's `connect` dispatch, at a registry key), `callListeners` (what `ScriptObject::emit`/`notify` call after the slot), `changedSignal` (`"value"` -> `"onValueChanged"`) |
-| `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, a reader per section; a section that isn't a table and a key that isn't a name are reported), `pushScheme` (`Scheme` → `{ role = "#hex" }`) |
+| `imlui.lua.design_table` | `registerLuaDesign` (a Lua design table → a `Design` on its base, registered with its skin alias), `isLuaDesign`, `luaDesignNames`, `saveLuaDesigns`/`clearLuaDesigns`/`restoreLuaDesigns` (the script's designs across a reload), `designFields` |
+| `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, starting from the design's values, then a reader per section; a section that isn't a table and a key that isn't a name are reported), the readers a design table shares (`readShape`, `readStyle`, `readTokens`, `readIcons`, `readFonts`, `readColorSpecs`, each reporting under a `where` prefix), `pushScheme` (`Scheme` → `{ role = "#hex" }`) |
 | `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date`, and when to look at it again |
 | `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint`, `endPaint` (resets the transform; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
@@ -2749,7 +2773,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | Module | Purpose |
 |---|---|
 | `imlui.skin.base` | `Skin`, abstract: one pure virtual draw and size function per control, `focusRing`, `iconNames()` (the icon names its controls draw), the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TitleBarChrome` with `captionButton`, `TableChrome`), `tokens()` (the only default). See [Skins](#skins) |
-| `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`; the linked add-on skins (`linkedSkins()`), all registered through `registerSkin(name, design, factory)` at static initialization; a factory that makes none gets the default design's skin, else a `NullSkin` that draws nothing |
+| `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`, `registerSkinAlias`/`removeSkinAlias` (a Lua design's name, drawn by its base's skin; the instance is kept between a skin and its aliases), `skinOf` (a skin or alias name -> its skin), `designNames` (`DesignName`: every name a theme accepts, with label, base and skin); the linked add-on skins (`linkedSkins()`), all registered through `registerSkin(name, design, factory)` at static initialization; a factory that makes none gets the default design's skin, else a `NullSkin` that draws nothing |
 | `imlui.skin.linked` | `LinkedSkin` (a chosen skin's name, `add`, `packages`, `mount`), `linkedSkins()` and `linkedBaseSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
 | `imlui.skin` | Umbrella: `export import` of `base`, `linked` and `registry` |
 | `imlui.skin.material.linked` | Material as an add-on: `addSkin()` (`registerSkin("material", material::design(), MaterialSkin)`), `packages()` and `mount()` (its files, Roboto, `imlui.embedded.imlui_skin_material`; defined in `linked.cpp`, compiled into `imlui_skin_material`), `linkedSkin` (its `LinkedSkin`): what a program whose build chose `material` lists in `linkedSkins()` |

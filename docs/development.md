@@ -798,13 +798,21 @@ One CMake call makes a GoogleTest program of it:
 imlui_add_skin_tests(my_skin_tests SKINS mine material)   # cmake/ImluiSkinTests.cmake
 ```
 
-`imlui_add_skin_tests(<target> SKINS <skin>... [ICONS <pack>...] [LABELS <label>...] [SOURCES <file>...])` adds the
+`imlui_add_skin_tests(<target> SKINS <skin>... [DESIGNS <lua-file>...] [ICONS <pack>...] [LABELS <label>...]
+[SOURCES <file>...])` adds the
 executable `<target>`, which links the skins named (`imlui_set_skins`), `imlui::testing` and GoogleTest (imlui's
 `imlui::gtest`, else the project's `GTest::gtest`), and registers a CTest per check and skin,
 `SkinTest.<Check>/<skin>`, labeled `skin` (and LABELS); its `main()` is `src/testing/skin_tests_main.cpp`, installed
 next to the CMake helpers. Every skin the program links is tested, and the switching check goes through all of them,
-so name together the skins an app ships together. imlui's own run is `imlui_skin_tests` (`tests/CMakeLists.txt`:
-`material fluent flat`, the test skin `"flat"` of `tests/example_skin/` included; a configure check fails when one of
+so name together the skins an app ships together. `DESIGNS` names Lua scripts that register designs
+([Designs from Lua](theming.md#designs-from-lua)), relative to the current source folder: the program runs them at
+its start (`loadDesignScripts()`, the n-th with its folder mounted at `app:/designs/<n>/`, so relative font names resolve
+there and two scripts of one file name stay apart) and
+tests every design they register like a skin, `SkinTest.<Check>/<design>`; every check runs them again in its own Lua
+state first, TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch
+switches between the designs and the skins too (their bases must be among `SKINS`). imlui's own run is
+`imlui_skin_tests` (`tests/CMakeLists.txt`: `material fluent flat`, the test skin `"flat"` of `tests/example_skin/`
+included, and the designs `"ocean"` and `"highContrast"` of `tests/designs/`, built on Material; a configure check fails when one of
 imlui's own add-on skins, those it ships and installs (`material`, `fluent`), is missing from it), about 20 seconds; `ctest --preset clang-debug -L skin` runs it alone. The
 package tests run it on the consumer app's own skin, from an installed imlui too (`consumer_plain_skin_tests`).
 

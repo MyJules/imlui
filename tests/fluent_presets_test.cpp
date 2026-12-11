@@ -146,6 +146,11 @@ TEST_F(FluentPresetsTest, TheTokensFollowThePreset) {
         const fluent::Look look{skin().tokens(), fluent::themeColors()};
         EXPECT_FLOAT_EQ(fluent::iconSize(look), p.iconSize) << p.name;
         EXPECT_FLOAT_EQ(fluent::controlHeight(look), dp(p.controlHeight)) << p.name;
+        // Under "fluent" itself, the skin draws with the design's tokens (designTokens()), which are fluent::tokens()
+        // with the theme's: what it drew before it took a Fluent-based design's tokens.
+        EXPECT_EQ(skin().tokens(), designTokens(theme())) << p.name;
+        EXPECT_EQ(skin().tokens(), fluent::tokensFor(theme())) << p.name;
+        EXPECT_EQ(fluent::themeTokens(), fluent::tokensFor(theme())) << p.name;
     }
 }
 
