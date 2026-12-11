@@ -112,10 +112,11 @@ function ui.schemeFor(t) return native.schemeFor(t) end
   design of the theme in effect again applies the theme again. The script's designs go with it on a reload.
 ]]
 
--- Registers design `name` from table `t`. Relative font names resolve against the folder of `script`; an error of the
--- call itself (registers nothing) is raised at stack level `level` of the caller.
-local function registerDesign(name, t, script, level)
-    local ok, err = native.registerDesign(name, t, script)
+-- Registers design `name` from table `t`. Relative font names resolve against the folder of `script`; `source` is the
+-- script that registers it, nil when that isn't known (designs()' `source`). An error of the call itself (registers
+-- nothing) is raised at stack level `level` of the caller.
+local function registerDesign(name, t, script, level, source)
+    local ok, err = native.registerDesign(name, t, script, source)
     if not ok then error(err, level + 1) end
     -- The theme in effect names it: its seed and roles were made from the design it replaces.
     local current = ui.__theme
@@ -123,11 +124,13 @@ local function registerDesign(name, t, script, level)
 end
 
 function ui.registerDesign(name, t)
-    registerDesign(name, t, callingScript(1) or ui.__script or "app:/", 2)
+    local source = callingScript(1)
+    registerDesign(name, t, source or ui.__script or "app:/", 2, source)
 end
 
 --- Every name `theme { design = ... }` accepts: { { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
---- "ocean", label = "Ocean", base = "material", skin = "material" }, ... }, sorted by name (skins() lists the skins).
+--- "ocean", label = "Ocean", base = "material", skin = "material", dark = "system", source = "app:/main.lua" }, ... },
+--- sorted by name (skins() lists the skins). `dark`: the default mode, nil when none; `source`: a Lua design's script.
 ui.designs = native.designs
 
 -- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
@@ -420,7 +423,7 @@ local function scriptUi(script)
         resource = resourceApi(function() return script end),
         Image = function(props) return imageIn(props, script) end,
         theme = function(t) return applyTheme(t, script) end,
-        registerDesign = function(name, t) registerDesign(name, t, script, 2) end,
+        registerDesign = function(name, t) registerDesign(name, t, script, 2, script) end,
         themeState = function(a, b)
             local name, init = stateArgs("themeState", a, b)
             return themeStateFor(name, init, script)

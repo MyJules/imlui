@@ -405,6 +405,9 @@ TEST_F(LuaDesignTest, SchemeForAndDesigns) {
         assert(byName.fluent.label == "Fluent" and byName.fluent.skin == "fluent")
         assert(byName.ocean.label == "Ocean" and byName.ocean.base == "material" and byName.ocean.skin == "material")
         for _, s in ipairs(skins()) do assert(s ~= "ocean", "skins() lists skins only") end
+        -- The default mode (nil: none) and the script that registered a Lua design (nil: a C++ one).
+        assert(byName.material.dark == nil and byName.fluent.dark == nil and byName.ocean.dark == nil)
+        assert(byName.material.source == nil and byName.fluent.source == nil)
         assert(ui.designs == designs)
     )");
     const std::vector<DesignName> names = designNames();
@@ -461,6 +464,38 @@ TEST_F(LuaDesignTest, FontsResolveAgainstTheRegisteringScript) {
     EXPECT_EQ(designFor("rel").fonts.regular, "app:/designs/fonts/Face.ttf");
     EXPECT_FALSE(designFor("rel").fonts.named.contains("mono"));
     EXPECT_TRUE(has(reported(), "registerDesign('rel').fonts.mono: no font file 'app:/designs/fonts/Mono.ttf'"));
+}
+
+// designs() gives each design's default mode (`dark`, nil when it has none) and the script that registered a Lua design
+// (`source`), which a reload's save and restore keep.
+TEST_F(LuaDesignTest, DesignsListTheDefaultModeAndTheSource) {
+    m_h.resources().mount("app:/",
+                          std::make_shared<test::MemoryMount>(std::initializer_list<std::pair<const std::string, std::string>>{
+                              {"designs/d.lua", R"(ui.registerDesign("sys", { base = "material", dark = "system" })
+                                  ui.registerDesign("day", { base = "fluent", dark = false }))"},
+                          }));
+    run(R"(ui.__load("app:/designs/d.lua"))");
+    run(R"(registerDesign("night", { base = "day", dark = true }))");
+    run(R"(
+        local byName = {}
+        for _, d in ipairs(designs()) do byName[d.name] = d end
+        assert(byName.sys.dark == "system" and byName.day.dark == false and byName.night.dark == true)
+        assert(byName.material.dark == nil and byName.fluent.dark == nil)
+        assert(byName.sys.source == "app:/designs/d.lua" and byName.day.source == "app:/designs/d.lua",
+               tostring(byName.sys.source))
+        assert(byName.material.source == nil and byName.fluent.source == nil)
+        -- Registered from a chunk that isn't a script's: no source (its fonts resolve against app:/ as before).
+        assert(byName.night.source == nil, tostring(byName.night.source))
+    )");
+    EXPECT_EQ(luaui::luaDesignSource("day"), std::optional<std::string>{"app:/designs/d.lua"});
+    EXPECT_EQ(luaui::luaDesignSource("material"), std::nullopt);
+    EXPECT_EQ(luaui::luaDesignSource("nope"), std::nullopt);
+
+    luaui::SavedLuaDesigns saved = luaui::saveLuaDesigns();
+    luaui::clearLuaDesigns();
+    EXPECT_EQ(luaui::luaDesignSource("day"), std::nullopt);
+    luaui::restoreLuaDesigns(std::move(saved));
+    EXPECT_EQ(luaui::luaDesignSource("sys"), std::optional<std::string>{"app:/designs/d.lua"});
 }
 
 TEST_F(LuaDesignTest, ThemeForMakesATheme) {
