@@ -2782,7 +2782,7 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 |---|---|
 | `imlui.widgets.common` | Umbrella of the shared helpers below and `imlui.runtime.animation`, `imlui.runtime.placement`, `imlui.draw.primitives`, `imlui.text.row_text` (the skins import it) |
 | `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer`, inert scopes (`beginInert`/`endInert`: no input, through the disabled item flag, without the disabled look; `inertOnly`, `inertDepth`/`restoreInertDepth`) |
-| `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
+| `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`; a `labelId` `"text###id"` -> its whole `text`, a `##` in it too), `imguiText`/`imguiLabel` (text ImGui draws itself, verbatim: a `\r`, which ImGui skips, after each `#`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible` (each skin draws its own ring: `Skin::focusRing`) |
 | `imlui.widgets.keys` | `dismissKeyPressed` (Delete or Backspace on a focused dismissible chip, every skin's) |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |

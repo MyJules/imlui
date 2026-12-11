@@ -535,6 +535,10 @@ These elements take a positional string as their `text` (their default property)
 | `Chip` | the label |
 | `ListItem` | the headline |
 
+Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
+ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
+`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
+
 Other elements ignore a positional string. Tables in the array part are always children. A `nil` among them (`cond
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table

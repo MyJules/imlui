@@ -219,6 +219,20 @@ TEST_F(NavigationElementsTest, LinkDefaultsItsUrlToTheText) {
     expectNoErrors();
 }
 
+// A "##" in a control's text is text: the control shows (and is as wide as) all of it, not the part before it.
+TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
+    for (const char* type : {"Button", "Checkbox", "Switch", "RadioButton", "Chip", "Link"}) {
+        rects.clear();
+        run(std::format(R"(root = Probe {{ {0} {{ id = "cut{0}", "Issue number " }},
+                                           {0} {{ id = "whole{0}", "Issue number ##42" }} }})",
+                        type));
+        frames(2);
+        EXPECT_GT(rects[std::format("whole{}", type)].width(), rects[std::format("cut{}", type)].width() + 10.0f)
+            << type;
+    }
+    expectNoErrors();
+}
+
 TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
     run(R"(
         root = Probe {

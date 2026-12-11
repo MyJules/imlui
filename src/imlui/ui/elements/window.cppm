@@ -175,7 +175,8 @@ void Window::declare(TypeBuilder<Window>& type) {
 void Window::render(Frame& frame) {
     if (!m_open) return;
     if (const ImGuiID scope = ImGui::GetID("win"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
-        m_name = widgets::scopedWindowName(m_title, "win"); // its ID part is this same GetID("win")
+        // Its ID part is this same GetID("win"); ImGui draws the title (the bar, a dock tab) verbatim, "##" too.
+        m_name = widgets::scopedWindowName(widgets::imguiText(m_title), "win");
         m_nameScope = scope;
         m_nameTitle = m_title;
         m_windowId = ImHashStr(m_name.c_str(), 0, 0); // ImGui's window ID: the part after "###"

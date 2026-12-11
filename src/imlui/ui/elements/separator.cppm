@@ -11,6 +11,7 @@ import imlui.ui.elements.divider;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.runtime.layout_box;
+import imlui.widgets.labels;
 
 export namespace imlui {
 
@@ -67,7 +68,7 @@ void Separator::render(Frame& frame) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const float workRight = window->WorkRect.Max.x;
     window->WorkRect.Max.x = std::max(ImGui::GetCursorScreenPos().x, std::min(workRight, layout::boxRight()));
-    ImGui::SeparatorText(m_text.c_str());
+    ImGui::SeparatorText(widgets::imguiText(m_text).c_str()); // verbatim: ImGui's would end it at a "##"
     window->WorkRect.Max.x = workRight;
     ImGui::PopStyleColor();
 }
