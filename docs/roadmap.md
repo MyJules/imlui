@@ -151,7 +151,7 @@ the design changes is data the theme layer reads.
 ## Audit fixes
 
 A read-through of the whole library (December 2026) found no crash or memory-safety bug on a normal path, and the
-items below. Each group lands as its own branch; [changelog.md](changelog.md) records what landed.
+items below. Groups 1 to 4 are done ([changelog](changelog.md)); group 5 is open.
 
 1. **Elements: virtualization and editing.**
    - ListView builds and renders every item while a focus request searches (`cull::outOfView` and `belowView` say
