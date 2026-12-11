@@ -367,6 +367,7 @@ export using ::ImGuiMod_Ctrl;
 export using ::ImGuiMod_Shift;
 export using ::ImGuiMod_Alt;
 export using ::ImGuiMod_Super;
+export using ::ImGuiMod_Mask_; // a chord's modifier bits (isKeyChord, imlui.input.key_chord)
 export using ::ImGuiKeyChord; // the memory overlay's hotkey (imlui.diag.memory_overlay)
 export using ::ImGuiKey_M;
 export using ::ImGuiKey_F9;

@@ -1429,14 +1429,16 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    `"imlui.stateSnapshot"`, set by the DSL's `state` part), which returns the plain data of the states the old script
    made while it loaded, by script and by order or name, and copies the result out of the old Lua heap into C++
    (booleans, numbers, strings and tables of those). It only reads the old state, so a failed load leaves it as it
-   was. `ui.reload{ fresh = true }` makes the next snapshot empty; a fresh reload the host asks for
-   (`Engine::requestFreshReload`: Ctrl+Shift+R, the error overlay's **Reload fresh**) takes none. The copy lives in a
+   was. `ui.reload{ fresh = true }` makes the snapshots empty until a load succeeds (closing the state that asked); a
+   fresh reload the host asks for (`Engine::requestFreshReload`: Ctrl+Shift+R, the error overlay's **Reload fresh**)
+   takes none, and stays asked for until a load succeeds too: a fresh reload that fails leaves the next one fresh. The copy lives in a
    local of `reloadNow`: it is
    freed when the reload ends, whatever the outcome. Then the UI states of the elements that keep theirs
    (`CarriedUiStates::take`, below), unless the snapshot said fresh; they are given (`give()`) before the load, as
    its elements take them while they are built.
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
-   can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
+   can change: the theme, culling, the date locale (`dateLocale`, which `registerNative` clears for the new state), the
+   window title, the zoom shortcuts, a pending zoom or window size. Then it resets
    the theme to `Theme{}` (seed `#6750A4`, dark), turns the zoom shortcuts on and clears the `ui.setTitle` title, so
    whatever the script's top level sets wins.
 2. **Create a new `lua_State`.** It opens the standard libraries, puts the carried states in its registry
@@ -1528,7 +1530,9 @@ edits made during startup are seen. When no mount can change (`Mount::mayChange`
 Each load records its own reads. On success they replace the watched names, so a file the new script no longer reads
 stops triggering reloads. After a failure they are added to the running script's names, so fixing the failing file
 reloads. `resourcesChanged` (`imlui.app.file_snapshot`) compares two scans: a changed time, a removed `.lua` file or a
-new one is a change. A name read for the first time since the last scan counts as changed if its time is at or after
+new one is a change. In an unscanned prefix a `.lua` file is in a scan only while watched (a watched name is timed,
+found or not, so deleting one is a changed time), so one gone from the next scan was dropped from the watched names (a
+`require` the script no longer makes), not removed: no second reload. A name read for the first time since the last scan counts as changed if its time is at or after
 that scan's start, so an edit right after a read isn't missed (details: `imlui.app.file_snapshot`).
 
 The same scan times the cached images. `ImageCache::refresh(times)` drops the changed ones, which decode again at
@@ -2742,7 +2746,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.listeners` | `setListenerDispatch` (the DSL's `connect` dispatch, at a registry key), `callListeners` (what `ScriptObject::emit`/`notify` call after the slot), `changedSignal` (`"value"` -> `"onValueChanged"`) |
 | `imlui.lua.design_table` | `registerLuaDesign` (a Lua design table → a `Design` on its base, registered with its skin alias), `isLuaDesign`, `luaDesignNames`, `saveLuaDesigns`/`clearLuaDesigns`/`restoreLuaDesigns` (the script's designs across a reload), `designFields` |
 | `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, starting from the design's values, then a reader per section; a section that isn't a table and a key that isn't a name are reported), the readers a design table shares (`readShape`, `readStyle`, `readTokens`, `readIcons`, `readFonts`, `readColorSpecs`, each reporting under a `where` prefix; `readTokens` takes the design's skin's tokens too), `pushScheme` (`Scheme` → `{ role = "#hex" }`), `pushTokenList` (`tokensOf(design)`) |
-| `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date`, and when to look at it again |
+| `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date` (a call compiled once per Lua state and kept in its registry: the pickers ask every frame), and when to look at it again |
 | `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint`, `endPaint` (resets the transform; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
@@ -3042,8 +3046,8 @@ See [Registering C++ types](extending.md).
 | Module | Purpose |
 |---|---|
 | `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`, `freshReloadHotkey`: Ctrl+Shift+R in a dev build), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`, `mountAssetPaks(resources, skipPrefix)` (Android: the APK's assets). Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
-| `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
-| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
+| `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, the date locale, title, zoom shortcuts and pending zoom and size back |
+| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt, unscanned)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
 | `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |
 | `imlui.app.lifecycle` | A phone's app lifecycle (see [App lifecycle](#app-lifecycle)): `Lifecycle` (`platform::Window::Lifecycle`: `Background`, `Foreground`, `LowMemory`, `Terminating`), `lifecycleName`/`lifecycleNamed` (Lua's names), `runLifecycleHooks(state, event)` (`ui.__lifecycle`), `releaseMemory(state)` (`MemoryRelease`: the trims, the atlas, a full collection; logged), `handleLifecycle(state, event)`: the app's part of an event, shared by the Engine and the test harness |
 | `imlui.app.permissions` | The runtime permissions behind `permission()`, `requestPermission()` and `openAppSettings()` (namespace `imlui::permissions`): `status(name)` (the name checked, then an injected status, the cache, the backend), `request(name)` (a `Future<std::string>`; one dialog at a time, queued, waiting in the background), `openSettings`, `inject`/`clearInjected` (`native.injectPermission`; cleared by `registerNative`), `injectSettings`/`openedSettings` (`native.injectOpenAppSettings`/`openedAppSettings`: `openSettings` records instead of opening; cleared with them), `invalidate`, `setForeground` (`imlui.app.lifecycle`; settles a request whose dialog the backend's `dialogPending` says is gone without a result, as the next `request` does), `dialogClosed` and `postDialogClosed` (the platform's result handler: counted on its thread, then posted; a result counted before the request in flight started settles nothing), `Backend` (`platformBackend()`, `setBackend` for tests), `reset` (tests). Its stores are registered: `permissions.statuses` (cap), `permissions.openedSettings` (cap), `permissions.requests` (drained) |

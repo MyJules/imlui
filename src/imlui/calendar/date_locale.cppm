@@ -54,6 +54,8 @@ bool injectPreferences(std::optional<Preferences> p);
 
 /// The script's settings for the app ({}: none, a new Lua state's). True when the app's locale changed.
 bool setAppLocale(LocaleOptions o);
+/// The script's settings for the app, as setAppLocale() last set them (a failed reload puts them back).
+[[nodiscard]] const LocaleOptions& appLocaleOptions();
 /// The app's locale, and a count that moves whenever it changes.
 [[nodiscard]] const Locale& appLocale();
 [[nodiscard]] std::uint64_t appLocaleGeneration();
@@ -180,6 +182,8 @@ bool setAppLocale(LocaleOptions o) {
     app = std::move(o);
     return update();
 }
+
+const LocaleOptions& appLocaleOptions() { return app; }
 
 const Locale& appLocale() { return current; }
 std::uint64_t appLocaleGeneration() { return generation; }

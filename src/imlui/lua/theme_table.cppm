@@ -7,6 +7,7 @@ import imgui;
 import lua;
 import lua.stack_guard;
 import imlui.color;
+import imlui.log;
 import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.scheme;
@@ -548,8 +549,16 @@ void pushTokenList(lua::State* state, std::string_view design) {
     const std::vector<TokenValue> dark = listedTokenValues(themeFor(design, true), schema);
     const bool current = theme().design == design;
     const std::vector<TokenValue> now = current ? listedTokenValues(theme(), schema) : std::vector<TokenValue>{};
-    lua::createtable(state, static_cast<int>(specs.size()), 0);
-    for (std::size_t i = 0; i < specs.size(); ++i) {
+    // A skin's tokens come with values only when its schema's defaults give one for each (resolveSkinTokens() gives
+    // none otherwise, and the skin draws with its own): without values, they aren't listed.
+    std::size_t listed = std::min({specs.size(), light.size(), dark.size()});
+    if (current) listed = std::min(listed, now.size());
+    if (listed < specs.size())
+        log::warn("tokensOf('{}'): skin '{}' gives no values for its {} tokens (its TokenSchema's defaults are missing "
+                  "or of another size); they aren't listed",
+                  design, schema ? schema->skin : std::string_view{}, specs.size() - listed);
+    lua::createtable(state, static_cast<int>(listed), 0);
+    for (std::size_t i = 0; i < listed; ++i) {
         const auto& [spec, skin] = specs[i];
         lua::createtable(state, 0, 9);
         lua::pushstring(state, spec->name);

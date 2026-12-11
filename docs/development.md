@@ -676,7 +676,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
   holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
-  culling and theme it set.
+  culling, date locale and theme it set.
 - `renderer_info_test.cpp` covers `native.renderer()` / `renderer()` over a `NativeHooks::renderer` that stands in
   for the window: desktop OpenGL, OpenGL ES after Vulkan fell back, SDL_GPU by its driver's name (also one imlui has no
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The

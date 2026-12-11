@@ -18,6 +18,10 @@ export namespace imlui {
 /// `what`: the hotkey's owner, "memory overlay").
 [[nodiscard]] ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what);
 
+/// Whether `value` is a chord ImGui::Shortcut takes without asserting: a named key with any modifiers, or one
+/// modifier alone. A script's shortcutPressed() checks the integer it is given with it.
+[[nodiscard]] bool isKeyChord(std::int64_t value);
+
 } // namespace imlui
 
 module :private;
@@ -85,6 +89,14 @@ ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
         return 0;
     }
     return *chord;
+}
+
+bool isKeyChord(std::int64_t value) {
+    if (value <= 0 || value > std::numeric_limits<ImGuiKeyChord>::max()) return false;
+    const auto chord = static_cast<ImGuiKeyChord>(value);
+    const int key = chord & ~ImGuiMod_Mask_;
+    if (key == ImGuiKey_None) return std::has_single_bit(static_cast<unsigned>(chord)); // a modifier alone
+    return key >= ImGuiKey_NamedKey_BEGIN && key < ImGuiKey_NamedKey_END;
 }
 
 } // namespace imlui

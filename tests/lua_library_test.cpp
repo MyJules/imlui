@@ -721,6 +721,32 @@ TEST_F(LuaLibraryTest, CallbackFunctionsAndContainersCheckTheirArguments) {
         for _, name in ipairs { "Repeater", "ListView", "If", "Loader", "Responsive" } do
             raises(name .. ": a table of props expected, got string", function() ui[name]("x") end)
         end
+        -- A model that is no model (a string would make #s items of nil) and a delegate that isn't a function raise
+        -- where the container is made, not on every frame inside the renderer.
+        local d = function() return ui.Text {} end
+        for _, name in ipairs { "Repeater", "ListView" } do
+            raises(name .. ": model must be a list, a count, a function or a list model, got string",
+                function() ui[name] { model = "items", delegate = d } end)
+            raises(name .. ": model must be a list, a count, a function or a list model, got boolean",
+                function() ui[name] { model = true, delegate = d } end)
+            raises(name .. ": delegate must be a function(item, index, ids), got string",
+                function() ui[name] { model = 3, delegate = "row" } end)
+        end
+        raises("Repeater: delegate must be a function(item, index, ids), got nil",
+            function() ui.Repeater { model = 3 } end)
+        -- What is fine: no model, false, a count, a list, a function, a bind; a ListView without a delegate (it shows
+        -- its own children).
+        for _, m in ipairs { false, 2, { "a" }, function() return 1 end, ui.bind(s, "rows") } do
+            ui.Repeater { model = m, delegate = d }
+            ui.ListView { model = m, delegate = d }
+        end
+        ui.Repeater { delegate = d }
+        ui.ListView { ui.Text {} }
+        -- A function or a bind that gives something else: the error when the model is read.
+        local r = ui.Repeater { model = function() return "items" end, delegate = d }
+        local ok, err = pcall(r.__children, r)
+        assert(not ok and err:find("Repeater: model must be a list, a count, a function or a list model, got string",
+            1, true), err)
     )");
 }
 

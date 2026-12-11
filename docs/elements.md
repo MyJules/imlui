@@ -2537,7 +2537,9 @@ row at that index (or with that `key`) is the same; past 256 rows, those shown l
 them. They are centered in the row and don't make it taller, so give the table a `rowHeight` they fit in. A control in a cell takes its
 own clicks; the rest of the cell selects the row. They are built again when a column's title or `key` changes, or whether
 it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`). A control's handler may
-change `rows`, as the delete button's above does: the next frame shows the rows left.
+change `rows`, as the delete button's above does: the next frame shows the rows left. A row's cells are the children of
+one `Row` (their [`parent`](lua-api.md#selfparent)), the cell of column `c` at index `c` and `false` for a column without
+a `cell`.
 
 #### Sorting a Table
 

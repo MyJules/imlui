@@ -5,6 +5,7 @@
 import std;
 import lua;
 import imlui.app.host_settings;
+import imlui.calendar.locale;
 import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.skin.registry;
@@ -31,6 +32,7 @@ protected:
         setTheme(Theme{});
         applyPendingTheme();
         cull::setEnabled(true);
+        calendar::setAppLocale({});
         luaui::clearErrors();
     }
 
@@ -156,6 +158,18 @@ TEST_F(HostSettingsTest, LuaDesignsGoWithTheScript) {
     applyPendingTheme();
     EXPECT_EQ(theme().design, defaultDesign());
     EXPECT_TRUE(hasDesign("material")); // C++ designs stay
+}
+
+// The date locale too: registerNative clears it for the new state, and a load that fails puts the old one back.
+TEST_F(HostSettingsTest, FailedLoadKeepsTheDateLocale) {
+    ASSERT_TRUE(load("native.dateLocale({ ok = 'Fine', hour24 = true })"));
+    EXPECT_EQ(calendar::appLocale().ok, "Fine");
+    EXPECT_FALSE(load("native.dateLocale({ ok = 'New' })\nerror('boom')"));
+    EXPECT_EQ(calendar::appLocale().ok, "Fine");
+    EXPECT_TRUE(calendar::appLocale().hour24);
+    // A script that sets none: the default again.
+    ASSERT_TRUE(load("local x = 1"));
+    EXPECT_NE(calendar::appLocale().ok, "Fine");
 }
 
 TEST_F(HostSettingsTest, LoadStartsFromTheDefaultTheme) {

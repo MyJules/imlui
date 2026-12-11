@@ -1,6 +1,6 @@
 // HostSettings: what a script sets on its host through imlui.native (the window title, the zoom, the zoom shortcuts,
 // the window size), and the reload transaction over them and over the global settings a script changes (the theme, the
-// designs it registered, culling): a script that fails while it loads leaves all of them as they were before the
+// designs it registered, culling, the date locale): a script that fails while it loads leaves all of them as they were before the
 // attempt.
 //
 // The zoom and the window size are deferred: the owner (the Engine) takes them between frames. The title goes to the
@@ -10,6 +10,7 @@ export module imlui.app.host_settings;
 
 import std;
 
+import imlui.calendar.locale;
 import imlui.lua.design_table;
 import imlui.lua.native;
 import imlui.theme.dpi;
@@ -33,8 +34,8 @@ public:
     /// transaction: the theme starts from Theme{}, with no Lua design registered (the script registers its own again;
     /// imlui.lua.design_table), the zoom shortcuts on and the window title unset (the owner shows its configured one)
     /// before the script runs, so a script can change them at its top level, and a script that no longer sets one
-    /// doesn't keep the last script's. When `attempt` returns false, the Lua designs, the theme, culling, window title,
-    /// zoom shortcuts and pending zoom and window size are put back as they were before. Returns what `attempt`
+    /// doesn't keep the last script's. When `attempt` returns false, the Lua designs, the theme, culling, the date
+    /// locale (dateLocale; registerNative clears it for the new state), window title, zoom shortcuts and pending zoom and window size are put back as they were before. Returns what `attempt`
     /// returned.
     bool reload(const std::function<bool()>& attempt);
 
@@ -80,6 +81,7 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     luaui::SavedLuaDesigns designs = luaui::saveLuaDesigns();
     Theme theme = imlui::theme();
     const bool culling = cull::enabled();
+    calendar::LocaleOptions locale = calendar::appLocaleOptions();
     std::string title = m_renderer.windowTitle();
     const bool zoomShortcuts = m_zoomShortcuts;
     const std::optional<float> pendingZoom = m_pendingZoom;
@@ -95,6 +97,7 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     luaui::restoreLuaDesigns(std::move(designs));
     setTheme(std::move(theme));
     cull::setEnabled(culling);
+    if (calendar::setAppLocale(std::move(locale))) requestFrame();
     m_renderer.setWindowTitle(std::move(title));
     m_zoomShortcuts = zoomShortcuts;
     m_pendingZoom = pendingZoom;

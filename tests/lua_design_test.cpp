@@ -11,9 +11,11 @@
 import std;
 
 import imgui;
+import lua;
 import imlui.color;
 import imlui.lua.design_table;
 import imlui.lua.errors;
+import imlui.lua.theme_table;
 import imlui.resources;
 import imlui.skin;
 import imlui.theme.font_library;
@@ -464,6 +466,45 @@ TEST_F(LuaDesignTest, TokensOfListsTheDesignsTokens) {
         assert(#current == #tokensOf("contrast"), "nil: the theme's design")
     )");
     EXPECT_NE(error("tokensOf('nope')").find("tokensOf: unknown design 'nope'"), std::string::npos);
+}
+
+// A skin whose TokenSchema gives no values for its tokens (no defaults, or a list of another size): tokensOf's list
+// (pushTokenList) has the shared tokens and leaves the skin's out (logged), for the theme's design too, instead of
+// reading past the values.
+TEST_F(LuaDesignTest, TokensOfLeavesOutASkinsTokensWithoutValues) {
+    static constexpr TokenSpec brokenSpecs[] = {
+        {.name = "brokenOne", .kind = TokenKind::Number, .doc = "one", .min = 0.0f, .max = 1.0f},
+        {.name = "brokenTwo", .kind = TokenKind::Bool, .doc = "two"},
+    };
+    static const TokenSchema noDefaults{.skin = "broken", .specs = brokenSpecs};
+    static const TokenSchema tooFew{.skin = "broken", .specs = brokenSpecs, .defaults = [](const Theme&) {
+                                        return std::vector<TokenResolved>{TokenResolved{0.5f}};
+                                    }};
+    lua::State* state = lua::newstate();
+    const auto listed = [&](std::string_view design) {
+        luaui::pushTokenList(state, design);
+        const lua::Integer n = lua::rawlen(state, -1);
+        for (lua::Integer i = 1; i <= n; ++i) {
+            lua::rawgeti(state, -1, i);
+            EXPECT_EQ(lua::getfield(state, -1, "skin"), lua::Type::Nil) << "only the shared tokens";
+            lua::pop(state, 2);
+        }
+        lua::pop(state);
+        return static_cast<std::size_t>(n);
+    };
+    for (const TokenSchema* schema : {&noDefaults, &tooFew}) {
+        Design d = designFor("material");
+        d.skinTokens = schema;
+        registerDesign("broken", std::move(d));
+        EXPECT_EQ(listed("broken"), sharedTokenSpecs().size());
+        setTheme(themeFor("broken", false));
+        applyPendingTheme();
+        EXPECT_EQ(listed("broken"), sharedTokenSpecs().size()) << "the theme's design: with values";
+        setTheme(Theme{});
+        applyPendingTheme();
+        unregisterDesign("broken");
+    }
+    lua::close(state);
 }
 
 // A design on Fluent draws with FluentSkin, the same instance as "fluent" itself, with the design's tokens and brand.

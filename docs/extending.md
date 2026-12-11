@@ -2387,7 +2387,9 @@ const GlowLook& themeGlow() {
 - **Resolution.** `resolveSkinTokens(theme)` gives the values in the schema's order: `defaults(theme)`, then the
   design's tokens for both modes (`Design::both.tokens`), its mode's (`Design::light`/`dark`), the theme's. For the
   theme in effect, `skinTokenValues()` holds them (made once, by `applyPendingTheme`), so drawing does no lookup;
-  `resolveSkinTokens` serves a theme that isn't in effect (a preview, `themeFor`).
+  `resolveSkinTokens` serves a theme that isn't in effect (a preview, `themeFor`). `defaults` must give one value per
+  spec: without it, or with a list of another size, `resolveSkinTokens` gives none (the skin draws with its own
+  struct's values, `applyResolved` sets nothing) and `tokensOf` leaves the skin's tokens out, with a warning.
 - **Unchecked.** The kit's DeclaredTokens fails a token that changes nothing it draws. A token the skin declares but
   doesn't draw yet, or draws only in a state the kit doesn't reach, says why in `TokenSpec::unchecked`; the kit lists
   it as skipped, with the reason.

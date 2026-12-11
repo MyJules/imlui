@@ -349,6 +349,21 @@ TEST_F(TableTest, ACellThatIsntAnElementIsReported) {
     luaui::clearErrors();
 }
 
+// A cell in the last of many columns, the others without one: the row's Row links it (its parent), as every cell. The
+// columns without a cell are `false` in the Row, not holes: past 16 holes the Row's children stopped at the border `#`
+// picks, and the cell got no parent (a Timer in it wasn't dropped with the row, a UI test's walk didn't find it).
+TEST_F(TableTest, ACellAfterManyColumnsWithoutOneHasItsRowAsParent) {
+    run(R"(
+        local columns = {}
+        for i = 1, 30 do columns[i] = { title = "C" .. i, key = "v" } end
+        cellEl = nil
+        columns[30].cell = function() cellEl = Text { "last" }; return cellEl end
+        root = Probe { Table { outlined = false, width = 2000, rows = { { v = 1 } }, columns = columns } })");
+    frames(3);
+    EXPECT_LUA("cellEl ~= nil and cellEl.parent ~= nil and cellEl.parent.__type == 'Row', tostring(cellEl.parent)");
+    EXPECT_LUA("cellEl.parent[30] == cellEl and cellEl.parent[1] == false");
+}
+
 // A cell may return nil for a row, an If (its children show), and a hidden element.
 TEST_F(TableTest, EmptyInlineAndHiddenCells) {
     run(R"(
