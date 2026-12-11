@@ -33,8 +33,18 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.tt
 /// tokens() with `t.tokens` applied: what FluentSkin draws with under the design "fluent" itself (it draws with
 /// designTokens(t), so a design built on Fluent's draws with that design's tokens).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
-/// The colors FluentSkin draws with under `t`: colorsFor(keyColor(t), t.dark).
+/// The colors FluentSkin draws with under `t`: Fluent 2's alias colors over the brand ramp of keyColor(t)
+/// (colorsFor(keyColor(t), t.dark)), with the design's and the theme's color tokens over them (resolveSkinTokens(t):
+/// the theme in effect's, made when it was applied, skinTokenValues()).
 [[nodiscard]] Colors colorsFor(const Theme& t);
+
+/// The tokens the Fluent skin declares beyond the shared ones: every alias color of Colors, by Fluent's name
+/// (`neutralBackground1`; a status color's flattened, `statusDangerForeground1`; the shadows' two colors), its default
+/// the palette's color under the theme. The brand ramp itself stays the seed's (or `primary`'s). Design::skinTokens of
+/// the Fluent design, and of every design built on it.
+[[nodiscard]] const TokenSchema& tokenSchema();
+/// The fields of tokenSchema(), in its order.
+[[nodiscard]] std::span<const TokenField<Colors>> colorTokenFields();
 
 /// Fluent 2's type ramp on the text styles (Medium is the Semibold face under Fluent).
 [[nodiscard]] const TypeScale& typeScale();
@@ -76,11 +86,205 @@ constexpr TypeScale ramp = {{
     {"labelSmall", 10, Weight::Medium, 14},
 }};
 
+/// Why a color token isn't held to changing what Fluent draws (the skin test kit's DeclaredTokens).
+constexpr std::string_view notDrawn = "Fluent 2 declares it; no Fluent control draws with it yet";
+
+template <auto... Member>
+consteval TokenField<Colors> colorTokenField(std::string_view name, std::string_view doc,
+                                             std::string_view unchecked = {}) {
+    return tokenField<Member...>({.name = name, .kind = TokenKind::Color, .doc = doc, .unchecked = unchecked});
+}
+
+constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
+    colorTokenField<&Colors::neutralForeground1>("neutralForeground1", "Primary text. Light / dark: g14 / white."),
+    colorTokenField<&Colors::neutralForeground2>("neutralForeground2",
+                                            "Secondary text, a subtle button's label. Light / dark: g26 / g84."),
+    colorTokenField<&Colors::neutralForeground2Hover>("neutralForeground2Hover", "Light / dark: g14 / white."),
+    colorTokenField<&Colors::neutralForeground2Pressed>("neutralForeground2Pressed", "Light / dark: g14 / white."),
+    colorTokenField<&Colors::neutralForeground2BrandHover>("neutralForeground2BrandHover",
+                                                      "A subtle button's icon on hover. Light / dark: b80 / b100."),
+    colorTokenField<&Colors::neutralForeground2BrandPressed>("neutralForeground2BrandPressed", "Light / dark: b70 / b90."),
+    colorTokenField<&Colors::neutralForeground2BrandSelected>("neutralForeground2BrandSelected",
+                                                         "Light / dark: b80 / b100."),
+    colorTokenField<&Colors::neutralForeground3>("neutralForeground3",
+                                            "Tertiary text, placeholders. Light / dark: g38 / g68."),
+    colorTokenField<&Colors::neutralForeground3Hover>("neutralForeground3Hover", "Light / dark: g26 / g84."),
+    colorTokenField<&Colors::neutralForeground3Pressed>("neutralForeground3Pressed", "Light / dark: g26 / g84."),
+    colorTokenField<&Colors::neutralForeground4>("neutralForeground4", "Light / dark: g44 / g60."),
+    colorTokenField<&Colors::neutralForegroundDisabled>("neutralForegroundDisabled", "Light / dark: g74 / g36."),
+    colorTokenField<&Colors::neutralForegroundOnBrand>("neutralForegroundOnBrand",
+                                                  "Text on a brand fill. Light / dark: white."),
+    colorTokenField<&Colors::neutralForegroundInverted>("neutralForegroundInverted",
+                                                   "Text on neutralBackgroundInverted. Light / dark: white / g14."),
+    colorTokenField<&Colors::neutralForeground1Static>("neutralForeground1Static",
+                                                  "Text on a brandBackgroundInverted fill. Light / dark: g14 / g14."),
+    colorTokenField<&Colors::neutralForegroundStaticInverted>(
+        "neutralForegroundStaticInverted",
+        "Text on neutralBackgroundStatic (an inverted tooltip). Light / dark: white / white."),
+    colorTokenField<&Colors::brandForeground1>("brandForeground1",
+                                          "Brand text and icons, a checked radio's dot. Light / dark: b80 / b100."),
+    colorTokenField<&Colors::brandForeground2>("brandForeground2", "Light / dark: b70 / b110."),
+    colorTokenField<&Colors::brandForegroundLink>("brandForegroundLink", "Links. Light / dark: b70 / b100."),
+    colorTokenField<&Colors::brandForegroundLinkHover>("brandForegroundLinkHover", "Light / dark: b60 / b110."),
+    colorTokenField<&Colors::brandForegroundLinkPressed>("brandForegroundLinkPressed", "Light / dark: b40 / b90."),
+    colorTokenField<&Colors::brandForegroundOnLightHover>("brandForegroundOnLightHover",
+                                                     "On a brandBackgroundInverted fill. Light / dark: b70 / b70."),
+    colorTokenField<&Colors::brandForegroundOnLightPressed>("brandForegroundOnLightPressed", "Light / dark: b50 / b50."),
+    colorTokenField<&Colors::compoundBrandForeground1>(
+        "compoundBrandForeground1", "A slider's thumb, a checked indicator's foreground. Light / dark: b80 / b100."),
+    colorTokenField<&Colors::compoundBrandForeground1Hover>("compoundBrandForeground1Hover", "Light / dark: b70 / b110."),
+    colorTokenField<&Colors::compoundBrandForeground1Pressed>("compoundBrandForeground1Pressed", "Light / dark: b60 / b90."),
+    colorTokenField<&Colors::neutralBackground1>("neutralBackground1", "Light / dark: white / g16."),
+    colorTokenField<&Colors::neutralBackground1Hover>("neutralBackground1Hover", "Light / dark: g96 / g24."),
+    colorTokenField<&Colors::neutralBackground1Pressed>("neutralBackground1Pressed", "Light / dark: g88 / g12."),
+    colorTokenField<&Colors::neutralBackground1Selected>("neutralBackground1Selected", "Light / dark: g92 / g22."),
+    colorTokenField<&Colors::neutralBackground2>("neutralBackground2",
+                                            "Imlui's window background (the app canvas). Light / dark: g98 / g12."),
+    colorTokenField<&Colors::neutralBackground2Hover>("neutralBackground2Hover", "Light / dark: g94 / g20.", notDrawn),
+    colorTokenField<&Colors::neutralBackground2Pressed>("neutralBackground2Pressed", "Light / dark: g86 / g8.", notDrawn),
+    colorTokenField<&Colors::neutralBackground2Selected>("neutralBackground2Selected", "Light / dark: g90 / g18.", notDrawn),
+    colorTokenField<&Colors::neutralBackground3>("neutralBackground3", "Light / dark: g96 / g8."),
+    colorTokenField<&Colors::neutralBackground3Hover>("neutralBackground3Hover", "Light / dark: g92 / g16."),
+    colorTokenField<&Colors::neutralBackground3Pressed>("neutralBackground3Pressed", "Light / dark: g84 / g4."),
+    colorTokenField<&Colors::neutralBackground3Selected>("neutralBackground3Selected", "Light / dark: g88 / g14.", notDrawn),
+    colorTokenField<&Colors::neutralBackground4>("neutralBackground4", "Light / dark: g94 / g4."),
+    colorTokenField<&Colors::neutralBackground5>("neutralBackground5", "Light / dark: g92 / black.", notDrawn),
+    colorTokenField<&Colors::neutralBackground6>("neutralBackground6", "A progress bar's track. Light / dark: g90 / g20."),
+    colorTokenField<&Colors::neutralBackgroundInverted>("neutralBackgroundInverted",
+                                                   "An inverted surface. Light / dark: g16 / white.", notDrawn),
+    colorTokenField<&Colors::neutralBackgroundStatic>(
+        "neutralBackgroundStatic", "Dark in both themes (an inverted tooltip's fill). Light / dark: g20 / g24."),
+    colorTokenField<&Colors::neutralBackgroundDisabled>("neutralBackgroundDisabled",
+                                                   "A disabled button or toggle fill. Light / dark: g94 / g8."),
+    colorTokenField<&Colors::subtleBackground>("subtleBackground",
+                                          "Subtle buttons, list rows, menu items, tabs. Light / dark: transparent."),
+    colorTokenField<&Colors::subtleBackgroundHover>("subtleBackgroundHover", "Light / dark: g96 / g22."),
+    colorTokenField<&Colors::subtleBackgroundPressed>("subtleBackgroundPressed", "Light / dark: g88 / g18."),
+    colorTokenField<&Colors::subtleBackgroundSelected>("subtleBackgroundSelected", "Light / dark: g92 / g20."),
+    colorTokenField<&Colors::transparentBackground>("transparentBackground", "Light / dark: transparent."),
+    colorTokenField<&Colors::backgroundOverlay>("backgroundOverlay",
+                                           "The dim behind a modal. Light / dark: black 40% / 50%."),
+    colorTokenField<&Colors::brandBackground>("brandBackground",
+                                         "A primary button, a checked checkbox or switch. Light / dark: b80 / b70."),
+    colorTokenField<&Colors::brandBackgroundHover>("brandBackgroundHover", "Light / dark: b70 / b80."),
+    colorTokenField<&Colors::brandBackgroundPressed>("brandBackgroundPressed", "Light / dark: b40 / b40."),
+    colorTokenField<&Colors::brandBackgroundSelected>("brandBackgroundSelected", "Light / dark: b60 / b60."),
+    colorTokenField<&Colors::compoundBrandBackground>("compoundBrandBackground",
+                                                 "A slider's or progress bar's value. Light / dark: b80 / b100."),
+    colorTokenField<&Colors::compoundBrandBackgroundHover>("compoundBrandBackgroundHover", "Light / dark: b70 / b110."),
+    colorTokenField<&Colors::compoundBrandBackgroundPressed>("compoundBrandBackgroundPressed", "Light / dark: b60 / b90."),
+    colorTokenField<&Colors::brandBackground2>("brandBackground2", "A tinted surface. Light / dark: b160 / b20.", notDrawn),
+    colorTokenField<&Colors::brandBackground2Hover>("brandBackground2Hover", "Light / dark: b150 / b40.", notDrawn),
+    colorTokenField<&Colors::brandBackground2Pressed>("brandBackground2Pressed", "Light / dark: b130 / b10.", notDrawn),
+    colorTokenField<&Colors::brandBackgroundInvertedHover>(
+        "brandBackgroundInvertedHover", "Light in both themes (a calendar's day). Light / dark: b160 / b160."),
+    colorTokenField<&Colors::brandBackgroundInvertedPressed>("brandBackgroundInvertedPressed", "Light / dark: b140 / b140."),
+    colorTokenField<&Colors::brandBackgroundInvertedSelected>("brandBackgroundInvertedSelected",
+                                                         "Light / dark: b150 / b150."),
+    colorTokenField<&Colors::neutralStrokeAccessible>(
+        "neutralStrokeAccessible", "An input's bottom edge, an unchecked checkbox's outline. Light / dark: g38 / g68."),
+    colorTokenField<&Colors::neutralStrokeAccessibleHover>("neutralStrokeAccessibleHover", "Light / dark: g34 / g74."),
+    colorTokenField<&Colors::neutralStrokeAccessiblePressed>("neutralStrokeAccessiblePressed", "Light / dark: g30 / g70."),
+    colorTokenField<&Colors::neutralStrokeAccessibleSelected>("neutralStrokeAccessibleSelected", "Light / dark: b80 / b100.",
+                                                         notDrawn),
+    colorTokenField<&Colors::neutralStroke1>("neutralStroke1", "A control's border. Light / dark: g82 / g40."),
+    colorTokenField<&Colors::neutralStroke1Hover>("neutralStroke1Hover", "Light / dark: g78 / g46."),
+    colorTokenField<&Colors::neutralStroke1Pressed>("neutralStroke1Pressed", "Light / dark: g70 / g42."),
+    colorTokenField<&Colors::neutralStroke1Selected>("neutralStroke1Selected", "Light / dark: g74 / g44.", notDrawn),
+    colorTokenField<&Colors::neutralStroke2>("neutralStroke2", "Dividers. Light / dark: g88 / g32."),
+    colorTokenField<&Colors::neutralStroke3>("neutralStroke3", "Light / dark: g94 / g24.", notDrawn),
+    colorTokenField<&Colors::neutralStrokeSubtle>("neutralStrokeSubtle", "Light / dark: g88 / g4.", notDrawn),
+    colorTokenField<&Colors::neutralStrokeOnBrand>("neutralStrokeOnBrand", "Light / dark: white / g16.", notDrawn),
+    colorTokenField<&Colors::neutralStrokeOnBrand2>("neutralStrokeOnBrand2", "Light / dark: white."),
+    colorTokenField<&Colors::neutralStrokeDisabled>("neutralStrokeDisabled", "Light / dark: g88 / g26."),
+    colorTokenField<&Colors::brandStroke1>("brandStroke1", "Light / dark: b80 / b100."),
+    colorTokenField<&Colors::brandStroke2>("brandStroke2", "Light / dark: b140 / b50."),
+    colorTokenField<&Colors::compoundBrandStroke>(
+        "compoundBrandStroke", "An input's focused underline, a checked outline. Light / dark: b80 / b100."),
+    colorTokenField<&Colors::compoundBrandStrokeHover>("compoundBrandStrokeHover", "Light / dark: b70 / b110."),
+    colorTokenField<&Colors::compoundBrandStrokePressed>("compoundBrandStrokePressed", "Light / dark: b60 / b90."),
+    colorTokenField<&Colors::transparentStroke>("transparentStroke",
+                                           "Light / dark: transparent (a border only high contrast shows)."),
+    colorTokenField<&Colors::strokeFocus1>("strokeFocus1",
+                                      "The focus indicator's inner stroke. Light / dark: white / black."),
+    colorTokenField<&Colors::strokeFocus2>("strokeFocus2", "The focus indicator. Light / dark: black / white."),
+    colorTokenField<&Colors::statusDanger, &StatusColors::background1>(
+        "statusDangerBackground1", "The danger (cranberry) status color's background1: a light fill.", notDrawn),
+    colorTokenField<&Colors::statusDanger, &StatusColors::background3>(
+        "statusDangerBackground3", "The danger (cranberry) status color's background3: a strong fill.", notDrawn),
+    colorTokenField<&Colors::statusDanger, &StatusColors::foreground1>(
+        "statusDangerForeground1", "The danger (cranberry) status color's foreground1: text and icons."),
+    colorTokenField<&Colors::statusDanger, &StatusColors::foreground3>(
+        "statusDangerForeground3", "The danger (cranberry) status color's foreground3: a secondary foreground.",
+        notDrawn),
+    colorTokenField<&Colors::statusDanger, &StatusColors::border1>(
+        "statusDangerBorder1", "The danger (cranberry) status color's border1: a light border.", notDrawn),
+    colorTokenField<&Colors::statusDanger, &StatusColors::border2>(
+        "statusDangerBorder2", "The danger (cranberry) status color's border2: a strong border."),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::background1>(
+        "statusSuccessBackground1", "The success (green) status color's background1: a light fill.", notDrawn),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::background3>(
+        "statusSuccessBackground3", "The success (green) status color's background3: a strong fill.", notDrawn),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::foreground1>(
+        "statusSuccessForeground1", "The success (green) status color's foreground1: text and icons."),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::foreground3>(
+        "statusSuccessForeground3", "The success (green) status color's foreground3: a secondary foreground.",
+        notDrawn),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::border1>(
+        "statusSuccessBorder1", "The success (green) status color's border1: a light border.", notDrawn),
+    colorTokenField<&Colors::statusSuccess, &StatusColors::border2>(
+        "statusSuccessBorder2", "The success (green) status color's border2: a strong border.", notDrawn),
+    colorTokenField<&Colors::statusWarning, &StatusColors::background1>(
+        "statusWarningBackground1", "The warning (orange) status color's background1: a light fill.", notDrawn),
+    colorTokenField<&Colors::statusWarning, &StatusColors::background3>(
+        "statusWarningBackground3", "The warning (orange) status color's background3: a strong fill.", notDrawn),
+    colorTokenField<&Colors::statusWarning, &StatusColors::foreground1>(
+        "statusWarningForeground1", "The warning (orange) status color's foreground1: text and icons."),
+    colorTokenField<&Colors::statusWarning, &StatusColors::foreground3>(
+        "statusWarningForeground3", "The warning (orange) status color's foreground3: a secondary foreground.",
+        notDrawn),
+    colorTokenField<&Colors::statusWarning, &StatusColors::border1>(
+        "statusWarningBorder1", "The warning (orange) status color's border1: a light border.", notDrawn),
+    colorTokenField<&Colors::statusWarning, &StatusColors::border2>(
+        "statusWarningBorder2", "The warning (orange) status color's border2: a strong border.", notDrawn),
+    colorTokenField<&Colors::paletteRedForeground3>(
+        "paletteRedForeground3",
+        "A required field's asterisk. Light / dark: red primary #D13438 / red tint30 #E37D80."),
+    colorTokenField<&Colors::neutralShadowAmbient>("neutralShadowAmbient",
+                                              "A shadow's ambient blur. Light / dark: black 12% / 24%."),
+    colorTokenField<&Colors::neutralShadowKey>("neutralShadowKey",
+                                          "A shadow's key (offset) blur. Light / dark: black 14% / 28%."),
+};
+
+constexpr std::array<TokenSpec, fluentColorFields.size()> fluentColorSpecs = tokenSpecs(fluentColorFields);
+
+const TokenSchema fluentTokenSchema{
+    .skin = designName,
+    .specs = fluentColorSpecs,
+    .defaults =
+        [](const Theme& t) { return readTokenValues<Colors>(colorsFor(keyColor(t), t.dark), fluentColorFields); },
+};
+
 } // namespace
 
 SkinTokens tokens() { return SkinTokens{}; }
 SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokens(), t.tokens); }
-Colors colorsFor(const Theme& t) { return colorsFor(keyColor(t), t.dark); }
+
+Colors colorsFor(const Theme& t) {
+    Colors c = colorsFor(keyColor(t), t.dark);
+    if (designFor(t.design).skinTokens != &fluentTokenSchema) return c;
+    // The theme in effect's values were resolved when it was applied; another theme's are resolved now.
+    const SkinTokenValues applied = skinTokenValues();
+    const bool current =
+        &t == &theme() && applied.generation == themeGeneration() && applied.schema == &fluentTokenSchema;
+    const std::vector<TokenResolved> values = current ? std::vector<TokenResolved>{} : resolveSkinTokens(t);
+    applyResolved<Colors>(c, fluentColorFields, current ? applied.values : std::span<const TokenResolved>{values});
+    withShadowColors(c);
+    return c;
+}
+
+const TokenSchema& tokenSchema() { return fluentTokenSchema; }
+std::span<const TokenField<Colors>> colorTokenFields() { return fluentColorFields; }
 
 const TypeScale& typeScale() { return ramp; }
 
@@ -169,8 +373,9 @@ void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
 Design design() {
     Design d;
     d.label = "Fluent";
-    d.colors.seed = toHex(webBrandKey);
+    d.both.seed = toHex(webBrandKey);
     d.tokens = [](const Theme&) { return tokens(); };
+    d.skinTokens = &fluentTokenSchema;
     d.typeScale = typeScale();
     d.fonts.regular = regularFont;
     d.fonts.medium = mediumFont;

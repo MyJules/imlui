@@ -47,8 +47,12 @@ void readNumber(lua::State* state, int idx, const char* key, float& out, float l
 void readShape(lua::State* state, int idx, std::string_view where, Theme::Shape& shape);
 /// `style = { FrameRounding = 6, ItemSpacing = { 8, 4 } }`, appended.
 void readStyle(lua::State* state, int idx, std::string_view where, std::vector<Theme::StyleOverride>& style);
-/// `tokens = { controlHeight = 40, ... }`, appended.
-void readTokens(lua::State* state, int idx, std::string_view where, std::vector<TokenOverride>& tokens);
+/// `tokens = { controlHeight = 40, neutralBackground1 = "#000000", ... }`, appended: each checked against the tokens
+/// of `design` (the shared ones and its skin's, Design::skinTokens), named `designName` and drawn by skin `skinName` in
+/// messages. A token another registered skin declares is reported as that skin's. A Color token's value is kept as its
+/// color spec (a table {r, g, b, a} as hex), resolved when the theme is applied.
+void readTokens(lua::State* state, int idx, std::string_view where, const Design& design, std::string_view designName,
+                std::string_view skinName, std::vector<TokenOverride>& tokens);
 /// `icons = { close = "dismiss" }`, appended.
 void readIcons(lua::State* state, int idx, std::string_view where, std::vector<IconAlias>& icons);
 
@@ -297,27 +301,47 @@ void readStyle(lua::State* state, int idx, std::string_view where, std::vector<T
     });
 }
 
-void readTokens(lua::State* state, int idx, std::string_view where, std::vector<TokenOverride>& tokens) {
+void readTokens(lua::State* state, int idx, std::string_view where, const Design& design, std::string_view designName,
+                std::string_view skinName, std::vector<TokenOverride>& tokens) {
     forEachEntry(state, idx, "tokens", where, "token names", [&](const std::string& name) {
-        // A value of another Lua type (a table, a function) reads as NaN, which every token rejects with what it
-        // expects.
+        const TokenSpec* spec = findToken(design, name);
+        if (!spec) {
+            // Another skin's token: say whose, rather than list this design's.
+            for (const TokenSchema* schema : tokenSchemas())
+                if (schema != design.skinTokens && findToken(schema->specs, name)) {
+                    reportError(std::format("{}.tokens: unknown token '{}' for design '{}' (skin '{}'); it is a token "
+                                            "of skin '{}'",
+                                            where, name, designName, skinName, schema->skin));
+                    return;
+                }
+            std::string known;
+            for (const TokenSpec& s : sharedTokenSpecs())
+                known += (known.empty() ? "" : ", ") + std::string{s.name};
+            if (design.skinTokens)
+                for (const TokenSpec& s : design.skinTokens->specs)
+                    known += ", " + std::string{s.name};
+            reportError(std::format("{}.tokens: unknown token '{}' (known: {})", where, name, known));
+            return;
+        }
+        // A value of another Lua type (a function, a table for a token that isn't a color) reads as NaN, which every
+        // token rejects with what it expects.
         TokenValue value = std::numeric_limits<float>::quiet_NaN();
+        std::string problem;
         switch (lua::type(state, -1)) {
         case lua::Type::Number: value = styleFloat(lua::tonumber(state, -1)); break;
         case lua::Type::Boolean: value = lua::toboolean(state, -1); break;
         case lua::Type::String: value = std::string{lua::tostring(state, -1)}; break;
+        case lua::Type::Table:
+            if (spec->kind == TokenKind::Color)
+                if (const std::optional<std::string> hex = colorSpecAt(state, lua::gettop(state), problem))
+                    value = *hex;
+            break;
         default: break;
         }
-        if (!findToken(name)) {
-            std::string known;
-            for (const TokenInfo& info : tokenInfos())
-                known += (known.empty() ? "" : ", ") + std::string{info.name};
-            reportError(std::format("{}.tokens: unknown token '{}' (known: {})", where, name, known));
-        } else if (const std::string problem = tokenProblem(name, value); !problem.empty()) {
-            reportError(std::format("{}.tokens.{}: {}", where, name, problem));
-        } else {
+        if (const std::string why = tokenValueProblem(*spec, value); !why.empty())
+            reportError(std::format("{}.tokens.{}: {}", where, name, why));
+        else
             tokens.push_back({name, std::move(value)});
-        }
     });
 }
 
@@ -394,7 +418,7 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     readColors(state, idx, t, generated);
     readImguiColors(state, idx, t, generated);
     readStyle(state, idx, "theme", t.style);
-    readTokens(state, idx, "theme", t.tokens);
+    readTokens(state, idx, "theme", designFor(t.design), t.design, skinOf(t.design).value_or(t.design), t.tokens);
     readFonts(state, idx, t.fonts, script);
     readIcons(state, idx, "theme", t.icons);
     return t;

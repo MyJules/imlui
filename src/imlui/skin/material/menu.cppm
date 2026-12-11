@@ -131,8 +131,8 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     const float w = layout::claimWidth(natural);
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(0.08f).vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.10f).vec4()); // Material 3: pressed 10%
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(look().hoverOpacity).vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(look().pressedOpacity).vec4());
     // The row draws its own focus ring (focusRing()), like every md control: ImGui's nav rectangle is hidden.
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
     bool clicked = ImGui::Selectable(
@@ -143,11 +143,11 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = p.y + h * 0.5f;
     float x = p.x + pad;
-    Color fg = dis ? widgets::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
-    const Color secondary = dis ? widgets::disabledContent() : s.onSurfaceVariant;
+    Color fg = dis ? md::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
+    const Color secondary = dis ? md::disabledContent() : s.onSurfaceVariant;
     if (lead) {
         draw::drawIcon(dl, icon, {x + dp(12), cy}, 24.0f,
-                       dis ? widgets::disabledContent() : (o.selected ? fg : s.onSurfaceVariant));
+                       dis ? md::disabledContent() : (o.selected ? fg : s.onSurfaceVariant));
         x += dp(24) + dp(12);
     }
     if (two) {
@@ -191,8 +191,8 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     // keeps a plain submenu's ID (and its popup ID stack: BeginMenu leaves the child menu's window current).
     ImGui::PushID(label);
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(0.08f).vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.10f).vec4()); // Material 3: pressed 10%
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(look().hoverOpacity).vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(look().pressedOpacity).vec4());
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
     const bool triggered = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {mainW, h});
     ImGui::PopStyleColor(4);
@@ -206,13 +206,13 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
 
     const float cy = p.y + h * 0.5f;
     const ImVec2 t{p.x + mainW + line, p.y};
-    if (partHovered && !dis) draw::fillRoundRect(dl, t, {p.x + w, p.y + h}, 0.0f, s.onSurface.withAlpha(0.08f));
-    const Color fg = dis ? widgets::disabledContent() : s.onSurface;
+    if (partHovered && !dis) draw::fillRoundRect(dl, t, {p.x + w, p.y + h}, 0.0f, s.onSurface.withAlpha(look().hoverOpacity));
+    const Color fg = dis ? md::disabledContent() : s.onSurface;
     const float x = p.x + pad + (lead ? dp(24) + dp(12) : 0.0f);
     draw::drawTextV(dl, TextStyle::BodyLarge, x, cy, fg, text);
-    draw::vLine(dl, p.x + mainW, cy - dp(12), cy + dp(12), dis ? widgets::disabledContent() : s.outlineVariant, line);
+    draw::vLine(dl, p.x + mainW, cy - dp(12), cy + dp(12), dis ? md::disabledContent() : s.outlineVariant, line);
     draw::drawIcon(dl, "chevron_right", {t.x + trigger * 0.5f, cy}, 24.0f,
-                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
+                   dis ? md::disabledContent() : s.onSurfaceVariant);
     const float in = focusRingOffset() + focusRingWidth();
     if (mainFocused) focusRing(dl, {p.x + in, p.y + in}, {p.x + mainW - in, p.y + h - in}, 0.0f);
     if (partFocused) focusRing(dl, {t.x + in, p.y + in}, {p.x + w - in, p.y + h - in}, 0.0f);

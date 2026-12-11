@@ -143,7 +143,7 @@ TEST_F(HostSettingsTest, LuaDesignsGoWithTheScript) {
     EXPECT_TRUE(hasDesign("ocean"));
     EXPECT_FALSE(hasDesign("reef"));
     EXPECT_FALSE(skinOf("reef"));
-    EXPECT_EQ(designFor("ocean").colors.seed, "#006874");
+    EXPECT_EQ(designFor("ocean").both.seed, "#006874");
     EXPECT_EQ(luaui::luaDesignNames(), std::vector<std::string>{"ocean"});
     applyPendingTheme();
     EXPECT_EQ(theme().design, "ocean");

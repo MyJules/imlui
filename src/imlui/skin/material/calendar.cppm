@@ -106,7 +106,7 @@ bool arrow(const char* id, std::string_view icon, float w, float h, bool enabled
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c{p.x + w * 0.5f, p.y + h * 0.5f};
     const float r = std::min({w, h, controlHeight()}) * 0.5f;
-    const Color fg = dis ? widgets::disabledContent() : widgets::scheme().onSurfaceVariant;
+    const Color fg = dis ? md::disabledContent() : widgets::scheme().onSurfaceVariant;
     const ImVec2 a{c.x - r, c.y - r}, b{c.x + r, c.y + r};
     if (!dis) drawStateLayer(dl, {a, b, r}, fg, in);
     draw::drawIcon(dl, icon, c, 24.0f, fg);
@@ -131,7 +131,7 @@ bool menuButton(const char* id, std::string_view label, float w, float h, bool o
     const float half = std::min(h, controlHeight()) * 0.5f, cy = p.y + h * 0.5f;
     const ImVec2 a{p.x, cy - half}, b{p.x + w, cy + half};
     const float radius = controlRounding(2.0f * half);
-    const Color fg = dis ? widgets::disabledContent() : widgets::scheme().onSurfaceVariant;
+    const Color fg = dis ? md::disabledContent() : widgets::scheme().onSurfaceVariant;
     if (!dis) drawStateLayer(dl, {a, b, radius}, fg, in);
     const float x = p.x + controlPadding(8), caret = p.x + w - controlPadding(4) - dp(caretSize);
     draw::drawTextFit(dl, TextStyle::LabelLarge, {x, draw::textTop(TextStyle::LabelLarge, cy)}, caret - x, fg, label);
@@ -201,7 +201,7 @@ void days(CalendarState& st, const CalendarOptions& o, const CalendarLayout& l, 
         const auto day = static_cast<std::size_t>((o.locale->firstDayOfWeek + i) % calendar::weekDays);
         drawCentered(dl, o.locale->weekdaysNarrow[day],
                      {p.x + (static_cast<float>(i) + 0.5f) * l.cellW, p.y + l.rowH * 0.5f},
-                     dis ? widgets::disabledContent() : s.onSurface);
+                     dis ? md::disabledContent() : s.onSurface);
     }
     const ImVec2 grid{p.x, p.y + l.rowH};
     ImGui::SetCursorScreenPos(grid);
@@ -229,7 +229,7 @@ void days(CalendarState& st, const CalendarOptions& o, const CalendarLayout& l, 
         const bool off = dis || !day->allowed;
         Color fg = s.onSurface;
         if (off)
-            fg = widgets::disabledContent();
+            fg = md::disabledContent();
         else if (day->selected)
             fg = s.onPrimary;
         else if (day->today)
@@ -237,9 +237,9 @@ void days(CalendarState& st, const CalendarOptions& o, const CalendarLayout& l, 
         else if (day->outside)
             fg = s.onSurfaceVariant;
         if (day->selected)
-            draw::fillCircle(dl, c, r, off ? widgets::disabledContainer() : s.primary);
+            draw::fillCircle(dl, c, r, off ? md::disabledContainer() : s.primary);
         else if (day->today)
-            draw::strokeCircle(dl, c, r, off ? widgets::disabledContent() : s.primary, std::max(1.0f, dp(1)));
+            draw::strokeCircle(dl, c, r, off ? md::disabledContent() : s.primary, std::max(1.0f, dp(1)));
         if (!off) drawStateLayer(dl, {a, b, r}, fg, in);
         drawCentered(dl, std::format("{}", static_cast<unsigned>(day->date.day())), c, fg);
         if (day->focused) focusRing(dl, a, b, r);
@@ -288,15 +288,15 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const CalendarLa
         const float radius = controlRounding(pillH);
         Color fg = s.onSurfaceVariant;
         if (off)
-            fg = widgets::disabledContent();
+            fg = md::disabledContent();
         else if (selected)
             fg = s.onPrimary;
         else if (today)
             fg = s.primary;
         if (selected)
-            draw::fillRoundRect(dl, a, b, radius, off ? widgets::disabledContainer() : s.primary);
+            draw::fillRoundRect(dl, a, b, radius, off ? md::disabledContainer() : s.primary);
         else if (today)
-            draw::strokeRoundRect(dl, a, b, radius, off ? widgets::disabledContent() : s.primary,
+            draw::strokeRoundRect(dl, a, b, radius, off ? md::disabledContent() : s.primary,
                                   std::max(1.0f, dp(1)));
         if (!off) drawStateLayer(dl, {a, b, radius}, fg, in);
         drawCentered(dl, draw::fitText(TextStyle::BodyLarge, label, pillW - dp(8)), c, fg);

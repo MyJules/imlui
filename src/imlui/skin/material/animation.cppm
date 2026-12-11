@@ -6,12 +6,13 @@ import std;
 
 import imgui;
 export import imlui.runtime.animation;
+import imlui.skin.material.tokens;
 
 export namespace imlui::md {
 
-/// Hover/press state-layer opacity (Material: 8% hover, 10% pressed), animated: a uniform layer, for a part that shows
-/// no ripple (a slider's handle, a dock tab). A finger hovers nothing. The controls draw theirs with drawStateLayer()
-/// (imlui.skin.material.state_layer).
+/// Hover/press state-layer opacity (look()'s hoverOpacity and pressedOpacity; Material: 8% and 10%), animated: a
+/// uniform layer, for a part that shows no ripple (a slider's handle, a dock tab). A finger hovers nothing. The controls
+/// draw theirs with drawStateLayer() (imlui.skin.material.state_layer).
 float stateLayer(ImGuiID id, bool hovered, bool active);
 
 } // namespace imlui::md
@@ -22,7 +23,7 @@ namespace imlui::md {
 
 float stateLayer(ImGuiID id, bool hovered, bool active) {
     const bool hover = hovered && ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen;
-    return motion::animate(id + 0x5157, active ? 0.10f : (hover ? 0.08f : 0.0f), 22.0f);
+    return motion::animate(id + 0x5157, active ? look().pressedOpacity : (hover ? look().hoverOpacity : 0.0f), 22.0f);
 }
 
 } // namespace imlui::md

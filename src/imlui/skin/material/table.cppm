@@ -28,7 +28,7 @@ void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions
     widgets::tableText(text, rowH,
                        {.style = TextStyle::TitleSmall,
                         .color = widgets::scheme().onSurfaceVariant,
-                        .disabled = widgets::disabledContent(),
+                        .disabled = md::disabledContent(),
                         .align = o.align,
                         .descending = o.descending});
 }
@@ -37,7 +37,7 @@ void tableCell(std::string_view text, float rowH, std::optional<Color> color, fl
     widgets::tableText(text, rowH,
                        {.style = TextStyle::BodyMedium,
                         .color = color.value_or(widgets::scheme().onSurface),
-                        .disabled = widgets::disabledContent(),
+                        .disabled = md::disabledContent(),
                         .align = align});
 }
 

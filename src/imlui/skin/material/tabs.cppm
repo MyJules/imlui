@@ -74,7 +74,7 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         ImGui::PopID();
         const bool sel = i == *current;
         Color fg =
-            dis ? widgets::disabledContent() : (sel ? (secondary ? s.onSurface : s.primary) : s.onSurfaceVariant);
+            dis ? md::disabledContent() : (sel ? (secondary ? s.onSurface : s.primary) : s.onSurfaceVariant);
         if (!dis)
             drawStateLayer(dl, {a, {a.x + tw, a.y + h}, 0.0f}, sel ? s.primary : s.onSurface, {tid, hov, act, focused});
         const auto& t = items[static_cast<std::size_t>(i)];
@@ -119,7 +119,7 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         float ih = secondary ? dp(2) : dp(3);
         if (x1 > x0)
             draw::fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3),
-                                indicatorDisabled ? widgets::disabledContent() : s.primary, ImDrawFlags_RoundTop);
+                                indicatorDisabled ? md::disabledContent() : s.primary, ImDrawFlags_RoundTop);
     }
     if (ring) focusRing(dl, ring->first, ring->second, 0.0f);
     ImGui::PopID();

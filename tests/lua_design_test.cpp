@@ -110,18 +110,23 @@ TEST_F(LuaDesignTest, EveryFieldIsRead) {
     const Design& d = designFor("ocean");
     EXPECT_EQ(d.base, "material");
     EXPECT_EQ(d.label, "Ocean");
-    EXPECT_EQ(d.colors.seed, "#006874");
-    EXPECT_TRUE(std::ranges::contains(d.colors.roles, std::pair<std::string, std::string>{"tertiary", "#7A5BA6"}));
+    EXPECT_EQ(d.both.seed, "#006874");
+    EXPECT_TRUE(std::ranges::contains(d.both.roles, std::pair<std::string, std::string>{"tertiary", "#7A5BA6"}));
     EXPECT_TRUE(
-        std::ranges::contains(d.colors.imgui, std::pair<std::string, std::string>{"TextSelectedBg", "primary/0.3"}));
+        std::ranges::contains(d.both.imgui, std::pair<std::string, std::string>{"TextSelectedBg", "primary/0.3"}));
     EXPECT_TRUE(d.light.seed.empty());
     EXPECT_TRUE(std::ranges::contains(d.light.roles, std::pair<std::string, std::string>{"surface", "#F5FAFB"}));
     EXPECT_EQ(d.dark.seed, "#4FD8EB");
     EXPECT_TRUE(std::ranges::contains(d.dark.roles, std::pair<std::string, std::string>{"surface", "#0B1416"}));
     EXPECT_TRUE(std::ranges::contains(d.dark.imgui, std::pair<std::string, std::string>{"WindowBg", "surface"}));
     EXPECT_FALSE(d.mode);
+    // The tokens are data, over the base's computed defaults (Design::tokens, kept).
+    EXPECT_TRUE(std::ranges::contains(d.both.tokens, TokenOverride{"controlRadius", 8.0f}));
+    EXPECT_TRUE(std::ranges::contains(d.both.tokens, TokenOverride{"density", 0.95f}));
     ASSERT_TRUE(d.tokens);
-    const SkinTokens k = d.tokens(Theme{});
+    Theme ocean;
+    ocean.design = "ocean";
+    const SkinTokens k = designTokens(ocean);
     EXPECT_FLOAT_EQ(k.controlRadius, 8.0f);
     EXPECT_FLOAT_EQ(k.density, 0.95f);
     EXPECT_FLOAT_EQ(k.controlHeight, designFor("material").tokens(Theme{}).controlHeight); // Material's
@@ -251,18 +256,22 @@ TEST_F(LuaDesignTest, ADesignIsASnapshotOfItsBase) {
     run(R"(registerDesign("b", { base = "a", seed = "#555555", label = "B" }))");
     const Design& b = designFor("b");
     EXPECT_EQ(b.base, "a");
-    EXPECT_EQ(b.colors.seed, "#555555");
+    EXPECT_EQ(b.both.seed, "#555555");
     EXPECT_TRUE(b.dark.seed.empty()); // the base's dark seed gave way to b's own for both modes
-    EXPECT_FLOAT_EQ(b.tokens(Theme{}).controlHeight, 44.0f);
+    Theme onB;
+    onB.design = "b";
+    EXPECT_FLOAT_EQ(designTokens(onB).controlHeight, 44.0f);
     EXPECT_EQ(skinOf("b"), "material");
     applyTheme(R"(theme { design = "b", dark = true })");
     EXPECT_EQ(theme().seed, hex("#555555"));
     EXPECT_EQ(theme().scheme.tertiary, hex("#444444")); // the base's dark section: b sets no tertiary
     // Re-registering the base changes nothing in b.
     run(R"(registerDesign("a", { base = "material", seed = "#999999" }))");
-    EXPECT_EQ(designFor("b").colors.seed, "#555555");
-    EXPECT_FLOAT_EQ(designFor("b").tokens(Theme{}).controlHeight, 44.0f);
-    EXPECT_FALSE(designFor("a").tokens(Theme{}).controlHeight == 44.0f);
+    EXPECT_EQ(designFor("b").both.seed, "#555555");
+    EXPECT_FLOAT_EQ(designTokens(onB).controlHeight, 44.0f);
+    Theme onA;
+    onA.design = "a";
+    EXPECT_FALSE(designTokens(onA).controlHeight == 44.0f);
     EXPECT_EQ(luaui::luaDesignNames(), (std::vector<std::string>{"a", "b"}));
 }
 
@@ -337,10 +346,11 @@ TEST_F(LuaDesignTest, FieldProblemsAreReportedAndSkipped) {
     EXPECT_TRUE(hasPrefix(e, std::format("{}.colors.secondary: invalid color: unknown role 'nope'", at))) << all;
     EXPECT_TRUE(has(e, std::format("{}.imgui: unknown ImGuiCol 'WindowBgg'", at))) << all;
     EXPECT_TRUE(has(e, std::format("{}.imgui.Text: invalid color", at))) << all;
-    EXPECT_TRUE(has(e, std::format("{}.modes.light: unknown field 'color' (known: colors, imgui, seed)", at))) << all;
+    EXPECT_TRUE(has(e, std::format("{}.modes.light: unknown field 'color' (known: colors, imgui, seed, tokens)", at)))
+        << all;
     EXPECT_TRUE(has(e, std::format("{}.modes: unknown field 'dusk' (known: dark, light)", at))) << all;
     EXPECT_TRUE(has(e, std::format("{}.modes.dark: expected a table {{ seed = ..., colors = {{ ... }}, imgui = {{ ... "
-                                   "}} }}",
+                                   "}}, tokens = {{ ... }} }}",
                                    at)))
         << all;
     EXPECT_TRUE(has(e, std::format("{}.dark: expected a boolean or \"system\" (the design's default mode), got 'night'",
@@ -372,13 +382,15 @@ TEST_F(LuaDesignTest, FieldProblemsAreReportedAndSkipped) {
     ASSERT_TRUE(hasDesign("bad"));
     const Design& d = designFor("bad");
     EXPECT_EQ(d.label, "bad");
-    EXPECT_EQ(d.colors.seed, designFor("material").colors.seed);
-    EXPECT_TRUE(std::ranges::contains(d.colors.roles, std::pair<std::string, std::string>{"tertiary", "#00FF00"}));
-    EXPECT_EQ(d.colors.roles.size(), 1u);
+    EXPECT_EQ(d.both.seed, designFor("material").both.seed);
+    EXPECT_TRUE(std::ranges::contains(d.both.roles, std::pair<std::string, std::string>{"tertiary", "#00FF00"}));
+    EXPECT_EQ(d.both.roles.size(), 1u);
     EXPECT_EQ(d.light.seed, "#00FF00");
     EXPECT_FALSE(d.mode);
-    EXPECT_FLOAT_EQ(d.tokens(Theme{}).gap, 6.0f);
-    EXPECT_FLOAT_EQ(d.tokens(Theme{}).controlHeight, designFor("material").tokens(Theme{}).controlHeight);
+    Theme bad;
+    bad.design = "bad";
+    EXPECT_FLOAT_EQ(designTokens(bad).gap, 6.0f);
+    EXPECT_FLOAT_EQ(designTokens(bad).controlHeight, designFor("material").tokens(Theme{}).controlHeight);
     EXPECT_FALSE(d.shape);
     EXPECT_FALSE(d.spacing);
     EXPECT_FLOAT_EQ(d.typeScale[static_cast<std::size_t>(TextStyle::BodySmall)].lineHeight, 20.0f);
@@ -553,7 +565,7 @@ TEST_F(LuaDesignTest, ADesignCantBeItsOwnAncestor) {
     fatal(R"(registerDesign("b", { base = "c" }))", "registerDesign('b').base: 'c' is built on 'b'");
     // Nothing changed: a is still built on material.
     EXPECT_EQ(designFor("a").base, "material");
-    EXPECT_EQ(designFor("a").colors.seed, "#111111");
+    EXPECT_EQ(designFor("a").both.seed, "#111111");
     EXPECT_EQ(designFor("b").base, "a");
     // Re-registering on another base is fine.
     run(R"(registerDesign("a", { base = "fluent" }))");

@@ -360,7 +360,7 @@ Design flatDesign() {
     Design d;
     // Seed: a Lua theme with `design = "flat"` and no `seed` starts from it. The skin draws its accent from the key
     // color, and Material's scheme (what the fallback controls draw with) is generated from it too.
-    d.colors.seed = "#E8590C";
+    d.both.seed = "#E8590C";
 
     // Tokens: Material's, squared and compact. Skin::tokens() returns these (with the theme's `tokens`
     // overrides applied), so the Material controls FlatSkin doesn't draw are square and compact too.

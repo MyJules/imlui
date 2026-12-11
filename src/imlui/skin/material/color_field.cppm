@@ -75,7 +75,7 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     const float th = open ? focusedIndicatorWidth(strokeWidth()) : strokeWidth();
     if (th > 0)
         draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
-                              dis ? widgets::disabledContainer() : (open ? s.primary : s.outlineVariant), th);
+                              dis ? md::disabledContainer() : (open ? s.primary : s.outlineVariant), th);
     if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
     const float dy = (h - dp(56)) * 0.5f; // the content is centered: Material's 56dp field, moved
     const ImVec2 sw{p.x + dp(8), p.y + dy + dp(8)};
@@ -84,15 +84,15 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     const float tx = sw.x + dp(40) + dp(16);
     if (!label.empty()) {
         draw::drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)},
-                       dis ? widgets::disabledContent() : s.onSurfaceVariant, label);
+                       dis ? md::disabledContent() : s.onSurfaceVariant, label);
         draw::drawText(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)},
-                       dis ? widgets::disabledContent() : s.onSurface, hex);
+                       dis ? md::disabledContent() : s.onSurface, hex);
     } else {
-        draw::drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? widgets::disabledContent() : s.onSurface,
+        draw::drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? md::disabledContent() : s.onSurface,
                         hex);
     }
     draw::drawIcon(dl, "palette", {p.x + w - dp(16) - dp(12), p.y + h * 0.5f}, 24.0f,
-                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
+                   dis ? md::disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
 
     bool changed = false;

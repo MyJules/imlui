@@ -1,17 +1,28 @@
-// Skin tokens: the metrics of a flat design (control height, corner radii, stroke widths, focus and underline styles,
-// paddings, density), so the skins (Material, Fluent, any registered one) and the ImGui style under each read one set
-// of numbers, and a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
+// Skin tokens: the values a design draws with that a script can set by name (`theme { tokens = { ... } }`,
+// `registerDesign(name, { tokens = ... })`), and the generic machinery that declares them.
 //
-// Each design has its defaults (its Design::tokens, imlui.theme.theme: Material's and Fluent's are in their design
-// modules under src/imlui/skin/); a theme's overrides are applied over them by name (applyTokenOverrides). The token
-// table below (tokenInfos()) is the one list of names, kinds and ranges: the Lua theme table checks against it,
-// setTheme() drops what it rejects, the docs and the Lua definitions list it.
+// Two sets. The **shared** tokens are SkinTokens: the metrics of a flat design (control height, corner radii, stroke
+// widths, focus and underline styles, paddings, density) that every skin and the ImGui style under each read, so one
+// `controlHeight` restyles Material, Fluent and an app's skin alike. A **skin's own** tokens are the values only it
+// reads (Fluent's alias colors, Material's state-layer opacities): it declares them with a field table over the struct
+// it draws with, a TokenField per token (its TokenSpec: name, kind, range or choices, doc; and how to read and set it
+// in the struct), and its Design names the schema (Design::skinTokens, imlui.theme.theme), so the theme layer checks,
+// resolves and lists them with no knowledge of the skin. The shared set is declared the same way (sharedTokenFields()).
 //
-// It lives in the theme layer, not with the skins: the theme maps the tokens onto ImGuiStyle, and imlui.theme can't
-// import imlui.skin (the widgets import the theme, the skins import the widgets).
+// A token's value comes in as a TokenValue (a number, a bool, or text: an Enum choice's name, a Color's color spec) and
+// is resolved (resolveToken()) to a TokenResolved (a number, a bool, a choice's index, a color), color roles against
+// the theme's scheme. A skin reads the resolved values back into its struct with applyResolved().
+//
+// It lives in the theme layer, not with the skins: the theme maps the shared tokens onto ImGuiStyle and resolves every
+// design's tokens when it is applied, and imlui.theme can't import imlui.skin (the widgets import the theme, the skins
+// import the widgets).
 export module imlui.theme.skin_tokens;
 
 import std;
+
+import imlui.color;
+import imlui.theme.scheme;
+import imlui.theme.scheme_color;
 
 export namespace imlui {
 
@@ -21,9 +32,9 @@ enum class ButtonFill {
     Outline, ///< transparent inside, an accent stroke and accent text
 };
 
-/// A flat design's metrics. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density` multiplies the
-/// heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium metrics (the
-/// Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
+/// A flat design's metrics, the shared tokens. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density`
+/// multiplies the heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium
+/// metrics (the Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
 struct SkinTokens {
     float controlHeight = 32.0f;      ///< a standard control's height: buttons, text fields, combo boxes
     float compactHeight = 24.0f;      ///< a compact control's height: list rows in menus, small buttons
@@ -44,36 +55,168 @@ struct SkinTokens {
 };
 
 /// The kind of a token's value.
-enum class TokenKind { Number, Bool, ButtonFill };
-
-/// A token by name: its kind, its range (numbers) and its member.
-struct TokenInfo {
-    std::string_view name;
-    TokenKind kind;
-    float min = 0.0f, max = 0.0f; ///< the accepted range of a Number
-    std::variant<float SkinTokens::*, bool SkinTokens::*, ButtonFill SkinTokens::*> member;
-    std::string_view doc;
+enum class TokenKind {
+    Number, ///< a number in TokenSpec::min..max
+    Bool,
+    Enum,  ///< one of TokenSpec::choices, by name
+    Color, ///< a color spec: "#RRGGBB[AA]", a role ("surface"), "role/alpha" (or {r, g, b, a} from Lua)
 };
 
-/// Every token, in declaration order.
-[[nodiscard]] std::span<const TokenInfo> tokenInfos();
-/// The token named `name`, or nullptr.
-[[nodiscard]] const TokenInfo* findToken(std::string_view name);
+/// A token's declaration: what a script names it, what it takes, what it does.
+struct TokenSpec {
+    std::string_view name{};
+    TokenKind kind = TokenKind::Number;
+    std::string_view doc{};
+    float min = 0.0f, max = 0.0f;              ///< a Number's accepted range
+    std::span<const std::string_view> choices{}; ///< an Enum's names, by value (the first is value 0)
+    /// Non-empty: why the skin test kit's DeclaredTokens check doesn't ask that changing it changes what the skin draws
+    /// (it lists the token as skipped, with this reason): a token Fluent declares that no control draws with yet.
+    std::string_view unchecked{};
+};
 
-/// A token's value: a number, a bool, or a ButtonFill's name ("filled", "outline").
+/// A token's value as given: a number, a bool, or text (an Enum choice's name, a Color's color spec).
 using TokenValue = std::variant<float, bool, std::string>;
 
 /// One token override, by name (`theme { tokens = { controlHeight = 40 } }`).
 struct TokenOverride {
     std::string name;
     TokenValue value;
+
+    friend bool operator==(const TokenOverride&, const TokenOverride&) = default;
 };
 
-/// Why `value` can't set token `name` ("" when it can): an unknown name, a value of the wrong kind, a number that
-/// isn't finite or is out of the token's range, an unknown ButtonFill name.
+/// A token's value as a skin draws with it: a Number's float, a Bool's bool, an Enum's choice index, a Color's color.
+using TokenResolved = std::variant<float, bool, int, Color>;
+
+/// A token of struct `T`: its spec, and how to read it from a `T` and set it in one.
+template <class T>
+struct TokenField {
+    TokenSpec spec;
+    TokenResolved (*get)(const T&) = nullptr;
+    void (*set)(T&, const TokenResolved&) = nullptr;
+};
+
+/// The class and value type of a pointer to a data member.
+template <auto Member>
+struct TokenMember;
+template <class C, class V, V C::* Member>
+struct TokenMember<Member> {
+    using Class = C;
+    using Value = V;
+};
+
+/// `value` as a TokenResolved of the alternative `V` stores (an enum as its index).
+template <class V>
+constexpr TokenResolved toResolved(const V& value) {
+    if constexpr (std::is_enum_v<V>)
+        return static_cast<int>(value);
+    else
+        return value;
+}
+
+/// Sets `target` from `value` when `value` holds the alternative `V` stores (an enum: its index); else leaves it.
+template <class V>
+constexpr void fromResolved(V& target, const TokenResolved& value) {
+    if constexpr (std::is_enum_v<V>) {
+        if (const int* i = std::get_if<int>(&value)) target = static_cast<V>(*i);
+    } else if (const V* v = std::get_if<V>(&value)) {
+        target = *v;
+    }
+}
+
+/// The kind a token stored as `V` must declare: a float a Number, a bool a Bool, a Color a Color, an enum (or its int
+/// index) an Enum. Any other type can't be a token.
+template <class V>
+consteval TokenKind tokenKindOf() {
+    if constexpr (std::is_same_v<V, float>)
+        return TokenKind::Number;
+    else if constexpr (std::is_same_v<V, bool>)
+        return TokenKind::Bool;
+    else if constexpr (std::is_same_v<V, Color>)
+        return TokenKind::Color;
+    else {
+        static_assert(std::is_enum_v<V> || std::is_same_v<V, int>, "a token is a float, a bool, a Color or an enum");
+        return TokenKind::Enum;
+    }
+}
+
+/// `spec`, which must declare the kind a `V` member stores (tokenKindOf()): a mismatch fails to compile (a throw in a
+/// constant evaluation), since fromResolved() would never set the member.
+template <class V>
+consteval TokenSpec checkedTokenSpec(TokenSpec spec) {
+    if (spec.kind != tokenKindOf<V>()) throw "a token's kind doesn't match its member's type";
+    return spec;
+}
+
+/// The TokenField of data member `Member` (a float, a bool, a Color or an enum of the struct; an enum's spec lists its
+/// choices in the enum's order). Compile time only: the spec's kind is checked against the member's type.
+template <auto Member>
+consteval TokenField<typename TokenMember<Member>::Class> tokenField(TokenSpec spec) {
+    using C = TokenMember<Member>::Class;
+    return {checkedTokenSpec<typename TokenMember<Member>::Value>(spec),
+            [](const C& s) { return toResolved(s.*Member); },
+            [](C& s, const TokenResolved& v) { fromResolved(s.*Member, v); }};
+}
+
+/// The TokenField of member `Inner` of the struct member `Outer` (Fluent's `statusDanger.foreground1`), checked alike.
+template <auto Outer, auto Inner>
+consteval TokenField<typename TokenMember<Outer>::Class> tokenField(TokenSpec spec) {
+    using C = TokenMember<Outer>::Class;
+    return {checkedTokenSpec<typename TokenMember<Inner>::Value>(spec),
+            [](const C& s) { return toResolved((s.*Outer).*Inner); },
+            [](C& s, const TokenResolved& v) { fromResolved((s.*Outer).*Inner, v); }};
+}
+
+/// The specs of `fields`, in their order (a skin's TokenSchema::specs).
+template <class T, std::size_t N>
+constexpr std::array<TokenSpec, N> tokenSpecs(const std::array<TokenField<T>, N>& fields) {
+    std::array<TokenSpec, N> specs{};
+    for (std::size_t i = 0; i < N; ++i)
+        specs[i] = fields[i].spec;
+    return specs;
+}
+
+/// The values of `fields` in `s`, in the fields' order (a skin's defaults from its struct).
+template <class T>
+std::vector<TokenResolved> readTokenValues(const T& s, std::span<const TokenField<T>> fields) {
+    std::vector<TokenResolved> out;
+    out.reserve(fields.size());
+    for (const TokenField<T>& f : fields)
+        out.push_back(f.get(s));
+    return out;
+}
+
+/// Sets `fields` in `s` from `values` (in the fields' order). Values of another count (another schema's) set nothing.
+template <class T>
+void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const TokenResolved> values) {
+    if (values.size() != fields.size()) return;
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        fields[i].set(s, values[i]);
+}
+
+/// The shared tokens, SkinTokens' fields, in declaration order.
+[[nodiscard]] std::span<const TokenField<SkinTokens>> sharedTokenFields();
+/// Their specs.
+[[nodiscard]] std::span<const TokenSpec> sharedTokenSpecs();
+/// The shared token named `name`, or nullptr.
+[[nodiscard]] const TokenSpec* findToken(std::string_view name);
+/// The token named `name` in `specs`, or nullptr.
+[[nodiscard]] const TokenSpec* findToken(std::span<const TokenSpec> specs, std::string_view name);
+
+/// Why `value` can't set the token `spec` declares ("" when it can): a value of the wrong kind, a number that isn't
+/// finite or is out of the range, an unknown choice, text that isn't a color spec.
+[[nodiscard]] std::string tokenValueProblem(const TokenSpec& spec, const TokenValue& value);
+/// tokenValueProblem() of the shared token `name`; "unknown token" when there is none.
 [[nodiscard]] std::string tokenProblem(std::string_view name, const TokenValue& value);
 
-/// `base` with `overrides` applied in order; an override with a tokenProblem() is skipped.
+/// `value` resolved for the token `spec` declares (a Color's roles against `scheme`), or nullopt when it can't set it.
+[[nodiscard]] std::optional<TokenResolved> resolveToken(const TokenSpec& spec, const TokenValue& value,
+                                                        const Scheme& scheme);
+/// `value` as a TokenValue a script could give (a Color as "#RRGGBBAA", an Enum as its choice's name).
+[[nodiscard]] TokenValue tokenValueOf(const TokenSpec& spec, const TokenResolved& value);
+
+/// `base` with the shared tokens of `overrides` applied in order; one that isn't a shared token, or has a
+/// tokenProblem(), is skipped.
 [[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides);
 
 /// The ButtonFill named `name`, or nullopt.
@@ -87,81 +230,164 @@ namespace imlui {
 
 namespace {
 
-const TokenInfo infos[] = {
-    {"controlHeight", TokenKind::Number, 8.0f, 200.0f, &SkinTokens::controlHeight,
-     "A standard control's height (dp): buttons, text fields, combo boxes."},
-    {"compactHeight", TokenKind::Number, 8.0f, 200.0f, &SkinTokens::compactHeight,
-     "A compact control's height (dp): menu rows, small buttons."},
-    {"controlRadius", TokenKind::Number, 0.0f, 100.0f, &SkinTokens::controlRadius,
-     "The corner radius of controls (dp)."},
-    {"overlayRadius", TokenKind::Number, 0.0f, 100.0f, &SkinTokens::overlayRadius,
-     "The corner radius of overlays and containers (dp): cards, flyouts, dialogs."},
-    {"strokeWidth", TokenKind::Number, 0.0f, 8.0f, &SkinTokens::strokeWidth, "A control's border width (dp); 0: none."},
-    {"focusStrokeWidth", TokenKind::Number, 0.0f, 8.0f, &SkinTokens::focusStrokeWidth,
-     "The keyboard focus rectangle's outer stroke width (dp); 0: none."},
-    {"focusOffset", TokenKind::Number, 0.0f, 16.0f, &SkinTokens::focusOffset,
-     "How far the focus rectangle lies outside the control (dp)."},
-    {"inputUnderline", TokenKind::Bool, 0.0f, 0.0f, &SkinTokens::inputUnderline,
-     "Whether inputs carry an accent underline at their bottom edge when focused."},
-    {"inputUnderlineWidth", TokenKind::Number, 0.0f, 8.0f, &SkinTokens::inputUnderlineWidth,
-     "The focused input underline's width (dp)."},
-    {"buttonFill", TokenKind::ButtonFill, 0.0f, 0.0f, &SkinTokens::buttonFill,
-     "How accent buttons (`filled`, `tonal`) are drawn: `\"filled\"` or `\"outline\"`."},
-    {"paddingX", TokenKind::Number, 0.0f, 100.0f, &SkinTokens::paddingX,
-     "The horizontal padding inside controls (dp)."},
-    {"gap", TokenKind::Number, 0.0f, 100.0f, &SkinTokens::gap,
-     "The gap between a control's parts (dp): icon and label, label and glyph."},
-    {"iconSize", TokenKind::Number, 8.0f, 64.0f, &SkinTokens::iconSize, "The size of icons inside controls (dp)."},
-    {"density", TokenKind::Number, 0.5f, 2.0f, &SkinTokens::density,
-     "Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy."},
+constexpr std::array<std::string_view, 2> buttonFillNames{"filled", "outline"};
+
+constexpr std::array<TokenField<SkinTokens>, 14> sharedFields{
+    tokenField<&SkinTokens::controlHeight>({.name = "controlHeight",
+                                            .doc = "A standard control's height (dp): buttons, text fields, combo "
+                                                   "boxes.",
+                                            .min = 8.0f,
+                                            .max = 200.0f}),
+    tokenField<&SkinTokens::compactHeight>({.name = "compactHeight",
+                                            .doc = "A compact control's height (dp): menu rows, small buttons.",
+                                            .min = 8.0f,
+                                            .max = 200.0f}),
+    tokenField<&SkinTokens::controlRadius>(
+        {.name = "controlRadius", .doc = "The corner radius of controls (dp).", .min = 0.0f, .max = 100.0f}),
+    tokenField<&SkinTokens::overlayRadius>(
+        {.name = "overlayRadius",
+         .doc = "The corner radius of overlays and containers (dp): cards, flyouts, dialogs.",
+         .min = 0.0f,
+         .max = 100.0f}),
+    tokenField<&SkinTokens::strokeWidth>(
+        {.name = "strokeWidth", .doc = "A control's border width (dp); 0: none.", .min = 0.0f, .max = 8.0f}),
+    tokenField<&SkinTokens::focusStrokeWidth>(
+        {.name = "focusStrokeWidth",
+         .doc = "The keyboard focus rectangle's outer stroke width (dp); 0: none.",
+         .min = 0.0f,
+         .max = 8.0f}),
+    tokenField<&SkinTokens::focusOffset>({.name = "focusOffset",
+                                          .doc = "How far the focus rectangle lies outside the control (dp).",
+                                          .min = 0.0f,
+                                          .max = 16.0f}),
+    tokenField<&SkinTokens::inputUnderline>(
+        {.name = "inputUnderline",
+         .kind = TokenKind::Bool,
+         .doc = "Whether inputs carry an accent underline at their bottom edge when focused."}),
+    tokenField<&SkinTokens::inputUnderlineWidth>(
+        {.name = "inputUnderlineWidth", .doc = "The focused input underline's width (dp).", .min = 0.0f, .max = 8.0f}),
+    tokenField<&SkinTokens::buttonFill>(
+        {.name = "buttonFill",
+         .kind = TokenKind::Enum,
+         .doc = "How accent buttons (`filled`, `tonal`) are drawn: `\"filled\"` or `\"outline\"`.",
+         .choices = buttonFillNames}),
+    tokenField<&SkinTokens::paddingX>(
+        {.name = "paddingX", .doc = "The horizontal padding inside controls (dp).", .min = 0.0f, .max = 100.0f}),
+    tokenField<&SkinTokens::gap>({.name = "gap",
+                                  .doc = "The gap between a control's parts (dp): icon and label, label and glyph.",
+                                  .min = 0.0f,
+                                  .max = 100.0f}),
+    tokenField<&SkinTokens::iconSize>(
+        {.name = "iconSize", .doc = "The size of icons inside controls (dp).", .min = 8.0f, .max = 64.0f}),
+    tokenField<&SkinTokens::density>(
+        {.name = "density",
+         .doc = "Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy.",
+         .min = 0.5f,
+         .max = 2.0f}),
 };
+
+constexpr std::array<TokenSpec, sharedFields.size()> sharedSpecs = tokenSpecs(sharedFields);
+
+/// `"a"`, `"a" or "b"`, `one of "a", "b", "c"`.
+std::string choiceList(std::span<const std::string_view> choices) {
+    std::string out;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (i > 0) out += choices.size() == 2 ? " or " : ", ";
+        out += std::format("\"{}\"", choices[i]);
+    }
+    return choices.size() > 2 ? "one of " + out : out;
+}
+
+std::optional<int> choiceIndex(const TokenSpec& spec, std::string_view name) {
+    const auto it = std::ranges::find(spec.choices, name);
+    if (it == spec.choices.end()) return std::nullopt;
+    return static_cast<int>(it - spec.choices.begin());
+}
+
+/// "#RRGGBBAA", always eight digits.
+std::string tokenColorHex(Color c) {
+    c = clampColor(c);
+    const auto b = [](float x) { return static_cast<unsigned>(std::lround(x * 255.0f)); };
+    return std::format("#{:02X}{:02X}{:02X}{:02X}", b(c.r), b(c.g), b(c.b), b(c.a));
+}
 
 } // namespace
 
-std::span<const TokenInfo> tokenInfos() { return infos; }
+std::span<const TokenField<SkinTokens>> sharedTokenFields() { return sharedFields; }
+std::span<const TokenSpec> sharedTokenSpecs() { return sharedSpecs; }
 
-const TokenInfo* findToken(std::string_view name) {
-    const auto it = std::ranges::find(infos, name, &TokenInfo::name);
-    return it == std::ranges::end(infos) ? nullptr : &*it;
+const TokenSpec* findToken(std::span<const TokenSpec> specs, std::string_view name) {
+    const auto it = std::ranges::find(specs, name, &TokenSpec::name);
+    return it == specs.end() ? nullptr : &*it;
 }
 
-std::string tokenProblem(std::string_view name, const TokenValue& value) {
-    const TokenInfo* info = findToken(name);
-    if (!info) return "unknown token";
-    switch (info->kind) {
+const TokenSpec* findToken(std::string_view name) { return findToken(sharedSpecs, name); }
+
+std::string tokenValueProblem(const TokenSpec& spec, const TokenValue& value) {
+    switch (spec.kind) {
     case TokenKind::Number: {
         const float* v = std::get_if<float>(&value);
-        const std::string range = std::format("expected a number in {}..{}", info->min, info->max);
-        if (!v || !std::isfinite(*v) || *v < info->min || *v > info->max) return range;
+        if (!v || !std::isfinite(*v) || *v < spec.min || *v > spec.max)
+            return std::format("expected a number in {}..{}", spec.min, spec.max);
         return {};
     }
     case TokenKind::Bool:
         return std::holds_alternative<bool>(value) ? std::string{} : std::string{"expected a boolean"};
-    case TokenKind::ButtonFill: {
+    case TokenKind::Enum: {
         const std::string* s = std::get_if<std::string>(&value);
-        return s && buttonFillFromName(*s) ? std::string{} : std::string{R"(expected "filled" or "outline")"};
+        return s && choiceIndex(spec, *s) ? std::string{} : "expected " + choiceList(spec.choices);
+    }
+    case TokenKind::Color: {
+        const std::string* s = std::get_if<std::string>(&value);
+        if (!s) return R"(expected a color: "#RRGGBB[AA]", a role, "role/alpha" or {r, g, b, a})";
+        const std::string problem = colorSpecProblem(*s);
+        return problem.empty() ? problem : "invalid color: " + problem;
     }
     }
     return {};
 }
 
+std::string tokenProblem(std::string_view name, const TokenValue& value) {
+    const TokenSpec* spec = findToken(name);
+    return spec ? tokenValueProblem(*spec, value) : std::string{"unknown token"};
+}
+
+std::optional<TokenResolved> resolveToken(const TokenSpec& spec, const TokenValue& value, const Scheme& scheme) {
+    if (!tokenValueProblem(spec, value).empty()) return std::nullopt;
+    switch (spec.kind) {
+    case TokenKind::Number: return std::get<float>(value);
+    case TokenKind::Bool: return std::get<bool>(value);
+    case TokenKind::Enum: return *choiceIndex(spec, std::get<std::string>(value));
+    case TokenKind::Color:
+        if (const std::optional<Color> c = resolveColor(std::get<std::string>(value), scheme)) return *c;
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+TokenValue tokenValueOf(const TokenSpec& spec, const TokenResolved& value) {
+    if (const float* f = std::get_if<float>(&value)) return *f;
+    if (const bool* b = std::get_if<bool>(&value)) return *b;
+    if (const Color* c = std::get_if<Color>(&value)) return tokenColorHex(*c);
+    const int i = std::get<int>(value);
+    return i >= 0 && static_cast<std::size_t>(i) < spec.choices.size()
+               ? std::string{spec.choices[static_cast<std::size_t>(i)]}
+               : std::string{};
+}
+
 SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides) {
     for (const TokenOverride& o : overrides) {
-        if (!tokenProblem(o.name, o.value).empty()) continue;
-        const TokenInfo& info = *findToken(o.name);
-        if (const auto* f = std::get_if<float SkinTokens::*>(&info.member))
-            base.*(*f) = std::get<float>(o.value);
-        else if (const auto* b = std::get_if<bool SkinTokens::*>(&info.member))
-            base.*(*b) = std::get<bool>(o.value);
-        else
-            base.*std::get<ButtonFill SkinTokens::*>(info.member) = *buttonFillFromName(std::get<std::string>(o.value));
+        const auto it = std::ranges::find(sharedFields, o.name, [](const auto& f) { return f.spec.name; });
+        if (it == sharedFields.end()) continue;
+        // Shared tokens have no colors: no scheme is needed to resolve them.
+        if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, Scheme{})) it->set(base, *v);
     }
     return base;
 }
 
 std::optional<ButtonFill> buttonFillFromName(std::string_view name) {
-    if (name == "filled") return ButtonFill::Filled;
-    if (name == "outline") return ButtonFill::Outline;
+    if (name == buttonFillNames[0]) return ButtonFill::Filled;
+    if (name == buttonFillNames[1]) return ButtonFill::Outline;
     return std::nullopt;
 }
 

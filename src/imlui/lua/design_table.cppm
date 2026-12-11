@@ -77,7 +77,7 @@ constexpr std::array<std::string_view, 14> designFieldNames{
     "modes", "seed",   "shape", "spacing", "style", "tokens", "type",
 };
 constexpr std::array<std::string_view, 2> modeNames{"dark", "light"};
-constexpr std::array<std::string_view, 3> modeFieldNames{"colors", "imgui", "seed"};
+constexpr std::array<std::string_view, 4> modeFieldNames{"colors", "imgui", "seed", "tokens"};
 constexpr std::array<std::string_view, 3> typeFieldNames{"lineHeight", "size", "weight"};
 
 /// The Lua designs' names, in the order they were first registered. A name C++ took since (registerSkin() of that
@@ -152,9 +152,16 @@ void setEntry(std::vector<std::pair<std::string, Value>>& entries, const std::st
     entries.emplace_back(name, std::move(value));
 }
 
-/// `seed`, `colors` and `imgui` of the table at `idx` (a design's own or a mode's section of its `modes`).
-DesignColors readDesignColors(lua::State* state, int idx, std::string_view where) {
-    DesignColors out;
+/// What a design table's tokens are checked against: the design being made (its skin's tokens), its name and skin's.
+struct DesignTokenTarget {
+    const Design& design;
+    std::string_view name;
+    std::string_view skin;
+};
+
+/// `seed`, `colors`, `imgui` and `tokens` of the table at `idx` (a design's own or a mode's section of its `modes`).
+DesignSection readDesignSection(lua::State* state, int idx, std::string_view where, const DesignTokenTarget& target) {
+    DesignSection out;
     if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
         std::string problem;
         if (const std::optional<std::string> spec = colorSpecAt(state, lua::gettop(state), problem))
@@ -165,51 +172,61 @@ DesignColors readDesignColors(lua::State* state, int idx, std::string_view where
     lua::pop(state);
     readColorSpecs(state, idx, ColorSpecKind::Roles, where, out.roles);
     readColorSpecs(state, idx, ColorSpecKind::Imgui, where, out.imgui);
+    readTokens(state, idx, where, target.design, target.name, target.skin, out.tokens);
     return out;
 }
 
-/// `over`'s entries set in `colors`, and removed from `modes` (the base's mode sections): a value both modes share
+/// `over`'s entries set in `section`, and removed from `modes` (the base's mode sections): a value both modes share
 /// wins over a mode's own of the base, as the design's both-mode value comes after the base's in the precedence.
-void mergeDesignColors(DesignColors& colors, const DesignColors& over, std::initializer_list<DesignColors*> modes) {
+void mergeDesignSection(DesignSection& section, const DesignSection& over,
+                        std::initializer_list<DesignSection*> modes) {
     if (!over.seed.empty()) {
-        colors.seed = over.seed;
-        for (DesignColors* m : modes)
+        section.seed = over.seed;
+        for (DesignSection* m : modes)
             m->seed.clear();
     }
     for (const auto& [name, spec] : over.roles) {
-        setEntry(colors.roles, name, spec);
-        for (DesignColors* m : modes)
+        setEntry(section.roles, name, spec);
+        for (DesignSection* m : modes)
             std::erase_if(m->roles, [&](const auto& e) { return e.first == name; });
     }
     for (const auto& [name, spec] : over.imgui) {
-        setEntry(colors.imgui, name, spec);
-        for (DesignColors* m : modes)
+        setEntry(section.imgui, name, spec);
+        for (DesignSection* m : modes)
             std::erase_if(m->imgui, [&](const auto& e) { return e.first == name; });
+    }
+    for (const TokenOverride& o : over.tokens) {
+        std::erase_if(section.tokens, [&](const TokenOverride& e) { return e.name == o.name; });
+        section.tokens.push_back(o);
+        for (DesignSection* m : modes)
+            std::erase_if(m->tokens, [&](const TokenOverride& e) { return e.name == o.name; });
     }
 }
 
 /// The section `key` ("light" or "dark") of the `modes` table at `idx`, over the design's section of that mode.
-void readModeSection(lua::State* state, int idx, const char* key, std::string_view where, DesignColors& mode) {
+void readModeSection(lua::State* state, int idx, const char* key, std::string_view where,
+                     const DesignTokenTarget& target, DesignSection& mode) {
     const std::string at = std::format("{}.modes.{}", where, key);
     const lua::Type type = lua::getfield(state, idx, key);
     if (type == lua::Type::Table) {
         const int section = lua::gettop(state);
         reportUnknownFields(state, section, modeFieldNames, at);
-        mergeDesignColors(mode, readDesignColors(state, section, at), {});
+        mergeDesignSection(mode, readDesignSection(state, section, at, target), {});
     } else if (type != lua::Type::Nil) {
-        reportError(std::format("{}: expected a table {{ seed = ..., colors = {{ ... }}, imgui = {{ ... }} }}", at));
+        reportError(std::format(
+            "{}: expected a table {{ seed = ..., colors = {{ ... }}, imgui = {{ ... }}, tokens = {{ ... }} }}", at));
     }
     lua::pop(state);
 }
 
-/// `modes = { light = { ... }, dark = { ... } }`: each mode's own seed, colors and ImGui colors.
-void readModes(lua::State* state, int idx, std::string_view where, Design& d) {
+/// `modes = { light = { ... }, dark = { ... } }`: each mode's own seed, colors, ImGui colors and tokens.
+void readModes(lua::State* state, int idx, std::string_view where, const DesignTokenTarget& target, Design& d) {
     const lua::Type type = lua::getfield(state, idx, "modes");
     if (type == lua::Type::Table) {
         const int modes = lua::gettop(state);
         reportUnknownFields(state, modes, modeNames, std::format("{}.modes", where));
-        readModeSection(state, modes, "light", where, d.light);
-        readModeSection(state, modes, "dark", where, d.dark);
+        readModeSection(state, modes, "light", where, target, d.light);
+        readModeSection(state, modes, "dark", where, target, d.dark);
     } else if (type != lua::Type::Nil) {
         reportError(std::format("{}.modes: expected a table {{ light = {{ ... }}, dark = {{ ... }} }}, got '{}'", where,
                                 toDisplayString(state, -1)));
@@ -299,9 +316,9 @@ void readDesignFonts(lua::State* state, int idx, std::string_view where, std::st
         if (exists(key, file)) fonts.named.insert_or_assign(key, file);
 }
 
-/// The Design the table at `idx` makes on `base` (a copy of its Design).
+/// The Design the table at `idx` makes on `base` (a copy of its Design), drawn by skin `skinName`.
 Design designFromTable(lua::State* state, int idx, std::string_view name, const std::string& baseName,
-                       std::string_view script) {
+                       std::string_view skinName, std::string_view script) {
     const std::string where = std::format("registerDesign('{}')", name);
     Design d = designFor(baseName);
     d.base = baseName;
@@ -314,18 +331,13 @@ Design designFromTable(lua::State* state, int idx, std::string_view name, const 
         reportError(std::format("{}.label: expected a string, got '{}'", where, toDisplayString(state, -1)));
     lua::pop(state);
 
-    // Colors: both modes' over the base's (and over the base's mode sections), then each mode's section.
-    mergeDesignColors(d.colors, readDesignColors(state, idx, where), {&d.light, &d.dark});
-    readModes(state, idx, where, d);
+    // Colors and tokens: both modes' over the base's (and over the base's mode sections), then each mode's section.
+    // The tokens are checked against the base's skin's (the design draws with it); kept as data, over the base's
+    // computed defaults (Design::tokens, its skin's TokenSchema), so the design can be listed (tokensOf()).
+    const DesignTokenTarget target{d, name, skinName};
+    mergeDesignSection(d.both, readDesignSection(state, idx, where, target), {&d.light, &d.dark});
+    readModes(state, idx, where, target, d);
     readDefaultMode(state, idx, where, d);
-
-    // Tokens: the base's function, with the table's over what it gives.
-    std::vector<TokenOverride> tokens;
-    readTokens(state, idx, where, tokens);
-    if (!tokens.empty())
-        d.tokens = [base = std::move(d.tokens), tokens = std::move(tokens)](const Theme& t) {
-            return applyTokenOverrides(base ? base(t) : SkinTokens{}, tokens);
-        };
 
     if (lua::getfield(state, idx, "shape") == lua::Type::Table) {
         Theme::Shape shape = d.shape.value_or(Theme::Shape{});
@@ -403,7 +415,7 @@ std::expected<void, std::string> registerLuaDesign(lua::State* state, int idx, s
     if (baseChainHas(baseName, name))
         return std::unexpected{std::format("{}.base: '{}' {}; a design can't be its own ancestor", where, baseName,
                                            baseName == name ? "is this design" : std::format("is built on '{}'", name))};
-    Design design = designFromTable(state, idx, name, baseName, script);
+    Design design = designFromTable(state, idx, name, baseName, *skinName, script);
     addLuaDesign(std::string{name}, std::move(design), *skinName, source);
     return {};
 }
