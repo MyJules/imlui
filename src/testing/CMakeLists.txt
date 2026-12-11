@@ -15,6 +15,7 @@
 #   imlui.testing.files           mountTestingFiles(): the files below (defined by the files targets, files.cpp)
 #   imlui.testing.leak_metrics    the leak suite's counters (ImGui, imlui's memory stats, Lua) and their allowances
 #   imlui.testing.contrast        WCAG 2 contrast, and every glyph of a frame with the color under it
+#   imlui.testing.draw_signature  drawListSignature(): what a draw list draws as one number (the kit's token checks)
 #   imlui.testing.skin_tests      the skin test kit: the checks every skin runs (imlui_add_skin_tests,
 #                                 cmake/ImluiSkinTests.cmake, makes a GoogleTest program of them with
 #                                 skin_tests_main.cpp)
@@ -44,6 +45,7 @@ target_sources(imlui_testing_core
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
         FILES imlui/testing.cppm
               imlui/testing/contrast.cppm
+              imlui/testing/draw_signature.cppm
               imlui/testing/expected_errors.cppm
               imlui/testing/files.cppm
               imlui/testing/headless_frame.cppm
