@@ -99,6 +99,22 @@ TEST(DesignIsolation, OnlyTheFluentFolderKnowsTheFluentDesign) { expectIsolated(
 
 TEST(DesignIsolation, OnlyTheMaterialFolderKnowsTheMaterialDesign) { expectIsolated(design("material")); }
 
+// The designs from Lua and a theme's starting values are design-neutral too: the files that build and apply them are
+// walked (no allowed entry) and name neither design.
+TEST(DesignIsolation, LuaDesignsNameNoDesign) {
+    const fs::path src{IMLUI_SOURCE_DIR};
+    for (const std::string rel : {"imlui/lua/design_table.cppm", "imlui/theme/theme_for.cppm"}) {
+        ASSERT_TRUE(fs::is_regular_file(src / rel)) << rel;
+        std::ifstream in{src / rel};
+        std::string line;
+        for (int n = 1; std::getline(in, line); ++n)
+            for (const BuiltInDesign& d : designs()) {
+                EXPECT_FALSE(d.allowed.contains(rel)) << rel;
+                EXPECT_FALSE(names(d, line)) << rel << ":" << n << " names " << d.name << ": " << line;
+            }
+    }
+}
+
 // Every allowed file exists: a stale entry would let a new file of that name through.
 TEST(DesignIsolation, EveryAllowedFileExists) {
     const fs::path src{IMLUI_SOURCE_DIR};

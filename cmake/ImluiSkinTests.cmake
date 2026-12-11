@@ -2,14 +2,18 @@
 # so does the installed package's imluiConfig.cmake, so an app or a third party that makes a skin calls it after
 # add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
-#   imlui_add_skin_tests(<target> SKINS <skin>... [ICONS <pack>...] [LABELS <label>...] [SOURCES <file>...])
+#   imlui_add_skin_tests(<target> SKINS <skin>... [DESIGNS <lua-file>...] [ICONS <pack>...] [LABELS <label>...]
+#                        [SOURCES <file>...])
 #
 #     Makes the executable <target>: a GoogleTest program that runs every check of the skin test kit
 #     (imlui.testing.skin_tests, in imlui::testing) on each skin SKINS names, a test per check and skin,
 #     `SkinTest.<Check>/<skin>` (its main() is skin_tests_main.cpp, shipped with these helpers). The program links those
 #     skins (imlui_set_skins: each a name declared with imlui_skin or imlui_add_skin, imlui's `material` and `fluent` or
 #     the app's own) and each is tested; the checks that switch between skins (SkinSwitch) go through all of them, so
-#     name together the skins an app ships together. ICONS: the icon packs it links besides its skins', as
+#     name together the skins an app ships together. DESIGNS: Lua scripts that register designs (`registerDesign`,
+#     docs/theming.md "Designs from Lua"), relative to the current source folder: the program runs them first (each
+#     with its folder at app:/), and checks every design they register as a skin, `SkinTest.<Check>/<design>`; the
+#     designs' bases must be among SKINS. ICONS: the icon packs it links besides its skins', as
 #     imlui_set_skins' ICONS. SOURCES: more sources of the program (none needed). The executable links imlui::testing
 #     and GoogleTest: imlui's (imlui::gtest), else the project's GTest::gtest.
 #
@@ -27,7 +31,7 @@ else()
 endif()
 
 function(imlui_add_skin_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;ICONS;LABELS;SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;DESIGNS;ICONS;LABELS;SOURCES")
     set(caller "imlui_add_skin_tests(${target})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -48,8 +52,23 @@ function(imlui_add_skin_tests target)
     else()
         message(FATAL_ERROR "${caller}: no GoogleTest (imlui::gtest, or the project's GTest::gtest)")
     endif()
+    set(designs "")
+    foreach(design IN LISTS arg_DESIGNS)
+        cmake_path(ABSOLUTE_PATH design BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE OUTPUT_VARIABLE file)
+        if(NOT EXISTS ${file})
+            message(FATAL_ERROR "${caller}: DESIGNS names ${design}, which doesn't exist (${file})")
+        endif()
+        list(APPEND designs ${file})
+    endforeach()
     get_property(main GLOBAL PROPERTY IMLUI_SKIN_TESTS_MAIN)
     add_executable(${target} ${main} ${arg_SOURCES})
+    if(designs)
+        # '?' between the files (no file name on Windows has one): a ';' would split the definition, and a '|' is a pipe to
+        # the shell that runs the compiler. The program reruns when a script changes (it reads
+        # them at its start), not rebuilt.
+        list(JOIN designs "?" joined)
+        target_compile_definitions(${target} PRIVATE "IMLUI_SKIN_TEST_DESIGNS=\"${joined}\"")
+    endif()
     target_link_libraries(${target} PRIVATE imlui::testing ${gtest})
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         imlui_set_skins(${target} ${arg_SKINS} ICONS ${arg_ICONS})

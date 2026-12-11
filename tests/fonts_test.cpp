@@ -141,7 +141,7 @@ TEST_F(FontsTest, NoBuiltinFacesDrawWithImGuisDefaultFont) {
     const Design& design = designFor(defaultDesign());
     struct Restore {
         const Design& design;
-        ~Restore() { setBuiltinFaces(design.regularFont, design.mediumFont); }
+        ~Restore() { setBuiltinFaces(design.fonts.regular, design.fonts.medium); }
     } restore{design};
     const FontSet none;
     setBuiltinFaces("", "");
@@ -160,7 +160,7 @@ TEST_F(FontsTest, NoBuiltinFacesDrawWithImGuisDefaultFont) {
     EXPECT_EQ(regularFace(), fallback);
 
     // (Loaded again: the two sets before didn't need them, so the library let them go.)
-    setBuiltinFaces(design.regularFont, design.mediumFont);
+    setBuiltinFaces(design.fonts.regular, design.fonts.medium);
     useFontSet(none);
     EXPECT_NE(regularFace(), fallback);
     EXPECT_NE(mediumFace(), regularFace());

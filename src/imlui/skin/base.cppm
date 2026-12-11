@@ -197,7 +197,7 @@ public:
 
     /// The skin's metrics, what its controls draw with. Here: designTokens(theme()), the tokens of the theme's design
     /// with the theme's `tokens` overrides. MaterialSkin makes them its controls' tokens for each call, so a subclass
-    /// overriding tokens() restyles them too. FluentSkin: fluent::tokensFor(theme()).
+    /// overriding tokens() restyles them too. FluentSkin draws with them too.
     [[nodiscard]] virtual const SkinTokens& tokens() const;
 
     // Element chrome: what elements draw themselves around the controls (bars, window backgrounds, table rules). Sizes

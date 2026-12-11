@@ -632,11 +632,11 @@ function windowNormalSize() end
 
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
----@field design? "material"|"fluent"|string The skin that draws the controls: one the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or one it registered in C++ (`registerSkin`). Default: the first skin SKINS names. An unknown name reports an error, listing the registered ones, and keeps the default.
+---@field design? "material"|"fluent"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
 ---@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic"|"material" How ImGui's own style is set: from the design (default `"design"`; `"material"` is its old name, still read) or a stock ImGui style.
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
----@field dark? boolean|"system" Dark or light scheme (default `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
+---@field dark? boolean|"system" Dark or light scheme (default: the design's `dark`, its default mode, else `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
 ---@field dynamicColor? boolean Android 12+: the scheme from the system's dynamic color palettes (the wallpaper's colors); elsewhere `seed` makes it (default `false`).
 ---@field spacing? number Base spacing unit in dp (default 8).
 ---@field fontScale? number Multiplies every text size, 0.25 to 4 (default 1).
@@ -678,6 +678,59 @@ function scheme() end
 ---@param t ThemeTable
 ---@return Scheme
 function schemeFor(t) end
+
+---A design's colors for both modes, or for one (`modes.light`, `modes.dark`): color specs whose roles are the generated
+---scheme's.
+---@class DesignColors
+---@field seed? Color The seed of a theme with the design and no `seed` of its own.
+---@field colors? table<string, Color> Color role overrides.
+---@field imgui? table<string, Color> Raw `ImGuiCol_*` overrides by name.
+
+---A design's `modes`: the seed and colors of each mode.
+---@class DesignModes
+---@field light? DesignColors The seed and colors in light mode, over the ones for both.
+---@field dark? DesignColors The seed and colors in dark mode, over the ones for both.
+
+---A text style of a design's type ramp: what `type` changes in its base's.
+---@class DesignTextStyle
+---@field size? number The size in dp (1..512).
+---@field lineHeight? number dp from one line's top to the next one's; 0: the size (0..1024).
+---@field weight? "regular"|"medium"
+
+---A design table (docs/theming.md, Designs from Lua): `registerDesign(name, t)`. Every field but `base` is optional; a
+---theme with the design starts from them and its own values win.
+---@class DesignTable: DesignColors
+---@field base string The design it is built on, registered before it: a skin (`"material"`, `"fluent"`) or a Lua design. Its skin draws the controls; the new design is a copy of it with this table's values over it.
+---@field label? string What `designs()` lists (default: the name).
+---@field dark? boolean|"system" The design's default mode: the mode of a theme with no `dark` of its own.
+---@field modes? DesignModes Each mode's seed and colors, over the ones for both.
+---@field tokens? ThemeTokens Its metrics, over its base's.
+---@field shape? table<string, number> The shape scale a theme starts from: `extraSmall`, `small`, `medium`, `large`, `extraLarge`.
+---@field spacing? number The spacing a theme starts from.
+---@field type? table<string, DesignTextStyle> Its type ramp: changes of its base's text styles, by name (`bodyMedium`).
+---@field fonts? table<string, string|string[]> Its fonts by resource name (relative ones to the registering script): `regular`, `medium`, `fallback`, named fonts; a theme's win, each on its own.
+---@field icons? table<string, string> Icon aliases, under the theme's.
+---@field style? table<string, number|number[]> Raw `ImGuiStyle` overrides, under the theme's.
+
+---Registers design `name` (a letter, then letters, digits, `_` or `-`), built on `t.base`: a snapshot of that design
+---with `t` over it, drawn by its skin. `theme { design = name }` picks it. Registering the design of the theme in effect
+---again makes the theme again. A field's problem is reported and the field skipped; a bad name, a `t` that isn't a
+---table, an unknown base, a base built on `name` or a C++ design's name is an error and registers nothing. The script's designs go with it on
+---a reload.
+---@param name string
+---@param t DesignTable
+function registerDesign(name, t) end
+
+---A design a theme can name.
+---@class DesignInfo
+---@field name string
+---@field label string Its label, else its name.
+---@field base? string The design it was built on; nil for a skin.
+---@field skin string The skin that draws it.
+
+---Every name `theme { design = ... }` accepts, sorted by name: the skins and the designs registered from Lua.
+---@return DesignInfo[]
+function designs() end
 
 ---One of Android's system tonal palettes, by its stop names: `[0]` (tone 100, white), `[10]`, `[50]`, `[100]`, ...,
 ---`[900]`, `[1000]` (tone 0, black), each `"#RRGGBB"`.
@@ -1079,6 +1132,9 @@ function culling() end
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
 ---@field skins fun(): string[]
+---@field registerDesign fun(name: string, t: DesignTable, script?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name of the registering script; relative font names resolve against its folder.
+---@field designs fun(): DesignInfo[]
+---@field designFollowsSystem fun(name?: string): boolean Whether design `name` (nil: the default one) gives a theme with no `dark` the OS's mode.
 ---@field iconPacks fun(): string[]
 ---@field hasIcon fun(name: string): boolean
 ---@field systemColors fun(): SystemColors
@@ -1235,6 +1291,8 @@ ui.windowNormalSize = windowNormalSize
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
+ui.registerDesign = registerDesign
+ui.designs = designs
 ui.systemColors = systemColors
 ui.themeState = themeState
 ui.dateLocale = dateLocale

@@ -30,7 +30,8 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.tt
 /// borderRadiusXLarge 8dp overlays, strokeWidthThin 1dp strokes, a strokeWidthThick 2dp focus stroke at the control's
 /// edge, spacingHorizontalM 12dp padding, 20dp icons.
 [[nodiscard]] SkinTokens tokens();
-/// The tokens FluentSkin draws with under `t`: tokens() with `t.tokens` applied.
+/// tokens() with `t.tokens` applied: what FluentSkin draws with under the design "fluent" itself (it draws with
+/// designTokens(t), so a design built on Fluent's draws with that design's tokens).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
 /// The colors FluentSkin draws with under `t`: colorsFor(keyColor(t), t.dark).
 [[nodiscard]] Colors colorsFor(const Theme& t);
@@ -85,7 +86,7 @@ const TypeScale& typeScale() { return ramp; }
 
 void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
     applySchemeStyle(t, st);
-    const SkinTokens k = tokensFor(t);
+    const SkinTokens k = designTokens(t);
     const Colors c = colorsFor(t);
     const float pad = k.paddingX * k.density;
     // ImGui's frame height is the font size (16dp base, times fontScale) plus twice FramePadding.y.
@@ -167,11 +168,12 @@ void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
 
 Design design() {
     Design d;
-    d.seed = webBrandKey;
+    d.label = "Fluent";
+    d.colors.seed = toHex(webBrandKey);
     d.tokens = [](const Theme&) { return tokens(); };
     d.typeScale = typeScale();
-    d.regularFont = regularFont;
-    d.mediumFont = mediumFont;
+    d.fonts.regular = regularFont;
+    d.fonts.medium = mediumFont;
     // Fluent UI System Icons: the pack imlui_icons_fluent (src/imlui/icons/fluent/), which a program that chooses
     // this skin links with it (imlui_add_skin's ICONS).
     d.iconPack = "fluent";

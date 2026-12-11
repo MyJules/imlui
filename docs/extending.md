@@ -2218,7 +2218,9 @@ theme { design = "square" }
   theme at the start of a frame, never in the middle of one, and the layouts measure the new sizes on that frame.
   `registerSkin` before `engine.run()`; registering later (or replacing a name, `"material"` included) takes effect
   from the next frame, never in the middle of one: replacing the active design's skin makes it again from the new
-  factory, while registering another name leaves the active instance alone. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
+  factory, while registering another name leaves the active instance alone. Registering a skin under the name of a
+  design a script registered (`registerDesign`) takes the name: the Lua design goes, and a reload doesn't clear the
+  skin's. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
   built in C++ with an unknown `design` draws the default design, the first skin the build chose (and logs a
   warning).
 - **Use the drawing helpers.** `draw::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `widgets::scheme()`,
@@ -2337,8 +2339,9 @@ import imlui.skin.material;
 
 imlui::Design squareDesign() {
     imlui::Design d;
-    // Seed: a Lua theme with this design and no `seed` starts from it (a theme's `seed` still wins).
-    d.seed = imlui::parseHex("#00696D");
+    d.label = "Square"; // what Lua's designs() lists
+    // Seed: a Lua theme with this design and no `seed` starts from it (a theme's `seed` still wins). A color spec.
+    d.colors.seed = "#00696D";
     // Tokens under a theme, before its `tokens` overrides: what the skin's tokens() and the ImGui style read.
     d.tokens = [](const imlui::Theme&) {
         imlui::SkinTokens k = imlui::material::tokens();
@@ -2351,8 +2354,8 @@ imlui::Design squareDesign() {
     d.typeScale[static_cast<std::size_t>(imlui::TextStyle::BodyMedium)].lineHeight = 18.0f;
     // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: the built-in faces, the default
     // design's; Material's are imlui::material::regularFont and mediumFont, Roboto in the Material skin's files).
-    d.regularFont = "app:/fonts/Inter-Regular.ttf";
-    d.mediumFont = "app:/fonts/Inter-Medium.ttf";
+    d.fonts.regular = "app:/fonts/Inter-Regular.ttf";
+    d.fonts.medium = "app:/fonts/Inter-Medium.ttf";
     // Icons: the icon pack a plain name tries first. SquareSkin keeps Material's controls, which draw Material
     // Icons' names (Skin::iconNames()), so "material". An app's own icons can come from a pack of its own, after the
     // linked ones ("Adding an icon pack"): `icon = "gear"`, or "square:gear".
@@ -2377,12 +2380,24 @@ int main(int argc, char** argv) {
 
 | `Design` member | What it does | Empty / default (neutral) | Material's (`material::design()`) |
 |---|---|---|---|
-| `seed` | the seed of a Lua theme with the design and no `seed` | the `Theme`'s own | `material::seed`, `#6750A4` |
+| `base`, `label` | the design it was built on (a Lua design's `base`), the name a settings page shows (`designNames()`, Lua's `designs()`) | none (made in C++), the name | none, `"Material"` |
+| `colors`, `light`, `dark` | `DesignColors`: a seed, color role overrides and raw ImGui colors as color specs (text), for both modes and for each (a Lua design's top-level values and its `modes.light`, `modes.dark`); a theme made from the design (`themeFor(design, dark)`, a Lua theme) starts from them, the mode's over both | none: the `Theme`'s own seed and generated scheme | `colors.seed` `#6750A4` (`material::seed`) |
+| `mode` | the mode (`DesignMode::Light`, `Dark`, `System`) of a Lua theme with no `dark` | dark | none |
+| `shape`, `spacing` | the shape scale and spacing a theme made from the design starts from | the `Theme`'s own | none |
 | `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
 | `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `baseTypeScale()`: 16dp Regular | `material::typeScale()` |
-| `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`); the default design's are the built-in faces, what an unset or failing face draws with | the built-in faces (the default design's; none: ImGui's own default font) | `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) |
+| `fonts` | a `FontSet`: resource names of the Regular and Medium faces, fallbacks and named fonts, under the theme's `fonts` key by key (`designFonts(theme)`); the default design's faces are the built-in faces, what an unset or failing face draws with | the built-in faces (the default design's; none: ImGui's own default font) | `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) |
 | `iconPack` | the name of the [icon pack](theming.md#icons) a plain icon name tries first; the app's other linked packs follow | none first: the packs in their order | `"material"` (Material Icons) |
+| `icons` | icon aliases (`IconAlias`), under the theme's `icons` | none | none |
 | `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `material::applyImGuiStyle` (that plus the tokens) are there to start from | `applySchemeStyle` | `material::applyImGuiStyle` |
+| `style` | raw `ImGuiStyle` overrides after `imguiStyle` (every preset), under the theme's `style` | none | none |
+
+The starting values (`colors`, `light`, `dark`, `mode`, `shape`, `spacing`) are read when a theme is made from the
+design: a Lua `theme { design = name }`, or `themeFor(name, dark)` (`imlui.theme.theme_for`) in C++. A C++ `Theme`
+that only sets `design` gets the other parts, not these. A script can build a design on a registered one without
+C++, with `registerDesign(name, { base = ..., ... })`: [Designs from Lua](theming.md#designs-from-lua). It is a
+`Design` like this one, a copy of its base's with the table's values over it, and its name is an alias of its base's
+skin (`registerSkinAlias(name, base)`, `skinOf(name)`; `designNames()` lists the skins and the aliases).
 
 - **Your skin's own colors** come from the theme: the scheme's roles (`widgets::scheme()`), or a palette of your own
   made from `keyColor(theme())` (the seed, or a `primary` override), as Fluent's brand ramp is. Keep it in the skin's
@@ -2755,7 +2770,7 @@ skeleton.
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
 | `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `RenderHost::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |
-| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`) ([Registering a design](#registering-a-design)) |
+| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`, `skinOf`, `designNames`, `registerSkinAlias` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`), `themeFor` (`imlui.theme.theme_for`) ([Registering a design](#registering-a-design)) |
 
 `Engine` forwards `registerType<T>(name)` and both `registerSingleton(name, obj)` overloads to its registry, which
 `types()` returns. All of these come with `import imlui;`.

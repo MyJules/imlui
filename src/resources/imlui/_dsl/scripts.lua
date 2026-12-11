@@ -71,7 +71,11 @@ end
 --- theme in effect is made again from its table when it follows them (dark = "system", dynamicColor = true).
 function ui.__systemColors()
     local t = ui.__theme
-    if type(t) == "table" and (t.dark == "system" or t.dynamicColor == true) then applyTheme(t, ui.__themeScript) end
+    if type(t) ~= "table" then return end
+    -- No `dark` of its own: the design's default mode, which may be the OS's (a Lua design's dark = "system").
+    local follows = t.dark == "system" or t.dynamicColor == true
+        or (t.dark == nil and native.designFollowsSystem(type(t.design) == "string" and t.design or nil))
+    if follows then applyTheme(t, ui.__themeScript) end
 end
 
 --- What the OS says about the app's colors: { dark = bool or nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] =
@@ -87,6 +91,44 @@ function ui.scheme() return native.scheme() end
 
 --- Scheme a theme table *would* produce, without applying it.
 function ui.schemeFor(t) return native.schemeFor(t) end
+
+--[[
+  ui.registerDesign("ocean", {
+      base = "material",                 -- required: a registered design (a skin, or a Lua design registered before)
+      label = "Ocean",                   -- what designs() lists; default: the name
+      seed = "#006874", colors = { tertiary = "#7A5BA6" }, imgui = { TextSelectedBg = "primary/0.3" },
+      dark = "system",                   -- the mode of a theme with no `dark`: true, false or "system"
+      modes = {                          -- per mode: seed, colors, imgui, over the ones for both
+          light = { colors = { surface = "#F5FAFB" } },
+          dark = { seed = "#4FD8EB", colors = { surface = "#0B1416" }, imgui = { WindowBg = "surface" } },
+      },
+      tokens = { controlRadius = 8 }, shape = { medium = 16 }, spacing = 8,
+      type = { bodyMedium = { size = 15, lineHeight = 22 }, labelLarge = { weight = "regular" } },
+      fonts = { regular = "fonts/Inter-Regular.ttf" }, icons = { close = "material:close_fullscreen" },
+      style = { ScrollbarRounding = 0 },
+  })
+  A design built on `base`, a snapshot of it (re-registering the base later changes nothing here), drawn by its
+  base's skin; `theme { design = "ocean" }` picks it, the theme's own values over the design's. Registering the
+  design of the theme in effect again applies the theme again. The script's designs go with it on a reload.
+]]
+
+-- Registers design `name` from table `t`. Relative font names resolve against the folder of `script`; an error of the
+-- call itself (registers nothing) is raised at stack level `level` of the caller.
+local function registerDesign(name, t, script, level)
+    local ok, err = native.registerDesign(name, t, script)
+    if not ok then error(err, level + 1) end
+    -- The theme in effect names it: its seed and roles were made from the design it replaces.
+    local current = ui.__theme
+    if type(current) == "table" and current.design == name then applyTheme(current, ui.__themeScript) end
+end
+
+function ui.registerDesign(name, t)
+    registerDesign(name, t, callingScript(1) or ui.__script or "app:/", 2)
+end
+
+--- Every name `theme { design = ... }` accepts: { { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
+--- "ocean", label = "Ocean", base = "material", skin = "material" }, ... }, sorted by name (skins() lists the skins).
+ui.designs = native.designs
 
 -- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
 -- is gone, so its watcher is an app record (appRecord), not one of the instance (as ui.watch's would be).
@@ -378,6 +420,7 @@ local function scriptUi(script)
         resource = resourceApi(function() return script end),
         Image = function(props) return imageIn(props, script) end,
         theme = function(t) return applyTheme(t, script) end,
+        registerDesign = function(name, t) registerDesign(name, t, script, 2) end,
         themeState = function(a, b)
             local name, init = stateArgs("themeState", a, b)
             return themeStateFor(name, init, script)

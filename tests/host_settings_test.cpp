@@ -5,7 +5,9 @@
 import std;
 import lua;
 import imlui.app.host_settings;
+import imlui.lua.design_table;
 import imlui.lua.errors;
+import imlui.skin.registry;
 import imlui.lua.native;
 import imlui.test.headless_frame;
 import imlui.theme.dpi;
@@ -25,6 +27,7 @@ protected:
 
     ~HostSettingsTest() override {
         // Leave the globals as the other tests expect them: the default theme in effect, culling on.
+        luaui::clearLuaDesigns();
         setTheme(Theme{});
         applyPendingTheme();
         cull::setEnabled(true);
@@ -122,6 +125,37 @@ TEST_F(HostSettingsTest, ZoomIsClamped) {
     EXPECT_FLOAT_EQ(m_settings.zoom(), maxZoom);
     m_settings.setZoom(std::numeric_limits<float>::quiet_NaN());
     EXPECT_FLOAT_EQ(m_settings.zoom(), 1.0f);
+}
+
+// The Lua designs are the script's: a load starts without them (the script registers its own again), and a failed load
+// puts them back, with the theme that named one.
+TEST_F(HostSettingsTest, LuaDesignsGoWithTheScript) {
+    ASSERT_TRUE(load("native.registerDesign('ocean', { base = 'material', seed = '#006874' })\n"
+                     "native.setTheme({ design = 'ocean' })"));
+    applyPendingTheme();
+    EXPECT_TRUE(hasDesign("ocean"));
+    EXPECT_EQ(theme().design, "ocean");
+
+    // A load that fails: the old designs and theme again, not the new script's.
+    EXPECT_FALSE(load("assert(native.registerDesign('reef', { base = 'material' }))\n"
+                      "assert(native.registerDesign('ocean', { base = 'material', seed = '#FF0000' }))\n"
+                      "error('boom')"));
+    EXPECT_TRUE(hasDesign("ocean"));
+    EXPECT_FALSE(hasDesign("reef"));
+    EXPECT_FALSE(skinOf("reef"));
+    EXPECT_EQ(designFor("ocean").colors.seed, "#006874");
+    EXPECT_EQ(luaui::luaDesignNames(), std::vector<std::string>{"ocean"});
+    applyPendingTheme();
+    EXPECT_EQ(theme().design, "ocean");
+
+    // A load that succeeds without registering it: gone, and the theme back to the default design.
+    ASSERT_TRUE(load("local x = 1"));
+    EXPECT_FALSE(hasDesign("ocean"));
+    EXPECT_FALSE(skinOf("ocean"));
+    EXPECT_TRUE(luaui::luaDesignNames().empty());
+    applyPendingTheme();
+    EXPECT_EQ(theme().design, defaultDesign());
+    EXPECT_TRUE(hasDesign("material")); // C++ designs stay
 }
 
 TEST_F(HostSettingsTest, LoadStartsFromTheDefaultTheme) {

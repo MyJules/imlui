@@ -6,6 +6,7 @@
 
 import std;
 
+import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.resources;
 import imlui.skin.fluent;
@@ -79,4 +80,28 @@ TEST(LinkedSkinsTest, LuaListsTheSkins) {
     )"),
               "");
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// skins() lists the skins only; designs() every name a theme accepts, the Lua designs built on the skins included.
+TEST(LinkedSkinsTest, SkinsListsTheSkinsAndDesignsTheDesigns) {
+    test::HeadlessFrame h;
+    luaui::clearErrors();
+    EXPECT_EQ(h.run(R"(
+        registerDesign("night", { base = "fluent", label = "Night", dark = true })
+        local skinsSeen, designsSeen = {}, {}
+        for _, name in ipairs(skins()) do skinsSeen[name] = true end
+        for _, d in ipairs(designs()) do designsSeen[d.name] = d end
+        assert(skinsSeen.material and skinsSeen.fluent and not skinsSeen.night)
+        assert(designsSeen.material.skin == "material" and designsSeen.material.base == nil)
+        assert(designsSeen.fluent.skin == "fluent" and designsSeen.fluent.label == "Fluent")
+        assert(designsSeen.night.skin == "fluent" and designsSeen.night.base == "fluent")
+        assert(designsSeen.night.label == "Night")
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(skinNames(), (std::vector<std::string>{"fluent", "material"}));
+    EXPECT_EQ(designNames().size(), 3u);
+    luaui::clearLuaDesigns();
+    EXPECT_EQ(designNames().size(), 2u);
+    EXPECT_FALSE(skinOf("night"));
 }

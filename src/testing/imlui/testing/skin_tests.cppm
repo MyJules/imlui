@@ -28,6 +28,11 @@
 //     every other skin of the program and back, in light and dark: no script error, no counter of the leak suite's
 //     (imlui.testing.leak_metrics) growing, and every element laid out at the same size once back.
 //
+// Lua designs (imlui_add_skin_tests' DESIGNS: scripts that call registerDesign, loadDesignScripts()) are checked like
+// skins, `SkinTest.<Check>/<design>`: each check runs the scripts first (each one's folder mounted at app:/designs/<n>/),
+// TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch switches between the
+// designs and the skins they are built on too.
+//
 // TODO (roadmap): when a skin can declare tokens of its own, a check that each declared token changes the drawing.
 export module imlui.testing.skin_tests;
 
@@ -38,8 +43,10 @@ import imgui;
 import imlui.calendar;
 import imlui.color;
 import imlui.controls;
+import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.resources;
+import imlui.resources.directory_mount;
 import imlui.skin;
 import imlui.theme.dpi;
 import imlui.theme.font_library;
@@ -86,6 +93,15 @@ struct SkinTest {
 /// The skins a test program checks: the skins it links (imlui_set_skins' list, linkedSkins()), in order.
 [[nodiscard]] std::vector<std::string> skinsUnderTest();
 
+/// Runs the design scripts `files` (Lua files that call registerDesign, imlui_add_skin_tests' DESIGNS), the n-th with
+/// its folder mounted at app:/designs/<n>/ (so its relative font names resolve there, each script's apart), and keeps
+/// them: every check runs them again first, in its own Lua state. Returns the Lua designs they registered, in the
+/// order they registered them, or the first script's error. Main thread only, before the checks run.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+loadDesignScripts(std::vector<std::filesystem::path> files);
+/// The Lua designs a test program checks: loadDesignScripts()'s.
+[[nodiscard]] std::vector<std::string> designsUnderTest();
+
 /// Runs `test` on the registered skin `skin` in a headless frame of its own, its findings in `report`. Never throws: a
 /// check that can't go on (an exception included) is a failure. Main thread only, one at a time.
 void runSkinTest(const SkinTest& test, std::string_view skin, SkinTestReport& report);
@@ -106,6 +122,27 @@ module :private;
 namespace imlui::testing::skin_kit {
 
 namespace {
+
+// ------------------------------------------------------------------ design scripts
+
+/// loadDesignScripts()'s files and the designs they registered.
+std::vector<std::filesystem::path> kitDesignScripts;
+std::vector<std::string> kitDesigns;
+
+/// Mounts each design script's folder at a folder of its own, app:/designs/<n>/ in `h` (two scripts of one file name,
+/// or two folders with files of one name, stay apart), and runs each script there (ui.__load, as an app's own script
+/// is loaded): its designs registered again, in this Lua state. The first error, "" when none.
+std::string runDesignScripts(HeadlessFrame& h) {
+    for (std::size_t i = 0; i < kitDesignScripts.size(); ++i) {
+        const std::filesystem::path& file = kitDesignScripts[i];
+        const std::string folder = std::format("app:/designs/{}/", i + 1);
+        h.resources().mount(folder, std::make_shared<DirectoryMount>(file.parent_path()));
+        const std::string error =
+            h.run(std::format("ui.__load([==[{}{}]==])", folder, file.filename().generic_string()));
+        if (!error.empty()) return std::format("{}: {}", file.generic_string(), error);
+    }
+    return {};
+}
 
 // ------------------------------------------------------------------ reporting
 
@@ -821,7 +858,8 @@ Fixture::Fixture(std::string_view skinName)
     m_h.registerType<KitComposite>("SkinKitComposite");
     unbalancedCalls = 0;
     catchImGuiErrors();
-    require(hasSkin(m_skin), std::format("no skin '{}' is registered", m_skin));
+    require(runDesignScripts(m_h).empty(), "the design scripts didn't run");
+    require(skinOf(m_skin).has_value(), std::format("no skin or design '{}' is registered", m_skin));
     require(m_h.run("root = SkinKitComposite {}").empty(), "the composite element didn't start");
     apply({});
     require(!skin().name().empty(), "the skin has no name");
@@ -1363,6 +1401,12 @@ void Fixture::chromeQueries() {
 // nearest one scaled.
 void Fixture::iconsResolve() {
     if (skin().iconNames().empty()) fail() << m_skin << " lists no icon names";
+    // The design's icon aliases (a Lua design's `icons`) each draw a glyph.
+    for (const IconAlias& alias : designFor(theme().design).icons) {
+        const IconGlyph g = iconGlyph(alias.name);
+        if (g.text.empty() || !g.font)
+            fail() << "the design's icon alias '" << alias.name << "' -> '" << alias.target << "' draws no glyph";
+    }
     const std::string_view own = activeIconPack();
     const IconPack* pack = own.empty() ? nullptr : findIconPack(own);
     if (!own.empty()) require(pack != nullptr, std::format("the design's icon pack '{}' isn't linked", own));
@@ -1419,7 +1463,7 @@ void Fixture::textStyles() {
     constexpr std::string_view sample = "Hamburgefonstiv 0123456789 AaGgQqWw";
     for (const Look& look : {Look{}, Look{.scale = 1.5f}}) {
         apply(look);
-        const Design& design = designFor(m_skin);
+        const FontSet faces = designFonts(theme());
         const auto checkFace = [&](std::string_view weight, const std::string& file, const ImFont* face) {
             if (!face) {
                 fail() << "no " << weight << " face";
@@ -1435,8 +1479,8 @@ void Fixture::textStyles() {
                 fail() << "the " << weight << " face is " << face->GetDebugName() << ", not the design's " << file
                        << " (" << bytes->size() << " bytes)";
         };
-        checkFace("Regular", design.regularFont, regularFace());
-        checkFace("Medium", design.mediumFont, mediumFace());
+        checkFace("Regular", faces.regular, regularFace());
+        checkFace("Medium", faces.medium, mediumFace());
         for (int i = 0; i < static_cast<int>(TextStyle::Count); ++i) {
             const TextStyleInfo& info = textStyleInfo(static_cast<TextStyle>(i));
             if (!(std::isfinite(info.size) && info.size > 0.0f)) fail() << info.name << " has size " << info.size;
@@ -1870,6 +1914,8 @@ void skinSwitch(std::string_view skinName) {
     std::vector<std::string> others;
     for (const std::string& name : skinsUnderTest())
         if (name != skinUnderTest) others.push_back(name);
+    for (const std::string& name : kitDesigns)
+        if (name != skinUnderTest) others.push_back(name);
     HeadlessFrame h{HeadlessFrame::Options{.width = displayW,
                                            .height = displayH,
                                            .builtins = true,
@@ -1879,8 +1925,12 @@ void skinSwitch(std::string_view skinName) {
                                            .overlays = true}};
     catchImGuiErrors();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    require(hasSkin(skinUnderTest), std::format("no skin '{}' is registered", skinUnderTest));
     h.start();
+    {
+        const std::string error = runDesignScripts(h);
+        require(error.empty(), std::format("the design scripts didn't run: {}", error));
+    }
+    require(skinOf(skinUnderTest).has_value(), std::format("no skin or design '{}' is registered", skinUnderTest));
 
     // The page holds every registered type.
     std::string ids = "kitIds = {";
@@ -1998,6 +2048,22 @@ void SkinTestReport::fail(std::string message) { m_failures.push_back(std::move(
 void SkinTestReport::note(std::string message) { m_notes.push_back(std::move(message)); }
 
 std::span<const SkinTest> skinTests() { return skin_kit::kitTests; }
+
+std::expected<std::vector<std::string>, std::string> loadDesignScripts(std::vector<std::filesystem::path> files) {
+    skin_kit::kitDesignScripts = std::move(files);
+    skin_kit::kitDesigns.clear();
+    const std::vector<std::string> before = luaui::luaDesignNames();
+    {
+        HeadlessFrame h{HeadlessFrame::Options{.builtins = true, .applyThemes = false}};
+        if (const std::string error = skin_kit::runDesignScripts(h); !error.empty()) return std::unexpected{error};
+        if (!luaui::errors().empty()) return std::unexpected{luaui::errors().front()};
+    }
+    for (const std::string& name : luaui::luaDesignNames())
+        if (!std::ranges::contains(before, name)) skin_kit::kitDesigns.push_back(name);
+    return skin_kit::kitDesigns;
+}
+
+std::vector<std::string> designsUnderTest() { return skin_kit::kitDesigns; }
 
 std::vector<std::string> skinsUnderTest() {
     std::vector<std::string> out;

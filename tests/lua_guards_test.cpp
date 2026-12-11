@@ -9,6 +9,7 @@ import std;
 
 import imgui;
 import lua;
+import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.lua.native;
 import imlui.theme.scheme;
@@ -298,6 +299,22 @@ TEST_F(LuaGuardsTest, TextSizeChecksItsArgument) {
         "assert(a == b and b == c); assert(ui.textSize('abc', 'displayLarge') > a)");
     EXPECT_NE(m_h.run("ui.textSize('abc', 'huge')").find(R"(textSize: style: TextStyle ('displayLarge'|)"),
               std::string::npos);
+}
+
+// The design functions check their arguments: registerDesign raises for a name that isn't a string (natively) and returns
+// the error of any other problem with the call; designs() and designFollowsSystem() take anything.
+TEST_F(LuaGuardsTest, DesignFunctionsCheckTheirArguments) {
+    EXPECT_NE(m_h.run("ui.native.registerDesign(nil, {})").find("registerDesign expects a design name"),
+              std::string::npos);
+    EXPECT_NE(m_h.run("ui.native.registerDesign(5, {})").find("registerDesign expects a design name"), std::string::npos);
+    run("local ok, err = ui.native.registerDesign('x', nil); assert(ok == false and err:find('expected a table'), err)");
+    run("local ok, err = ui.native.registerDesign('x', { base = 5 }); assert(ok == false and err:find('base'), err)");
+    run("assert(ui.native.registerDesign('guarded', { base = 'material' }, 5) == true)"); // a script that isn't a name
+    EXPECT_NE(m_h.run("ui.registerDesign({}, {})").find("registerDesign expects a design name"), std::string::npos);
+    run("assert(type(ui.native.designs(1, 2)) == 'table')");
+    run("assert(ui.native.designFollowsSystem() == false and ui.native.designFollowsSystem({}) == false)");
+    run("assert(ui.native.designFollowsSystem('nope') == false)");
+    luaui::clearLuaDesigns();
 }
 
 // The color helpers take their amount as a number: a missing one is an error, like setZoom's, rather than 0.

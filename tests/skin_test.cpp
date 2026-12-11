@@ -336,7 +336,7 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
 // core code knows it by name.
 TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     Design d;
-    d.seed = *parseHex("#123456");
+    d.colors.seed = "#123456";
     d.tokens = [](const Theme&) {
         SkinTokens k;
         k.controlHeight = 36.0f;
@@ -344,7 +344,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     };
     d.typeScale = material::typeScale();
     d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)].size = 15.0f;
-    d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
+    d.fonts.regular = "imlui:/fonts/Selawik-Regular.ttf";
     d.iconPack = "fluent";
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {
         material::applyImGuiStyle(t, st);
@@ -404,7 +404,8 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(Theme{}.design, material::designName);
     ASSERT_TRUE(hasDesign(material::designName));
     const Design& d = designFor(material::designName);
-    EXPECT_EQ(d.seed, material::seed);
+    EXPECT_EQ(d.colors.seed, toHex(material::seed));
+    EXPECT_EQ(d.label, "Material");
     EXPECT_EQ(toHex(material::seed), "#6750A4");
     ASSERT_TRUE(d.tokens);
     Theme t;
@@ -414,13 +415,19 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(d.tokens(t), expected);
     EXPECT_EQ(material::tokensFor(t), expected);
     EXPECT_EQ(d.typeScale, material::typeScale());
-    EXPECT_EQ(d.regularFont, material::regularFont); // Roboto, in the skin's files
-    EXPECT_EQ(d.mediumFont, material::mediumFont);
+    EXPECT_EQ(d.fonts.regular, material::regularFont); // Roboto, in the skin's files
+    EXPECT_EQ(d.fonts.medium, material::mediumFont);
     EXPECT_EQ(d.iconPack, "material"); // Material Icons, the icon pack "material"
     EXPECT_TRUE(d.imguiStyle);
 
     const Design neutral;
-    EXPECT_FALSE(neutral.seed);
+    EXPECT_TRUE(neutral.colors.seed.empty());
+    EXPECT_FALSE(neutral.mode);
+    EXPECT_FALSE(neutral.shape);
+    EXPECT_FALSE(neutral.spacing);
+    EXPECT_TRUE(neutral.fonts.regular.empty());
+    EXPECT_TRUE(neutral.icons.empty());
+    EXPECT_TRUE(neutral.style.empty());
     EXPECT_FALSE(neutral.tokens);
     EXPECT_EQ(neutral.typeScale, baseTypeScale());
     EXPECT_FALSE(neutral.imguiStyle);
