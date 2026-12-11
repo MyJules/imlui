@@ -20,7 +20,9 @@ struct Look {
     const Colors& colors;
 };
 
-/// tokensFor(theme()), made again when the theme changed (themeGeneration()): FluentSkin::tokens()'s default.
+/// designTokens(theme()), made again when the theme changed (themeGeneration()): FluentSkin::tokens()'s default. The
+/// theme's design's tokens (fluent::tokens() under "fluent", a design built on Fluent's with its own over them) with the
+/// theme's `tokens` overrides.
 [[nodiscard]] const SkinTokens& themeTokens();
 /// colorsFor(theme()), made again when the theme changed: FluentSkin::colors()'s default.
 [[nodiscard]] const Colors& themeColors();
@@ -62,7 +64,7 @@ const SkinTokens& themeTokens() {
     static std::uint64_t generation = never;
     if (generation != themeGeneration()) {
         generation = themeGeneration();
-        tokens = tokensFor(theme());
+        tokens = designTokens(theme());
     }
     return tokens;
 }

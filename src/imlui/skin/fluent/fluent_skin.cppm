@@ -75,8 +75,8 @@ public:
     /// Fluent UI System Icons' names, the pack "fluent"'s: what its controls draw.
     [[nodiscard]] std::span<const std::string_view> iconNames() const override;
 
-    /// fluent::tokens() with the theme's `tokens` overrides (fluent::tokensFor(theme())), made again when the theme
-    /// changes.
+    /// The theme's design's tokens with the theme's `tokens` overrides (designTokens(theme()): fluent::tokens() under
+    /// "fluent"), made again when the theme changes.
     [[nodiscard]] const SkinTokens& tokens() const override;
     /// The colors the Fluent controls draw with: fluent::colorsFor(theme()), made again when the theme changes.
     [[nodiscard]] virtual const fluent::Colors& colors() const;

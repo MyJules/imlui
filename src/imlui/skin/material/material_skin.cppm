@@ -248,7 +248,9 @@ Outset MaterialSkin::drawOutset(ControlKind kind) const {
     case ControlKind::CircularProgress: return {}; // never focused, no shadow
     default: break;
     }
-    // md::focusRing(): focusRingOffset() + focusRingWidth() outside the control, on every side.
+    // md::focusRing(): focusRingOffset() + focusRingWidth() outside the control, on every side, under this skin's tokens
+    // (a theme's or a design's focusStrokeWidth and focusOffset), as the controls draw it.
+    const TokenScope scope{tokens()};
     const float ring = md::focusRingWidth() > 0.0f ? md::focusRingOffset() + md::focusRingWidth() : 0.0f;
     Outset out{ring, ring, ring, ring};
     const auto reach = [&out](ImVec4 r) {
