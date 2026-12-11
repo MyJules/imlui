@@ -238,7 +238,11 @@ Three findings, in the order the work goes:
    class. Material's and Fluent's looks live in the feature (`features/<name>/looks/<skin>.cppm`), linked only when a
    program has both the feature and that skin. A skin's look for a feature is found in order: the skin's own, its
    base skin's (declared in CMake: `imlui_skin(brutal BASE material ...)`), then a neutral default every feature with
-   controls ships, drawn from the theme's colors. An app's skin restyles a feature by deriving from a skin's look
+   controls ships. The neutral default draws only through the active skin's core controls (`skin()`: a Calendar's
+   day cells are the skin's buttons, its popup the skin's popup; a Table's rows its list rows; dock tabs its tabs)
+   and shared tokens every default reads (corner radius, outline width, density, selected and hover fills), so a
+   skin written from scratch, without a base, gets features that look like it with no code per feature. It must be
+   good enough to ship, not a placeholder. An app's skin restyles a feature by deriving from a skin's look
    (`class BrutalCalendar : public material::CalendarLook`) and registering it for its skin; an app's own feature
    defines looks the same way. A feature may add tokens to a skin, which exist only when it's linked; a Lua design
    that sets one of an unlinked feature is ignored with a one-time warning in dev builds. The skin test kit runs
