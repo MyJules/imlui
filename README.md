@@ -47,6 +47,11 @@ Save the script while the app runs and the window updates in place.
 - **Platforms:** imlui is developed and tested on Windows. Linux (x86_64, clang with libc++) builds and passes the
   headless tests, checked under WSL2 only: its windows, input and renderers have hardly been tried there (see
   [Building on Linux](docs/development.md#building-on-linux)). macOS is untested.
+- **Android:** apps build for arm64-v8a and x86_64 (CMake makes the APK, no Gradle) and run on the emulator
+  (Android 16 and 10); not yet checked on a device. See [Android](docs/getting-started.md#android).
+- **Web (experimental):** apps build to WebAssembly with Emscripten and draw with WebGL 2, checked in Chrome and
+  Firefox on a desktop and in Chrome on Android; storage, the clipboard and files work differently in a browser. See
+  [Web](docs/getting-started.md#web-experimental).
 
 ## Using it in an app
 

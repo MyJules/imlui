@@ -11,6 +11,10 @@ imlui is developed on Windows with clang. It also builds on Linux (x86_64, clang
 tests pass; see [Building on Linux](development.md#building-on-linux). Other compilers aren't tested, and CMake warns
 if the compiler isn't Clang.
 
+Developed and tested with LLVM 22.1.7, CMake 4.5.1, Ninja 1.13.2 and lua-language-server 3.19.2 (optional: it checks
+the Lua definitions), the versions [CI](development.md#continuous-integration) installs (`.github/workflows/check.yml`;
+bump them there and here together).
+
 | Tool | Notes |
 |---|---|
 | **LLVM / clang** | `clang` and `clang++` must be on `PATH` (the presets set `CMAKE_C_COMPILER=clang`, `CMAKE_CXX_COMPILER=clang++`). It needs to be recent enough for C++23 and C++20 modules with CMake's module scanning. |
@@ -80,7 +84,7 @@ scanning (the default), the app's too, with that target's own compile options. T
 and changing `vendor/imlui` while working on the app is a normal edit-build loop.
 
 ```sh
-git submodule add -b material-ui <imlui repository URL> vendor/imlui
+git submodule add -b master <imlui repository URL> vendor/imlui
 ```
 
 ```cmake

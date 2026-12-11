@@ -10,11 +10,13 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 # project"): add_subdirectory (e.g. a git submodule in vendor/imlui), FetchContent, or find_package(imlui CONFIG) on
 # an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::skin_material and imlui::skin_fluent
 # (the skins, add-ons), imlui::icons_material and imlui::icons_fluent (the icon packs), imlui::imlui_rc and
-# imlui::imlui_pack and the CMake helpers imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_skin,
-# imlui_icon_pack, imlui_add_skin, imlui_set_skins, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions
-# and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
-# it builds the library, the tools and the tests. Cross-compiling (Android, in progress: docs/getting-started.md), it
-# builds the library only and runs build-machine copies of the tools, which it builds itself (ImluiResources.cmake).
+# imlui::imlui_pack, the test support imlui::testing (with GoogleTest) and the CMake helpers imlui_add_app,
+# imlui_add_resources, imlui_add_pak, imlui_set_app_icon, imlui_skin, imlui_icon_pack, imlui_add_skin,
+# imlui_add_icon_pack, imlui_set_skins, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions,
+# imlui_add_ui_tests and imlui_add_skin_tests (cmake/imluiConfig.cmake.in lists what the installed package has; a web
+# build takes imlui as source). Built on its own, it builds the library, the tools and the tests. Cross-compiling
+# (Android, the web: docs/getting-started.md), it builds the library only and runs build-machine copies of the tools,
+# which it builds itself (ImluiResources.cmake).
 # Paths below are relative to this project (PROJECT_SOURCE_DIR, CMAKE_CURRENT_*), never to the top-level project, and
 # nothing here sets global flags.
 
