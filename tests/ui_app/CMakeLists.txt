@@ -5,8 +5,9 @@
 #   imlui_ui_app_failing  tests that fail on purpose (failing/); ui_tests.failing (failing_run.cmake) checks the
 #                         runner reports each failure, lists, filters and exits as documented
 #
-# and the watch mode (--watch) of both, in a window (label `gl`, watch_run.cmake): ui_tests.watch runs the app's tests
-# at full speed and expects them to pass, ui_tests.watch_failing the failing ones and expects each failure reported.
+# and the watch mode (--watch) of both, in a window (labels `gl` and `uitest`, watch_run.cmake): ui_tests.watch runs
+# the app's tests at full speed and expects them to pass, ui_tests.watch_failing the failing ones and expects each
+# failure reported.
 add_executable(imlui_ui_app_tests main.cpp)
 imlui_set_warnings(imlui_ui_app_tests)
 imlui_set_hardening(imlui_ui_app_tests)
@@ -92,5 +93,5 @@ add_test(NAME ui_tests.watch_long_wait
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
-                     PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)
-set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS gl TIMEOUT 60 RUN_SERIAL ON)
+                     PROPERTIES LABELS "gl;uitest" TIMEOUT 300 RUN_SERIAL ON)
+set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS "gl;uitest" TIMEOUT 60 RUN_SERIAL ON)

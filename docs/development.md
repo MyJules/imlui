@@ -435,15 +435,16 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 ```
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
-`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
-`smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
-(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`,
-`window_recovery_test.cpp`, `gpu_texture_uploads_test.cpp`
-and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
-labelled `gl`. Without a desktop session or a
-GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
-the slow package tests (`-LE "gl|package"`; the install and its licenses check, label `install`, still run). [CI](#continuous-integration) runs the headless presets:
+`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.no_tick.opengl`,
+`smoke.maximized`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
+`smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
+UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
+`ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
+`window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
+the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
+desktop session or a GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test
+presets, which also skip the slow package tests (`-LE "gl|package"`; the install and its licenses check, label
+`install`, still run). [CI](#continuous-integration) runs the headless presets:
 
 ```sh
 ctest --preset clang-debug -LE gl
