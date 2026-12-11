@@ -763,6 +763,9 @@ void compactPoolMaps();
 /// The baked fonts (a font at one size) the current context's atlas holds, discarded ones excluded: what the leak
 /// suite watches through zoom and font scale changes.
 int bakedFontCount();
+/// Those baked fonts themselves (each its font, its size and its glyphs, with where they are in the atlas): how the skin
+/// test kit tells a glyph drawn into a draw list from other textured shapes, and which font and size drew it.
+ImVector<const ImFontBaked*> bakedFonts();
 /// Discards the baked fonts the current context's atlas didn't use in the last frame and repacks the atlas into the
 /// texture size what is left needs (ImFontAtlasTextureCompact). Between frames. The randomized leak suite does it
 /// before each sample: the sizes baked by a zoom long gone stay until the atlas is full, a bounded cache whose fill
@@ -963,6 +966,16 @@ int bakedFontCount() {
     const ImGuiContext* ctx = ImGui::GetCurrentContext();
     const ImFontAtlasBuilder* builder = ctx && ctx->IO.Fonts ? ctx->IO.Fonts->Builder : nullptr;
     return builder ? builder->BakedPool.Size - builder->BakedDiscardedCount : 0;
+}
+
+ImVector<const ImFontBaked*> bakedFonts() {
+    ImVector<const ImFontBaked*> out;
+    const ImGuiContext* ctx = ImGui::GetCurrentContext();
+    const ImFontAtlasBuilder* builder = ctx && ctx->IO.Fonts ? ctx->IO.Fonts->Builder : nullptr;
+    if (!builder) return out;
+    for (int i = 0; i < builder->BakedPool.Size; ++i)
+        if (const ImFontBaked& baked = builder->BakedPool[i]; !baked.WantDestroy) out.push_back(&baked);
+    return out;
 }
 
 namespace {

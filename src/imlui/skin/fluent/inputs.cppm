@@ -273,6 +273,12 @@ void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = f
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, margin});
     // The box draws its own border: the InputText inside it has none (ImGui's style gives frames the stroke width).
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    // Disabled, the text is neutralForegroundDisabled as it is: ImGui's disabled alpha (BeginDisabled) would dim it a
+    // second time, to 1.2:1 on the field. Undone only where ImGui dimmed (not in an inert scope, an exiting element's,
+    // where a nested BeginDisabled doesn't), so any fade around it stays.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const bool undim = dis && widgets::disabledDimmed() && style.DisabledAlpha > 0.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, undim ? std::min(1.0f, style.Alpha / style.DisabledAlpha) : style.Alpha);
     if (multiline)
         pushMultilineFont(bodyStyle);
     else
@@ -281,7 +287,7 @@ void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = f
 
 void popInputStyle() {
     ImGui::PopFont();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(7);
 }
 

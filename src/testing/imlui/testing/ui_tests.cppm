@@ -33,8 +33,6 @@ import imgui;
 import lua;
 import imlui.app.config;
 import imlui.app.engine;
-import imlui.embedded.imlui;
-import imlui.embedded.imlui_testing;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.platform.graphics_api;
@@ -43,6 +41,7 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.resources.pak_mount;
+import imlui.testing.files;
 import imlui.testing.expected_errors;
 import imlui.testing.runner_host;
 import imlui.testing.headless_frame;
@@ -915,10 +914,8 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         // and the linked skins' (and the test library's, with the driver), the app's and the tests'. No hot reload:
         // the driver reloads.
         EngineConfig engineConfig;
-        embedded::imlui::mount(engineConfig.resources);
-        mountLinkedSkins(engineConfig.resources);
-        mountLinkedIconPacks(engineConfig.resources);
-        embedded::imlui_testing::mount(engineConfig.resources);
+        mountLibraryFiles(engineConfig.resources);
+        mountTestingFiles(engineConfig.resources);
         mountPackages(engineConfig.resources, m_config.app);
         mountPackages(engineConfig.resources, m_config.tests);
         engineConfig.entry = std::string{watchEntry};

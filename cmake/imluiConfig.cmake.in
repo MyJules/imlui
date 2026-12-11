@@ -9,8 +9,9 @@
 # imlui_add_app's SKINS and ICONS by imluiAddons.cmake; every program that links imlui::imlui names its skins), the
 # resource tools imlui::imlui_rc and imlui::imlui_pack, the helpers imlui_add_app, imlui_add_resources, imlui_add_pak,
 # imlui_skin, imlui_icon_pack, imlui_add_skin, imlui_add_icon_pack, imlui_set_skins,
-# imlui_set_app_icon, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions and imlui_add_ui_tests (none
-# applied unless called), and the options IMLUI_DEV_PATHS, IMLUI_EMBED_RESOURCES, IMLUI_PACK_RESOURCES, IMLUI_SKINS and
+# imlui_set_app_icon, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions, imlui_add_ui_tests and
+# imlui_add_skin_tests (none applied unless called), the test support imlui::testing and GoogleTest (imlui::gtest,
+# imlui::gtest_main), and the options IMLUI_DEV_PATHS, IMLUI_EMBED_RESOURCES, IMLUI_PACK_RESOURCES, IMLUI_SKINS and
 # IMLUI_ICONS for the app's own calls. The library, the skins and the packs carry their own files (embedded),
 # whatever the app's options say. A
 # cross-compiled install (Android) has no tools, nor the source to build them: the app sets IMLUI_HOST_TOOLS_DIR to
@@ -33,8 +34,10 @@ _imlui_set_core_target(imlui::imlui)
 _imlui_defer_skins_check()
 include(${CMAKE_CURRENT_LIST_DIR}/imluiAddons.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiLuaDefinitions.cmake)
-# imlui_add_ui_tests: defined, but it needs imlui::testing, which an install doesn't ship yet.
+# imlui_add_ui_tests and imlui_add_skin_tests: an app's UI tests and the skin test kit, linking imlui::testing (and
+# imlui::gtest).
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiUiTests.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/ImluiSkinTests.cmake)
 # imlui_add_app: the app's executable, or on Android its libmain.so and APK (android/ next to this file).
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiAndroid.cmake)
 

@@ -25,6 +25,10 @@ export namespace imlui::md {
 /// Makes `t` the tokens the Material widgets draw with until popTokens(). `t` must outlive the scope.
 void pushTokens(const SkinTokens& t);
 void popTokens();
+/// How many pushTokens() scopes are open (MaterialSkin::scopeDepths()).
+[[nodiscard]] std::size_t tokenDepth();
+/// Closes the pushTokens() scopes down to `depth`: what a call that failed left open.
+void restoreTokenDepth(std::size_t depth);
 
 // Metrics in pixels (dp-scaled). Heights, paddings and gaps include the density; radii and strokes don't.
 
@@ -78,6 +82,12 @@ void pushTokens(const SkinTokens& t) { tokenStack.push_back(&t); }
 
 void popTokens() {
     if (!tokenStack.empty()) tokenStack.pop_back();
+}
+
+std::size_t tokenDepth() { return tokenStack.size(); }
+
+void restoreTokenDepth(std::size_t depth) {
+    if (tokenStack.size() > depth) tokenStack.resize(depth);
 }
 
 float controlHeight(float extra) {

@@ -717,6 +717,35 @@ TEST_F(WidgetsTest, FocusedSliderIgnoresKeysWhileInertOrDisabled) {
     EXPECT_EQ(v, 7.0);
 }
 
+// ImGui's disabled alpha applies where a BeginDisabled() set the disabled flag first, not where an inert scope did (an
+// exiting element: a BeginDisabled() inside it doesn't dim), which a control that undoes the dimming asks.
+TEST_F(WidgetsTest, DisabledDimmedFollowsImGuisAlpha) {
+    frame([&] {
+        const float alpha = ImGui::GetStyle().Alpha;
+        const auto dimmed = [&] { return ImGui::GetStyle().Alpha < alpha; };
+        EXPECT_FALSE(widgets::disabledDimmed());
+        ImGui::BeginDisabled();
+        EXPECT_TRUE(dimmed());
+        EXPECT_TRUE(widgets::disabledDimmed());
+        widgets::beginInert();
+        ImGui::BeginDisabled();
+        EXPECT_TRUE(widgets::disabledDimmed()); // still dimmed by the outer one
+        ImGui::EndDisabled();
+        widgets::endInert();
+        ImGui::EndDisabled();
+        widgets::beginInert();
+        EXPECT_FALSE(widgets::disabledDimmed());
+        ImGui::BeginDisabled();
+        EXPECT_FALSE(dimmed()); // ImGui doesn't dim: the flag was set already
+        EXPECT_FALSE(widgets::disabledDimmed());
+        ImGui::EndDisabled();
+        widgets::endInert();
+        ImGui::BeginDisabled(false);
+        EXPECT_FALSE(widgets::disabledDimmed());
+        ImGui::EndDisabled();
+    });
+}
+
 // Escape doesn't close a Dialog or a ModalNavigationDrawer inside an inert scope (an exiting element): it takes no
 // input, and the close would write `open` and emit onClosed on an element that is going.
 TEST_F(WidgetsTest, EscapeDoesntCloseAnInertDialogOrDrawer) {

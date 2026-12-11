@@ -815,7 +815,7 @@ tells whether an app's name draws, by the same resolution (the map included).
 
 **A skin's icons.** Each skin draws its own pack's names: Material's controls draw Material Icons' (`check`,
 `visibility`, `chevron_left`, ...), Fluent's draw Fluent's (`checkmark`, `eye`, `chevron_left`, ...). Each skin lists
-them (`Skin::iconNames()`), and the skin conformance suite checks that its pack has every one and that its controls
+them (`Skin::iconNames()`), and the skin test kit checks that its pack has every one and that its controls
 draw no other, so an app that links only its skins' packs draws its controls whole.
 
 **Fluent's icons** are **Fluent UI System Icons** Regular (`external/fonts/FluentSystemIcons-Regular.ttf`, MIT, from

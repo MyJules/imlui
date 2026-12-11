@@ -157,8 +157,9 @@ the first didn't (another folder, another mount point) is logged once as a warni
 data:/ <- directory '...' for <test>, which isn't applied: ...`); mounting the same folder at the same point in every
 `setUp`, as an app's install code does, is the normal case and silent.
 
-The library `imlui::testing` exists when imlui is added with `add_subdirectory` or `FetchContent` (as a subproject it
-is built only when a target links it). An installed imlui (`find_package`) doesn't ship it yet.
+The library `imlui::testing` exists whichever way imlui is added: with `add_subdirectory` or `FetchContent` (as a
+subproject it is built only when a target links it), and from an installed imlui (`find_package`), which ships it with
+its files and the helpers.
 
 In a file that has `using namespace imlui;`, `testing::` is ambiguous with GoogleTest's `::testing`: write
 `imlui::testing::`.
@@ -571,14 +572,16 @@ Before committing a new test, run it a few times: `--repeat 20 --filter <id>`, o
 (`import imlui.testing;`), for C++ tests of an app's own element types; imlui's own tests use it through
 `tests/support/` (see [Development](development.md#the-headless-frame-harness)); and the CPU rasterizer of its
 frames, `imlui::testing::rasterize(drawData, textures)` (`imlui.testing.rasterizer`), with `encodePng`/`decodePng`
-(`imlui.testing.png`), for C++ tests that check pixels. The test library is
+(`imlui.testing.png`), for C++ tests that check pixels; and the skin test kit (`imlui.testing.skin_tests`), the
+checks every skin passes, which `imlui_add_skin_tests(<target> SKINS ...)` runs on an app's own skin
+([Extending](extending.md#skins), [Development](development.md#the-skin-test-kit)). The test library is
 `imlui:/uitest/init.lua` (`require "uitest"`), served only in the test executable; its header comment describes the
 protocol the runner drives it by.
 
-**GoogleTest for an app's C++ tests.** An app that adds imlui as a subproject (`add_subdirectory`, `FetchContent`) gets
-the GoogleTest imlui vendors as `imlui::gtest` and `imlui::gtest_main`, without building imlui's own tests: the targets
-are always defined, and built only when something links them. A test file includes `<gtest/gtest.h>` (its macros
-can't cross a module boundary) and imports the modules it tests:
+**GoogleTest for an app's C++ tests.** An app gets the GoogleTest imlui vendors as `imlui::gtest` and
+`imlui::gtest_main`, without building imlui's own tests: added as a subproject (`add_subdirectory`, `FetchContent`),
+the targets are always defined and built only when something links them; an installed imlui ships them. A test file
+includes `<gtest/gtest.h>` (its macros can't cross a module boundary) and imports the modules it tests:
 
 ```cmake
 add_executable(myapp_tests tests/backend_test.cpp)
@@ -589,4 +592,4 @@ gtest_discover_tests(myapp_tests)
 ```
 
 When the app has GoogleTest of its own already (the target `GTest::gtest_main` exists when imlui is added), they are
-the app's copy. An installed imlui (`find_package`) doesn't ship it.
+the app's copy. An installed imlui (`find_package`) ships its copy as the same two targets.

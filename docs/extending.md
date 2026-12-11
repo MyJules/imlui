@@ -2248,21 +2248,35 @@ box, `button` the date and time popups' actions. Override the composite itself (
 time field is your `textField()` with `TextFieldOptions::opener` set (`widgets::textFieldInput` does its part) and
 `pickerChrome()`'s icon.
 
-**Run your skin through the conformance suite.** imlui's tests have one suite every skin runs
-(`tests/skin_conformance_test.cpp`, see [The skin conformance suite](development.md#the-skin-conformance-suite)): each
-control's footprint is exactly its size function's, every call and begin/end pair leaves ImGui's and imlui's stacks as
-it found them, every state draws (hovered, pressed, focused, disabled, checked, empty and long labels, unknown icons),
-in light and dark, at the small, medium and large token presets and other DPI scales, the chrome queries are sane,
-every name the skin lists in `iconNames()` is in its pack and its controls draw no icon it doesn't list (a skin
-that draws another pack's names than Material's overrides `iconNames()`); the leak suite then churns it with the other designs. Adding a skin is one declaration in a
-test file (`.design` is optional; [Registering a design](#registering-a-design) makes `squareDesign()`):
+**Run your skin through the skin test kit.** imlui ships the checks every skin passes, its own included, in
+`imlui::testing` ([The skin test kit](development.md#the-skin-test-kit)), and one CMake call runs them on yours, from
+imlui's source or an installed imlui alike:
 
-```cpp
-import imlui.test.skin_conformance;
-
-const bool squareInSuite = imlui::test::addConformanceSkin(
-    {.name = "square", .design = squareDesign(), .factory = [] { return std::make_unique<SquareSkin>(); }});
+```cmake
+imlui_skin(square DIR skins/square ICONS material LINKS imlui::skin_material)   # step 5 of Adding a design
+imlui_add_skin_tests(square_skin_tests SKINS square)                            # SkinTest.<Check>/square, label skin
 ```
+
+It checks that each control's footprint is exactly its size function's; that every call and begin/end pair leaves
+ImGui's and imlui's stacks, and your skin's own scopes, as it found them; that every state draws (hovered, pressed,
+focused, disabled, checked, empty and long labels, unknown icons) in light and dark, at the small, medium and large
+token presets and other DPI scales; that the chrome queries are sane; that every name `iconNames()` lists is in your
+pack and your controls draw no other (a skin that draws another pack's names than Material's overrides
+`iconNames()`); that your type ramp draws with your faces; that text meets WCAG 2's contrast on what it is drawn over;
+that keyboard focus changes what a control draws; that a control draws inside its item rect; and that switching to the
+program's other skins and back from Lua errs, leaks and moves nothing. Name with SKINS the skins your app ships with
+yours: the switch goes through all of them.
+
+Two virtuals tell the kit what your skin does on purpose, so it holds you to the rest:
+
+- `Outset drawOutset(ControlKind kind) const`: how far, in pixels, a control of that kind may draw past its item rect
+  on each side: a focus ring outside it, a shadow, a label on its border. The default is none. `MaterialSkin` derives
+  its values from its tokens (the focus ring's offset and width, its buttons' shadow, an outlined field's floating
+  label), so a skin that derives from it and keeps its controls inherits them; a control you draw yourself past its
+  rect needs its kind's outset raised.
+- `std::vector<ScopeDepth> scopeDepths() const` and `void restoreScopes(std::span<const ScopeDepth>) const`: the depth
+  of each push/pop scope of the skin's own (a token stack of yours), which every call must leave as it found, and how
+  to put them back after a call that didn't. The default has none.
 
 ### Tokens: `tokens()`
 
@@ -2420,9 +2434,9 @@ subclass (drawing), registered together under one name, by the app's code or, pa
 (step 5). The worked example is the **test skin
 `"flat"`**, `tests/example_skin/flat_skin.cppm` (module `example.flat_skin`, about 400 lines with its comments): it
 exists to check that a design can be added through the public API alone. It imports only `std`, `imgui`, `imlui`
-and `imlui.skin.material` (it derives from `MaterialSkin`), its CMake target (`imlui_example_skin`) links only `imlui`
-and `imlui::skin_material`, and only the tests register it
-(`tests/example_skin_test.cpp`); it is not a design imlui ships. The walk-through below follows it.
+and `imlui.skin.material` (it derives from `MaterialSkin`), it is declared as an add-on skin of the tests
+(`imlui_skin(flat DIR example_skin ...)` in `tests/CMakeLists.txt`, target `imlui_skin_flat`) that links only `imlui`
+and `imlui::skin_material`, and only the tests link it; it is not a design imlui ships. The walk-through below follows it.
 
 **What you provide, and what stays Material's** (the example derives from `MaterialSkin`):
 
@@ -2453,7 +2467,7 @@ A design with only a `Design` and no overrides already looks different: every Ma
 - `iconPack`: `"material"`: the controls "flat" doesn't draw are Material's, which draw Material Icons' names. A plain
   icon name is looked up in it first, then in the program's other packs. A skin whose controls draw another pack's
   names names that pack (one imlui ships or its own, [Adding an icon pack](#adding-an-icon-pack)) and lists the names
-  it draws by overriding `Skin::iconNames()`, as `FluentSkin` does. The conformance suite checks that the pack has
+  it draws by overriding `Skin::iconNames()`, as `FluentSkin` does. The skin test kit checks that the pack has
   every listed name and that the skin's controls draw no other.
 - `imguiStyle(theme, style)`: `material::applyImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
   borders, so scrollbars, popups and trees match.
@@ -2503,18 +2517,15 @@ Lua; each `Design` field takes effect (seed, tokens with overrides, type ramp, f
 ImGui style) and goes again under Material; each overridden control's drawn item is its measured size, in light and
 dark, with and without a label; a control it doesn't override has `MaterialSkin`'s size; a click toggles; sizes
 scale with the zoom; and switching material -> flat -> fluent -> flat repeatedly keeps the same layouts and leaves
-the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to the conformance suite as well, with
-one declaration in your test file: the suite then runs it through each control's footprint, balanced ImGui stacks, the
-states, light and dark, the token presets, DPI scales, the chrome queries and its icon pack's coverage, and the leak
-suite churns it with the other designs ([Run your skin through the conformance suite](#skins)). "flat" joins it in
-`tests/example_skin_test.cpp`:
-
-```cpp
-import imlui.test.skin_conformance;
-
-const bool flatInConformanceSuite = imlui::test::addConformanceSkin(
-    {.name = "flat", .design = example::flatDesign(), .factory = example::makeFlatSkin});
-```
+the memory counts (`memoryCounters`) where the warm-up left them. Run the skin test kit on it as well: one line of
+CMake, `imlui_add_skin_tests(<program> SKINS flat ...)` ([Run your skin through the skin test kit](#skins)), runs each
+control's footprint, balanced stacks, the states, light and dark, the token presets, DPI scales, the chrome queries,
+its icon pack's coverage, its type ramp, text contrast, visible focus, bounds and skin switching on it. imlui's tests run
+it on "flat" with Material and Fluent (`imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat)` in
+`tests/CMakeLists.txt`); "flat" declares the entry the build lists, `example::linkedSkin` (step 5), so the program
+registers it. The contrast check is why "flat" picks its text on the accent, black or white, by WCAG 2's relative
+luminance (white on its orange seed is 3.6:1, black 5.9:1), and why its Text button draws its label in the scheme's
+`primary`, the seed's tone that reads on the surface in light and dark, rather than in the seed.
 
 **5. Ship it as an add-on skin** (optional). Registered by the app's code as in step 3, the design is part of that
 app. To offer it to several apps as Material and Fluent are offered, chosen in their CMake and carrying its own fonts
@@ -2594,7 +2605,7 @@ even when another program's build put them in the same folder.
 - An icon name the skin draws but its pack lacks draws with the next pack, or the missing-icon placeholder. List
   every name the skin draws in `iconNames()` (a control `MaterialSkin` draws draws Material Icons' names: override
   it, or pass your names where a helper takes them, as `FluentSkin` does for the sort arrows and the reveal
-  toggle); the conformance suite checks both.
+  toggle); the skin test kit checks both.
 - A face the app's resources don't carry is logged (`theme.fonts.regular: ...`) and a built-in face is drawn
   instead; an icon font that can't be loaded is logged and its names draw with the other packs. Run the design once
   and read the log.
@@ -2658,7 +2669,7 @@ them: its skins' packs in the skins' order, then its `ICONS`), `defaultConfig()`
 lists it. In a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons_<name>.pak` is mounted only by the
 programs that link the pack. A skin that draws with the pack names it in its `imlui_skin(... ICONS mine)`, so choosing
 the skin links it, and in its `Design::iconPack`; its controls draw the pack's names and its `iconNames()` lists them,
-which the conformance suite checks for every skin it runs.
+which the skin test kit checks for every skin it runs.
 
 ## The built-ins as examples
 

@@ -578,7 +578,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - **Skins in the tests.** Every test program names its skins, as every program that links imlui must: `imlui_tests`,
   the smoke host, the benchmark, the `churn` fuzz target and the UI test apps name `material fluent`, every skin and
   icon pack imlui ships, Material first and so the default design ([Add-on skins](architecture.md#add-on-skins)): the
-  Fluent tests, the conformance suite and the leak suite's design churn always have `"fluent"`.
+  Fluent tests and the leak suite's design churn always have `"fluent"`. The skin test kit's program,
+  `imlui_skin_tests`, names `material fluent flat` ([The skin test kit](#the-skin-test-kit)).
   `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
   Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik or Fluent
@@ -779,56 +780,84 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   the source folders while the other two use what the last build embedded or packed, so run it after building: an
   edited smoke app file fails it until the next build.
 
-### The skin conformance suite
+### The skin test kit
 
-`tests/skin_conformance_test.cpp` (`Skins/SkinConformanceTest.<Test>/<skin>`) is one suite every skin runs: its
-parameter is a skin under test (`test::ConformanceSkin`, module `imlui.test.skin_conformance` in
-`tests/support/skin_conformance.cppm`: a name, an optional `Design` and a factory). It is instantiated for the designs
-the library registers, `"material"` and `"fluent"` (`test::builtInSkins`;
-`SkinConformanceSuite.CoversEveryDesignTheLibraryRegisters` fails when the library registers a design that list lacks:
-it compares with `skinNames()` as it was before any test registered a skin of its own), plus every skin a test file
-adds. Each test registers the skin, selects it with `theme { design = ... }` and calls the `Skin`'s virtuals directly in
-a headless frame (a `Composite` element whose `render` runs the test's body):
+One set of checks proves a skin works, whatever it is: the **skin test kit**, module `imlui.testing.skin_tests` in
+`imlui_testing` (`src/testing/imlui/testing/skin_tests.cppm`). Nothing in it is specific to one skin, and it ships with
+the library (`imlui::testing`, installed), so imlui's skins, an app's own skin and a third party's run the same code.
+One CMake call makes a GoogleTest program of it:
 
-- **Footprints** (`FootprintsMatchTheSizeFunctions`, `DisabledFootprintsMatchTheSizeFunctions`,
-  `CardsBalanceAndTakeTheirSize`): every control that has a size function (buttons of each variant, icon buttons,
-  checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields, spin box, dropdown, color
-  field, a picker's field, the calendar's views, list item, expander, tabs, the navigation items, divider, chart, caption buttons; cards around their content)
-  draws an ImGui item rect exactly the size function's for the same arguments, where the cursor was (placed at whole
-  pixels, as the layouts place). Each is drawn with three labels (a word, none, one longer than the window), three icons
-  (none, `add`, a name no font has), off and on (checked, selected, outlined, with supporting text) and three widths
-  (natural, fixed, fill), at each look: light and dark, at the small, medium and large token presets, at DPI scale 1.5
-  and zoom 0.8; and disabled. A deviation a skin keeps on purpose goes in `footprintExceptions` with its reason.
-- **Balanced stacks**, around every call and every begin/end pair (a begin that returns false too): ImGui's window, ID,
-  tree, color, style var, font, focus scope, group, item flag, popup, disabled and item width stacks, and imlui's
-  surfaces (`widgets::surfaceDepth()`), cards (`widgets::cardDepth()`), token scope (`md::tokens()`) and nested controls
-  (`md::NestedControls::current()`). An unbalanced call fails with what changed and is recovered from, so the run goes
-  on; ImGui's recoverable errors (an `End()` finding a `PushID` left open inside a popup) are recorded and fail the test
-  instead of asserting.
-- **States** (`ControlsDrawInEveryState`, `DialogsAndDrawersBalance`, `MenusBalance`, `OverlaysAndChromeDrawBalanced`):
-  each control hovered, pressed, clicked, focused by Tab and disabled under the mouse, checked and not, in light and
-  dark, through ImGui's input events; dialogs and drawers closed, opening, open and closed by Escape; a menu bar's menu
-  opened with its submenu and split submenu, an anchored menu; snackbars (every intent, `t` 0, 0.5, 1), tooltips, table
-  cells, a broken image, dock tabs in each state and a floating dock frame.
-- **Chrome and tokens** (`ChromeQueriesAreSane`): every chrome query and the tokens give finite, non-negative sizes and
-  colors in range, in light and dark, at each preset.
-- **Icons** (`IconsResolve` and every test's `TearDown`): each name the skin lists (`Skin::iconNames()`; add a name
-  there when a control starts drawing one) is in the skin's own pack (its design's `iconPack`) at each design size,
-  and every icon the skin's controls draw during the tests above (recorded through `setIconDrawRecorder`), but the app
-  icons the tests pass, is one it lists and its pack has.
-
-It takes a few seconds in all. **Adding a skin** (a test skin, an example's) is one declaration at namespace scope in
-any test file; it then runs every test above, and the leak suite churns it too:
-
-```cpp
-import imlui.test.skin_conformance;
-
-const bool flatInSuite = imlui::test::addConformanceSkin(
-    {.name = "flat", .design = flatDesign(), .factory = [] { return std::make_unique<FlatSkin>(); }});
+```cmake
+imlui_add_skin_tests(my_skin_tests SKINS mine material)   # cmake/ImluiSkinTests.cmake
 ```
 
-The suite registers it (`registerSkin`) when one of its tests starts, not at static initialization, so tests outside the
-suite don't see it in `skinNames()`.
+`imlui_add_skin_tests(<target> SKINS <skin>... [ICONS <pack>...] [LABELS <label>...] [SOURCES <file>...])` adds the
+executable `<target>`, which links the skins named (`imlui_set_skins`), `imlui::testing` and GoogleTest (imlui's
+`imlui::gtest`, else the project's `GTest::gtest`), and registers a CTest per check and skin,
+`SkinTest.<Check>/<skin>`, labeled `skin` (and LABELS); its `main()` is `src/testing/skin_tests_main.cpp`, installed
+next to the CMake helpers. Every skin the program links is tested, and the switching check goes through all of them,
+so name together the skins an app ships together. imlui's own run is `imlui_skin_tests` (`tests/CMakeLists.txt`:
+`material fluent flat`, the test skin `"flat"` of `tests/example_skin/` included; a configure check fails when one of
+imlui's own add-on skins, those it ships and installs (`material`, `fluent`), is missing from it), about 20 seconds; `ctest --preset clang-debug -L skin` runs it alone. The
+package tests run it on the consumer app's own skin, from an installed imlui too (`consumer_plain_skin_tests`).
+
+The checks call the `Skin`'s virtuals directly in a headless frame (a `Composite` element whose `render` runs a check's
+body), select the skin with `theme { design = ... }`, and report into a `SkinTestReport` (the module knows no test
+framework; the GoogleTest driver turns a failure into a test failure and prints the notes as `[ note     ]`):
+
+- **Footprints** (`Footprints`, `DisabledFootprints`, `Cards`): every control that has a size function (buttons of each
+  variant, icon buttons, checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields,
+  spin box, dropdown, color field, a picker's field, the calendar's views, list item, expander, tabs, the navigation
+  items, divider, chart, caption buttons; cards around their content) draws an ImGui item rect exactly the size
+  function's for the same arguments, where the cursor was (placed at whole pixels, as the layouts place). Each is drawn
+  with three labels (a word, none, one longer than the window), three icons (none, `<pack>:home` from the skin's own
+  pack, or `app_icon:home` when the pack has no `home`, and a name no font has), off and on (checked, selected,
+  outlined, with supporting text) and three widths (natural, fixed, fill), at each look: light and dark, at the small,
+  medium and large token presets, at DPI scale 1.5 and zoom 0.8; and disabled.
+- **Balanced stacks**, around every call and every begin/end pair (a begin that returns false too), in every check
+  that draws: ImGui's window, ID, tree, color, style var, font, focus scope, group, item flag, popup, disabled and item
+  width stacks, imlui's surfaces (`widgets::surfaceDepth()`) and cards (`widgets::cardDepth()`), and the skin's own
+  scopes, which it lists with `Skin::scopeDepths()` (Material: its token scope and nested controls) and the kit puts
+  back with `Skin::restoreScopes()`. An unbalanced call fails with what changed and is recovered from, so the run goes
+  on; ImGui's recoverable errors are recorded and fail the check instead of asserting.
+- **States** (`States`, `Dialogs`, `Menus`, `Overlays`): each control hovered, pressed, clicked, focused by Tab and
+  disabled under the mouse, checked and not, in light and dark, through ImGui's input events; dialogs and drawers
+  closed, opening, open and closed by Escape; a menu bar's menu with its submenus, an anchored menu; snackbars,
+  tooltips, table cells, a broken image, dock tabs in each state and a floating dock frame.
+- **ChromeQueries**: every chrome query, the tokens and `drawOutset()` give finite, non-negative sizes and colors in
+  range, in light and dark, at each preset.
+- **Icons** (and the end of every check): each name `Skin::iconNames()` lists is in the skin's own pack (its design's
+  `iconPack`), and every icon the controls draw (recorded through `setIconDrawRecorder`), but the app icons the checks
+  pass, is one it lists. A name missing at some of the pack's design sizes is a note (the nearest size draws), at all
+  of them a failure; a skin's own tests pin its known gaps (`FluentFontsTest.TheSkinsIconsHaveEveryDesignSize`).
+- **TextStyles**: the design's text faces are the files it names, not ImGui's default font, and every style of its
+  type ramp draws at its size with every glyph of a sample in the face.
+- **TextContrast**: WCAG 2's contrast of the text the controls draw (labels on their fills, field text,
+  placeholders, supporting text) and of body text on the window, in each card variant and in a dialog, light and
+  dark: 4.5:1, 3:1 for large text (24 CSS px and up, `pixels / dpiScale()`). Disabled text, which WCAG exempts, needs
+  `disabledTextContrast` (1.5:1): designs dim it below 3:1 on purpose, so this only asks that it shows. How it is
+  measured (`imlui.testing.contrast`, whatever drew the text): a glyph is a quad of the font atlas whose texture
+  coordinates are a baked glyph's (`imgui::bakedFonts()`), which gives its font and size (icon packs' glyphs are left
+  out); its color is its vertices' (alpha included); what it is drawn over is the frame's pixel at its center with
+  every glyph made transparent, rasterized in software (`imlui.testing.rasterizer`), so fills, state layers, cards
+  and scrims count as the GPU would draw them. The controls are drawn in a column on pages (as many as fit), the
+  dialog on a page of its own. A glyph counts for the item whose rect, grown by its `drawOutset()`, holds its center
+  (one outside every item is noted); an item whose size function measures its label must have a glyph measured, so a
+  control whose text the kit can't find fails rather than passes unseen. The notes give the lowest ratios a skin
+  reaches and how many glyphs were measured.
+- **VisibleFocus**: for every control Tab gives the keyboard focus to (`NavId` set and the cursor shown), the draw
+  lists' vertices (positions, texture coordinates, colors, hashed) differ from the unfocused frame's, both settled. A
+  skin whose controls Tab never focuses fails.
+- **Bounds**: what a control adds to its window's draw list, triangle by triangle (the vertices that show, alpha
+  above 0, clipped to the command's clip rect), lies inside its item rect, grown by what the skin declares it draws
+  past it, `Skin::drawOutset(ControlKind)` (a focus ring, a shadow, a label on a border), plus 1px; in its normal,
+  hovered and focused states, at a natural and a fixed width, light and dark. It fails when no triangle was checked.
+- **SkinSwitch**: from Lua, a page with an element of every registered type (it fails when a type registered later
+  isn't on it) switched to every other skin of the program and back, in light and dark: no script error, no leak
+  counter of the leak suite (`imlui.testing.leak_metrics`, shared with it) growing over two more rounds after a warm
+  one, and every element laid out at the same size (`rectOf`) once back.
+
+Not covered yet ([roadmap](roadmap.md)): that the tokens a skin declares change what it draws.
 
 ### The leak suite
 
@@ -860,7 +889,7 @@ stays passes. What it samples:
   (`lua.objects`; by root, printed to pinpoint what grows).
 
 The scenarios: every built-in element type built and dropped under every registered design (`skinNames()`: the
-built-ins and the skins added to the [conformance suite](#the-skin-conformance-suite), which the fixture registers)
+built-ins and the test skin `"flat"`, which the fixture registers)
 and both modes, `Repeater`, `ListView`,
 `TabBar` and `Loader` models rebuilt, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
 created, docked, reset and dropped, hover, press and focus on elements that then die, zoom, `fontScale` and theme
@@ -1288,7 +1317,7 @@ python -I tools/fonts/subset_fluent_icons.py <download>/FluentSystemIcons-Regula
 Download them from the commit the bundled subset was made from
 (`a3de63245b4fa49c30e20d9838593a105affe774`) unless you mean to update every glyph: a later commit may redraw icons the
 font already had. It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.BundlesTheCommonFluentIcons`
-and the conformance suite check the result.
+and `FluentFontsTest.TheSkinsIconsHaveEveryDesignSize` check the result, as does the skin test kit.
 
 ### Package tests
 

@@ -13,8 +13,9 @@ project(imlui_consumer LANGUAGES C CXX)
 #
 # It sets its own output folder (out/), as an app may, and uses every helper: imlui_add_app,
 # imlui_set_warnings/_hardening, imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak
-# (src/pak/, consumer.pak). Added from source, it also builds its own C++ tests with imlui's GoogleTest
-# (consumer_gtest: imlui::gtest_main). Small programs check the skins a program links (skins_check.cpp,
+# (src/pak/, consumer.pak). It also builds its own C++ tests with imlui's GoogleTest (consumer_gtest:
+# imlui::gtest_main), and imlui's skin test kit on its own skin (consumer_plain_skin_tests: imlui_add_skin_tests).
+# Small programs check the skins a program links (skins_check.cpp,
 # imlui_set_skins): consumer_skins chooses both, Fluent first (its default design), consumer_material Material only and
 # consumer_fluent Fluent only, each with its skins' icon packs, consumer_plain the app's own skin (imlui_skin's DIR
 # form: src/skin/, deriving from MaterialSkin) alone, consumer_no_skins `none` (it draws no UI), and, added from source,
@@ -136,24 +137,30 @@ target_link_libraries(consumer_no_skins PRIVATE imlui::imlui)
 target_compile_definitions(consumer_no_skins PRIVATE CONSUMER_NO_SKINS=1)
 imlui_set_skins(consumer_no_skins none)
 
+# imlui's skin test kit on the app's skin: every check, as a GoogleTest program (imlui::testing, imlui's GoogleTest),
+# whichever way imlui was added. run.cmake runs it.
+imlui_add_skin_tests(consumer_plain_skin_tests SKINS plain)
+
 # A program that chooses no skin: a configure error (the check at the end of the configure, cmake/ImluiSkins.cmake).
 if(IMLUI_CONSUMER_UNCHOSEN)
     add_executable(consumer_unchosen skins_check.cpp)
     target_link_libraries(consumer_unchosen PRIVATE imlui::imlui)
 endif()
 
-# The app's own C++ tests with imlui's GoogleTest (imlui::gtest_main), when imlui is added from source: built because
-# consumer_gtest links it (imlui's targets are EXCLUDE_FROM_ALL in a subproject: an app that links none builds none).
-# run.cmake runs it. An installed imlui doesn't ship GoogleTest.
-if(TARGET imlui::gtest_main)
+# The app's own C++ tests with imlui's GoogleTest (imlui::gtest_main), from source or installed. From source it is built
+# because consumer_gtest links it (imlui's targets are EXCLUDE_FROM_ALL in a subproject: an app that links none builds
+# none). run.cmake runs it.
+if(NOT TARGET imlui::gtest_main)
+    message(FATAL_ERROR "imlui (${IMLUI_CONSUMER_MODE}) has no imlui::gtest_main")
+endif()
+get_target_property(imported imlui::gtest_main IMPORTED)
+if(NOT imported)
     get_target_property(excluded imlui_ext_gtest EXCLUDE_FROM_ALL)
     if(NOT excluded)
         message(FATAL_ERROR "imlui's GoogleTest is built by `all` in a subproject (EXCLUDE_FROM_ALL is '${excluded}')")
     endif()
-    add_executable(consumer_gtest gtest_test.cpp)
-    target_link_libraries(consumer_gtest PRIVATE imlui::imlui imlui::gtest_main)
-    imlui_set_skins(consumer_gtest material)
-    imlui_set_warnings(consumer_gtest)
-elseif(IMLUI_CONSUMER_MODE STREQUAL "subdirectory" OR IMLUI_CONSUMER_MODE STREQUAL "fetchcontent")
-    message(FATAL_ERROR "imlui added from source has no imlui::gtest_main")
 endif()
+add_executable(consumer_gtest gtest_test.cpp)
+target_link_libraries(consumer_gtest PRIVATE imlui::imlui imlui::gtest_main)
+imlui_set_skins(consumer_gtest material)
+imlui_set_warnings(consumer_gtest)

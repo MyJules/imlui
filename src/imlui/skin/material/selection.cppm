@@ -334,9 +334,11 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         bool sel = *current == i;
         Color fg = dis ? widgets::disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = motion::animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
-        if (selT > 0.01f)
-            draw::fillRoundRect(dl, a, b, rnd,
-                                (dis ? widgets::disabledContainer() : s.secondaryContainer).withAlpha(selT), corners);
+        if (selT > 0.01f) {
+            // The fade scales the fill's own alpha: the disabled container is a translucent onSurface.
+            const Color fill = dis ? widgets::disabledContainer() : s.secondaryContainer;
+            draw::fillRoundRect(dl, a, b, rnd, fill.withAlpha(fill.a * selT), corners);
+        }
         if (!dis) drawStateLayer(dl, {a, b, rnd, corners}, fg, {sid, hov, act, focused});
         const auto idx = static_cast<std::size_t>(i);
         ImVec2 ts = draw::measure(TextStyle::LabelLarge, items[idx]);

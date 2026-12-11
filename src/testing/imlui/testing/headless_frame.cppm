@@ -40,6 +40,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.app.config;
 import imlui.app.lifecycle;
 import imlui.lua.carried_states;
 import imlui.types.carried_ui_states;
@@ -54,8 +55,6 @@ import imlui.resources;
 import imlui.theme.dpi;
 import imlui.theme.font_library;
 import imlui.image.image_cache;
-import imlui.embedded.imlui;
-import imlui.embedded.imlui_testing;
 import imlui.storage;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
@@ -86,6 +85,7 @@ import imlui.types.script_object;
 import imlui.types.type_info;
 import imlui.types.registry;
 import imlui.testing.test_platform;
+import imlui.testing.files;
 import imlui.testing.rasterizer;
 
 export namespace imlui::testing {
@@ -100,10 +100,8 @@ public:
         /// like the Engine does; types registered afterwards replace built-ins of the same name.
         bool builtins = false;
         /// Mounts the library's files (imlui:/ and imlui:/fonts/) into the harness's resources, before the fonts
-        /// load. Unset: the library's packages, the linked skins' and icon packs' (mountLinkedSkins(): Fluent's fonts;
-        /// mountLinkedIconPacks(): the packs' fonts and codepoints) and the UI
-        /// test library's (imlui.embedded.imlui and imlui.embedded.imlui_testing, `mount()`: their source folders
-        /// in a dev build, the embedded copies otherwise).
+        /// load. Unset: the library's packages, the linked skins' and icon packs' (mountLibraryFiles()) and the UI
+        /// test library's (mountTestingFiles()): their source folders in a dev build, the embedded copies otherwise.
         std::function<void(Resources&)> mountLibrary{};
         /// Gives the test scripts the whole Lua `debug` library (NativeHooks::fullDebug, as
         /// EngineConfig::fullDebugLibrary does for an app); without it they get debug.traceback alone, as shipped. For
@@ -290,10 +288,8 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     if (m_options.mountLibrary) {
         m_options.mountLibrary(m_resources);
     } else {
-        embedded::imlui::mount(m_resources);
-        mountLinkedSkins(m_resources);
-        mountLinkedIconPacks(m_resources);
-        embedded::imlui_testing::mount(m_resources);
+        mountLibraryFiles(m_resources);
+        mountTestingFiles(m_resources);
     }
     setSystemFontsEnabled(m_options.systemFonts);
     luaui::clearErrors();

@@ -27,9 +27,10 @@ import imlui.theme.theme;
 export namespace imlui {
 
 /// Draws and measures the controls. Abstract: a skin implements every control (each draw function together with its
-/// size function, so layouts measure what is drawn) and every piece of chrome; only tokens() has a default. A skin
-/// that keeps most of another's look derives from that skin instead (MaterialSkin, FluentSkin) and overrides what it
-/// draws differently. No defaults on the parameters, so a call reads the same through any subclass.
+/// size function, so layouts measure what is drawn) and every piece of chrome; only tokens() and the declarations the
+/// skin test kit reads (drawOutset(), scopeDepths(), restoreScopes()) have defaults. A skin that keeps most of
+/// another's look derives from that skin instead (MaterialSkin, FluentSkin) and overrides what it draws differently.
+/// No defaults on the parameters, so a call reads the same through any subclass.
 class Skin {
 public:
     virtual ~Skin() = default;
@@ -38,9 +39,27 @@ public:
     /// they're registered under.
     [[nodiscard]] virtual std::string_view name() const = 0;
     /// The icon names the skin's controls draw, each one of its own pack's (Design::iconPack) names (MaterialSkin's:
-    /// Material Icons' names). The skin conformance suite checks that its pack has every one and that its controls
-    /// draw no other.
+    /// Material Icons' names). The skin test kit checks that its pack has every one and that its controls draw no
+    /// other.
     [[nodiscard]] virtual std::span<const std::string_view> iconNames() const = 0;
+
+    /// How far a control of `kind` may draw past its ImGui item rect, in any state, pixels at the current scale: what
+    /// it draws outside on purpose (a shadow, a focus ring around it, a thumb or a value label that overhangs a track).
+    /// The skin test kit checks that nothing a control draws into its window lies further out. Here: none.
+    [[nodiscard]] virtual Outset drawOutset(ControlKind kind) const;
+
+    /// One of the skin's own scopes, those it opens and closes around a call (MaterialSkin's: the tokens its Material
+    /// widgets draw with, the controls a composite nests), and how deep it is now.
+    struct ScopeDepth {
+        std::string_view name;
+        std::size_t depth = 0;
+    };
+    /// The skin's own scopes and their depths: the skin test kit checks they are the same after every call as before,
+    /// as it checks ImGui's stacks. Here: none.
+    [[nodiscard]] virtual std::vector<ScopeDepth> scopeDepths() const;
+    /// Closes the skin's scopes down to `depths` (scopeDepths() taken before a call): what a call that failed left
+    /// open. Here: nothing to do.
+    virtual void restoreScopes(std::span<const ScopeDepth> depths) const;
 
     /// The keyboard focus indicator around the control [a, b] whose corner radius is `radius` (pixels): what an
     /// element that takes clicks itself (pointer props) draws while it has the keyboard focus. MaterialSkin: Material
@@ -361,5 +380,11 @@ const SkinTokens& designThemeTokens() {
 } // namespace
 
 const SkinTokens& Skin::tokens() const { return designThemeTokens(); }
+
+Outset Skin::drawOutset(ControlKind) const { return {}; }
+
+std::vector<Skin::ScopeDepth> Skin::scopeDepths() const { return {}; }
+
+void Skin::restoreScopes(std::span<const ScopeDepth>) const {}
 
 } // namespace imlui

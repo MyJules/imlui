@@ -11,15 +11,19 @@
 #                                Fluent skin's imlui_skin_fluent_core (its modules: imlui::skin_fluent) and
 #                                imlui_skin_fluent_files (its fonts, embedded: imlui::skin_fluent_files), the icon
 #                                packs' imlui_icons_<name>_core (imlui::icons_<name>) and imlui_icons_<name>_files
-#                                (imlui::icons_<name>_files) for material and fluent; all static.
-#                                The build tree's targets `imlui`, `imlui_skin_fluent` and `imlui_icons_<name>` aren't
-#                                installed.
-#     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
+#                                (imlui::icons_<name>_files) for material and fluent, the test support's
+#                                imlui_testing_core (its modules: imlui::testing) and imlui_testing_files (its files,
+#                                embedded: imlui::testing_files); all static.
+#                                The build tree's targets `imlui`, `imlui_skin_fluent`, `imlui_icons_<name>` and
+#                                `imlui_testing` aren't installed.
+#     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...), and
+#                                GoogleTest (imlui::gtest, imlui::gtest_main) for the test programs
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiSkins.cmake,
-#                                ImluiWarnings.cmake, ImluiLuaDefinitions.cmake, ImluiUiTests.cmake and
-#                                ImluiUiTestsDiscover.cmake, though
-#                                imlui::testing isn't installed yet, ImluiAndroid.cmake and ImluiAndroidApk.cmake),
+#                                ImluiWarnings.cmake, ImluiLuaDefinitions.cmake, ImluiUiTests.cmake,
+#                                ImluiUiTestsDiscover.cmake and uitest.lua (the UI test files' definitions),
+#                                ImluiSkinTests.cmake and skin_tests_main.cpp (a skin test program's main()),
+#                                ImluiAndroid.cmake and ImluiAndroidApk.cmake),
 #                                imlui_icon.ico (the executable icon ImluiResources.cmake compiles in) and android/
 #                                (what imlui_add_app packages: ImluiActivity, SDL's Java side, the manifest template,
 #                                the theme, the version script, the launcher icon), toolchains/android-clang.cmake
@@ -28,7 +32,8 @@
 #                                imlui/skin/fluent/); not imlui.embedded.imlui, private to imlui_files, whose archive
 #                                holds the blob, nor imlui.embedded.imlui_skin_fluent and the packs' (the packs'
 #                                modules are in imlui/icons/<name>/)
-#     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
+#     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd; and
+#                                googletest
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
 # C++20 modules aren't installed as BMIs (they depend on the compiler and its flags): the interface units are, and an
@@ -56,10 +61,22 @@ endif()
 
 # ------------------------------------------------------------------ vendored libraries and their headers
 install(TARGETS imlui_ext_lua imlui_ext_imgui SDL3-static SDL3_Headers imlui_ext_spdlog imlui_ext_stb_image
-                imlui_ext_zstd
+                imlui_ext_zstd imlui_ext_stb_image_write
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui
 )
+# GoogleTest, for a skin test program (imlui_add_skin_tests): imlui's own copy, not one the project brought (an
+# INTERFACE target over it, which an install can't carry).
+get_target_property(_imlui_gtest_type imlui_ext_gtest TYPE)
+if(_imlui_gtest_type STREQUAL "STATIC_LIBRARY")
+    install(TARGETS imlui_ext_gtest imlui_ext_gtest_main EXPORT imluiTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui)
+    install(DIRECTORY ${_imlui_ext}/googletest/googletest/include/gtest
+            DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/googletest)
+    install(FILES ${_imlui_ext}/googletest/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/imlui/licenses
+            RENAME googletest.txt)
+endif()
+unset(_imlui_gtest_type)
 install(FILES ${_imlui_ext}/lua/lua.h ${_imlui_ext}/lua/lualib.h ${_imlui_ext}/lua/lauxlib.h ${_imlui_ext}/lua/luaconf.h
               ${_imlui_ext}/lua_cxx/imlui_lua_error.h ${_imlui_ext}/lua_cxx/imlui_lua_state.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/lua)
@@ -75,7 +92,8 @@ install(DIRECTORY ${_imlui_ext}/SDL/include/SDL3 DESTINATION ${IMLUI_INSTALL_EXT
 install(FILES $<TARGET_PROPERTY:SDL3-static,BINARY_DIR>/include-revision/SDL3/SDL_revision.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/SDL/SDL3)
 install(DIRECTORY ${_imlui_ext}/spdlog/include/spdlog DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/spdlog)
-install(FILES ${_imlui_ext}/stb/stb_image.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
+install(FILES ${_imlui_ext}/stb/stb_image.h ${_imlui_ext}/stb/stb_image_write.h
+        DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
 install(FILES ${_imlui_ext}/zstd/lib/zstd.h ${_imlui_ext}/zstd/lib/zstd_errors.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
 
@@ -114,6 +132,8 @@ install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imlu
               ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiSkinTests.cmake ${PROJECT_SOURCE_DIR}/src/testing/skin_tests_main.cpp
+              ${PROJECT_SOURCE_DIR}/src/testing/definitions/uitest.lua
               ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroid.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroidApk.cmake
         DESTINATION ${IMLUI_INSTALL_CMAKEDIR})
 # What imlui_add_app packages into an APK (ImluiAndroid.cmake finds it next to itself), installed by every build, as
