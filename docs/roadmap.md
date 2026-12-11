@@ -226,6 +226,13 @@ Three findings, in the order the work goes:
    own small mixer, single-file decoders (WAV, Ogg Vorbis, MP3, FLAC), `playSound`, an `AudioPlayer` element with
    reactive `position` / `duration` / `playing`, output and input devices, and later capture and visualisation.
 
+   *Decided*: features are explicit like skins (an app gets only the `FEATURES` it names; none named, the core
+   alone); the first round moves notifications (the pilot), calendar and pickers, docking, Table and tree, file
+   dialogs, charts, markdown and the color picker; scripts see the linked ones with `features()` (like `skins()`), and
+   calling an unlinked one raises an error naming the feature and the `FEATURES` line; a feature's tests run under
+   every skin linked with it. Order: the mechanism, its tests and notifications first; the elements move once step 1
+   has landed (both touch every element's registration); audio last.
+
    **Testing.** The library is compiled once; the combinations differ only in what a test program links, so each is
    a link, not a build:
    - *Each feature alone*: a test program per feature linking the core, that feature and the features it declares,
