@@ -122,8 +122,10 @@ The first skin listed is the app's default design: a theme with no `design` draw
 that names it and shows the line to add; so does `imlui_add_app` without `SKINS` (unless the cache variable
 `IMLUI_SKINS` gives the list, e.g. `-DIMLUI_SKINS=material` for every app of a build; it is empty by default).
 `ICONS` adds packs besides the skins' (see [Icons](#icons)); `IMLUI_ICONS` is its default. The app's UI test
-executable is a program of its own: give `imlui_add_ui_tests` the app's list, in the same order
-(`imlui_add_ui_tests(my_app_uitests SKINS material)`, see [UI tests](ui-tests.md)). How it works:
+executable is a program of its own that takes the app's list, in the same order
+(`imlui_add_ui_tests(my_app_uitests APP my_app)`, see [UI tests](ui-tests.md)). A program that links imlui and draws
+no UI chooses `none` (`imlui_set_skins(my_tool none)`, see [Getting started](getting-started.md#2-srccmakeliststxt)).
+How it works:
 [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
 A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted

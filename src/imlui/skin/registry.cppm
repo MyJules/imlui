@@ -54,6 +54,15 @@ void registerSkin(std::string name, Design design, SkinFactory factory);
 /// own.
 [[nodiscard]] std::vector<std::string> skinNames();
 
+/// Whether any skin is registered: false only in a program whose build chose `SKINS none` (imlui_set_skins(<target>
+/// none): it links imlui and draws no UI) and that registered no skin of its own.
+[[nodiscard]] bool hasAnySkin();
+
+/// The error such a program gives where it needs a skin (`needs`: "a frame", "a theme", ...): "this program was built
+/// with SKINS none ...", with how to choose skins. A frame (the Renderer, the Engine's run) and a theme
+/// (`theme {}`, native setTheme) report it instead of drawing with no skin; skin() logs it once and gives a skin that draws nothing.
+[[nodiscard]] std::string noSkinsError(std::string_view needs);
+
 } // namespace imlui
 
 module :private;
@@ -63,9 +72,9 @@ namespace imlui {
 namespace {
 
 /// Last resort when neither the design's skin nor the default design's can be made (a factory that gives none, no skin
-/// registered at all): draws nothing and measures nothing. A program always links at least one skin (its build names
-/// them, cmake/ImluiSkins.cmake), so only an app that registers an empty factory for the default design gets here;
-/// resolve() logs it.
+/// registered at all): draws nothing and measures nothing. A program that draws links at least one skin (its build
+/// names them, cmake/ImluiSkins.cmake), so only an app that registers an empty factory for the default design gets
+/// here, or a program built with SKINS none that asks for a skin anyway; resolve() logs it.
 class NullSkin final : public Skin {
 public:
     void focusRing(ImDrawList*, ImVec2, ImVec2, float) const override {}
@@ -255,6 +264,17 @@ Active active;
 void resolve() {
     Registry& reg = registry();
     active.seen = reg.version;
+    if (reg.factories.empty()) {
+        // SKINS none, and no skin of the app's own: said once, not at each theme change.
+        static bool reported = false;
+        if (!reported) log::error("{}: the controls draw nothing", noSkinsError("its controls"));
+        reported = true;
+        active.owned.reset();
+        active.skin = &nullSkin;
+        active.design.clear();
+        active.made = 0;
+        return;
+    }
     std::string_view design = theme().design;
     if (design.empty()) design = defaultDesign(); // a theme made before the default was set: no warning
     auto it = reg.factories.find(design);
@@ -319,6 +339,17 @@ std::vector<std::string> skinNames() {
     for (const auto& entry : registry().factories)
         names.push_back(entry.first);
     return names;
+}
+
+bool hasAnySkin() {
+    registerBuiltIns();
+    return !registry().factories.empty();
+}
+
+std::string noSkinsError(std::string_view needs) {
+    return std::format("this program was built with SKINS none (a program that draws no UI) and has no skin for {}: "
+                       "name the skins it draws with (imlui_add_app's SKINS, imlui_set_skins)",
+                       needs);
 }
 
 } // namespace imlui

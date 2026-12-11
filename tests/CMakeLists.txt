@@ -157,6 +157,48 @@ foreach(case "material,fluent|all|material,fluent" "fluent,material|all|fluent,m
     endif()
 endforeach()
 
+# The skin choices at configure time (cmake_skins/: imlui's helpers on stand-in targets, a configure each, a few
+# seconds): imlui_add_ui_tests' APP (an app chosen before, or made later in another directory with imlui_add_app),
+# SKINS none, and their errors. One CTest per case, `cmake_skins.<case>`; a case with an expected error must fail the
+# configure with it (cmake_skins/run.cmake). Not when cross-compiling: the stand-in project takes the compiler alone.
+set(cmake_skins_cases
+    "ui_tests_app|"
+    "ui_tests_app_later|"
+    "none|"
+    "error_app_and_skins|APP app with SKINS or ICONS"
+    "error_app_and_icons|APP app with SKINS or ICONS"
+    "error_app_missing|APP no_such_app): no target no_such_app (by the end of the configure)"
+    "error_app_unchosen|imlui_add_ui_tests(app_tests APP app): app chose no skins"
+    "error_app_none|imlui_add_ui_tests(app_tests APP app): app chose SKINS none"
+    "ui_tests_app_chain|"
+    "ui_tests_app_imported|"
+    "error_app_chain|APP app_tests): app_tests takes its skins from no_such_app (APP), and no target no_such_app"
+    "error_app_cycle|in a cycle (APP): one_tests -> two_tests -> one_tests"
+    "error_none_mixed|imlui_set_skins(parser_tests): `none` (a program that draws no UI) with skins (alpha)"
+    "error_none_icons|imlui_set_skins(parser_tests): `none` (a program that draws no UI) with ICONS gamma"
+    "error_none_app|imlui_add_app(app): SKINS none is only for a program that draws no UI"
+    "error_none_ui_tests|imlui_add_ui_tests(app_tests): SKINS none is only for a program that draws no UI"
+    "error_skin_named_none|imlui_add_skin(none): the name must be")
+if(CMAKE_CROSSCOMPILING)
+    set(cmake_skins_cases "")
+endif()
+foreach(entry IN LISTS cmake_skins_cases)
+    string(FIND "${entry}" "|" bar)
+    string(SUBSTRING "${entry}" 0 ${bar} case)
+    math(EXPR bar "${bar} + 1")
+    string(SUBSTRING "${entry}" ${bar} -1 expect)
+    set(expect_arg "")
+    if(expect)
+        set(expect_arg "-DEXPECT=${expect}")
+    endif()
+    add_test(NAME cmake_skins.${case}
+             COMMAND ${CMAKE_COMMAND} -DCASE=${case} -DSOURCE=${PROJECT_SOURCE_DIR}
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cmake_skins/${case} -DGENERATOR=${CMAKE_GENERATOR}
+                     -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM} -DCXX_COMPILER=${CMAKE_CXX_COMPILER} ${expect_arg}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_skins/run.cmake)
+    set_tests_properties(cmake_skins.${case} PROPERTIES LABELS cmake TIMEOUT 120)
+endforeach()
+
 # A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links the Material skin and only
 # Material's icon pack, so it has no "fluent" design and none of Fluent's files (material_only/material_only_test.cpp).
 # Every other test program chooses `material fluent`, every skin and icon pack imlui ships.
@@ -177,6 +219,15 @@ imlui_set_warnings(imlui_fluent_only_tests)
 imlui_set_hardening(imlui_fluent_only_tests)
 gtest_discover_tests(imlui_fluent_only_tests DISCOVERY_MODE PRE_TEST)
 
+# A program that links imlui and draws no UI (imlui_set_skins with `none`): no skin and no icon pack linked or
+# registered, and a frame or a theme is a clear error, not a crash (no_skins/no_skins_test.cpp).
+add_executable(imlui_no_skins_tests no_skins/no_skins_test.cpp)
+target_link_libraries(imlui_no_skins_tests PRIVATE imlui imlui_testing ext::gtest_main)
+imlui_set_skins(imlui_no_skins_tests none)
+imlui_set_warnings(imlui_no_skins_tests)
+imlui_set_hardening(imlui_no_skins_tests)
+gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST)
+
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded
 # (EMBED ON), so the smoke test below runs it alone in every configuration; when the library itself isn't embedded
@@ -192,7 +243,7 @@ imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_fluent_only_tests
-                   imlui_smoke_host)
+                   imlui_no_skins_tests imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few

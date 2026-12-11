@@ -123,7 +123,7 @@ void readBase(lua::State* state, int idx, Theme& t) {
     if (lua::getfield(state, idx, "design") != lua::Type::Nil) {
         if (lua::type(state, -1) == lua::Type::String && hasSkin(lua::tostring(state, -1))) {
             t.design = std::string{lua::tostring(state, -1)};
-        } else {
+        } else if (hasAnySkin()) {
             std::string known;
             for (const auto& name : skinNames())
                 known += (known.empty() ? "'" : ", '") + name + "'";

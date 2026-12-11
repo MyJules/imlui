@@ -2,7 +2,7 @@
 # imluiConfig.cmake, so an app calls it after add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
 #   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>]
-#                      [SKINS <skin>...] [ICONS <pack>...])
+#                      [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...]])
 #
 #     <target> is the app's UI test executable: a main() that runs imlui::testing::UiTests (module imlui.testing) on
 #     the app's packages and its test scripts' packages (imlui_add_resources). Links it to imlui::testing, and
@@ -13,10 +13,21 @@
 #     fails, one failing test `<target>/discovery` says so. An id may hold any character, `;`, `[` and `]`
 #     included (the script reads --list line by line, never as a CMake list).
 #
-#     SKINS <skin>...: the skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's SKINS:
-#     give the app's choice, in the same order, so the tests run with the skins and the default design the app ships
-#     (`SKINS material` for a Material-only app). Without it, <target>'s skins when already chosen (imlui_set_skins
-#     called on it before this call), else the cache variable IMLUI_SKINS; no skin at all is a configure error.
+#     APP <app-target>: <target> links the skins and the icon packs the app's target chose, in the same order (its
+#     properties IMLUI_SKINS and IMLUI_ICONS), so the tests run with the skins, the default design and the packs the
+#     app ships, and the app's CMakeLists.txt names them once (`imlui_add_app(app ... SKINS fluent ICONS material)`,
+#     `imlui_add_ui_tests(app_ui_tests APP app)`). The app may be made with imlui_add_app or with add_executable and
+#     imlui_set_skins, before this call or after it, in this directory or another: when it hasn't chosen yet,
+#     <target> takes its choice when it chooses (in the app's directory, which sees the skins' targets). <app-target>
+#     may be another UI test program with an APP of its own: the choice passes along. An error, at the call, when the
+#     app chooses or at the end of the configure: APP with SKINS or ICONS (APP is the one list), <target>'s skins
+#     already chosen, no target <app-target>, an app that chose no skins, one that chose `none`, or APPs in a
+#     cycle.
+#
+#     SKINS <skin>...: the skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's SKINS,
+#     when there's no APP to take them from (give the app's choice, in the same order). Without APP or SKINS,
+#     <target>'s skins when already chosen (imlui_set_skins called on it before this call), else the cache variable
+#     IMLUI_SKINS; no skin at all is a configure error, and so is `none` (UI tests draw).
 #
 #     ICONS <pack>...: the icon packs <target> links besides its skins', as imlui_add_app's ICONS (give the app's
 #     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
@@ -44,7 +55,7 @@ set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER ${CMAKE_CURRENT_LIST_DIR}/I
 set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS" "LABELS;SKINS;ICONS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS;APP" "LABELS;SKINS;ICONS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -56,8 +67,10 @@ function(imlui_add_ui_tests target)
                             "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
-    # Its skins: SKINS, else its own already chosen (imlui_set_skins before this call), else IMLUI_SKINS (none at all
-    # is an error); and its packs: ICONS (`ICONS ""` and `ICONS` alone mean none besides the skins'), else IMLUI_ICONS.
+    # Its skins: APP's, else SKINS, else its own already chosen (imlui_set_skins before this call), else IMLUI_SKINS
+    # (none at all is an error); and its packs: APP's, else ICONS (`ICONS ""` and `ICONS` alone mean none besides the
+    # skins'), else IMLUI_ICONS. Never `none`: UI tests draw.
+    set(caller "imlui_add_ui_tests(${target})")
     set(icons_given OFF)
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         set(icons_given ON)
@@ -66,14 +79,31 @@ function(imlui_add_ui_tests target)
         set(icons "${IMLUI_ICONS}")
     endif()
     get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
-    if(arg_SKINS)
-        imlui_set_skins(${target} ${arg_SKINS} ICONS ${icons})
+    get_target_property(chosen_skins ${target} IMLUI_SKINS)
+    if("APP" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "${caller}: APP names no target")
+    elseif(DEFINED arg_APP)
+        # The app's choice, written once: SKINS or ICONS besides it would be a second list to keep in step.
+        if(DEFINED arg_SKINS OR "SKINS" IN_LIST arg_KEYWORDS_MISSING_VALUES OR icons_given)
+            message(FATAL_ERROR "${caller}: APP ${arg_APP} with SKINS or ICONS: APP takes the app's skins and packs, "
+                                "SKINS and ICONS name them; give one or the other")
+        endif()
+        if(chosen)
+            message(FATAL_ERROR "${caller}: APP ${arg_APP}, but its skins are already chosen (imlui_set_skins)")
+        endif()
+        _imlui_skins_from_app(${target} ${arg_APP})
+    elseif(arg_SKINS)
+        _imlui_resolve_skins(skins "${caller}" ${target} "${arg_SKINS}") # `none` is an error
+        imlui_set_skins(${target} ${skins} ICONS ${icons})
     elseif(NOT chosen)
-        _imlui_resolve_skins(skins "imlui_add_ui_tests(${target})" ${target} "${IMLUI_SKINS}")
+        _imlui_resolve_skins(skins "${caller}" ${target} "${IMLUI_SKINS}")
         imlui_set_skins(${target} ${skins} ICONS ${icons})
     elseif(icons_given)
-        message(FATAL_ERROR "imlui_add_ui_tests(${target}): ICONS without SKINS, but its skins and packs are already "
-                            "chosen (imlui_set_skins)")
+        message(FATAL_ERROR "${caller}: ICONS without SKINS, but its skins and packs are already chosen "
+                            "(imlui_set_skins)")
+    elseif(chosen_skins STREQUAL "none")
+        message(FATAL_ERROR "${caller}: its skins are `none` (imlui_set_skins), a program that draws no UI: UI tests "
+                            "draw, so name their skins")
     endif()
     if(CMAKE_CROSSCOMPILING)
         message(STATUS "imlui_add_ui_tests(${target}): no CTests when cross-compiling (${target} can't run on this "

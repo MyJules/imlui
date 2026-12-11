@@ -223,6 +223,7 @@ private:
     std::uint64_t m_provisional = 0; ///< noteProvisional() calls
     int m_convergeAsked = -1;        ///< the last frame requestConvergeFrame() ran on
     int m_convergeStreak = 0;        ///< consecutive frames it ran on, up to that one
+    bool m_noSkinsReported = false;  ///< render() said the program has no skin (SKINS none)
 };
 
 } // namespace imlui
@@ -384,6 +385,12 @@ void Renderer::finishFrame(lua::State* state) {
 
 bool Renderer::render(lua::State* state, int idx) {
     lua::checkstack(state, 32);
+    if (depth() == 0 && !hasAnySkin()) {
+        // SKINS none: no skin to draw the tree's controls with. Reported once per renderer, the tree not drawn.
+        if (!m_noSkinsReported) luaui::reportError(noSkinsError("a frame"));
+        m_noSkinsReported = true;
+        return false;
+    }
     if (depth() == 0) {
         presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
         if (m_pointer.heldKey() != 0) m_pointer.releaseUnseenPress(state);

@@ -83,7 +83,7 @@ Two additions to the app's CMake project, next to the app's own executable, and 
 add_executable(myapp_uitests tests/ui/main.cpp)
 imlui_add_resources(myapp_uitests src/resources/resources.lua NAME myapp)        # the app's own files
 imlui_add_resources(myapp_uitests tests/ui/resources.lua NAME myapp_uitests)    # the tests
-imlui_add_ui_tests(myapp_uitests SKINS material)                                # the app's skins
+imlui_add_ui_tests(myapp_uitests APP myapp)                                     # the app's skins and icon packs
 ```
 
 ```cpp
@@ -101,19 +101,26 @@ int main(int argc, char** argv) {
 }
 ```
 
-`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [SKINS <skin>...] [ICONS <pack>...])`
+`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...]])`
 links
 `imlui::testing` and registers every UI test as a CTest test of its own, named `<target>/<file>::<test name>` and labelled `uitest` (plus `LABELS`): when CTest starts, it asks the
 executable for its tests (`--list`), so adding a test needs no CMake change. A test's name may hold any character,
 CMake's list characters `;`, `[` and `]` included. Run them with `ctest -L uitest`, or the
 executable directly. `SNAPSHOTS <dir>` (relative to the current source folder) passes `--snapshots <dir>` to every
 CTest: the folder of the [golden images](#screenshots), for builds that don't know the test files' source folder.
-`SKINS` are the skins the test executable links, as `imlui_add_app`'s ([Designs](theming.md#designs)): give the app's
-list, in the same order, so the tests draw with the skins and the default design the app ships (`SKINS material` for
-an app built with `SKINS material`). `ICONS` are the icon packs it links besides its skins' ([Icons](theming.md#icons)):
-give the app's choice too, so an icon the app's packs lack draws as the same placeholder in the tests. Without `SKINS`
-the executable keeps the skins `imlui_set_skins` gave it before, else takes `IMLUI_SKINS` (empty by default: then the
-configure stops and says to add `SKINS`); without `ICONS`, `IMLUI_ICONS`.
+`APP <app-target>` makes the test executable link the skins and icon packs the app's target chose, in the same order
+([Designs](theming.md#designs), [Icons](theming.md#icons)), so the tests draw with the skins, the default design and
+the icons the app ships, and the list is written once, in the app's `imlui_add_app(... SKINS ...)` or
+`imlui_set_skins`. The app's target may be made before or after this call, in this folder or another: if it hasn't
+chosen yet, the tests take its choice when it chooses. `APP` may name another UI test executable that takes its own
+app's skins with `APP`: the choice passes along. The configure stops when `APP` comes with `SKINS` or `ICONS` (`APP`
+is the one list), when no target of that name exists by the end of the configure, when the app chose no skins (the
+error follows a chain of `APP`s to its end, and names a cycle), or when it chose `none` (a program that draws no UI). Without `APP`, `SKINS` are the skins the test
+executable links, as `imlui_add_app`'s: give the app's list, in the same order (`SKINS material` for an app built with
+`SKINS material`), and `ICONS` the icon packs it links besides its skins': give the app's choice too, so an icon the
+app's packs lack draws as the same placeholder in the tests. Without `APP` or `SKINS` the executable keeps the skins
+`imlui_set_skins` gave it before, else takes `IMLUI_SKINS` (empty by default: then the configure stops and says to add
+`APP` or `SKINS`); without `ICONS`, `IMLUI_ICONS`. `SKINS none` is a configure error: UI tests draw.
 
 `UiTests` takes the app's types like the `Engine`: `registerType<T>(name)` and `registerSingleton(name, object)` (one
 object serves every test). `defaultConfig` reads the command line; the `UiTestsConfig` it returns can be changed

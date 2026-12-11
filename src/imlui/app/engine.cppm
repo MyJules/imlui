@@ -488,6 +488,15 @@ int Engine::run() {
         clearMainTimers();
         return written ? 0 : 1;
     }
+    // A program built with SKINS none (imlui_set_skins(<target> none)) has no skin to draw a window's UI with.
+    if (!hasAnySkin()) {
+        log::error("{}", noSkinsError("a window"));
+        // As after writing the definitions: what the host started or posted while it set up ends here.
+        shutdownBackground();
+        clearPosted();
+        clearMainTimers();
+        return 1;
+    }
     // The window starts hidden: its title and size come from the script.
     platform::Window::Config wc = m_config.window;
     wc.visible = false;

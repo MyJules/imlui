@@ -345,6 +345,9 @@ constexpr NativeFn nativeFns[] = {
          if (!lua::istable(state, 1)) lua::error(state, "setTheme expects a table");
          // Argument 2: the script that declared the theme, for relative font names.
          const std::string_view script = lua::type(state, 2) == lua::Type::String ? lua::tostring(state, 2) : "";
+         // SKINS none: no design to apply, whatever the table says (the theme still applies, drawing nothing).
+         // Only here, where a theme is set: schemeFor() only computes a scheme.
+         if (!hasAnySkin()) reportError("theme: " + noSkinsError("a theme"));
          Theme t = themeFromTable(state, 1, script);
          // Loaded now, so a missing or broken font is reported with the script still running; the theme
          // switches to them when it is applied (between frames).

@@ -67,9 +67,9 @@
 #
 #   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])
 #
-#     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _, not `all`; by convention the
-#     design name it registers): <target> is what a program that chooses it links (its modules and its files),
-#     <module> the C++ module that declares its entry, and <expression> the entry, an imlui::LinkedSkin
+#     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _, not `all` nor `none`; by
+#     convention the design name it registers): <target> is what a program that chooses it links (its modules and its
+#     files), <module> the C++ module that declares its entry, and <expression> the entry, an imlui::LinkedSkin
 #     (imlui.skin.linked): its name and the functions that register it (registerSkin(name, design, factory)) and give
 #     its resource packages.
 #     ICONS: the icon pack it draws with (its design's Design::iconPack), which a program that chooses the skin links
@@ -92,21 +92,27 @@
 #     imlui::fluent_icons::linkedIconPack). A declaration replaces an earlier one of the same name.
 #
 #   imlui_set_skins(<target> <skin>... [ICONS <pack>...])
+#   imlui_set_skins(<target> none)
 #
 #     The skins and the icon packs executable (or shared library) <target> links. Skins: one or more, each a name
 #     declared with imlui_add_skin (imlui's `material` and `fluent`, an app's own), in the order the program registers
-#     them; the first is its default design. Naming none is an error. Packs: those of the skins listed
-#     (`imlui_set_skins(app fluent)`: `fluent` alone), then ICONS, each a name declared with imlui_add_icon_pack or
-#     `all` (every pack declared so far). `imlui_set_skins(app fluent ICONS material)` adds Material Icons, for an
-#     app's own icons named the Material way. The program lists its packs in the order it names them: its skins'
-#     packs in the skins' order, then ICONS (`all`: the other declared packs, in declaration order: imlui's own in
-#     folder name order, then an app's in the order it declared them). Skins the chosen ones link without being chosen
-#     (a MaterialSkin subclass's target linking imlui::skin_material) are their bases: their files come with the
-#     program (linkedBaseSkins()), their designs aren't registered. Generates imlui_app/<target>/imlui_skins.cpp and
-#     imlui_icons.cpp in the current binary dir (the definitions of linkedSkins(), linkedBaseSkins() and
-#     linkedIconPacks()), adds them to <target>, links the skins', their bases' and the packs' targets, and sets <target>'s properties IMLUI_SKINS_CHOSEN (ON), IMLUI_SKINS (the skin names)
-#     and IMLUI_ICONS (the pack names). Once per target. imlui_add_app and imlui_add_ui_tests call it (their SKINS and
-#     ICONS, else IMLUI_SKINS and IMLUI_ICONS); a program made with add_executable calls it itself.
+#     them; the first is its default design. Naming none is an error. `none` (alone, without ICONS) is the choice of a
+#     program that links imlui and draws no UI (a parser's tests, a command-line tool): it links, registers and packs no
+#     skin and no icon pack, and a frame or theme it applies is an error at run time ("this program was built with SKINS
+#     none"), not a crash; imlui_add_app and imlui_add_ui_tests don't take it (an app and its UI tests draw). Packs:
+#     those of the skins listed (`imlui_set_skins(app fluent)`: `fluent` alone), then ICONS, each a name declared with
+#     imlui_add_icon_pack or `all` (every pack declared so far). `imlui_set_skins(app fluent ICONS material)` adds
+#     Material Icons, for an app's own icons named the Material way. The program lists its packs in the order it names
+#     them: its skins' packs in the skins' order, then ICONS (`all`: the other declared packs, in declaration order:
+#     imlui's own in folder name order, then an app's in the order it declared them). Skins the chosen ones link without
+#     being chosen (a MaterialSkin subclass's target linking imlui::skin_material) are their bases: their files come
+#     with the program (linkedBaseSkins()), their designs aren't registered. Generates
+#     imlui_app/<target>/imlui_skins.cpp and imlui_icons.cpp in the current binary dir (the definitions of
+#     linkedSkins(), linkedBaseSkins() and linkedIconPacks()), adds them to <target>, links the skins', their bases' and
+#     the packs' targets, and sets <target>'s properties IMLUI_SKINS_CHOSEN (ON), IMLUI_SKINS (the skin names, or
+#     `none`) and IMLUI_ICONS (the pack names, in the program's order). Once per target. imlui_add_app and
+#     imlui_add_ui_tests call it (their SKINS and ICONS, else IMLUI_SKINS and IMLUI_ICONS; imlui_add_ui_tests' APP: the
+#     app's IMLUI_SKINS and IMLUI_ICONS); a program made with add_executable calls it itself.
 #
 #   IMLUI_SKINS   cache variable: the skins imlui_add_app and imlui_add_ui_tests link when a call gives no SKINS
 #                 (default empty: each call names its own). It doesn't choose for a program made with add_executable.
@@ -125,9 +131,10 @@ function(imlui_add_skin name)
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
-    if(NOT name MATCHES "^[a-z][a-z0-9_]*$" OR name STREQUAL "all")
+    if(NOT name MATCHES "^[a-z][a-z0-9_]*$" OR name STREQUAL "all" OR name STREQUAL "none")
         message(FATAL_ERROR "${caller}: the name must be lowercase letters, digits and _, and not `all` (once the "
-                            "keyword for every skin: a skin of that name would read as it)")
+                            "keyword for every skin) nor `none` (SKINS none: a program that draws no UI): a skin of "
+                            "that name would read as the keyword")
     endif()
     foreach(key TARGET MODULE ENTRY)
         if(NOT arg_${key})
@@ -431,17 +438,24 @@ function(_imlui_skins_hint out target)
     list(JOIN declared ", " known)
     string(CONCAT hint "Every program that links imlui names the skins it draws with, the first being its default "
                        "design: imlui_add_app(${target} <sources> ... SKINS material), or after add_executable "
-                       "imlui_set_skins(${target} material) (skins declared: ${known}; docs/getting-started.md)")
+                       "imlui_set_skins(${target} material) (skins declared: ${known}; docs/getting-started.md); "
+                       "an app's UI tests take the app's with imlui_add_ui_tests(${target} APP <app>), and a program "
+                       "that draws no UI chooses imlui_set_skins(${target} none)")
     set(${out} "${hint}" PARENT_SCOPE)
 endfunction()
 
-# The declared skin names <skins> (each once, in order), in <out>. None is an error.
+# The declared skin names <skins> (each once, in order), in <out>. None is an error, and so is `none` (SKINS none, a
+# program that draws no UI: only imlui_set_skins takes it, _imlui_set_skins).
 function(_imlui_resolve_skins out caller target skins)
     get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
     set(names "")
     foreach(skin IN LISTS skins)
         if(skin STREQUAL "")
             continue()
+        elseif(skin STREQUAL "none")
+            message(FATAL_ERROR "${caller}: SKINS none is only for a program that draws no UI, made with "
+                                "add_executable (or add_library SHARED) and imlui_set_skins(<target> none); an app "
+                                "and its UI tests draw, so they name their skins (e.g. SKINS material)")
         elseif(skin IN_LIST declared)
             list(APPEND names ${skin})
         else()
@@ -557,6 +571,11 @@ function(_imlui_write_skins_source out file label names bases)
     list(JOIN names_entries ", " entries)
     list(JOIN bases_entries ", " base_entries)
     list(JOIN names ", " listed)
+    if(names)
+        set(listed "${listed} (the first: its default design)")
+    else()
+        set(listed "none (SKINS none: it draws no UI)")
+    endif()
     set(based "")
     if(bases)
         list(JOIN bases ", " based)
@@ -565,7 +584,7 @@ function(_imlui_write_skins_source out file label names bases)
     # `static const`, not constexpr: an entry may be a call. An implementation unit of imlui.skin.linked, compiled
     # into the program, as default_config.cpp is an implementation unit compiled outside imlui_core.
     file(CONFIGURE OUTPUT ${file} CONTENT [=[
-// Generated by cmake/ImluiSkins.cmake for @label@: the skins it links, @listed@ (the first: its default design).@based@
+// Generated by cmake/ImluiSkins.cmake for @label@: the skins it links, @listed@.@based@
 // Do not edit.
 module imlui.skin.linked;
 
@@ -644,6 +663,9 @@ function(_imlui_write_icons_source out file label names)
     list(LENGTH names count)
     list(JOIN entries ", " entries)
     list(JOIN names ", " listed)
+    if(NOT names)
+        set(listed "none")
+    endif()
     # As _imlui_write_skins_source: an implementation unit of imlui.theme.linked_icons.
     file(CONFIGURE OUTPUT ${file} CONTENT [=[
 // Generated by cmake/ImluiSkins.cmake for @label@: the icon packs it links, @listed@. Do not edit.
@@ -669,6 +691,14 @@ function(imlui_set_skins target)
     if(NOT TARGET ${target})
         message(FATAL_ERROR "${caller}: no such target")
     endif()
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "ICONS")
+    _imlui_set_skins(${target} "${caller}" ${CMAKE_CURRENT_BINARY_DIR} "${arg_UNPARSED_ARGUMENTS}" "${arg_ICONS}")
+endfunction()
+
+# imlui_set_skins' work for <target>, with its skins <skins> (`none`, or names) and packs <icons>, writing the generated
+# sources into <binary_dir>/imlui_app/<target>/ (imlui_add_ui_tests' APP chooses at the end of the configure, in the
+# top-level directory's scope: the test program's own binary dir).
+function(_imlui_set_skins target caller binary_dir skins icons)
     get_target_property(type ${target} TYPE)
     if(NOT type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
         message(FATAL_ERROR "${caller}: only a program (an executable, a shared library) chooses skins, not a "
@@ -676,13 +706,35 @@ function(imlui_set_skins target)
     endif()
     get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
     if(chosen)
-        message(FATAL_ERROR "${caller}: its skins are already chosen (imlui_add_app's SKINS, or an earlier "
-                            "imlui_set_skins)")
+        message(FATAL_ERROR "${caller}: its skins are already chosen (imlui_add_app's SKINS, imlui_add_ui_tests, or an "
+                            "earlier imlui_set_skins)")
     endif()
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "ICONS")
-    _imlui_resolve_skins(names "${caller}" ${target} "${arg_UNPARSED_ARGUMENTS}")
-    _imlui_resolve_icons(packs "${caller}" "${names}" "${arg_ICONS}")
-    set(folder ${CMAKE_CURRENT_BINARY_DIR}/imlui_app/${target})
+    set(folder ${binary_dir}/imlui_app/${target})
+    if("none" IN_LIST skins)
+        # SKINS none: a program that links imlui and draws no UI (a parser's tests, a command-line tool). It links no
+        # skin and no icon pack, so no skin's or pack's code or files, registers none, and its lists are empty: a frame
+        # or a theme it applies is an error at run time (imlui.skin.registry), not a crash.
+        set(others ${skins})
+        list(REMOVE_ITEM others none "")
+        if(others)
+            list(JOIN others ", " others)
+            message(FATAL_ERROR "${caller}: `none` (a program that draws no UI) with skins (${others}): name the skins "
+                                "the program draws with, or `none` alone")
+        endif()
+        if(NOT icons STREQUAL "")
+            message(FATAL_ERROR "${caller}: `none` (a program that draws no UI) with ICONS ${icons}: a program with no "
+                                "skin draws no icons")
+        endif()
+        _imlui_write_skins_source(targets ${folder}/imlui_skins.cpp ${target} "" "")
+        _imlui_write_icons_source(icon_targets ${folder}/imlui_icons.cpp ${target} "")
+        target_sources(${target} PRIVATE ${folder}/imlui_skins.cpp ${folder}/imlui_icons.cpp)
+        set_target_properties(${target} PROPERTIES IMLUI_SKINS_CHOSEN ON IMLUI_SKINS none IMLUI_ICONS ""
+                                                   _IMLUI_SKIN_TARGETS "" _IMLUI_ICON_TARGETS "")
+        _imlui_skins_chosen_for_waiting(${target}) # an error for UI tests waiting on it
+        return()
+    endif()
+    _imlui_resolve_skins(names "${caller}" ${target} "${skins}")
+    _imlui_resolve_icons(packs "${caller}" "${names}" "${icons}")
     _imlui_skin_bases(bases "${names}")
     _imlui_write_skins_source(targets ${folder}/imlui_skins.cpp ${target} "${names}" "${bases}")
     _imlui_write_icons_source(icon_targets ${folder}/imlui_icons.cpp ${target} "${packs}")
@@ -690,6 +742,110 @@ function(imlui_set_skins target)
     target_link_libraries(${target} PRIVATE ${targets} ${icon_targets})
     set_target_properties(${target} PROPERTIES IMLUI_SKINS_CHOSEN ON IMLUI_SKINS "${names}" IMLUI_ICONS "${packs}"
                                                _IMLUI_SKIN_TARGETS "${targets}" _IMLUI_ICON_TARGETS "${icon_targets}")
+    _imlui_skins_chosen_for_waiting(${target})
+endfunction()
+
+# imlui_add_ui_tests(<target> APP <app>): <target> takes <app>'s skins and packs (IMLUI_SKINS, IMLUI_ICONS): now when
+# <app> has chosen them, else the moment it chooses (_imlui_skins_chosen_for_waiting, from _imlui_set_skins), so <app>
+# may be made later, in another directory, and choose with imlui_add_app or imlui_set_skins. Either way <target> chooses
+# in a scope that sees the skins' and packs' targets: the call's (which sees imlui::testing) or the app's (which chose
+# them), never the top-level directory's, which doesn't see imported targets of an imlui found in a subdirectory. A UI
+# test program can be another's app: it takes its own app's choice first, then passes it on.
+function(_imlui_skins_from_app target app)
+    set_target_properties(${target} PROPERTIES _IMLUI_SKINS_APP ${app} _IMLUI_SKINS_APP_DIR ${CMAKE_CURRENT_BINARY_DIR})
+    if(TARGET ${app})
+        get_target_property(chosen ${app} IMLUI_SKINS_CHOSEN)
+        if(chosen)
+            _imlui_take_app_skins(${target})
+            return()
+        endif()
+    endif()
+    set_property(GLOBAL APPEND PROPERTY _IMLUI_SKINS_FROM_APP ${target})
+endfunction()
+
+# <target> (with _IMLUI_SKINS_APP set, its app having chosen) chooses its app's skins and packs; an app that chose
+# `none` is an error.
+function(_imlui_take_app_skins target)
+    get_target_property(app ${target} _IMLUI_SKINS_APP)
+    get_target_property(binary_dir ${target} _IMLUI_SKINS_APP_DIR)
+    get_target_property(skins ${app} IMLUI_SKINS)
+    get_target_property(icons ${app} IMLUI_ICONS)
+    if(skins STREQUAL "none")
+        message(FATAL_ERROR "imlui_add_ui_tests(${target} APP ${app}): ${app} chose SKINS none, a program that draws no "
+                            "UI: its UI tests would have no skin to draw with")
+    endif()
+    if(NOT icons)
+        set(icons "")
+    endif()
+    # The app's packs, in its order: its skins' packs come first in both, so the order and the list are the same.
+    _imlui_set_skins(${target} "imlui_add_ui_tests(${target} APP ${app})" ${binary_dir} "${skins}" "${icons}")
+endfunction()
+
+# <chosen> just chose its skins: the UI tests waiting for them (APP <chosen>, or an alias of it) take them, in this
+# scope; those waiting for one of them follow (_imlui_set_skins calls this again).
+function(_imlui_skins_chosen_for_waiting chosen)
+    get_property(waiting GLOBAL PROPERTY _IMLUI_SKINS_FROM_APP)
+    if(NOT waiting)
+        return()
+    endif()
+    set(ready "")
+    foreach(target IN LISTS waiting)
+        get_target_property(app ${target} _IMLUI_SKINS_APP)
+        if(NOT TARGET ${app})
+            continue()
+        endif()
+        get_target_property(aliased ${app} ALIASED_TARGET)
+        if(aliased)
+            set(app ${aliased})
+        endif()
+        if(app STREQUAL chosen)
+            list(APPEND ready ${target})
+        endif()
+    endforeach()
+    if(NOT ready)
+        return()
+    endif()
+    list(REMOVE_ITEM waiting ${ready})
+    set_property(GLOBAL PROPERTY _IMLUI_SKINS_FROM_APP "${waiting}")
+    foreach(target IN LISTS ready)
+        _imlui_take_app_skins(${target})
+    endforeach()
+endfunction()
+
+# At the end of the configure: a UI test program still waiting for its app's skins is an error, which names the cause at
+# the end of its chain of APPs: no such target, an app that chose no skins, or APPs that wait for each other.
+function(_imlui_report_waiting_for_app)
+    get_property(waiting GLOBAL PROPERTY _IMLUI_SKINS_FROM_APP)
+    if(NOT waiting)
+        return()
+    endif()
+    list(GET waiting 0 target)
+    get_target_property(app ${target} _IMLUI_SKINS_APP)
+    set(caller "imlui_add_ui_tests(${target} APP ${app})")
+    set(chain ${target})
+    set(via "")
+    while(TRUE)
+        if(app IN_LIST chain)
+            list(APPEND chain ${app})
+            list(JOIN chain " -> " cycle)
+            message(FATAL_ERROR "${caller}: the UI test programs take their skins from each other in a cycle (APP): "
+                                "${cycle}; one of them names its own (SKINS)")
+        endif()
+        list(APPEND chain ${app})
+        if(NOT TARGET ${app})
+            message(FATAL_ERROR "${caller}: ${via}no target ${app} (by the end of the configure): APP names the app's "
+                                "target, made with imlui_add_app, or add_executable and imlui_set_skins")
+        endif()
+        get_target_property(next ${app} _IMLUI_SKINS_APP)
+        if(NOT next)
+            break()
+        endif()
+        string(APPEND via "${app} takes its skins from ${next} (APP), and ")
+        set(app ${next})
+    endwhile()
+    message(FATAL_ERROR "${caller}: ${via}${app} chose no skins (by the end of the configure), so there are none to "
+                        "take: give it SKINS (imlui_add_app) or call imlui_set_skins(${app} <skin>...), or give the UI "
+                        "tests their own SKINS instead of APP")
 endfunction()
 
 # The targets that are imlui's library (src/CMakeLists.txt: imlui; an install's imluiConfig.cmake: imlui::imlui), what
@@ -741,6 +897,13 @@ endfunction()
 # its imported targets are visible only there and below, so imluiConfig.cmake defers a check of that directory too
 # (_imlui_defer_skins_check), which runs in its scope.
 function(_imlui_check_skins_chosen root)
+    # The top-level directory's check, the last: a UI test program still waiting for its app's skins (APP) is an
+    # error. A subdirectory's check (an installed imlui found there) leaves the waiting ones out: their app may come
+    # later.
+    if(root STREQUAL CMAKE_SOURCE_DIR)
+        _imlui_report_waiting_for_app()
+    endif()
+    get_property(waiting GLOBAL PROPERTY _IMLUI_SKINS_FROM_APP)
     set(dirs ${root})
     set(missing "")
     set(first "")
@@ -755,7 +918,7 @@ function(_imlui_check_skins_chosen root)
                 continue()
             endif()
             get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
-            if(chosen)
+            if(chosen OR target IN_LIST waiting)
                 continue()
             endif()
             _imlui_links_core(links ${target})
