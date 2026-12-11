@@ -682,6 +682,10 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
   and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
   unchanged icon kept, and the icon freed with its window.
+- `window_vsync_test.cpp` (label `gl`: it opens a window with SDL_GPU) counts the event polls that paused vsync
+  (`Window::vsyncPauses()`): none while the window is hidden and shown four times (each show renders one frame from
+  inside the poll), one for a live resize of four steps inside one poll (on Windows, `imlui.test.window_events`'
+  `resizeInNextPoll()` resizes from SDL's message hook), all four steps rendered, and none for a single step.
 - `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
   `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
   uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many

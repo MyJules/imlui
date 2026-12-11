@@ -4,6 +4,11 @@
 module;
 
 #include <SDL3/SDL.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h> // PostMessageW: a message for the next poll
+#endif
 
 #include "imgui.h"
 
@@ -15,6 +20,13 @@ export namespace imlui::test {
 void pushMouseButton(bool down, float x, float y);
 /// The A key.
 void pushKeyA(bool down);
+
+/// Shows or hides the window, as an app that goes to the tray and comes back does.
+void setWindowShown(bool shown);
+/// Has the next event poll resize the window `steps` times from inside it, 8 pixels wider each, as the OS's modal loop
+/// of a live resize does: each step's events reach the window's event watch while it polls. Windows only (SDL's
+/// message hook): false elsewhere, and nothing done.
+bool resizeInNextPoll(int steps);
 
 /// Starts SDL's text input on the window, as a field being edited does while the window has the focus.
 void startTextInput();
@@ -46,6 +58,21 @@ SDL_Window* appWindow() {
 
 TextInputCalls textInput;
 
+#if defined(_WIN32)
+int resizeSteps = 0; ///< resizeInNextPoll()'s, until the hook took them
+
+bool resizeFromMessageHook(void*, MSG*) {
+    SDL_Window* window = appWindow();
+    for (; resizeSteps > 0; --resizeSteps) {
+        int w = 0, h = 0;
+        SDL_GetWindowSize(window, &w, &h);
+        SDL_SetWindowSize(window, w + 8, h);
+    }
+    SDL_SetWindowsMessageHook(nullptr, nullptr);
+    return true;
+}
+#endif
+
 } // namespace
 
 void pushMouseButton(bool down, float x, float y) {
@@ -74,6 +101,27 @@ void pushKeyA(bool down) {
     key.key.key = SDLK_A;
     key.key.down = down;
     SDL_PushEvent(&key);
+}
+
+void setWindowShown(bool shown) {
+    if (shown)
+        SDL_ShowWindow(appWindow());
+    else
+        SDL_HideWindow(appWindow());
+}
+
+bool resizeInNextPoll([[maybe_unused]] int steps) {
+#if defined(_WIN32)
+    auto* hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(SDL_GetWindowProperties(appWindow()), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    // Hooked once the message is on its way: a message that couldn't be posted leaves no hook for another window.
+    if (!hwnd || PostMessageW(hwnd, WM_NULL, 0, 0) == 0) return false;
+    resizeSteps = steps;
+    SDL_SetWindowsMessageHook(resizeFromMessageHook, nullptr);
+    return true;
+#else
+    return false;
+#endif
 }
 
 void startTextInput() { SDL_StartTextInput(appWindow()); }

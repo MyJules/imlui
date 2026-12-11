@@ -85,9 +85,10 @@ include(GoogleTest)
 set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*")
 set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
 # The tests of a window's icon (window_icon_test.cpp, Windows only), of its renderer starting again
-# (window_recovery_test.cpp) and of SDL_GPU's texture uploads (gpu_texture_uploads_test.cpp) open a window or a GPU
-# device: label `gl`, as the smoke tests below.
-set(window_suite "WindowIconTest.*:WindowRecoveryTest.*:GpuTextureUploadsTest.*:GpuTextureUploadsWindowTest.*")
+# (window_recovery_test.cpp), of its vsync pauses (window_vsync_test.cpp) and of SDL_GPU's texture uploads
+# (gpu_texture_uploads_test.cpp) open a window or a GPU device: label `gl`, as the smoke tests below.
+set(window_suite
+    "WindowIconTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*:GpuTextureUploadsWindowTest.*")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
