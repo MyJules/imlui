@@ -58,7 +58,8 @@ export namespace imlui {
 ///          width (unset: 280-560dp, fitting the content; a fill inside is the minimum or the title's width),
 ///          spacing, cull
 /// Signals: onClosed(self)
-/// Two-way: open
+/// Two-way: open (as BottomSheet's: a plain value, a bind(...), or a function binding the dialog hides under until it
+///          returned false and then true again)
 ///
 /// While it shows, rectOf finds it: its popup window (not laid out, so it has no rect while closed).
 ///
@@ -66,7 +67,8 @@ export namespace imlui {
 /// top of this file).
 ///
 /// Escape or Back (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play
-/// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends.
+/// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends. A function binding
+/// owns `open`: the close is remembered here instead, and the dialog stays closed until the function returns false.
 ///
 /// ImGui shows one popup per level, so of sibling dialogs (at the same popup level) open at the same time, one is
 /// shown: a dialog whose `open` turns true while another is up waits, and opens the frame after that one closes.
@@ -81,6 +83,8 @@ public:
 
     [[nodiscard]] bool open() const;
     void setOpen(bool open);
+    /// True while the dialog is open: `open`, and not closed under a function binding that still returns true.
+    [[nodiscard]] bool shown() const;
     [[nodiscard]] const std::string& title() const;
     void setTitle(std::string title);
     /// Hero icon above the title ("" for none).
@@ -106,6 +110,8 @@ private:
     void layoutActions(Frame& frame, const luaui::Node& actions, float left);
 
     bool m_open = false;
+    /// Closed by the user while `open` is a function binding that returned true: closed until it returns false.
+    bool m_closedUnderBinding = false;
     std::string m_title;
     std::string m_icon;
     ActionsPosition m_actionsPosition = ActionsPosition::End;
@@ -156,7 +162,9 @@ void Dialog::declare(TypeBuilder<Dialog>& type) {
              "Raw `width`: a fixed width; unset, 280-560dp fitting the content. A dialog opened from another's content "
              "shows above it; of sibling dialogs one shows at a time (the others wait, still `open`).")
         .property("open", &Dialog::open, &Dialog::setOpen)
-        .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape, Back) writes `false`.")
+        .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape, Back) writes `false` back to a plain "
+             "value or a `bind(...)`. A function binding owns the value: closing hides the dialog until the function "
+             "has returned `false` and then `true` again.")
         .property("title", &Dialog::title, &Dialog::setTitle)
         .doc("The headline; `\"\"` for none.")
         .property("icon", &Dialog::icon, &Dialog::setIcon)
@@ -190,7 +198,7 @@ bool otherModalAtThisLevel(ImGuiID id) {
 } // namespace
 
 void Dialog::render(Frame& frame) {
-    bool open = m_open;
+    bool open = shown();
     if (const ImGuiID scope = ImGui::GetID("dlg"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
         m_name = widgets::scopedWindowName(m_title, "dlg"); // its ID part is this same GetID("dlg")
         m_nameScope = scope;
@@ -243,11 +251,20 @@ void Dialog::render(Frame& frame) {
     } else {
         m_scrolls = false; // closed: it opens fitting its content, and scrolls again if it still doesn't fit
     }
-    if (open != m_open) {
-        m_open = open;
-        notify("open");
-        if (!open) emit("onClosed");
+    if (open || !shown()) return; // the widget only ever closes the dialog
+
+    // A function binding owns `open` and returns its own value at every sync, so the close is remembered locally
+    // instead: `open` keeps the binding's value, and setOpen(false) ends the hiding (as BottomSheet).
+    const luaui::Node& node = frame.node();
+    const bool function = node.pushRaw("open") == lua::Type::Function;
+    lua::pop(node.state());
+    if (function) {
+        m_closedUnderBinding = true;
+    } else {
+        m_open = false;
+        notify("open"); // a plain value is replaced, a bind() writes through
     }
+    emit("onClosed");
 }
 
 float Dialog::renderScrolling(Frame& frame, float left, float height) {
@@ -433,7 +450,11 @@ void Dialog::layoutActions(Frame& frame, const luaui::Node& actions, float left)
 }
 
 bool Dialog::open() const { return m_open; }
-void Dialog::setOpen(bool open) { m_open = open; }
+void Dialog::setOpen(bool open) {
+    if (!open) m_closedUnderBinding = false;
+    m_open = open;
+}
+bool Dialog::shown() const { return m_open && !m_closedUnderBinding; }
 const std::string& Dialog::title() const { return m_title; }
 void Dialog::setTitle(std::string title) { m_title = std::move(title); }
 const std::string& Dialog::icon() const { return m_icon; }

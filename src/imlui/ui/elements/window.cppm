@@ -4,6 +4,8 @@ export module imlui.ui.elements.window;
 import std;
 
 import imgui;
+import lua;
+import imlui.lua.node;
 import imlui.runtime.owned_windows;
 import imlui.skin;
 import imlui.widgets;
@@ -28,7 +30,8 @@ export namespace imlui {
 ///          layoutName = unset (what a saved dock layout names the window by; unset: its title)
 /// Raw:     menuBar (a MenuBar), spacing, cull
 /// Signals: onClosed(self)
-/// Two-way: open
+/// Two-way: open (as BottomSheet's: a plain value, a bind(...), or a function binding the window hides under until it
+///          returned false and then true again)
 ///
 /// It has a close button when the `open` prop exists (closing writes open = false, then emits onClosed). x, y,
 /// width and height (dp) apply when the window first appears; `autoResize` defaults to true when neither width
@@ -48,6 +51,8 @@ public:
 
     [[nodiscard]] bool open() const;
     void setOpen(bool open);
+    /// True while the window shows: `open`, and not closed under a function binding that still returns true.
+    [[nodiscard]] bool shown() const;
     [[nodiscard]] const std::string& title() const;
     void setTitle(std::string title);
     [[nodiscard]] float x() const;
@@ -86,6 +91,8 @@ private:
     [[nodiscard]] ImGuiID dockNodeNow() const;
 
     bool m_open = true;
+    /// Closed by the user while `open` is a function binding that returned true: hidden until it returns false.
+    bool m_closedUnderBinding = false;
     std::string m_title{"Window"};
     float m_x = 60.0f;
     float m_y = 60.0f;
@@ -129,7 +136,8 @@ void Window::declare(TypeBuilder<Window>& type) {
              "Each `Window` element is its own ImGui window: it keeps its position and size when the title changes.")
         .property("open", &Window::open, &Window::setOpen)
         .doc("Two-way. `false` hides the window. While the prop is present the window has a close button, which writes "
-             "`open = false` (then `onClosed`).")
+             "`open = false` (then `onClosed`) to a plain value or a `bind(...)`. A function binding owns the value: "
+             "closing hides the window until the function has returned `false` and then `true` again.")
         .property("title", &Window::title, &Window::setTitle)
         .doc("The title bar's text, `\"Window\"` by default.")
         .property("x", &Window::x, &Window::setX)
@@ -173,7 +181,7 @@ void Window::declare(TypeBuilder<Window>& type) {
 }
 
 void Window::render(Frame& frame) {
-    if (!m_open) return;
+    if (!shown()) return;
     if (const ImGuiID scope = ImGui::GetID("win"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
         // Its ID part is this same GetID("win"); ImGui draws the title (the bar, a dock tab) verbatim, "##" too.
         m_name = widgets::scopedWindowName(widgets::imguiText(m_title), "win");
@@ -275,17 +283,29 @@ void Window::render(Frame& frame) {
         widgets::popSurface();
     }
     ImGui::End();
-    if (!keep) {
+    if (keep) return;
+    // A function binding owns `open` and returns its own value at every sync, so the close is remembered locally
+    // instead: `open` keeps the binding's value, and setOpen(false) ends the hiding (as BottomSheet).
+    const luaui::Node& node = frame.node();
+    const bool function = node.pushRaw("open") == lua::Type::Function;
+    lua::pop(node.state());
+    if (function) {
+        m_closedUnderBinding = true;
+    } else {
         m_open = false;
-        notify("open");
-        emit("onClosed");
+        notify("open"); // a plain value is replaced, a bind() writes through
     }
+    emit("onClosed");
 }
 
 void Window::destroyed() { docking::forgetWindow(this); }
 
 bool Window::open() const { return m_open; }
-void Window::setOpen(bool open) { m_open = open; }
+void Window::setOpen(bool open) {
+    if (!open) m_closedUnderBinding = false;
+    m_open = open;
+}
+bool Window::shown() const { return m_open && !m_closedUnderBinding; }
 const std::string& Window::title() const { return m_title; }
 void Window::setTitle(std::string title) { m_title = std::move(title); }
 float Window::x() const { return m_x; }

@@ -642,7 +642,7 @@ when the title changes.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `"Window"` | Title bar text. |
-| `open` | bool | `true` | **two-way.** `false` hides the window. When the prop is present the window has a close button, which writes `open = false`. |
+| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (then `onClosed`). |
 | `x`, `y` | number | `60`, `60` | Position from the app window's top-left corner, applied when the window first appears. Negative values or values past the app window's size place it outside, where it shows only with the root's `viewports = true`. |
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
@@ -656,7 +656,7 @@ when the title changes.
 A docked window takes its dock area's size: `x`, `y`, `width`, `height` and `autoResize` apply only while it floats,
 and inside a docked window a fill takes the area's width.
 
-**Signals:** `onClosed(self)` after the close button wrote `open = false`.
+**Signals:** `onClosed(self)` after the close button closed the window (`open` was updated as above).
 **Two-way:** `open`.
 
 ### DockSpace
@@ -818,7 +818,7 @@ content starts to scroll, and is scrolled into view above the keyboard.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape, Back) writes `false`. |
+| `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the dialog stays closed under until it has returned `false` and then `true` again). Shows the dialog. Closing it (Escape, Back) writes `false` to a plain value or a `bind(...)`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
 | `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
@@ -826,7 +826,7 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = -1`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the dialog closes.
+**Signals:** `onClosed(self)` when the dialog closes (after `open` was updated as above).
 **Two-way:** `open`.
 
 ```lua
