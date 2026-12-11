@@ -233,6 +233,17 @@ Three findings, in the order the work goes:
    every skin linked with it. Order: the mechanism, its tests and notifications first; the elements move once step 1
    has landed (both touch every element's registration); audio last.
 
+   **Features and skins** (*decided*). A feature with controls defines its own skin interface (a *look*, e.g.
+   `CalendarLook`: `calendar`, `calendarSize`, `datePopup`, `pickerChrome`); those functions leave the `Skin` base
+   class. Material's and Fluent's looks live in the feature (`features/<name>/looks/<skin>.cppm`), linked only when a
+   program has both the feature and that skin. A skin's look for a feature is found in order: the skin's own, its
+   base skin's (declared in CMake: `imlui_skin(brutal BASE material ...)`), then a neutral default every feature with
+   controls ships, drawn from the theme's colors. An app's skin restyles a feature by deriving from a skin's look
+   (`class BrutalCalendar : public material::CalendarLook`) and registering it for its skin; an app's own feature
+   defines looks the same way. A feature may add tokens to a skin, which exist only when it's linked; a Lua design
+   that sets one of an unlinked feature is ignored with a one-time warning in dev builds. The skin test kit runs
+   every linked (skin, feature) pair and reports which look each skin got (own, inherited, neutral).
+
    **Testing.** The library is compiled once; the combinations differ only in what a test program links, so each is
    a link, not a build:
    - *Each feature alone*: a test program per feature linking the core, that feature and the features it declares,
