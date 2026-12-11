@@ -1785,8 +1785,9 @@ calls its `capture()`, renders one frame (the runner rasterizes `ImGui::GetDrawD
 `ImGui::Render`, through `HeadlessFrame::Options::afterRender`), then `check(...)` crops, reads the golden image
 (stb_image), compares, and writes PNGs (stb_image_write, vendored for `imlui_testing` only). The textures are read
 from their `ImTextureData`'s CPU pixels (headless, nothing uploads them, so nothing frees them); with
-`HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created or updated, as
-a GPU would hold it. The rasterizer is `imlui.testing.rasterizer`.
+`HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created, and applies
+its update rects to it, as a GPU would hold it (an image cache atlas page's buffer holds only the rects being
+uploaded). The rasterizer is `imlui.testing.rasterizer`.
 
 **Watch mode.** The runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
 the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an
