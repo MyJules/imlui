@@ -53,6 +53,7 @@ import imlui.types.element;
 import imlui.types.registry;
 import imlui.types.script_object;
 import imlui.types.type_info;
+import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.skin.linked;
 import imlui.theme.linked_icons;
@@ -781,7 +782,20 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         } else if (what == "idle") {
             if (!(amount >= 0.0))
                 return fail("uitest.step: \"idle\" needs a number of seconds >= 0, got '" + step.text + "'");
-            h.advanceTime(amount);
+            // A frame the app asked for as soon as possible (a handler changed its state, input's settle period, a
+            // moving animation) is rendered first, at the frame rate, as the Engine's loop renders it before it
+            // sleeps; the idle is what is left of the wait. Idling over it made the long frame after the idle the
+            // one a transition starts in, which steps a value at rest by at most imlui.runtime.animation's
+            // idleStepCap: a BottomSheet its own button closed then slid out over 30 more frames, its scrim taking
+            // the clicks meant for the page. A wait shorter than a frame has no room for it: it idles, as before,
+            // so the clock moves by the wait and a frame either way.
+            if (amount >= static_cast<double>(h.deltaTime()) && frameRequested()) {
+                const double before = h.time();
+                if (!renderFrame()) return frameFailure();
+                h.advanceTime(std::max(0.0, amount - (h.time() - before)));
+            } else {
+                h.advanceTime(amount);
+            }
             if (!renderFrame()) return frameFailure();
         } else {
             return fail("uitest.step: unknown step '" + what + "'");
