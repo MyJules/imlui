@@ -34,6 +34,11 @@ export namespace imlui::widgets {
 [[nodiscard]] bool itemDisabled();
 /// Whether the disabled item flag, set now, is only an inert scope's: the items then don't look disabled.
 [[nodiscard]] bool inertOnly();
+/// Whether ImGui's disabled alpha (Style.DisabledAlpha, which BeginDisabled() multiplies into Style.Alpha) applies
+/// now: a BeginDisabled() dims only where the disabled item flag wasn't set yet, so not inside an inert scope that
+/// began outside any disabled one, even in a BeginDisabled() of its own. For a control that draws its disabled look in
+/// explicit colors and undoes ImGui's dimming on what ImGui draws for it.
+[[nodiscard]] bool disabledDimmed();
 
 /// Begins a scope whose items take no input (ImGuiItemFlags_Disabled, without BeginDisabled()'s alpha) and don't look
 /// disabled (itemDisabled() is false in it). End it with endInert(), in the same window.
@@ -78,6 +83,13 @@ std::vector<InertScope> inertScopes; // main thread only
 
 bool inertOnly() {
     return !inertScopes.empty() && inertScopes.back().disabledDepth == ImGui::GetCurrentContext()->DisabledStackSize;
+}
+
+bool disabledDimmed() {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if ((g.CurrentItemFlags & ImGuiItemFlags_Disabled) == 0 || g.DisabledStackSize == 0) return false;
+    // The flag was set by a BeginDisabled() before the outermost inert scope (-1: it began disabled), or there is none.
+    return inertScopes.empty() || inertScopes.front().disabledDepth == -1;
 }
 
 bool itemDisabled() { return (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0 && !inertOnly(); }
