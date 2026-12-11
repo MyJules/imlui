@@ -38,7 +38,10 @@ add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
 target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui imlui_testing imlui_pack_lib
                                           ext::lua ext::imgui ext::spdlog ext::gtest_main)
-# Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs.
+# Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
+# every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
+# tests are in a program of their own, below).
+imlui_set_features(imlui_tests notifications)
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
@@ -240,6 +243,59 @@ imlui_set_warnings(imlui_no_skins_tests)
 imlui_set_hardening(imlui_no_skins_tests)
 gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST)
 
+# ------------------------------------------------------------------ the optional features (cmake/ImluiFeatures.cmake)
+# Each feature alone: a program with the core and that feature (and what it declares it depends on), nothing else
+# (imlui_add_feature_tests), under both skins imlui ships, label `feature`. Every feature imlui ships must have one
+# (checked below). The tests' files are in features/<name>/.
+imlui_add_feature_tests(imlui_feature_notifications_tests FEATURE notifications SKINS material fluent
+                        SOURCES features/notifications/notifications_test.cpp LINKS imlui_test_support)
+get_property(declared_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+foreach(feature IN LISTS declared_features)
+    get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_feature_${feature})
+    if(own AND NOT TARGET imlui_feature_${feature}_tests)
+        message(FATAL_ERROR "imlui's feature '${feature}' has no imlui_add_feature_tests (tests/CMakeLists.txt)")
+    endif()
+    get_target_property(everything imlui_tests IMLUI_FEATURES)
+    if(own AND NOT feature IN_LIST everything)
+        message(FATAL_ERROR "imlui's feature '${feature}' isn't in imlui_tests' features (tests/CMakeLists.txt)")
+    endif()
+endforeach()
+
+# The core alone (no FEATURES): no feature is linked, and a feature's Lua names raise an error that names it
+# (core_only/core_only_test.cpp).
+add_executable(imlui_core_only_tests core_only/core_only_test.cpp)
+target_link_libraries(imlui_core_only_tests PRIVATE imlui imlui_testing ext::gtest_main)
+imlui_set_skins(imlui_core_only_tests material fluent)
+imlui_set_warnings(imlui_core_only_tests)
+imlui_set_hardening(imlui_core_only_tests)
+gtest_discover_tests(imlui_core_only_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS feature)
+
+# And none of a feature's code is in it, by its link map: a feature's code left in the core (or pulled into it) has the
+# feature's symbols in every program. The feature's own test program is the check's control: its map must have them,
+# so a pattern that no longer matches the feature's symbols fails instead of passing for nothing. The patterns: the
+# feature's namespaces as each ABI mangles them (MSVC: `@notifications@`; Itanium: `13notifications`), or as a map
+# demangles them (`notifications::`). Where the linker
+# writes a map: lld-link (/MAP) and GNU-style linkers (-Map); not a web build.
+if(NOT EMSCRIPTEN)
+    if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
+        set(map_option "/MAP:")
+    else()
+        set(map_option "-Map=")
+    endif()
+    set(feature_patterns_notifications "@notifications@" "13notifications" "notifications::")
+    foreach(program imlui_core_only_tests imlui_feature_notifications_tests)
+        set(${program}_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
+        target_link_options(${program} PRIVATE "LINKER:${map_option}${${program}_map}")
+    endforeach()
+    list(JOIN feature_patterns_notifications "," patterns)
+    add_test(NAME feature_isolation.link_map
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${imlui_core_only_tests_map}
+                     -DPRESENT=${imlui_feature_notifications_tests_map} "-DPATTERNS=${patterns}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+    set_tests_properties(feature_isolation.link_map PROPERTIES LABELS feature)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
+endif()
+
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded
 # (EMBED ON), so the smoke test below runs it alone in every configuration; when the library itself isn't embedded
@@ -247,6 +303,7 @@ gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST)
 add_executable(imlui_smoke_host smoke_host/main.cpp)
 target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
+imlui_set_features(imlui_smoke_host notifications)
 imlui_set_skins(imlui_smoke_host material fluent)
 if(WIN32)
     target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
@@ -255,7 +312,8 @@ imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material_only_tests imlui_fluent_only_tests
-                   imlui_no_skins_tests imlui_skin_tests imlui_smoke_host)
+                   imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
+                   imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
@@ -365,7 +423,7 @@ set_tests_properties(smoke.modes PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)
 imlui_add_lua_definitions(imlui_smoke_host)
 add_test(NAME lua_definitions.imlui_smoke_host
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_smoke_host>
-                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions -DFEATURES=notifications
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 
@@ -396,7 +454,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         if(dbus_python_result EQUAL 0)
             add_test(NAME linux_notifications
                      COMMAND ${IMLUI_DBUS_RUN_SESSION} -- ${IMLUI_DBUS_PYTHON}
-                             ${CMAKE_CURRENT_SOURCE_DIR}/linux_notifications_run.py $<TARGET_FILE:imlui_tests>)
+                             ${CMAKE_CURRENT_SOURCE_DIR}/linux_notifications_run.py
+                             $<TARGET_FILE:imlui_feature_notifications_tests>)
             set_tests_properties(linux_notifications PROPERTIES TIMEOUT 60)
         endif()
     endif()

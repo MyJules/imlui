@@ -1,5 +1,5 @@
-// imlui.platform.notifications where the platform has none yet (macOS, iOS until they're ported): unavailable.
-module imlui.platform.notifications;
+// imlui.features.notifications.platform where the platform has none yet (macOS, iOS until they're ported): unavailable.
+module imlui.features.notifications.platform;
 
 import std;
 

@@ -16,9 +16,9 @@
 //
 // The backend is the OS (imlui.platform.permissions, with the rules of imlui.runtime.permissions): ImluiActivity on
 // Android, the privacy settings on Windows (for `notifications`, the app's switch in the notification settings, from
-// imlui.platform.notifications), everything granted elsewhere. Tests replace it (setBackend) to play a
-// device's dialogs. Every status change (a dialog closed, an injection, the foreground) requests a frame, so bindings
-// that read a status follow it.
+// the notifications feature when it is linked: imlui.features.linked), everything granted elsewhere. Tests replace it
+// (setBackend) to play a device's dialogs. Every status change (a dialog closed, an injection, the foreground) requests
+// a frame, so bindings that read a status follow it.
 //
 // Main thread only, but postDialogClosed(): the dialog's result comes on another thread and is posted here
 // (imlui::post).
@@ -28,7 +28,7 @@ import std;
 
 import imlui.diag.cache_registry;
 import imlui.log;
-import imlui.platform.notifications;
+import imlui.features.linked;
 import imlui.platform.permissions;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -261,14 +261,10 @@ Backend platformBackend() {
         if (const auto s = combineAndroid(m.rule, states)) return *s;
         return std::unexpected{undeclaredMessage(name)};
 #else
-#if defined(_WIN32)
-        // The app's switch in the notification settings (and the system's): the platform reads it once initialized
-        // (imlui.app.notifications' first notify(), which drops this cache); before that it says Unavailable.
-        if (name == "notifications")
-            return platform::notifications::availability() == platform::notifications::Availability::Blocked
-                       ? Status::Blocked
-                       : Status::Granted;
-#endif
+        // What a linked feature knows of its own permission (imlui.features.linked): the notifications' switch in
+        // Windows' notification settings, which the feature's platform reads once initialized (its first notify(),
+        // which drops this cache).
+        if (featuresBlockPermission(name)) return Status::Blocked;
         const std::string_view store = windowsConsentStore(name);
         if (!store.empty() && platform::windowsConsentDenied(store)) return Status::Blocked;
         return Status::Granted;

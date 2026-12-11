@@ -54,8 +54,9 @@ module globs (`*.cppm`) don't see the scripts.
 ### 1. Adding imlui to your project
 
 Every way gives the app the same names: the targets `imlui::imlui`, `imlui::skin_material` and `imlui::skin_fluent`, the
-helpers `imlui_add_app`, `imlui_add_resources`, `imlui_add_pak`, `imlui_set_skins`, `imlui_skin`, `imlui_icon_pack`,
-`imlui_add_skin`, `imlui_add_icon_pack`, `imlui_set_warnings` and `imlui_set_hardening`, and the options
+helpers `imlui_add_app`, `imlui_add_resources`, `imlui_add_pak`, `imlui_set_skins`, `imlui_set_features`, `imlui_skin`,
+`imlui_icon_pack`, `imlui_feature`, `imlui_add_skin`, `imlui_add_icon_pack`, `imlui_add_feature`, `imlui_set_warnings`
+and `imlui_set_hardening`, the feature targets (`imlui::feature_notifications`), and the options
 `IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`, `IMLUI_SKINS` and `IMLUI_ICONS` (table below). The top-level
 `CMakeLists.txt` starts the same way in all three:
 
@@ -151,8 +152,11 @@ the install either way.
 | `imlui_add_app(<target> <source>... SKINS <skin>... [PACKAGE <id>] [LABEL <text>] [ICONS <pack>...] ...)` | Creates `<target>` and links `imlui::imlui`, the skins `SKINS` names (required) and their icon packs, and the packs `ICONS` adds: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
 | `imlui_set_skins(<target> <skin>... [ICONS <pack>...])` | The skins and icon packs program `<target>` links ([Designs](theming.md#designs), [Icons](theming.md#icons)): one or more of `material`, `fluent` and your own, the first being the default design (a theme with no `design`). Only the skins named are registered: `imlui_set_skins(app fluent)` has no Material design. Each skin brings its icon pack (`material` brings `material`, `fluent` brings `fluent`); `ICONS` adds packs (`material`, `fluent`, `all`). `imlui_add_app` calls it with its `SKINS` and `ICONS`; call it yourself for a target made with `add_executable`. Every program that links `imlui::imlui` must choose: one that doesn't stops the configure with an error naming it. `imlui_set_skins(<target> none)` is the choice of a program that links imlui and draws no UI (a parser's tests, a command-line tool): no skin and no icon pack is linked, registered or packed, and a frame, a theme or `Engine::run()` is an error saying "this program was built with SKINS none"; `none` with a skin or with `ICONS` is a configure error, and `imlui_add_app` and `imlui_add_ui_tests` don't take it (they draw). Once per target. |
 | `imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [LINKS <target>...] ...)` | Builds a skin of your own from its folder (its `*.cppm` modules, `*.cpp` units and `resources.lua`) and declares it, which `SKINS` and `imlui_set_skins` then accept by name: `imlui_skin(myskin DIR src/myskin ICONS material LINKS imlui::skin_material)` for one deriving from `MaterialSkin` ([Adding a design](extending.md#adding-a-design)): its entry module is `myskin.skin`, declaring `myskin::linkedSkin` (`MODULE` and `ENTRY` name others). `ICONS` names the icon pack it draws with, which a program that chooses the skin links too. imlui's own skins are declared this way: `imlui_skin(material ICONS material)`, `imlui_skin(fluent ICONS fluent)`. |
+| `imlui_set_features(<target> [<feature>...])` | The optional features program `<target>` links ([Optional features](#optional-features), below): `notifications` or your own, each with the features it depends on. `imlui_add_app` and `imlui_add_ui_tests` call it with their `FEATURES`; call it yourself for a target made with `add_executable`. No call, or none named, is the core alone, which is not an error. Once per target, before or after `imlui_set_skins`. |
+| `imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [CONTROLS] [LINKS <target>...] ...)` | Builds a feature of your own from its folder (its `*.cppm` modules, `*.cpp` units and `resources.lua`) and declares it, which `FEATURES` and `imlui_set_features` then accept by name ([Adding a feature](extending.md#adding-a-feature)): its entry module is `<name>.feature`, declaring `<name>::linkedFeature` (`MODULE` and `ENTRY` name others). `DEPENDS` names features it needs, linked with it. `CONTROLS` says it has elements, so its tests also run under every skin. imlui's own are declared this way: `imlui_feature(notifications)`. `imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> ...)` is the lower-level declaration. |
 | `imlui_icon_pack(<name> [DIR <dir>] ...)` | The same for an icon pack of your own (entry module `<name>.icons`, declaring `<name>::linkedIconPack`), which `ICONS`, `imlui_set_skins` and a skin's `ICONS` then accept by name ([Adding an icon pack](extending.md#adding-an-icon-pack)). imlui declares `material` and `fluent`. |
 | `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])`, `imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)` | The lower-level declarations `imlui_skin` and `imlui_icon_pack` make: for a skin or pack whose target you build yourself. |
+| target `imlui::feature_notifications` | The notifications feature (`notify`, `cancelNotification`, `onNotification`; [Notifications](lua-api.md#notifications)): the platforms' code and libraries (WinRT on Windows, D-Bus loaded at run time on Linux, JNI on Android). Linked by the programs that name it in `FEATURES`. |
 | targets `imlui::skin_material`, `imlui::skin_fluent` | The Material skin (`import imlui.skin.material;`: `MaterialSkin`, the `md::` controls, `material::design()`) and the Fluent skin (`import imlui.skin.fluent;`: `FluentSkin`, `fluent::design()`), each with its fonts. Linked by the programs that choose them; link one yourself to derive from its skin class in a library of yours. |
 | `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead (in an Android app's APK, `imlui_add_app` puts it into `assets/`). `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_add_app`'s `ICON` or `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own or `imlui_add_app`'s `ICON` (before or after `imlui_add_resources`, after `imlui_add_app`; e.g. a multi-size `.ico` drawn for small sizes); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
@@ -229,6 +233,24 @@ order, wherever and whenever `my_app` is made ([UI tests](ui-tests.md)).
 A program that links imlui but draws no UI, such as the C++ tests of a parser of yours, chooses `none`:
 `imlui_set_skins(my_parser_tests none)`. It carries no skin and no icon pack (so no fonts); a frame or a theme it
 asks for anyway is an error that says "this program was built with SKINS none", not a crash.
+
+#### Optional features
+
+Some of imlui's larger parts are **features**, which an app links only when it names them: `FEATURES notifications`
+in `imlui_add_app` (or `imlui_set_features(my_app notifications)` after `add_executable`). Without a `FEATURES` line
+an app has the core alone, which is not an error: the app then carries none of the feature's code, platform libraries
+or Lua files. Today there is one, `notifications` ([Notifications](lua-api.md#notifications)); more are planned
+([Roadmap](roadmap.md)). A script can list the features its program has with
+[`features()`](lua-api.md#optional-features), and a call into a feature the program doesn't link is an error that
+names the feature and the line to add:
+
+```
+main.lua:12: notify: the notifications feature isn't linked in this program: add it to the program's FEATURES
+(imlui_add_app(<target> ... FEATURES notifications))
+```
+
+`imlui_add_ui_tests(my_app_uitests APP my_app)` takes the app's features as it takes its skins; without `APP` it takes
+`FEATURES` of its own.
 
 ### 3. main.cpp
 
@@ -637,7 +659,7 @@ imlui_add_app(<target> <source>... SKINS <skin>...
               [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
               [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
               [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-              [PERMISSIONS <name>...] [ICONS <pack>...]
+              [PERMISSIONS <name>...] [ICONS <pack>...] [FEATURES <feature>...]
               [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 ```
 
@@ -657,6 +679,7 @@ imlui_add_app(<target> <source>... SKINS <skin>...
 | `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
 | `SKINS` | Required: the skins the app registers, with their code, their fonts and their icon packs (`imlui_set_skins`): `material`, `fluent` or your own, the first being the default design. Without it, `IMLUI_SKINS` (default empty); no skin at all stops the configure. Like `PERMISSIONS` it matters on every platform; on Android a skin left out keeps `libmain.so` and the APK smaller. See [Designs](theming.md#designs). |
 | `ICONS` | The icon packs the app links besides its skins' packs (`imlui_set_skins`): `material`, `fluent`, `all`, or your own. Default: `IMLUI_ICONS` (none). `SKINS fluent ICONS material` adds Material Icons for the app's own icons named the Material way. On Android a pack left out keeps the APK smaller. See [Icons](theming.md#icons). |
+| `FEATURES` | The optional features the app links (`imlui_set_features`), with those they depend on: `notifications` or your own. Default: none, the core alone ([Optional features](#optional-features)). On Android a feature's files go into the APK as its own `.pak` when packed. |
 | `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
@@ -786,8 +809,8 @@ to `SDLActivity`.
 
 #### Notifications
 
-The C++ side (`src/wrap/notifications_android.cpp`, the platform's part of
-`imlui.platform.notifications`) calls `ImluiActivity` through JNI from SDL's thread:
+The app needs `FEATURES notifications`. The C++ side (`src/imlui/features/notifications/platform/android.cpp`, the
+platform's part of `imlui.features.notifications.platform`) calls `ImluiActivity` through JNI from SDL's thread:
 
 - **The channel.** Android 8 and later put every notification in a channel, which the user can mute or switch off in
   the settings. `initializeNotifications(name)` makes one, id `imlui`, named after the app (its display name; the

@@ -1,4 +1,4 @@
-// imlui.platform.notifications on Android: NotificationManager through imlui's activity. ImluiActivity's
+// imlui.features.notifications.platform on Android: NotificationManager through imlui's activity. ImluiActivity's
 // initializeNotifications(String) makes the app's channel, notificationsEnabled() says whether a notification would
 // show, showNotification(String, String, String) and cancelNotification(String) post and remove one by its tag; each is
 // called through JNI from SDL's thread (the main one). A tap opens the activity with the tag and the process's run
@@ -15,7 +15,7 @@ module;
 #include <SDL3/SDL.h>
 #include <jni.h>
 
-module imlui.platform.notifications;
+module imlui.features.notifications.platform;
 
 import std;
 

@@ -3,7 +3,7 @@
 # add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
 #   imlui_add_skin_tests(<target> SKINS <skin>... [DESIGNS <lua-file>...] [ICONS <pack>...] [LABELS <label>...]
-#                        [SOURCES <file>...])
+#                        [SOURCES <file>...] [FEATURES <feature>...])
 #
 #     Makes the executable <target>: a GoogleTest program that runs every check of the skin test kit
 #     (imlui.testing.skin_tests, in imlui::testing) on each skin SKINS names, a test per check and skin,
@@ -14,8 +14,10 @@
 #     docs/theming.md "Designs from Lua"), relative to the current source folder: the program runs them first (each
 #     with its folder at app:/), and checks every design they register as a skin, `SkinTest.<Check>/<design>`; the
 #     designs' bases must be among SKINS. ICONS: the icon packs it links besides its skins', as
-#     imlui_set_skins' ICONS. SOURCES: more sources of the program (none needed). The executable links imlui::testing
-#     and GoogleTest: imlui's (imlui::gtest), else the project's GTest::gtest.
+#     imlui_set_skins' ICONS. SOURCES: more sources of the program (none needed). FEATURES: the optional features it
+#     links (imlui_set_features), so their controls are drawn under each skin (imlui_add_feature_tests passes its
+#     feature for one declared with CONTROLS). The executable links imlui::testing and GoogleTest: imlui's
+#     (imlui::gtest), else the project's GTest::gtest.
 #
 #     Registers the tests with gtest_discover_tests (DISCOVERY_MODE PRE_TEST: listed when ctest runs), with the labels
 #     `skin` and LABELS. Cross-compiling (Android, the web), ctest can't run <target>: it is built, nothing is
@@ -31,7 +33,7 @@ else()
 endif()
 
 function(imlui_add_skin_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;DESIGNS;ICONS;LABELS;SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;DESIGNS;ICONS;LABELS;SOURCES;FEATURES")
     set(caller "imlui_add_skin_tests(${target})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -70,6 +72,7 @@ function(imlui_add_skin_tests target)
         target_compile_definitions(${target} PRIVATE "IMLUI_SKIN_TEST_DESIGNS=\"${joined}\"")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing ${gtest})
+    imlui_set_features(${target} ${arg_FEATURES})
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         imlui_set_skins(${target} ${arg_SKINS} ICONS ${arg_ICONS})
     else()

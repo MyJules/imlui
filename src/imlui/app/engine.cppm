@@ -82,7 +82,7 @@ import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.lifecycle;
 import imlui.app.file_dialogs;
-import imlui.app.notifications;
+import imlui.features.linked;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.host_loop;
@@ -476,6 +476,33 @@ bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
         log::error("Lua definitions: {}", error);
         return false;
     }
+    // Each linked feature's (imlui.features.linked), as feature_<name>.lua; one left by a feature this program no
+    // longer links is removed, so the editor doesn't offer what would raise "not linked".
+    std::set<std::filesystem::path> written;
+    for (const LinkedFeature& feature : linkedFeatures()) {
+        const std::optional<std::string> text = m_config.resources.readText(featureDefinitionsResource(feature.name));
+        if (!text) continue; // a feature with nothing for the editor
+        const std::filesystem::path file = dir / std::format("feature_{}.lua", feature.name);
+        written.insert(file.filename());
+        // Unchanged: not written again (its time stays, for build steps), as writeLuaDefinitions does.
+        std::string old;
+        if (std::ifstream in{file, std::ios::binary}; in) old.assign(std::istreambuf_iterator<char>{in}, {});
+        if (old == *text) continue;
+        std::ofstream out{file, std::ios::binary | std::ios::trunc};
+        out.write(text->data(), static_cast<std::streamsize>(text->size()));
+        if (!out) {
+            log::error("Lua definitions: can't write {}", pathToUtf8Lossy(file));
+            return false;
+        }
+    }
+    std::error_code listing;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, listing)) {
+        const std::string name = pathToUtf8Lossy(entry.path().filename());
+        if (name.starts_with("feature_") && name.ends_with(".lua") && !written.contains(entry.path().filename())) {
+            std::error_code ignored;
+            std::filesystem::remove(entry.path(), ignored);
+        }
+    }
     std::error_code ec;
     log::info("Lua definitions written to {}", pathToUtf8Lossy(std::filesystem::absolute(dir, ec)));
     return true;
@@ -760,9 +787,10 @@ void Engine::endSetupWork() {
 
 void Engine::shutdown() {
     setPostWakeHandler({}); // before the window goes: waits for a worker inside the handler
-    // The platform's notifications: its connection (and Linux's listening thread) closed, shown ones stay. A tap from now
-    // on isn't heard; a second run() initializes it again on its first notify().
-    notifications::shutdown();
+    // The linked features close what they opened (the notifications: the platform's connection and Linux's listening
+    // thread, shown ones stay; a tap from now on isn't heard, a second run() initializes it again on its first
+    // notify()).
+    featuresShutdown();
     // A file dialog still open: its future is cancelled, while the state lives; its answer, if it still comes, is dropped.
     file_dialogs::shutdown();
     // Still waiting: dropped, like the posts (a capture may post). Before the state closes: a dropped delay cancels
@@ -1279,7 +1307,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
             luaui::reportError(std::format("ApplicationWindow: icon \"{}\" is not a valid resource name", *icon));
         }
     } else {
-        notifications::setIconPng({});
+        featuresAppIcon({});
     }
 }
 
@@ -1295,13 +1323,13 @@ void Engine::applyWindowIcon(const std::string& name) {
         return;
     }
     m_window.setIcon(image.rgba, image.width, image.height);
-    // The notifications' icon (imlui.app.notifications): the same image, as the PNG the platforms take; a JPEG none.
+    // The linked features' (the notifications' icon): the same image, as the PNG the platforms take; a JPEG none.
     const std::span<const std::byte> data = bytes->bytes();
     constexpr std::array<unsigned char, 8> pngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     const bool png = data.size() >= pngSignature.size() &&
                      std::ranges::equal(data.first(pngSignature.size()), pngSignature, {},
                                         [](std::byte b) { return std::to_integer<unsigned char>(b); });
-    notifications::setIconPng(png ? std::vector<std::byte>(data.begin(), data.end()) : std::vector<std::byte>{});
+    featuresAppIcon(png ? data : std::span<const std::byte>{});
 }
 
 } // namespace imlui

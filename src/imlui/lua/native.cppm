@@ -38,7 +38,7 @@ import imlui.runtime.permissions;
 import imlui.skin.registry;
 import imlui.app.file_dialogs;
 import imlui.app.permissions;
-import imlui.app.notifications;
+import imlui.features.linked;
 import imlui.lua.file_functions;
 import imlui.lua.storage;
 import imlui.storage;
@@ -812,129 +812,15 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
-    // notify{ title, text?, payload?, id? } -> id | nil [, message]: shows a notification (imlui.app.notifications).
-    // nil alone when it can't be shown (the permission not granted, none on this platform, blocked, refused); nil and
-    // the message for a bad argument, an unknown or undeclared permission, an app not named yet: the prelude's
-    // notify() raises it at the caller's line.
-    {"notify",
+    // features() -> { name, ... }: the optional features this program links (imlui_add_app's FEATURES,
+    // imlui.features.linked), in its build's order. The DSL runs each one's part and passes the list on as features().
+    {"features",
      [](lua::State* state) -> int {
-         if (!lua::istable(state, 1))
-             return pushFailure(state, "notify: a table expected ({ title = ..., text = ... }), got " +
-                                           std::string{lua::typeName(state, 1)});
-         notifications::Options options;
-         std::string problem;
-         lua::pushnil(state);
-         while (lua::next(state, 1) != 0) {
-             const bool known = lua::type(state, -2) == lua::Type::String &&
-                                [&] {
-                                    const std::string_view k = lua::tostring(state, -2);
-                                    return k == "title" || k == "text" || k == "payload" || k == "id";
-                                }();
-             if (problem.empty() && !known)
-                 problem = lua::type(state, -2) == lua::Type::String
-                               ? std::format("notify: unknown field '{}' (title, text, payload, id)",
-                                             lua::tostring(state, -2))
-                               : std::format("notify: unknown field of type {} (title, text, payload, id)",
-                                             lua::typeName(state, -2));
-             lua::pop(state);
-         }
-         if (!problem.empty()) return pushFailure(state, problem);
-         // Field `key` as a string: nullopt when nil (and not required), else the problem.
-         const auto field = [&](const char* key, bool required) -> std::expected<std::optional<std::string>, std::string> {
-             const lua::Type t = lua::getfield(state, 1, key);
-             std::expected<std::optional<std::string>, std::string> r{std::nullopt};
-             if (t == lua::Type::String)
-                 r = std::optional<std::string>{std::string{lua::tostring(state, -1)}};
-             else if (t != lua::Type::Nil || required)
-                 r = std::unexpected{std::format("notify: `{}` must be a string, got {}", key, lua::typeName(state, -1))};
-             lua::pop(state);
-             return r;
-         };
-         const auto title = field("title", true);
-         if (!title) return pushFailure(state, title.error());
-         if ((*title)->empty()) return pushFailure(state, "notify: `title` must not be empty");
-         const auto text = field("text", false);
-         if (!text) return pushFailure(state, text.error());
-         const auto payload = field("payload", false);
-         if (!payload) return pushFailure(state, payload.error());
-         const auto id = field("id", false);
-         if (!id) return pushFailure(state, id.error());
-         if (*id && (*id)->empty()) return pushFailure(state, "notify: `id` must not be empty");
-         options.title = std::move(**title);
-         options.text = text->value_or("");
-         options.payload = *payload;
-         options.id = *id;
-
-         Storage* storage = storageOf(state);
-         if (!storage || !storage->hasApp())
-             return pushFailure(state, "notify: the app has no name yet: name it first, with ui.app { app = \"MyApp\" } "
-                                       "(or ApplicationWindow { app = \"MyApp\" })");
-         std::string folderError;
-         std::filesystem::path folder = storage->folder(&folderError).value_or(std::filesystem::path{});
-         if (folder.empty()) log::warn("notify: the app's storage folder: {}", folderError);
-         const auto shown = notifications::notify(
-             notifications::identity(storage->org(), storage->app(), std::move(folder)), std::move(options));
-         if (!shown) return pushFailure(state, "notify: " + shown.error());
-         if (!*shown) {
-             lua::pushnil(state);
-             return 1;
-         }
-         lua::pushstring(state, **shown);
-         return 1;
-     }},
-    // cancelNotification(id) [-> nil, message]: removes the notification `id` (notify's).
-    {"cancelNotification",
-     [](lua::State* state) -> int {
-         if (lua::type(state, 1) != lua::Type::String)
-             return pushFailure(state, "cancelNotification: an id (a string) expected, got " +
-                                           std::string{lua::typeName(state, 1)});
-         notifications::cancel(lua::tostring(state, 1));
-         return 0;
-     }},
-    // notificationTaps() -> nil | { payload or false, ... }: the taps since the last call (ui.__tick runs the
-    // onNotification handlers with them). nil when there are none: no table each frame.
-    {"notificationTaps",
-     [](lua::State* state) -> int {
-         if (!notifications::hasTaps()) return 0;
-         const std::vector<std::optional<std::string>> taps = notifications::takeTaps();
-         lua::createtable(state, static_cast<int>(taps.size()), 0);
+         const std::span<const LinkedFeature> features = linkedFeatures();
+         lua::createtable(state, static_cast<int>(features.size()), 0);
          lua::Integer i = 0;
-         for (const std::optional<std::string>& p : taps) {
-             if (p)
-                 lua::pushstring(state, *p);
-             else
-                 lua::pushboolean(state, false);
-             lua::rawseti(state, -2, ++i);
-         }
-         return 1;
-     }},
-    // injectNotifications(on): an in-memory platform for the notifications (UI tests), true until
-    // injectNotifications(false) or a new Lua state.
-    {"injectNotifications",
-     [](lua::State* state) -> int {
-         notifications::setInjected(lua::toboolean(state, 1));
-         return 0;
-     }},
-    // injectNotificationTap(id) -> bool: the user taps the notification `id`, as the platform reports it; false when
-    // this run doesn't show one with that id.
-    {"injectNotificationTap",
-     [](lua::State* state) -> int {
-         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectNotificationTap expects an id");
-         lua::pushboolean(state, notifications::tapped(lua::tostring(state, 1)));
-         return 1;
-     }},
-    // shownNotifications() -> { { id, title, text, payload? }, ... }: the notifications this run shows, oldest first.
-    {"shownNotifications",
-     [](lua::State* state) -> int {
-         const std::vector<notifications::Shown> list = notifications::shown();
-         lua::createtable(state, static_cast<int>(list.size()), 0);
-         lua::Integer i = 0;
-         for (const notifications::Shown& n : list) {
-             lua::createtable(state, 0, 4);
-             setString(state, "id", n.id);
-             setString(state, "title", n.title);
-             setString(state, "text", n.text);
-             if (n.payload) setString(state, "payload", *n.payload);
+         for (const LinkedFeature& f : features) {
+             lua::pushstring(state, f.name);
              lua::rawseti(state, -2, ++i);
          }
          return 1;
@@ -1503,12 +1389,34 @@ int callNative(lua::State* state) {
     return catchCxx(state, [&] { return f.fn(state); }, "imlui.native.", f.name);
 }
 
+/// Upvalues 1 and 2: the index of a linked feature in linkedFeatures() and of the function in its functions(). As
+/// callNative, for a feature's function.
+int callFeatureFunction(lua::State* state) {
+    const LinkedFeature& feature =
+        linkedFeatures()[static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(1)))];
+    const FeatureFunction& f =
+        feature.functions()[static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(2)))];
+    return catchCxx(state, [&] { return f.fn(state); }, "imlui.native.", f.name);
+}
+
 int openNative(lua::State* state) {
     lua::createtable(state, 0, static_cast<int>(std::size(nativeFns)) + 1);
     for (std::size_t i = 0; i < std::size(nativeFns); ++i) {
         lua::pushinteger(state, static_cast<lua::Integer>(i));
         lua::pushcclosure(state, &callNative, 1);
         lua::setfield(state, -2, nativeFns[i].name);
+    }
+    // The linked features' functions (imlui.features.linked), next to the core's.
+    const std::span<const LinkedFeature> features = linkedFeatures();
+    for (std::size_t i = 0; i < features.size(); ++i) {
+        if (!features[i].functions) continue;
+        const std::span<const FeatureFunction> functions = features[i].functions();
+        for (std::size_t j = 0; j < functions.size(); ++j) {
+            lua::pushinteger(state, static_cast<lua::Integer>(i));
+            lua::pushinteger(state, static_cast<lua::Integer>(j));
+            lua::pushcclosure(state, &callFeatureFunction, 2);
+            lua::setfield(state, -2, functions[j].name);
+        }
     }
     // Read once, by the DSL as it loads (before any script runs): a script that changes it later changes nothing.
     lua::pushboolean(state, hostHooks(state).fullDebug);
@@ -1532,7 +1440,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     calendar::injectPreferences(std::nullopt);
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
-    notifications::clearInjected(); // nor its injected notifications
+    featuresNewState();             // nor what the linked features set up for it (injected notifications, ...)
     file_dialogs::clearInjected();  // nor its injected file dialogs
     platform::injectClipboard(false); // nor its injected clipboard
     keyboard::inject(std::nullopt); // nor its injected keyboard

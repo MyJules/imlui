@@ -10,6 +10,7 @@ import std;
 
 import lua;
 import imlui.color;
+import imlui.features.linked;
 import imlui.app.config;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
@@ -617,6 +618,21 @@ std::string readSource(const std::filesystem::path& file) {
     return std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
 }
 
+/// The linked features' files under `resources/<folder>/` (src/imlui/features/<name>/), from the source tree, each
+/// starting on a new line: their definitions ("definitions/features") or their Lua parts ("imlui/_features").
+std::string linkedFeatureSources(std::string_view folder) {
+    std::string text;
+    for (const LinkedFeature& feature : linkedFeatures()) {
+        const std::filesystem::path file = std::filesystem::path{IMLUI_SOURCE_DIR} / "imlui" / "features" /
+                                           feature.name / "resources" / folder / (std::string{feature.name} + ".lua");
+        std::string source = readSource(file);
+        EXPECT_FALSE(source.empty()) << file;
+        std::erase(source, '\r');
+        text += "\n" + source;
+    }
+    return text;
+}
+
 } // namespace
 
 TEST(LuaTypes, ExpressionsOfTheBuiltInConversions) {
@@ -960,13 +976,14 @@ TEST(LuaDefinitions, BuiltInsAndPreludeAreValidLua) {
 }
 
 // The hand-written prelude definitions keep up with the prelude: every member of `ui` (but the internal `__*` ones)
-// is defined in imlui.lua, or, for the element constructors and `connect`, in the generated types.lua.
+// is defined in imlui.lua, in a linked feature's definitions, or, for the element constructors and `connect`, in the
+// generated types.lua.
 TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
     test::HeadlessFrame h{{.builtins = true}};
     const std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");
     const std::string types = luaTypeDefinitions(h.types());
     ASSERT_EQ(h.run("return 0"), ""); // starts the state
-    lua::pushstring(h.state(), prelude + "\n" + types);
+    lua::pushstring(h.state(), prelude + "\n" + types + linkedFeatureSources("definitions/features"));
     lua::setglobal(h.state(), "__definitions");
     EXPECT_EQ(h.run(R"(
         local missing = {}
@@ -993,8 +1010,8 @@ TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
 }
 
 // The `imlui.native` class of the definitions keeps up with the library: every `native.X` the prelude
-// (src/resources/imlui.lua and its parts, src/resources/imlui/_dsl/*.lua) uses is declared there, and its fields are
-// exactly the members of the real `imlui.native`.
+// (src/resources/imlui.lua and its parts, src/resources/imlui/_dsl/*.lua, the linked features' parts) uses is declared
+// there or in a linked feature's definitions, and its fields are exactly the members of the real `imlui.native`.
 TEST(LuaDefinitions, NativeDefinitionsMatchTheLibrary) {
     std::string definitions = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");
     std::erase(definitions, '\r'); // a checkout may have CRLF line ends
@@ -1008,9 +1025,15 @@ TEST(LuaDefinitions, NativeDefinitionsMatchTheLibrary) {
         ++parts;
     }
     ASSERT_GT(parts, 0);
+    prelude += linkedFeatureSources("imlui/_features");
     const std::size_t begin = definitions.find("---@class imlui.native\n");
     ASSERT_NE(begin, std::string::npos);
-    const std::string cls = definitions.substr(begin, definitions.find("\nnative = {}", begin) - begin);
+    std::string cls = definitions.substr(begin, definitions.find("\nnative = {}", begin) - begin);
+    // A feature's definitions end with its own `---@class imlui.native` (LuaLS merges them).
+    const std::string features = linkedFeatureSources("definitions/features");
+    for (std::size_t at = features.find("---@class imlui.native\n"); at != std::string::npos;
+         at = features.find("---@class imlui.native\n", at + 1))
+        cls += features.substr(at, features.find("\n\n", at) - at);
     std::set<std::string> declared;
     static const std::regex field{R"(---@field ([A-Za-z_][A-Za-z0-9_]*) )"};
     for (auto it = std::sregex_iterator{cls.begin(), cls.end(), field}; it != std::sregex_iterator{}; ++it)

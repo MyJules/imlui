@@ -118,9 +118,10 @@ int mountAssetPaks(Resources& resources, std::string_view skipPrefix = {},
                                              std::vector<ResourcePackage> app);
 
 /// Mounts the library's own files (`imlui:/`, `imlui:/fonts/`: the embedded copy, or the source folders in a dev
-/// build, as the generated module imlui.embedded.imlui's mount() does), then those of the linked skins and icon packs
-/// (mountLinkedSkins(), mountLinkedIconPacks()): what a harness without an Engine needs (imlui_testing's HeadlessFrame
-/// and UI test runner). Defined in default_config.cpp, like defaultConfig(), so imlui_core never refers to the files.
+/// build, as the generated module imlui.embedded.imlui's mount() does), then those of the linked skins, icon packs and
+/// features (mountLinkedSkins(), mountLinkedIconPacks(), mountLinkedFeatures()): what a harness without an Engine needs
+/// (imlui_testing's HeadlessFrame and UI test runner). Defined in default_config.cpp, like defaultConfig(), so
+/// imlui_core never refers to the files.
 void mountLibraryFiles(Resources& resources);
 
 /// Standard config for an app host: `imlui::Engine engine{imlui::defaultConfig(argc, argv, my_app::packages())};`

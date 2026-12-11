@@ -600,6 +600,26 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `run.cmake`: `imlui_add_ui_tests`' `APP` (an app chosen before the call; one made later in another directory with
   `imlui_add_app`; a chain of two `APP`s; imported stand-ins seen only in a subdirectory, as an installed imlui found
   there), `SKINS none`, and each of their configure errors, matched by text.
+- **Optional features in the tests.** Each feature is tested alone and its absence is
+  tested too ([Optional features](architecture.md#optional-features)):
+  - **Each feature alone.** `imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [SKINS ...] [LINKS ...])`
+    (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing else optional
+    (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`). A feature declared
+    with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under every
+    linked skin ([The skin test kit](#the-skin-test-kit)). `tests/CMakeLists.txt` fails the configure when one of
+    imlui's features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the
+    other tests see a full program).
+  - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
+    `linkedFeatures()`, `features()` empty, no feature functions in `imlui.native` and no feature files, and each
+    known feature's Lua function raising the "isn't linked in this program" error at the caller's line, naming the
+    feature and the `FEATURES` line to add.
+  - **Imports.** `FeatureIsolation` (in `imlui_tests`, `tests/feature_isolation_test.cpp`) reads every source under
+    `src/` and fails when a file outside `src/imlui/features/<name>/` imports `imlui.features.<name>...`
+    (`imlui.features.linked` is the core's).
+  - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
+    the build folder), and `feature_isolation.link_map` (`tests/link_map_check.cmake`) fails when a feature's
+    namespace appears in the core-only map, and when it doesn't appear in the feature tests' map (so the check can't
+    pass by matching nothing).
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*

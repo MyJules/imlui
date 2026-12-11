@@ -1,0 +1,318 @@
+# Which optional features a program links (docs/architecture.md, "Optional features"; docs/extending.md, "Adding a
+# feature"). A feature is a part of imlui that a program uses or not (notifications today; the calendar, docking,
+# tables, charts and audio next): an add-on like a skin, a CMake target with the feature's modules and files, which a
+# program links only when it names it, so a program that doesn't use a feature carries neither its code nor its files.
+# Unlike skins there is no required choice: a program that names no feature links the core alone. imlui finds its own
+# by folder: every src/imlui/features/<name>/ with a CMakeLists.txt is one (src/CMakeLists.txt adds them and keeps them
+# out of the library's own modules), whose CMakeLists.txt calls imlui_feature below. An app or a third party declares
+# its own the same way. ImluiSkins.cmake includes this file, so whatever includes that (imlui's CMakeLists.txt, the
+# installed package's imluiConfig.cmake) has both; the package declares imlui's features from imluiAddons.cmake.
+#
+# How a program gets its features, without imlui_core knowing any: imlui.features.linked declares linkedFeatures(),
+# the list the core goes through (each feature's Lua functions, its Lua part, its files, its hooks). The build generates
+# its definition for each program, an implementation unit of that module that names the chosen features' entries,
+# linked with their targets, as linkedSkins() is (cmake/ImluiSkins.cmake). Every program that links imlui chooses its
+# skins, so _imlui_set_skins writes the program's features list too (empty until imlui_set_features names some), and
+# imlui_set_features writes it again when it comes after the skins: whichever comes last, the list is the program's.
+#
+# Where a program's skins and features meet: _imlui_link_program_addons, called when either is chosen, does what needs
+# both. Today it writes linkedFeatures() and links the features' targets; it is also where a feature's targets for one
+# skin (its look for that skin, when a program has both the feature and the skin) are linked: a target declared under
+# the global property _IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin> is linked into each program that chose both (none is
+# declared yet: the first feature with controls declares them).
+#
+#   imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
+#                 [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...] [CONTROLS])
+#
+#     Builds and declares the feature <name> from a folder, by convention, as imlui_skin does a skin: its CMakeLists.txt
+#     is one line (src/imlui/features/notifications/CMakeLists.txt: `imlui_feature(notifications)`, then its platform
+#     sources); an app's own names its folder (`imlui_feature(myfeature DIR src/myfeature)`). From <dir> it makes
+#     <target>_core (the modules: every *.cppm in <dir>, not in its subfolders) and <target> (the *.cpp in <dir>, e.g.
+#     linked.cpp, and its files, <dir>/resources.lua), or <target> alone when it has neither. Defaults: TARGET
+#     imlui_feature_<name>, MODULE imlui.features.<name>.linked and ENTRY imlui::<name>::linkedFeature (an
+#     imlui::LinkedFeature, imlui.features.linked) for imlui's own features, <name>.feature and ::<name>::linkedFeature
+#     for an app's. imlui's own get the alias imlui::feature_<name> and, with IMLUI_INSTALL, an installed copy.
+#     DEPENDS: the features it builds on (declared before it): its modules link theirs, and a program that names it
+#     links them too. A feature that imports another one's modules without declaring it fails to compile, so the rule
+#     "a feature depends on the core and on what it declares" is the build's.
+#     CONTROLS: the feature has elements a skin draws, so imlui_add_feature_tests runs the skin test kit on them too.
+#
+#   imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS <feature>...] [CONTROLS])
+#
+#     The declaration imlui_feature makes once its targets exist, for a feature built some other way. <name>: what
+#     FEATURES takes, lowercase letters, digits and _. A declaration replaces an earlier one of the same name.
+#
+#   imlui_set_features(<target> [<feature>...])
+#
+#     The features executable (or shared library) <target> links: names declared with imlui_add_feature, each once;
+#     their DEPENDS come with them, before them. None named (or no call) is the core alone. Sets <target>'s property
+#     IMLUI_FEATURES (the names, dependencies included, in the order linkedFeatures() lists them). Once per target,
+#     before or after its skins are chosen. imlui_add_app, imlui_add_ui_tests and imlui_add_skin_tests call it with
+#     their FEATURES (imlui_add_ui_tests' APP: the app's); a program made with add_executable calls it itself.
+include_guard(GLOBAL)
+
+function(imlui_add_feature name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY" "DEPENDS")
+    set(caller "imlui_add_feature(${name})")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT name MATCHES "^[a-z][a-z0-9_]*$" OR name STREQUAL "all" OR name STREQUAL "none")
+        message(FATAL_ERROR "${caller}: the name must be lowercase letters, digits and _, and not `all` nor `none`")
+    endif()
+    foreach(key TARGET MODULE ENTRY)
+        if(NOT arg_${key})
+            message(FATAL_ERROR "${caller}: ${key} is required")
+        endif()
+    endforeach()
+    if(NOT TARGET ${arg_TARGET})
+        message(FATAL_ERROR "${caller}: ${arg_TARGET} isn't a target")
+    endif()
+    if(NOT arg_MODULE MATCHES "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$")
+        message(FATAL_ERROR "${caller}: MODULE '${arg_MODULE}' isn't a module name")
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    foreach(dependency IN LISTS arg_DEPENDS)
+        if(NOT dependency IN_LIST declared)
+            list(JOIN declared ", " known)
+            message(FATAL_ERROR "${caller}: DEPENDS ${dependency}, which isn't declared (yet): declare a feature's "
+                                "dependencies before it (declared: ${known})")
+        endif()
+    endforeach()
+    list(APPEND declared ${name})
+    list(REMOVE_DUPLICATES declared)
+    set_property(GLOBAL PROPERTY IMLUI_FEATURES_DECLARED ${declared})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_TARGET_${name} ${arg_TARGET})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_MODULE_${name} ${arg_MODULE})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ENTRY_${name} "${arg_ENTRY}")
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name} "${arg_DEPENDS}")
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${name} ${arg_CONTROLS})
+endfunction()
+
+function(imlui_feature name)
+    # imlui's own features: imlui.features.<name>.linked, imlui::<name>::linkedFeature; an app's: <name>.feature,
+    # ::<name>::linkedFeature (from the global namespace, as imlui_skin's).
+    _imlui_addon_is_own(own)
+    if(own)
+        set(module imlui.features.${name}.linked)
+        set(entry imlui::${name}::linkedFeature)
+    else()
+        set(module ${name}.feature)
+        set(entry ::${name}::linkedFeature)
+    endif()
+    cmake_parse_arguments(feature "CONTROLS" "" "DEPENDS" ${ARGN})
+    _imlui_parse_addon(feature ${name} imlui_feature_${name} ${module} ${entry} "" ${feature_UNPARSED_ARGUMENTS})
+    # The features it builds on: their modules, for its own to import.
+    set(links ${arg_LINKS})
+    foreach(dependency IN LISTS feature_DEPENDS)
+        get_property(target GLOBAL PROPERTY _IMLUI_FEATURE_TARGET_${dependency})
+        if(target)
+            list(APPEND links ${target})
+        endif()
+    endforeach()
+    _imlui_add_addon_targets(feature ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${links}")
+    set(controls "")
+    if(feature_CONTROLS)
+        set(controls CONTROLS)
+    endif()
+    imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY}
+                      DEPENDS ${feature_DEPENDS} ${controls})
+endfunction()
+
+# The declared features <names> with their dependencies (each once, a dependency before what depends on it), in <out>.
+function(_imlui_resolve_features out caller names)
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(resolved "")
+    # Depth first: a feature's dependencies go in before it.
+    foreach(name IN LISTS names)
+        if(name STREQUAL "")
+            continue()
+        endif()
+        if(NOT name IN_LIST declared)
+            list(JOIN declared ", " known)
+            if(NOT known)
+                set(known "none")
+            endif()
+            message(FATAL_ERROR "${caller}: no feature '${name}' (declared with imlui_feature or imlui_add_feature: "
+                                "${known})")
+        endif()
+        _imlui_feature_with_depends(resolved ${name} "${resolved}")
+    endforeach()
+    set(${out} ${resolved} PARENT_SCOPE)
+endfunction()
+
+# <list> with <name> appended after its dependencies (which are declared before it, so there is no cycle), in <out>.
+function(_imlui_feature_with_depends out name list)
+    if(name IN_LIST list)
+        set(${out} ${list} PARENT_SCOPE)
+        return()
+    endif()
+    get_property(depends GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name})
+    foreach(dependency IN LISTS depends)
+        _imlui_feature_with_depends(list ${dependency} "${list}")
+    endforeach()
+    list(APPEND list ${name})
+    set(${out} ${list} PARENT_SCOPE)
+endfunction()
+
+function(imlui_set_features target)
+    set(caller "imlui_set_features(${target})")
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "${caller}: no such target")
+    endif()
+    get_target_property(type ${target} TYPE)
+    if(NOT type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
+        message(FATAL_ERROR "${caller}: only a program (an executable, a shared library) chooses features, not a "
+                            "${type}: the choice is made where the program is linked")
+    endif()
+    get_target_property(chosen ${target} IMLUI_FEATURES_CHOSEN)
+    if(chosen)
+        message(FATAL_ERROR "${caller}: its features are already chosen (imlui_add_app's FEATURES, "
+                            "imlui_add_ui_tests, or an earlier imlui_set_features)")
+    endif()
+    _imlui_resolve_features(names "${caller}" "${ARGN}")
+    set_target_properties(${target} PROPERTIES IMLUI_FEATURES_CHOSEN ON IMLUI_FEATURES "${names}")
+    _imlui_link_program_addons(${target})
+    # The UI test programs that take this program's choice (imlui_add_ui_tests' APP) and took its skins before it named
+    # its features.
+    get_property(followers GLOBAL PROPERTY _IMLUI_FEATURE_FOLLOWERS_${target})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_FOLLOWERS_${target} "")
+    foreach(follower IN LISTS followers)
+        imlui_set_features(${follower} ${names})
+    endforeach()
+endfunction()
+
+# UI test program <target> takes <app>'s features (imlui_add_ui_tests' APP, as it takes its skins: _imlui_take_app_skins
+# calls this): now when <app> has named them, else when it does (imlui_set_features). An app that never names any links
+# the core alone, and so do its UI tests.
+function(_imlui_features_from_app target app)
+    get_target_property(aliased ${app} ALIASED_TARGET)
+    if(aliased)
+        set(app ${aliased})
+    endif()
+    get_target_property(chosen ${app} IMLUI_FEATURES_CHOSEN)
+    if(chosen)
+        get_target_property(names ${app} IMLUI_FEATURES)
+        if(NOT names)
+            set(names "")
+        endif()
+        imlui_set_features(${target} ${names})
+    else()
+        set_property(GLOBAL APPEND PROPERTY _IMLUI_FEATURE_FOLLOWERS_${app} ${target})
+    endif()
+endfunction()
+
+# Where a program's skins and features meet: once its skins are chosen (_imlui_set_skins, which calls this), writes
+# its definition of linkedFeatures() (imlui_app/<target>/imlui_features.cpp next to its skins' list) from IMLUI_FEATURES
+# (none yet: empty), adds it, and links the features' targets and the targets a feature declares for one of the
+# program's skins. imlui_set_features calls it again when it comes after the skins: the file is written again and what
+# wasn't linked yet is linked. Before the skins are chosen it does nothing: their choice calls it.
+function(_imlui_link_program_addons target)
+    get_target_property(folder ${target} _IMLUI_APP_FOLDER)
+    if(NOT folder)
+        return()
+    endif()
+    get_target_property(features ${target} IMLUI_FEATURES)
+    if(NOT features)
+        set(features "")
+    endif()
+    get_target_property(skins ${target} IMLUI_SKINS)
+    if(NOT skins OR skins STREQUAL "none")
+        set(skins "")
+    endif()
+    _imlui_write_features_source(targets ${folder}/imlui_features.cpp ${target} "${features}")
+    # A feature's targets for one skin (its look for it): linked when the program has both.
+    foreach(feature IN LISTS features)
+        foreach(skin IN LISTS skins)
+            get_property(pair GLOBAL PROPERTY _IMLUI_FEATURE_SKIN_TARGET_${feature}_${skin})
+            if(pair)
+                list(APPEND targets ${pair})
+            endif()
+        endforeach()
+    endforeach()
+    get_target_property(linked ${target} _IMLUI_FEATURE_TARGETS)
+    if(NOT linked)
+        set(linked "")
+        target_sources(${target} PRIVATE ${folder}/imlui_features.cpp)
+    endif()
+    set(new ${targets})
+    if(linked)
+        list(REMOVE_ITEM new ${linked})
+    endif()
+    if(new)
+        target_link_libraries(${target} PRIVATE ${new})
+    endif()
+    list(APPEND linked ${new})
+    # Never empty once the file is added: the property also says it was.
+    if(NOT linked)
+        set(linked "-")
+    endif()
+    set_target_properties(${target} PROPERTIES _IMLUI_FEATURE_TARGETS "${linked}")
+endfunction()
+
+# Writes <file>, the definition of linkedFeatures() for the declared features <names>, and sets <out> to their targets.
+# file(CONFIGURE) writes only when the text changed, so a re-configure doesn't rebuild the program.
+function(_imlui_write_features_source out file label names)
+    set(imports "")
+    set(entries "")
+    set(targets "")
+    foreach(name IN LISTS names)
+        get_property(target GLOBAL PROPERTY _IMLUI_FEATURE_TARGET_${name})
+        get_property(module GLOBAL PROPERTY _IMLUI_FEATURE_MODULE_${name})
+        get_property(entry GLOBAL PROPERTY _IMLUI_FEATURE_ENTRY_${name})
+        string(APPEND imports "import ${module};\n")
+        list(APPEND entries "${entry}")
+        list(APPEND targets ${target})
+    endforeach()
+    list(LENGTH names count)
+    list(JOIN entries ", " entries)
+    list(JOIN names ", " listed)
+    if(NOT names)
+        set(listed "none (the core alone)")
+    endif()
+    # As _imlui_write_skins_source: an implementation unit of imlui.features.linked, compiled into the program.
+    file(CONFIGURE OUTPUT ${file} CONTENT [=[
+// Generated by cmake/ImluiFeatures.cmake for @label@: the features it links, @listed@. Do not edit.
+module imlui.features.linked;
+
+import std;
+
+@imports@
+namespace imlui {
+
+std::span<const LinkedFeature> linkedFeatures() {
+    static const std::array<LinkedFeature, @count@> features{@entries@};
+    return features;
+}
+
+} // namespace imlui
+]=] @ONLY)
+    set(${out} ${targets} PARENT_SCOPE)
+endfunction()
+
+# The lines of imluiAddons.cmake (_imlui_write_addons_declarations) that declare imlui's own features, as installed,
+# appended to <text_var>.
+function(_imlui_append_feature_declarations text_var)
+    set(text "${${text_var}}")
+    get_property(features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    foreach(name IN LISTS features)
+        get_property(target GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_feature_${name})
+        if(NOT target)
+            continue()
+        endif()
+        get_property(module GLOBAL PROPERTY _IMLUI_FEATURE_MODULE_${name})
+        get_property(entry GLOBAL PROPERTY _IMLUI_FEATURE_ENTRY_${name})
+        get_property(depends GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name})
+        get_property(controls GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${name})
+        set(extra "")
+        if(depends)
+            list(JOIN depends " " depends)
+            string(APPEND extra " DEPENDS ${depends}")
+        endif()
+        if(controls)
+            string(APPEND extra " CONTROLS")
+        endif()
+        string(APPEND text "imlui_add_feature(${name} TARGET ${target} MODULE ${module} ENTRY ${entry}${extra})\n")
+    endforeach()
+    set(${text_var} "${text}" PARENT_SCOPE)
+endfunction()

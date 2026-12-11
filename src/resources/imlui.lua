@@ -90,6 +90,7 @@ ui.native = native
 --   async       futures, async/await, all/race/timeout/sleep, the coroutine library's scope-keeping functions
 --   frame       ui.__tick, the snackbar, logging, the native functions ui passes on
 --   scripts     the theme, the environment of UI scripts, ui.resource, ui.storage, ui.__load, ui.__memory
+-- Then each linked feature's part (below).
 -- A part is a chunk run with (ui, dsl). `dsl` is what the parts share: native, the whole debug library (`debug`
 -- above), types, lastIndex, and what each part adds for the ones after it (its functions and tables). A part takes
 -- what it uses from `dsl` into locals when it runs, so its functions reach them as upvalues, as in one file: nothing
@@ -101,8 +102,7 @@ ui.native = native
 -- state (a hot reload makes a new one) runs them anew.
 local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex }
 
-local function runPart(name)
-    local module = "imlui._dsl." .. name
+local function runModule(module)
     local tried = {}
     for _, searcher in ipairs(package.searchers) do
         local loader, data = searcher(module)
@@ -112,6 +112,8 @@ local function runPart(name)
     error(("module '%s' not found:%s"):format(module, table.concat(tried)), 2)
 end
 
+local function runPart(name) return runModule("imlui._dsl." .. name) end
+
 runPart("elements")
 runPart("state")
 runPart("presence")
@@ -119,5 +121,33 @@ runPart("containers")
 runPart("async")
 runPart("frame")
 runPart("scripts")
+
+-------------------------------------------------------------------------------
+-- The optional features
+-------------------------------------------------------------------------------
+
+-- The features the program links (imlui_add_app's FEATURES; native.features(), absent from a stand-in `imlui.native`:
+-- none), each with its part, imlui:/imlui/_features/<name>.lua in the feature's own files, run like the core's parts
+-- (with ui and dsl, after them, in the build's order) to add its functions to ui. What the parts share for them:
+-- dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and the record functions.
+local linkedFeatures = native.features and native.features() or {}
+for _, name in ipairs(linkedFeatures) do runModule("imlui._features." .. name) end
+
+--- features() -> { name, ... }: the optional features this program links, in its build's order (a new table each call).
+function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, {}) end
+
+-- The Lua names of imlui's own features, so a script that calls one its program doesn't link gets an error naming the
+-- feature, rather than "attempt to call a nil value". Only these: a feature adds its own names when linked.
+local featureOf = {
+    notify = "notifications", cancelNotification = "notifications", onNotification = "notifications",
+}
+for name, feature in pairs(featureOf) do
+    if ui[name] == nil then
+        ui[name] = function()
+            error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
+                .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), 2)
+        end
+    end
+end
 
 return ui

@@ -10,10 +10,13 @@
 #                imlui_icon_pack call, cmake/ImluiSkins.cmake): the skins imlui_skin_material (imlui::skin_material)
 #                and imlui_skin_fluent (imlui::skin_fluent), the icon packs imlui_icons_material and
 #                imlui_icons_fluent (imlui::icons_material, imlui::icons_fluent), each with its _core target (the
-#                modules). Their modules aren't imlui_core's.
+#                modules); and every folder under imlui/features/ that has one (an imlui_feature call,
+#                cmake/ImluiFeatures.cmake): the optional features, imlui_feature_notifications
+#                (imlui::feature_notifications). Their modules aren't imlui_core's.
 #
-# Every program that links imlui names its skins (imlui_add_app's SKINS, imlui_set_skins: cmake/ImluiSkins.cmake), and
-# links each skin's and icon pack's targets with them.
+# Every program that links imlui names its skins (imlui_add_app's SKINS, imlui_set_skins: cmake/ImluiSkins.cmake) and
+# the features it uses (FEATURES, imlui_set_features: cmake/ImluiFeatures.cmake; none: the core alone), and links each
+# skin's, icon pack's and feature's targets with them.
 #
 # An installed package exports imlui_core as imlui::imlui (the modules: CMake only builds the BMIs of the modules an
 # imported target holds itself, so that's the target an app must link), imlui_lua as imlui::imlui_lua, an embedded
@@ -81,11 +84,12 @@ file(GLOB_RECURSE modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
 list(REMOVE_ITEM modules ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
                          ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
 # testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library. The add-ons'
-# folders (every imlui/skin/<name>/ and imlui/icons/<name>/ with a CMakeLists.txt): targets of their own, which a
-# program links only when it chooses them.
+# folders (every imlui/skin/<name>/, imlui/icons/<name>/ and imlui/features/<name>/ with a CMakeLists.txt): targets of
+# their own, which a program links only when it chooses them.
 _imlui_addon_folders(imlui_icon_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/icons)
 _imlui_addon_folders(imlui_skin_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/skin)
-foreach(folder ${CMAKE_CURRENT_SOURCE_DIR}/testing ${imlui_icon_folders} ${imlui_skin_folders})
+_imlui_addon_folders(imlui_feature_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/features)
+foreach(folder ${CMAKE_CURRENT_SOURCE_DIR}/testing ${imlui_icon_folders} ${imlui_skin_folders} ${imlui_feature_folders})
     set(kept "")
     foreach(module IN LISTS modules)
         string(FIND "${module}" "${folder}/" at)
@@ -101,21 +105,12 @@ target_sources(imlui_core
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
         FILES ${modules}
 )
-# Implementation units (`module x;`, no interface): imlui.app.config's definitions, imlui.skin.linked's and
-# imlui.theme.linked_icons'. Their other ones are compiled elsewhere: default_config.cpp into the target that holds the
-# library's files (below), and the definitions of linkedSkins() and linkedIconPacks() into each program
-# (cmake/ImluiSkins.cmake).
-target_sources(imlui_core PRIVATE imlui/app/config.cpp imlui/skin/linked.cpp imlui/theme/linked_icons.cpp)
-# imlui.platform.notifications' implementation for the platform (wrap/notifications.cppm).
-if(ANDROID)
-    target_sources(imlui_core PRIVATE wrap/notifications_android.cpp)
-elseif(WIN32)
-    target_sources(imlui_core PRIVATE wrap/notifications_windows.cpp)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(imlui_core PRIVATE wrap/notifications_linux.cpp)
-else()
-    target_sources(imlui_core PRIVATE wrap/notifications_other.cpp)
-endif()
+# Implementation units (`module x;`, no interface): imlui.app.config's definitions, imlui.skin.linked's,
+# imlui.theme.linked_icons' and imlui.features.linked's. Their other ones are compiled elsewhere: default_config.cpp
+# into the target that holds the library's files (below), and the definitions of linkedSkins(), linkedIconPacks() and
+# linkedFeatures() into each program (cmake/ImluiSkins.cmake, cmake/ImluiFeatures.cmake).
+target_sources(imlui_core PRIVATE imlui/app/config.cpp imlui/skin/linked.cpp imlui/theme/linked_icons.cpp
+                                  imlui/features/linked.cpp)
 target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
                                  PRIVATE ext::lua ext::imgui ext::spdlog ext::stb_image ext::zstd)
 # Threads PUBLIC, though only spdlog needs it to link: where it is a compile flag (-pthread: Linux, Android), every
@@ -128,10 +123,9 @@ target_link_libraries(imlui_core PUBLIC Threads::Threads)
 # imlui.platform.window colors the title bar through DWM (DwmSetWindowAttribute) and subclasses the window
 # (SetWindowSubclass, comctl32); imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32);
 # imlui.platform.system_fonts asks for the font folder (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32);
-# imlui.platform.permissions reads the privacy settings (RegGetValueW, advapi32); the notifications are WinRT toasts
-# (notifications_windows.cpp, runtimeobject).
+# imlui.platform.permissions reads the privacy settings (RegGetValueW, advapi32).
 if(WIN32)
-    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 runtimeobject)
+    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32)
 endif()
 # The browser's side of the wrappers (imlui.platform.clipboard, pref_path, file_dialogs, user_file, drop_events):
 # linked by whatever links imlui.
@@ -199,10 +193,11 @@ if(IMLUI_INSTALL)
     )
 endif()
 
-# ------------------------------------------------------------------ skins and icon packs: what a program chooses
+# ------------------------------------------------------------------ skins, icon packs, features: what a program chooses
 # Every add-on folder (above): the icon packs first (imlui/icons/<name>/: imlui_icon_pack(<name>)), then the skins
-# (imlui/skin/<name>/: imlui_skin(<name> ICONS <pack>)), each declared to imlui_set_skins under its folder's name.
-foreach(folder IN LISTS imlui_icon_folders imlui_skin_folders)
+# (imlui/skin/<name>/: imlui_skin(<name> ICONS <pack>)), each declared to imlui_set_skins under its folder's name, then
+# the features (imlui/features/<name>/: imlui_feature(<name>)), declared to imlui_set_features.
+foreach(folder IN LISTS imlui_icon_folders imlui_skin_folders imlui_feature_folders)
     add_subdirectory(${folder})
 endforeach()
 

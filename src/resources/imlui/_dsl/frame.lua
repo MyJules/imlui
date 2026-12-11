@@ -11,9 +11,12 @@ local listenerOf, dropRecord, liveFns, callReporting = dsl.listenerOf, dsl.dropR
 local unpinIds, rotatePresenceHold, droppedTicking = dsl.unpinIds, dsl.rotatePresenceHold, dsl.droppedTicking
 local reportUnhandled, endLoad, requestFreshReload = dsl.reportUnhandled, dsl.endLoad, dsl.requestFreshReload
 local endUiStateLoad = dsl.endUiStateLoad
-local notificationCallbacks = dsl.notificationCallbacks
--- Absent from a stub native (tests' own): no taps then.
-local notificationTaps = native.notificationTaps
+
+-- What the features' parts run each frame (src/resources/imlui.lua, "The optional features"): functions called by
+-- ui.__tick in the order they were added, after the core's per-frame bookkeeping and before the timers (the
+-- notifications: the taps since the last frame). One that raises an error is reported; the others still run.
+local tickHooks = {}
+dsl.tickHooks = tickHooks
 
 -------------------------------------------------------------------------------
 -- The frame
@@ -41,17 +44,7 @@ function ui.__tick(now)
     unpinIds()
     rotatePresenceHold()
     reportUnhandled()
-    -- The notifications tapped since the last frame (nil, no table, when none): every onNotification handler gets
-    -- each tap's payload (false in the list for none).
-    local taps = notificationTaps and notificationTaps()
-    if taps ~= nil then
-        local fns = {}
-        local n = liveFns(notificationCallbacks, fns)
-        for i = 1, #taps do
-            local payload = taps[i] or nil
-            for j = 1, n do callReporting(fns[j], payload) end
-        end
-    end
+    for i = 1, #tickHooks do callReporting(tickHooks[i]) end
     -- Collect first: callbacks may add or clear timers.
     local due = dueScratch or {}
     dueScratch = nil
@@ -222,20 +215,6 @@ function ui.openAppSettings(name)
     local opened, err = native.openAppSettings(name)
     if opened == nil then error(err, 2) end
     return opened
-end
-
--- Notifications: the cross-platform subset (no scheduling, no actions; a payload reaches only the run that showed
--- it). A bad argument, an undeclared `notifications` permission or an app without a name raises at the caller's line.
---- notify{ title, text?, payload?, id? } -> id, or nil when it can't be shown (not permitted, blocked, none here).
-function ui.notify(options)
-    local id, err = native.notify(options)
-    if err ~= nil then error(err, 2) end
-    return id
-end
---- cancelNotification(id): removes the notification `id` (notify's).
-function ui.cancelNotification(id)
-    local _, err = native.cancelNotification(id)
-    if err ~= nil then error(err, 2) end
 end
 
 -- The clipboard, text only.

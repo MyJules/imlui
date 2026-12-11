@@ -88,6 +88,7 @@ A complete, runnable version is described in [A complete example](#a-complete-ex
 - [Skins](#skins): the look of the controls: subclass `Skin`, override what you draw, `registerSkin` (with a
   `Design` for the seed, tokens, type ramp, fonts, icons and ImGui style),
   `theme { design = ... }`; [adding a design](#adding-a-design), walked through with the test skin `"flat"`
+- [Adding a feature](#adding-a-feature): an optional part a program links only when it names it in `FEATURES`
 - [Threading and frame requests](#threading-and-frame-requests): `runAsync` (and its `Task`), [futures](#futures)
   (`Future<T>`, `Promise<T>`, `runAsyncThen`, guarantees, combinators: `delay`, `withTimeout`, `race`, `all`;
   progress, Lua futures as arguments), `Live<T>`, the background pool;
@@ -2766,6 +2767,73 @@ lists it. In a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons
 programs that link the pack. A skin that draws with the pack names it in its `imlui_skin(... ICONS mine)`, so choosing
 the skin links it, and in its `Design::iconPack`; its controls draw the pack's names and its `iconNames()` lists them,
 which the skin test kit checks for every skin it runs.
+
+### Adding a feature
+
+A **feature** is a larger part that a program links only when its build names it (`FEATURES <name>`, see [Optional
+features](getting-started.md#optional-features)): its C++ code, its platform libraries, its Lua part and its editor
+definitions. imlui's `notifications` (`src/imlui/features/notifications/`) is the worked example. A feature is an
+add-on folder like a skin's, with one line of CMake:
+
+```cmake
+# features/sensors/CMakeLists.txt: every *.cppm here is a module of the feature, every *.cpp a unit of the program's
+# side (linked.cpp), resources.lua its files. DEPENDS: features it imports (linked with it); CONTROLS: it has elements.
+imlui_feature(sensors DEPENDS notifications)
+target_sources(imlui_feature_sensors_core PRIVATE platform/${platform}.cpp) # platform code, if any
+target_link_libraries(imlui_feature_sensors_core PRIVATE some_os_library)
+
+imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notifications too
+```
+
+Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
+links), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
+`imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
+`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [CONTROLS])` declares one
+built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
+`imlui_feature_<name>.pak`).
+
+**The entry** is an `imlui::LinkedFeature` (module `imlui.features.linked`, in `import imlui;`): what the core calls,
+and only through it. Every member but `name` may be left null:
+
+| `LinkedFeature` member | Called |
+|---|---|
+| `name` | the name `features()` lists and `FEATURES` names |
+| `functions() -> span<const FeatureFunction>` | once per Lua state: each `{name, fn}` (a `lua::CFunction`) becomes `imlui.native.<name>`, wrapped so a C++ exception is a Lua error |
+| `newState()` | when a Lua state starts (a run, a reload): clear what a test injected |
+| `shutdown()` | when the Engine stops |
+| `appIcon(png)` | when the window's icon is known (empty: none) |
+| `permissionBlocked(name) -> bool` | from `permission(name)` on the desktop: the feature knows the OS blocks it |
+| `packages()`, `mount(resources)` | with the library's own files: `imlui::embedded::imlui_feature_<name>::packages()` and `mount(resources)` |
+
+```cpp
+// features/sensors/sensors_feature.cppm (module sensors.feature)
+export module sensors.feature;
+
+import std;
+import lua;
+import imlui;
+
+export namespace sensors {
+std::span<const imlui::FeatureFunction> luaFunctions(); // { {"readSensor", &readSensorFn}, ... }
+std::vector<imlui::ResourcePackage> packages();         // in linked.cpp, importing imlui.embedded.imlui_feature_sensors
+void mount(imlui::Resources& resources);
+inline constexpr imlui::LinkedFeature linkedFeature{.name = "sensors", .functions = &luaFunctions,
+                                                    .packages = &packages, .mount = &mount};
+} // namespace sensors
+```
+
+**The Lua part** is `resources/imlui/_features/<name>.lua` (`resources.lua`: `{ prefix = "imlui", base =
+"resources", include = "**" }`). `imlui.lua` runs it after the DSL's parts, with `(ui, dsl)`: it defines the feature's
+`ui.*` functions over `ui.native`, and may use the DSL's extension points: `dsl.tickHooks` (functions run at the start
+of every frame, e.g. to deliver events) and `dsl.callbackLists` (handler lists, which a reload clears). Its editor
+definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which `--lua-defs` writes as
+`feature_<name>.lua`. For the "isn't linked" error in programs without the feature, its Lua functions go into the
+`featureOf` table in `src/resources/imlui.lua` (imlui's own features only).
+
+**The rules.** The core never imports a feature, and a feature imports another only if it `DEPENDS` on it: the test
+`FeatureIsolation` reads every source's imports and fails otherwise. Each feature has its own test program,
+`imlui_add_feature_tests(<target> FEATURE <name> SOURCES ...)`, which links the feature alone; a feature with
+`CONTROLS` also runs under every skin through the skin test kit. See [Development](development.md#testing).
 
 ## The built-ins as examples
 

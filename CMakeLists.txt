@@ -9,11 +9,13 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 # imlui is a library. An app consumes it in one of three ways (docs/getting-started.md, "Adding imlui to your
 # project"): add_subdirectory (e.g. a git submodule in vendor/imlui), FetchContent, or find_package(imlui CONFIG) on
 # an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::skin_material and imlui::skin_fluent
-# (the skins, add-ons), imlui::icons_material and imlui::icons_fluent (the icon packs), imlui::imlui_rc and
+# (the skins, add-ons), imlui::icons_material and imlui::icons_fluent (the icon packs), the optional features
+# imlui::feature_<name> (imlui::feature_notifications), imlui::imlui_rc and
 # imlui::imlui_pack, the test support imlui::testing (with GoogleTest) and the CMake helpers imlui_add_app,
 # imlui_add_resources, imlui_add_pak, imlui_set_app_icon, imlui_skin, imlui_icon_pack, imlui_add_skin,
-# imlui_add_icon_pack, imlui_set_skins, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions,
-# imlui_add_ui_tests and imlui_add_skin_tests (cmake/imluiConfig.cmake.in lists what the installed package has; a web
+# imlui_add_icon_pack, imlui_set_skins, imlui_feature, imlui_add_feature, imlui_set_features, imlui_set_warnings,
+# imlui_set_hardening, imlui_add_lua_definitions, imlui_add_ui_tests, imlui_add_skin_tests and imlui_add_feature_tests
+# (cmake/imluiConfig.cmake.in lists what the installed package has; a web
 # build takes imlui as source). Built on its own, it builds the library, the tools and the tests. Cross-compiling
 # (Android, the web: docs/getting-started.md), it builds the library only and runs build-machine copies of the tools,
 # which it builds itself (ImluiResources.cmake).
@@ -48,10 +50,12 @@ include(ImluiSanitizers)
 include(ImluiCheckCache) # SDL's configure-check results, shared between build folders
 include(ImluiResources)
 include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which skins and icon packs a program links
+# (and ImluiFeatures, included by ImluiSkins: imlui_feature, imlui_set_features, which features a program links)
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
 include(ImluiSkinTests) # imlui_add_skin_tests: the skin test kit on a program's skins, as CTests (imlui::testing)
+include(ImluiFeatureTests) # imlui_add_feature_tests: a feature's tests with that feature alone, as CTests
 include(ImluiWeb) # imlui_add_app in a web build
 include(ImluiAndroid) # imlui_add_app: an app's target, an executable or on Android libmain.so and its APK
 

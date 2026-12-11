@@ -1,5 +1,5 @@
-// imlui.platform.notifications on Windows: WinRT toasts through the raw ABI (the SDK's windows.ui.notifications.h,
-// no C++/WinRT), shown by a ToastNotifier made for the app's AppUserModelID.
+// imlui.features.notifications.platform on Windows: WinRT toasts through the raw ABI (the SDK's
+// windows.ui.notifications.h, no C++/WinRT), shown by a ToastNotifier made for the app's AppUserModelID.
 //
 // The app isn't packaged, so it has no AUMID of its own: initialize() registers one under
 // HKCU\Software\Classes\AppUserModelId\<id> (DisplayName, and IconUri: the app's icon written as a PNG into its data
@@ -30,7 +30,7 @@ module;
 #include <windows.data.xml.dom.h>
 #include <windows.ui.notifications.h>
 
-module imlui.platform.notifications;
+module imlui.features.notifications.platform;
 
 import std;
 

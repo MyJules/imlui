@@ -12,6 +12,7 @@ module imlui.app.config;
 
 import std;
 
+import imlui.features.linked;
 import imlui.log;
 import imlui.platform.app_assets;
 import imlui.platform.graphics_api;
@@ -117,14 +118,15 @@ std::string lowerAscii(std::string_view s) {
     return out;
 }
 
-/// False for an add-on skin's archive (`imlui_skin_*.pak`) that no linked skin's package names, and for an icon
-/// pack's (`imlui_icons_*.pak`) that no linked pack's names: the program was built without that skin or pack, and
-/// another program's build put its archive there.
+/// False for an add-on skin's archive (`imlui_skin_*.pak`) that no linked skin's package names, for an icon pack's
+/// (`imlui_icons_*.pak`) that no linked pack's names, and for a feature's (`imlui_feature_*.pak`) that no linked
+/// feature's names: the program was built without that add-on, and another program's build put its archive there.
 bool wantedArchive(std::string_view fileName) {
     const std::string name = lowerAscii(fileName);
     const auto names = [&](const ResourcePackage& p) { return lowerAscii(p.archive) == name; };
     if (name.starts_with("imlui_skin_")) return std::ranges::any_of(linkedSkinPackages(), names);
     if (name.starts_with("imlui_icons_")) return std::ranges::any_of(linkedIconPackPackages(), names);
+    if (name.starts_with("imlui_feature_")) return std::ranges::any_of(linkedFeaturePackages(), names);
     return true;
 }
 

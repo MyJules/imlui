@@ -2,7 +2,7 @@
 # imluiConfig.cmake, so an app calls it after add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
 #   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>]
-#                      [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...]])
+#                      [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...] [FEATURES <feature>...]])
 #
 #     <target> is the app's UI test executable: a main() that runs imlui::testing::UiTests (module imlui.testing) on
 #     the app's packages and its test scripts' packages (imlui_add_resources). Links it to imlui::testing, and
@@ -23,6 +23,13 @@
 #     app chooses or at the end of the configure: APP with SKINS or ICONS (APP is the one list), <target>'s skins
 #     already chosen, no target <app-target>, an app that chose no skins, one that chose `none`, or APPs in a
 #     cycle.
+#
+#     APP takes the app's features (its IMLUI_FEATURES) too, when it names them (imlui_set_features), before this call
+#     or after it.
+#
+#     FEATURES <feature>...: the features <target> links (imlui_set_features, cmake/ImluiFeatures.cmake), as
+#     imlui_add_app's FEATURES, when there's no APP (an error with APP). Without APP or FEATURES, those already chosen
+#     on <target>, else none: the core alone.
 #
 #     SKINS <skin>...: the skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's SKINS,
 #     when there's no APP to take them from (give the app's choice, in the same order). Without APP or SKINS,
@@ -60,7 +67,7 @@ else()
 endif()
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS;APP" "LABELS;SKINS;ICONS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS;APP" "LABELS;SKINS;ICONS;FEATURES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -95,7 +102,18 @@ function(imlui_add_ui_tests target)
         if(chosen)
             message(FATAL_ERROR "${caller}: APP ${arg_APP}, but its skins are already chosen (imlui_set_skins)")
         endif()
+        if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+            message(FATAL_ERROR "${caller}: APP ${arg_APP} with FEATURES: APP takes the app's features, FEATURES names "
+                                "them; give one or the other")
+        endif()
         _imlui_skins_from_app(${target} ${arg_APP})
+    endif()
+    # Its features: FEATURES (not with APP, which takes the app's), else those chosen before, else none.
+    get_target_property(features_chosen ${target} IMLUI_FEATURES_CHOSEN)
+    if(NOT DEFINED arg_APP AND (arg_FEATURES OR NOT features_chosen))
+        imlui_set_features(${target} ${arg_FEATURES})
+    endif()
+    if(DEFINED arg_APP)
     elseif(arg_SKINS)
         _imlui_resolve_skins(skins "${caller}" ${target} "${arg_SKINS}") # `none` is an error
         imlui_set_skins(${target} ${skins} ICONS ${icons})
