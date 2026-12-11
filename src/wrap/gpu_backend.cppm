@@ -87,6 +87,10 @@ private:
     bool m_vsync = true;          ///< setVsync()'s, for a window claimed again
     int m_reclaims = 0;           ///< reclaim()s since a frame was last shown
     static constexpr int maxReclaims = 3;
+    /// The claimed window's present mode: VSYNC as SDL_ClaimWindowForGPUDevice makes the swapchain. Unknown after
+    /// SDL_SetGPUSwapchainParameters failed (its Vulkan driver keeps the new mode though the rebuild failed): the next
+    /// setVsync() asks SDL whatever the mode.
+    std::optional<SDL_GPUPresentMode> m_presentMode = SDL_GPU_PRESENTMODE_VSYNC;
 };
 
 } // namespace imlui::platform
@@ -265,6 +269,7 @@ bool GpuBackend::attach(SDL_Window* window, bool vsync) {
     }
     m_window = window;
     m_claimed = true;
+    m_presentMode = SDL_GPU_PRESENTMODE_VSYNC;
     // SDR: an 8-bit UNORM swapchain (B8G8R8A8 on Direct3D 12 and most Vulkan drivers), not an sRGB one, so the
     // colors are written as they are, as OpenGL's default framebuffer has them: both renderers show the same pixels.
     setVsync(vsync);
@@ -366,8 +371,16 @@ SDL_GPUPresentMode GpuBackend::presentMode(bool vsync) const {
 void GpuBackend::setVsync(bool on) {
     m_vsync = on;
     if (!m_claimed || lost()) return;
-    if (!SDL_SetGPUSwapchainParameters(m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, presentMode(on)))
+    // Only a change: SDL's Vulkan driver waits for the GPU and rebuilds the swapchain on every call, Metal's waits,
+    // and Direct3D 12's does both when the present mode changes.
+    const SDL_GPUPresentMode mode = presentMode(on);
+    if (mode == m_presentMode) return;
+    if (SDL_SetGPUSwapchainParameters(m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) {
+        m_presentMode = mode;
+    } else {
+        m_presentMode.reset();
         log::write(log::Level::Warn, std::format("SDL_SetGPUSwapchainParameters: {}", SDL_GetError()), "sdl");
+    }
 }
 
 void GpuBackend::newFrame() {
@@ -424,6 +437,7 @@ bool GpuBackend::reclaim() {
         return false;
     }
     m_claimed = true;
+    m_presentMode = SDL_GPU_PRESENTMODE_VSYNC;
     setVsync(m_vsync);
     log::info("the window's surface was lost: SDL_GPU claimed the window again");
     return true;

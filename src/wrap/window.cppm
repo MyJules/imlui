@@ -144,6 +144,9 @@ public:
     /// (lifecycle callback, background()), then rethrows what the callback threw. For tests and tools
     /// (native.injectLifecycle): between frames, after open().
     void simulateLifecycle(Lifecycle event);
+    /// How many event polls since create() paused vsync for a live resize (refreshDuringEvents): each switches the
+    /// renderer's vsync off and on again, which on SDL_GPU rebuilds the swapchain twice. For tests.
+    [[nodiscard]] int vsyncPauses() const;
 
     [[nodiscard]] bool minimized() const;
     [[nodiscard]] bool maximized() const;
@@ -307,6 +310,7 @@ private:
     bool m_vsync = true;
     /// Vsync is off for the rest of this event poll: while a live resize renders frames from inside it.
     bool m_vsyncPaused = false;
+    int m_vsyncPauses = 0; ///< vsyncPauses()
     /// The framebuffer size of the last frame presented from inside this event poll (a refresh after a resize
     /// already shows that size: not rendered again), or none.
     std::optional<std::pair<int, int>> m_presentedInPoll;
@@ -1410,6 +1414,8 @@ void Window::keepInWorkArea() {
 
 float Window::contentScale() const { return m_scale; }
 
+int Window::vsyncPauses() const { return m_vsyncPauses; }
+
 int Window::refreshRate() {
     if (!m_window) return 0;
     if (!m_refreshRate) {
@@ -1429,10 +1435,14 @@ void Window::refreshDuringEvents(bool resized) {
     if (!resized && m_presentedInPoll == framebufferSize()) return;
     // A live resize (Windows runs it as a modal loop inside the poll) renders a frame for each step: with vsync
     // each would wait for a vertical blank, and the window's content would trail its edge. The compositor shows a
-    // windowed app's frames without tearing anyway; vsync is back when the poll returns.
-    if (m_vsync && !m_vsyncPaused && m_backend) {
+    // windowed app's frames without tearing anyway; vsync is back when the poll returns. Only from the poll's second
+    // frame on: switching costs as much as the waits it saves on SDL_GPU (its Direct3D 12 and Vulkan drivers wait for
+    // the GPU and rebuild the swapchain for each present mode change), and showing the window, a move, a size set by
+    // the app or another monitor's scale renders a single frame in the poll, at most a vertical blank's wait.
+    if (m_vsync && !m_vsyncPaused && m_backend && m_presentedInPoll) {
         m_backend->setVsync(false);
         m_vsyncPaused = true;
+        ++m_vsyncPauses;
     }
     m_inRefresh = true;
     struct Reset {
