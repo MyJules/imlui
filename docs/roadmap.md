@@ -1,6 +1,6 @@
 # Roadmap
 
-Work planned or in progress, in order. Each step lands as its own commit on `material-ui`; [changelog.md](changelog.md)
+Work planned or in progress, in order. Each step lands as its own commit on `master`; [changelog.md](changelog.md)
 records what landed.
 
 ## Memory reliability
