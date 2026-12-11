@@ -6,6 +6,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.draw.primitives;
 import imlui.theme.typography;
 import imlui.skin;
 import imlui.types.element;
@@ -90,11 +91,13 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
         .fillsWidth(); // an unset width fills
     type.property("title", &TopAppBar::title, &TopAppBar::setTitle)
         .doc("The title: `titleLarge` for `\"small\"` and `\"center\"`, `headlineSmall` for `\"medium\"`, "
-             "`headlineMedium` for `\"large\"`.")
+             "`headlineMedium` for `\"large\"`. Cut with an ellipsis to its room (in the top row, up to the first "
+             "action).")
         .property("navigationIcon", &TopAppBar::navigationIcon, &TopAppBar::setNavigationIcon)
         .doc("A Material icon name for a leading icon button (clicks fire `onNavigation`); `\"\"` for none.")
         .property("variant", &TopAppBar::variant, &TopAppBar::setVariant)
-        .doc("`\"small\"` (default, 64dp), `\"center\"` (64dp, centered title), `\"medium\"` (112dp) or `\"large\"` "
+        .doc("`\"small\"` (default, 64dp), `\"center\"` (64dp, centered title; at the start when it doesn't fit "
+             "centered), `\"medium\"` (112dp) or `\"large\"` "
              "(152dp); `medium` and `large` put the title below the top row.")
         .property("color", &TopAppBar::color, &TopAppBar::setColor)
         .doc("The container color; unset: the current surface.")
@@ -150,6 +153,7 @@ void TopAppBar::render(Frame& frame) {
         total += child.expectedWidth(w);
     });
     float x = p.x + w - frame.dp(4) - total;
+    const float actionsX = x;
     frame.forEachChild([&](Frame::Child& child) {
         if (!child.isVisual()) {
             child.render();
@@ -163,17 +167,24 @@ void TopAppBar::render(Frame& frame) {
         x += rendered ? ImGui::GetItemRectSize().x : 0.0f;
     });
 
-    const ImU32 titleColor = ImGui::ColorConvertFloat4ToU32(chrome.title.vec4());
+    // The title is cut to its room (ending in an ellipsis): in the top row from its start to the first action, a
+    // gap before it (the bar's end padding without actions); below the row (medium, large), the bar's width less the
+    // padding on both sides.
+    const float pad = frame.dp(16);
     if (medium || large) {
         const TextStyle ts = large ? TextStyle::HeadlineMedium : TextStyle::HeadlineSmall;
-        const float th = font(ts)->CalcTextSizeA(fontPixels(ts), 3.4e38f, 0.0f, m_title.c_str()).y;
-        dl->AddText(font(ts), fontPixels(ts), {p.x + frame.dp(16), p.y + h - frame.dp(large ? 28 : 24) - th},
-                    titleColor, m_title.c_str());
+        const float th = draw::measure(ts, m_title).y;
+        draw::drawTextFit(dl, ts, {p.x + pad, p.y + h - frame.dp(large ? 28 : 24) - th}, w - 2.0f * pad, chrome.title,
+                          m_title);
     } else {
         const TextStyle ts = TextStyle::TitleLarge;
-        const ImVec2 tsz = font(ts)->CalcTextSizeA(fontPixels(ts), 3.4e38f, 0.0f, m_title.c_str());
-        const float tx = m_variant == TopAppBarVariant::Center ? p.x + (w - tsz.x) * 0.5f : titleX;
-        dl->AddText(font(ts), fontPixels(ts), {tx, p.y + (barH - tsz.y) * 0.5f}, titleColor, m_title.c_str());
+        const float end = total > 0.0f ? actionsX - frame.dp(8) : p.x + w - pad;
+        const ImVec2 tsz = draw::measure(ts, m_title);
+        // Centered in the bar while that keeps it clear of the navigation icon and the actions, else at the start.
+        const float centered = p.x + (w - tsz.x) * 0.5f;
+        const bool center = m_variant == TopAppBarVariant::Center && centered >= titleX && centered + tsz.x <= end;
+        draw::drawTextFit(dl, ts, {center ? centered : titleX, p.y + (barH - tsz.y) * 0.5f}, end - titleX, chrome.title,
+                          m_title);
     }
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});

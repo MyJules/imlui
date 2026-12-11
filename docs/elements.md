@@ -1448,8 +1448,8 @@ the status bar, while its title and actions stay below it.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `""` | `titleLarge` for `small` and `center`, `headlineSmall` for `medium`, `headlineMedium` for `large`. |
-| `variant` | `"small"` \| `"center"` \| `"medium"` \| `"large"` | `"small"` | Height 64, 64, 112 or 152dp. `center` centers the title; `medium` and `large` put it below the top row. |
+| `title` | string | `""` | `titleLarge` for `small` and `center`, `headlineSmall` for `medium`, `headlineMedium` for `large`. Cut with an ellipsis to its room: in the top row up to 8dp before the first action (16dp before the bar's end without actions), below it the bar's width less 16dp each side. |
+| `variant` | `"small"` \| `"center"` \| `"medium"` \| `"large"` | `"small"` | Height 64, 64, 112 or 152dp. `center` centers the title (at the start, after the navigation icon, when centered it wouldn't clear the icon and the actions); `medium` and `large` put it below the top row. |
 | `navigationIcon` | icon | `""` | A leading icon button; empty for none. |
 | `color` | color | — | Container color. Unset: the current surface. |
 | `scrolledColor` | color | — | Container color while content scrolls under the bar. Unset: the design's (Material: `surfaceContainer`; Fluent: the same as at rest). |
