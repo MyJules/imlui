@@ -309,6 +309,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
         {"BottomSheet.open", {}},
         {"ApplicationWindow.imageCacheBudget", {}},
         {"ApplicationWindow.imageCacheIdleSeconds", {}},
+        {"ApplicationWindow.imageAtlas", {}},
         {"ApplicationWindow.title", {}},
         {"ApplicationWindow.app", {}}, // read once, by the engine or the constructor
         {"ApplicationWindow.org", {}},

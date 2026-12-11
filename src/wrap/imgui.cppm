@@ -27,6 +27,9 @@ export using ::ImTextureRef;
 export using ::ImTextureData;
 export using ::ImTextureStatus;
 export using ::ImTextureFormat;
+export using ::ImTextureRect;
+/// Queues an upload of a rect of a texture's pixels (the image cache's atlas pages); imgui_internal.h.
+export using ::ImTextureDataQueueUpload;
 export using ::ImGuiPlatformIO;
 export using ::ImGuiPlatformMonitor;
 export using ::ImDrawCallback;
