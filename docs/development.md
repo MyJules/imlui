@@ -1265,7 +1265,10 @@ failure) and analyses the samples:
   reaches a new high: it keeps rising, rather than wobbling inside a bound or sawing (a store swept when it
   doubles). A registered store with a hard bound (`cap`, `lru`, `budget`: the soak scripts log it as
   `cacheLimit.<store>` or `cacheBytesLimit.<store>`) is checked against that bound instead: filling up to it is what
-  it's for. `-Ignore 'cache.x*'` leaves counters out of the verdict.
+  it's for. `-Ignore 'cache.x*'` leaves counters out of the verdict;
+- an `[error]` or `[critical]` line in the app's log fails the run, whatever the counters say: a soak round that
+  logs an error every time is broken even if its memory is flat. `-AllowErrors` passes it anyway (the errors are
+  still counted and listed in the report).
 
 It writes `samples.csv` (one row per sample, one column per counter), `report.md` and `chart.html` (each key counter
 over time, the warm-up shaded, a failing one in red) into `build/soak/<app>-<renderer>-<time>/` (`-OutDir`), prints
