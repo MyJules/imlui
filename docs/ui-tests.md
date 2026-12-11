@@ -46,9 +46,12 @@ For every test the runner:
    the user's is neither read nor changed). A URL (a `Link`, `openUrl()`) is not opened, in `--watch` too. The date pickers
    get no preferences from the OS (`native.injectDatePreferences({})`), so they write English dates, `MM/dd/yyyy` and
    the 12-hour clock unless the app sets its own ([`dateLocale`](lua-api.md#datelocalet---locale));
-4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
+4. drops the designs an earlier load registered from Lua (`registerDesign`: listing a file's tests loads the app and
+   the file too), so every load starts from the designs of a new process, those registered in C++, as a reload does;
+   the theme is the default (a test's `theme {}` goes with it);
+5. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
-5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
+6. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
 
 A test fails when an expectation fails, when it raises an error, when the **app** reports a script error during the
 test (a handler that raises, a binding that fails) or on the frame after it (a test that leaves the app broken), unless

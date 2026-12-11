@@ -34,6 +34,7 @@ import lua;
 import imlui.app.config;
 import imlui.app.engine;
 import imlui.log;
+import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.platform.graphics_api;
 import imlui.platform.process;
@@ -253,6 +254,13 @@ constexpr std::string_view hostName = "__uitest_host";
 constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); native.injectFileDialogs(true); "
                                           "native.injectClipboard(true); "
                                           "require('uitest.clock').install()";
+
+/// The designs as a new process has them, before an app loads: the ones registered in C++, none from Lua, as the
+/// host's reload clears them (HostSettings::reload). The runner loads the app once to list a file's tests and again for
+/// every test, in one process; designs an earlier load registered (registerDesign) would still be there, so a later
+/// load couldn't tell the designs it adds. The theme is the default already: a harness puts it back when its test
+/// changed it (HeadlessFrame), and the Engine starts from it.
+void freshDesignState() { luaui::clearLuaDesigns(); }
 
 /// The Lua global of t:snapshot's side (Snapshots), registered in every test's state (headless only).
 constexpr std::string_view snapshotsName = "__uitest_snapshots";
@@ -663,6 +671,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         out.message = "can't create a storage folder for the test";
         return out;
     }
+    freshDesignState();
     // t:snapshot's side (imlui.testing.snapshots): the frame it asks for is drawn on the CPU right after its Render.
     const auto snapshots = std::make_shared<Snapshots>(snapshotSettings(test));
     HeadlessFrame* frame = nullptr;
@@ -924,6 +933,9 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                          }};
     int windowError = 0;
     if (session.hasTest()) {
+        // Listing the tests loaded the app headless; the window's first load starts as a new process's (the driver's
+        // reloads clear them for the tests after, HostSettings::reload).
+        freshDesignState();
         // The Engine as an app's host makes it, with the watch mode's driver for its entry script: the library's files
         // and the linked skins' (and the test library's, with the driver), the app's and the tests'. No hot reload:
         // the driver reloads.

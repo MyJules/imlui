@@ -1782,7 +1782,9 @@ instead of `Window::simulateLifecycle`, whose background would stop the frames t
 give the test a clipboard of its own (`native.injectClipboard(true)`, `imlui.platform.clipboard`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
 that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
-the stand-ins (`registerNative` clears them with the injected permissions). Input a test left held goes too: a failed test
+the stand-ins (`registerNative` clears them with the injected permissions). So do the designs a script registered (`registerDesign`): the headless runner clears them before every load, listing
+included, and the watch mode before its first (the driver's reloads clear them after, `HostSettings::reload`), so each
+load starts from the C++ designs alone (`freshDesignState` in `ui_tests.cppm`). Input a test left held goes too: a failed test
 lets go of its mouse button, `t:drag`'s finger and `t:drop`'s drag (`cleanUp` in `uitest/init.lua`), and the next one starts
 with no pointer, touch or drop state at all (headless: `HeadlessFrame`; watch: `WatchSession::begin`).
 
