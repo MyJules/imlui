@@ -62,6 +62,10 @@ public:
 /// Registers the design and the skin under "flat": the one call an app makes before engine.run().
 void registerFlatSkin();
 
+/// The skin in a program's list of linked skins, for a program that chooses it (tests/CMakeLists.txt declares it with
+/// imlui_skin(flat DIR example_skin ...): imlui_set_skins(<program> flat), the skin test kit's program).
+inline constexpr imlui::LinkedSkin linkedSkin{.name = flatDesignName, .add = &registerFlatSkin};
+
 } // namespace example
 
 module :private;
@@ -98,10 +102,13 @@ constexpr Color clear{0, 0, 0, 0};
 
 /// The one accent: the theme's key color (the seed, or a `primary` override), the same in light and dark.
 Color accent() { return keyColor(theme()); }
-/// Text and glyphs on the accent: black or white, whichever reads better.
+/// Text and glyphs on the accent: black or white, whichever has more contrast on it (WCAG 2's: black when the
+/// accent's relative luminance is above 0.179, where the two ratios meet).
 Color onAccent() {
     const Color a = accent();
-    return 0.2126f * a.r + 0.7152f * a.g + 0.0722f * a.b > 0.5f ? Color{0, 0, 0, 1} : Color{1, 1, 1, 1};
+    const auto linear = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+    const float luminance = 0.2126f * linear(a.r) + 0.7152f * linear(a.g) + 0.0722f * linear(a.b);
+    return luminance > 0.179f ? Color{0, 0, 0, 1} : Color{1, 1, 1, 1};
 }
 
 /// The last item's state, read right after its button.
@@ -150,7 +157,8 @@ void drawMarkLabel(ImDrawList* dl, ImVec2 p, const MarkLayout& l, const Metrics&
 // ---------------------------------------------------------------- buttons
 
 // Every variant is a rectangle: Filled and the FAB in the accent, Tonal and Elevated a neutral fill (no shadow: flat),
-// Outlined a 1px outline, Text the accent text alone.
+// Outlined a 1px outline, Text the label alone in the scheme's primary (the accent's tone that reads on the surface
+// in light and in dark, which the accent itself may not).
 ImVec2 FlatSkin::buttonSize(const char* label, ButtonVariant, ImVec2 size, std::string_view iconName) const {
     const Metrics m = metrics(tokens());
     const std::string_view text = widgets::visibleLabel(label);
@@ -180,7 +188,7 @@ bool FlatSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std
     case ButtonVariant::Tonal:
     case ButtonVariant::Elevated: fill = s.surfaceContainerHighest; break;
     case ButtonVariant::Outlined: border = s.outline; break;
-    case ButtonVariant::Text: fg = accent(); break;
+    case ButtonVariant::Text: fg = s.primary; break;
     }
     if (st.disabled) {
         fg = widgets::disabledContent();

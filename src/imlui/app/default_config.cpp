@@ -38,6 +38,12 @@ EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage
 
 } // namespace
 
+void mountLibraryFiles(Resources& resources) {
+    embedded::imlui::mount(resources);
+    mountLinkedSkins(resources);
+    mountLinkedIconPacks(resources);
+}
+
 EngineConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app) {
     return withLibraryFiles(argc, argv, std::move(app));
 }

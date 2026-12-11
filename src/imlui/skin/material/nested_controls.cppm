@@ -48,6 +48,10 @@ public:
     /// Makes `controls` the nested controls until pop(). `controls` must outlive the scope. Main thread only.
     static void push(const NestedControls& controls);
     static void pop();
+    /// How many push() scopes are open (MaterialSkin::scopeDepths()).
+    [[nodiscard]] static std::size_t depth();
+    /// Closes the push() scopes down to `depth`: what a call that failed left open.
+    static void restoreDepth(std::size_t depth);
 };
 
 } // namespace imlui::md
@@ -92,6 +96,12 @@ void NestedControls::push(const NestedControls& controls) { stack.push_back(&con
 
 void NestedControls::pop() {
     if (!stack.empty()) stack.pop_back();
+}
+
+std::size_t NestedControls::depth() { return stack.size(); }
+
+void NestedControls::restoreDepth(std::size_t depth) {
+    if (stack.size() > depth) stack.resize(depth);
 }
 
 } // namespace imlui::md

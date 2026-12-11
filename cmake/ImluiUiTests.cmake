@@ -39,9 +39,14 @@ include_guard(GLOBAL)
 # installed package). A global property: the function runs in the app's directories, which don't see this file's
 # variables.
 set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER ${CMAKE_CURRENT_LIST_DIR}/ImluiUiTestsDiscover.cmake)
-# The test files' LuaLS definitions: imlui's tree (src/testing/definitions/). An installed imlui doesn't ship the
-# testing library yet, nor this file.
-set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
+# The test files' LuaLS definitions: next to this file in an installed package, src/testing/definitions/ in imlui's
+# tree.
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/uitest.lua)
+    set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/uitest.lua)
+else()
+    set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS
+                 ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
+endif()
 
 function(imlui_add_ui_tests target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS" "LABELS;SKINS;ICONS")
@@ -52,8 +57,7 @@ function(imlui_add_ui_tests target)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): no such target")
     endif()
     if(NOT TARGET imlui::testing)
-        message(FATAL_ERROR "imlui_add_ui_tests(${target}): the target imlui::testing doesn't exist (an installed "
-                            "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
+        message(FATAL_ERROR "imlui_add_ui_tests(${target}): the target imlui::testing doesn't exist")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
     # Its skins: SKINS, else its own already chosen (imlui_set_skins before this call), else IMLUI_SKINS (none at all

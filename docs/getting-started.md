@@ -186,7 +186,8 @@ copies, with one exception and one shortcut:
   built only when something links them, so an app without C++ tests pays nothing:
   `target_link_libraries(myapp_tests PRIVATE imlui::imlui imlui::gtest_main)` and, as for every program that links
   imlui, `imlui_set_skins(myapp_tests material)`. See
-  [UI tests](ui-tests.md#the-library-underneath). An installed imlui doesn't ship them.
+  [UI tests](ui-tests.md#the-library-underneath). An installed imlui ships its copy as the same targets, with
+  `imlui::testing` (`imlui_add_ui_tests`, and `imlui_add_skin_tests` for an app's own skin).
 
 imlui can't install a library it took from the app, so `IMLUI_INSTALL=ON` with an app's SDL3 or `spdlog` stops the
 configure. An installed imlui exports its vendored libraries as `imlui::ext_*`.

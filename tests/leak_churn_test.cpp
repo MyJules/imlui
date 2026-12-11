@@ -15,8 +15,8 @@
 // (bytes per cycle) can't hide from.
 //
 // The scenarios: elements of every built-in type created and destroyed (If, Loader, Repeater, ListView, TabBar) under
-// every registered design (skinNames(): the built-ins, and the skins a test file added to the skin conformance suite,
-// tests/support/skin_conformance.cppm, which SetUp() registers) and both modes; popups, menus, tooltips, snackbars,
+// every registered design (skinNames(): the built-ins, and the tests' skin "flat", which SetUp() registers) and both
+// modes; popups, menus, tooltips, snackbars,
 // dialogs and drawers opened and closed; hover, press and focus on elements that then die; windows created, docked,
 // reset and destroyed; zoom, fontScale and theme switches; window resizes, scrolling, touch flings and pinches; hot
 // reloads, failed ones too, with a singleton; and futures, timers, watchers, connections and storage made and dropped
@@ -72,7 +72,8 @@ import imlui.types.transition;
 import imlui.test.churn;
 import imlui.test.headless_frame;
 import imlui.test.scoped_env;
-import imlui.test.skin_conformance;
+import imlui.testing.leak_metrics;
+import example.flat_skin;
 import imlui.test.temp_dir;
 
 using namespace imlui;
@@ -92,14 +93,9 @@ int cycleCount(int defaultCycles) {
     return n > 0 ? n : defaultCycles;
 }
 
-/// A sampled value and how much it may grow between the samples.
-struct Metric {
-    std::string name;
-    double value = 0.0;
-    double slack = 0.0;    ///< growth allowed whatever the cycle count
-    double perCycle = 0.0; ///< growth allowed per cycle on top (bytes: allocator noise)
-};
-using Sample = std::vector<Metric>;
+/// A sampled value and how much it may grow between the samples (imlui.testing.leak_metrics).
+using Metric = imlui::testing::LeakMetric;
+using Sample = imlui::testing::LeakSample;
 
 /// IMLUI_LEAK_TRACE=1 (debug builds on Windows): the allocations a scenario's second half made and didn't free are
 /// grouped by their call stacks, and the biggest groups printed with their source lines: where a growth comes from.
@@ -274,148 +270,6 @@ double heapBytes() {
 #endif
 }
 
-/// The Lua side, as one script: the heap after a full collection, the registry's entries, and the entries of each
-/// table a function of the DSL keeps in an upvalue (found from the `ui` table, through the functions' upvalues and
-/// the functions in those tables, two levels down), by its local name. Needs the whole debug library (fullDebug).
-constexpr std::string_view luaProbe = R"(
-    collectgarbage(); collectgarbage()
-    local out = { ["lua.heapBytes"] = collectgarbage("count") * 1024 }
-    local n = 0
-    for _ in next, debug.getregistry() do n = n + 1 end
-    out["lua.registry"] = n
-    local seen, named = {}, {}
-    local function count(t) local c = 0 for _ in next, t do c = c + 1 end return c end
-    local visit
-    local function scanFunction(f, depth)
-        if seen[f] then return end
-        seen[f] = true
-        for i = 1, 255 do
-            local name, v = debug.getupvalue(f, i)
-            if not name then break end
-            if type(v) == "table" and not seen[v] and name:match("^%l") then
-                seen[v] = true
-                local key = "lua." .. name
-                while named[key] do key = key .. "'" end
-                named[key] = v
-                if depth > 0 then visit(v, depth - 1) end
-            elseif type(v) == "function" and depth > 0 then
-                scanFunction(v, depth - 1)
-            end
-        end
-    end
-    visit = function(t, depth)
-        for _, v in next, t do
-            if type(v) == "function" then scanFunction(v, depth) end
-        end
-    end
-    local ui = require("imlui")
-    seen[ui] = true
-    visit(ui, 2)
-    -- Each table's entries, and those of the tables inside it two levels down (a watcher's records under its proxy
-    -- and key), each table counted once.
-    local counted = {}
-    local function deep(t, depth)
-        if counted[t] then return 0 end
-        counted[t] = true
-        local c = 0
-        for k, v in next, t do
-            c = c + 1
-            if depth > 0 and type(v) == "table" and not seen[v] then c = c + deep(v, depth - 1) end
-            if depth > 0 and type(k) == "table" and not seen[k] then c = c + deep(k, depth - 1) end
-        end
-        return c
-    end
-    for key, t in next, named do out[key] = count(t); out[key .. ".deep"] = deep(t, 2) end
-    -- The registry's tables (the C++ side's: the element links, the listeners, the models), by their string keys; the
-    -- tables under integer keys (references) together.
-    local refs = 0
-    for k, v in next, debug.getregistry() do
-        if type(v) == "table" and not seen[v] then
-            if type(k) == "string" then out["lua.registry." .. k] = deep(v, 2) else refs = refs + deep(v, 2) end
-        end
-    end
-    out["lua.registry.refs"] = refs
-    -- Everything reachable, each object counted under the first root that reaches it: the named upvalue tables, then
-    -- the registry's entries. What grows and isn't in a table counted above (closures, coroutines, strings, userdata)
-    -- shows up here, under the root that holds it.
-    local reached = {}
-    local running = coroutine.running()
-    local function reach(root)
-        local n, stack = 0, { root }
-        while #stack > 0 do
-            local o = table.remove(stack)
-            local t = type(o)
-            if (t == "table" or t == "function" or t == "userdata" or t == "thread" or t == "string") and not reached[o] then
-                reached[o] = true
-                n = n + 1
-                if t == "table" then
-                    for k, v in next, o do stack[#stack + 1] = k; stack[#stack + 1] = v end
-                    stack[#stack + 1] = getmetatable(o)
-                elseif t == "function" then
-                    for i = 1, 255 do
-                        local name, v = debug.getupvalue(o, i)
-                        if not name then break end
-                        stack[#stack + 1] = v
-                    end
-                elseif t == "userdata" then
-                    stack[#stack + 1] = debug.getmetatable(o)
-                    stack[#stack + 1] = debug.getuservalue(o)
-                elseif t == "thread" and o ~= running then
-                    for level = 0, 200 do
-                        if not debug.getinfo(o, level, "l") then break end
-                        for i = 1, 255 do
-                            local name, v = debug.getlocal(o, level, i)
-                            if not name then break end
-                            stack[#stack + 1] = v
-                        end
-                    end
-                end
-            end
-        end
-        return n
-    end
-    reached[out] = true; reached[seen] = true; reached[named] = true; reached[counted] = true
-    local total = 0
-    for key, t in next, named do out[key .. ".reach"] = reach(t); total = total + out[key .. ".reach"] end
-    for k, v in next, debug.getregistry() do
-        local key = "lua.reach." .. (type(k) == "string" and k or type(k))
-        local n = reach(v)
-        out[key] = (out[key] or 0) + n
-        total = total + n
-    end
-    out["lua.objects"] = total
-    return out)";
-
-/// How much a registered store may grow over a scenario's second half, by its bound: a swept store up to twice what
-/// lives, an aged or LRU one by what an age sweep happened to leave, a capped one up to its cap; one owned by its
-/// elements or the script, or drained, by a few (what the samples' frames happened to hold). Bytes of a budget: none.
-/// The bytes of another store are printed, not checked: they are an IdMap's slots (the layout cache, the memos, the
-/// pins), which follow its entries, checked above, by powers of two (it grows at half full and shrinks at an eighth),
-/// so two samples with the same entries may differ fourfold.
-double storeSlack(const diag::CacheInfo& c, double value, bool bytes) {
-    if (bytes && c.bound.kind != diag::BoundKind::Budget) return std::numeric_limits<double>::infinity();
-    switch (c.bound.kind) {
-    case diag::BoundKind::Swept: return std::max(static_cast<double>(c.bound.limit), value) + 16.0;
-    case diag::BoundKind::Lru:
-    case diag::BoundKind::Age: return 64.0;
-    case diag::BoundKind::Cap: return std::max(4.0, static_cast<double>(c.bound.limit));
-    case diag::BoundKind::Budget: return bytes ? 0.0 : 4.0;
-    case diag::BoundKind::PerState: return 8.0;
-    default: return c.name.starts_with("lua.") ? 8.0 : 4.0;
-    }
-}
-
-/// The registered stores over their declared hard bound (a cap, an LRU cap, a budget): each one a failure, whatever
-/// the scenario.
-std::vector<std::string> boundViolations(const MemoryStats& stats) {
-    std::vector<std::string> out;
-    for (const diag::CacheInfo& c : stats.caches)
-        if (diag::overBound(c))
-            out.push_back(std::format("cache {} holds {} over its {} bound of {}", c.name, diag::boundedSize(c),
-                                      diag::boundName(c.bound.kind), diag::hardLimit(c).value_or(0)));
-    return out;
-}
-
 /// A singleton that survives the reloads: a property, a signal, a method with a future, methods that take one.
 class Service final : public ScriptObject {
 public:
@@ -452,9 +306,8 @@ class LeakChurnTest : public ::testing::Test {
 protected:
     void SetUp() override {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        // Every skin of the conformance suite is churned too: the theme switches pick from skinNames().
-        for (const test::ConformanceSkin& s : test::conformanceSkins())
-            test::registerConformanceSkin(s);
+        // The tests' own skin "flat" is churned too: the theme switches pick from skinNames().
+        example::registerFlatSkin();
         m_h.types().registerSingleton("service", m_service);
         m_h.start();
     }
@@ -518,10 +371,10 @@ protected:
         imgui::compactFontAtlas();
         settle();
         Sample s;
-        const auto add = [&](std::string name, double value, double slack = 4.0, double perCycle = 0.0) {
+#if !IMLUI_TEST_ASAN
+        const auto add = [&](std::string name, double value, double slack, double perCycle) {
             s.push_back({std::move(name), value, slack, perCycle});
         };
-#if !IMLUI_TEST_ASAN
         // The Lua pool's chunks that only held garbage go back first, as the Engine gives them back at the start of a
         // frame (the harness doesn't): otherwise the private bytes keep the highest heap the collector let a cycle
         // reach (with Lua 5.5's incremental collector, tens of MB of garbage over a live heap under 1 MB here), which
@@ -532,92 +385,11 @@ protected:
             4096.0);
 #endif
 
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        add("imgui.windows", g.Windows.Size);
-        add("imgui.windowsById", g.WindowsById.Data.Size);
-        add("imgui.tables", g.Tables.GetAliveCount());
-        // ImPool keeps a map slot (8 bytes) for every table ID it ever held, deleted ones too: grows by the IDs of
-        // the tables made and deleted (an ImGui limit, tiny), so allowed up to a few per cycle.
-        add("imgui.tableIdMap", g.Tables.GetMapSize(), 4.0, 8.0);
-        add("imgui.tabBars", g.TabBars.GetMapSize());
-        int settings = 0;
-        for (auto* w = g.SettingsWindows.begin(); w; w = g.SettingsWindows.next_chunk(w))
-            ++settings;
-        add("imgui.settingsWindows", settings);
-        settings = 0;
-        for (auto* t = g.SettingsTables.begin(); t; t = g.SettingsTables.next_chunk(t))
-            ++settings;
-        add("imgui.settingsTables", settings);
-        int storage = 0;
-        int drawCapacity = 0;
-        for (ImGuiWindow* w : g.Windows) {
-            storage += w->StateStorage.Data.Size;
-            drawCapacity += w->DrawList->VtxBuffer.Capacity;
-        }
-        add("imgui.windowStorage", storage, 16.0);
-        add("imgui.windowVertexCapacity", drawCapacity, 64.0 * 1024);
-        add("imgui.dockNodes", g.DockContext.Nodes.Data.Size);
-        add("imgui.viewports", g.Viewports.Size);
-        add("imgui.openPopups", g.OpenPopupStack.Size);
-        add("imgui.inputTextCapacity", g.InputTextState.TextA.Capacity, 4096.0);
-        add("imgui.textures", ImGui::GetPlatformIO().Textures.Size);
-        ImFontAtlas* atlas = g.IO.Fonts;
-        add("font.atlasPixels", atlas->TexData ? double(atlas->TexData->Width) * atlas->TexData->Height : 0.0,
-            4.0 * 1024 * 1024);
-        add("font.atlasFonts", atlas->Fonts.Size);
-        add("font.baked", imgui::bakedFontCount(), 32.0);
-
-        // imlui, through the memory stats: the live objects, and every store of the cache registry (a new store is
-        // sampled as soon as it registers), each allowed to grow as its bound says.
-        const MemoryStats stats = memoryStats(m_h.state());
-        add("imlui.elements", static_cast<double>(stats.elements));
-        add("imlui.scriptObjects", static_cast<double>(stats.scriptObjects));
-        add("imlui.images", static_cast<double>(m_h.images().names().size()));
-        add("imlui.imageBytes", static_cast<double>(stats.imageBytes), 0.0);
-        add("imlui.imageTextures", static_cast<double>(stats.imageTextures));
-        add("imlui.fontChecks", static_cast<double>(fontCheckCount()));
-        std::map<std::string, const diag::CacheInfo*> stores;
-        for (const diag::CacheInfo& c : stats.caches)
-            stores.emplace(c.name, &c);
-        for (const MemoryCounter& c : memoryCounters(stats)) {
-            if (!c.name.starts_with("cache.")) continue;
-            const bool bytes = c.name.ends_with(".bytes");
-            const std::string store = c.name.substr(6, bytes ? c.name.size() - 12 : std::string::npos);
-            const auto it = stores.find(store);
-            if (it == stores.end()) continue;
-            add(c.name, c.value, storeSlack(*it->second, c.value, bytes));
-        }
-        for (const std::string& v : boundViolations(stats))
-            ADD_FAILURE() << m_scenario << ": " << v;
-
-        // Printed to pinpoint what grows, not checked.
-        constexpr double info = std::numeric_limits<double>::infinity();
-        lua::State* state = m_h.state();
-        const int top = lua::gettop(state);
-        add("lua.stackTop", top, 0.0); // a C++ caller that leaves values on the state's stack
-        if (lua::loadbuffer(state, luaProbe, "=leak probe") == lua::ok && lua::pcall(state, 0, 1, 0) == lua::ok) {
-            std::vector<std::pair<std::string, double>> values;
-            lua::pushnil(state);
-            while (lua::next(state, -2)) {
-                values.emplace_back(std::string{lua::tostring(state, -2)}, lua::tonumber(state, -1));
-                lua::pop(state);
-            }
-            std::ranges::sort(values);
-            for (auto& [name, value] : values) {
-                if (name == "lua.heapBytes")
-                    add(name, value, 128.0 * 1024, 128.0);
-                else if (name == "lua.objects")
-                    add(name, value, 64.0);
-                else if (name.ends_with(".deep") || name.ends_with(".reach") || name.starts_with("lua.registry.") ||
-                         name.starts_with("lua.reach."))
-                    add(name, value, info); // which root an object counts under depends on the traversal order
-                else
-                    add(name, value, 8.0);
-            }
-        } else {
-            ADD_FAILURE() << "the Lua probe failed: " << lua::toStringAny(state, -1);
-        }
-        lua::settop(state, top);
+        // ImGui, imlui (the memory stats, every store of the cache registry, each store's hard bound) and Lua.
+        std::vector<std::string> problems;
+        imlui::testing::sampleLeakCounters(s, m_h.state(), m_h.images(), problems);
+        for (const std::string& p : problems)
+            ADD_FAILURE() << m_scenario << ": " << p;
         return s;
     }
 
@@ -1972,16 +1744,16 @@ TEST_F(LeakChurnTest, RegisteredStoresAreSampled) {
 // The bound check every sample runs: a registered store over its declared hard bound (a cap, an LRU cap, a budget)
 // fails the scenario; one at its bound, or bounded otherwise, doesn't.
 TEST_F(LeakChurnTest, BoundCheckCatchesAStoreOverItsBound) {
-    EXPECT_TRUE(boundViolations(memoryStats(m_h.state())).empty());
+    EXPECT_TRUE(imlui::testing::boundViolations(memoryStats(m_h.state())).empty());
     std::size_t entries = 4;
     const diag::CacheRegistration capped{"test.capped", diag::Bound::cap(4), [&](const diag::CacheContext&) {
                                              return diag::CacheSize{.entries = entries};
                                          }};
     const diag::CacheRegistration owned{"test.owned", diag::Bound::ownedByElement(),
                                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = 1000000}; }};
-    EXPECT_TRUE(boundViolations(memoryStats(m_h.state())).empty());
+    EXPECT_TRUE(imlui::testing::boundViolations(memoryStats(m_h.state())).empty());
     entries = 5;
-    const std::vector<std::string> v = boundViolations(memoryStats(m_h.state()));
+    const std::vector<std::string> v = imlui::testing::boundViolations(memoryStats(m_h.state()));
     ASSERT_EQ(v.size(), 1u);
     EXPECT_EQ(v[0], "cache test.capped holds 5 over its cap bound of 4");
 }

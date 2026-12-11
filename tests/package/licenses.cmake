@@ -5,7 +5,7 @@
 #
 #   cmake -DPREFIX=<installed imlui> -DSOURCE=<imlui source> -P licenses.cmake
 set(dir ${PREFIX}/share/imlui/licenses)
-set(expected imlui.txt lua.txt imgui.txt SDL.txt spdlog.txt stb.txt zstd.txt LICENSE-Roboto.txt
+set(expected imlui.txt lua.txt imgui.txt SDL.txt spdlog.txt stb.txt zstd.txt googletest.txt LICENSE-Roboto.txt
              LICENSE-MaterialIcons.txt LICENSE-Selawik.txt LICENSE-FluentSystemIcons.txt)
 # Only these are checked: the prefix isn't emptied between installs, so a file an older build installed may remain.
 foreach(name IN LISTS expected)

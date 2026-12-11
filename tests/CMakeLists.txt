@@ -25,25 +25,18 @@ imlui_set_warnings(imlui_test_support)
 imlui_set_hardening(imlui_test_support)
 
 # The "flat" example skin (example_skin/, module example.flat_skin): a design added from outside the library, for the
-# tests only (imlui ships "material" and "fluent"). It builds on Material's controls (FlatSkin derives from
-# MaterialSkin), so it links `imlui` and the Material skin, as an app's own module would, and can use nothing an app
-# can't.
-add_library(imlui_example_skin STATIC)
-target_sources(imlui_example_skin
-    PUBLIC
-        FILE_SET CXX_MODULES
-        BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/example_skin
-        FILES ${CMAKE_CURRENT_SOURCE_DIR}/example_skin/flat_skin.cppm
-)
-target_link_libraries(imlui_example_skin PUBLIC imlui imlui::skin_material)
-imlui_set_warnings(imlui_example_skin)
-imlui_set_hardening(imlui_example_skin)
+# tests only (imlui ships "material" and "fluent"), declared as an app declares its own skin (imlui_skin's DIR form:
+# the target imlui_skin_flat). It builds on Material's controls (FlatSkin derives from MaterialSkin), so it links the
+# Material skin, as an app's own module would, and can use nothing an app can't. imlui_tests links it without choosing
+# it (example_skin_test registers it itself); imlui_skin_tests chooses it.
+imlui_skin(flat DIR example_skin MODULE example.flat_skin ENTRY ::example::linkedSkin ICONS material
+           LINKS imlui::skin_material)
 
 # Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
 file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_example_skin imlui imlui_testing imlui_pack_lib
+target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui imlui_testing imlui_pack_lib
                                           ext::lua ext::imgui ext::spdlog ext::gtest_main)
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs.
 imlui_set_skins(imlui_tests material fluent)
@@ -157,6 +150,20 @@ foreach(case "material,fluent|all|material,fluent" "fluent,material|all|fluent,m
     endif()
 endforeach()
 
+# The skin test kit (imlui.testing.skin_tests, docs/development.md "The skin test kit") on imlui's skins and the
+# tests' "flat", as an app runs it on its own (imlui_add_skin_tests, cmake/ImluiSkinTests.cmake): a test per check and
+# skin, SkinTest.<Check>/<skin>, label `skin`. Every skin imlui ships must be in it (checked below), so a new skin
+# folder can't miss the kit.
+imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat)
+get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
+foreach(skin IN LISTS declared_skins)
+    get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_skin_${skin})
+    if(own AND NOT skin IN_LIST tested_skins)
+        message(FATAL_ERROR "imlui's skin '${skin}' isn't in imlui_skin_tests (tests/CMakeLists.txt)")
+    endif()
+endforeach()
+
 # A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links the Material skin and only
 # Material's icon pack, so it has no "fluent" design and none of Fluent's files (material_only/material_only_test.cpp).
 # Every other test program chooses `material fluent`, every skin and icon pack imlui ships.
@@ -191,8 +198,8 @@ endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_fluent_only_tests
-                   imlui_smoke_host)
+imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material_only_tests imlui_fluent_only_tests
+                   imlui_skin_tests imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few

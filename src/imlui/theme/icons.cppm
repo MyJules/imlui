@@ -13,7 +13,7 @@
 // drawIcon() (imlui.draw.primitives) draws a placeholder box in its place, and reportMissingIcon() logs it once per name
 // when missing-icon warnings are on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
 //
-// Each skin draws its own pack's names and lists them (Skin::iconNames(), imlui.skin.base); the skin conformance suite
+// Each skin draws its own pack's names and lists them (Skin::iconNames(), imlui.skin.base); the skin test kit
 // checks that the skin's pack has every one and that the skin draws no other.
 export module imlui.theme.icons;
 
@@ -105,7 +105,7 @@ void setMissingIconWarnings(bool on);
 /// now. drawIcon() calls it when it draws the placeholder.
 bool reportMissingIcon(std::string_view name);
 /// Calls `recorder` with the name of every icon drawIcon() draws (the empty one too), until it is set to nothing: the
-/// skin conformance suite checks the names a skin draws against its iconNames(). Main thread.
+/// skin test kit checks the names a skin draws against its iconNames(). Main thread.
 void setIconDrawRecorder(std::function<void(std::string_view)> recorder);
 /// What drawIcon() calls with each name it draws.
 void noteIconDrawn(std::string_view name);

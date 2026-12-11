@@ -1,5 +1,6 @@
-# imlui_testing (alias imlui::testing): the UI test support, a library of its own that a shipping app never links.
-# Included by src/CMakeLists.txt with add_subdirectory(testing); paths here are relative to this folder.
+# imlui_testing (alias imlui::testing): the test support, a library of its own that a shipping app never links: the UI
+# test runner and harness, and the skin test kit. Included by src/CMakeLists.txt with add_subdirectory(testing); paths
+# here are relative to this folder.
 #
 #   imlui.testing.headless_frame  HeadlessFrame: real ImGui frames without a window, on a simulated clock
 #   imlui.testing.ui_tests        UiTests: runs an app's scripted UI tests (test:/**/*_test.lua) headless, or in a
@@ -11,30 +12,46 @@
 #   imlui.testing.test_platform   URLs a test opens are noted instead of opened
 #   imlui.testing.png             PNG files of those images (stb_image_write, wrapped by wrap/stb_image_write.cppm)
 #   imlui.testing.snapshots       t:snapshot's side: the captured frame compared with a golden PNG
+#   imlui.testing.files           mountTestingFiles(): the files below (defined by the files targets, files.cpp)
+#   imlui.testing.leak_metrics    the leak suite's counters (ImGui, imlui's memory stats, Lua) and their allowances
+#   imlui.testing.contrast        WCAG 2 contrast, and every glyph of a frame with the color under it
+#   imlui.testing.skin_tests      the skin test kit: the checks every skin runs (imlui_add_skin_tests,
+#                                 cmake/ImluiSkinTests.cmake, makes a GoogleTest program of them with
+#                                 skin_tests_main.cpp)
 #   imlui.testing                 the umbrella of the harness and the runner
 #
 # Its own files (resources/resources.lua: the Lua side of the tests, imlui:/uitest/, `require "uitest"`) are embedded
 # here, as the module imlui.embedded.imlui_testing, not in the library's own manifest: an app that doesn't link
-# imlui_testing carries none of it. imlui_add_ui_tests (cmake/ImluiUiTests.cmake) links it to a test executable.
+# imlui_testing carries none of it. As the library's own files (src/CMakeLists.txt), they come in two variants that
+# share one compiled set of modules (imlui_testing_core): the modules declare mountTestingFiles() and the target that
+# embeds the files defines it (imlui/testing/files.cpp), so the modules never import the generated module, and mount the
+# library's files through imlui::mountLibraryFiles() (imlui.app.config), not imlui.embedded.imlui.
 #
-# Always defined, so an app that added imlui as a subproject can link it, but built by `all` only when something links
-# it there; built with the rest when imlui is the top-level project with its tests.
+#   imlui_testing_core           the modules; exported as imlui::testing by an install
+#   imlui_testing                the build tree's: the core and the files, embedded as IMLUI_EMBED_RESOURCES says, with
+#                                their source folder as IMLUI_DEV_PATHS says; links `imlui` (the library's own files)
+#   imlui_testing_files_install  with IMLUI_INSTALL=ON: installed as imlui::testing_files, always embedded, without
+#                                source folders; imlui::testing links it
 #
-# TODO: not installed yet (cmake/ImluiInstall.cmake). An install needs a second variant of this target, as the library's
-# files have (imlui_files_install in src/CMakeLists.txt): its files embedded without source folders, and a way to mount
-# the library's own files without importing imlui.embedded.imlui, which an install keeps private to imlui::imlui_files.
-add_library(imlui_testing STATIC)
-add_library(imlui::testing ALIAS imlui_testing)
-target_sources(imlui_testing
+# imlui_add_ui_tests (cmake/ImluiUiTests.cmake) and imlui_add_skin_tests (cmake/ImluiSkinTests.cmake) link it to a test
+# executable. Always defined, so an app that added imlui as a subproject can link it, but built by `all` only when
+# something links it there; built with the rest when imlui is the top-level project with its tests, and when it is
+# installed.
+add_library(imlui_testing_core STATIC)
+target_sources(imlui_testing_core
     PUBLIC
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
         FILES imlui/testing.cppm
+              imlui/testing/contrast.cppm
               imlui/testing/expected_errors.cppm
+              imlui/testing/files.cppm
               imlui/testing/headless_frame.cppm
+              imlui/testing/leak_metrics.cppm
               imlui/testing/runner_host.cppm
               imlui/testing/png.cppm
               imlui/testing/rasterizer.cppm
+              imlui/testing/skin_tests.cppm
               imlui/testing/snapshots.cppm
               imlui/testing/test_platform.cppm
               imlui/testing/ui_tests.cppm
@@ -43,15 +60,52 @@ target_sources(imlui_testing
               imlui/testing/watch_session.cppm
               wrap/stb_image_write.cppm
 )
-# imlui: the library and its own files (the harness mounts them through imlui.embedded.imlui). SDL: the watch mode's
-# input filter (imlui.testing.watch_input), the one module here that includes it. stb_image_write: the screenshots'
-# PNGs (imlui.testing.png), vendored for this library only.
-target_link_libraries(imlui_testing PUBLIC imlui PRIVATE ext::lua ext::imgui ext::sdl3 ext::stb_image_write)
-target_compile_features(imlui_testing PUBLIC cxx_std_23)
-imlui_set_warnings(imlui_testing)
-imlui_set_hardening(imlui_testing)
-# Public, like the library's imlui.embedded.imlui: the harness's module (public) imports it.
-imlui_add_resources(imlui_testing resources/resources.lua NAME imlui_testing)
+# imlui's modules. SDL: the watch mode's input filter (imlui.testing.watch_input), the one module here that includes
+# it. stb_image_write: the screenshots' PNGs (imlui.testing.png), vendored for this library only.
+target_link_libraries(imlui_testing_core PUBLIC imlui_core PRIVATE ext::lua ext::imgui ext::sdl3 ext::stb_image_write)
+target_compile_features(imlui_testing_core PUBLIC cxx_std_23)
+imlui_set_warnings(imlui_testing_core)
+imlui_set_hardening(imlui_testing_core)
+
+# A variant of the files (see above): <target> compiles files.cpp and embeds resources/resources.lua as the module
+# imlui.embedded.imlui_testing, as EMBED and DEV_PATHS say.
+function(_imlui_add_testing_files target embed dev_paths)
+    add_library(${target} STATIC)
+    target_sources(${target} PRIVATE imlui/testing/files.cpp)
+    imlui_set_warnings(${target})
+    imlui_set_hardening(${target})
+    imlui_add_resources(${target} resources/resources.lua NAME imlui_testing EMBED ${embed} DEV_PATHS ${dev_paths}
+                        ${ARGN})
+endfunction()
+
+_imlui_add_testing_files(imlui_testing ${IMLUI_EMBED_RESOURCES} ${IMLUI_DEV_PATHS} PRIVATE)
+# imlui: the library and its own files (mountLibraryFiles() is defined there).
+target_link_libraries(imlui_testing PUBLIC imlui_testing_core imlui)
+# The back edge: imlui_testing_core calls mountTestingFiles(), which imlui_testing defines, so a link line must name
+# imlui_testing again after the core (a single-pass linker, GNU ld, would leave it undefined). CMake resolves the
+# cycle by repeating them. An install has the same edge to imlui::testing_files (below).
+target_link_libraries(imlui_testing_core INTERFACE $<BUILD_INTERFACE:imlui_testing>)
+add_library(imlui::testing ALIAS imlui_testing)
 if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
     set_target_properties(imlui_testing PROPERTIES EXCLUDE_FROM_ALL ON)
+    if(NOT IMLUI_INSTALL)
+        set_target_properties(imlui_testing_core PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
+endif()
+
+if(IMLUI_INSTALL)
+    _imlui_add_testing_files(imlui_testing_files_install ON OFF PRIVATE)
+    # PRIVATE, as imlui_files_install's link to imlui_core (src/CMakeLists.txt): the imported targets imlui::testing
+    # and imlui::testing_files link each other.
+    target_link_libraries(imlui_testing_files_install PRIVATE imlui_testing_core)
+    set_target_properties(imlui_testing_files_install PROPERTIES EXPORT_NAME testing_files
+                                                                 OUTPUT_NAME imlui_testing_files)
+    set_target_properties(imlui_testing_core PROPERTIES EXPORT_NAME testing)
+    target_link_libraries(imlui_testing_core INTERFACE $<INSTALL_INTERFACE:imlui::testing_files>)
+    # Here, in the target's own directory: CMake records where a module file set is installed only from install rules
+    # there. The modules keep this folder's layout (imlui/testing/..., wrap/...) under the library's.
+    install(TARGETS imlui_testing_core imlui_testing_files_install EXPORT imluiTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        FILE_SET CXX_MODULES DESTINATION ${IMLUI_INSTALL_MODULEDIR}
+    )
 endif()

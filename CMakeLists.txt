@@ -49,6 +49,7 @@ include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which skins 
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
+include(ImluiSkinTests) # imlui_add_skin_tests: the skin test kit on a program's skins, as CTests (imlui::testing)
 include(ImluiWeb) # imlui_add_app in a web build
 include(ImluiAndroid) # imlui_add_app: an app's target, an executable or on Android libmain.so and its APK
 

@@ -292,4 +292,39 @@ struct ChartOptions {
     std::string_view title;
 };
 
+/// The controls a skin draws as one ImGui item, by kind: what Skin::drawOutset() is asked about.
+enum class ControlKind {
+    Button,
+    IconButton,
+    Checkbox,
+    Radio,
+    Switch,
+    Chip,
+    Segmented,
+    Slider,
+    Progress,
+    CircularProgress,
+    TextField,
+    SpinBox,
+    Dropdown,
+    ColorField,
+    Calendar,
+    ListItem,
+    Expander,
+    MenuItem,
+    Tabs,
+    NavigationItem,
+    NavigationBarItem,
+    NavigationRailItem,
+    Divider,
+    Chart,
+    CaptionButton,
+    Card,
+};
+
+/// How far a drawing reaches past a rect on each side, pixels (Skin::drawOutset()).
+struct Outset {
+    float left = 0, top = 0, right = 0, bottom = 0;
+};
+
 } // namespace imlui

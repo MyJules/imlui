@@ -95,13 +95,16 @@ the design changes is data the theme layer reads.
 4. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
    box's steppers, the dropdown's rows and the color field's hex box are drawn through `skin()`
    (`md::NestedControls`), not `md::` directly, so a skin restyles them without overriding the composite.
-5. **A conformance test every registered skin runs.** *Done* ([changelog](changelog.md)):
-   `skin_conformance_test.cpp` checks, for `"material"`, `"fluent"` and any skin a test adds with
-   `test::addConformanceSkin`, that each control's footprint is its size function's, the ImGui and imlui stacks
-   balance, every state draws (hover, press, click, keyboard focus, disabled, checked), in light and dark, at the
-   small, medium and large token presets, DPI scale 1.5 and zoom 0.8, the chrome queries are sane and the icon names
-   resolve; the leak suite's theme switches and churn go through every registered design
-   ([The skin conformance suite](development.md#the-skin-conformance-suite)).
+5. **A test kit every skin runs.** *Done* ([changelog](changelog.md)): the skin test kit
+   (`imlui.testing.skin_tests` in `imlui::testing`, installed; `imlui_add_skin_tests(<target> SKINS ...)` makes a
+   GoogleTest program of it) checks, for imlui's skins and an app's or a third party's alike, that each control's
+   footprint is its size function's, the ImGui, imlui and skin stacks balance, every state draws (hover, press,
+   click, keyboard focus, disabled, checked), in light and dark, at the small, medium and large token presets, DPI
+   scale 1.5 and zoom 0.8, the chrome queries are sane, the icon names resolve, the type ramp draws with the design's
+   faces, text meets WCAG 2's contrast, keyboard focus shows, controls draw inside their rects but for what the skin
+   declares (`Skin::drawOutset()`), and switching skins from Lua errs, leaks and moves nothing
+   ([The skin test kit](development.md#the-skin-test-kit)). **TODO:** when a skin can declare tokens of its own, a
+   check that each declared token changes what the skin draws (set it to two values, compare the draw lists).
 6. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
    ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
    the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
@@ -117,7 +120,7 @@ the design changes is data the theme layer reads.
    skins (each skin names its pack) or with `ICONS`; a Fluent-only app carries no Material Icons. Names are each
    pack's own, with no translation. A plain name goes through the theme's `icons` map, then the design's pack, then
    the others; `"pack:name"` is that pack's glyph; a name nothing draws is a placeholder box and warns once in a dev
-   build. Each skin draws its own pack's names and lists them (`Skin::iconNames()`), which the conformance suite
+   build. Each skin draws its own pack's names and lists them (`Skin::iconNames()`), which the skin test kit
    checks ([Icons](theming.md#icons)).
 9. **Material optional.** *Done* ([changelog](changelog.md)): Material's skin is an add-on like Fluent
    (`imlui_skin_material`, `imlui::skin_material`, with Roboto in its own files and `imlui_skin_material.pak`), so a

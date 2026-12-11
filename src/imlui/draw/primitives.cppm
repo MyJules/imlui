@@ -55,6 +55,9 @@ void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color
 void fadeVertices(ImDrawList* dl, int from, float alpha);
 /// Soft elevation shadow behind the rect [a, b]. `level` 0 = none.
 void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float level);
+/// How far drawShadow() at `level` reaches past its rect, pixels: x left, y top, z right, w bottom (0 where it stays
+/// inside). A skin's drawOutset() declares it.
+[[nodiscard]] ImVec4 shadowReach(float level);
 
 // Shapes. Use these instead of ImDrawList::AddRect*/AddCircle* for Material shapes. Unlike ImGui's, they
 // - use the true radius, clamped only to half the side it spans (so radius >= h/2 is an exact pill),
@@ -230,7 +233,7 @@ void fadeVertices(ImDrawList* dl, int from, float alpha) {
 
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color) {
     if (name.empty()) return;
-    noteIconDrawn(name); // what the skin conformance suite checks a skin's names against
+    noteIconDrawn(name); // what the skin test kit checks a skin's names against
     const float px = std::min(dp(size), maxIconPixels);
     if (!(px >= 1.0f)) return; // also NaN
     // The glyph lies within its size around `c`; out of view, skip the name lookup and the measuring.
@@ -261,16 +264,32 @@ void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color
     dl->AddText(g.font, px, at, widgets::col(color), g.text.c_str());
 }
 
+namespace {
+
+constexpr int shadowLayerCount = 6;
+
+/// The growth of drawShadow()'s layer `i` (1 to shadowLayerCount) at `level`, pixels.
+float shadowLayerGrowth(int i, float level) { return dp(static_cast<float>(i)) * (0.6f + 0.4f * level); }
+
+} // namespace
+
 void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float level) {
     if (level <= 0) return;
     const bool dark = theme().dark;
     const float base = dark ? 0.22f : 0.10f;
-    for (int i = 1; i <= 6; ++i) {
-        float g = dp(static_cast<float>(i)) * (0.6f + 0.4f * level);
-        float a0 = base * level / static_cast<float>(i + 1);
+    for (int i = 1; i <= shadowLayerCount; ++i) {
+        const float g = shadowLayerGrowth(i, level);
+        const float a0 = base * level / static_cast<float>(i + 1);
         fillRoundRect(dl, {a.x - g * 0.6f, a.y - g * 0.2f + dp(1) * level}, {b.x + g * 0.6f, b.y + g + dp(1) * level},
                       rounding + g, widgets::scheme().shadow.withAlpha(a0));
     }
+}
+
+ImVec4 shadowReach(float level) {
+    if (level <= 0) return {};
+    // The widest layer, the last one, as drawShadow() places it.
+    const float g = shadowLayerGrowth(shadowLayerCount, level);
+    return {g * 0.6f, std::max(0.0f, g * 0.2f - dp(1) * level), g * 0.6f, g + dp(1) * level};
 }
 
 namespace {

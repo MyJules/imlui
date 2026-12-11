@@ -14,7 +14,10 @@ import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
+import imlui.skin.base;
 import imlui.skin.fluent.design;
+import imlui.skin.registry;
+import imlui.theme.icon_pack;
 import imlui.skin.material.design;
 import imlui.test.headless_frame;
 import imlui.skin.material;
@@ -145,6 +148,37 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
     EXPECT_EQ(pets.font, iconPackFont("material"));
     EXPECT_FALSE(pets.text.empty());
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Every name the Fluent skin draws (Skin::iconNames()) has a design at each of the pack's sizes, read from its codes
+// table itself ("<name>_<px>"): iconPackCode() takes the next nearest size for a missing one. The skin test kit only
+// notes such a gap (a skin may live with one); here the known ones are listed, and one that gets a design fails until
+// it's dropped from the list.
+TEST_F(FluentFontsTest, TheSkinsIconsHaveEveryDesignSize) {
+    applyTheme(R"(theme { design = "fluent" })");
+    const IconPack* pack = findIconPack("fluent");
+    ASSERT_NE(pack, nullptr);
+    ASSERT_FALSE(pack->sizes.empty());
+    std::set<std::string, std::less<>> codes;
+    {
+        const std::optional<std::string> table = m_h.resources().readText(pack->codepoints);
+        ASSERT_TRUE(table) << pack->codepoints;
+        std::istringstream in{*table};
+        std::string key, hex;
+        while (in >> key >> hex)
+            codes.insert(key);
+    }
+    // Fluent UI System Icons has no 16px image_off (at the pinned commit, only 20, 24, 28, 32 and 48): a broken image
+    // drawn small (Fluent's brokenImage(), in a tiny Image) takes the 20px design scaled down.
+    const std::set<std::string, std::less<>> noDesign{"image_off_16"};
+    for (const std::string_view name : skin().iconNames())
+        for (const int px : pack->sizes) {
+            const std::string key = std::format("{}_{}", name, px);
+            if (noDesign.contains(key))
+                EXPECT_FALSE(codes.contains(key)) << key << " has a design now: drop it from noDesign";
+            else
+                EXPECT_TRUE(codes.contains(key)) << key << " isn't in the codes table";
+        }
 }
 
 // The bundled subset has the icons the Fluent skin draws and a set of common ones, by Fluent's own names, at every

@@ -3,10 +3,10 @@
 # kept between runs (only the first run builds everything). The executable is then run like a shipped one: copied
 # with the files next to it (its .pak, DLLs) into an empty folder, with IMLUI_DEV_PATHS=0 (only packages that aren't
 # embedded read their source folders) and IMLUI_EXIT_AFTER_FRAMES (exit code 1 on a script error). Fails unless it
-# exits with 0 and logged no error. With imlui added from source (subdirectory, fetchcontent), the consumer's own
-# GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too. In every mode
-# consumer_skins, consumer_material, consumer_fluent and consumer_plain (the skins and icon packs a program links) must
-# exit with 0.
+# exits with 0 and logged no error. In every mode consumer_skins, consumer_material, consumer_fluent and consumer_plain
+# (the skins and icon packs a program links) must exit with 0, and the consumer's own GoogleTest executable
+# (consumer_gtest, linking imlui::gtest_main) and the skin test kit on its own skin (consumer_plain_skin_tests,
+# imlui_add_skin_tests) must run and pass.
 # With imlui added by add_subdirectory or find_package, the consumer is also configured with IMLUI_CONSUMER_UNCHOSEN
 # (a program that links imlui::imlui and chooses no skin), in a folder of its own: the configure must fail, naming it.
 # With find_package, unchosen_subdir/ (imlui found in a subdirectory, a program there that chooses none) must fail too.
@@ -105,15 +105,22 @@ foreach(check consumer_skins consumer_material consumer_fluent consumer_plain)
     endif()
 endforeach()
 
-# imlui added from source: the app's own GoogleTest executable (imlui::gtest_main) runs and passes.
-if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "fetchcontent")
-    execute_process(COMMAND ${build}/out/consumer_gtest WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
-                    OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
-    message("${out}")
-    string(FIND "${out}" "[  PASSED  ] 1 test." passed)
-    if(NOT result EQUAL 0 OR passed EQUAL -1)
-        message(FATAL_ERROR "the consumer's GoogleTest executable exited with '${result}'")
-    endif()
+# The app's own GoogleTest executable (imlui::gtest_main) runs and passes.
+execute_process(COMMAND ${build}/out/consumer_gtest WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
+                OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
+message("${out}")
+string(FIND "${out}" "[  PASSED  ] 1 test." passed)
+if(NOT result EQUAL 0 OR passed EQUAL -1)
+    message(FATAL_ERROR "the consumer's GoogleTest executable exited with '${result}'")
+endif()
+
+# The skin test kit on the app's skin: every check passes (and there are checks: a test per check).
+execute_process(COMMAND ${build}/out/consumer_plain_skin_tests WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
+                OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 600)
+message("${out}")
+string(REGEX MATCH "\\[  PASSED  \\] ([0-9]+) tests" passed "${out}")
+if(NOT result EQUAL 0 OR NOT CMAKE_MATCH_1 GREATER 1)
+    message(FATAL_ERROR "the skin test kit on the consumer's skin exited with '${result}'")
 endif()
 
 # A program that chooses no skin stops the configure (cmake/ImluiSkins.cmake's deferred check), with an error that names

@@ -27,7 +27,9 @@ find_package(Threads REQUIRED)
 # imlui_ext_<name>: an INTERFACE target for the app's own copy of a library (<app_target>), its headers as system
 # headers (our warning flags must not judge them; an IMPORTED target's already are, an app's own target's aren't).
 function(_imlui_use_app_library name app_target)
-    if(IMLUI_INSTALL AND NOT name MATCHES "^gtest") # GoogleTest is only for the tests: nothing installed needs it
+    # GoogleTest is the exception: the install then ships none, and a skin test program built against it uses the
+    # project's own (imlui_add_skin_tests: GTest::gtest).
+    if(IMLUI_INSTALL AND NOT name MATCHES "^gtest")
         message(FATAL_ERROR "imlui: IMLUI_INSTALL=ON, but the project already has ${app_target}, which imlui would "
                             "use instead of its own copy, and an installed package can't carry the project's copy. "
                             "Install imlui from its own build.")
@@ -193,7 +195,9 @@ endif()
 # GTest::gtest and GTest::gtest_main, which an app's find_package(GTest) defines). Always defined, built only when
 # something links them (EXCLUDE_FROM_ALL) unless imlui's own tests are built: an app that doesn't use them compiles
 # nothing for them, and configuring them runs no check. When the app has GoogleTest already (GTest::gtest_main exists
-# when imlui is added), they are the app's copy. Not installed: nothing installed needs it.
+# when imlui is added), they are the app's copy. Installed (imlui's own copy) with imlui::testing, under the same names
+# imlui::gtest and imlui::gtest_main, its headers in ${IMLUI_INSTALL_EXT_INCLUDEDIR}/googletest: a skin test program
+# (imlui_add_skin_tests) links it.
 if(TARGET GTest::gtest_main)
     _imlui_use_app_library(gtest_main GTest::gtest_main)
     if(TARGET GTest::gtest)
@@ -215,11 +219,14 @@ else()
         # check_cxx_compiler_flag: no configure-time compile for a library most builds never compile.
         target_compile_options(${target} PRIVATE
             $<$<AND:$<CXX_COMPILER_ID:Clang>,$<VERSION_GREATER_EQUAL:$<CXX_COMPILER_VERSION>,21>>:-Wno-character-conversion>)
-        if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
+        if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS) AND NOT IMLUI_INSTALL)
             set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
         endif()
     endforeach()
-    target_include_directories(imlui_ext_gtest PUBLIC ${gtest_dir}/include)
+    set_target_properties(imlui_ext_gtest PROPERTIES EXPORT_NAME gtest)
+    set_target_properties(imlui_ext_gtest_main PROPERTIES EXPORT_NAME gtest_main)
+    target_include_directories(imlui_ext_gtest PUBLIC $<BUILD_INTERFACE:${gtest_dir}/include>
+                                                      $<INSTALL_INTERFACE:${ext_include}/googletest>)
     target_link_libraries(imlui_ext_gtest PUBLIC Threads::Threads)
     target_link_libraries(imlui_ext_gtest_main PUBLIC imlui_ext_gtest)
     add_library(ext::gtest ALIAS imlui_ext_gtest)
@@ -240,11 +247,13 @@ set_target_properties(imlui_ext_stb_image PROPERTIES LINKER_LANGUAGE C SYSTEM ON
 add_library(ext::stb_image ALIAS imlui_ext_stb_image)
 # ---------------------------------------------------------------- stb_image_write 1.19 (C)
 # Only for the UI test library (imlui_testing: its screenshot comparison writes PNGs); never linked by imlui, so a
-# shipped app doesn't carry it. Writes to memory (no stdio).
+# shipped app doesn't carry it. Writes to memory (no stdio). Installed with imlui::testing (as imlui::ext_stb_image_write).
 add_library(imlui_ext_stb_image_write STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_stb_image_write.c)
-target_include_directories(imlui_ext_stb_image_write PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stb>)
+target_include_directories(imlui_ext_stb_image_write PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stb>
+                                                            $<INSTALL_INTERFACE:${ext_include}/stb>)
 target_compile_definitions(imlui_ext_stb_image_write PUBLIC STBI_WRITE_NO_STDIO)
-set_target_properties(imlui_ext_stb_image_write PROPERTIES LINKER_LANGUAGE C SYSTEM ON)
+set_target_properties(imlui_ext_stb_image_write PROPERTIES LINKER_LANGUAGE C SYSTEM ON
+                                                           EXPORT_NAME ext_stb_image_write)
 add_library(ext::stb_image_write ALIAS imlui_ext_stb_image_write)
 # ---------------------------------------------------------------- zstd 1.5.7
 # Only lib/common, lib/compress and lib/decompress are vendored (no legacy formats, dictionary builder, programs

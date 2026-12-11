@@ -53,6 +53,10 @@ class MaterialSkin : public Skin {
 public:
     [[nodiscard]] std::string_view name() const override;
     [[nodiscard]] std::span<const std::string_view> iconNames() const override;
+    [[nodiscard]] Outset drawOutset(ControlKind kind) const override;
+    /// The md:: widgets' token scope (md::tokenDepth()) and nested controls (md::NestedControls::depth()).
+    [[nodiscard]] std::vector<ScopeDepth> scopeDepths() const override;
+    void restoreScopes(std::span<const ScopeDepth> depths) const override;
     void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
     bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const override;
     [[nodiscard]] ImVec2 buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
@@ -225,11 +229,52 @@ NestedScope::~NestedScope() { md::NestedControls::pop(); }
 
 std::string_view MaterialSkin::name() const { return material::designName; }
 
+std::vector<Skin::ScopeDepth> MaterialSkin::scopeDepths() const {
+    return {{.name = "md::tokens", .depth = md::tokenDepth()},
+            {.name = "md::NestedControls", .depth = md::NestedControls::depth()}};
+}
+
+void MaterialSkin::restoreScopes(std::span<const ScopeDepth> depths) const {
+    for (const ScopeDepth& d : depths) {
+        if (d.name == "md::tokens") md::restoreTokenDepth(d.depth);
+        if (d.name == "md::NestedControls") md::NestedControls::restoreDepth(d.depth);
+    }
+}
+
+Outset MaterialSkin::drawOutset(ControlKind kind) const {
+    switch (kind) {
+    case ControlKind::Divider:
+    case ControlKind::Progress:
+    case ControlKind::CircularProgress: return {}; // never focused, no shadow
+    default: break;
+    }
+    // md::focusRing(): focusRingOffset() + focusRingWidth() outside the control, on every side.
+    const float ring = md::focusRingWidth() > 0.0f ? md::focusRingOffset() + md::focusRingWidth() : 0.0f;
+    Outset out{ring, ring, ring, ring};
+    const auto reach = [&out](ImVec4 r) {
+        out = {std::max(out.left, r.x), std::max(out.top, r.y), std::max(out.right, r.z), std::max(out.bottom, r.w)};
+    };
+    switch (kind) {
+    // The elevation shadow: a FAB's level 2, a level higher hovered (md::button()).
+    case ControlKind::Button: reach(draw::shadowReach(3.0f)); break;
+    case ControlKind::Card:
+        reach(draw::shadowReach(1.0f));
+        break; // an elevated card's (md::beginCard())
+    // An outlined field's floating label sits on its top edge, centered on it (md::field).
+    case ControlKind::TextField:
+    case ControlKind::SpinBox:
+    case ControlKind::Dropdown:
+    case ControlKind::ColorField: out.top = std::max(out.top, fontPixels(TextStyle::BodySmall) * 0.5f); break;
+    default: break;
+    }
+    return out;
+}
+
 std::span<const std::string_view> MaterialSkin::iconNames() const {
     // Material Icons' names, exactly the ones the md:: widgets and this class draw: a checkbox's and a menu's check, a
     // chip's close, a field's reveal pair, the spin buttons, the dropdown and calendar arrows, the list's expanders,
     // the table's sort arrows, the color field's palette and tag, the pickers' icons, the broken image and the caption
-    // buttons. The conformance suite checks that a control draws no other; keep it in step when one starts to.
+    // buttons. The skin test kit checks that a control draws no other; keep it in step when one starts to.
     static constexpr std::array<std::string_view, 21> names{
         "add",           "arrow_downward", "arrow_drop_down", "arrow_drop_up", "arrow_upward",
         "broken_image",  "calendar_today", "check",           "chevron_left",  "chevron_right",
