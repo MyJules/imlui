@@ -196,6 +196,38 @@ items below. Groups 1 to 4 are done ([changelog](changelog.md)), and group 5's L
    - Storage never sweeps the temporary files a crash leaves.
    - Not read in the audit: docking, TextArea, `font_check`, most of `imlui.types`, the calendar module.
 
+## Smaller binaries and optional features
+
+Goal: an app pays only for what it uses. Measured on imlui-hello's `clang-ship` build on Windows (December 2026,
+Material only), 10.07 MB: imlui's core 5.35 MB, SDL 1.69 MB, Dear ImGui 0.97 MB, the Material skin and icons
+0.79 MB (mostly font and icon data), Lua 0.35 MB, spdlog with its fmt 0.32 MB. Method: link with lld-link's
+`/LLDMAP` (sizes per input section) and `/MAP` (the library of each symbol), and sum per library and object.
+Three findings, in the order the work goes:
+
+1. **Property registration as data.** 1.85 MB (18% of the binary) is `TypeBuilder<T>::property<...>`: each of the
+   738 element properties instantiates its own functions, a `std::function` with its vtable and its unwind tables,
+   about 2.5 KB each (Spacer, 62 lines of source, is 9.7 KB; the median element 34 KB); the Lua conversions add
+   0.39 MB. Store a property as data (its member pointers, and one function per value type shared by every element)
+   so the per-element cost goes. No change to apps or to element code beyond the registration calls. Expected:
+   about -1.5 MB for every app, and faster builds.
+2. **SDL without its dynamic API.** SDL's dynamic-API table (`SDL_dynapi.c`) refers to every SDL function, so the
+   linker keeps all of SDL, the subsystems switched off included: 567 KB of blitters, YUV conversion and image
+   decoding, 70 KB of the 2D renderer, 95 KB of joystick, gamepad, haptic and sensor code, 103 KB of audio. Build
+   SDL with `SDL_DYNAMIC_API` off (an SDL build option, no patch to its sources), on every platform. Expected:
+   -0.7 MB or so.
+3. **Optional features.** Major features become add-on targets like the skins: their own folder and target, an app
+   names the ones it uses (`imlui_add_app(... FEATURES ...)`), and each registers its elements and Lua functions
+   only when linked, so an unused one is neither linked nor packed. The core never imports a feature; a script that
+   calls one that isn't linked gets an error that names it. Candidates by size: calendar, dates and pickers 346 KB,
+   notifications 160 KB, docking 149 KB, Table and tree 115 KB, file dialogs and user files 97 KB, charts 84 KB,
+   diagnostics 44 KB, markdown 38 KB, color picker 30 KB (about 1.07 MB together, before step 1 shrinks them).
+   First the mechanism with notifications moved onto it, then the others, then **audio**, the first feature born
+   optional: SDL's audio (already in the binary, step 2 aside; enabling `SDL_AUDIO` adds only its drivers), our
+   own small mixer, single-file decoders (WAV, Ogg Vorbis, MP3, FLAC), `playSound`, an `AudioPlayer` element with
+   reactive `position` / `duration` / `playing`, output and input devices, and later capture and visualisation.
+4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
+   Android and the web.
+
 ## Next
 
 Follow-ups not scheduled yet:
