@@ -1,5 +1,6 @@
-# Package tests (label `package`): the consumer app in consumer/ configured, built and run (run.cmake) with imlui
-# added each way an app can add it (docs/getting-started.md, "Adding imlui to your project"):
+# Package tests (label `package`; the two that build no app: `install`): the consumer app in consumer/ configured,
+# built and run (run.cmake) with imlui added each way an app can add it (docs/getting-started.md, "Adding imlui to
+# your project"):
 #
 #   package.subdirectory       add_subdirectory(<imlui source>), with the app's own SDL3 and spdlog (OWN_DEPS)
 #   package.fetchcontent       FetchContent_Declare(imlui SOURCE_DIR <imlui source>) + FetchContent_MakeAvailable
@@ -9,9 +10,12 @@
 #   package.fetchcontent_find  FetchContent_Declare(... FIND_PACKAGE_ARGS 0.1 CONFIG): must take the installed package
 #
 # Slow the first time (each consumer builds imlui, or rebuilds the installed modules' BMIs: minutes); their build
-# folders are kept, so later runs only rebuild what changed. `ctest -L package` runs only these, `ctest -LE package`
-# everything else. The consumer runs are labelled `gl` too: the app opens a window, like the smoke tests. Off with
-# -DIMLUI_PACKAGE_TESTS=OFF, and not added with a multi-config generator (they pass the parent's CMAKE_BUILD_TYPE on).
+# folders are kept, so later runs only rebuild what changed. `ctest -L package` runs the consumer builds (and
+# package.install, their fixture), `ctest -LE package` everything else. The consumer runs are labelled `gl` too: the app
+# opens a window, like the smoke tests. package.install and package.licenses build nothing and open no window, so they
+# are labelled `install` instead, which the headless presets (and CI) keep: `ctest -L "package|install"` runs them
+# all. Off with -DIMLUI_PACKAGE_TESTS=OFF, and not added with a multi-config generator (they pass the parent's
+# CMAKE_BUILD_TYPE on).
 # In a packed build (IMLUI_PACK_RESOURCES=ON) the consumer is configured packed too, so it ships .pak archives.
 # In a sanitizer build only package.subdirectory is added, with IMLUI_SANITIZERS passed on: the consumer sets nothing
 # else, so it checks that linking imlui::imlui instruments the app's targets to match.
@@ -50,11 +54,11 @@ imlui_add_package_test(fetchcontent)
 if(IMLUI_INSTALL)
     set(prefix ${work}/prefix)
     add_test(NAME package.install COMMAND ${CMAKE_COMMAND} --install ${PROJECT_BINARY_DIR} --prefix ${prefix})
-    set_tests_properties(package.install PROPERTIES LABELS package FIXTURES_SETUP imlui_package RUN_SERIAL ON)
+    set_tests_properties(package.install PROPERTIES LABELS install FIXTURES_SETUP imlui_package RUN_SERIAL ON)
     # The licenses it installs: one per vendored library and font, Lua's the notice in lua.h (licenses.cmake).
     add_test(NAME package.licenses COMMAND ${CMAKE_COMMAND} -DPREFIX=${prefix} -DSOURCE=${PROJECT_SOURCE_DIR}
                                            -P ${CMAKE_CURRENT_SOURCE_DIR}/licenses.cmake)
-    set_tests_properties(package.licenses PROPERTIES LABELS package FIXTURES_REQUIRED imlui_package)
+    set_tests_properties(package.licenses PROPERTIES LABELS install FIXTURES_REQUIRED imlui_package)
     foreach(mode find_package fetchcontent_find)
         imlui_add_package_test(${mode} -DPREFIX=${prefix})
         set_tests_properties(package.${mode} PROPERTIES FIXTURES_REQUIRED imlui_package)

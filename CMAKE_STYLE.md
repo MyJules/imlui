@@ -120,8 +120,8 @@ directory, the installed package) from one that doesn't.
   in a `COMMAND`: it runs the same on Windows and elsewhere.
 - A `-P` script checks every `execute_process` (`RESULT_VARIABLE`, or `COMMAND_ERROR_IS_FATAL ANY`) unless the failure
   is the answer (a probe, a log that runs until Ctrl+C), and its messages name what failed and how to fix it.
-- A test that runs a script gets a `TIMEOUT` and `LABELS` (`gl` for one that opens a window, `package`, `fuzz`, `leak`,
-  `uitest`, as [Development](docs/development.md#building-and-testing) lists them).
+- A test that runs a script gets a `TIMEOUT` and `LABELS` (`gl` for one that opens a window, `package`, `install`, `fuzz`,
+  `leak`, `uitest`, `skin`, `cmake`, as [Development](docs/development.md#building-and-testing) lists them).
 
 ## Values and quoting
 

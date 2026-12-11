@@ -443,7 +443,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
-the slow package tests (`-LE "gl|package"`). [CI](#continuous-integration) runs the headless presets:
+the slow package tests (`-LE "gl|package"`; the install and its licenses check, label `install`, still run). [CI](#continuous-integration) runs the headless presets:
 
 ```sh
 ctest --preset clang-debug -LE gl
@@ -1206,8 +1206,8 @@ the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
 [Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
 the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
 
-It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests
-aren't run, and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
+It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
+consumer builds (`package`) aren't run (`package.install` and `package.licenses`, label `install`, are), and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
 cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
 so GitHub-hosted runs cost nothing.
 
@@ -1400,7 +1400,7 @@ runs them and expects 0. The consumer app itself names `SKINS material fluent`. 
 choosing: the configure must fail with the error that names it and shows `imlui_set_skins(consumer_unchosen
 material)`.
 
-| Test (label `package`) | imlui added with |
+| Test (label `package`, but `install` for the two that build no app) | imlui added with |
 |---|---|
 | `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |
 | `package.fetchcontent` | `FetchContent_Declare(imlui SOURCE_DIR <this checkout>)` + `FetchContent_MakeAvailable` (a `GIT_REPOSITORY` works the same: `-DIMLUI_GIT_REPOSITORY=<url> -DIMLUI_GIT_TAG=<rev>` on the consumer) |
@@ -1412,8 +1412,10 @@ material)`.
 They're slow the first time: each consumer builds the whole library (add_subdirectory, FetchContent) or compiles the
 installed modules' BMIs again (find_package), a few minutes in all. Their build folders
 (`build/<preset>/tests/package/<mode>/`) are kept, so later runs only rebuild what changed. They run one at a time
-(`RUN_SERIAL`). `ctest --preset clang-debug -L package` runs only them, `-LE package` everything else, and
-`-DIMLUI_PACKAGE_TESTS=OFF` leaves them out. They aren't added with a multi-config generator, and the two install
+(`RUN_SERIAL`). `ctest --preset clang-debug -L package` runs the consumer builds (with `package.install`, their
+fixture), `-LE package` everything else, and `-DIMLUI_PACKAGE_TESTS=OFF` leaves them out. `package.install` and
+`package.licenses` build no app and open no window, so they're labelled `install`, not `package`: the `-headless`
+presets, and so [CI](#continuous-integration), run them; `-L "package|install"` runs all six. They aren't added with a multi-config generator, and the two install
 tests need `IMLUI_INSTALL=ON`. A sanitizer build (`clang-asan`) has only `package.subdirectory`, without the app's
 own SDL3 and spdlog but with `IMLUI_SANITIZERS` passed on: the consumer sets nothing else, so it checks that linking
 `imlui::imlui` gives the app's targets the flags importing imlui's modules needs.
