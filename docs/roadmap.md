@@ -225,6 +225,19 @@ Three findings, in the order the work goes:
    optional: SDL's audio (already in the binary, step 2 aside; enabling `SDL_AUDIO` adds only its drivers), our
    own small mixer, single-file decoders (WAV, Ogg Vorbis, MP3, FLAC), `playSound`, an `AudioPlayer` element with
    reactive `position` / `duration` / `playing`, output and input devices, and later capture and visualisation.
+
+   **Testing.** The library is compiled once; the combinations differ only in what a test program links, so each is
+   a link, not a build:
+   - *Each feature alone*: a test program per feature linking the core, that feature and the features it declares,
+     nothing else (`imlui_add_feature_tests`, like the skin test kit), running the feature's own tests. Because
+     modules are imported through target dependencies, a feature that imports another one it didn't declare fails
+     to compile, so the dependency rule is enforced by the build.
+   - *Core only*: the core tests with no feature linked, plus a check that each feature's Lua names raise the
+     "not linked" error, and a check on the link map that no feature's symbols got in (a strong reference from the
+     core fails it).
+   - *Everything*: the existing full suite, which also covers features working together.
+   - *Isolation*: like `design_isolation_test`, no core source imports a feature module.
+   - *Skins*: the skin test kit runs a feature's elements under every skin linked with it.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
    Android and the web.
 
