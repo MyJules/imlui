@@ -1,0 +1,34 @@
+# A section per function and per variable, so the linker drops the code nothing reaches, not only the files nothing
+# reaches. Without them clang puts each file's ordinary (non-inline) functions in one .text section on Windows, and one
+# function used out of a file keeps the whole file and all it calls.
+#
+#   IMLUI_SECTION_COMPILE_OPTIONS  -ffunction-sections -fdata-sections, for C and C++: added to every target imlui
+#                                  builds (its own and the vendored libraries; included before external/).
+#   IMLUI_SECTION_LINK_OPTIONS     what makes the linker drop them, outside Debug: lld-link /OPT:REF and /OPT:SAFEICF,
+#                                  ld --gc-sections on Linux. A usage requirement of Dear ImGui's target
+#                                  (external/CMakeLists.txt), which every program links: the app's executable gets it,
+#                                  from an installed package too.
+#
+# Both empty on Android, whose toolchains pass all three already (cmake/toolchains/android-clang.cmake, as the NDK's
+# does), and under Emscripten, where wasm-ld keeps only the functions it reaches by itself.
+#
+# Identical code folding: lld-link's default without /DEBUG is /OPT:REF,ICF, which folds every pair of identical
+# functions and, once each variable has its own section, of identical constants, even where the program compares their
+# addresses (a constant used as a Lua registry key, two C functions Lua tells apart). SAFEICF folds only what clang
+# marks as not address-significant. Measured on imlui_smoke_host (clang-ship, Windows): no folding 8.73 MB, SAFEICF
+# 8.23 MB, ICF 8.08 MB (docs/architecture.md#binary-size).
+include_guard(GLOBAL)
+
+set(IMLUI_SECTION_COMPILE_OPTIONS "")
+set(IMLUI_SECTION_LINK_OPTIONS "")
+if(NOT EMSCRIPTEN AND NOT ANDROID AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    set(IMLUI_SECTION_COMPILE_OPTIONS $<$<COMPILE_LANGUAGE:C,CXX>:-ffunction-sections$<SEMICOLON>-fdata-sections>)
+    set(release $<NOT:$<CONFIG:Debug>>)
+    if(CMAKE_CXX_COMPILER_LINKER_FRONTEND_VARIANT STREQUAL "MSVC" OR (WIN32 AND NOT MINGW))
+        set(IMLUI_SECTION_LINK_OPTIONS $<${release}:LINKER:/OPT:REF> $<${release}:LINKER:/OPT:SAFEICF>)
+    elseif(NOT APPLE)
+        set(IMLUI_SECTION_LINK_OPTIONS $<${release}:LINKER:--gc-sections>)
+    endif()
+    unset(release)
+    add_compile_options(${IMLUI_SECTION_COMPILE_OPTIONS})
+endif()

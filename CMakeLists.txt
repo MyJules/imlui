@@ -52,6 +52,7 @@ include(ImluiResources)
 include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which skins and icon packs a program links
 # (and ImluiFeatures, included by ImluiSkins: imlui_feature, imlui_set_features, which features a program links)
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
+include(ImluiSections) # a section per function, and the linker dropping the unreached ones
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
 include(ImluiSkinTests) # imlui_add_skin_tests: the skin test kit on a program's skins, as CTests (imlui::testing)
