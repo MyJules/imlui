@@ -647,8 +647,10 @@ function windowNormalSize() end
 ---@field fonts? table<string, string|string[]> Text fonts by resource name: `regular`, `medium`, `fallback`, named fonts.
 ---@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs for the icons the app names (not the ones a skin draws for its controls).
 
----A design's metrics (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. Every field is optional;
----lengths are dp. An unknown token or a value out of range reports an error and keeps the default.
+---A design's tokens (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. The shared metrics are
+---here; each linked skin's own (Fluent's alias colors, Material's opacities) are in the generated skin_tokens.lua.
+---Every field is optional; lengths are dp. An unknown token or a value out of range reports an error and keeps the
+---default.
 ---@class ThemeTokens
 ---@field controlHeight? number A standard control's height: buttons, text fields, combo boxes (8..200; Fluent 32).
 ---@field compactHeight? number A compact control's height: menu rows, small buttons (8..200; Fluent 24).

@@ -103,8 +103,9 @@ the design changes is data the theme layer reads.
    scale 1.5 and zoom 0.8, the chrome queries are sane, the icon names resolve, the type ramp draws with the design's
    faces, text meets WCAG 2's contrast, keyboard focus shows, controls draw inside their rects but for what the skin
    declares (`Skin::drawOutset()`), and switching skins from Lua errs, leaks and moves nothing
-   ([The skin test kit](development.md#the-skin-test-kit)). **TODO:** when a skin can declare tokens of its own, a
-   check that each declared token changes what the skin draws (set it to two values, compare the draw lists).
+   ([The skin test kit](development.md#the-skin-test-kit)). Since step 11 it also checks that each token a design takes
+   changes what it draws (DeclaredTokens) and that the defaults `tokensOf()` lists are the ones it draws with
+   (TokenDefaults).
 6. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
    ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
    the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
@@ -137,10 +138,15 @@ the design changes is data the theme layer reads.
    drawn by its base's skin. A theme naming it starts from it and its own values win; `designs()` lists the designs,
    `skins()` still the skins; the script owns its designs (a reload clears and, failing, restores them); the skin test
    kit tests Lua designs too (`DESIGNS`) ([Designs from Lua](theming.md#designs-from-lua)).
-11. *(next)* **Skins declare their own tokens.** A skin names the tokens it reads beyond the shared `Tokens` (Fluent's
-   full alias colors: neutral, stroke and brand ramps), so a Lua design sets them as data and the kit's TODO in step 5
-   checks each one changes what the skin draws. Until then a Lua design over Fluent changes its brand (seed, primary)
-   and ImGui colors, not Fluent's alias colors.
+11. **Skins declare their own tokens.** *Done* ([changelog](changelog.md)): a skin declares the tokens it reads beyond
+   the shared ones as data (`TokenSchema` on its `Design`: names, kinds, ranges or choices, docs, defaults per theme),
+   which a theme's and a design's `tokens` set by their plain names, a design per mode too. Fluent declares its alias
+   colors (106: every one it paints with, the status colors flattened, the shadow colors; colors are color specs, roles
+   resolved against the theme's scheme), Material its state-layer and disabled opacities and its ripple. `tokensOf(design)`
+   lists a design's tokens with their defaults, the generated `skin_tokens.lua` types them in the editor, and the skin
+   test kit's DeclaredTokens and TokenDefaults check each one; `tests/designs/fluent_high_contrast.lua` is a
+   high-contrast design on Fluent made of them ([A skin's own tokens](theming.md#a-skins-own-tokens), [Declaring tokens
+   for a new skin](extending.md#declaring-tokens-for-a-new-skin)).
 
 ## Next
 
