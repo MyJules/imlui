@@ -60,8 +60,8 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     const float t = widgets::sliderFraction(*v, range);
     float tv = motion::animate(iid + 2, t, 30.0f);
 
-    Color active = dis ? s.onSurface.withAlpha(0.38f) : s.primary;
-    Color inactive = dis ? s.onSurface.withAlpha(0.12f) : s.secondaryContainer;
+    Color active = dis ? disabledContent() : s.primary;
+    Color inactive = dis ? disabledContainer() : s.secondaryContainer;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = p.y + h * 0.5f, th = dp(4);
     const float hx = x0 + (x1 - x0) * tv;

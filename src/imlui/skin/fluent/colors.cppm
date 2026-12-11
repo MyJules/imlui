@@ -123,16 +123,16 @@ struct Colors {
     Color transparentBackground;      ///< transparent
     Color backgroundOverlay;          ///< black 40% / 50%: the dim behind a modal
     // Brand backgrounds.
-    Color brandBackground;                ///< b80 / b70: a primary button, a checked checkbox or switch
-    Color brandBackgroundHover;           ///< b70 / b80
-    Color brandBackgroundPressed;         ///< b40 / b40
-    Color brandBackgroundSelected;        ///< b60 / b60
-    Color compoundBrandBackground;        ///< b80 / b100: a slider's or progress bar's value
-    Color compoundBrandBackgroundHover;   ///< b70 / b110
-    Color compoundBrandBackgroundPressed; ///< b60 / b90
-    Color brandBackground2;               ///< b160 / b20: a tinted surface
-    Color brandBackground2Hover;          ///< b150 / b40
-    Color brandBackground2Pressed;        ///< b130 / b10
+    Color brandBackground;                 ///< b80 / b70: a primary button, a checked checkbox or switch
+    Color brandBackgroundHover;            ///< b70 / b80
+    Color brandBackgroundPressed;          ///< b40 / b40
+    Color brandBackgroundSelected;         ///< b60 / b60
+    Color compoundBrandBackground;         ///< b80 / b100: a slider's or progress bar's value
+    Color compoundBrandBackgroundHover;    ///< b70 / b110
+    Color compoundBrandBackgroundPressed;  ///< b60 / b90
+    Color brandBackground2;                ///< b160 / b20: a tinted surface
+    Color brandBackground2Hover;           ///< b150 / b40
+    Color brandBackground2Pressed;         ///< b130 / b10
     Color brandBackgroundInvertedHover;    ///< b160 / b160: light in both themes (a calendar's day)
     Color brandBackgroundInvertedPressed;  ///< b140 / b140
     Color brandBackgroundInvertedSelected; ///< b150 / b150
@@ -166,7 +166,9 @@ struct Colors {
     /// colorPaletteRedForeground3 (red primary #D13438 / red tint30 #E37D80): a required field's asterisk.
     Color paletteRedForeground3;
 
-    // Shadows: ambient black 12% / 24%, key black 14% / 28%.
+    // Shadows: every shadowN takes the two shadow colors (withShadowColors() makes them again from these).
+    Color neutralShadowAmbient; ///< black 12% / 24%: a shadow's ambient blur
+    Color neutralShadowKey;     ///< black 14% / 28%: a shadow's key (offset) blur
     Shadow shadow2, shadow4, shadow8, shadow16, shadow28, shadow64;
 
     friend bool operator==(const Colors&, const Colors&) = default;
@@ -177,6 +179,9 @@ struct Colors {
 [[nodiscard]] Colors colorsFor(const BrandRamp& brand, bool dark);
 /// colorsFor(brandRamp(brandKey), dark).
 [[nodiscard]] Colors colorsFor(Color brandKey, bool dark);
+/// Makes `c`'s shadows (shadow2 .. shadow64) again from its neutralShadowAmbient and neutralShadowKey, after they
+/// changed (a design's tokens).
+void withShadowColors(Colors& c);
 
 } // namespace imlui::fluent
 
@@ -227,6 +232,8 @@ StatusColors darkStatus(const SharedColor& s) {
 
 /// utils/shadows.ts createShadowTokens.
 void setShadows(Colors& c, Color ambient, Color key) {
+    c.neutralShadowAmbient = ambient;
+    c.neutralShadowKey = key;
     c.shadow2 = {ambient, 2, key, 1, 2};
     c.shadow4 = {ambient, 2, key, 2, 4};
     c.shadow8 = {ambient, 2, key, 4, 8};
@@ -470,5 +477,7 @@ BrandRamp brandRamp(Color key) {
 Colors colorsFor(const BrandRamp& brand, bool dark) { return dark ? darkColors(brand) : lightColors(brand); }
 
 Colors colorsFor(Color brandKey, bool dark) { return colorsFor(brandRamp(brandKey), dark); }
+
+void withShadowColors(Colors& c) { setShadows(c, c.neutralShadowAmbient, c.neutralShadowKey); }
 
 } // namespace imlui::fluent

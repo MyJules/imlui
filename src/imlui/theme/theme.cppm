@@ -20,6 +20,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.log;
 import imlui.theme.dpi;
 import imlui.theme.font_library;
 import imlui.theme.icons;
@@ -60,14 +61,15 @@ struct Theme {
     /// Only the name is kept here: the widgets import the theme and the skins import the widgets, so imlui.skin
     /// resolves it (skin(), after the theme changed). An unknown name draws the default design, defaultDesign().
     std::string design{defaultDesign()};
-    /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (designTokens(), what the
-    /// skin's tokens() draws with). Each must pass tokenProblem(); setTheme() drops one that doesn't.
+    /// Token overrides, by name, applied in order over the design's: the shared tokens (designTokens(), what the skin's
+    /// tokens() draws with) and the design's skin's own (Design::skinTokens, resolveSkinTokens()). Each must pass
+    /// tokenProblem() for the theme's design; setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
     /// Under Design, the design maps the theme onto ImGuiStyle (Design::imguiStyle: Material's maps the scheme and
     /// the tokens, Fluent's its own colors and tokens; none: applySchemeStyle()).
     ThemePreset preset = ThemePreset::Design;
-    /// The scheme's seed. A Lua theme starts from its design's (Design::colors' seed, themeFor()); a C++ Theme{} from #6750A4, the value's
-    /// own default (the fallback design's seed too).
+    /// The scheme's seed. A Lua theme starts from its design's (Design::both's seed, themeFor()); a C++ Theme{} from
+    /// #6750A4, the value's own default (the fallback design's seed too).
     Color seed = *parseHex("#6750A4");
     bool dark = true;
     /// `dark` follows the OS's light or dark mode (theme { dark = "system" }): systemColors().dark when the theme was
@@ -111,10 +113,11 @@ enum class DesignMode {
     System, ///< the OS's light or dark mode (`dark = "system"`)
 };
 
-/// A design's colors, for both modes (Design::colors) or one (Design::light, Design::dark): color specs as text (a hex
-/// color, a role, "role/alpha"; imlui.theme.color_spec), resolved when a theme is made from the design (themeFor(),
-/// imlui.theme.theme_for; the Lua theme table) against the scheme that theme generates, before any override.
-struct DesignColors {
+/// A design's values for both modes (Design::both) or one (Design::light, Design::dark). The colors are color specs as
+/// text (a hex color, a role, "role/alpha"; imlui.theme.scheme_color), resolved when a theme is made from the design
+/// (themeFor(), imlui.theme.theme_for; the Lua theme table) against the scheme that theme generates, before any
+/// override; the tokens' when a theme is applied, against its final scheme.
+struct DesignSection {
     /// The seed of a theme with this design and no `seed` of its own; empty: none here. A role resolves against the
     /// theme in effect, as a theme's own `seed` does.
     std::string seed;
@@ -122,6 +125,24 @@ struct DesignColors {
     std::vector<std::pair<std::string, std::string>> roles;
     /// Raw ImGui color overrides, ImGuiCol name ("WindowBg") -> color spec, applied after the design's ImGui style.
     std::vector<std::pair<std::string, std::string>> imgui;
+    /// Token overrides, by name: the shared tokens and the skin's own (Design::skinTokens), over the design's defaults
+    /// (Design::tokens, TokenSchema::defaults), under a theme's own `tokens`. A Color token's roles resolve against the
+    /// theme's final scheme (after its `colors`).
+    std::vector<TokenOverride> tokens;
+};
+
+/// The tokens a skin declares beyond the shared ones (docs/extending.md, "Declaring tokens for a new skin"): their
+/// specs and their defaults under a theme. A skin keeps one, constant, for the program's life, and its Design points at
+/// it (Design::skinTokens); a design built on it shares it. No name may be a shared token's (registerDesign() reports
+/// one and the shared token wins).
+struct TokenSchema {
+    /// The skin's name, for messages ("fluent").
+    std::string_view skin{};
+    /// Its tokens, in the order of their values.
+    std::span<const TokenSpec> specs{};
+    /// Their values under a theme, before any override, in the specs' order (Fluent's colors depend on the theme's key
+    /// color and mode).
+    std::vector<TokenResolved> (*defaults)(const Theme&) = nullptr;
 };
 
 /// A design, as the theme layer sees it: what a theme with `design = <name>` draws with besides the skin's own
@@ -132,33 +153,39 @@ struct DesignColors {
 /// layer's own, what it applies with no design registered. Each part applies from the next theme applied
 /// (applyPendingTheme()).
 ///
-/// Starting values (`colors`, `light`, `dark`, `mode`, `shape`, `spacing`) are what a theme made from the design
-/// starts from (themeFor(), the Lua theme table), so a theme's own values win; the other parts apply whenever a theme
-/// with the design is applied, under the theme's own (its `tokens`, `fonts`, `icons`, `style`).
+/// Starting values (the seed and colors of `both`, `light` and `dark`, `mode`, `shape`, `spacing`) are what a theme
+/// made from the design starts from (themeFor(), the Lua theme table), so a theme's own values win; the other parts
+/// (the sections' tokens included) apply whenever a theme with the design is applied, under the theme's own (its
+/// `tokens`, `fonts`, `icons`, `style`).
 struct Design {
     /// The design it was built on (a Lua design's `base`); empty: one made in C++.
     std::string base;
     /// The name a settings page shows (designNames(), Lua's `designs()`); empty: the design's name.
     std::string label;
-    /// The colors in both modes, then those of the theme's mode (`light` or `dark`) over them: the seed, the color
-    /// roles and the raw ImGui colors (Material: its seed #6750A4, Fluent: its web brand #0F6CBD).
-    DesignColors colors;
-    DesignColors light;
-    DesignColors dark;
+    /// The values for both modes, then those of the theme's mode (`light` or `dark`) over them: the seed, the color
+    /// roles, the raw ImGui colors and the token overrides (Material: its seed #6750A4, Fluent: its web brand #0F6CBD).
+    DesignSection both;
+    DesignSection light;
+    DesignSection dark;
     /// The mode of a theme with no `dark` of its own; nothing: the theme's default, dark.
     std::optional<DesignMode> mode;
     /// The shape scale and the spacing a theme starts from; nothing: the Theme's own defaults.
     std::optional<Theme::Shape> shape;
     std::optional<float> spacing;
-    /// The design's tokens under a theme, before the theme's `tokens` overrides (designTokens() applies them); empty:
-    /// SkinTokens{}, the struct's defaults.
+    /// The design's shared tokens under a theme, before the sections' and the theme's `tokens` overrides
+    /// (designTokens() applies them); empty: SkinTokens{}, the struct's defaults. The skin's computed default
+    /// (Material's overlay radius is the theme's `shape.extraLarge`); a design built on it keeps its base's.
     std::function<SkinTokens(const Theme&)> tokens;
+    /// The tokens the design's skin declares beyond the shared ones, or none. A design built on another keeps its
+    /// base's: it draws with the same skin.
+    const TokenSchema* skinTokens = nullptr;
     /// Its type ramp on the text styles: each style's size, weight and line height. Default: baseTypeScale().
     TypeScale typeScale = baseTypeScale();
     /// Its fonts (resource names): the Regular and Medium faces for the type-scale faces a theme's `fonts` leaves
-    /// unset (Material's: Roboto, in its skin's files), and fallbacks and named fonts under the theme's (designFonts()).
-    /// The default design's faces are also the font library's built-in faces (setBuiltinFaces()), what text draws with
-    /// before the first theme and when a face fails; empty: the default design's, else ImGui's own default font.
+    /// unset (Material's: Roboto, in its skin's files), and fallbacks and named fonts under the theme's
+    /// (designFonts()). The default design's faces are also the font library's built-in faces (setBuiltinFaces()), what
+    /// text draws with before the first theme and when a face fails; empty: the default design's, else ImGui's own
+    /// default font.
     FontSet fonts;
     /// The icon pack it draws with (IconPack::name: "material", "fluent"): a plain icon name tries it first, then the
     /// program's other linked packs in their order (imlui.theme.icons). Empty, or a pack the program doesn't link: the
@@ -190,9 +217,33 @@ bool unregisterDesign(std::string_view name);
 /// is valid until the next registerDesign().
 [[nodiscard]] const Design& designFor(std::string_view name);
 
-/// The tokens `t`'s design draws with: its Design::tokens under `t`, with `t.tokens` applied (Skin::tokens()'s
-/// default).
+/// The shared tokens `t`'s design draws with: its Design::tokens under `t`, with the design's token overrides for both
+/// modes, then its mode section's, then `t.tokens` applied (Skin::tokens()'s default).
 [[nodiscard]] SkinTokens designTokens(const Theme& t);
+
+/// The values of the tokens `t`'s design's skin declares (Design::skinTokens), in its schema's order: the schema's
+/// defaults under `t`, then the design's overrides for both modes, its mode section's and `t.tokens`, each Color's
+/// roles resolved against `t.scheme`; a color that is the one it overrides at 8 bits a channel keeps it (so
+/// tokensOf()'s
+/// "#RRGGBBAA" of a default is the default). Empty when the design's skin declares none.
+[[nodiscard]] std::vector<TokenResolved> resolveSkinTokens(const Theme& t);
+
+/// The theme in effect's resolveSkinTokens(), made when it was applied.
+struct SkinTokenValues {
+    const TokenSchema* schema = nullptr; ///< the schema they are values of; nullptr: none
+    std::span<const TokenResolved> values;
+    std::uint64_t generation = 0; ///< the themeGeneration() they were made at
+};
+/// The skin token values of the theme in effect (a skin reads them into the struct it draws with, applyResolved()).
+/// Valid until the next theme applies.
+[[nodiscard]] SkinTokenValues skinTokenValues();
+
+/// The token `name` of `design`: a shared one, else its skin's (Design::skinTokens); nullptr when it has none.
+[[nodiscard]] const TokenSpec* findToken(const Design& design, std::string_view name);
+/// Why `value` can't set token `name` under `design` ("" when it can): "unknown token", or tokenValueProblem().
+[[nodiscard]] std::string tokenProblem(const Design& design, std::string_view name, const TokenValue& value);
+/// The schemas of the registered designs' skins, each once, in the order of the designs' names.
+[[nodiscard]] std::vector<const TokenSchema*> tokenSchemas();
 /// The key color of `t`, what a design that makes its own palette builds it from (Fluent's brand ramp): the scheme's
 /// `primary` when the theme overrides it (`colors = { primary = ... }`), else the seed (with dynamic color on
 /// Android 12+, the system's primary).
@@ -211,8 +262,8 @@ void applySchemeStyle(const Theme& t, ImGuiStyle& st);
 /// (safe to call from inside a frame, e.g. from a Lua click handler). Values out of range are brought into it:
 /// `fontScale` is clamped (not finite: 1), `spacing` and `shape` radii too (not finite: the default), colors (`seed`,
 /// the scheme's roles, `imguiColors`) to 0..1 (clampColor: NaN is 0), and style overrides with a styleValueProblem()
-/// are dropped, and so are token overrides with a tokenProblem(). imlui.lua.theme_table reports them to the script
-/// first.
+/// are dropped, and so are token overrides with a tokenProblem() for the theme's design. imlui.lua.theme_table reports
+/// them to the script first.
 void setTheme(Theme t);
 
 /// Applies a pending theme, its fonts included (useFontSet()); call between frames. Returns true if it changed.
@@ -245,6 +296,14 @@ std::string& defaultDesignName() {
 }
 std::optional<Theme> pendingTheme{};
 std::uint64_t generation = 0; ///< themeGeneration()
+
+/// skinTokenValues(): the theme in effect's, made when it was applied.
+struct AppliedSkinTokens {
+    const TokenSchema* schema = nullptr;
+    std::vector<TokenResolved> values;
+    std::uint64_t generation = 0;
+};
+AppliedSkinTokens appliedSkinTokens;
 
 using FloatField = float ImGuiStyle::*;
 
@@ -459,6 +518,13 @@ void setDefaultDesign(std::string name) {
 }
 
 void registerDesign(std::string name, Design design) {
+    // A skin's token can't take a shared token's name: the shared one would always win the lookup.
+    if (design.skinTokens)
+        for (const TokenSpec& spec : design.skinTokens->specs)
+            if (findToken(spec.name))
+                log::error("registerDesign('{}'): skin '{}' declares token '{}', a shared token's name; the shared "
+                           "token wins",
+                           name, design.skinTokens->skin, spec.name);
     const bool ofTheme = name == currentTheme().design;
     // No theme applied yet (the built-in designs, registered before main()): the default theme's design brings the
     // type scale text measures with until the first theme applies.
@@ -490,7 +556,58 @@ const Design& designFor(std::string_view name) {
 
 SkinTokens designTokens(const Theme& t) {
     const Design& design = designFor(t.design);
-    return applyTokenOverrides(design.tokens ? design.tokens(t) : SkinTokens{}, t.tokens);
+    SkinTokens tokens = design.tokens ? design.tokens(t) : SkinTokens{};
+    for (const DesignSection* section : {&design.both, t.dark ? &design.dark : &design.light})
+        tokens = applyTokenOverrides(tokens, section->tokens);
+    return applyTokenOverrides(tokens, t.tokens);
+}
+
+std::vector<TokenResolved> resolveSkinTokens(const Theme& t) {
+    const Design& design = designFor(t.design);
+    const TokenSchema* schema = design.skinTokens;
+    if (!schema) return {};
+    std::vector<TokenResolved> values = schema->defaults ? schema->defaults(t) : std::vector<TokenResolved>{};
+    if (values.size() != schema->specs.size()) return {};
+    const auto apply = [&](std::span<const TokenOverride> overrides) {
+        for (const TokenOverride& o : overrides) {
+            // A shared token is designTokens()'s; one of another skin, or one whose value doesn't resolve, sets
+            // nothing.
+            if (findToken(o.name)) continue;
+            const auto it = std::ranges::find(schema->specs, o.name, &TokenSpec::name);
+            if (it == schema->specs.end()) continue;
+            const std::optional<TokenResolved> v = resolveToken(*it, o.value, t.scheme);
+            if (!v) continue;
+            // A color that is, at 8 bits a channel, the one it replaces keeps it: tokensOf() lists "#RRGGBBAA", and a
+            // default it lists, written back, is the default exactly (a shadow's alpha of 0.12 isn't 0x1F's).
+            TokenResolved& value = values[static_cast<std::size_t>(it - schema->specs.begin())];
+            if (it->kind != TokenKind::Color || tokenValueOf(*it, *v) != tokenValueOf(*it, value)) value = *v;
+        }
+    };
+    apply(design.both.tokens);
+    apply(t.dark ? design.dark.tokens : design.light.tokens);
+    apply(t.tokens);
+    return values;
+}
+
+SkinTokenValues skinTokenValues() {
+    return {appliedSkinTokens.schema, appliedSkinTokens.values, appliedSkinTokens.generation};
+}
+
+const TokenSpec* findToken(const Design& design, std::string_view name) {
+    if (const TokenSpec* shared = findToken(name)) return shared;
+    return design.skinTokens ? findToken(design.skinTokens->specs, name) : nullptr;
+}
+
+std::string tokenProblem(const Design& design, std::string_view name, const TokenValue& value) {
+    const TokenSpec* spec = findToken(design, name);
+    return spec ? tokenValueProblem(*spec, value) : std::string{"unknown token"};
+}
+
+std::vector<const TokenSchema*> tokenSchemas() {
+    std::vector<const TokenSchema*> out;
+    for (const auto& [name, design] : designs())
+        if (design.skinTokens && !std::ranges::contains(out, design.skinTokens)) out.push_back(design.skinTokens);
+    return out;
 }
 
 Color keyColor(const Theme& t) {
@@ -515,14 +632,15 @@ void setTheme(Theme t) {
           std::pair{&t.shape.extraLarge, defaults.shape.extraLarge}})
         bounded(*radius, 0.0f, maxStyleValue, fallback);
     std::erase_if(t.style, [](const Theme::StyleOverride& o) { return !styleValueProblem(o.name, o.value).empty(); });
-    std::erase_if(t.tokens, [](const TokenOverride& o) { return !tokenProblem(o.name, o.value).empty(); });
+    if (t.design.empty()) t.design = defaultDesign(); // no design: the default one, never ""
+    const Design& design = designFor(t.design);
+    std::erase_if(t.tokens, [&](const TokenOverride& o) { return !tokenProblem(design, o.name, o.value).empty(); });
     // Widgets and ImGui turn colors into bytes with IM_F32_TO_INT8_SAT, which casts NaN to int (undefined).
     t.seed = clampColor(t.seed);
     for (const auto& role : roles())
         t.scheme.*role.member = clampColor(t.scheme.*role.member);
     for (auto& entry : t.imguiColors)
         entry.second = clampColor(entry.second);
-    if (t.design.empty()) t.design = defaultDesign(); // no design: the default one, never ""
     pendingTheme = std::move(t);
 }
 
@@ -542,6 +660,8 @@ bool applyPendingTheme() {
     pendingTheme.reset();
     if (currentTheme().design.empty()) currentTheme().design = defaultDesign();
     ++generation;
+    // The skin's token values first: its ImGui style (applyNow()) draws with them too.
+    appliedSkinTokens = {designFor(currentTheme().design).skinTokens, resolveSkinTokens(currentTheme()), generation};
     applyNow(currentTheme());
     const Design& design = designFor(currentTheme().design);
     useTypeScale(design.typeScale);

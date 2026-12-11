@@ -170,7 +170,7 @@ BoxResult box(const char* id, std::array<char, 3>& text, const BoxRange& range, 
         }
     } else {
         if (ImGui::IsItemHovered() && ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen)
-            draw::fillRoundRect(dl, p, end, radius, fg.withAlpha(hoverOpacity));
+            draw::fillRoundRect(dl, p, end, radius, fg.withAlpha(look().hoverOpacity));
         // "7" is shown as "07" once it was typed.
         if (const std::optional<int> value = readBox(text, range); value && ImGui::IsItemDeactivated())
             writeBox(text, *value);

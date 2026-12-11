@@ -138,9 +138,9 @@ bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_v
         break;
     }
     if (dis) {
-        fg = widgets::disabledContent();
-        if (bg.a > 0) bg = widgets::disabledContainer();
-        if (border.a > 0) border = widgets::disabledContainer();
+        fg = md::disabledContent();
+        if (bg.a > 0) bg = md::disabledContainer();
+        if (border.a > 0) border = md::disabledContainer();
         elevation = 0.0f;
     }
 
@@ -199,9 +199,9 @@ bool iconButton(const char* id, std::string_view iconName, IconButtonVariant v, 
     }
     if (tint) fg = *tint;
     if (dis) {
-        fg = widgets::disabledContent();
-        if (bg.a > 0) bg = widgets::disabledContainer();
-        if (border.a > 0) border = widgets::disabledContainer();
+        fg = md::disabledContent();
+        if (bg.a > 0) bg = md::disabledContainer();
+        if (border.a > 0) border = md::disabledContainer();
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // Whole-pixel center: the 40dp circle and its 1dp ring then sit symmetrically on the pixel grid.

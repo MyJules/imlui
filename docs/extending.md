@@ -1368,7 +1368,8 @@ opening a window, after `main()` registered its types. So it works from CI and f
 writes no paths. A relative `<dir>` is relative to the current folder; it is created when missing. A file whose
 content didn't change isn't written again. The C++ side, for tests and hosts of their own:
 `engine.writeLuaDefinitions(dir)`, or from module `imlui.types.lua_definitions`, `luaTypeDefinitions(registry)` (the
-text of `types.lua`) and `writeLuaDefinitions(registry, dir, prelude)`.
+text of `types.lua`), `luaSkinTokenDefinitions(schemas)` (the text of `skin_tokens.lua`) and
+`writeLuaDefinitions(registry, dir, prelude)`.
 
 As a build step, with `cmake/ImluiLuaDefinitions.cmake` (included with imlui, like `ImluiResources.cmake`):
 
@@ -1392,13 +1393,14 @@ it ignores. Its first line (a `//` comment, which the language server accepts) m
 every configure while that line is there. Delete the line to keep your own edits; a `.luarc.json` without it is never
 touched, and configuring warns with the path to add.
 
-**The files.** Three Lua files: two of definitions (stubs and `---@` comments), deterministic (types sorted by name,
+**The files.** Four Lua files: three of definitions (stubs and `---@` comments), deterministic (types sorted by name,
 members in declaration order, so they can be committed and diffed), and the editor plugin.
 
 | File | What |
 |---|---|
 | `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element<Self>` (the common props; `Element` alone is any element), `ElementProps<Self>` (what every constructor takes: the common props and the children; `Self`, the element's class, is the `self` of their bindings and handlers), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
 | `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps<Gauge>` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element<Gauge>` (the element table: properties, handlers, methods; `<Gauge>` types the `self` of the common props' bindings and handlers, so `onHoverChanged = function(self) self.value = 0 end` gets `self: Gauge`), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
+| `skin_tokens.lua` | Generated from the linked skins' token schemas (`tokenSchemas()`, see [Tokens](theming.md#tokens)): more `ThemeTokens` fields, one per token a skin declares, typed by its kind (`Color` for a color) and documented with its skin, range or choices and doc, so a theme's and a design's `tokens` complete `neutralStroke1` or `hoverOpacity` too. The language server merges them with the shared tokens' class in `imlui.lua`. |
 | `plugin.lua` | A LuaLS plugin that declares the app-level element ids of the scripts (**Element ids** below). Hand-written, shipped as `imlui:/definitions/plugin.lua` (`src/resources/definitions/plugin.lua`) and copied as it is. Not loaded at run time. |
 
 ```lua
@@ -2319,6 +2321,77 @@ of them; on a Material subclass, overriding `tokens()` restyles the Material con
 follows the design's tokens (`designTokens(theme())`), not a skin's `tokens()` override: the theme layer can't ask a
 skin. Give the design the tokens ([Registering a design](#registering-a-design)) when raw ImGui should follow them too.
 
+`MaterialSkin` also pushes its own tokens with them, `look()` (a `material::MaterialLook`: the state-layer opacities and
+the ripple, [Material's tokens](theming.md#materials-tokens)); `md::look()` reads them, and an `md::` call outside a
+skin draws with Material's defaults. A subclass can override `look()` as it overrides `tokens()`.
+
+### Declaring tokens for a new skin
+
+The shared tokens (`SkinTokens`) are what every skin draws with. A skin with values of its own a theme should reach
+(colors, opacities, a switch) declares them as **its tokens**: a theme then sets them by name with the shared ones
+(`theme { tokens = { glow = 0.5 } }`), a design per mode (`modes.dark.tokens`), and the library does the rest:
+validation and errors, `tokensOf(design)`, the editor's definitions (`skin_tokens.lua`), the skin test kit's
+DeclaredTokens and TokenDefaults checks. Fluent's 106 alias colors and Material's `MaterialLook` are declared so
+(`src/imlui/skin/fluent/design.cppm`, `src/imlui/skin/material/design.cppm`). The parts, module
+`imlui.theme.skin_tokens` and `imlui.theme.theme`:
+
+```cpp
+// The values, a plain struct: float, bool, Color or an enum members.
+struct GlowLook {
+    float glow = 0.4f;               // a Number
+    bool pulse = true;               // a Bool
+    imlui::Color glowColor{1, 1, 1, 1}; // a Color
+};
+
+// One TokenField per member: its spec (name, kind, doc, a number's range, an enum's choices) and how to get and set it.
+constexpr std::array<imlui::TokenField<GlowLook>, 3> glowFields{
+    imlui::tokenField<&GlowLook::glow>({.name = "glow", .doc = "How far a hovered control glows.", .min = 0, .max = 1}),
+    imlui::tokenField<&GlowLook::pulse>({.name = "pulse", .kind = imlui::TokenKind::Bool, .doc = "Whether it pulses."}),
+    imlui::tokenField<&GlowLook::glowColor>({.name = "glowColor", .kind = imlui::TokenKind::Color,
+                                             .doc = "The glow's color."}),
+};
+constexpr auto glowSpecs = imlui::tokenSpecs(glowFields);
+
+// The schema: the skin's name, the specs and the defaults under a theme (per mode, or from its seed, as you like).
+const imlui::TokenSchema glowSchema{
+    .skin = "glow",
+    .specs = glowSpecs,
+    .defaults = [](const imlui::Theme& t) {
+        GlowLook look;
+        if (t.dark) look.glowColor = {0.6f, 0.8f, 1.0f, 1.0f};
+        return imlui::readTokenValues<GlowLook>(look, glowFields);
+    },
+};
+
+// In the design: d.skinTokens = &glowSchema; registerSkin("glow", d, ...) as below.
+
+// In the skin: the theme in effect's values, resolved when it was applied, cached per theme.
+const GlowLook& themeGlow() {
+    static GlowLook look;
+    static std::uint64_t generation = ~std::uint64_t{0};
+    if (generation != imlui::themeGeneration()) {
+        generation = imlui::themeGeneration();
+        look = GlowLook{};
+        if (const imlui::SkinTokenValues v = imlui::skinTokenValues(); v.schema == &glowSchema)
+            imlui::applyResolved<GlowLook>(look, glowFields, v.values);
+    }
+    return look;
+}
+```
+
+- **Names are flat.** A theme's `tokens` are looked up among the shared tokens, then among the design's skin's: a
+  skin's token must not take a shared name (registering the design logs an error). Two skins may use the same name;
+  a theme reaches the one of its design's skin, and one of another linked skin is reported as that skin's.
+- **Colors** are color specs in Lua (hex, a role, `"role/alpha"`, `{r, g, b, a}`), resolved against the theme's final
+  scheme when it is applied: the skin gets a `Color`. An enum's choices are its names, in the enum's order.
+- **Resolution.** `resolveSkinTokens(theme)` gives the values in the schema's order: `defaults(theme)`, then the
+  design's tokens for both modes (`Design::both.tokens`), its mode's (`Design::light`/`dark`), the theme's. For the
+  theme in effect, `skinTokenValues()` holds them (made once, by `applyPendingTheme`), so drawing does no lookup;
+  `resolveSkinTokens` serves a theme that isn't in effect (a preview, `themeFor`).
+- **Unchecked.** The kit's DeclaredTokens fails a token that changes nothing it draws. A token the skin declares but
+  doesn't draw yet, or draws only in a state the kit doesn't reach, says why in `TokenSpec::unchecked`; the kit lists
+  it as skipped, with the reason.
+
 ### Registering a design
 
 A skin draws the controls; the rest of a look (the default seed, the tokens, the type ramp, the text faces, the icons,
@@ -2341,7 +2414,7 @@ imlui::Design squareDesign() {
     imlui::Design d;
     d.label = "Square"; // what Lua's designs() lists
     // Seed: a Lua theme with this design and no `seed` starts from it (a theme's `seed` still wins). A color spec.
-    d.colors.seed = "#00696D";
+    d.both.seed = "#00696D";
     // Tokens under a theme, before its `tokens` overrides: what the skin's tokens() and the ImGui style read.
     d.tokens = [](const imlui::Theme&) {
         imlui::SkinTokens k = imlui::material::tokens();
@@ -2381,10 +2454,11 @@ int main(int argc, char** argv) {
 | `Design` member | What it does | Empty / default (neutral) | Material's (`material::design()`) |
 |---|---|---|---|
 | `base`, `label` | the design it was built on (a Lua design's `base`), the name a settings page shows (`designNames()`, Lua's `designs()`) | none (made in C++), the name | none, `"Material"` |
-| `colors`, `light`, `dark` | `DesignColors`: a seed, color role overrides and raw ImGui colors as color specs (text), for both modes and for each (a Lua design's top-level values and its `modes.light`, `modes.dark`); a theme made from the design (`themeFor(design, dark)`, a Lua theme) starts from them, the mode's over both | none: the `Theme`'s own seed and generated scheme | `colors.seed` `#6750A4` (`material::seed`) |
+| `both`, `light`, `dark` | `DesignSection`: a seed, color role overrides and raw ImGui colors as color specs (text), and token overrides (`TokenOverride`), for both modes and for each (a Lua design's top-level values and its `modes.light`, `modes.dark`); a theme made from the design (`themeFor(design, dark)`, a Lua theme) starts from them, the mode's over both | none: the `Theme`'s own seed and generated scheme | `both.seed` `#6750A4` (`material::seed`) |
 | `mode` | the mode (`DesignMode::Light`, `Dark`, `System`) of a Lua theme with no `dark` | dark | none |
 | `shape`, `spacing` | the shape scale and spacing a theme made from the design starts from | the `Theme`'s own | none |
-| `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
+| `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the design's and the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
+| `skinTokens` | the `TokenSchema` of its skin's own tokens ([Declaring tokens for a new skin](#declaring-tokens-for-a-new-skin)), or none | none | `material::tokenSchema()` (`MaterialLook`) |
 | `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `baseTypeScale()`: 16dp Regular | `material::typeScale()` |
 | `fonts` | a `FontSet`: resource names of the Regular and Medium faces, fallbacks and named fonts, under the theme's `fonts` key by key (`designFonts(theme)`); the default design's faces are the built-in faces, what an unset or failing face draws with | the built-in faces (the default design's; none: ImGui's own default font) | `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) |
 | `iconPack` | the name of the [icon pack](theming.md#icons) a plain icon name tries first; the app's other linked packs follow | none first: the packs in their order | `"material"` (Material Icons) |
@@ -2392,7 +2466,7 @@ int main(int argc, char** argv) {
 | `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `material::applyImGuiStyle` (that plus the tokens) are there to start from | `applySchemeStyle` | `material::applyImGuiStyle` |
 | `style` | raw `ImGuiStyle` overrides after `imguiStyle` (every preset), under the theme's `style` | none | none |
 
-The starting values (`colors`, `light`, `dark`, `mode`, `shape`, `spacing`) are read when a theme is made from the
+The starting values (`both`, `light`, `dark`, `mode`, `shape`, `spacing`) are read when a theme is made from the
 design: a Lua `theme { design = name }`, or `themeFor(name, dark)` (`imlui.theme.theme_for`) in C++. A C++ `Theme`
 that only sets `design` gets the other parts, not these. A script can build a design on a registered one without
 C++, with `registerDesign(name, { base = ..., ... })`: [Designs from Lua](theming.md#designs-from-lua). It is a

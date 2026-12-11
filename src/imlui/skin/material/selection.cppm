@@ -142,8 +142,8 @@ bool checkbox(const char* label, bool* v, bool mixed) {
     if (!dis) drawStateLayer(dl, circleShape(c, h * 0.5f), on ? s.primary : s.onSurface, {id, hov, act, focused});
     ImVec2 a{c.x - box * 0.5f, c.y - box * 0.5f}, b{c.x + box * 0.5f, c.y + box * 0.5f};
     float t = motion::animate(id + 1, on ? 1.0f : 0.0f, 20.0f);
-    Color fill = dis ? widgets::disabledContent() : s.primary;
-    Color outline = dis ? widgets::disabledContent() : s.onSurfaceVariant;
+    Color fill = dis ? md::disabledContent() : s.primary;
+    Color outline = dis ? md::disabledContent() : s.onSurfaceVariant;
     if (t > 0.01f) {
         draw::fillRoundRect(dl, a, b, dp(2), fill.withAlpha(fill.a * t));
         draw::drawIcon(dl, mixed ? "remove" : "check", c, 18.0f * (0.6f + 0.4f * t),
@@ -151,7 +151,7 @@ bool checkbox(const char* label, bool* v, bool mixed) {
     }
     if (t < 0.99f) draw::strokeRoundRect(dl, a, b, dp(2), outline.withAlpha(outline.a * (1 - t)), dp(2));
     if (!text.empty())
-        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface,
+        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? md::disabledContent() : s.onSurface,
                         text);
     if (focused) focusRing(dl, a, b, dp(2));
     return clicked;
@@ -171,13 +171,13 @@ bool radio(const char* label, bool selected) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c = pixelCenter(p, h);
     if (!dis) drawStateLayer(dl, circleShape(c, h * 0.5f), selected ? s.primary : s.onSurface, {id, hov, act, focused});
-    Color ring = dis ? widgets::disabledContent() : (selected ? s.primary : s.onSurfaceVariant);
+    Color ring = dis ? md::disabledContent() : (selected ? s.primary : s.onSurfaceVariant);
     // 20dp ring with a 2dp stroke inside it.
     draw::strokeCircle(dl, c, dp(10), ring, dp(2));
     float t = motion::animate(id + 1, selected ? 1.0f : 0.0f, 18.0f);
     if (t > 0.01f) draw::fillCircle(dl, c, dp(5) * t, ring);
     if (!text.empty())
-        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface,
+        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? md::disabledContent() : s.onSurface,
                         text);
     if (focused) focusRing(dl, {c.x - dp(10), c.y - dp(10)}, {c.x + dp(10), c.y + dp(10)}, dp(10));
     return clicked;
@@ -204,11 +204,11 @@ bool switchToggle(const char* label, bool* v, bool withIcons) {
     Color thumbOff = hov ? s.onSurfaceVariant : s.outline, thumbOn = hov ? s.primaryContainer : s.onPrimary;
     Color border = s.outline;
     if (dis) {
-        trackOff = s.surfaceContainerHighest.withAlpha(0.12f);
-        trackOn = s.onSurface.withAlpha(0.12f);
-        thumbOff = s.onSurface.withAlpha(0.38f);
+        trackOff = s.surfaceContainerHighest.withAlpha(look().disabledContainerOpacity);
+        trackOn = disabledContainer();
+        thumbOff = disabledContent();
         thumbOn = s.surface;
-        border = s.onSurface.withAlpha(0.12f);
+        border = disabledContainer();
     }
     draw::fillRoundRect(dl, a, b, th * 0.5f, mix(trackOff, trackOn, t));
     if (t < 0.99f) draw::strokeRoundRect(dl, a, b, th * 0.5f, border.withAlpha(border.a * (1 - t)), dp(2));
@@ -220,10 +220,10 @@ bool switchToggle(const char* label, bool* v, bool withIcons) {
     ImVec2 c{a.x + th * 0.5f + (tw - th) * t, a.y + th * 0.5f};
     if (!dis) drawStateLayer(dl, circleShape(c, dp(20)), *v ? s.primary : s.onSurface, {id, hov, act, focused});
     draw::fillCircle(dl, c, r, mix(thumbOff, thumbOn, t));
-    if (showIcon) draw::drawIcon(dl, "check", c, 16.0f, dis ? s.onSurface.withAlpha(0.38f) : s.onPrimaryContainer);
+    if (showIcon) draw::drawIcon(dl, "check", c, 16.0f, dis ? disabledContent() : s.onPrimaryContainer);
     if (!text.empty())
         draw::drawTextV(dl, TextStyle::BodyLarge, p.x + tw + dp(12), a.y + th * 0.5f,
-                        dis ? widgets::disabledContent() : s.onSurface, text);
+                        dis ? md::disabledContent() : s.onSurface, text);
     if (focused) focusRing(dl, a, b, th * 0.5f);
     return clicked;
 }
@@ -263,13 +263,13 @@ ChipResult chip(const char* label, bool selected, ChipVariant v, std::string_vie
     Color fg = filled ? s.onSecondaryContainer : (v == ChipVariant::Assist ? s.onSurface : s.onSurfaceVariant);
     Color iconCol = filled ? s.onSecondaryContainer : s.primary;
     if (dis) {
-        fg = widgets::disabledContent();
+        fg = md::disabledContent();
         iconCol = fg;
     }
     if (filled)
-        draw::fillRoundRect(dl, p, q, rnd, dis ? widgets::disabledContainer() : s.secondaryContainer);
+        draw::fillRoundRect(dl, p, q, rnd, dis ? md::disabledContainer() : s.secondaryContainer);
     else if (strokeWidth() > 0)
-        draw::strokeRoundRect(dl, p, q, rnd, dis ? widgets::disabledContainer() : s.outline, strokeWidth());
+        draw::strokeRoundRect(dl, p, q, rnd, dis ? md::disabledContainer() : s.outline, strokeWidth());
     if (!dis) drawStateLayer(dl, {p, q, rnd}, fg, {id, hov, act, focused});
     float x = p.x + padL;
     if (lead) {
@@ -282,7 +282,7 @@ ChipResult chip(const char* label, bool selected, ChipVariant v, std::string_vie
         const float icon = dp(controlIconSize());
         const ImVec2 ic{std::round(q.x - controlPadding(8) - icon * 0.5f), std::round(p.y + h * 0.5f)};
         // The hovered remove icon gets a circle of the state layer's color behind it, to show what a click does.
-        if (dismissHov && !dis) draw::fillCircle(dl, ic, icon * 0.5f + dp(3), fg.withAlpha(0.08f));
+        if (dismissHov && !dis) draw::fillCircle(dl, ic, icon * 0.5f + dp(3), fg.withAlpha(look().hoverOpacity));
         draw::drawIcon(dl, "close", ic, controlIconSize(), filled || dis ? fg : s.onSurfaceVariant);
         if (dismissFocused) {
             const float r = icon * 0.5f + dp(3);
@@ -332,11 +332,11 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
                               : i == n - 1 ? ImDrawFlags_RoundRight
                                            : ImDrawFlags_RoundNone;
         bool sel = *current == i;
-        Color fg = dis ? widgets::disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
+        Color fg = dis ? md::disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = motion::animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
         if (selT > 0.01f) {
             // The fade scales the fill's own alpha: the disabled container is a translucent onSurface.
-            const Color fill = dis ? widgets::disabledContainer() : s.secondaryContainer;
+            const Color fill = dis ? md::disabledContainer() : s.secondaryContainer;
             draw::fillRoundRect(dl, a, b, rnd, fill.withAlpha(fill.a * selT), corners);
         }
         if (!dis) drawStateLayer(dl, {a, b, rnd, corners}, fg, {sid, hov, act, focused});
@@ -351,11 +351,11 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         draw::drawText(dl, TextStyle::LabelLarge, {x + iconW, draw::textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg,
                        items[idx]);
         if (i > 0 && stroke > 0)
-            draw::vLine(dl, a.x, a.y, b.y, anyDisabled ? widgets::disabledContainer() : s.outline, stroke);
+            draw::vLine(dl, a.x, a.y, b.y, anyDisabled ? md::disabledContainer() : s.outline, stroke);
         if (focused) ring = Ring{a, b, corners};
     }
     if (stroke > 0)
-        draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, anyDisabled ? widgets::disabledContainer() : s.outline,
+        draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, anyDisabled ? md::disabledContainer() : s.outline,
                               stroke);
     if (ring) focusRing(dl, ring->a, ring->b, rnd, ring->corners);
     ImGui::PopID();

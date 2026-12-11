@@ -38,6 +38,30 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Roboto-Medium.ttf";
 /// `t.tokens` applied (designTokens(t) under the Material design).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
 
+/// The tokens the Material skin declares beyond the shared ones (its TokenSchema): Material 3's state-layer opacities,
+/// its disabled opacities and the press ripple. The defaults are Material 3's.
+struct MaterialLook {
+    float hoverOpacity = 0.08f;             ///< the state layer over a hovered control
+    float focusOpacity = 0.10f;             ///< the state layer over a control with the keyboard focus
+    float pressedOpacity = 0.10f;           ///< the state layer (the ripple) over a pressed control
+    float disabledContentOpacity = 0.38f;   ///< a disabled control's text, icons and marks: onSurface at this
+    float disabledContainerOpacity = 0.12f; ///< a disabled control's container and outline: onSurface at this
+    bool ripple = true;                     ///< a press spreads as a ripple; false: the pressed layer at once
+    float rippleDuration = 0.225f;          ///< seconds a ripple takes to spread
+
+    friend bool operator==(const MaterialLook&, const MaterialLook&) = default;
+};
+
+/// Material's TokenSchema (Design::skinTokens of the Material design and of every design built on it): MaterialLook's
+/// fields by name.
+[[nodiscard]] const TokenSchema& tokenSchema();
+/// Its fields, in its order.
+[[nodiscard]] std::span<const TokenField<MaterialLook>> lookTokenFields();
+/// The MaterialLook of `t`: Material's, with the design's and the theme's tokens over it (resolveSkinTokens(t)).
+[[nodiscard]] MaterialLook lookFor(const Theme& t);
+/// lookFor(theme()), made again when the theme changed (themeGeneration()): MaterialSkin::look()'s default.
+[[nodiscard]] const MaterialLook& themeLook();
+
 /// Material 3's type scale (Roboto: Regular for display, headline and body, Medium for titles and labels).
 [[nodiscard]] const TypeScale& typeScale();
 
@@ -75,6 +99,51 @@ constexpr TypeScale textStyles = {{
     {"labelSmall", 11, Weight::Medium, 16},
 }};
 
+constexpr std::array<TokenField<MaterialLook>, 7> materialLookFields{
+    tokenField<&MaterialLook::hoverOpacity>({.name = "hoverOpacity",
+                                             .doc = "The state layer's opacity over a hovered control (Material 3: "
+                                                    "0.08).",
+                                             .min = 0.0f,
+                                             .max = 1.0f}),
+    tokenField<&MaterialLook::focusOpacity>({.name = "focusOpacity",
+                                             .doc = "The state layer's opacity over a control with the keyboard focus "
+                                                    "(0.10).",
+                                             .min = 0.0f,
+                                             .max = 1.0f}),
+    tokenField<&MaterialLook::pressedOpacity>({.name = "pressedOpacity",
+                                               .doc = "The opacity of the ripple (the pressed state layer) over a "
+                                                      "pressed control (0.10).",
+                                               .min = 0.0f,
+                                               .max = 1.0f}),
+    tokenField<&MaterialLook::disabledContentOpacity>(
+        {.name = "disabledContentOpacity",
+         .doc = "The opacity of a disabled control's text, icons and marks, in onSurface (0.38).",
+         .min = 0.0f,
+         .max = 1.0f}),
+    tokenField<&MaterialLook::disabledContainerOpacity>(
+        {.name = "disabledContainerOpacity",
+         .doc = "The opacity of a disabled control's container and outline, in onSurface (0.12).",
+         .min = 0.0f,
+         .max = 1.0f}),
+    tokenField<&MaterialLook::ripple>({.name = "ripple",
+                                       .kind = TokenKind::Bool,
+                                       .doc = "Whether a press spreads as a ripple from where it went down; false: the "
+                                              "pressed state layer covers the control at once."}),
+    tokenField<&MaterialLook::rippleDuration>({.name = "rippleDuration",
+                                               .doc = "How long a ripple takes to spread over its control, seconds "
+                                                      "(0.225).",
+                                               .min = 0.01f,
+                                               .max = 2.0f}),
+};
+
+constexpr std::array<TokenSpec, materialLookFields.size()> materialLookSpecs = tokenSpecs(materialLookFields);
+
+const TokenSchema materialTokenSchema{
+    .skin = designName,
+    .specs = materialLookSpecs,
+    .defaults = [](const Theme&) { return readTokenValues<MaterialLook>(MaterialLook{}, materialLookFields); },
+};
+
 /// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
 /// `shape.extraLarge`.
 SkinTokens underTheme(const Theme& t) {
@@ -105,6 +174,29 @@ SkinTokens tokens() {
 }
 
 SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t), t.tokens); }
+
+const TokenSchema& tokenSchema() { return materialTokenSchema; }
+std::span<const TokenField<MaterialLook>> lookTokenFields() { return materialLookFields; }
+
+MaterialLook lookFor(const Theme& t) {
+    MaterialLook look;
+    if (designFor(t.design).skinTokens == &materialTokenSchema)
+        applyResolved<MaterialLook>(look, materialLookFields, resolveSkinTokens(t));
+    return look;
+}
+
+const MaterialLook& themeLook() {
+    static MaterialLook look;
+    static std::uint64_t generation = std::numeric_limits<std::uint64_t>::max();
+    if (generation != themeGeneration()) {
+        generation = themeGeneration();
+        look = MaterialLook{};
+        // The theme in effect's values, resolved when it was applied.
+        if (const SkinTokenValues v = skinTokenValues(); v.schema == &materialTokenSchema)
+            applyResolved<MaterialLook>(look, materialLookFields, v.values);
+    }
+    return look;
+}
 
 const TypeScale& typeScale() { return textStyles; }
 
@@ -147,8 +239,9 @@ void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
 Design design() {
     Design d;
     d.label = "Material";
-    d.colors.seed = toHex(seed);
+    d.both.seed = toHex(seed);
     d.tokens = underTheme;
+    d.skinTokens = &materialTokenSchema;
     d.typeScale = typeScale();
     d.fonts.regular = regularFont;
     d.fonts.medium = mediumFont;

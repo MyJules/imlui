@@ -70,7 +70,7 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
         // field (field::filledLayout).
         float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + field::filledLayout(h).lineCenter;
         dl->PushClipRect({f.inputX, f.p.y}, {f.inputX + f.inputW, f.p.y + h}, true);
-        draw::drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? widgets::disabledContent() : s.onSurface,
+        draw::drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? md::disabledContent() : s.onSurface,
                         items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();
     }

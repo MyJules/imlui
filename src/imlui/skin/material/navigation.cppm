@@ -62,10 +62,10 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
         // Indicator grows from the center.
         float inset = (1.0f - t) * w * 0.15f;
         // Disabled: the disabled container, faded in with its own (12%) alpha like the enabled one.
-        const Color ind = dis ? widgets::disabledContainer() : s.secondaryContainer;
+        const Color ind = dis ? md::disabledContainer() : s.secondaryContainer;
         draw::fillRoundRect(dl, {p.x + inset, p.y}, {p.x + w - inset, p.y + h}, rnd, ind.withAlpha(ind.a * t));
     }
-    Color fg = dis ? widgets::disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
+    Color fg = dis ? md::disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
     if (!dis)
         drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, selected ? s.onSecondaryContainer : s.onSurface,
                        {iid, hov, act, focused});
@@ -104,14 +104,14 @@ void drawBadge(ImDrawList* dl, ImVec2 iconCenter, std::string_view badge, bool d
     const Scheme& s = widgets::scheme();
     if (badge == "\xE2\x80\xA2" || badge == ".") {
         draw::fillCircle(dl, {iconCenter.x + dp(9), iconCenter.y - dp(9)}, dp(3),
-                         disabled ? widgets::disabledContent() : s.error);
+                         disabled ? md::disabledContent() : s.error);
         return;
     }
     const float tw = draw::measure(TextStyle::LabelSmall, badge).x;
     const float bw = std::max(dp(16), tw + dp(8)), x0 = iconCenter.x + dp(4), y0 = iconCenter.y - dp(14);
-    draw::fillRoundRect(dl, {x0, y0}, {x0 + bw, y0 + dp(16)}, dp(8), disabled ? widgets::disabledContainer() : s.error);
+    draw::fillRoundRect(dl, {x0, y0}, {x0 + bw, y0 + dp(16)}, dp(8), disabled ? md::disabledContainer() : s.error);
     draw::drawTextV(dl, TextStyle::LabelSmall, x0 + (bw - tw) * 0.5f, y0 + dp(8),
-                    disabled ? widgets::disabledContent() : s.onError, badge);
+                    disabled ? md::disabledContent() : s.onError, badge);
 }
 
 constexpr DestinationLayout barDestination{.height = 80, .indicatorWidth = 64, .indicatorTop = 12, .labelCenter = 56};
@@ -138,7 +138,7 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
     const float t = motion::animate(iid + 3, selected ? 1.0f : 0.0f, 18.0f);
     if (t > 0.01f) {
         const float half = iw * 0.5f * (0.5f + 0.5f * t);
-        const Color ind = dis ? widgets::disabledContainer() : s.secondaryContainer;
+        const Color ind = dis ? md::disabledContainer() : s.secondaryContainer;
         draw::fillRoundRect(dl, {cx - half, ia.y}, {cx + half, ib.y}, ih * 0.5f, ind.withAlpha(ind.a * t));
     }
     // M3 puts the hover / press layer (and the ripple) on the indicator, not on the whole target.
@@ -147,12 +147,12 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
                        {iid, hov, act, focused});
 
     const ImVec2 ic{cx, (ia.y + ib.y) * 0.5f};
-    const Color iconColor = dis ? widgets::disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
+    const Color iconColor = dis ? md::disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
     draw::drawIcon(dl, iconName, ic, 24.0f, iconColor);
     if (!badge.empty()) drawBadge(dl, ic, badge, dis);
 
     if (!label.empty()) {
-        const Color labelColor = dis ? widgets::disabledContent() : (selected ? s.onSurface : s.onSurfaceVariant);
+        const Color labelColor = dis ? md::disabledContent() : (selected ? s.onSurface : s.onSurfaceVariant);
         const float lw = draw::measure(TextStyle::LabelMedium, label).x;
         // Long labels are clipped to the destination rather than running into the next one.
         dl->PushClipRect({p.x, p.y}, {p.x + w, p.y + h}, true);

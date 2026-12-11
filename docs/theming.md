@@ -12,7 +12,7 @@ from the default theme on every (re)load: the app's default design (the first sk
 ```lua
 theme {
     design    = "material",   -- the skin that draws the controls: "material" or "fluent"; see Designs
-    tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics; see Tokens
+    tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics and its skin's own; see Tokens
     preset    = "design",     -- or "imgui-dark" | "imgui-light" | "imgui-classic"
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
     dark      = true,         -- or "system": the OS's light or dark mode; see System colors and dynamic color
@@ -30,7 +30,7 @@ theme {
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `design` | string | `"material"` | The design: a skin that draws and measures the controls (`"material"`, `"fluent"`, or a skin the app registered in C++), or a design registered from Lua on one ([Designs from Lua](#designs-from-lua)). The theme starts from the design's values; its own win. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material'; ...)`) and keeps `"material"`. See [Designs](#designs). |
-| `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
+| `tokens` | `{ token = value }` | the design's | Overrides of the design's tokens: the shared metrics every skin draws with (control height, radii, strokes, focus and underline styles, padding, density) and the design's skin's own (Fluent's alias colors, Material's state-layer opacities and ripple; `tokensOf(design)` lists them). An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
 | `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"material"`, its name before the designs were add-ons, is still accepted. `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | the design's `dark` (its default mode), else `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
@@ -198,8 +198,8 @@ theme { design = "ocean", tokens = { density = 1 } } -- the theme's own values w
 | `label` | The name a settings page shows (`designs()`); default: the design's name. |
 | `seed`, `colors`, `imgui` | As the theme's: the seed of a theme with this design and no `seed` of its own, color role overrides and raw ImGui colors, in both modes. Color specs whose roles are the scheme the theme generates (before any override). |
 | `dark` | The design's default mode, as the theme's `dark`: `true`, `false` or `"system"`, the mode of a theme with no `dark` of its own (the theme's `dark` wins). `"system"` follows the OS's mode, and the theme is made again when it changes, as `theme { dark = "system" }` is. A table here is reported (a mode's values go in `modes`). |
-| `modes` | `{ light = { ... }, dark = { ... } }`: each a table of `seed`, `colors` and `imgui` for that mode, over the ones for both. (`light` at the top level is reported as an unknown field that points here.) |
-| `tokens` | Its metrics over its base's ([Tokens](#tokens)). |
+| `modes` | `{ light = { ... }, dark = { ... } }`: each a table of `seed`, `colors`, `imgui` and `tokens` for that mode, over the ones for both. (`light` at the top level is reported as an unknown field that points here.) |
+| `tokens` | Its tokens over its base's ([Tokens](#tokens)): the shared ones and its skin's own (a design on `"fluent"` sets Fluent's alias colors, `neutralBackground1 = "#000000"`). A mode's `tokens` win over these, per token. |
 | `shape`, `spacing` | The shape scale and spacing a theme with the design starts from. |
 | `type` | Its type ramp: the text styles it changes in its base's, by name, each `{ size = dp, lineHeight = dp, weight = "regular" \| "medium" }` (any of them). |
 | `fonts` | As the theme's ([Fonts](#fonts)), relative names resolved against the folder of the script that registers the design. Each must be a file when the design is registered (an app's or the library's, or a system font, `system:/fonts/<file>`, the OS has; a folder isn't one), else it is reported and the base's stays (a `fallback` list keeps the base's when none of its files is there); it loads when a theme uses it. |
@@ -242,13 +242,28 @@ with no `dark` of its own (`true`, `false` or `"system"`; nil when the design ha
 theme is then dark); `source` is the script that registered a Lua design (its full resource name; nil for a design
 registered in C++, or when the registering script isn't known: a tail call `return registerDesign(...)`, a chunk from
 `load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
-would have.
+would have, and `tokensOf("ocean")` the tokens it takes ([Tokens](#tokens)).
 
 **Under Fluent.** A design built on `"fluent"` draws with Fluent's skin (the same instance: switching between them
 makes no new skin), with its tokens and its brand: Fluent's controls make their brand ramp from the seed, or from
 `colors.primary`, and the design's `imgui` colors apply over Fluent's ImGui style. The other color roles don't change
-Fluent's controls yet: Fluent's own alias colors (`neutralBackground1`, ...) come when skins declare tokens of their
-own ([Roadmap](roadmap.md)).
+Fluent's controls; its alias colors do, as [Fluent's tokens](#fluents-tokens), for both modes or per mode. A
+high-contrast design on Fluent (the one the skin test kit checks, `tests/designs/fluent_high_contrast.lua`):
+
+```lua
+local function contrast(canvas, text, highlight, onHighlight)
+    return { neutralBackground1 = canvas, neutralForeground1 = text, neutralStroke1 = text,
+             brandBackground = highlight, neutralForegroundOnBrand = onHighlight, strokeFocus2 = text --[[ ... ]] }
+end
+registerDesign("fluentHighContrast", {
+    base = "fluent", dark = true,
+    modes = {
+        light = { seed = "#903909", tokens = contrast("#FFFAEF", "#202020", "#903909", "#FFF5E3") },
+        dark = { seed = "#8EE3F0", tokens = contrast("#000000", "#FFFFFF", "#8EE3F0", "#263B50") },
+    },
+    tokens = { strokeWidth = 2, focusStrokeWidth = 3 },
+})
+```
 
 In C++, the same starting values make a `Theme` with `themeFor(design, dark)` (`imlui.theme.theme_for`); a design's
 parts are the fields of `Design` ([Registering a design](extending.md#registering-a-design)).
@@ -408,12 +423,19 @@ ImGui's own tabs elsewhere (an ImGui `TabBar`, a window's tab in the docking pre
 
 ### Tokens
 
-Tokens are a flat design's metrics. Each design has defaults; `tokens = { ... }` overrides some of them by name
-(lengths in dp, scaled by the DPI factor and zoom like everything else):
+Tokens are a design's named values. The **shared** tokens, below, are a flat design's metrics, which every skin draws
+with; a skin also declares **its own** ([A skin's own tokens](#a-skins-own-tokens)): Fluent's alias colors
+([Fluent's tokens](#fluents-tokens)), Material's state-layer opacities and ripple ([Material's
+tokens](#materials-tokens)). Each design has defaults; `tokens = { ... }` overrides some of them by name (lengths in
+dp, scaled by the DPI factor and zoom like everything else):
 
 ```lua
 theme { design = "fluent", tokens = { controlHeight = 40, controlRadius = 8, density = 0.9 } }
+theme { design = "fluent", tokens = { neutralBackground1 = "#FAFAFA", strokeFocus2 = "primary" } } -- Fluent's own
+theme { design = "material", tokens = { hoverOpacity = 0.12, ripple = false } }                   -- Material's own
 ```
+
+The shared tokens:
 
 | Token | Type | Range | Fluent | Material | Meaning |
 |---|---|---|---|---|---|
@@ -452,6 +474,48 @@ overrides. Without overrides, Material draws exactly Material 3's metrics. A wro
 `theme.tokens.inputUnderline: expected a boolean`, `theme.tokens.buttonFill: expected "filled" or "outline"`. A
 `Theme` built in C++ is held to the same rules by `setTheme`, which drops an override with a problem
 (`tokenProblem`).
+
+#### A skin's own tokens
+
+A skin declares tokens of its own, with the same rules as the shared ones: each has a name, a kind (a number in a
+range, a boolean, one of some names, or a color), a default per mode and a doc line. A theme's and a design's
+`tokens` set them by their plain names, in the same table as the shared ones: a name is looked up among the shared
+tokens, then among the design's skin's (no two may share a name: registering a skin whose token takes a shared name
+logs an error). So the tokens a theme takes depend on its design: `neutralBackground1` is a token under `"fluent"` and
+any design built on it, `hoverOpacity` under `"material"` and its designs.
+
+- **A color token** is a [color spec](#color-specs): hex, `{r, g, b, a}`, a role (`"primary"`) or `"role/alpha"`.
+  Roles resolve against the theme's final scheme (its seed, mode and `colors` overrides), when the theme is applied.
+- **Per mode.** A design's `tokens` are for both modes; its `modes.light.tokens` and `modes.dark.tokens` win over
+  them, per token, and the theme's `tokens` over both ([Designs from Lua](#designs-from-lua)). A theme's `tokens` are
+  one list: a theme is one mode.
+- **Errors.** A token another linked skin declares says whose it is: `theme.tokens: unknown token 'hoverOpacity' for
+  design 'fluent' (skin 'fluent'); it is a token of skin 'material'`; any other unknown name lists the design's (`theme.tokens: unknown token 'x' (known: controlHeight, ...,
+  neutralForeground1, ...)`). A wrong value: `theme.tokens.hoverOpacity: expected a number in 0..1`,
+  `theme.tokens.ripple: expected a boolean`, `registerDesign('hc').modes.dark.tokens.neutralStroke1: invalid color:
+  unknown role 'surfce'`. Each is reported and skipped, the token keeping its value.
+- **Listing them.** `tokensOf(design)` (`ui.tokensOf`; nil: the theme's design) lists every token a design takes, the
+  shared ones then its skin's, each `{ name, kind, skin, min, max, choices, doc, default = { light, dark }, value }`:
+  `kind` is `"number"`, `"boolean"`, `"enum"` or `"color"`, `skin` the skin that declares it (nil for a shared one),
+  `default` what the design gives each mode (colors as `"#RRGGBBAA"`), `value` the one in effect (only for the theme's
+  own design). A settings page can build an editor from it:
+
+  ```lua
+  for _, t in ipairs(tokensOf("fluent")) do
+      if t.kind == "color" then print(t.name, t.default.light, t.default.dark, t.doc) end
+  end
+  ```
+
+  A color written back as `tokensOf()` gives it (`"#RRGGBBAA"`) is the default exactly, though the default isn't on
+  the 8-bit grid (a shadow's 12 % alpha): the value it overrides is kept when they're the same at 8 bits a channel.
+- **In the editor.** The generated Lua definitions (`--lua-defs`, [Lua definitions](extending.md#editor-support-lua-definitions))
+  include `skin_tokens.lua`: a `ThemeTokens` field per token of each linked skin, with its skin, range or choices and
+  doc, so `tokens = { ... }` completes them.
+
+A skin's tokens are resolved once, when the theme is applied (`resolveSkinTokens`): drawing reads the values, with no
+lookup by name and no Lua. The [skin test kit](development.md#the-skin-test-kit) checks that every token a design takes
+changes what it draws (DeclaredTokens) and that setting each to its listed default changes nothing (TokenDefaults).
+How a skin declares them: [Declaring tokens for a new skin](extending.md#declaring-tokens-for-a-new-skin).
 
 #### Tokens under Material
 
@@ -506,6 +570,142 @@ space between controls and inside windows, which no token covers), `ScrollbarRou
 overrides still apply after the mapping. The tokens are the design's (`designTokens(theme)`, `Skin::tokens()`'s
 default); a skin subclass that overrides `tokens()` restyles its controls, not ImGui's style.
 
+#### Material's tokens
+
+Material's own tokens: its state layers and its ripple (Material 3's values the defaults, the same in both modes).
+
+| Token | Type | Range | Default | Meaning |
+|---|---|---|---|---|
+| `hoverOpacity` | number | 0..1 | 0.08 | The state layer's opacity over a hovered control. |
+| `focusOpacity` | number | 0..1 | 0.10 | The state layer's opacity over a control with the keyboard focus. |
+| `pressedOpacity` | number | 0..1 | 0.10 | The opacity of the ripple (the pressed state layer) over a pressed control. |
+| `disabledContentOpacity` | number | 0..1 | 0.38 | The opacity of a disabled control's content (`onSurface` at it): labels, icons and marks. |
+| `disabledContainerOpacity` | number | 0..1 | 0.12 | The opacity of a disabled control's container and outline (`onSurface` at it). |
+| `ripple` | boolean | | `true` | Whether a press spreads as a ripple from where it went down; `false`: the pressed state layer covers the control at once. |
+| `rippleDuration` | number | 0.01..2 | 0.225 | How long a ripple takes to spread over its control, seconds. |
+
+They apply to every Material control and to the designs built on Material (a design from Lua, the `flat` example's
+Material controls). Elevation's surface tint has no token.
+
+#### Fluent's tokens
+
+Fluent's own tokens are its alias colors ([Fluent colors](#fluent-colors)): every one Fluent's skin paints with, the
+status colors flattened (`statusDanger.foreground1` is `statusDangerForeground1`) and the two shadow colors its
+shadows are made of. Their defaults are Fluent's (`gN` a grey of N percent, `bN` a brand ramp slot); the brand ramp
+itself stays made from the seed (or `colors.primary`), so a token set to a brand color doesn't move the others. Each is
+a color spec, so a token may follow the scheme (`neutralBackground1 = "surface"`). The ones in italics no Fluent
+control draws yet, or draws only where the [skin test kit](development.md#the-skin-test-kit) doesn't reach; the kit
+lists them as skipped.
+
+| Token | Light / dark | What it paints |
+|---|---|---|
+| `neutralForeground1` | g14 / white | Primary text |
+| `neutralForeground2` | g26 / g84 | Secondary text, a subtle button's label |
+| `neutralForeground2Hover` | g14 / white |  |
+| `neutralForeground2Pressed` | g14 / white |  |
+| `neutralForeground2BrandHover` | b80 / b100 | A subtle button's icon on hover |
+| `neutralForeground2BrandPressed` | b70 / b90 |  |
+| `neutralForeground2BrandSelected` | b80 / b100 |  |
+| `neutralForeground3` | g38 / g68 | Tertiary text, placeholders |
+| `neutralForeground3Hover` | g26 / g84 |  |
+| `neutralForeground3Pressed` | g26 / g84 |  |
+| `neutralForeground4` | g44 / g60 |  |
+| `neutralForegroundDisabled` | g74 / g36 |  |
+| `neutralForegroundOnBrand` | white | Text on a brand fill |
+| `neutralForegroundInverted` | white / g14 | Text on neutralBackgroundInverted |
+| `neutralForeground1Static` | g14 / g14 | Text on a brandBackgroundInverted fill |
+| `neutralForegroundStaticInverted` | white / white | Text on neutralBackgroundStatic (an inverted tooltip) |
+| `brandForeground1` | b80 / b100 | Brand text and icons, a checked radio's dot |
+| `brandForeground2` | b70 / b110 | *a calendar's pressed header part or link* |
+| `brandForegroundLink` | b70 / b100 | Links |
+| `brandForegroundLinkHover` | b60 / b110 |  |
+| `brandForegroundLinkPressed` | b40 / b90 |  |
+| `brandForegroundOnLightHover` | b70 / b70 | On a brandBackgroundInverted fill |
+| `brandForegroundOnLightPressed` | b50 / b50 | *a calendar's pressed header part or link* |
+| `compoundBrandForeground1` | b80 / b100 | A slider's thumb, a checked indicator's foreground |
+| `compoundBrandForeground1Hover` | b70 / b110 |  |
+| `compoundBrandForeground1Pressed` | b60 / b90 |  |
+| `neutralBackground1` | white / g16 |  |
+| `neutralBackground1Hover` | g96 / g24 |  |
+| `neutralBackground1Pressed` | g88 / g12 |  |
+| `neutralBackground1Selected` | g92 / g22 |  |
+| `neutralBackground2` | g98 / g12 | Imlui's window background (the app canvas) |
+| `neutralBackground2Hover` | g94 / g20 | *not drawn yet* |
+| `neutralBackground2Pressed` | g86 / g8 | *not drawn yet* |
+| `neutralBackground2Selected` | g90 / g18 | *not drawn yet* |
+| `neutralBackground3` | g96 / g8 |  |
+| `neutralBackground3Hover` | g92 / g16 |  |
+| `neutralBackground3Pressed` | g84 / g4 |  |
+| `neutralBackground3Selected` | g88 / g14 | *not drawn yet* |
+| `neutralBackground4` | g94 / g4 |  |
+| `neutralBackground5` | g92 / black | *not drawn yet* |
+| `neutralBackground6` | g90 / g20 | A progress bar's track |
+| `neutralBackgroundInverted` | g16 / white | An inverted surface; *not drawn yet* |
+| `neutralBackgroundStatic` | g20 / g24 | Dark in both themes (an inverted tooltip's fill) |
+| `neutralBackgroundDisabled` | g94 / g8 | A disabled button or toggle fill |
+| `subtleBackground` | transparent | Subtle buttons, list rows, menu items, tabs |
+| `subtleBackgroundHover` | g96 / g22 |  |
+| `subtleBackgroundPressed` | g88 / g18 |  |
+| `subtleBackgroundSelected` | g92 / g20 |  |
+| `transparentBackground` | transparent |  |
+| `backgroundOverlay` | black 40% / 50% | The dim behind a modal |
+| `brandBackground` | b80 / b70 | A primary button, a checked checkbox or switch |
+| `brandBackgroundHover` | b70 / b80 |  |
+| `brandBackgroundPressed` | b40 / b40 |  |
+| `brandBackgroundSelected` | b60 / b60 |  |
+| `compoundBrandBackground` | b80 / b100 | A slider's or progress bar's value |
+| `compoundBrandBackgroundHover` | b70 / b110 |  |
+| `compoundBrandBackgroundPressed` | b60 / b90 |  |
+| `brandBackground2` | b160 / b20 | A tinted surface; *not drawn yet* |
+| `brandBackground2Hover` | b150 / b40 | *not drawn yet* |
+| `brandBackground2Pressed` | b130 / b10 | *not drawn yet* |
+| `brandBackgroundInvertedHover` | b160 / b160 | Light in both themes (a calendar's day) |
+| `brandBackgroundInvertedPressed` | b140 / b140 |  |
+| `brandBackgroundInvertedSelected` | b150 / b150 |  |
+| `neutralStrokeAccessible` | g38 / g68 | An input's bottom edge, an unchecked checkbox's outline |
+| `neutralStrokeAccessibleHover` | g34 / g74 |  |
+| `neutralStrokeAccessiblePressed` | g30 / g70 |  |
+| `neutralStrokeAccessibleSelected` | b80 / b100 | *not drawn yet* |
+| `neutralStroke1` | g82 / g40 | A control's border |
+| `neutralStroke1Hover` | g78 / g46 |  |
+| `neutralStroke1Pressed` | g70 / g42 |  |
+| `neutralStroke1Selected` | g74 / g44 | *not drawn yet* |
+| `neutralStroke2` | g88 / g32 | Dividers |
+| `neutralStroke3` | g94 / g24 | *not drawn yet* |
+| `neutralStrokeSubtle` | g88 / g4 | *not drawn yet* |
+| `neutralStrokeOnBrand` | white / g16 | *not drawn yet* |
+| `neutralStrokeOnBrand2` | white |  |
+| `neutralStrokeDisabled` | g88 / g26 |  |
+| `brandStroke1` | b80 / b100 |  |
+| `brandStroke2` | b140 / b50 |  |
+| `compoundBrandStroke` | b80 / b100 | An input's focused underline, a checked outline |
+| `compoundBrandStrokeHover` | b70 / b110 |  |
+| `compoundBrandStrokePressed` | b60 / b90 |  |
+| `transparentStroke` | transparent (a border only high contrast shows) |  |
+| `strokeFocus1` | white / black | The focus indicator's inner stroke; *only with a `focusOffset` wider than `focusStrokeWidth`* |
+| `strokeFocus2` | black / white | The focus indicator |
+| `statusDangerBackground1` | Fluent's shared color | danger (cranberry): background1: a light fill; *not drawn yet* |
+| `statusDangerBackground3` | Fluent's shared color | danger (cranberry): background3: a strong fill; *not drawn yet* |
+| `statusDangerForeground1` | Fluent's shared color | danger (cranberry): foreground1: text and icons |
+| `statusDangerForeground3` | Fluent's shared color | danger (cranberry): foreground3: a secondary foreground; *not drawn yet* |
+| `statusDangerBorder1` | Fluent's shared color | danger (cranberry): border1: a light border; *not drawn yet* |
+| `statusDangerBorder2` | Fluent's shared color | danger (cranberry): border2: a strong border |
+| `statusSuccessBackground1` | Fluent's shared color | success (green): background1: a light fill; *not drawn yet* |
+| `statusSuccessBackground3` | Fluent's shared color | success (green): background3: a strong fill; *not drawn yet* |
+| `statusSuccessForeground1` | Fluent's shared color | success (green): foreground1: text and icons |
+| `statusSuccessForeground3` | Fluent's shared color | success (green): foreground3: a secondary foreground; *not drawn yet* |
+| `statusSuccessBorder1` | Fluent's shared color | success (green): border1: a light border; *not drawn yet* |
+| `statusSuccessBorder2` | Fluent's shared color | success (green): border2: a strong border; *not drawn yet* |
+| `statusWarningBackground1` | Fluent's shared color | warning (orange): background1: a light fill; *not drawn yet* |
+| `statusWarningBackground3` | Fluent's shared color | warning (orange): background3: a strong fill; *not drawn yet* |
+| `statusWarningForeground1` | Fluent's shared color | warning (orange): foreground1: text and icons |
+| `statusWarningForeground3` | Fluent's shared color | warning (orange): foreground3: a secondary foreground; *not drawn yet* |
+| `statusWarningBorder1` | Fluent's shared color | warning (orange): border1: a light border; *not drawn yet* |
+| `statusWarningBorder2` | Fluent's shared color | warning (orange): border2: a strong border; *not drawn yet* |
+| `paletteRedForeground3` | red primary #D13438 / red tint30 #E37D80 | A required field's asterisk |
+| `neutralShadowAmbient` | black 12% / 24% | A shadow's ambient blur |
+| `neutralShadowKey` | black 14% / 28% | A shadow's key (offset) blur |
+
 ### Fluent colors
 
 The Fluent skin paints with Fluent 2's **alias color tokens** (Fluent's `tokens.color*` without the `color` prefix;
@@ -530,7 +730,8 @@ contrast Fluent designed for (white text on `brandBackground`, brand text on `ne
 
 The **neutrals** are Fluent's greys whatever the seed: the scheme's other roles (`surface`, `onSurface`, ...) don't
 reach the Fluent colors. `colors = { ... }` overrides restyle the Material roles that Canvas painters and
-`Text { color = "primary" }` use, and `primary` the brand.
+`Text { color = "primary" }` use, and `primary` the brand. Every alias color below is also a token a theme or a design
+sets (`tokens = { neutralBackground1 = "#FAFAFA" }`, or a role: `"surface"`): see [Fluent's tokens](#fluents-tokens).
 
 | Token (light / dark) | Used for |
 |---|---|

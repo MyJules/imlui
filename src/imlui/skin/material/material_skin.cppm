@@ -169,6 +169,11 @@ public:
     [[nodiscard]] DockChrome dockChrome() const override;
     void dockTab(ImDrawList* dl, const DockTab& tab) const override;
     void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
+
+    /// Material's own tokens the md:: widgets draw with, pushed with tokens() (md::look()): the theme's
+    /// (material::themeLook(): its design's and its own `tokens` over Material 3's). A subclass overriding it restyles
+    /// the state layers, the disabled colors and the ripple of every Material control.
+    [[nodiscard]] virtual const material::MaterialLook& look() const;
 };
 
 } // namespace imlui
@@ -179,10 +184,10 @@ namespace imlui {
 
 namespace {
 
-/// Makes `t` the tokens of the md:: widgets the forward calls, for its duration.
+/// Makes `t` and `look` the tokens of the md:: widgets the forward calls, for its duration.
 class TokenScope {
 public:
-    explicit TokenScope(const SkinTokens& t) { md::pushTokens(t); }
+    TokenScope(const SkinTokens& t, const material::MaterialLook& look) { md::pushTokens(t, look); }
     ~TokenScope() { md::popTokens(); }
     TokenScope(const TokenScope&) = delete;
     TokenScope& operator=(const TokenScope&) = delete;
@@ -231,6 +236,8 @@ NestedScope::~NestedScope() { md::NestedControls::pop(); }
 
 std::string_view MaterialSkin::name() const { return material::designName; }
 
+const material::MaterialLook& MaterialSkin::look() const { return material::themeLook(); }
+
 std::vector<Skin::ScopeDepth> MaterialSkin::scopeDepths() const {
     return {{.name = "md::tokens", .depth = md::tokenDepth()},
             {.name = "md::NestedControls", .depth = md::NestedControls::depth()}};
@@ -252,7 +259,7 @@ Outset MaterialSkin::drawOutset(ControlKind kind) const {
     }
     // md::focusRing(): focusRingOffset() + focusRingWidth() outside the control, on every side, under this skin's tokens
     // (a theme's or a design's focusStrokeWidth and focusOffset), as the controls draw it.
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     const float ring = md::focusRingWidth() > 0.0f ? md::focusRingOffset() + md::focusRingWidth() : 0.0f;
     Outset out{ring, ring, ring, ring};
     const auto reach = [&out](ImVec4 r) {
@@ -289,165 +296,165 @@ std::span<const std::string_view> MaterialSkin::iconNames() const {
 }
 
 void MaterialSkin::focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::focusRing(dl, a, b, radius);
 }
 
 bool MaterialSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::button(label, variant, size, iconName);
 }
 ImVec2 MaterialSkin::buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
                                 std::string_view iconName) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::buttonSize(label, variant, size, iconName);
 }
 bool MaterialSkin::iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                               bool selected, std::optional<Color> tint) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::iconButton(id, iconName, variant, toggle, selected, tint);
 }
 ImVec2 MaterialSkin::iconButtonSize() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::iconButtonSize();
 }
 
 bool MaterialSkin::checkbox(const char* label, bool* v, bool mixed) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::checkbox(label, v, mixed);
 }
 ImVec2 MaterialSkin::checkboxSize(const char* label) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::checkboxSize(label);
 }
 bool MaterialSkin::radio(const char* label, bool selected) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::radio(label, selected);
 }
 ImVec2 MaterialSkin::radioSize(const char* label) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::radioSize(label);
 }
 bool MaterialSkin::switchToggle(const char* label, bool* v, bool withIcons) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::switchToggle(label, v, withIcons);
 }
 ImVec2 MaterialSkin::switchSize(const char* label) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::switchSize(label);
 }
 ChipResult MaterialSkin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
                               bool dismissible) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::chip(label, selected, variant, leadingIcon, dismissible);
 }
 ImVec2 MaterialSkin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
                               bool dismissible) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::chipSize(label, selected, variant, leadingIcon, dismissible);
 }
 bool MaterialSkin::segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                              const std::vector<std::string>& icons) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::segmented(id, items, current, width, icons);
 }
 ImVec2 MaterialSkin::segmentedSize(const std::vector<std::string>& items, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::segmentedSize(items, width);
 }
 
 bool MaterialSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
                           const char* valueFormat) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::slider(id, v, vmin, vmax, step, width, valueFormat);
 }
 ImVec2 MaterialSkin::sliderSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::sliderSize(width);
 }
 void MaterialSkin::progress(float fraction, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::progress(fraction, width);
 }
 ImVec2 MaterialSkin::progressSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::progressSize(width);
 }
 void MaterialSkin::circularProgress(float fraction, float diameter, float thickness) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::circularProgress(fraction, diameter, thickness > 0.0f ? thickness : 4.0f);
 }
 ImVec2 MaterialSkin::circularProgressSize(float diameter) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::circularProgressSize(diameter);
 }
 void MaterialSkin::refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::refreshIndicator(dl, center, progress, spinning);
 }
 float MaterialSkin::refreshIndicatorSize() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::refreshIndicatorSize();
 }
 
 TextFieldResult MaterialSkin::textField(const char* id, std::string& value, const TextFieldOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::textField(id, value, o);
 }
 ImVec2 MaterialSkin::textFieldSize(const TextFieldOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::textFieldSize(o);
 }
 bool MaterialSkin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
                            std::string_view label, float width, bool outlined, const FieldOptions& field) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined, field);
 }
 // Material's label is inside the field: the field options don't change its size (the asterisk is in the label).
 ImVec2 MaterialSkin::spinBoxSize(std::string_view label, float width, bool outlined, const FieldOptions&) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::spinBoxSize(label, width, outlined);
 }
 bool MaterialSkin::dropdown(const char* id, const std::vector<std::string>& items, int* current,
                             const DropdownOptions& o, const std::vector<std::string>& icons) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::dropdown(id, items, current, o, icons);
 }
 ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::dropdownSize(o);
 }
 bool MaterialSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
                               const FieldOptions& field) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::colorField(id, c, label, alpha, width, field);
 }
 ImVec2 MaterialSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::colorFieldSize(c, label, width, field);
 }
 
 CalendarResult MaterialSkin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::calendar(id, st, o);
 }
 ImVec2 MaterialSkin::calendarSize(const CalendarOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::calendarSize(o);
 }
 DatePopupResult MaterialSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
                                         const CalendarOptions& o) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::datePopup(popupId, a, b, st, o);
 }
 TimePopupResult MaterialSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
                                         const TimePopupOptions& o) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::timePopup(popupId, a, b, st, o);
 }
 MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const {
@@ -455,166 +462,166 @@ MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const {
 }
 
 bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::listItem(id, o);
 }
 ImVec2 MaterialSkin::listItemSize(const ListItemOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::listItemSize(o);
 }
 bool MaterialSkin::expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                             float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::expander(id, title, supporting, open, width);
 }
 ImVec2 MaterialSkin::expanderSize(std::string_view supporting, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::expanderSize(supporting, width);
 }
 bool MaterialSkin::menuItem(const char* id, const MenuItemOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::menuItem(id, o);
 }
 SplitMenuResult MaterialSkin::beginSplitMenu(const char* label, float minWidth) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginSplitMenu(label, minWidth);
 }
 bool MaterialSkin::beginMenu(const char* label, float minWidth) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginMenu(label, minWidth);
 }
 void MaterialSkin::endMenu() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::endMenu();
 }
 bool MaterialSkin::beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginAnchoredMenu(popupId, a, b, minWidth);
 }
 void MaterialSkin::endAnchoredMenu() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::endAnchoredMenu();
 }
 
 bool MaterialSkin::tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
                         float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::tabs(id, items, current, secondary, width);
 }
 ImVec2 MaterialSkin::tabsSize(const std::vector<TabInfo>& items, bool secondary, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::tabsSize(items, secondary, width);
 }
 bool MaterialSkin::navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                                   std::string_view badge, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationItem(id, iconName, label, selected, badge, width);
 }
 ImVec2 MaterialSkin::navigationItemSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationItemSize(width);
 }
 bool MaterialSkin::navigationBarItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                                      std::string_view badge, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationBarItem(id, iconName, label, selected, badge, width);
 }
 ImVec2 MaterialSkin::navigationBarItemSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationBarItemSize(width);
 }
 ImVec2 MaterialSkin::navigationBarSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationBarSize(width);
 }
 bool MaterialSkin::navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                                       std::string_view badge, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationRailItem(id, iconName, label, selected, badge, width);
 }
 ImVec2 MaterialSkin::navigationRailItemSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::navigationRailItemSize(width);
 }
 bool MaterialSkin::beginModalDrawer(const char* id, bool* open, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginModalDrawer(id, open, width);
 }
 void MaterialSkin::endModalDrawer() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     widgets::endModalDrawer();
 }
 
 bool MaterialSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
                              std::optional<Color> color, float rounding) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginCard(id, variant, width, padding, height, color, rounding);
 }
 void MaterialSkin::endCard() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     widgets::endCard();
 }
 ImVec2 MaterialSkin::cardSize(float width, float padding, float height, float contentHeight) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return widgets::cardSize(width, padding, height, contentHeight);
 }
 bool MaterialSkin::beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginDialog(title, open, width, heroIcon);
 }
 void MaterialSkin::endDialog() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     widgets::endDialog();
 }
 bool MaterialSkin::beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::beginBottomSheet(id, open, o);
 }
 void MaterialSkin::endBottomSheet() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     widgets::endBottomSheet();
 }
 SnackbarResult MaterialSkin::snackbar(const SnackbarContent& content, float t) const {
     const NestedScope nested{*this};
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::snackbar(content, t);
 }
 // Material's plain tooltip is already the inverse surface: both appearances draw it.
 void MaterialSkin::tooltip(std::string_view s, TooltipAppearance) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::tooltip(s);
 }
 
 void MaterialSkin::divider(float insetStart, float insetEnd, float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::divider(insetStart, insetEnd, width);
 }
 ImVec2 MaterialSkin::dividerSize(float width) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::dividerSize(width);
 }
 void MaterialSkin::verticalDivider(float insetTop, float insetBottom, float height) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::verticalDivider(insetTop, insetBottom, height);
 }
 ImVec2 MaterialSkin::verticalDividerSize(float height) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return md::verticalDividerSize(height);
 }
 void MaterialSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::tableHeaderCell(text, rowH, o);
 }
 void MaterialSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::tableCell(text, rowH, color, align);
 }
 void MaterialSkin::chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     md::chart(id, values, o);
 }
 ImVec2 MaterialSkin::chartSize(const ChartOptions& o) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return widgets::chartSize(o);
 }
 void MaterialSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
@@ -660,30 +667,31 @@ MaterialSkin::TopAppBarChrome MaterialSkin::topAppBarChrome(TopAppBarVariant var
 }
 
 MaterialSkin::TableChrome MaterialSkin::tableChrome() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     const Scheme& s = widgets::scheme();
     return {.border = s.outlineVariant,
             .header = s.secondaryContainer,
             .selectedText = s.onSecondaryContainer,
             .cellPaddingX = md::controlPadding(16),
             .headerHeight = md::controlHeight(16),
-            .headerHovered = s.onSurface.withAlpha(0.08f),
-            .headerPressed = s.onSurface.withAlpha(0.10f)};
+            .headerHovered = s.onSurface.withAlpha(md::look().hoverOpacity),
+            .headerPressed = s.onSurface.withAlpha(md::look().pressedOpacity)};
 }
 
 MaterialSkin::TitleBarChrome MaterialSkin::titleBarChrome() const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     return {.height = dp(48), .padding = dp(16), .button = md::iconButtonSize(), .buttonGap = 0, .buttonInset = dp(4)};
 }
 
 bool MaterialSkin::captionButton(const char* id, CaptionButton kind, ImVec2 /*size*/, bool active) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     const std::string_view icon = kind == CaptionButton::Minimize   ? "remove"
                                   : kind == CaptionButton::Maximize ? "crop_square"
                                   : kind == CaptionButton::Restore  ? "filter_none"
                                                                     : "close";
     const std::optional<Color> tint =
-        active ? std::nullopt : std::optional<Color>{widgets::scheme().onSurfaceVariant.withAlpha(0.38f)};
+        active ? std::nullopt
+               : std::optional<Color>{widgets::scheme().onSurfaceVariant.withAlpha(md::look().disabledContentOpacity)};
     return md::iconButton(id, icon, IconButtonVariant::Standard, false, false, tint);
 }
 
@@ -711,7 +719,7 @@ MaterialSkin::DockChrome MaterialSkin::dockChrome() const {
 }
 
 void MaterialSkin::dockTab(ImDrawList* dl, const DockTab& tab) const {
-    const TokenScope scope{tokens()};
+    const TokenScope scope{tokens(), look()};
     const Scheme& s = widgets::scheme();
     const float layer = md::stateLayer(tab.id, tab.hovered, tab.pressed);
     if (layer > 0)
@@ -726,7 +734,7 @@ void MaterialSkin::dockTab(ImDrawList* dl, const DockTab& tab) const {
         const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            draw::fillCircle(dl, c, side * 0.5f + dp(2), s.onSurface.withAlpha(tab.closePressed ? 0.10f : 0.08f));
+            draw::fillCircle(dl, c, side * 0.5f + dp(2), s.onSurface.withAlpha(tab.closePressed ? md::look().pressedOpacity : md::look().hoverOpacity));
         draw::drawIcon(dl, "close", c, side / dp(1.0f), fg);
     }
     if (tab.focused) {

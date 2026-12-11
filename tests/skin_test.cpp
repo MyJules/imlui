@@ -336,7 +336,7 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
 // core code knows it by name.
 TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     Design d;
-    d.colors.seed = "#123456";
+    d.both.seed = "#123456";
     d.tokens = [](const Theme&) {
         SkinTokens k;
         k.controlHeight = 36.0f;
@@ -404,7 +404,7 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(Theme{}.design, material::designName);
     ASSERT_TRUE(hasDesign(material::designName));
     const Design& d = designFor(material::designName);
-    EXPECT_EQ(d.colors.seed, toHex(material::seed));
+    EXPECT_EQ(d.both.seed, toHex(material::seed));
     EXPECT_EQ(d.label, "Material");
     EXPECT_EQ(toHex(material::seed), "#6750A4");
     ASSERT_TRUE(d.tokens);
@@ -421,7 +421,7 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_TRUE(d.imguiStyle);
 
     const Design neutral;
-    EXPECT_TRUE(neutral.colors.seed.empty());
+    EXPECT_TRUE(neutral.both.seed.empty());
     EXPECT_FALSE(neutral.mode);
     EXPECT_FALSE(neutral.shape);
     EXPECT_FALSE(neutral.spacing);

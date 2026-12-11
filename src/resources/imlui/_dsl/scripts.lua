@@ -133,6 +133,10 @@ end
 --- sorted by name (skins() lists the skins). `dark`: the default mode, nil when none; `source`: a Lua design's script.
 ui.designs = native.designs
 
+--- The tokens a design takes (default: the theme's): the shared ones, then its skin's, each { name, kind, skin, min,
+--- max, choices, doc, default = { light, dark }, value }.
+function ui.tokensOf(design) return native.tokensOf(design) end
+
 -- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
 -- is gone, so its watcher is an app record (appRecord), not one of the instance (as ui.watch's would be).
 local function themeStateFor(name, init, script)

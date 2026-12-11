@@ -353,8 +353,8 @@ doesn't depend on `Engine`.
   ```
 
   It checks the folder the test host writes (`imlui_smoke_host_lua_definitions`, `build/<preset>/tests/lua-definitions/`),
-  so the hand-written `src/resources/definitions/imlui.lua` is checked next to the generated `types.lua` it refers to
-  (the element classes, the enums): alone it would report those as undefined, and a field declared in both is a
+  so the hand-written `src/resources/definitions/imlui.lua` is checked next to the generated `types.lua` and
+  `skin_tokens.lua` it refers to (the element classes, the enums): alone it would report those as undefined, and a field declared in both is a
   `duplicate-doc-field`. `cmake/ImluiLuaCheck.cmake` defines it, only when imlui is the top-level project with its
   tests; it's skipped when `lua-language-server` isn't found (on `PATH`, or `-DIMLUI_LUA_LANGUAGE_SERVER=<exe>`).
   Then it runs the editor plugin there (`plugin.lua`) in the language server: `tests/lua_check_ids.cmake` checks the
@@ -816,8 +816,10 @@ tests every design they register like a skin, `SkinTest.<Check>/<design>`; every
 state first, TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch
 switches between the designs and the skins too (their bases must be among `SKINS`). imlui's own run is
 `imlui_skin_tests` (`tests/CMakeLists.txt`: `material fluent flat`, the test skin `"flat"` of `tests/example_skin/`
-included, and the designs `"ocean"` and `"highContrast"` of `tests/designs/`, built on Material; a configure check fails when one of
-imlui's own add-on skins, those it ships and installs (`material`, `fluent`), is missing from it), about 20 seconds; `ctest --preset clang-debug -L skin` runs it alone. The
+included, and the designs of `tests/designs/`: `"ocean"` and `"highContrast"` built on Material, `"fluentHighContrast"`
+on Fluent with its alias color tokens; a configure check fails when one of
+imlui's own add-on skins, those it ships and installs (`material`, `fluent`), is missing from it), about 30 seconds with
+`-j8` (DeclaredTokens on Fluent's 120 tokens is the longest test, about 25 seconds); `ctest --preset clang-debug -L skin` runs it alone. The
 package tests run it on the consumer app's own skin, from an installed imlui too (`consumer_plain_skin_tests`).
 
 The checks call the `Skin`'s virtuals directly in a headless frame (a `Composite` element whose `render` runs a check's
@@ -841,8 +843,9 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   on; ImGui's recoverable errors are recorded and fail the check instead of asserting.
 - **States** (`States`, `Dialogs`, `Menus`, `Overlays`): each control hovered, pressed, clicked, focused by Tab and
   disabled under the mouse, checked and not, in light and dark, through ImGui's input events; dialogs and drawers
-  closed, opening, open and closed by Escape; a menu bar's menu with its submenus, an anchored menu; snackbars,
-  tooltips, table cells, a broken image, dock tabs in each state and a floating dock frame.
+  closed, opening, open and closed by Escape; a menu bar's menu with its submenus, an anchored menu; snackbars (one's
+  action hovered and pressed), tooltips (shown, their button hovered past ImGui's delay, in each appearance), table
+  cells, a broken image, dock tabs in each state and a floating dock frame.
 - **ChromeQueries**: every chrome query, the tokens and `drawOutset()` give finite, non-negative sizes and colors in
   range, in light and dark, at each preset.
 - **Icons** (and the end of every check): each name `Skin::iconNames()` lists is in the skin's own pack (its design's
@@ -875,8 +878,20 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   isn't on it) switched to every other skin of the program and back, in light and dark: no script error, no leak
   counter of the leak suite (`imlui.testing.leak_metrics`, shared with it) growing over two more rounds after a warm
   one, and every element laid out at the same size (`rectOf`) once back.
-
-Not covered yet ([roadmap](roadmap.md)): that the tokens a skin declares change what it draws.
+- **DeclaredTokens**: every token the design takes, the shared ones and its skin's own ([A skin's own
+  tokens](theming.md#a-skins-own-tokens)), changes what it draws. Each is set alone (`theme { tokens = { name = v }
+  }`) to another value: a number 30% of its range up, else down (a radius past a pill's changes nothing one way), a
+  bool flipped, another choice, magenta (green for a magenta default); in light, else in dark. The scenario is the
+  Overlays, Menus, Dialogs and States checks' (in that order, the cheap ones that draw the most first), each run
+  starting from one state (a click on the root window's empty corner); each frame's draw lists are hashed (their
+  commands' clip rects and index counts, indices, vertex positions and colors: not texture coordinates, which move with
+  the font atlas's packing) with ImGui's style (its colors at 8 bits a channel and its metrics). A run is compared with
+  the default theme's, where the default drew the same twice (what moves with the clock, a spinner, is left out; a
+  first warm-up run goes before), and stops at the first part that differs. A token that changes nothing fails; one
+  whose `TokenSpec::unchecked` says why (not drawn yet, or only in a state the kit doesn't reach) is a note "skipped
+  '<name>': <why>", and it is tried anyway: one that does change the drawing says so, its reason stale.
+- **TokenDefaults**: every token set at once to the default `tokensOf()` lists for the mode (`default.light`,
+  `default.dark`) draws the same as no tokens. On a difference, the tokens that make one alone are named.
 
 ### The leak suite
 

@@ -197,8 +197,10 @@ endforeach()
 # The skin test kit (imlui.testing.skin_tests, docs/development.md "The skin test kit") on imlui's skins and the
 # tests' "flat", as an app runs it on its own (imlui_add_skin_tests, cmake/ImluiSkinTests.cmake): a test per check and
 # skin, SkinTest.<Check>/<skin>, label `skin`. Every skin imlui ships must be in it (checked below), so a new skin
-# folder can't miss the kit. DESIGNS: two designs built on Material from Lua (registerDesign), checked as the skins are.
-imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat DESIGNS designs/ocean.lua designs/high_contrast.lua)
+# folder can't miss the kit. DESIGNS: designs built from Lua (registerDesign), two on Material and one on Fluent made
+# with its alias color tokens, checked as the skins are.
+imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat DESIGNS designs/ocean.lua designs/high_contrast.lua
+                     designs/fluent_high_contrast.lua)
 get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
 get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
 foreach(skin IN LISTS declared_skins)

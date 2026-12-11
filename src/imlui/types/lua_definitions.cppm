@@ -1,5 +1,5 @@
 // Lua language-server definitions: LuaLS (sumneko) `---@meta` files for the scripts' editor, so they get completion
-// and type checks for everything registered from C++. Two files, and a plugin:
+// and type checks for everything registered from C++. Three files, and a plugin:
 //
 //  * `imlui.lua`: the DSL prelude (state, bind, watch, component, Repeater, If, theme, timers, async/await, ui.*,
 //    the `Element`, `ElementProps`, `Binding`, `Color` and `Future<T>` classes). Hand-written, shipped with the
@@ -11,6 +11,10 @@
 //    for a value singleton, a ListModel), the named structs and enums the members use, and `connect` with an
 //    overload per signal (target type, signal name and handler type, so `fn` gets the handler's parameters); each
 //    type's signal names are also a `<Name>Signal` alias.
+//  * `skin_tokens.lua`: generated from the linked skins' token schemas (luaSkinTokenDefinitions, tokenSchemas()):
+//    more `ThemeTokens` fields, one per token a skin declares (its skin, kind, range or choices and doc), so a
+//    theme's and a design's `tokens` complete Fluent's alias colors and Material's opacities too. LuaLS merges the
+//    class with the shared tokens' in imlui.lua.
 //  * `plugin.lua`: a LuaLS plugin (`"runtime.plugin"`) that declares each app-level element id of a script
 //    (`Text { id = "title" }`) as a global of the element's type, for the editor only. Hand-written, shipped as
 //    imlui:/definitions/plugin.lua (luaIdPlugin) and copied as it is.
@@ -26,6 +30,8 @@ import std;
 
 import imlui.lua.listeners;
 import imlui.resources.path_text;
+import imlui.theme.skin_tokens;
+import imlui.theme.theme;
 import imlui.types.lua_types;
 import imlui.types.type_info;
 import imlui.types.registry;
@@ -42,7 +48,12 @@ inline constexpr std::string_view luaIdPlugin = "imlui:/definitions/plugin.lua";
 /// The text of `types.lua` for the element types and singletons of `registry`.
 [[nodiscard]] std::string luaTypeDefinitions(const TypeRegistry& registry);
 
-/// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions), `types.lua` (luaTypeDefinitions) and, unless
+/// The text of `skin_tokens.lua`: a `ThemeTokens` field per token of each of `schemas` (the skins' own tokens; the
+/// shared ones are in imlui.lua), in their order, each documented with its skin, range or choices and doc.
+[[nodiscard]] std::string luaSkinTokenDefinitions(std::span<const TokenSchema* const> schemas);
+
+/// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions), `types.lua` (luaTypeDefinitions),
+/// `skin_tokens.lua` (luaSkinTokenDefinitions of tokenSchemas(): the linked skins') and, unless
 /// `plugin` is empty, `plugin.lua` (`plugin`: the text of luaIdPlugin) into `dir`, creating it. A file that already
 /// has that content isn't written again (its time stays, for build steps). Returns "" on success, else what failed.
 [[nodiscard]] std::string writeLuaDefinitions(const TypeRegistry& registry, const std::filesystem::path& dir,
@@ -377,6 +388,41 @@ std::string luaTypeDefinitions(const TypeRegistry& registry) {
     return typeDefinitions(registry, named);
 }
 
+std::string luaSkinTokenDefinitions(std::span<const TokenSchema* const> schemas) {
+    std::string out =
+        "---@meta _\n"
+        "-- LuaLS definitions of the tokens the linked skins declare (a theme's and a design's `tokens`), "
+        "over the\n"
+        "-- shared ones in imlui.lua. Generated (--lua-defs <dir> or IMLUI_LUA_DEFS=<dir>); don't edit "
+        "it, generate it again.\n\n"
+        "---@class ThemeTokens\n";
+    for (const TokenSchema* schema : schemas) {
+        if (!schema) continue;
+        for (const TokenSpec& spec : schema->specs) {
+            std::string type;
+            std::string range;
+            switch (spec.kind) {
+            case TokenKind::Number:
+                type = "number";
+                range = std::format("; {}..{}", spec.min, spec.max);
+                break;
+            case TokenKind::Bool: type = "boolean"; break;
+            case TokenKind::Color: type = "Color"; break;
+            case TokenKind::Enum:
+                for (const std::string_view choice : spec.choices)
+                    type += (type.empty() ? "" : "|") + LuaTypes::quoted(choice);
+                if (type.empty()) type = "string";
+                break;
+            }
+            std::string doc{spec.doc};
+            std::ranges::replace(doc, '\n', ' ');
+            if (doc.ends_with('.')) doc.pop_back();
+            out += std::format("---@field {}? {} {}: {}{}.\n", spec.name, type, schema->skin, doc, range);
+        }
+    }
+    return out;
+}
+
 std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& dir, std::string_view prelude,
                                 std::string_view plugin) {
     std::error_code ec;
@@ -384,6 +430,8 @@ std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& di
     if (ec) return "can't create " + pathToUtf8Lossy(dir) + ": " + ec.message();
     if (std::string error = writeFile(dir / "imlui.lua", prelude); !error.empty()) return error;
     if (std::string error = writeFile(dir / "types.lua", luaTypeDefinitions(registry)); !error.empty()) return error;
+    if (std::string error = writeFile(dir / "skin_tokens.lua", luaSkinTokenDefinitions(tokenSchemas())); !error.empty())
+        return error;
     return plugin.empty() ? std::string{} : writeFile(dir / "plugin.lua", plugin);
 }
 

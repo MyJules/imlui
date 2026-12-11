@@ -1,8 +1,10 @@
 // Material 3's state layers: the overlay in an item's content color that shows it is hovered (8%), has the keyboard
-// focus (10%) or is pressed, the press as a ripple that spreads from where the pointer went down.
+// focus (10%) or is pressed, the press as a ripple that spreads from where the pointer went down. The opacities, the
+// ripple and its spread are Material's own tokens (md::look(), material::MaterialLook), Material 3's by default; with
+// `ripple = false` a press shows the pressed layer over the whole item at once.
 //
 // The ripple follows Compose's Material ripple (RippleAnimation): it starts as a circle of 30% of the item's longer
-// side around the press point and grows in 225ms (fast-out-slow-in) to cover the item (half its diagonal plus 10dp),
+// side around the press point and grows in 225ms (rippleDuration) (fast-out-slow-in) to cover the item (half its diagonal plus 10dp),
 // its center moving to the item's center meanwhile; it fades in over the first 75ms at the pressed opacity (10%),
 // stays while the press is held, and fades out in 150ms once it is let go and the ripple has spread. A press from the
 // keyboard (Space, Enter) spreads from the center. A touch press that a scroll view may still take (it lands on a
@@ -20,19 +22,14 @@ import imlui.color;
 import imlui.runtime.touch_scroll;
 import imlui.theme.dpi;
 import imlui.skin.material.animation;
+import imlui.skin.material.tokens;
 import imlui.draw.primitives;
 import imlui.widgets.focus;
 
 export namespace imlui::md {
 
-/// Material 3's state-layer opacities.
-inline constexpr float hoverOpacity = 0.08f;
-inline constexpr float focusOpacity = 0.10f;
-inline constexpr float pressedOpacity = 0.10f;
-
-/// The ripple's timing, seconds: its spread, its fade in, its fade out after the release, and how long a touch press
-/// a scroll view may still take waits before it shows.
-inline constexpr float rippleSeconds = 0.225f;
+/// The ripple's timing, seconds: its fade in, its fade out after the release, and how long a touch press a scroll view
+/// may still take waits before it shows (its spread is look().rippleDuration).
 inline constexpr float rippleFadeInSeconds = 0.075f;
 inline constexpr float rippleFadeOutSeconds = 0.15f;
 inline constexpr float rippleTapDelaySeconds = 0.1f;
@@ -130,7 +127,8 @@ void drawRipple(ImDrawList* dl, const LayerShape& shape, Color color, const Inte
     trackPress(shape, in);
     const ImGuiID progressId = rippleId(in.id, Progress);
     if (!motion::hasValue(progressId)) return;
-    const float t = motion::tween(progressId, 1.0f, rippleSeconds, motion::Easing::Linear);
+    const float spread = look().rippleDuration;
+    const float t = motion::tween(progressId, 1.0f, spread, motion::Easing::Linear);
     const bool out = !in.pressed && t >= 1.0f;
     const float fade =
         motion::tween(rippleId(in.id, Fade), out ? 0.0f : 1.0f, rippleFadeOutSeconds, motion::Easing::Linear);
@@ -138,7 +136,7 @@ void drawRipple(ImDrawList* dl, const LayerShape& shape, Color color, const Inte
         dropRipple(in.id);
         return;
     }
-    const float alpha = pressedOpacity * std::min(1.0f, t * rippleSeconds / rippleFadeInSeconds) * fade;
+    const float alpha = look().pressedOpacity * std::min(1.0f, t * spread / rippleFadeInSeconds) * fade;
     const float w = shape.b.x - shape.a.x, h = shape.b.y - shape.a.y;
     const ImVec2 origin{shape.a.x + motion::valueOf(rippleId(in.id, OriginX)).value_or(w * 0.5f),
                         shape.a.y + motion::valueOf(rippleId(in.id, OriginY)).value_or(h * 0.5f)};
@@ -162,10 +160,15 @@ void drawStateLayer(ImDrawList* dl, const LayerShape& shape, Color color, const 
     // A finger hovers nothing: the item under a touch press shows its ripple only (when the press is its own).
     const bool hovered = in.hovered && ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen;
     // The same key as stateLayer(): an item drawn by either fades from where the other left it.
-    const float layer =
-        motion::animate(in.id + 0x5157, in.focused ? focusOpacity : (hovered ? hoverOpacity : 0.0f), 22.0f);
+    // Without the ripple, a press shows the pressed layer over the whole item, as stateLayer() does.
+    const auto& l = look();
+    const float target = !l.ripple && in.pressed ? l.pressedOpacity
+                         : in.focused            ? l.focusOpacity
+                         : hovered               ? l.hoverOpacity
+                                                 : 0.0f;
+    const float layer = motion::animate(in.id + 0x5157, target, 22.0f);
     if (layer > 0.0f) draw::fillRoundRect(dl, shape.a, shape.b, shape.radius, color.withAlpha(layer), shape.corners);
-    drawRipple(dl, shape, color, in);
+    if (l.ripple) drawRipple(dl, shape, color, in);
 }
 
 bool rippling(ImGuiID id) { return motion::hasValue(rippleId(id, Progress)); }

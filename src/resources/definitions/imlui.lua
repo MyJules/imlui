@@ -633,7 +633,7 @@ function windowNormalSize() end
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
 ---@field design? "material"|"fluent"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
----@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
+---@field tokens? ThemeTokens Overrides of the design's tokens: the shared metrics (control height, radii, strokes, ...) every skin draws with, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities; `tokensOf(design)` lists them).
 ---@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic"|"material" How ImGui's own style is set: from the design (default `"design"`; `"material"` is its old name, still read) or a stock ImGui style.
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
 ---@field dark? boolean|"system" Dark or light scheme (default: the design's `dark`, its default mode, else `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
@@ -647,8 +647,10 @@ function windowNormalSize() end
 ---@field fonts? table<string, string|string[]> Text fonts by resource name: `regular`, `medium`, `fallback`, named fonts.
 ---@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs for the icons the app names (not the ones a skin draws for its controls).
 
----A design's metrics (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. Every field is optional;
----lengths are dp. An unknown token or a value out of range reports an error and keeps the default.
+---A design's tokens (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. The shared metrics are
+---here; each linked skin's own (Fluent's alias colors, Material's opacities) are in the generated skin_tokens.lua.
+---Every field is optional; lengths are dp. An unknown token or a value out of range reports an error and keeps the
+---default.
 ---@class ThemeTokens
 ---@field controlHeight? number A standard control's height: buttons, text fields, combo boxes (8..200; Fluent 32).
 ---@field compactHeight? number A compact control's height: menu rows, small buttons (8..200; Fluent 24).
@@ -679,17 +681,18 @@ function scheme() end
 ---@return Scheme
 function schemeFor(t) end
 
----A design's colors for both modes, or for one (`modes.light`, `modes.dark`): color specs whose roles are the generated
----scheme's.
+---A design's values for both modes, or for one (`modes.light`, `modes.dark`): color specs whose roles are the generated
+---scheme's, and token overrides (a color token's roles are the theme's final scheme's).
 ---@class DesignColors
 ---@field seed? Color The seed of a theme with the design and no `seed` of its own.
 ---@field colors? table<string, Color> Color role overrides.
 ---@field imgui? table<string, Color> Raw `ImGuiCol_*` overrides by name.
+---@field tokens? ThemeTokens Token overrides: the shared ones and the skin's own, a mode's over the ones for both.
 
 ---A design's `modes`: the seed and colors of each mode.
 ---@class DesignModes
----@field light? DesignColors The seed and colors in light mode, over the ones for both.
----@field dark? DesignColors The seed and colors in dark mode, over the ones for both.
+---@field light? DesignColors The seed, colors and tokens in light mode, over the ones for both.
+---@field dark? DesignColors The seed, colors and tokens in dark mode, over the ones for both.
 
 ---A text style of a design's type ramp: what `type` changes in its base's.
 ---@class DesignTextStyle
@@ -704,7 +707,6 @@ function schemeFor(t) end
 ---@field label? string What `designs()` lists (default: the name).
 ---@field dark? boolean|"system" The design's default mode: the mode of a theme with no `dark` of its own.
 ---@field modes? DesignModes Each mode's seed and colors, over the ones for both.
----@field tokens? ThemeTokens Its metrics, over its base's.
 ---@field shape? table<string, number> The shape scale a theme starts from: `extraSmall`, `small`, `medium`, `large`, `extraLarge`.
 ---@field spacing? number The spacing a theme starts from.
 ---@field type? table<string, DesignTextStyle> Its type ramp: changes of its base's text styles, by name (`bodyMedium`).
@@ -733,6 +735,32 @@ function registerDesign(name, t) end
 ---Every name `theme { design = ... }` accepts, sorted by name: the skins and the designs registered from Lua.
 ---@return DesignInfo[]
 function designs() end
+
+---A token's value: a number, a boolean, an enum's choice or a color (`"#RRGGBBAA"`).
+---@alias TokenValue number|boolean|string
+
+---A token's values in each mode.
+---@class TokenModes
+---@field light TokenValue
+---@field dark TokenValue
+
+---A token a design takes (`tokensOf(design)`): a shared one, or one its skin declares.
+---@class TokenInfo
+---@field name string What `tokens = { ... }` names it.
+---@field kind "number"|"boolean"|"enum"|"color"
+---@field skin? string The skin that declares it; nil for a shared token (every skin draws with it).
+---@field min? number A number's least value.
+---@field max? number A number's greatest value.
+---@field choices? string[] An enum's choices.
+---@field doc string What it does.
+---@field default TokenModes What a theme with the design and no `tokens` of its own has.
+---@field value? TokenValue The theme in effect's, when its design is this one.
+
+---The tokens design `design` (default: the theme's) takes: the shared ones, then its skin's (Fluent's alias colors,
+---Material's state-layer opacities), with their defaults in light and dark. An unknown design is an error.
+---@param design? string
+---@return TokenInfo[]
+function tokensOf(design) end
 
 ---One of Android's system tonal palettes, by its stop names: `[0]` (tone 100, white), `[10]`, `[50]`, `[100]`, ...,
 ---`[900]`, `[1000]` (tone 0, black), each `"#RRGGBB"`.
@@ -1136,6 +1164,7 @@ function culling() end
 ---@field skins fun(): string[]
 ---@field registerDesign fun(name: string, t: DesignTable, script?: string, source?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name relative font names resolve against (its folder); `source`: the registering script, what `designs()` reports (nil: not known).
 ---@field designs fun(): DesignInfo[]
+---@field tokensOf fun(design?: string): TokenInfo[]
 ---@field designFollowsSystem fun(name?: string): boolean Whether design `name` (nil: the default one) gives a theme with no `dark` the OS's mode.
 ---@field iconPacks fun(): string[]
 ---@field hasIcon fun(name: string): boolean
@@ -1295,6 +1324,7 @@ ui.scheme = scheme
 ui.schemeFor = schemeFor
 ui.registerDesign = registerDesign
 ui.designs = designs
+ui.tokensOf = tokensOf
 ui.systemColors = systemColors
 ui.themeState = themeState
 ui.dateLocale = dateLocale

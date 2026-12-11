@@ -190,6 +190,11 @@ bool FlatSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std
     case ButtonVariant::Outlined: border = s.outline; break;
     case ButtonVariant::Text: fg = s.primary; break;
     }
+    if (fill.a > 0 && tokens().buttonFill == ButtonFill::Outline) {
+        // The theme's `buttonFill = "outline"`: the filled ones are an accent outline with accent text.
+        fill = clear;
+        border = fg = accent();
+    }
     if (st.disabled) {
         fg = widgets::disabledContent();
         if (fill.a > 0) fill = widgets::disabledContainer();
@@ -360,7 +365,7 @@ Design flatDesign() {
     Design d;
     // Seed: a Lua theme with `design = "flat"` and no `seed` starts from it. The skin draws its accent from the key
     // color, and Material's scheme (what the fallback controls draw with) is generated from it too.
-    d.colors.seed = "#E8590C";
+    d.both.seed = "#E8590C";
 
     // Tokens: Material's, squared and compact. Skin::tokens() returns these (with the theme's `tokens`
     // overrides applied), so the Material controls FlatSkin doesn't draw are square and compact too.

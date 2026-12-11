@@ -1,5 +1,5 @@
 // A theme's starting values from its design: the seed, the color roles and raw ImGui colors of the design's mode
-// sections (Design::colors, light, dark), its default mode, shape scale and spacing. The Lua theme table
+// sections (Design::both, light, dark), its default mode, shape scale and spacing. The Lua theme table
 // (imlui.lua.theme_table) starts from them before it reads the theme's own values; themeFor() makes a whole Theme from
 // them for C++. Apart from imlui.theme.theme because the colors are color specs (imlui.theme.color_spec imports the
 // theme).
@@ -50,12 +50,12 @@ namespace imlui {
 
 namespace {
 
-const DesignColors& modeColors(const Design& design, bool dark) { return dark ? design.dark : design.light; }
+const DesignSection& modeSection(const Design& design, bool dark) { return dark ? design.dark : design.light; }
 
 } // namespace
 
 std::optional<Color> designSeed(const Design& design, bool dark) {
-    const std::string& spec = modeColors(design, dark).seed.empty() ? design.colors.seed : modeColors(design, dark).seed;
+    const std::string& spec = modeSection(design, dark).seed.empty() ? design.both.seed : modeSection(design, dark).seed;
     if (spec.empty()) return std::nullopt;
     return resolveColor(spec, theme().scheme);
 }
@@ -78,12 +78,12 @@ void applyDesignMetrics(Theme& t) {
 
 void applyDesignColors(Theme& t, const Scheme& generated) {
     const Design& design = designFor(t.design);
-    for (const DesignColors* colors : {&design.colors, &modeColors(design, t.dark)}) {
+    for (const DesignSection* colors : {&design.both, &modeSection(design, t.dark)}) {
         for (const auto& [role, spec] : colors->roles)
             if (Color* target = findRole(t.scheme, role))
                 if (const std::optional<Color> c = resolveColor(spec, generated)) *target = *c;
     }
-    for (const DesignColors* colors : {&design.colors, &modeColors(design, t.dark)}) {
+    for (const DesignSection* colors : {&design.both, &modeSection(design, t.dark)}) {
         for (const auto& [name, spec] : colors->imgui)
             if (const int index = imguiColorIndex(name); index >= 0)
                 if (const std::optional<Color> c = resolveColor(spec, generated)) t.imguiColors.emplace_back(index, *c);

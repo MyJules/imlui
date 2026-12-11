@@ -534,17 +534,21 @@ TEST_F(ThemeTableTest, SetThemeDropsBadTokenOverrides) {
 
 TEST(SkinTokens, TheTableNamesEveryTokenOnce) {
     std::set<std::string_view> names;
-    for (const TokenInfo& info : tokenInfos()) {
+    ASSERT_EQ(sharedTokenFields().size(), sharedTokenSpecs().size());
+    for (const TokenField<SkinTokens>& field : sharedTokenFields()) {
+        const TokenSpec& info = field.spec;
         EXPECT_TRUE(names.insert(info.name).second) << info.name;
-        EXPECT_EQ(findToken(info.name), &info);
+        EXPECT_EQ(findToken(info.name)->name, info.name);
         EXPECT_FALSE(info.doc.empty()) << info.name;
-        // Each design's default is in the token's range.
-        if (info.kind == TokenKind::Number) {
-            for (const SkinTokens& d : {fluent::tokens(), material::tokens()}) {
-                const float v = d.*std::get<float SkinTokens::*>(info.member);
-                EXPECT_GE(v, info.min) << info.name;
-                EXPECT_LE(v, info.max) << info.name;
+        // Each design's default is in the token's range, and a field reads back what it sets.
+        for (SkinTokens d : {fluent::tokens(), material::tokens()}) {
+            const TokenResolved v = field.get(d);
+            if (info.kind == TokenKind::Number) {
+                EXPECT_GE(std::get<float>(v), info.min) << info.name;
+                EXPECT_LE(std::get<float>(v), info.max) << info.name;
             }
+            field.set(d, v);
+            EXPECT_EQ(field.get(d), v) << info.name;
         }
     }
     EXPECT_EQ(findToken("nope"), nullptr);

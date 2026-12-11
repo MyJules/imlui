@@ -1,8 +1,9 @@
 // Tests for the Lua language-server definitions (imlui.types.lua_types, imlui.types.lua_definitions): the LuaLS type
 // expressions of LuaConvert types, the generated types.lua of a small registry (golden, with docs), the docs a
-// TypeBuilder records (TypeBuilder::doc, docMember, inherited through extends), that the files are valid Lua,
-// that the hand-written prelude definitions (src/resources/definitions/imlui.lua) cover every `ui` member, the files
-// writeLuaDefinitions() writes (the editor plugin itself: lua_id_plugin_test), and the `--lua-defs` / IMLUI_LUA_DEFS options of defaultConfig().
+// TypeBuilder records (TypeBuilder::doc, docMember, inherited through extends), that the files are valid Lua, the
+// skin_tokens.lua of the skins' token schemas, that the hand-written prelude definitions
+// (src/resources/definitions/imlui.lua) cover every `ui` member, the files writeLuaDefinitions() writes (the editor
+// plugin itself: lua_id_plugin_test), and the `--lua-defs` / IMLUI_LUA_DEFS options of defaultConfig().
 #include <gtest/gtest.h>
 
 import std;
@@ -11,6 +12,7 @@ import lua;
 import imlui.color;
 import imlui.app.config;
 import imlui.theme.skin_tokens;
+import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.future;
@@ -1053,13 +1055,40 @@ TEST(LuaDefinitions, ThemeTokensCoverEveryToken) {
     std::size_t fields = 0;
     for (std::size_t at = cls.find("---@field "); at != std::string_view::npos; at = cls.find("---@field ", at + 1))
         ++fields;
-    EXPECT_EQ(fields, tokenInfos().size());
-    for (const TokenInfo& info : tokenInfos()) {
+    EXPECT_EQ(fields, sharedTokenSpecs().size());
+    for (const TokenSpec& info : sharedTokenSpecs()) {
         const std::string_view type = info.kind == TokenKind::Number ? "number"
                                       : info.kind == TokenKind::Bool ? "boolean"
                                                                      : R"("filled"|"outline")";
         EXPECT_NE(cls.find(std::format("---@field {}? {} ", info.name, type)), std::string_view::npos) << info.name;
     }
+}
+
+// skin_tokens.lua: a ThemeTokens field per token a skin declares, typed by its kind and documented with its skin and
+// range ('; 0..2'); valid Lua. The linked skins' schemas are all there.
+TEST(LuaDefinitions, SkinTokensAreThemeTokensFields) {
+    static constexpr std::array choices{std::string_view{"soft"}, std::string_view{"sharp"}};
+    static constexpr std::array specs{
+        TokenSpec{.name = "glow", .kind = TokenKind::Number, .doc = "How much controls glow.", .min = 0, .max = 2},
+        TokenSpec{.name = "sparkle", .kind = TokenKind::Bool, .doc = "Whether they sparkle"},
+        TokenSpec{.name = "edge", .kind = TokenKind::Enum, .doc = "Their edges", .choices = choices},
+        TokenSpec{.name = "glowColor", .kind = TokenKind::Color, .doc = "The glow's color"},
+    };
+    const TokenSchema schema{.skin = "shiny", .specs = specs};
+    const std::array<const TokenSchema*, 1> schemas{&schema};
+    const std::string text = luaSkinTokenDefinitions(schemas);
+    EXPECT_EQ(compileError(text, "skin_tokens.lua"), "");
+    EXPECT_NE(text.find("---@class ThemeTokens\n"), std::string::npos);
+    EXPECT_NE(text.find("---@field glow? number shiny: How much controls glow; 0..2.\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("---@field sparkle? boolean shiny: Whether they sparkle.\n"), std::string::npos) << text;
+    EXPECT_NE(text.find(R"(---@field edge? "soft"|"sharp" shiny: Their edges.)"), std::string::npos) << text;
+    EXPECT_NE(text.find("---@field glowColor? Color shiny: The glow's color.\n"), std::string::npos) << text;
+
+    const std::string linked = luaSkinTokenDefinitions(tokenSchemas());
+    EXPECT_EQ(compileError(linked, "skin_tokens.lua"), "");
+    for (const TokenSchema* s : tokenSchemas())
+        for (const TokenSpec& spec : s->specs)
+            EXPECT_NE(linked.find(std::format("---@field {}? ", spec.name)), std::string::npos) << spec.name;
 }
 
 TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
@@ -1070,6 +1099,7 @@ TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     ASSERT_EQ(writeLuaDefinitions(registry, out, "---@meta imlui\n"), "");
     EXPECT_EQ(readSource(out / "imlui.lua"), "---@meta imlui\n");
     EXPECT_EQ(readSource(out / "types.lua"), luaTypeDefinitions(registry));
+    EXPECT_EQ(readSource(out / "skin_tokens.lua"), luaSkinTokenDefinitions(tokenSchemas()));
 
     // Same content: not written again (its time stays, so a build step doesn't touch what depends on it).
     const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours{1};

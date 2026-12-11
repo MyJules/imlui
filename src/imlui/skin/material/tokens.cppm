@@ -10,20 +10,30 @@
 // Material's metrics are the defaults, expressed relative to the token they follow: a height is the token's plus an
 // offset (a text field is controlHeight + 16dp, 56dp), a padding scales with paddingX (Material's 24dp is 1), so with
 // the defaults every metric is exactly Material 3's.
+//
+// Material's own tokens (material::MaterialLook: the state-layer and disabled opacities, the ripple) go with the shared
+// ones: a pushTokens() scope gives both, MaterialSkin its look() with its tokens(); look() reads them.
 export module imlui.skin.material.tokens;
 
 import std;
 
+import imlui.color;
 import imlui.skin.material.design;
 import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
+import imlui.theme.theme;
 
 export namespace imlui::md {
 
 /// The tokens the Material widgets draw with now: the innermost pushTokens()'s, else material::tokens().
 [[nodiscard]] const SkinTokens& tokens();
-/// Makes `t` the tokens the Material widgets draw with until popTokens(). `t` must outlive the scope.
+/// Material's own tokens the Material widgets draw with now: the innermost pushTokens()'s, else Material 3's
+/// (MaterialLook{}).
+[[nodiscard]] const material::MaterialLook& look();
+/// Makes `t` the tokens the Material widgets draw with until popTokens(), with `look` (default: the enclosing scope's
+/// look()). Both must outlive the scope.
 void pushTokens(const SkinTokens& t);
+void pushTokens(const SkinTokens& t, const material::MaterialLook& look);
 void popTokens();
 /// How many pushTokens() scopes are open (MaterialSkin::scopeDepths()).
 [[nodiscard]] std::size_t tokenDepth();
@@ -58,6 +68,11 @@ void restoreTokenDepth(std::size_t depth);
 /// inputUnderlineWidth, or `rest` when inputUnderline is off.
 [[nodiscard]] float focusedIndicatorWidth(float rest);
 
+/// A disabled control's content color (onSurface at look().disabledContentOpacity) and its container's
+/// (disabledContainerOpacity).
+[[nodiscard]] Color disabledContent();
+[[nodiscard]] Color disabledContainer();
+
 } // namespace imlui::md
 
 module :private;
@@ -66,7 +81,12 @@ namespace imlui::md {
 
 namespace {
 
-std::vector<const SkinTokens*> tokenStack; // main thread only, like all ImGui code
+/// A pushTokens() scope: its tokens and its look.
+struct MaterialTokenScope {
+    const SkinTokens* tokens;
+    const material::MaterialLook* look;
+};
+std::vector<MaterialTokenScope> tokenStack; // main thread only, like all ImGui code
 
 /// Material's paddingX, the scale of controlPadding().
 constexpr float materialPaddingX = 24.0f;
@@ -75,10 +95,16 @@ constexpr float materialPaddingX = 24.0f;
 
 const SkinTokens& tokens() {
     static const SkinTokens defaults = material::tokens();
-    return tokenStack.empty() ? defaults : *tokenStack.back();
+    return tokenStack.empty() ? defaults : *tokenStack.back().tokens;
 }
 
-void pushTokens(const SkinTokens& t) { tokenStack.push_back(&t); }
+const material::MaterialLook& look() {
+    static const material::MaterialLook defaults{};
+    return tokenStack.empty() ? defaults : *tokenStack.back().look;
+}
+
+void pushTokens(const SkinTokens& t) { tokenStack.push_back({&t, &look()}); }
+void pushTokens(const SkinTokens& t, const material::MaterialLook& l) { tokenStack.push_back({&t, &l}); }
 
 void popTokens() {
     if (!tokenStack.empty()) tokenStack.pop_back();
@@ -133,5 +159,8 @@ float focusedIndicatorWidth(float rest) {
     const SkinTokens& t = tokens();
     return t.inputUnderline ? dp(t.inputUnderlineWidth) : rest;
 }
+
+Color disabledContent() { return theme().scheme.onSurface.withAlpha(look().disabledContentOpacity); }
+Color disabledContainer() { return theme().scheme.onSurface.withAlpha(look().disabledContainerOpacity); }
 
 } // namespace imlui::md

@@ -85,7 +85,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
     if (!f.outlined) {
         // The active indicator: 1dp at rest, inputUnderlineWidth focused (unless inputUnderline is off).
         float lineH = focused ? focusedIndicatorWidth(dp(1)) : dp(1);
-        Color lc = dis ? s.onSurface.withAlpha(0.38f)
+        Color lc = dis ? disabledContent()
                        : (focused || error ? accent : (hovered ? s.onSurface : s.onSurfaceVariant));
         draw::fillRoundRect(dl, {p.x, q.y - lineH}, q, 0.0f, lc);
     }
@@ -106,7 +106,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         const float y = floats ? restY + (topY - restY) * labelT : restY;
         float x = f.inputX;
         if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + controlPadding(16)) - f.inputX) * labelT;
-        Color lc = dis ? s.onSurface.withAlpha(0.38f) : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
+        Color lc = dis ? disabledContent() : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
         if (!floats) lc = lc.withAlpha(lc.a * (1.0f - labelT));
         float tw = fnt->CalcTextSizeA(size, draw::hugeExtent, 0.0f, label.data(), label.data() + label.size()).x;
         if (f.outlined && labelT > 0.0f) {
@@ -119,7 +119,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
     // strokeWidth at rest, inputUnderlineWidth focused (unless inputUnderline is off); 0: no outline.
     const float th = !f.outlined ? 0.0f : (focused ? focusedIndicatorWidth(strokeWidth()) : strokeWidth());
     if (th > 0.0f) {
-        Color bc = dis ? s.onSurface.withAlpha(0.12f)
+        Color bc = dis ? disabledContainer()
                        : (error ? s.error : (focused ? s.primary : (hovered ? s.onSurface : s.outline)));
         if (labelGapX1 > labelGapX0) {
             // Border with a notch where the floating label sits.
@@ -137,7 +137,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         }
     }
 
-    const Color ic = dis ? s.onSurface.withAlpha(0.38f) : s.onSurfaceVariant;
+    const Color ic = dis ? disabledContent() : s.onSurfaceVariant;
     if (showsIcon(leadingIcon))
         draw::drawIcon(dl, leadingIcon, {p.x + dp(12) + dp(12), p.y + (multiline ? dp(28) : f.h * 0.5f)}, 24.0f, ic);
     if (showsIcon(trailingIcon))
@@ -154,14 +154,14 @@ void drawFieldBackground(const widgets::field::FieldFrame& f, bool focused, bool
     draw::fillRoundRect(dl, f.p, q, rnd, dis ? s.onSurface.withAlpha(0.04f) : s.surfaceContainerHighest,
                         ImDrawFlags_RoundTop);
     if (hovered && !focused && !dis)
-        draw::fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
+        draw::fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(look().hoverOpacity), ImDrawFlags_RoundTop);
 }
 
 void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool dis) {
     if (text.empty()) return;
     const Scheme& s = widgets::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    Color c = dis ? s.onSurface.withAlpha(0.38f) : (error ? s.error : s.onSurfaceVariant);
+    Color c = dis ? disabledContent() : (error ? s.error : s.onSurfaceVariant);
     dl->PushClipRect(at, {at.x + w, at.y + dp(20)}, true);
     draw::drawText(dl, TextStyle::BodySmall, {at.x + controlPadding(16), at.y + dp(4)}, c, text);
     dl->PopClipRect();

@@ -75,7 +75,7 @@ bool listItem(const char* id, const ListItemOptions& o) {
     float st = motion::animate(iid + 3, o.selected ? 1.0f : 0.0f, 18.0f);
     if (st > 0.01f) {
         // Disabled: the disabled container, faded in with its own (12%) alpha like the enabled one (navigationItem).
-        const Color sel = dis ? widgets::disabledContainer() : s.secondaryContainer;
+        const Color sel = dis ? md::disabledContainer() : s.secondaryContainer;
         draw::fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, sel.withAlpha(sel.a * st));
     }
     if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
@@ -83,8 +83,8 @@ bool listItem(const char* id, const ListItemOptions& o) {
     const float cy = p.y + h * 0.5f;
     const float pad = controlPadding(16);
     float x = p.x + pad;
-    Color fg = dis ? widgets::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
-    Color sub = dis ? widgets::disabledContent() : s.onSurfaceVariant;
+    Color fg = dis ? md::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
+    Color sub = dis ? md::disabledContent() : s.onSurfaceVariant;
     if (showsIcon(o.leadingIcon)) {
         draw::drawIcon(dl, o.leadingIcon, {x + dp(12), cy}, 24.0f, o.selected ? fg : sub);
         x += dp(24) + dp(16);
@@ -128,7 +128,7 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     const float rnd = dp(widgets::shape().medium);
     if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
     const float cy = p.y + h * 0.5f;
-    const Color fg = dis ? widgets::disabledContent() : s.onSurface;
+    const Color fg = dis ? md::disabledContent() : s.onSurface;
     const float pad = controlPadding(16);
     // The title and supporting text end 16dp before the expand icon, cut with an ellipsis.
     const float room = w - 2.0f * pad - dp(24) - dp(16);
@@ -136,9 +136,9 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     draw::drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, lines.headline}, room, fg, title);
     if (two)
         draw::drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, lines.supporting}, room,
-                          dis ? widgets::disabledContent() : s.onSurfaceVariant, supporting);
+                          dis ? md::disabledContent() : s.onSurfaceVariant, supporting);
     draw::drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
-                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
+                   dis ? md::disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;
 }
