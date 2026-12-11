@@ -443,6 +443,19 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
+    // tokensOf(design) -> { { name, kind, skin, min, max, choices, doc, default = { light, dark }, value }, ... }: the
+    // tokens design `design` (nil: the theme's) takes, the shared ones then its skin's (imlui.lua.theme_table's
+    // pushTokenList()).
+    {"tokensOf",
+     [](lua::State* state) -> int {
+         const std::string design = lua::type(state, 1) == lua::Type::String ? std::string{lua::tostring(state, 1)}
+                                    : lua::isnoneornil(state, 1)             ? theme().design
+                                                                             : std::string{};
+         if (design.empty() || !skinOf(design))
+             lua::error(state, std::format("tokensOf: unknown design '{}'", toDisplayString(state, 1)));
+         pushTokenList(state, design);
+         return 1;
+     }},
     // designFollowsSystem(name) -> whether design `name` (nil: the default design) gives a theme with no `dark` the
     // OS's mode (its default mode "system"): ui.__systemColors makes such a theme again when the OS's mode changes.
     {"designFollowsSystem",

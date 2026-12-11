@@ -353,8 +353,8 @@ doesn't depend on `Engine`.
   ```
 
   It checks the folder the test host writes (`imlui_smoke_host_lua_definitions`, `build/<preset>/tests/lua-definitions/`),
-  so the hand-written `src/resources/definitions/imlui.lua` is checked next to the generated `types.lua` it refers to
-  (the element classes, the enums): alone it would report those as undefined, and a field declared in both is a
+  so the hand-written `src/resources/definitions/imlui.lua` is checked next to the generated `types.lua` and
+  `skin_tokens.lua` it refers to (the element classes, the enums): alone it would report those as undefined, and a field declared in both is a
   `duplicate-doc-field`. `cmake/ImluiLuaCheck.cmake` defines it, only when imlui is the top-level project with its
   tests; it's skipped when `lua-language-server` isn't found (on `PATH`, or `-DIMLUI_LUA_LANGUAGE_SERVER=<exe>`).
   Then it runs the editor plugin there (`plugin.lua`) in the language server: `tests/lua_check_ids.cmake` checks the

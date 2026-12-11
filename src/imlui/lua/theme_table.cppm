@@ -69,6 +69,14 @@ std::optional<std::string> colorSpecAt(lua::State* state, int i, std::string& pr
 
 /// Pushes { primary = "#RRGGBB", ... } for `s`.
 void pushScheme(lua::State* state, const Scheme& s);
+
+/// Pushes the tokens design `design` (a registered one) takes, as `tokensOf(design)` gives them: the shared ones, then
+/// its skin's (Design::skinTokens), each `{ name, kind = "number" | "boolean" | "enum" | "color", skin = <the skin's
+/// name, nil for a shared one>, min, max (a number's), choices (an enum's), doc, default = { light = v, dark = v },
+/// value = v }`: `default` what a theme with the design and no `tokens` of its own has in each mode (themeFor()),
+/// `value` the theme in effect's when its design is `design` (else nil). Colors as "#RRGGBBAA", an enum as its choice's
+/// name.
+void pushTokenList(lua::State* state, std::string_view design);
 /// pushScheme() of the current theme's scheme (`ui.scheme()`). The table is built once per theme
 /// (themeGeneration()) and kept in the registry; each call pushes a copy of it, so a script that changes the table
 /// it got changes nothing the next call returns.
@@ -486,6 +494,99 @@ void pushScheme(lua::State* state, const Scheme& s) {
         lua::pushstring(state, r.name);
         lua::pushstring(state, toHex(s.*r.member));
         lua::rawset(state, -3);
+    }
+}
+
+namespace {
+
+/// The values of every token of `t`'s design, in pushTokenList()'s order: the shared ones (designTokens()), then its
+/// skin's (resolveSkinTokens()).
+std::vector<TokenValue> listedTokenValues(const Theme& t, const TokenSchema* schema) {
+    std::vector<TokenValue> out;
+    const SkinTokens shared = designTokens(t);
+    for (const TokenField<SkinTokens>& f : sharedTokenFields())
+        out.push_back(tokenValueOf(f.spec, f.get(shared)));
+    if (schema) {
+        const std::vector<TokenResolved> values = resolveSkinTokens(t);
+        for (std::size_t i = 0; i < schema->specs.size() && i < values.size(); ++i)
+            out.push_back(tokenValueOf(schema->specs[i], values[i]));
+    }
+    return out;
+}
+
+void pushTokenValue(lua::State* state, const TokenValue& v) {
+    if (const float* f = std::get_if<float>(&v))
+        lua::pushnumber(state, static_cast<double>(*f));
+    else if (const bool* b = std::get_if<bool>(&v))
+        lua::pushboolean(state, *b);
+    else
+        lua::pushstring(state, std::get<std::string>(v));
+}
+
+std::string_view tokenKindName(TokenKind kind) {
+    switch (kind) {
+    case TokenKind::Number: return "number";
+    case TokenKind::Bool: return "boolean";
+    case TokenKind::Enum: return "enum";
+    case TokenKind::Color: return "color";
+    }
+    return "number";
+}
+
+} // namespace
+
+void pushTokenList(lua::State* state, std::string_view design) {
+    const Design& d = designFor(design);
+    const TokenSchema* schema = d.skinTokens;
+    std::vector<std::pair<const TokenSpec*, std::string_view>> specs; // each with its skin ("" shared)
+    for (const TokenSpec& spec : sharedTokenSpecs())
+        specs.emplace_back(&spec, std::string_view{});
+    if (schema)
+        for (const TokenSpec& spec : schema->specs)
+            specs.emplace_back(&spec, schema->skin);
+    const std::vector<TokenValue> light = listedTokenValues(themeFor(design, false), schema);
+    const std::vector<TokenValue> dark = listedTokenValues(themeFor(design, true), schema);
+    const bool current = theme().design == design;
+    const std::vector<TokenValue> now = current ? listedTokenValues(theme(), schema) : std::vector<TokenValue>{};
+    lua::createtable(state, static_cast<int>(specs.size()), 0);
+    for (std::size_t i = 0; i < specs.size(); ++i) {
+        const auto& [spec, skin] = specs[i];
+        lua::createtable(state, 0, 9);
+        lua::pushstring(state, spec->name);
+        lua::setfield(state, -2, "name");
+        lua::pushstring(state, tokenKindName(spec->kind));
+        lua::setfield(state, -2, "kind");
+        if (!skin.empty()) {
+            lua::pushstring(state, skin);
+            lua::setfield(state, -2, "skin");
+        }
+        if (spec->kind == TokenKind::Number) {
+            lua::pushnumber(state, static_cast<double>(spec->min));
+            lua::setfield(state, -2, "min");
+            lua::pushnumber(state, static_cast<double>(spec->max));
+            lua::setfield(state, -2, "max");
+        }
+        if (spec->kind == TokenKind::Enum) {
+            lua::createtable(state, static_cast<int>(spec->choices.size()), 0);
+            for (std::size_t c = 0; c < spec->choices.size(); ++c) {
+                lua::pushstring(state, spec->choices[c]);
+                lua::rawseti(state, -2, static_cast<lua::Integer>(c + 1));
+            }
+            lua::setfield(state, -2, "choices");
+        }
+        lua::pushstring(state, spec->doc);
+        lua::setfield(state, -2, "doc");
+        lua::createtable(state, 0, 2);
+        pushTokenValue(state, light[i]);
+        lua::setfield(state, -2, "light");
+        pushTokenValue(state, dark[i]);
+        lua::setfield(state, -2, "dark");
+        lua::setfield(state, -2, "default");
+        if (current) {
+            pushTokenValue(state, now[i]);
+            lua::setfield(state, -2, "value");
+        }
+        lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
     }
 }
 

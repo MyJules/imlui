@@ -1368,7 +1368,8 @@ opening a window, after `main()` registered its types. So it works from CI and f
 writes no paths. A relative `<dir>` is relative to the current folder; it is created when missing. A file whose
 content didn't change isn't written again. The C++ side, for tests and hosts of their own:
 `engine.writeLuaDefinitions(dir)`, or from module `imlui.types.lua_definitions`, `luaTypeDefinitions(registry)` (the
-text of `types.lua`) and `writeLuaDefinitions(registry, dir, prelude)`.
+text of `types.lua`), `luaSkinTokenDefinitions(schemas)` (the text of `skin_tokens.lua`) and
+`writeLuaDefinitions(registry, dir, prelude)`.
 
 As a build step, with `cmake/ImluiLuaDefinitions.cmake` (included with imlui, like `ImluiResources.cmake`):
 
@@ -1392,13 +1393,14 @@ it ignores. Its first line (a `//` comment, which the language server accepts) m
 every configure while that line is there. Delete the line to keep your own edits; a `.luarc.json` without it is never
 touched, and configuring warns with the path to add.
 
-**The files.** Three Lua files: two of definitions (stubs and `---@` comments), deterministic (types sorted by name,
+**The files.** Four Lua files: three of definitions (stubs and `---@` comments), deterministic (types sorted by name,
 members in declaration order, so they can be committed and diffed), and the editor plugin.
 
 | File | What |
 |---|---|
 | `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element<Self>` (the common props; `Element` alone is any element), `ElementProps<Self>` (what every constructor takes: the common props and the children; `Self`, the element's class, is the `self` of their bindings and handlers), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
 | `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps<Gauge>` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element<Gauge>` (the element table: properties, handlers, methods; `<Gauge>` types the `self` of the common props' bindings and handlers, so `onHoverChanged = function(self) self.value = 0 end` gets `self: Gauge`), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
+| `skin_tokens.lua` | Generated from the linked skins' token schemas (`tokenSchemas()`, see [Tokens](theming.md#tokens)): more `ThemeTokens` fields, one per token a skin declares, typed by its kind (`Color` for a color) and documented with its skin, range or choices and doc, so a theme's and a design's `tokens` complete `neutralStroke1` or `hoverOpacity` too. The language server merges them with the shared tokens' class in `imlui.lua`. |
 | `plugin.lua` | A LuaLS plugin that declares the app-level element ids of the scripts (**Element ids** below). Hand-written, shipped as `imlui:/definitions/plugin.lua` (`src/resources/definitions/plugin.lua`) and copied as it is. Not loaded at run time. |
 
 ```lua

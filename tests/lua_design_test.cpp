@@ -3,9 +3,9 @@
 // design's mode section -> theme), the mode sections (`modes`) and the default mode (`dark`, "system" included), a
 // design is a snapshot of its base and never its own ancestor, a Lua design can't take a C++ design's name and a C++
 // skin registered later takes the Lua design's, every error message (a fatal one registers nothing, a field's is
-// reported and skipped), schemeFor and designs(), a design on Fluent keeps Fluent's skin instance and draws with its
-// tokens, re-registering the design in effect applies the theme again, relative and system font names, and themeFor()
-// in C++.
+// reported and skipped), schemeFor, designs() and tokensOf(), a design on Fluent keeps Fluent's skin instance and draws
+// with its tokens, re-registering the design in effect applies the theme again, relative and system font names, and
+// themeFor() in C++.
 #include <gtest/gtest.h>
 
 import std;
@@ -425,6 +425,45 @@ TEST_F(LuaDesignTest, SchemeForAndDesigns) {
     const std::vector<DesignName> names = designNames();
     EXPECT_TRUE(std::ranges::any_of(names, [](const DesignName& d) { return d.name == "ocean"; }));
     EXPECT_FALSE(std::ranges::contains(skinNames(), std::string{"ocean"}));
+}
+
+// tokensOf(design) lists every token the design takes, the shared ones then its skin's, each with its kind, range
+// or choices, doc and default per mode (colors as "#RRGGBBAA"); `value` is there only for the theme's design.
+TEST_F(LuaDesignTest, TokensOfListsTheDesignsTokens) {
+    run(R"(registerDesign("contrast", { base = "fluent", tokens = { controlHeight = 40 },
+                                        modes = { dark = { tokens = { neutralStroke1 = "#FFFFFF" } } } }))");
+    applyTheme(R"(theme { design = "contrast", dark = true, tokens = { neutralForeground1 = "#FFFF00" } })");
+    run(R"(
+        local list = tokensOf("contrast")
+        local byName = {}
+        for _, t in ipairs(list) do
+            assert(byName[t.name] == nil, "listed once: " .. t.name)
+            byName[t.name] = t
+        end
+        assert(list[1].skin == nil, "the shared tokens come first")
+        local h = byName.controlHeight
+        assert(h.kind == "number" and h.skin == nil and h.min < h.max and #h.doc > 0)
+        assert(h.default.light == 40 and h.default.dark == 40 and h.value == 40)
+        assert(byName.buttonFill.kind == "enum" and byName.buttonFill.choices[1] == "filled")
+        local s = byName.neutralStroke1
+        assert(s.kind == "color" and s.skin == "fluent")
+        assert(s.default.dark == "#FFFFFFFF", s.default.dark)
+        assert(s.default.light ~= "#FFFFFFFF" and s.default.light:match("^#%x%x%x%x%x%x%x%x$"), s.default.light)
+        assert(byName.neutralForeground1.value == "#FFFF00FF", byName.neutralForeground1.value)
+        assert(byName.hoverOpacity == nil, "Material's tokens aren't Fluent's")
+        assert(ui.tokensOf == tokensOf)
+    )");
+    run(R"(
+        local m = {}
+        for _, t in ipairs(tokensOf("material")) do m[t.name] = t end
+        assert(m.hoverOpacity.skin == "material" and m.hoverOpacity.value == nil, "not the theme's design")
+        assert(math.abs(m.hoverOpacity.default.light - 0.08) < 1e-6)
+        assert(m.ripple.kind == "boolean" and m.ripple.default.dark == true)
+        assert(m.neutralStroke1 == nil)
+        local current = tokensOf()
+        assert(#current == #tokensOf("contrast"), "nil: the theme's design")
+    )");
+    EXPECT_NE(error("tokensOf('nope')").find("tokensOf: unknown design 'nope'"), std::string::npos);
 }
 
 // A design on Fluent draws with FluentSkin, the same instance as "fluent" itself, with the design's tokens and brand.

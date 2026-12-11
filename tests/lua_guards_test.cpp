@@ -301,8 +301,9 @@ TEST_F(LuaGuardsTest, TextSizeChecksItsArgument) {
               std::string::npos);
 }
 
-// The design functions check their arguments: registerDesign raises for a name that isn't a string (natively) and returns
-// the error of any other problem with the call; designs() and designFollowsSystem() take anything.
+// The design functions check their arguments: registerDesign raises for a name that isn't a string (natively) and
+// returns the error of any other problem with the call; designs() and designFollowsSystem() take anything; tokensOf()
+// takes a design's name or nil.
 TEST_F(LuaGuardsTest, DesignFunctionsCheckTheirArguments) {
     EXPECT_NE(m_h.run("ui.native.registerDesign(nil, {})").find("registerDesign expects a design name"),
               std::string::npos);
@@ -314,6 +315,9 @@ TEST_F(LuaGuardsTest, DesignFunctionsCheckTheirArguments) {
     run("assert(type(ui.native.designs(1, 2)) == 'table')");
     run("assert(ui.native.designFollowsSystem() == false and ui.native.designFollowsSystem({}) == false)");
     run("assert(ui.native.designFollowsSystem('nope') == false)");
+    EXPECT_NE(m_h.run("ui.native.tokensOf(5)").find("tokensOf: unknown design '5'"), std::string::npos);
+    EXPECT_NE(m_h.run("ui.native.tokensOf({})").find("tokensOf: unknown design"), std::string::npos);
+    run("assert(#ui.native.tokensOf('material') > 0 and #ui.native.tokensOf() > 0)");
     luaui::clearLuaDesigns();
 }
 
