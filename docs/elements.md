@@ -1924,13 +1924,20 @@ A clickable text link (`bodyLarge`) that opens a URL in the browser. For a link 
 
 ### Divider / Separator
 
-A 1dp `outlineVariant` line across the available width. `Separator` extends `Divider` with an optional label.
+A 1dp `outlineVariant` line across the available width (Fluent: `neutralStroke2`), or with `vertical` a 1dp wide
+line down its height, between the items of a `Row`. `Separator` extends `Divider` with an optional label.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule. |
+| `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
+| `vertical` | bool | `false` | A vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
 | `width` | size | `0` (fill) | *Raw.* The plain rule's width. |
-| `text` | string | `""` | **`Separator` only.** Positional. With text, a labeled separator: the text in `titleSmall` `onSurfaceVariant` followed by a rule (the insets don't apply). |
+| `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed, or fill / fill minus like every size (a `Row` doesn't stretch it to its own height: give it the row's). |
+| `text` | string | `""` | **`Separator` only.** Positional. With text, a labeled separator: the text in `titleSmall` `onSurfaceVariant` followed by a rule (the insets and `vertical` don't apply). |
+
+```lua
+Row { spacing = 12, Text { "Draft" }, Divider { vertical = true, height = 20 }, Text { "Saved" } }
+```
 
 ### Spacer
 

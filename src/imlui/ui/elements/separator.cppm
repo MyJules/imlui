@@ -16,7 +16,7 @@ export namespace imlui {
 
 /// A Divider with an optional label: with text, the text in titleSmall onSurfaceVariant followed by a rule.
 ///
-/// Props:   Divider's, and text = "" (positional; the insets apply to the plain rule only)
+/// Props:   Divider's, and text = "" (positional; the insets and `vertical` apply to the plain rule only)
 class Separator final : public Divider {
 public:
     static void declare(TypeBuilder<Separator>& type);
@@ -44,7 +44,10 @@ void Separator::declare(TypeBuilder<Separator>& type) {
              "`Separator { \"Advanced\" }` sets `text`. Without text, a plain `Divider`.")
         .extends<Divider>()
         .docMember("inset", "The start inset (dp) of the plain rule; not applied with `text`.")
-        .docMember("insetEnd", "The end inset (dp) of the plain rule; not applied with `text`.");
+        .docMember("insetEnd", "The end inset (dp) of the plain rule; not applied with `text`.")
+        .docMember("vertical", "A vertical plain rule (`Divider`'s); not applied with `text`.")
+        // A labeled one fills the width across, vertical or not (`vertical` is the plain rule's).
+        .fillsWidthWhen([](const Separator& s) { return !s.vertical() || !s.text().empty(); });
     type.property("text", &Separator::text, &Separator::setText)
         .doc("The label; `\"\"`: a plain rule. The positional value: `Separator { \"Advanced\" }`.")
         .defaultProperty("text");

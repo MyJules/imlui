@@ -185,6 +185,9 @@ public:
     // Dividers, tables and charts
     virtual void divider(float insetStart, float insetEnd, float width) const = 0;
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const = 0;
+    /// A vertical divider `height` high (the Divider element's `vertical`), inset from the top and the bottom (dp).
+    virtual void verticalDivider(float insetTop, float insetBottom, float height) const = 0;
+    [[nodiscard]] virtual ImVec2 verticalDividerSize(float height) const = 0;
     virtual void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const = 0;
     /// `align`: the text's place across the cell (0 start, 0.5 center, 1 end).
     virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const = 0;

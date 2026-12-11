@@ -596,6 +596,33 @@ TEST_F(LayoutTest, CardsAndGridCellsAreTheirChildrensBox) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A vertical Divider is 1dp wide and its `height` high (unset: 24dp; a fill: the room below it), and doesn't fill a
+// Row's width as a horizontal one does: the items after it follow it.
+TEST_F(LayoutTest, VerticalDivider) {
+    run(R"(
+        root = Column {
+            Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 }, Last { id = "unset", Divider { vertical = true } },
+                  Probe { id = "b", w = 30, h = 10 } },
+            Last { id = "fixed", Divider { vertical = true, height = 40, inset = 4 } },
+            Column { height = 100, Last { id = "fill", Divider { vertical = true, height = -1 } } },
+        })");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(lastSize("unset").x, 1.0f);
+    EXPECT_FLOAT_EQ(lastSize("unset").y, 24.0f);
+    EXPECT_FLOAT_EQ(probe("b").pos().x - probe("a").pos().x, 30.0f + 8.0f + 1.0f + 8.0f);
+    EXPECT_FLOAT_EQ(lastSize("fixed").x, 1.0f);
+    EXPECT_FLOAT_EQ(lastSize("fixed").y, 40.0f);
+    EXPECT_GT(lastSize("fill").y, 24.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+
+    // A Separator's `vertical` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
+    run(R"(root = Row { width = 300, spacing = 0, Separator { "Label", vertical = true },
+                        Probe { id = "mid", w = 30, h = 10 }, Spacer { fill = true } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_NEAR(probe("mid").pos().x, ImGui::GetStyle().WindowPadding.x + (300.0f - 30.0f) / 2.0f, 1.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------ Row
 
 TEST_F(LayoutTest, RowSpacingAlignAndDefaults) {
@@ -2078,7 +2105,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             ProgressBar { value = 0.5 }, ProgressBar { fillWidth = true }, ProgressBar { width = 100 },
             CircularProgress { value = 0.3 }, CircularProgress { size = 30 },
             BusyIndicator {}, BusyIndicator { running = false, size = 20 },
-            Divider {}, Divider { width = 120 }, Separator {},
+            Divider {}, Divider { width = 120 }, Separator {}, Divider { vertical = true },
+            Divider { vertical = true, height = 40, inset = 4, insetEnd = 2 },
             TextField { label = "Name" }, TextField { width = 200, supportingText = "Help" },
             TextField { password = true, variant = "outlined" }, TextArea { label = "Notes" }, TextArea { height = 30 },
             Slider {}, Slider { width = 150 },

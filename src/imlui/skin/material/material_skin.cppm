@@ -143,6 +143,8 @@ public:
     void tooltip(std::string_view s, TooltipAppearance appearance) const override;
     void divider(float insetStart, float insetEnd, float width) const override;
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
+    void verticalDivider(float insetTop, float insetBottom, float height) const override;
+    [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
     void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
     void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const override;
@@ -590,6 +592,14 @@ void MaterialSkin::divider(float insetStart, float insetEnd, float width) const 
 ImVec2 MaterialSkin::dividerSize(float width) const {
     const TokenScope scope{tokens()};
     return md::dividerSize(width);
+}
+void MaterialSkin::verticalDivider(float insetTop, float insetBottom, float height) const {
+    const TokenScope scope{tokens()};
+    md::verticalDivider(insetTop, insetBottom, height);
+}
+ImVec2 MaterialSkin::verticalDividerSize(float height) const {
+    const TokenScope scope{tokens()};
+    return md::verticalDividerSize(height);
 }
 void MaterialSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
     const TokenScope scope{tokens()};

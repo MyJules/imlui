@@ -673,6 +673,12 @@ std::vector<Control> controls() {
         {"divider",
          [](const Skin& s, Args& a) { s.divider(a.on ? 16.0f : 0.0f, a.on ? 8.0f : 0.0f, resolvedWidth(a.width)); },
          [](const Skin& s, const Args& a) { return s.dividerSize(resolvedWidth(a.width)); }});
+    // Vertical: the Divider element passes its resolved height (its `height`, or 24dp), never 0 or -1.
+    out.push_back({"divider vertical",
+                   [](const Skin& s, Args& a) {
+                       s.verticalDivider(a.on ? 8.0f : 0.0f, a.on ? 4.0f : 0.0f, a.width > 0.0f ? a.width : dp(24));
+                   },
+                   [](const Skin& s, const Args& a) { return s.verticalDividerSize(a.width > 0.0f ? a.width : dp(24)); }});
     out.push_back({"chart", [](const Skin& s, Args& a) { s.chart("##chart", chartValues, chartOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.chartSize(chartOptions(a)); }});
     constexpr std::array<std::pair<CaptionButton, const char*>, 4> captions{{{CaptionButton::Minimize, "minimize"},
@@ -1813,7 +1819,7 @@ constexpr std::string_view switchPage = R"(
             Row { id = "k_Row", Text { id = "k_Text", "Text" }, Label { id = "k_Label", text = "Label" },
                   Icon { id = "k_Icon", name = "home" }, Link { id = "k_Link", text = "Link" }, Spacer { id = "k_Spacer" },
                   Rectangle { id = "k_Rectangle", width = 20, height = 20 }, Separator { id = "k_Separator" } },
-            Divider { id = "k_Divider" },
+            Divider { id = "k_Divider" }, Row { Text { "a" }, Divider { vertical = true }, Text { "b" } },
             Row { Button { id = "k_Button", text = "Button" }, IconButton { id = "k_IconButton", icon = "add" },
                   Checkbox { id = "k_Checkbox", text = "Check" }, Switch { id = "k_Switch", text = "Switch" },
                   RadioGroup { id = "k_RadioGroup", model = { "a", "b" } }, RadioButton { id = "k_RadioButton", text = "r" },

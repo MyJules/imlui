@@ -1,4 +1,4 @@
-// Material's plain tooltip and divider.
+// Material's plain tooltip and divider (horizontal and vertical).
 export module imlui.skin.material.divider;
 
 import std;
@@ -25,6 +25,10 @@ void tooltip(std::string_view s);
 void divider(float insetStart = 0.0f, float insetEnd = 0.0f, float width = 0.0f);
 /// The size of divider() `width` wide.
 [[nodiscard]] ImVec2 dividerSize(float width);
+/// 1dp outlineVariant line down `height`, inset from the top and the bottom (dp).
+void verticalDivider(float insetTop, float insetBottom, float height);
+/// The size of verticalDivider() `height` high: 1dp wide.
+[[nodiscard]] ImVec2 verticalDividerSize(float height);
 
 } // namespace imlui::md
 
@@ -66,6 +70,16 @@ void divider(float insetStart, float insetEnd, float width) {
     const float w = width > 0.0f ? width : layout::availableWidth();
     ImGui::Dummy(dividerSize(w));
     draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y,
+                widgets::scheme().outlineVariant, dp(1));
+}
+
+ImVec2 verticalDividerSize(float height) { return {dp(1), std::max(0.0f, height)}; }
+
+void verticalDivider(float insetTop, float insetBottom, float height) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 size = verticalDividerSize(height);
+    ImGui::Dummy(size);
+    draw::vLine(ImGui::GetWindowDrawList(), p.x, p.y + dp(insetTop), p.y + size.y - dp(insetBottom),
                 widgets::scheme().outlineVariant, dp(1));
 }
 
