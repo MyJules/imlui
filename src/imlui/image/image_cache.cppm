@@ -681,8 +681,9 @@ bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded) {
     std::optional<AtlasRect> slot;
     for (const auto& p : m_pages) {
         const ImTextureData& t = *p->texture;
-        // A page the backend made again after its device was lost has nothing to make it from (clear() drops it).
-        if (t.Status == ImTextureStatus_WantCreate && !t.Pixels) continue;
+        // A page the backend destroyed (its device was lost), or made again with nothing to make it from: clear() drops
+        // it before the next frame.
+        if (t.Status == ImTextureStatus_Destroyed || (t.Status == ImTextureStatus_WantCreate && !t.Pixels)) continue;
         if ((slot = p->allocate(width, height, frame))) {
             page = p.get();
             break;

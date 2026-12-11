@@ -1703,7 +1703,11 @@ into shared textures:
   while an upload waits: an image put into it writes its slot and gutter there and queues the slot's rect
   (`ImTextureDataQueueUpload`; on a page not created yet, the creation uploads it). `collect()` frees the buffer once
   the backend's status is OK, as it frees an image's own pixels. So 1 MiB is held for a frame per page that got new
-  images, and none after (the headless harness's `keepTextures` copy applies the update rects to what it kept).
+  images, and none after (the headless harness's `keepTextures` copy applies the update rects to what it kept). This
+  relies on the renderer uploading the `Updates` rects, not their bounding box (`UpdateRect`): the buffer is zero
+  between two slots queued in the same frame. imlui's two renderers do; several stock ImGui backends
+  (`imgui_impl_sdlgpu3`, `imgui_impl_dx12`, `imgui_impl_vulkan`) upload the bounding box, so a new renderer must
+  upload the rects, or the atlas must be turned off for it.
 - **Slot reuse.** A slot freed by an image that goes (evicted, idle, trimmed, refreshed) is used again only two frames
   after the frame it was freed in: draw lists of that frame and the one before may still sample it, the rule a
   released texture follows (it is destroyed after the next frame).
