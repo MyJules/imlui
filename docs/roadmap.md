@@ -221,6 +221,9 @@ Three findings, in the order the work goes:
    `SDL_ConvertSurface` from `SDL_SetWindowIcon` and the Windows cursor code), and the joystick core Dear ImGui's
    SDL backend asks for. Android and Emscripten had the dynamic API off already, and Android already built with a
    section per function.
+   *Then, done*: every target, not only SDL, with a section per function, and safe identical-code folding
+   ([Architecture](architecture.md#binary-size)): `imlui_smoke_host` 8.72 → 8.23 MB (Dear ImGui -233 KB, the core
+   -136 KB, spdlog -81 KB). With steps 1 and 2, 11.07 → 8.23 MB (-2.84 MB, -26%).
 3. **Optional features.** Major features become add-on targets like the skins: their own folder and target, an app
    names the ones it uses (`imlui_add_app(... FEATURES ...)`), and each registers its elements and Lua functions
    only when linked, so an unused one is neither linked nor packed. The core never imports a feature; a script that

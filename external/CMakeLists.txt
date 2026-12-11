@@ -73,8 +73,9 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events, GPU
 # (Direct3D 12, Vulkan and Metal, as the platform has them) and the file dialogs (src/wrap/file_dialogs.cppm). The other
 # subsystems (audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off; their
-# functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none). Built without its dynamic API and
-# with a section per function (below), so a program links only the SDL code it reaches: about 1.1 MB instead of 1.7.
+# functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none). Built without its dynamic API
+# (below) and with a section per function (cmake/ImluiSections.cmake), so a program links only the SDL code it
+# reaches: about 1.1 MB instead of 1.7.
 # Android: the same options. SDL's Android core (src/core/android) is always built, and guards the JNI callbacks of
 # the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio); OpenGL ES (SDL_OPENGLES, on
 # by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU one. SDL's Java side
@@ -118,11 +119,9 @@ else()
     # -Wthread-safety and makes three internal lock variables non-static. Already off on Android and Emscripten.
     # What it costs: the SDL3_DYNAMIC_API environment variable can't swap in another SDL library at run time.
     target_compile_definitions(SDL3-static PRIVATE SDL_THREAD_SAFETY_ANALYSIS)
-    # A section per function and per variable, so the linker drops the functions nothing calls, not only whole
-    # files: without them SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths
-    # (and through them the blitters, pixel conversion and the 2D renderer) as soon as any window function is used.
-    # The Android toolchain already passes both (cmake/toolchains/android-clang.cmake).
-    target_compile_options(SDL3-static PRIVATE -ffunction-sections -fdata-sections)
+    # Its files get a section per function like every target here (cmake/ImluiSections.cmake): without that
+    # SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths (and through them
+    # the blitters, pixel conversion and the 2D renderer) as soon as any window function is used.
     set_target_properties(SDL3_Headers PROPERTIES SYSTEM ON EXPORT_NAME ext_sdl3_headers)
     # The generated SDL_revision.h first, as SDL's own target has it.
     set(sdl_build_include ${CMAKE_CURRENT_BINARY_DIR}/SDL/include-revision ${CMAKE_CURRENT_SOURCE_DIR}/SDL/include)
@@ -179,6 +178,9 @@ elseif(EMSCRIPTEN)
     target_link_options(imlui_ext_imgui INTERFACE
         -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
 endif()
+# The linker dropping the functions nothing reaches (cmake/ImluiSections.cmake), for every program, an app's included:
+# every one links Dear ImGui.
+target_link_options(imlui_ext_imgui INTERFACE ${IMLUI_SECTION_LINK_OPTIONS})
 # Third-party code is not ours to scan for modules.
 set_target_properties(imlui_ext_imgui PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui)
 add_library(ext::imgui ALIAS imlui_ext_imgui)
