@@ -337,7 +337,9 @@ doesn't depend on `Engine`.
   - **What the `tidy` target does about it.** Every file runs through `cmake/ImluiTidyFile.cmake`: a finding (or
     any other failure) fails the target, and a crash (an access violation or a segmentation fault) prints a warning,
     `clang-tidy crashed on <file>: not checked`, and passes. There is no list of files that crash, since it would go
-    stale with any change. Rebuild first (`cmake --build build/clang-debug`, which the `tidy` target does), and don't
+    stale with any change. [`tools/check.ps1 -Tidy`](#before-merging-toolscheckps1) counts those warnings in
+    `build/check/tidy.log`, shows the count, and fails when more than `-TidyCrashLimit` files crashed (20 by default;
+    2 of 406 crashed in December 2026): a few crashes are the bug, many mean the check hardly ran. Rebuild first (`cmake --build build/clang-debug`, which the `tidy` target does), and don't
     run it while another build rewrites the BMIs. The `clang-release` and `clang-asan` builds work too after a
     build; before one, their compile commands lack the new modules and clang-tidy falls back to a guessed command
     (errors about `module;`). Report upstream with a reduced repro when time allows: two or three modules with
@@ -433,15 +435,16 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 ```
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
-`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
-`smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
-(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`,
-`window_recovery_test.cpp`, `gpu_texture_uploads_test.cpp`
-and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
-labelled `gl`. Without a desktop session or a
-GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
-the slow package tests (`-LE "gl|package"`). [CI](#continuous-integration) runs the headless presets:
+`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.no_tick.opengl`,
+`smoke.maximized`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
+`smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
+UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
+`ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
+`window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
+the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
+desktop session or a GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test
+presets, which also skip the slow package tests (`-LE "gl|package"`; the install and its licenses check, label
+`install`, still run). [CI](#continuous-integration) runs the headless presets:
 
 ```sh
 ctest --preset clang-debug -LE gl
@@ -1173,7 +1176,7 @@ pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
 pwsh tools/check.ps1 -Quick    # no leak-long stage: the leak suite once, at its default cycles, in `tests`
 pwsh tools/check.ps1 -Long     # 4000 cycles
 pwsh tools/check.ps1 -Release  # also build clang-release
-pwsh tools/check.ps1 -Tidy     # also clang-tidy
+pwsh tools/check.ps1 -Tidy     # also clang-tidy (-TidyCrashLimit <n>: files it may crash on, 20 by default)
 ```
 
 | Stage | What | Time (16 threads; incremental / first build) |
@@ -1184,7 +1187,7 @@ pwsh tools/check.ps1 -Tidy     # also clang-tidy
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
-| `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning | 2 min (all files; 2 of them crashed: warnings) |
+| `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
 
 It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
 ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without
@@ -1204,8 +1207,8 @@ the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
 [Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
 the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
 
-It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests
-aren't run, and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
+It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
+consumer builds (`package`) aren't run (`package.install` and `package.licenses`, label `install`, are), and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
 cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
 so GitHub-hosted runs cost nothing.
 
@@ -1265,7 +1268,10 @@ failure) and analyses the samples:
   reaches a new high: it keeps rising, rather than wobbling inside a bound or sawing (a store swept when it
   doubles). A registered store with a hard bound (`cap`, `lru`, `budget`: the soak scripts log it as
   `cacheLimit.<store>` or `cacheBytesLimit.<store>`) is checked against that bound instead: filling up to it is what
-  it's for. `-Ignore 'cache.x*'` leaves counters out of the verdict.
+  it's for. `-Ignore 'cache.x*'` leaves counters out of the verdict;
+- an `[error]` or `[critical]` line in the app's log fails the run, whatever the counters say: a soak round that
+  logs an error every time is broken even if its memory is flat. `-AllowErrors` passes it anyway (the errors are
+  still counted and listed in the report).
 
 It writes `samples.csv` (one row per sample, one column per counter), `report.md` and `chart.html` (each key counter
 over time, the warm-up shaded, a failing one in red) into `build/soak/<app>-<renderer>-<time>/` (`-OutDir`), prints
@@ -1395,7 +1401,7 @@ runs them and expects 0. The consumer app itself names `SKINS material fluent`. 
 choosing: the configure must fail with the error that names it and shows `imlui_set_skins(consumer_unchosen
 material)`.
 
-| Test (label `package`) | imlui added with |
+| Test (label `package`, but `install` for the two that build no app) | imlui added with |
 |---|---|
 | `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |
 | `package.fetchcontent` | `FetchContent_Declare(imlui SOURCE_DIR <this checkout>)` + `FetchContent_MakeAvailable` (a `GIT_REPOSITORY` works the same: `-DIMLUI_GIT_REPOSITORY=<url> -DIMLUI_GIT_TAG=<rev>` on the consumer) |
@@ -1407,8 +1413,10 @@ material)`.
 They're slow the first time: each consumer builds the whole library (add_subdirectory, FetchContent) or compiles the
 installed modules' BMIs again (find_package), a few minutes in all. Their build folders
 (`build/<preset>/tests/package/<mode>/`) are kept, so later runs only rebuild what changed. They run one at a time
-(`RUN_SERIAL`). `ctest --preset clang-debug -L package` runs only them, `-LE package` everything else, and
-`-DIMLUI_PACKAGE_TESTS=OFF` leaves them out. They aren't added with a multi-config generator, and the two install
+(`RUN_SERIAL`). `ctest --preset clang-debug -L package` runs the consumer builds (with `package.install`, their
+fixture), `-LE package` everything else, and `-DIMLUI_PACKAGE_TESTS=OFF` leaves them out. `package.install` and
+`package.licenses` build no app and open no window, so they're labelled `install`, not `package`: the `-headless`
+presets, and so [CI](#continuous-integration), run them; `-L "package|install"` runs all six. They aren't added with a multi-config generator, and the two install
 tests need `IMLUI_INSTALL=ON`. A sanitizer build (`clang-asan`) has only `package.subdirectory`, without the app's
 own SDL3 and spdlog but with `IMLUI_SANITIZERS` passed on: the consumer sets nothing else, so it checks that linking
 `imlui::imlui` gives the app's targets the flags importing imlui's modules needs.

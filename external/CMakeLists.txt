@@ -137,6 +137,17 @@ target_include_directories(imlui_ext_imgui PUBLIC
 target_compile_definitions(imlui_ext_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
     IMGUI_USER_CONFIG="imlui_imconfig.h")
+# ImGui's demo window (the ImGuiDemo element) is a debugging aid, 12,000 lines of code a build you ship needn't
+# carry: by default it follows IMLUI_DEV_PATHS (ImluiResources.cmake, included before this folder), so dev builds have
+# it and ship, packed, Android and web builds don't. Off, imgui_demo.cpp still compiles, to the empty stubs ImGui
+# gives under IMGUI_DISABLE_DEMO_WINDOWS, so ImGuiDemo stays registered and shows nothing. PUBLIC, as the other ImGui
+# config macros: every TU that includes imgui.h (imlui's modules' global module fragments, an app's, an installed
+# package's importers) sees the configuration the library was built with.
+option(IMLUI_IMGUI_DEMO "Compile Dear ImGui's demo window (the ImGuiDemo element); default IMLUI_DEV_PATHS"
+       ${IMLUI_DEV_PATHS})
+if(NOT IMLUI_IMGUI_DEMO)
+    target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS)
+endif()
 # Nothing links the system's GL library: imgui_impl_opengl3 loads it at run time (its own loader: opengl32.dll,
 # libGL.so.1, ...) and imlui.platform.opengl_backend asks SDL for the few entry points it calls, so a system without
 # GL dev files (no libGL.so to link, as on a Linux system without libgl-dev) builds too.

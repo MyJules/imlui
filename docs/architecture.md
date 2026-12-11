@@ -3092,8 +3092,9 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
 - **Dear ImGui 1.93.1, docking branch** (`v1.93.1-docking`, the core files and both backends unchanged from that tag;
   docking and multi-viewports are compiled in, each turned on by a root prop: `docking`, `viewports`), plus
   `imgui_impl_sdlgpu3` (`.cpp`, `.h` and `_shaders.h`) from the same tag. Built with the SDL3 (`imgui_impl_sdl3`),
-  OpenGL 3 and SDL_GPU backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`).
-  The config routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts.
+  OpenGL 3 and SDL_GPU backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`);
+  with `IMLUI_IMGUI_DEMO=OFF` (the default where `IMLUI_DEV_PATHS` is off) also `IMGUI_DISABLE_DEMO_WINDOWS`, a
+  public definition like the others, so the demo window's functions are empty stubs. The config routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts.
   ImGui (since 1.92) rasterizes glyphs on demand, so every text and icon size stays sharp. Since 1.93 its `ImDrawList`
   coordinates describe shape outlines: `AddLine` adds no half pixel, `AddRect`/`AddCircle` stroke inside the shape, a
   filled rect's fractional edges are anti-aliased; imlui's own drawing goes through the `draw::` shape helpers, which

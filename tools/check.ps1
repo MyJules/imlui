@@ -17,7 +17,8 @@
       5. release    with -Release only: configure and build clang-release (optimization can surface other warnings)
       6. lua-check  the Lua definitions checked by lua-language-server (target lua_check)
       7. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
-                    upstream bug the target reports as a warning, not a failure (see docs/development.md)
+                    upstream bug the target reports as a warning, not a failure (see docs/development.md); the stage
+                    counts them, shows the count in the Note column, and fails above -TidyCrashLimit
 
     Prints each stage's time and a PASS / FAIL / SKIP table at the end, then the tests ctest didn't run (skipped by
     the test itself, GTEST_SKIP, or disabled), with their count and names. Exit code 0 when every stage that ran
@@ -39,6 +40,11 @@
 .PARAMETER Tidy
     Also run clang-tidy (the tidy target).
 
+.PARAMETER TidyCrashLimit
+    The most files clang-tidy may crash on (each one unchecked) before the tidy stage fails: 20 by default. The known
+    crash hits a few files of a build (2 of 406 in December 2026, up to 41 of 205 earlier); many more means the check
+    barely ran.
+
 .PARAMETER Jobs
     Tests run in parallel; the number of logical processors by default.
 
@@ -55,6 +61,7 @@ param(
     [int]$LeakCycles = 0,
     [switch]$Release,
     [switch]$Tidy,
+    [int]$TidyCrashLimit = 20,
     [int]$Jobs = [Environment]::ProcessorCount
 )
 
@@ -175,6 +182,23 @@ if ($Tidy) {
     Invoke-Stage 'tidy' @(
         { cmake --build build/clang-debug --target tidy }
     ) $(if (-not $clangTidy) { 'clang-tidy not on PATH' } else { '' })
+    # A crash passes the target (cmake/ImluiTidyFile.cmake warns "clang-tidy crashed on <file> ..." and goes on), so
+    # count them here: a few are the known bug, many mean most files weren't checked.
+    $tidyResult = $results[$results.Count - 1]
+    $tidyLog = Join-Path $logDir 'tidy.log'
+    if ($tidyResult.Result -ne 'SKIP' -and (Test-Path $tidyLog)) {
+        $crashes = @(Select-String -Path $tidyLog -Pattern 'clang-tidy crashed on' -SimpleMatch).Count
+        $checked = @(Select-String -Path $tidyLog -Pattern '^\[\d+/\d+\] clang-tidy ').Count
+        $crashNote = "$crashes of $checked files crashed clang-tidy (limit $TidyCrashLimit)"
+        $tidyResult.Note = (@($tidyResult.Note, $crashNote) | Where-Object { $_ }) -join '; '
+        if ($tidyResult.Result -eq 'PASS' -and $crashes -gt $TidyCrashLimit) {
+            $tidyResult.Result = 'FAIL'
+            $failed = $true
+            Write-Host "=== tidy: FAIL: $crashNote, see $tidyLog" -ForegroundColor Red
+        } elseif ($crashes) {
+            Write-Host "=== tidy: $crashNote" -ForegroundColor Yellow
+        }
+    }
 }
 
 $total.Stop()

@@ -31,8 +31,11 @@
         median is above its first quarter's and its last quarter reaches a new high: a count that keeps rising, not one
         that wobbles or a sawtooth.
 
+    An [error] or [critical] line in the app's log fails the run too, unless -AllowErrors.
+
     Writes samples.csv, report.md and chart.html (each key counter over time, the warm-up shaded) into -OutDir, prints
-    the report and exits 0 when every counter passed, 1 when one failed, the app crashed or logged no sample.
+    the report and exits 0 when every counter passed, 1 when one failed, the app crashed, logged an error or logged no
+    sample.
 
 .EXAMPLE
     pwsh tools/soak.ps1 -Exe ../imlui-steam -Release -Env @{ IMLUI_STEAM_SELFTEST = 'soak' } -Minutes 60 -Renderer gpu
@@ -77,7 +80,9 @@ param(
     [double]$CountTolerance = 2,
     [double]$RelativeTolerance = 0.02,
     # Counters left out of the check (still in the CSV and the chart), as wildcard patterns.
-    [string[]]$Ignore = @()
+    [string[]]$Ignore = @(),
+    # Pass a run whose app logged [error] or [critical] lines (they are still counted and listed in the report).
+    [switch]$AllowErrors
 )
 
 $ErrorActionPreference = 'Stop'
@@ -236,6 +241,10 @@ if ($after.Count -lt 5) {
     $failed = $true
     $problems.Add("only $($after.Count) samples after the warm-up (of $($samples.Count)): too few for a trend")
 }
+if ($errors.Count -and -not $AllowErrors) {
+    $failed = $true
+    $problems.Add("the app logged $($errors.Count) [error] or [critical] lines (-AllowErrors to pass anyway)")
+}
 # Under 20 minutes after the warm-up, a slope says little about slow growth: the floors keep noise from failing it, and
 # the report says the run was too short for a verdict on a slow leak.
 $windowMinutes = if ($after.Count) { ($after[$after.Count - 1]['t'] - $after[0]['t']) / 60 } else { 0 }
@@ -354,7 +363,8 @@ foreach ($n in $chartNames) {
     $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum
     if ($hi -eq $lo) { $hi = $lo + 1 }
     $poly = ($pts | ForEach-Object {
-            '{0:F1},{1:F1}' -f ($_['t'] / $tmax * $w), ($h - 4 - ($_[$n] - $lo) / ($hi - $lo) * ($h - 8))
+            # Invariant: SVG wants a decimal point, which -f in a comma-decimal culture wouldn't give.
+            [string]::Format($inv, '{0:F1},{1:F1}', ($_['t'] / $tmax * $w), ($h - 4 - ($_[$n] - $lo) / ($hi - $lo) * ($h - 8)))
         }) -join ' '
     $r = $results | Where-Object Counter -eq $n
     $cls = if ($r -and $r.Verdict -eq 'FAIL') { ' class="fail"' } else { '' }

@@ -928,7 +928,9 @@ It sits 16dp above the bottom of the [safe area](#the-safe-area) (a phone's gest
 
 ### ImGuiDemo
 
-Dear ImGui's demo window, for debugging. Non-visual.
+Dear ImGui's demo window, for debugging. Non-visual. Only in builds with `IMLUI_IMGUI_DEMO` on, the default for dev
+builds ([options](getting-started.md#1-adding-imlui-to-your-project)); in a build you ship (`IMLUI_DEV_PATHS=OFF`)
+the element is still there but draws nothing.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

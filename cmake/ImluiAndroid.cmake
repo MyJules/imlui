@@ -202,6 +202,12 @@ function(imlui_add_app target)
             if(DEFINED arg_ICON)
                 set(icon ${arg_ICON})
             endif()
+            # ImluiWeb.cmake isn't installed (its header says why): say so rather than fail on an unknown command.
+            if(NOT COMMAND _imlui_setup_web_app)
+                message(FATAL_ERROR "imlui_add_app(${target}): a web build takes imlui as source (add_subdirectory or "
+                                    "FetchContent), not an installed package (find_package): the web build steps "
+                                    "aren't installed. See docs/getting-started.md, \"Web (experimental)\".")
+            endif()
             _imlui_setup_web_app(${target} "${title}" ${icon} ${arg_PWA} "${arg_BACKGROUND}")
         elseif(WIN32)
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
