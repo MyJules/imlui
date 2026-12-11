@@ -437,7 +437,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
 `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
 (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`,
-`window_recovery_test.cpp`
+`window_recovery_test.cpp`, `gpu_texture_uploads_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -682,6 +682,13 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
   and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
   unchanged icon kept, and the icon freed with its window.
+- `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
+  `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
+  uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many
+  submissions as the 1 MiB buffer takes, a texture larger than it in bands of rows, odd sizes, partial updates by
+  `Updates` and by `UpdateRect`, `WantDestroy` only after an unused frame, and a texture the device can't make failing
+  the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
+  busy, lets them go, and prints the private bytes before, with them and after (what SDL and the driver keep).
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1

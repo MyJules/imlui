@@ -1,5 +1,6 @@
 // The SDL_GPU renderer (Direct3D 12, Vulkan or Metal): an SDL GPU device that claims the window, imgui_impl_sdlgpu3
-// and imgui_impl_sdl3 for SDL_GPU. The only module that includes SDL_gpu.h.
+// and imgui_impl_sdl3 for SDL_GPU. With imlui.platform.gpu_texture_uploads (its texture uploads), the only modules that
+// include SDL_gpu.h.
 module;
 
 #include <SDL3/SDL.h>
@@ -14,6 +15,7 @@ export module imlui.platform.gpu_backend;
 import std;
 
 import imlui.log;
+import imlui.platform.gpu_texture_uploads;
 import imlui.platform.graphics_api;
 import imlui.platform.render_backend;
 
@@ -73,6 +75,11 @@ private:
     bool m_platformReady = false;
     bool m_rendererReady = false;
     ImDrawData* m_drawData = nullptr; ///< what draw() was given last: ImGui's, valid until the next NewFrame
+    /// Creates and updates ImGui's textures, a frame's in a batch; while the backends are attached.
+    std::unique_ptr<GpuTextureUploader> m_uploader;
+    /// draw()'s textures failed (GpuTextureUploads::failed): the frame isn't drawn, as ImGui's backend would assert
+    /// making them its way. Counts as a failed frame (frameFailed()), and present() then keeps the count going.
+    bool m_texturesFailed = false;
     std::array<float, 3> m_clear{};
     bool m_failureLogged = false; ///< a frame that couldn't be presented was logged once
     int m_failures = 0;           ///< frameFailed()s in a row
@@ -283,6 +290,7 @@ bool GpuBackend::attach(SDL_Window* window, bool vsync) {
         detach();
         return false;
     }
+    m_uploader = std::make_unique<GpuTextureUploader>(m_device);
     return true;
 }
 
@@ -325,6 +333,8 @@ void GpuBackend::detach() {
     if (m_canary) SDL_ReleaseGPUFence(m_device, m_canary);
     m_canary = nullptr;
     m_canarySignaled = false;
+    m_uploader.reset();
+    m_texturesFailed = false;
     if (m_rendererReady) ImGui_ImplSDLGPU3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
@@ -366,19 +376,25 @@ void GpuBackend::newFrame() {
 
 void GpuBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     // The frame is recorded in present(): a frame drawn again before it's shown only replaces the draw data. The
-    // textures it asked for are created and updated now (each upload is a command buffer of its own), so a frame
-    // that is replaced still gets its new glyphs and images, and a texture to destroy goes, as with OpenGL.
+    // textures it asked for are created and updated now, so a frame that is replaced still gets its new glyphs and
+    // images, and a texture to destroy goes, as with OpenGL. A frame's uploads go in a batch through a staging buffer
+    // that is kept (GpuTextureUploader), not a command buffer and a transfer buffer each as
+    // ImGui_ImplSDLGPU3_UpdateTexture() does them: hundreds of images at once kept SDL's and the driver's memory at
+    // hundreds of those for good. Should the device not take them all, the frame isn't drawn (m_texturesFailed): a
+    // device that keeps failing is a lost one.
     m_drawData = data;
     m_clear = clear;
-    if (lost()) return;
-    if (data && data->Textures)
-        for (ImTextureData* texture : *data->Textures)
-            if (texture->Status != ImTextureStatus_OK) ImGui_ImplSDLGPU3_UpdateTexture(texture);
+    m_texturesFailed = false;
+    if (lost() || !m_uploader || !data || !data->Textures) return;
+    const ImVector<ImTextureData*>& textures = *data->Textures;
+    m_texturesFailed = m_uploader->update(std::span{textures.Data, static_cast<std::size_t>(textures.Size)}).failed;
+    if (m_texturesFailed) frameFailed("texture uploads");
 }
 
 void GpuBackend::renderPlatformWindows() {
     // ImGui::RenderPlatformWindowsDefault(), asking before each window. (SDL_GPU presents as it submits: ImGui's backend
     // has no swap.)
+    if (m_texturesFailed) return; // see present()
     ImGuiPlatformIO& io = ImGui::GetPlatformIO();
     for (ImGuiViewport* viewport : std::span{io.Viewports.begin(), io.Viewports.end()}.subspan(1)) {
         if (lost()) return;
@@ -415,6 +431,8 @@ bool GpuBackend::reclaim() {
 
 bool GpuBackend::present() {
     if (lost()) return true; // nor may SDL resize the swapchain of a lost device: it fails half-way
+    // Not drawn: its textures aren't all there. Not a frame shown either, so frameFailed()'s count goes on.
+    if (m_texturesFailed) return true;
 #if defined(__ANDROID__)
     if (!m_claimed) return !reclaim(); // claimed again: the next frame shows (else no surface yet: nothing to show on)
 #endif

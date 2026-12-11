@@ -627,10 +627,24 @@ Scripts read it as [`renderer()`](lua-api.md#misc) through `NativeHooks::rendere
 runs, before the window opens, and in the test harness, which has no window.
 
 **Frames.** OpenGL draws in `draw()` and swaps in `present()`. SDL_GPU can't take back a frame once it's submitted,
-so its `draw()` only keeps the draw data and creates and updates the textures the frame asked for (each upload is a
-command buffer of its own), and `present()` records the frame (copy pass, render pass) into a command buffer and
-submits it with the swapchain image. A frame drawn again before it's shown (a resize's extra passes) only replaces
-the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
+so its `draw()` only keeps the draw data and creates, updates and destroys the textures the frame asked for, and
+`present()` records the frame (copy pass, render pass) into a command buffer and submits it with the swapchain image.
+A frame's texture uploads go in a batch (`imlui.platform.gpu_texture_uploads`, `GpuTextureUploader`, one per attached
+device) through one staging buffer it keeps: the batch's size rounded up to a power of two, at least 256 KiB and at
+most 1 MiB (`maxStagingBytes`). A batch that fits is one command buffer with one copy pass; a larger one takes several,
+each written only once the GPU is done with the one before (its fence), and a texture larger than the buffer goes in
+bands of rows. Rows are laid out as Direct3D 12 copies them without a buffer of SDL's own (256-byte rows, 512-byte
+offsets). `imgui_impl_sdlgpu3` submits a command buffer for each texture, from one transfer buffer mapped with
+cycling, so an app showing hundreds of new images while the GPU was busy had hundreds of command buffers and buffer
+copies in flight, and that memory stayed committed for good: what upload memory a process had, Direct3D 12 on NVIDIA
+keeps after it is released, so batches with transfer buffers of their own didn't help either; only a bounded buffer,
+reused, does (`GpuTextureUploadsWindowTest`: 331 icons of 96 x 96 in a frame under GPU load, release build, +54 MB of
+private bytes still there after they went with ImGui's backend, +24 MB batched, about the textures themselves). The
+textures are the backend's kind (`ImTextureID` the `SDL_GPUTexture*`), so its shutdown destroys them. Should the
+device not make a texture or take a batch, the frame isn't drawn (the backend's own catch-up in `present()` would
+assert making them its way) and counts as a failed frame: three in a row are a lost device (see below). A very large
+texture uploads in 1 MiB bands, waiting for the GPU between them. OpenGL is unchanged. A frame drawn again before
+it's shown (a resize's extra passes) only replaces the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
 live resize, where OpenGL sets the swap interval. Multi-viewports work on both (each secondary window gets its own
 context or claim from the ImGui backend).
 
@@ -2539,7 +2553,8 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)). SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
-| `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. The only module with `SDL_gpu.h` |
+| `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads`, the only modules with `SDL_gpu.h` |
+| `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors; `pointerIsInjected()`): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`. See [System colors](#system-colors) |
 | `imlui.platform.date_preferences` | `readDatePreferences()` (`DatePreferences`): the order of a numeric date and the 12 or 24-hour clock (`SDL_GetDateTimeLocalePreferences`), the first day of the week (Windows: `GetLocaleInfoEx`; elsewhere `firstWeekdayOf` the preferred locale's country) |
