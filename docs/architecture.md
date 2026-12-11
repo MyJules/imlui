@@ -3141,6 +3141,16 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   - Android (in progress: runs on the emulator): the same options, plus OpenGL ES (SDL's default) for EGL.
     `SDL_ANDROID_JAR` is off: `imlui_add_app` compiles SDL's Java sources with the app's instead of an `SDL3.jar`.
   - `SDL_REVISION` is set, as the archive has no `REVISION.txt`.
+  - No dynamic API, and a section per function (`-ffunction-sections -fdata-sections` on `SDL3-static`), so a
+    program links only the SDL code it reaches. SDL's dynamic-API table refers to every SDL function, which kept all
+    of SDL in every program, the subsystems that are off included. SDL refuses `SDL_DYNAMIC_API` from the command
+    line; imlui defines `SDL_THREAD_SAFETY_ANALYSIS` for SDL's own files, SDL's documented flag for clang's
+    thread-safety analysis, under which SDL turns the dynamic API off itself (it is already off on Android and
+    Emscripten; its other effects: attributes nothing reads without `-Wthread-safety`, three internal lock variables
+    not `static`). The cost: the `SDL3_DYNAMIC_API` environment variable can't swap in another SDL at run time.
+    Still linked, as SDL's own code calls them: the blitters and pixel conversion (with YUV and SDL's stb for MJPEG,
+    about 0.5 MB), through `SDL_ConvertSurface` from `SDL_SetWindowIcon` and the Windows cursor code; the joystick
+    and gamepad core (about 50 KB), through Dear ImGui's SDL backend asking for gamepads.
   - imlui sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` and `SDL_HINT_NO_SIGNAL_HANDLERS` (a UI app leaves the screen saver
     and Ctrl+C alone), defines `SDL_MAIN_HANDLED` and calls `SDL_SetMainReady()`, so apps keep their plain `main`, and
     routes SDL's log to imlui's (tag `[sdl]`).

@@ -73,7 +73,8 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events, GPU
 # (Direct3D 12, Vulkan and Metal, as the platform has them) and the file dialogs (src/wrap/file_dialogs.cppm). The other
 # subsystems (audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off; their
-# functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none).
+# functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none). Built without its dynamic API and
+# with a section per function (below), so a program links only the SDL code it reaches: about 1.1 MB instead of 1.7.
 # Android: the same options. SDL's Android core (src/core/android) is always built, and guards the JNI callbacks of
 # the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio); OpenGL ES (SDL_OPENGLES, on
 # by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU one. SDL's Java side
@@ -110,6 +111,18 @@ else()
     if(WIN32) # its fallbacks to the CRT's itoa family, which the CRT headers mark deprecated
         target_compile_definitions(SDL3-static PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
     endif()
+    # No dynamic API: its table (src/dynapi/SDL_dynapi.c) refers to every SDL function, so the linker kept all of SDL,
+    # the subsystems that are off included. SDL takes no switch for it from outside (defining SDL_DYNAMIC_API is an
+    # #error in SDL_dynapi.h); it turns it off itself under SDL_THREAD_SAFETY_ANALYSIS, its documented flag for
+    # clang's thread-safety analysis (SDL_mutex.h), which otherwise only adds attributes nothing reads without
+    # -Wthread-safety and makes three internal lock variables non-static. Already off on Android and Emscripten.
+    # What it costs: the SDL3_DYNAMIC_API environment variable can't swap in another SDL library at run time.
+    target_compile_definitions(SDL3-static PRIVATE SDL_THREAD_SAFETY_ANALYSIS)
+    # A section per function and per variable, so the linker drops the functions nothing calls, not only whole
+    # files: without them SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths
+    # (and through them the blitters, pixel conversion and the 2D renderer) as soon as any window function is used.
+    # The Android toolchain already passes both (cmake/toolchains/android-clang.cmake).
+    target_compile_options(SDL3-static PRIVATE -ffunction-sections -fdata-sections)
     set_target_properties(SDL3_Headers PROPERTIES SYSTEM ON EXPORT_NAME ext_sdl3_headers)
     # The generated SDL_revision.h first, as SDL's own target has it.
     set(sdl_build_include ${CMAKE_CURRENT_BINARY_DIR}/SDL/include-revision ${CMAKE_CURRENT_SOURCE_DIR}/SDL/include)
