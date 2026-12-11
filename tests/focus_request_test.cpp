@@ -189,6 +189,24 @@ TEST_P(FocusRequestTest, OneOutOfViewIsScrolledTo) {
     enterPresses("150");
 }
 
+// Nothing is culled while a request is looked for, but a ListView still builds only its range: not every delegate of
+// its model.
+TEST_P(FocusRequestTest, AListViewBuildsOnlyItsRangeMeanwhile) {
+    run(R"(
+        built = 0
+        root = Column {
+            B "a",
+            ListView { height = 200, model = 10000, delegate = function(i)
+                built = built + 1
+                return Button { "Row " .. i }
+            end } })");
+    frames();
+    run(R"(assert(built > 0 and built < 100, built); built = 0; a:focus())");
+    frames(8);
+    run(R"(assert(built < 100, built))");
+    enterPresses("a");
+}
+
 TEST_P(FocusRequestTest, CalledWithoutItsElementItSaysSo) {
     run(R"(
         root = Column { B "a" }

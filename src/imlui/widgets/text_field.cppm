@@ -123,6 +123,16 @@ void openerButton(TextFieldState& st, std::string_view value, const TextFieldOpt
     st.storage->SetBool(st.focusKey, st.active);
 }
 
+/// Has the input `state` show `value` on this frame, the caret where it was: at most at its end, and not inside a UTF-8
+/// sequence (ImGui's positions are bytes). ImGui's ReloadUserBufAndKeepSelection puts the caret at the selection's end,
+/// which without a selection is wherever the last one ended.
+void reloadKeepingCaret(ImGuiInputTextState& state, std::string_view value) {
+    std::size_t caret = std::min(static_cast<std::size_t>(std::max(0, state.GetCursorPos())), value.size());
+    while (caret > 0 && caret < value.size() && (static_cast<unsigned char>(value[caret]) & 0xC0) == 0x80) --caret;
+    state.WantReloadUserBuf = true;
+    state.ReloadSelectionStart = state.ReloadSelectionEnd = static_cast<int>(caret);
+}
+
 /// The plain arrow key pressed this frame (repeats too), if any.
 ArrowKey pressedArrow() {
     if (ImGui::GetIO().KeyMods != ImGuiMod_None) return ArrowKey::None;
@@ -175,8 +185,10 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
     auto* edited = ImGui::GetInputTextState(ImGui::GetID("##input")); // null unless it is being edited
     const bool asked = focus::take();
-    if ((asked || o.reload) && edited && ImGui::GetActiveID() == edited->ID) {
-        edited->ReloadUserBufAndSelectAll(); // ImGui shows its own copy of the text while it is edited
+    // ImGui shows its own copy of the text while it is edited, and writes it over `value` when they differ.
+    if ((asked || o.reload != FieldReload::None) && edited && ImGui::GetActiveID() == edited->ID) {
+        if (asked || o.reload == FieldReload::SelectAll) edited->ReloadUserBufAndSelectAll();
+        else reloadKeepingCaret(*edited, value);
     } else if (clickFocus || nextFocus || (asked && !inert)) {
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);

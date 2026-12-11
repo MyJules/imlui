@@ -70,6 +70,8 @@ export using ::ImGuiInputTextCallback;
 export using ::ImHashStr;
 export using ::ImHashData;
 export using ::ImGuiInputTextCallbackData;
+// internal: a text field being edited reloads a text set by the script, its caret kept (imlui.widgets.text_field)
+export using ::ImGuiInputTextState;
 
 // flag typedefs
 export using ::ImGuiCol;

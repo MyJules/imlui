@@ -120,6 +120,13 @@ enum class FieldOpener {
     Button, ///< the text isn't typed in: the whole field is a button that opens (not editable, or touched)
 };
 
+/// How a text field being edited takes a value set from elsewhere (TextFieldOptions::reload).
+enum class FieldReload {
+    None,      ///< it keeps its own text while it is edited
+    SelectAll, ///< shown, all of it selected
+    KeepCaret, ///< shown, the caret where it was (at most at the end), nothing selected
+};
+
 /// A text field's content and decoration.
 struct TextFieldOptions {
     std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
@@ -138,9 +145,9 @@ struct TextFieldOptions {
     /// field looks focused.
     FieldOpener opener = FieldOpener::None;
     bool open = false;
-    /// The value was set from elsewhere: shown (and selected) even while the field is being edited, which otherwise
-    /// keeps its own text.
-    bool reload = false;
+    /// The value was set from elsewhere: shown even while the field is being edited, which otherwise keeps its own
+    /// text (and writes it back as an edit on every frame).
+    FieldReload reload = FieldReload::None;
 };
 
 /// An arrow key, by its direction.

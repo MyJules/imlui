@@ -194,7 +194,7 @@ void PickerField::render(Frame& frame) {
     o.placeholder = hint;
     o.width = frame.size("width");
     o.open = m_open;
-    o.reload = reload;
+    o.reload = reload ? FieldReload::SelectAll : FieldReload::None;
     o.opener = m_editable && (m_editing || !touch) ? FieldOpener::Typed : FieldOpener::Button;
     const TextFieldResult res = skin().textField("##field", m_text, o);
     if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());

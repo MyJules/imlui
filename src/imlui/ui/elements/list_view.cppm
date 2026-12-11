@@ -1151,12 +1151,14 @@ void ListView::anchorSpan(const Metrics& m, const View& view, Span& span) const 
         span.anchor = std::min(m.n - 1, m_steps.lastStartingBy(view.viewTop, m.gap, m.est));
         span.anchorTop = top(span.anchor, m.gap, m.est);
     }
-    // The margin, and more while a nav move scores items (cull::outOfView widens the view then): the item it
-    // lands on must be submitted. A run of items that take no space adds nothing to it: stepped over at once.
+    // The margin, and more while a nav move scores items (cull::outOfReach widens the view then): the item it
+    // lands on must be submitted. Not the whole model while a focus request is looked for (cull::outOfView's
+    // exemption): an item out of range has to be brought into view to be focused. A run of items that take no space
+    // adds nothing to it: stepped over at once.
     span.first = span.anchor;
     for (float above = 0.0f; span.first > 0;) {
         const float bottom = view.origin.y + span.anchorTop - above;
-        if (above >= view.margin && cull::outOfView(bottom - stepOf(span.first - 1, m), bottom)) break;
+        if (above >= view.margin && cull::outOfReach(bottom - stepOf(span.first - 1, m), bottom)) break;
         if (!m.fixed && m_heights[span.first - 1] == noSpace) {
             const std::optional<std::size_t> spaced = m_steps.previousSpaced(span.first);
             span.first = spaced ? *spaced + 1 : 0;
@@ -1207,7 +1209,7 @@ void ListView::renderFromAnchor(ItemRenderer& items, const Metrics& m, const Vie
     float y = view.origin.y + span.anchorTop;
     std::size_t& end = span.end;
     end = span.anchor;
-    const auto more = [&] { return y < view.limit || !cull::outOfView(y, y + 1.0f); };
+    const auto more = [&] { return y < view.limit || !cull::outOfReach(y, y + 1.0f); };
     while (end < n && !items.shrank() && more()) {
         if (const std::optional<std::size_t> run = m.fixed ? std::nullopt : longSpacelessRun(end, n)) {
             // A long run of items that took no space: its window, and on after the run (or where the window's

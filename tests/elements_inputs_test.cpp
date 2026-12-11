@@ -430,6 +430,33 @@ TEST_F(InputsTest, TextFieldFocusShowsATextSetWhileItIsEdited) {
     run(R"(assert(s.t == "e", s.t))"); // not "chromee"
 }
 
+// A handler that rewrites the text while it is typed: the field shows the script's text at once, the caret where it
+// was, and doesn't hand its own back as an edit on every frame after.
+TEST_F(InputsTest, TextFieldShowsATextTheScriptSetsWhileItIsEdited) {
+    run(R"(
+        changes = 0
+        root = Probe { TextField { id = "f", onTextChanged = function(self, t)
+            changes = changes + 1
+            self.text = t:upper()
+        end } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("ab");
+    frames(5);
+    run(R"(assert(f.text == "AB", f.text); assert(changes == 1, changes))"); // not again on every idle frame
+    io.AddKeyEvent(ImGuiKey_LeftArrow, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_LeftArrow, false);
+    frames();
+    io.AddInputCharacter('x');
+    frames(5);
+    run(R"(assert(f.text == "AXB", f.text); assert(changes == 2, changes))"); // ImGui's copy is the script's
+    EXPECT_EQ(m_h.instance<TextField>("f")->text(), "AXB");
+    EXPECT_TRUE(ImGui::IsAnyItemActive()); // still being edited
+}
+
 TEST_F(InputsTest, TextFieldArrowKeysGoToTheHandlerAndLeaveTheCaretAndTheFocus) {
     run(R"(
         s = state { t = "" }
