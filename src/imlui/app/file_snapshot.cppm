@@ -15,14 +15,17 @@ using FileSnapshot = std::map<std::string, std::optional<ResourceTime>>;
 /// Whether the resources changed from snapshot `before` (its scan started at `beforeTakenAt`) to `after`, given the
 /// names `loaded` that the Lua state read or loaded (the snapshots hold every `.lua` file of the mounts, plus those):
 ///  * a name in both whose time differs changed;
-///  * a `.lua` file in `before` only was removed: a change. Any other name in `before` only is no longer watched
-///    (the script stopped reading it, see Engine::reloadNow), not a change;
+///  * a `.lua` file in `before` only was removed: a change, unless its prefix is in `unlisted` (scanResources'
+///    unscanned prefixes, whose `.lua` files are in a snapshot only while watched). Any other name in `before` only is
+///    no longer watched (the script stopped reading it, see Engine::reloadNow), not a change: a watched name is timed
+///    found or not, so a removed one is still in `after`;
 ///  * a name in `after` only is a new `.lua` file (a change) or a name the state read since `before` was taken. Its
 ///    time when it was read isn't known, so it counts as changed when its time is at or after `beforeTakenAt`: an edit
 ///    made since then may have come after the read (a file first read while the script reloads and edited before
 ///    the next scan, or one a running script read). At worst that reloads once more than needed.
 [[nodiscard]] bool resourcesChanged(const FileSnapshot& before, const FileSnapshot& after,
-                                    const std::set<std::string>& loaded, ResourceTime beforeTakenAt);
+                                    const std::set<std::string>& loaded, ResourceTime beforeTakenAt,
+                                    std::span<const std::string> unlisted = {});
 
 /// The times of every `.lua` file in the mounted prefixes, except those in `unlisted` (whose folders aren't walked:
 /// EngineConfig::unscannedPrefixes), and of every name in `watched` (what the Lua state read, loaded or looked for,
@@ -37,7 +40,11 @@ module :private;
 namespace imlui {
 
 bool resourcesChanged(const FileSnapshot& before, const FileSnapshot& after, const std::set<std::string>& loaded,
-                      ResourceTime beforeTakenAt) {
+                      ResourceTime beforeTakenAt, std::span<const std::string> unlisted) {
+    const auto listed = [&](std::string_view name) {
+        const std::size_t colon = name.find(":/");
+        return colon == std::string_view::npos || std::ranges::find(unlisted, name.substr(0, colon)) == unlisted.end();
+    };
     for (const auto& [name, time] : after) {
         const auto it = before.find(name);
         if (it != before.end()) {
@@ -47,7 +54,7 @@ bool resourcesChanged(const FileSnapshot& before, const FileSnapshot& after, con
         }
     }
     for (const auto& [name, time] : before)
-        if (!after.contains(name) && name.ends_with(".lua")) return true;
+        if (!after.contains(name) && name.ends_with(".lua") && listed(name)) return true;
     return false;
 }
 

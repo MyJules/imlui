@@ -168,6 +168,11 @@ private:
     bool step();
     /// With vsync off, keeps the minimum frame interval at the monitor's refresh rate.
     void capFrameRate();
+    /// For a run() that leaves before it creates the window: what the host started or posted while it set up (a
+    /// singleton's first scan, queued at registration) ends as at the end of a run (shutdown()): tokens stopped,
+    /// workers joined, what they posted and the timers dropped. Otherwise a task still running, or its post, is live at
+    /// exit (the debug build's exit leak report lists it).
+    void endSetupWork();
     /// Undoes what openWindow() and the loop set up (wake handlers, timers, posts, the Lua state, the window, the
     /// background pool). run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
@@ -480,21 +485,13 @@ int Engine::run() {
     // A build step or CI job asked for the editor definitions: nothing to show.
     if (!m_config.luaDefinitions.empty()) {
         const bool written = writeLuaDefinitions(m_config.luaDefinitions);
-        // What the host started while it set up (a singleton's first scan, queued at registration) ends as at the end
-        // of a run (shutdown()): tokens stopped, workers joined, what they posted dropped. Otherwise a task still
-        // running, or its post, is live at exit (the debug build's exit leak report lists it).
-        shutdownBackground();
-        clearPosted();
-        clearMainTimers();
+        endSetupWork();
         return written ? 0 : 1;
     }
     // A program built with SKINS none (imlui_set_skins(<target> none)) has no skin to draw a window's UI with.
     if (!hasAnySkin()) {
         log::error("{}", noSkinsError("a window"));
-        // As after writing the definitions: what the host started or posted while it set up ends here.
-        shutdownBackground();
-        clearPosted();
-        clearMainTimers();
+        endSetupWork();
         return 1;
     }
     // The window starts hidden: its title and size come from the script.
@@ -502,6 +499,7 @@ int Engine::run() {
     wc.visible = false;
     if (!m_window.create(wc)) {
         log::error("failed to create the window");
+        endSetupWork();
         return 1;
     }
     {
@@ -752,6 +750,12 @@ void Engine::runQuitCallbacks() {
         return;
     }
     luaui::safeCall(m_state, 0, 0);
+}
+
+void Engine::endSetupWork() {
+    shutdownBackground();
+    clearPosted();
+    clearMainTimers();
 }
 
 void Engine::shutdown() {
@@ -1068,7 +1072,8 @@ void Engine::checkForChanges() {
         if (!result->ok) return;
         // A changed image is decoded again at its next use; no reload needed.
         if (m_images.refresh(result->images) > 0) requestFramesFor(settleSeconds);
-        if (resourcesChanged(m_snapshot, result->files, *m_loaded, m_snapshotTime)) m_reload = true;
+        if (resourcesChanged(m_snapshot, result->files, *m_loaded, m_snapshotTime, m_config.unscannedPrefixes))
+            m_reload = true;
         m_snapshot = std::move(result->files);
         m_snapshotTime = result->takenAt;
         return;
@@ -1107,8 +1112,8 @@ void Engine::reloadNow() {
     luaui::clearErrors();
     // The old script's states, carried over to the new one (taken before the new state's setup relinks the
     // singletons), unless this reload starts them fresh. A failed load leaves the old state as it was: taking the
-    // snapshot only reads it.
-    const bool fresh = std::exchange(m_reloadFresh, false);
+    // snapshot only reads it, and a fresh request stays for the next attempt (cleared once a load succeeds).
+    const bool fresh = m_reloadFresh;
     const luaui::CarriedStates carried =
         m_state && m_config.keepState && !fresh ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{};
     // And the UI states of the elements that keep theirs (`keepUiState`), which the new script's elements take as they
@@ -1180,6 +1185,7 @@ void Engine::reloadNow() {
         return loaded;
     });
     if (!ok) return;
+    m_reloadFresh = false;
 
     applyRootWindowProps(state, root, *loadedNames);
 

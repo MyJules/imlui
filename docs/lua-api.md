@@ -330,7 +330,8 @@ builds, up to the first frame.
   **Ctrl+Shift+R** in a dev build (`EngineConfig::freshReloadHotkey`, which `defaultConfig()` sets only when the
   library's files are a dev variant) and the error overlay's **Reload fresh** button, next to its **Reload** (which
   carries the states over, as a changed file does). `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
-  starts from the app's initial state). A reload that fails keeps the running script and its states as they are.
+  starts from the app's initial state). A reload that fails keeps the running script and its states as they are, and
+  a fresh one that fails stays asked for: the next reload (the fix saved) is still fresh.
 
 ```lua
 local counter = state { count = 0 }                      -- by order: the first unnamed state of this file
@@ -1619,7 +1620,7 @@ Script errors are logged at error level automatically.
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
-| `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
+| `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the date locale, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |

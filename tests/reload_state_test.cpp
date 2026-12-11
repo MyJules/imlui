@@ -139,6 +139,17 @@ TEST_F(ReloadStateTest, FreshReloadStartsFromTheInitialValues) {
     EXPECT_NE(m_h.run("ui.reload(true)").find("reload: an options table expected"), std::string::npos);
 }
 
+// A fresh reload that fails doesn't use the request up: the old state runs on, and the next load is still fresh.
+TEST_F(ReloadStateTest, AFailedFreshReloadStaysFresh) {
+    const std::string script = "a = state { v = 0 }";
+    load(script);
+    check("a.v = 1; ui.reload { fresh = true }");
+    EXPECT_NE(m_h.reload(script + "\nerror('broken')"), "");
+    check("assert(a.v == 1)"); // the old state runs on
+    load(script);
+    check("assert(a.v == 0, a.v)");
+}
+
 TEST_F(ReloadStateTest, AFailedReloadKeepsTheOldValues) {
     const std::string script = "a = state { v = 0 }";
     load(script);

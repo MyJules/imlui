@@ -133,3 +133,27 @@ TEST(FileSnapshot, ScanSkipsTheFoldersOfUnscannedPrefixes) {
     EXPECT_TRUE(resourcesChanged(some, after, watched, ResourceTime::clock::now()));
     EXPECT_FALSE(after.contains("app:/node_modules/pkg/other.lua"));
 }
+
+// In an unscanned prefix a `.lua` file is in the snapshot only while watched: a script that drops a `require` reloads
+// once (main.lua changed), and the next scan, without the dropped file, isn't a second change. In a scanned prefix the
+// file still listed is still there; one gone from the listing was removed.
+TEST(FileSnapshot, AScriptNoLongerRequiredInAnUnscannedPrefixIsNotAChange) {
+    test::TempDir app;
+    app.write("main.lua", "return {}");
+    app.write("Part.lua", "return {}");
+    Resources res;
+    res.mount("app:/", std::make_shared<DirectoryMount>(app.path()));
+    const std::vector<std::string> unscanned{"app"};
+    const FileSnapshot before = scanResources(res, {"app:/main.lua", "app:/Part.lua"}, unscanned);
+    ASSERT_TRUE(before.contains("app:/Part.lua"));
+    const std::set<std::string> loaded{"app:/main.lua"}; // the reload's new watched names
+    const FileSnapshot after = scanResources(res, loaded, unscanned);
+    EXPECT_FALSE(after.contains("app:/Part.lua"));
+    EXPECT_FALSE(resourcesChanged(before, after, loaded, ResourceTime::clock::now(), unscanned));
+    // A watched script deleted is still a change: it is timed, as missing.
+    app.remove("main.lua");
+    EXPECT_TRUE(resourcesChanged(after, scanResources(res, loaded, unscanned), loaded, ResourceTime::clock::now(),
+                                 unscanned));
+    // Without the prefix unscanned, the same snapshots say "removed".
+    EXPECT_TRUE(resourcesChanged(before, after, loaded, ResourceTime::clock::now()));
+}
