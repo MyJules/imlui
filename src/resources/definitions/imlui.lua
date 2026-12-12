@@ -461,6 +461,18 @@ PLATFORMS = {}
 ---@type Platform
 platform = "windows"
 
+---The program's arguments (UTF-8), but imlui's own (the script's path, `--lua-defs`, `--screenshot`...); each one after
+---`--` is the script's. Empty on a phone, in a browser and for a shipped app started without any. A plain field.
+---@type string[]
+args = {}
+
+---The value of option `name` (without the dashes) in `args`: `--name=value`, or `--name value` when the next argument
+---doesn't start with `-`; `true` for `--name` alone; `default` when it isn't there.
+---@param name string
+---@param default? any
+---@return string|boolean|any
+function option(name, default) end
+
 ---Whether `platform` is one of `names`, or in one of the groups among them (`desktop`, `mobile`).
 ---@param ... PlatformName
 ---@return boolean
@@ -911,6 +923,12 @@ function await(f) end
 ---@return Future<nil>
 function sleep(ms) end
 
+---Saves the window's next presented frame as a PNG at `path`, in physical pixels: done with `path` once written, failed
+---with why it couldn't be.
+---@param path string
+---@return Future<string>
+function screenshot(path) end
+
 ---A future done with the list of the first values of `list` once all are done; failed or cancelled like the first
 ---input that fails or is cancelled, and then the others are released. The list runs to `list.n` when set, else to its
 ---largest index: a `nil` among the inputs is a value (`table.pack(...)` works as it is).
@@ -1150,6 +1168,8 @@ function culling() end
 ---@field reload fun()
 ---@field imguiVersion fun(): string
 ---@field renderer fun(): RendererInfo?
+---@field screenshot fun(path: string): integer Starts a capture of the next presented frame (backs `ui.screenshot`).
+---@field screenshotResult fun(id: integer): boolean?, string? nil while pending, then true, or false and why.
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
 ---@field logEnabled fun(level: "trace"|"debug"|"info"|"warn"|"error"): boolean
 ---@field elementRect fun(element: table, part?: string): number?, number?, number?, number? Where the element (or its named `part`) was laid out or shown on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't on it.
@@ -1169,6 +1189,7 @@ function culling() end
 ---@field memoryStats fun(): imlui.MemoryStats Tooling: what the app holds now (process memory, ImGui, elements, Lua, images, every registered cache). Walks a few tables: a few calls a second, not per element.
 ---@field features fun(): string[], table<string, true> Backs `features()`: the linked features' names (and those with a Lua part).
 ---@field featureNames fun(): table<string, string> Every feature declared in the build (imlui_feature's NAMES, linked or not): its Lua names, each to its feature's name. The prelude's stubs for the unlinked ones.
+---@field args string[] The program's arguments for scripts (backs `ui.args`).
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
@@ -1203,6 +1224,8 @@ ui.sizeClass = sizeClass
 ui.sizeClassFor = sizeClassFor
 ui.PLATFORMS = PLATFORMS
 ui.platform = platform
+ui.args = args
+ui.option = option
 ui.isPlatform = isPlatform
 ui.byPlatform = byPlatform
 ui.permission = permission
@@ -1253,6 +1276,7 @@ ui.rectOf = rectOf
 ui.async = async
 ui.await = await
 ui.sleep = sleep
+ui.screenshot = screenshot
 ui.all = all
 ui.timeout = timeout
 ui.race = race

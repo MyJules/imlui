@@ -37,6 +37,21 @@ struct RendererInfo {
     std::string device;
 };
 
+/// A frame read back from a window (platform::Window::captureNextFrame(), Lua `screenshot()`): RGBA8 rows from the
+/// top, opaque, in the framebuffer's pixels. `error` says why there are none ("" when there are).
+struct FrameCapture {
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> rgba;
+    std::string error;
+
+    /// A capture that failed for `why`.
+    [[nodiscard]] static FrameCapture failed(std::string why) {
+        FrameCapture c;
+        c.error = std::move(why);
+        return c;
+    }
+};
+
 /// The prop's value for `api`: "auto", "opengl", "gpu", "direct3d12", "vulkan", "metal".
 [[nodiscard]] std::string_view graphicsApiName(GraphicsApi api);
 /// The API a prop value names (graphicsApiName's names, any case); nullopt for anything else.

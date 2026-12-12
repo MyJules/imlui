@@ -27,6 +27,7 @@ import std;
 
 import imgui;
 import imlui.image.decode;
+import imlui.image.encode;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.lua.errors;
@@ -1436,4 +1437,24 @@ TEST(ImageElementSources, ResolvesRelativeNamesAgainstTheCreatingScript) {
     ASSERT_NE(img, nullptr);
     EXPECT_EQ(img->resolvedSource(), "app:/pages/pic.png");
     EXPECT_EQ(img->status(), Image::Status::Ready);
+}
+
+// encodePng (screenshot(), the testing kit's snapshots): an opaque PNG that decodes to the same pixels, alpha dropped.
+TEST(ImageEncode, PngRoundTrip) {
+    const std::vector<std::uint8_t> rgba = {255, 0, 0, 255, 0, 255, 0, 10,  0, 0, 255, 255,
+                                            1,   2, 3, 0,   9, 8,   7, 255, 4, 5, 6,   255};
+    const std::vector<std::byte> png = imlui::encodePng(3, 2, rgba);
+    ASSERT_FALSE(png.empty());
+    const imlui::DecodedImage image = imlui::decodeImage(png);
+    ASSERT_TRUE(image.ok()) << image.error;
+    ASSERT_EQ(image.width, 3);
+    ASSERT_EQ(image.height, 2);
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        EXPECT_EQ(image.rgba[i], rgba[i]);
+        EXPECT_EQ(image.rgba[i + 1], rgba[i + 1]);
+        EXPECT_EQ(image.rgba[i + 2], rgba[i + 2]);
+        EXPECT_EQ(image.rgba[i + 3], 255);
+    }
+    EXPECT_TRUE(imlui::encodePng(3, 3, rgba).empty()) << "the size doesn't match the pixels";
+    EXPECT_TRUE(imlui::encodePng(0, 0, {}).empty());
 }

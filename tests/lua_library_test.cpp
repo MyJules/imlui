@@ -173,6 +173,31 @@ TEST_F(LuaLibraryTest, PlatformComesFromNative) {
     )");
 }
 
+TEST_F(LuaLibraryTest, ArgsAndOptions) {
+    run(R"(
+        assert(type(ui.args) == "table" and #ui.args == 0, "the stub native has none")
+        ui.args = { "--page", "lists", "--dark", "--size=12", "--empty=", "plain", "--last", "--page", "other" }
+        assert(ui.option("page") == "lists", "the first one wins")
+        assert(ui.option("dark") == true, "followed by an option: a flag")
+        assert(ui.option("size") == "12" and ui.option("empty") == "")
+        assert(ui.option("last") == true, "followed by an option")
+        assert(ui.option("missing") == nil and ui.option("missing", 7) == 7)
+        assert(ui.option("plain") == nil, "not an option")
+        assert(not pcall(ui.option, ""), "a name is required")
+        ui.args = { "--flag" }
+        assert(ui.option("flag") == true, "the last argument")
+    )");
+}
+
+TEST_F(LuaLibraryTest, ScreenshotNeedsAPath) {
+    run(R"(
+        local ok, err = pcall(ui.screenshot, "")
+        assert(not ok and err:find("a file path expected", 1, true), err)
+        ok, err = pcall(ui.screenshot, "shot.png")
+        assert(not ok and err:find("no window", 1, true), err)
+    )");
+}
+
 TEST_F(LuaLibraryTest, IsPlatformMatchesNamesAndGroups) {
     run(R"(
         ui.platform = "macos"

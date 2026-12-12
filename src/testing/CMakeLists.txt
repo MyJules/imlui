@@ -10,7 +10,7 @@
 #   imlui.testing.watch_input     the watch mode's hold on the real input (an SDL event filter, the pointer)
 #   imlui.testing.rasterizer      rasterize(): ImGui's draw data drawn on the CPU, deterministically (screenshots)
 #   imlui.testing.test_platform   URLs a test opens are noted instead of opened
-#   imlui.testing.png             PNG files of those images (stb_image_write, wrapped by wrap/stb_image_write.cppm)
+#   imlui.testing.png             PNG files of those images (imlui.image.encode's encoder)
 #   imlui.testing.snapshots       t:snapshot's side: the captured frame compared with a golden PNG
 #   imlui.testing.files           mountTestingFiles(): the files below (defined by the files targets, files.cpp)
 #   imlui.testing.leak_metrics    the leak suite's counters (ImGui, imlui's memory stats, Lua) and their allowances
@@ -60,11 +60,10 @@ target_sources(imlui_testing_core
               imlui/testing/watch_input.cppm
               imlui/testing/watch_overlay.cppm
               imlui/testing/watch_session.cppm
-              wrap/stb_image_write.cppm
 )
 # imlui's modules. SDL: the watch mode's input filter (imlui.testing.watch_input), the one module here that includes
-# it. stb_image_write: the screenshots' PNGs (imlui.testing.png), vendored for this library only.
-target_link_libraries(imlui_testing_core PUBLIC imlui_core PRIVATE ext::lua ext::imgui ext::sdl3 ext::stb_image_write)
+# it.
+target_link_libraries(imlui_testing_core PUBLIC imlui_core PRIVATE ext::lua ext::imgui ext::sdl3)
 target_compile_features(imlui_testing_core PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_testing_core)
 imlui_set_hardening(imlui_testing_core)
@@ -109,7 +108,7 @@ if(IMLUI_INSTALL)
     set_target_properties(imlui_testing_core PROPERTIES EXPORT_NAME testing)
     target_link_libraries(imlui_testing_core INTERFACE $<INSTALL_INTERFACE:imlui::testing_files>)
     # Here, in the target's own directory: CMake records where a module file set is installed only from install rules
-    # there. The modules keep this folder's layout (imlui/testing/..., wrap/...) under the library's.
+    # there. The modules keep this folder's layout (imlui/testing/...) under the library's.
     install(TARGETS imlui_testing_core imlui_testing_files_install EXPORT imluiTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         FILE_SET CXX_MODULES DESTINATION ${IMLUI_INSTALL_MODULEDIR}

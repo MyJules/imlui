@@ -960,6 +960,48 @@ other side isn't built:
 isPlatform("windows", "linux") and BigMenuBar { ... } or nil
 ```
 
+## Command line
+
+The program's arguments, for the script: a page to open, a file to show, a mode for a tool. imlui takes its own out
+first (the script's path, `--lua-defs`, `--screenshot`, `--screenshot-after`: [Command line](getting-started.md#command-line));
+**everything after `--`** is the script's, imlui's option names included.
+
+| Name | Description |
+|---|---|
+| `args` | The arguments, a list of strings in UTF-8 (Windows' UTF-16 command line converted), in order. Empty when the app was started without any, on Android, iOS and in a browser (no URL query). A plain field, like `platform`: a test sets it. |
+| `option(name, default?) -> value` | Option `name` (without the dashes) in `args`: `"value"` for `--name=value`, or for `--name value` when the next argument doesn't start with `-`; `true` for `--name` alone; `default` (`nil`) when it isn't there. The first one given wins. Raises for a missing or empty `name`. |
+
+```lua
+-- my_app --page lists --dark notes.txt     (a dev run: my_app.exe main.lua --page lists ...)
+local page = option("page", "home")          -- "lists"
+if option("dark") then theme { dark = true } end
+local file = args[#args]                     -- "notes.txt"
+```
+
+## Screenshots
+
+`screenshot(path) -> future` saves the window's **next presented frame** as a PNG at `path` (UTF-8), what the GPU
+drew, in physical pixels (a window of 480 x 360 dp at 150 % is 720 x 540), without the OS's title bar and frame. The
+future is done with `path` once the file is written (replaced atomically), and fails with why not: no renderer that
+can read its frames back, a folder that doesn't exist. It asks for a frame, so it works while the UI is idle; a call
+while the script first loads waits for the window to open; a second call before a frame was shown replaces the
+first, whose future then never settles. Inside a component instance it waits only while the instance lives (it polls
+with `onFrame`). Both renderers read their frames back (SDL_GPU with a copy of the frame, OpenGL with `glReadPixels`);
+it is tested on the desktop (Direct3D 12, Vulkan, OpenGL). On a phone or in a browser the path must be one the app
+may write, and the file stays there (a browser's is in its in-memory file system).
+
+```lua
+Button { text = "Save a screenshot", onClicked = function()
+    screenshot("shot.png"):next(function(path) snackbar("Saved " .. path) end,
+                                function(err) snackbar("No screenshot: " .. err) end)
+end }
+```
+
+To capture a page from a tool or a build step, use the command line instead: `my_app --screenshot page.png` saves the
+window once the UI has settled and exits ([Command line](getting-started.md#command-line)). The
+[UI tests](ui-tests.md#screenshots)' `snapshot()` renders off-screen with a CPU rasterizer, the same on every
+machine; `screenshot()` is the real window, as the GPU drew it.
+
 ## Permissions
 
 What the app may use that the user grants: the camera, the microphone and the like. The app declares them when it is
@@ -1844,6 +1886,9 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectKeyboard(dp)` | **Native only.** Brings up an on-screen keyboard `dp` high from the next frame on, in place of the platform's, to lay an app out as a phone does while typing (UI tests, a preview on a desktop): the work rect ends above it and the field being typed in scrolls into view; `native.injectKeyboard(nil)` gives the platform's back (none on a desktop). A new Lua state starts without. |
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
+| `native.args` | Backs `args`: the program's arguments for scripts (a field, not a function). |
+| `native.screenshot(path) -> id` | Backs `screenshot()`: asks for the next presented frame as a PNG at `path`. Raises without a window (the test harness). |
+| `native.screenshotResult(id) -> ok?, error?` | `nil` while request `id` is pending, then `true`, or `false` and why; forgotten once read. |
 | `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |
 | `native.permission(name) -> status \| nil, message` | Backs `permission()`: `nil` and the message for a name it doesn't know or the app didn't declare, which `permission()` raises at its caller's line. |
 | `native.requestPermission(name) -> future \| nil, message` | Backs `requestPermission()`, likewise. |

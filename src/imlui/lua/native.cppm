@@ -82,6 +82,14 @@ struct NativeHooks {
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
+    /// The program's arguments for scripts (EngineConfig::scriptArguments): `imlui.native` passes them on as `args`.
+    std::vector<std::string> args;
+    /// native.screenshot(path): saves the window's next presented frame as a PNG at `path` (UTF-8). Returns the
+    /// request's id, for screenshotResult; empty: no window (the test harness).
+    std::function<std::int64_t(std::filesystem::path)> screenshot;
+    /// native.screenshotResult(id): nullopt while the request is pending; then "" when the PNG was written, else why
+    /// not. Once read, a result is forgotten.
+    std::function<std::optional<std::string>(std::int64_t id)> screenshotResult;
 };
 
 /// Makes `require("imlui.native")` available in `state`. `hooks` is stored in
@@ -1116,6 +1124,29 @@ constexpr NativeFn nativeFns[] = {
          pushRendererInfo(state, *info);
          return 1;
      }},
+    // screenshot(path) -> id: saves the window's next presented frame as a PNG at `path` (screenshotResult).
+    {"screenshot",
+     [](lua::State* state) -> int {
+         const std::string_view text = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
+         if (text.empty() || text.contains('\0')) lua::error(state, "screenshot: the path must be a non-empty string");
+         const auto& fn = hostHooks(state).screenshot;
+         if (!fn) lua::error(state, "screenshot: this host has no window");
+         lua::pushinteger(state, static_cast<lua::Integer>(fn(std::filesystem::path{
+                                     std::u8string{reinterpret_cast<const char8_t*>(text.data()), text.size()}})));
+         return 1;
+     }},
+    // screenshotResult(id) -> nil while pending, then true, or false and why.
+    {"screenshotResult",
+     [](lua::State* state) -> int {
+         const auto& fn = hostHooks(state).screenshotResult;
+         const std::optional<std::string> result =
+             fn ? fn(static_cast<std::int64_t>(lua::tointeger(state, 1))) : std::optional<std::string>{"no window"};
+         if (!result) return 0;
+         lua::pushboolean(state, result->empty());
+         if (result->empty()) return 1;
+         lua::pushstring(state, *result);
+         return 2;
+     }},
     // log(level, message) — level: "trace" | "debug" | "info" | "warn" | "error". At a level that's off, `message`
     // isn't turned into a string: its __tostring doesn't run.
     {"log",
@@ -1428,6 +1459,13 @@ int openNative(lua::State* state) {
     // Read once, by the DSL as it loads (before any script runs): a script that changes it later changes nothing.
     lua::pushboolean(state, hostHooks(state).fullDebug);
     lua::setfield(state, -2, "fullDebug");
+    const std::vector<std::string>& args = hostHooks(state).args;
+    lua::createtable(state, static_cast<int>(args.size()), 0);
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        lua::pushstring(state, args[i]);
+        lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+    }
+    lua::setfield(state, -2, "args");
     return 1;
 }
 

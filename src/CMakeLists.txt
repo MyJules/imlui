@@ -119,7 +119,7 @@ target_sources(imlui_core
 target_sources(imlui_core PRIVATE imlui/app/config.cpp imlui/skin/linked.cpp imlui/theme/linked_icons.cpp
                                   imlui/features/linked.cpp)
 target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
-                                 PRIVATE ext::lua ext::imgui ext::spdlog ext::stb_image ext::zstd)
+                                 PRIVATE ext::lua ext::imgui ext::spdlog ext::stb_image ext::stb_image_write ext::zstd)
 # Threads PUBLIC, though only spdlog needs it to link: where it is a compile flag (-pthread: Linux, Android), every
 # target that imports the modules must be compiled with it too. CMake compiles imlui_core's modules again for a
 # consumer with other flags, with imlui_core's own (spdlog's -pthread included) but against the consumer's `std`, and

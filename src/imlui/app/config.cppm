@@ -56,6 +56,17 @@ struct EngineConfig {
     /// takes it from the command-line option `--lua-defs <dir>` (or `--lua-defs=<dir>`) or the environment variable
     /// IMLUI_LUA_DEFS.
     std::filesystem::path luaDefinitions;
+    /// What scripts get as `args` (docs/lua-api.md, "Command line"), in UTF-8. defaultConfig() gives them the program's
+    /// arguments after argv[0] that aren't imlui's (the script, `--lua-defs`, `--screenshot`...), and every one after
+    /// `--`.
+    std::vector<std::string> scriptArguments;
+    /// When set, run() saves the window as a PNG here once the UI has settled (or after screenshotAfter seconds) and
+    /// then quits, with 1 when it couldn't: for tools and docs. defaultConfig() takes it from `--screenshot <png>`.
+    std::filesystem::path screenshot;
+    /// With `screenshot`: the seconds after the window opens at which it's taken, instead of once the UI has settled
+    /// (no frame asked for; 5 seconds at most: a spinner never settles). defaultConfig() takes it from
+    /// `--screenshot-after <seconds>`.
+    std::optional<double> screenshotAfter;
     /// Whether scripts get the whole Lua `debug` library (the registry, upvalues, hidden metatables). Off: only
     /// `debug.traceback` (also as `require "debug"`), as shipped. defaultConfig() turns it on in a dev build of the
     /// library's files (the build tree's `imlui` with IMLUI_DEV_PATHS=ON), never with an installed imlui; an app may
@@ -145,16 +156,18 @@ void mountLibraryFiles(Resources& resources);
 ///     packages without embedded files, whose folder is their only copy; when such a folder doesn't exist (the
 ///     executable runs on another machine), an error names it.
 ///
-/// The entry is `app:/main.lua`. `--lua-defs <dir>` (or `--lua-defs=<dir>`) anywhere after argv[0] sets
-/// EngineConfig::luaDefinitions and is taken out of the arguments; without it the environment variable
-/// IMLUI_LUA_DEFS=<dir> sets it. Other arguments starting with `-` are ignored (the host's options, macOS's
-/// `-psn_...`; `./-x.lua` names a script starting so). A script given as the first other argument replaces the app:
+/// The entry is `app:/main.lua`. imlui's options, anywhere after argv[0] and before a `--`, are taken out of the
+/// arguments: `--lua-defs <dir>` (or `--lua-defs=<dir>`) sets EngineConfig::luaDefinitions (without it the
+/// environment variable IMLUI_LUA_DEFS=<dir> does), `--screenshot <png>` EngineConfig::screenshot and
+/// `--screenshot-after <seconds>` EngineConfig::screenshotAfter. The first other argument that doesn't start with `-`
+/// and ends in `.lua` (any case; `./-x.lua` names a script starting with `-`) is a script that replaces the app:
 /// nothing above is mounted
 /// at `app:/`, the script's folder is mounted there instead, and the entry is `app:/<file name>` (hot reload doesn't
 /// walk that folder: `app` goes into EngineConfig::unscannedPrefixes). A relative script is
 /// resolved against the current folder, or the executable's folder when it doesn't exist there (so scripts shipped
 /// next to the executable, `my_app scripts/tool.lua`, run from anywhere). On Windows it's read from the UTF-16 command
-/// line, so a file name outside the ANSI code page works.
+/// line, so a file name outside the ANSI code page works. Every other argument, and every one after `--`, is the
+/// scripts' (EngineConfig::scriptArguments, UTF-8).
 ///
 /// Defined in default_config.cpp, not here, like the overload below: see defaultConfigWith().
 [[nodiscard]] EngineConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app = {});

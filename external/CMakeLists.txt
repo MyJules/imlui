@@ -287,8 +287,8 @@ target_compile_definitions(imlui_ext_stb_image PUBLIC
 set_target_properties(imlui_ext_stb_image PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_stb_image)
 add_library(ext::stb_image ALIAS imlui_ext_stb_image)
 # ---------------------------------------------------------------- stb_image_write 1.19 (C)
-# Only for the UI test library (imlui_testing: its screenshot comparison writes PNGs); never linked by imlui, so a
-# shipped app doesn't carry it. Writes to memory (no stdio). Installed with imlui::testing (as imlui::ext_stb_image_write).
+# PNG writing (src/imlui/image/encode.cppm): screenshot() and the UI tests' screenshot comparison. Only a program that
+# reaches it keeps it (a section per function). Writes to memory (no stdio). Installed as imlui::ext_stb_image_write.
 add_library(imlui_ext_stb_image_write STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_stb_image_write.c)
 target_include_directories(imlui_ext_stb_image_write PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stb>
                                                             $<INSTALL_INTERFACE:${ext_include}/stb>)

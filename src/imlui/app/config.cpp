@@ -72,11 +72,12 @@ bool isDirectory(const fs::path& p) {
 
 fs::path pathFromUtf8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
 
-/// Takes `--lua-defs <dir>` / `--lua-defs=<dir>` out of `args` (after args[0]) and returns its folder ("" without it).
-fs::path takeLuaDefsOption(std::vector<fs::path>& args) {
+/// Takes `<name> <value>` / `<name>=<value>` out of `args` (after args[0]) and returns its value ("" without it; the
+/// last one when given twice).
+fs::path takeOption(std::vector<fs::path>& args, std::string_view name) {
     // Compared in the OS's encoding: an argument with no UTF-8 form (an unpaired surrogate on Windows) isn't it, and
     // converting it would throw.
-    const fs::path::string_type option = fs::path{"--lua-defs"}.native();
+    const fs::path::string_type option = fs::path{name}.native();
     fs::path dir;
     for (std::size_t i = 1; i < args.size();) {
         const fs::path::string_type& arg = args[i].native();
@@ -94,16 +95,28 @@ fs::path takeLuaDefsOption(std::vector<fs::path>& args) {
     return dir;
 }
 
-/// True for a file named `*.pak`, in any case (`DATA.PAK` on Windows, where names don't differ by case).
-bool isPakName(const fs::path& file) {
-    // In the OS's encoding, like takeLuaDefsOption(): any file may lie next to the executable.
+/// Whether `file`'s extension is `ext` (".pak", lowercase), in any case (`DATA.PAK` on Windows, where names don't
+/// differ by case).
+bool hasExtension(const fs::path& file, std::string_view ext) {
+    // In the OS's encoding, like takeOption(): any file may lie next to the executable.
     using Char = fs::path::value_type;
-    const fs::path ext = file.extension();
+    const fs::path fileExt = file.extension();
     const auto lower = [](Char c) {
         return c >= Char{'A'} && c <= Char{'Z'} ? static_cast<Char>(c - Char{'A'} + Char{'a'}) : c;
     };
-    return std::ranges::equal(ext.native(), std::string_view{".pak"}, {}, lower,
-                              [](char c) { return static_cast<Char>(c); });
+    return std::ranges::equal(fileExt.native(), ext, {}, lower, [](char c) { return static_cast<Char>(c); });
+}
+
+bool isPakName(const fs::path& file) { return hasExtension(file, ".pak"); }
+
+/// A program argument for scripts: in UTF-8 as given (`\` kept), or pathToUtf8Lossy()'s form when it has no UTF-8 one.
+std::string argumentText(const fs::path& arg) {
+    try {
+        const std::u8string s = arg.u8string();
+        return std::string{s.begin(), s.end()};
+    } catch (const std::system_error&) {
+        return pathToUtf8Lossy(arg);
+    }
 }
 
 /// The prefix of mount point `point` (`app` for `app:/x/`).
@@ -192,19 +205,39 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     // The executable's folder from the OS when argv is the process's own (a bare name found through PATH or a path
     // relative to another folder would point elsewhere), else from argv[0] (a host or a test passing its own list).
     platform::ProcessArguments args = platform::processArguments(argc, argv);
-    // Dev options first, so that they're never taken for the script.
-    fs::path luaDefinitions = takeLuaDefsOption(args.args);
+    // `--` ends imlui's arguments: what follows is the script's (EngineConfig::scriptArguments), never an option of
+    // imlui's nor the script.
+    std::vector<fs::path> passed;
+    if (const auto end =
+            std::ranges::find(args.args.begin() + (args.args.empty() ? 0 : 1), args.args.end(), fs::path{"--"});
+        end != args.args.end()) {
+        passed.assign(end + 1, args.args.end());
+        args.args.erase(end, args.args.end());
+    }
+    // imlui's options first, so that they're never taken for the script.
+    fs::path luaDefinitions = takeOption(args.args, "--lua-defs");
     if (luaDefinitions.empty()) luaDefinitions = environmentPath("IMLUI_LUA_DEFS");
+    fs::path screenshot = takeOption(args.args, "--screenshot");
+    const fs::path screenshotAfter = takeOption(args.args, "--screenshot-after");
     fs::path exe = args.args.empty() ? fs::path{} : args.args[0];
     if (args.ofThisProcess)
         if (auto real = platform::executablePath()) exe = std::move(*real);
     std::error_code ec;
     const fs::path exeDir = fs::absolute(exe, ec).parent_path();
-    // The script is the first argument that isn't an option: one starting with `-` is the host's or the OS's (macOS
-    // passes `-psn_...` to an app started from the Finder), never a script (`./-x.lua` names one that starts so).
-    const auto scriptIt = std::ranges::find_if(args.args.begin() + (args.args.empty() ? 0 : 1), args.args.end(),
-                                               [](const fs::path& a) { return !a.native().starts_with('-'); });
+    // The script is the first argument that isn't an option and names a `.lua` file: one starting with `-` is the
+    // host's, the app's or the OS's (macOS passes `-psn_...` to an app started from the Finder), never a script
+    // (`./-x.lua` names one that starts so); any other is the app's (`my_app notes.txt`, `--page lists`).
+    const auto scriptIt =
+        std::ranges::find_if(args.args.begin() + (args.args.empty() ? 0 : 1), args.args.end(),
+                             [](const fs::path& a) { return !a.native().starts_with('-') && hasExtension(a, ".lua"); });
     const bool scriptArg = scriptIt != args.args.end();
+    // The script's arguments: every other one after argv[0], then those after `--`, in UTF-8 (an unpaired surrogate
+    // replaced: Lua strings are bytes, but the scripts' text is UTF-8).
+    std::vector<std::string> scriptArguments;
+    for (auto it = args.args.begin() + (args.args.empty() ? 0 : 1); it != args.args.end(); ++it)
+        if (it != scriptIt) scriptArguments.push_back(argumentText(*it));
+    for (const fs::path& a : passed)
+        scriptArguments.push_back(argumentText(a));
     // A script on the command line is the app: nothing else is mounted at app:/.
     const std::string_view replaced = scriptArg ? "app" : "";
 
@@ -293,6 +326,17 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     }
     cfg.luaDefinitions = std::move(luaDefinitions);
     cfg.storageDir = environmentPath("IMLUI_STORAGE_DIR");
+    cfg.scriptArguments = std::move(scriptArguments);
+    cfg.screenshot = std::move(screenshot);
+    if (!screenshotAfter.empty()) {
+        const std::string text = pathToUtf8Lossy(screenshotAfter);
+        double seconds = -1.0;
+        const auto [end, failure] = std::from_chars(text.data(), text.data() + text.size(), seconds);
+        if (failure == std::errc{} && end == text.data() + text.size() && seconds >= 0.0)
+            cfg.screenshotAfter = seconds;
+        else
+            log::warn("--screenshot-after: '{}' isn't a number of seconds (ignored)", text);
+    }
     return cfg;
 }
 

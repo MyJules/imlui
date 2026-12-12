@@ -1203,6 +1203,49 @@ TEST(LuaDefinitions, DefaultConfigTakesTheOption) {
     }
 }
 
+// The script is the first argument that names a .lua file and isn't an option; the rest but imlui's options go to
+// scripts (EngineConfig::scriptArguments), and everything after `--` too. (A list a host makes up is in the narrow
+// encoding: the UTF-16 command line is the process's own, smoke.screenshot.* pass one outside ASCII.)
+TEST(LuaDefinitions, DefaultConfigPassesTheOtherArgumentsToScripts) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    const test::ScopedEnv noDefs{"IMLUI_LUA_DEFS", ""};
+    test::TempDir dir;
+    std::string exe = (dir.path() / "app.exe").string();
+    std::vector<std::string> list = {exe,
+                                     "--page",
+                                     "lists",
+                                     "--screenshot",
+                                     "out/shot.png",
+                                     "main.lua",
+                                     "notes.txt",
+                                     "--screenshot-after=1.5",
+                                     "--",
+                                     "--lua-defs",
+                                     "other.lua",
+                                     "C:\\x",
+                                     "world"};
+    std::vector<char*> argv;
+    for (std::string& s : list)
+        argv.push_back(s.data());
+    const EngineConfig cfg = defaultConfigWith(static_cast<int>(argv.size()), argv.data(), {}, {});
+    EXPECT_EQ(cfg.entry, "app:/main.lua");
+    EXPECT_EQ(cfg.screenshot, std::filesystem::path{"out/shot.png"});
+    EXPECT_EQ(cfg.screenshotAfter, 1.5);
+    EXPECT_TRUE(cfg.luaDefinitions.empty()) << "after `--`: the script's";
+    EXPECT_EQ(cfg.scriptArguments,
+              (std::vector<std::string>{"--page", "lists", "notes.txt", "--lua-defs", "other.lua", "C:\\x", "world"}));
+
+    // No .lua argument: none is the script (the embedded app runs), and all are the script's.
+    std::vector<std::string> shipped = {exe, "notes.txt", "--screenshot-after", "soon"};
+    std::vector<char*> argv2;
+    for (std::string& s : shipped)
+        argv2.push_back(s.data());
+    const EngineConfig app = defaultConfigWith(static_cast<int>(argv2.size()), argv2.data(), {}, {});
+    EXPECT_EQ(app.scriptArguments, std::vector<std::string>{"notes.txt"});
+    EXPECT_FALSE(app.screenshotAfter) << "not a number: ignored";
+    EXPECT_TRUE(app.screenshot.empty());
+}
+
 // IMLUI_LUA_DEFS naming a folder outside ASCII: on Windows getenv's copy is in the ANSI code page, not UTF-8, and
 // reading it as UTF-8 threw (the process ended at startup). The folder is read as the OS spells it.
 TEST(LuaDefinitions, DefaultConfigTakesANonAsciiEnvironmentFolder) {
