@@ -28,9 +28,21 @@ void appIcon(std::span<const std::byte> png);
 /// Mounts those files (their source folder in a dev build, the embedded copy or the archive otherwise).
 void mount(Resources& resources);
 
+/// The permission `notifications`: POST_NOTIFICATIONS from Android 13 on (granted before), the notification settings
+/// on Windows; its manifest line is the build's (src/imlui/features/notifications/CMakeLists.txt).
+inline constexpr std::array<std::string_view, 1> androidPermissions{"android.permission.POST_NOTIFICATIONS"};
+inline constexpr std::array<FeaturePermission, 1> permissions{{{
+    .name = "notifications",
+    .android = androidPermissions,
+    .androidSince = 33,
+    .windowsConsentStore = {}, // no privacy setting: Windows' notification settings, which permissionBlocked() reads
+    .windowsSettingsUri = "ms-settings:notifications",
+}}};
+
 /// The notifications in a program's list of linked features.
 inline constexpr LinkedFeature linkedFeature{
     .name = "notifications",
+    .permissions = permissions,
     .functions = &luaFunctions,
     .newState = &newState,
     .shutdown = &shutdownFeature,

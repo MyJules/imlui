@@ -1,12 +1,14 @@
-// imlui.features.notifications.platform on Android: NotificationManager through imlui's activity. ImluiActivity's
-// initializeNotifications(String) makes the app's channel, notificationsEnabled() says whether a notification would
-// show, showNotification(String, String, String) and cancelNotification(String) post and remove one by its tag; each is
-// called through JNI from SDL's thread (the main one). A tap opens the activity with the tag and the process's run
-// token in the intent's extras; the activity calls the native method nativeNotificationTapped with the tag, on
-// Android's UI thread, only when the token is this process's (a notification from an earlier run just opens the app). A
-// tap that comes while no handler is installed (the activity started again in the same process, before initialize()) is
-// kept, the last one only, and handed to the next initialize(). An activity that isn't imlui's has none of the methods:
-// notifications are unavailable then.
+// imlui.features.notifications.platform on Android: NotificationManager through the feature's Java side,
+// org.imlui.notifications.ImluiNotifications (android/java/ next to this feature, compiled into the APK of an app that
+// links it: imlui_feature_android), which ImluiActivity makes and hands out by name (feature("notifications")). Its
+// initialize(Activity, String) makes the app's channel, enabled(Activity) says whether a notification would show,
+// show(Activity, String, String, String) and cancel(Activity, String) post and remove one by its tag; each is called
+// through JNI from SDL's thread (the main one). A tap opens the activity with the tag and the process's run token in
+// the intent's extras; ImluiNotifications calls the native method nativeNotificationTapped with the tag, on Android's
+// UI thread, only when the token is this process's (a notification from an earlier run just opens the app). A tap that
+// comes while no handler is installed (the activity started again in the same process, before initialize()) is kept,
+// the last one only, and handed to the next initialize(). An activity that isn't imlui's, or has no such feature, has
+// none of the methods: notifications are unavailable then.
 //
 // Strings cross as UTF-16 (NewString, GetStringChars): JNI's "UTF" functions take modified UTF-8, in which a character
 // outside the BMP (an emoji in a title) is invalid.
@@ -25,17 +27,21 @@ namespace imlui::platform::notifications {
 
 namespace {
 
-/// ImluiActivity's methods this file calls, with their JNI signatures (the test android.constants checks the Java
-/// side has them): `boolean initializeNotifications(String)`, `boolean notificationsEnabled()`,
-/// `boolean showNotification(String, String, String)`, `void cancelNotification(String)`.
-constexpr std::string_view androidInitializeNotificationsMethod = "initializeNotifications";
-constexpr const char* androidInitializeNotificationsSignature = "(Ljava/lang/String;)Z";
-constexpr std::string_view androidNotificationsEnabledMethod = "notificationsEnabled";
-constexpr const char* androidNotificationsEnabledSignature = "()Z";
-constexpr std::string_view androidShowNotificationMethod = "showNotification";
-constexpr const char* androidShowNotificationSignature = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
-constexpr std::string_view androidCancelNotificationMethod = "cancelNotification";
-constexpr const char* androidCancelNotificationSignature = "(Ljava/lang/String;)V";
+/// ImluiActivity's `Feature feature(String)` (android/java/org/imlui/ImluiActivity.java), and the methods of the feature's
+/// Java side this file calls, with their JNI signatures (the test android.constants checks the Java side has them):
+/// `boolean initialize(Activity, String)`, `boolean enabled(Activity)`,
+/// `boolean show(Activity, String, String, String)`, `void cancel(Activity, String)`.
+constexpr const char* androidFeatureMethod = "feature";
+constexpr const char* androidFeatureSignature = "(Ljava/lang/String;)Lorg/imlui/ImluiActivity$Feature;";
+constexpr std::string_view androidInitializeNotificationsMethod = "initialize";
+constexpr const char* androidInitializeNotificationsSignature = "(Landroid/app/Activity;Ljava/lang/String;)Z";
+constexpr std::string_view androidNotificationsEnabledMethod = "enabled";
+constexpr const char* androidNotificationsEnabledSignature = "(Landroid/app/Activity;)Z";
+constexpr std::string_view androidShowNotificationMethod = "show";
+constexpr const char* androidShowNotificationSignature =
+    "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
+constexpr std::string_view androidCancelNotificationMethod = "cancel";
+constexpr const char* androidCancelNotificationSignature = "(Landroid/app/Activity;Ljava/lang/String;)V";
 
 /// The tap handler, set on the main thread and called from the UI thread's tap, and the tap that came without one.
 struct Taps {
@@ -139,8 +145,9 @@ jstring javaString(JNIEnv* env, std::string_view s) {
     return string;
 }
 
-/// One of the activity's methods, on SDL's thread: the JNI environment, the activity (a local reference) and the
-/// method's ID (nullptr when the activity has none: its NoSuchMethodError is cleared). Releases the references.
+/// One of the feature's Java methods, on SDL's thread: the JNI environment, the activity and the feature's object (local
+/// references) and the method's ID (nullptr when there is none: an activity that isn't ImluiActivity, an APK without
+/// the feature's Java side; its NoSuchMethodError is cleared). Releases the references.
 class ActivityCall {
 public:
     ActivityCall(std::string_view method, const char* signature) : m_name{method} {
@@ -148,14 +155,35 @@ public:
         if (!m_env) return;
         m_activity = static_cast<jobject>(SDL_GetAndroidActivity());
         if (!m_activity) return;
-        m_type = m_env->GetObjectClass(m_activity);
-        const std::string name{method};
-        m_method = m_type ? m_env->GetMethodID(m_type, name.c_str(), signature) : nullptr;
-        if (!m_method) m_env->ExceptionClear(); // NoSuchMethodError: an activity of the app's own
+        jclass activityType = m_env->GetObjectClass(m_activity);
+        jmethodID feature = activityType ? m_env->GetMethodID(activityType, androidFeatureMethod, androidFeatureSignature)
+                                         : nullptr;
+        if (activityType) m_env->DeleteLocalRef(activityType);
+        if (!feature) {
+            m_env->ExceptionClear(); // NoSuchMethodError: an activity of the app's own
+            return;
+        }
+        jstring name = m_env->NewStringUTF("notifications");
+        if (!name) {
+            m_env->ExceptionClear();
+            return;
+        }
+        m_feature = m_env->CallObjectMethod(m_activity, feature, name);
+        m_env->DeleteLocalRef(name);
+        if (m_env->ExceptionCheck()) {
+            m_env->ExceptionClear();
+            m_feature = nullptr;
+        }
+        if (!m_feature) return;
+        m_type = m_env->GetObjectClass(m_feature);
+        const std::string methodName{method};
+        m_method = m_type ? m_env->GetMethodID(m_type, methodName.c_str(), signature) : nullptr;
+        if (!m_method) m_env->ExceptionClear();
     }
     ~ActivityCall() {
         if (!m_env) return;
         if (m_type) m_env->DeleteLocalRef(m_type);
+        if (m_feature) m_env->DeleteLocalRef(m_feature);
         if (m_activity) m_env->DeleteLocalRef(m_activity);
     }
     ActivityCall(const ActivityCall&) = delete;
@@ -167,6 +195,8 @@ public:
     [[nodiscard]] bool ok() const { return m_method != nullptr; }
     [[nodiscard]] JNIEnv* env() const { return m_env; }
     [[nodiscard]] jobject activity() const { return m_activity; }
+    /// The feature's Java object, whose method() this is.
+    [[nodiscard]] jobject feature() const { return m_feature; }
     [[nodiscard]] jmethodID method() const { return m_method; }
     /// Whether the last call threw: described to logcat and cleared.
     [[nodiscard]] bool threw() const {
@@ -181,6 +211,7 @@ private:
     std::string_view m_name;
     JNIEnv* m_env = nullptr;
     jobject m_activity = nullptr;
+    jobject m_feature = nullptr;
     jclass m_type = nullptr;
     jmethodID m_method = nullptr;
 };
@@ -206,14 +237,15 @@ bool initialize(const AppIdentity& app, TapHandler onTap) {
     initialized = false;
     const ActivityCall call{androidInitializeNotificationsMethod, androidInitializeNotificationsSignature};
     if (!call.ok()) {
-        log::warn("notifications: the activity has no {}() (not an ImluiActivity): no notifications",
+        log::warn("notifications: no {}() (the activity isn't an ImluiActivity, or its APK lacks the feature's Java "
+                  "side): no notifications",
                   androidInitializeNotificationsMethod);
         return false;
     }
     JNIEnv* env = call.env();
     jstring name = javaString(env, app.displayName);
     if (!name) return false;
-    const jboolean made = env->CallBooleanMethod(call.activity(), call.method(), name);
+    const jboolean made = env->CallBooleanMethod(call.feature(), call.method(), call.activity(), name);
     env->DeleteLocalRef(name);
     if (call.threw() || made != JNI_TRUE) return false;
     initialized = true;
@@ -240,7 +272,7 @@ Availability availability() {
     if (!initialized) return Availability::Unavailable;
     const ActivityCall call{androidNotificationsEnabledMethod, androidNotificationsEnabledSignature};
     if (!call.ok()) return Availability::Unavailable;
-    const jboolean enabled = call.env()->CallBooleanMethod(call.activity(), call.method());
+    const jboolean enabled = call.env()->CallBooleanMethod(call.feature(), call.method(), call.activity());
     if (call.threw()) return Availability::Unavailable;
     return enabled == JNI_TRUE ? Availability::Available : Availability::Blocked;
 }
@@ -254,7 +286,7 @@ bool show(const Notification& n) {
     jstring title = javaString(env, n.title);
     jstring text = javaString(env, n.text);
     jboolean shown = JNI_FALSE;
-    if (tag && title && text) shown = env->CallBooleanMethod(call.activity(), call.method(), tag, title, text);
+    if (tag && title && text) shown = env->CallBooleanMethod(call.feature(), call.method(), call.activity(), tag, title, text);
     const bool threw = call.threw();
     for (jstring s : {tag, title, text})
         if (s) env->DeleteLocalRef(s);
@@ -268,7 +300,7 @@ void cancel(std::string_view tag) {
     JNIEnv* env = call.env();
     jstring t = javaString(env, tag);
     if (!t) return;
-    env->CallVoidMethod(call.activity(), call.method(), t);
+    env->CallVoidMethod(call.feature(), call.method(), call.activity(), t);
     (void)call.threw();
     env->DeleteLocalRef(t);
 }
@@ -277,13 +309,13 @@ void dropConnection() {}
 
 } // namespace imlui::platform::notifications
 
-// ImluiActivity's report of a tap on a notification this process showed (its run token matched), on its UI thread:
-// exported by name (android/libmain.map), which Java looks up.
-extern "C" JNIEXPORT void JNICALL Java_org_imlui_ImluiActivity_nativeNotificationTapped(JNIEnv* env, jclass,
-                                                                                        jstring tag);
+// ImluiNotifications' report of a tap on a notification this process showed (its run token matched), on the UI thread:
+// exported by name (android/libmain.map keeps Java_org_imlui_*), which Java looks up.
+extern "C" JNIEXPORT void JNICALL
+Java_org_imlui_notifications_ImluiNotifications_nativeNotificationTapped(JNIEnv* env, jclass, jstring tag);
 
-extern "C" JNIEXPORT void JNICALL Java_org_imlui_ImluiActivity_nativeNotificationTapped(JNIEnv* env, jclass,
-                                                                                        jstring tag) {
+extern "C" JNIEXPORT void JNICALL
+Java_org_imlui_notifications_ImluiNotifications_nativeNotificationTapped(JNIEnv* env, jclass, jstring tag) {
     if (!tag) return;
     const jsize length = env->GetStringLength(tag);
     const jchar* chars = env->GetStringChars(tag, nullptr);

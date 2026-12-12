@@ -936,9 +936,13 @@ the manifest), and checks and asks for them while it runs, with the same Lua on 
 | `requestPermission(name) -> future` | Asks the user with the system's dialog and returns a [future](#async) of the new status. One dialog at a time: requests queue, and wait while the app is in the background. A permission granted or blocked already settles at once, without a dialog. On a desktop it settles at once with `permission(name)`. A dialog Android loses (its result never comes) doesn't hold the queue: the request settles with the status as it is when the app comes back to the foreground, or when the next request comes. |
 | `openAppSettings(name?) -> bool` | Opens the system settings where the user grants what is blocked: on Android the app's page; on Windows the privacy page for `name` (camera, microphone, location, contacts; notifications' page; the privacy overview for the others and without a name). `false` where there is none (macOS, Linux, for now). |
 
-The names: `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a
-full Android name (`"android.permission.READ_CALENDAR"`) for any other, which is granted on a desktop. An unknown name
-raises an error at the caller's line that lists the known ones. So does a name the app didn't declare
+The names: `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth`, `internet`, a linked
+[feature](#optional-features)'s own (`notifications`, with `FEATURES notifications`), or a full Android name
+(`"android.permission.READ_CALENDAR"`) for any other, which is granted on a desktop. An unknown name raises an error at
+the caller's line that lists the known ones; a feature's name in a program without the feature raises one that names
+the feature (`permission 'notifications' is the notifications feature's, which isn't linked in this program: add it to
+the program's FEATURES (...)`), and in the build `PERMISSIONS notifications` without `FEATURES notifications` is a
+configure error. So does a name the app didn't declare
 (`permission 'camera' isn't declared: add it to imlui_add_app's PERMISSIONS`), when the app was built with
 `imlui_add_app` (which registers the list); on Android the manifest decides too.
 
@@ -983,8 +987,9 @@ one: `notifications` ([Notifications](#notifications)).
 |---|---|
 | `features() -> { name, ... }` | The features this program links, in the order the build resolved them (a feature's dependencies first): `{}` for a core-only program. A fresh table each call. |
 
-A known feature's functions exist in every program, so a script reads the same everywhere; in a program that doesn't
-link the feature each one raises an error at the caller's line that names the feature and what to add:
+A feature's functions exist in every program of the build (imlui's features and the app's own: the build declares
+their names), so a script reads the same everywhere; in a program that doesn't link the feature each one raises an
+error at the caller's line that names the feature and what to add:
 
 ```lua
 notify { title = "Hi" }

@@ -176,7 +176,8 @@ set(cmake_skins_cases
     "error_none_icons|imlui_set_skins(parser_tests): `none` (a program that draws no UI) with ICONS gamma"
     "error_none_app|imlui_add_app(app): SKINS none is only for a program that draws no UI"
     "error_none_ui_tests|imlui_add_ui_tests(app_tests): SKINS none is only for a program that draws no UI"
-    "error_skin_named_none|imlui_add_skin(none): the name must be")
+    "error_skin_named_none|imlui_add_skin(none): the name must be"
+    "error_feature_permission|PERMISSIONS beeps is the delta feature's: add it to FEATURES (FEATURES delta)")
 if(CMAKE_CROSSCOMPILING)
     set(cmake_skins_cases "")
 endif()
@@ -256,6 +257,11 @@ imlui_add_feature_tests(imlui_feature_notifications_tests FEATURE notifications 
 # the feature's tokens in its own program.
 imlui_add_feature_tests(imlui_feature_charts_tests FEATURE charts SKINS material fluent REQUIRE_OWN
                         SOURCES features/charts/charts_test.cpp LINKS imlui_test_support)
+# A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
+# reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
+imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
+imlui_add_feature_tests(imlui_feature_app_style_tests FEATURE app_style SKINS material
+                        SOURCES features/app_style/app_style_test.cpp LINKS imlui_testing)
 get_property(declared_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
 foreach(feature IN LISTS declared_features)
     get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_feature_${feature})

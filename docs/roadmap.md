@@ -271,8 +271,11 @@ Three findings, in the order the work goes:
    - *Skins*: the skin test kit runs a feature's elements under every skin linked with it.
 
    *Progress*: the mechanism, its tests and notifications are done ([Optional
-   features](architecture.md#optional-features)); feature looks are done, with the charts as the pilot (`Plot` and
-   its Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
+   features](architecture.md#optional-features)), and the follow-ups the user decided: a feature's Android Java is
+   the feature's (`imlui_feature_android`; notifications' `ImluiNotifications`), a feature declares its own
+   permissions (`imlui_feature_permission`, `LinkedFeature::permissions`: `notifications` left the core), and the
+   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Feature looks are done, with the charts as the pilot (`Plot` and its
+   Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
    feature tokens, the kit's FeatureLooks check and `REQUIRE_OWN`; [Feature looks](extending.md#feature-looks)).
    Next: the other features of the first round, after step 1, each moved as the charts were (the recipe in
    [Feature looks](extending.md#feature-looks)). Open: the shared *selected* and *hover* fills the decision lists for

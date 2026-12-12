@@ -18,6 +18,19 @@ const LinkedFeature* linkedFeature(std::string_view name) {
     return nullptr;
 }
 
+const FeaturePermission* linkedFeaturePermission(std::string_view name) {
+    for (const LinkedFeature& f : linkedFeatures())
+        for (const FeaturePermission& p : f.permissions)
+            if (p.name == name) return &p;
+    return nullptr;
+}
+
+std::string_view declaredFeatureOf(FeatureName::Kind kind, std::string_view name) {
+    for (const FeatureName& n : declaredFeatureNames())
+        if (n.kind == kind && n.name == name) return n.feature;
+    return {};
+}
+
 std::vector<ResourcePackage> linkedFeaturePackages() {
     std::vector<ResourcePackage> all;
     for (const LinkedFeature& f : linkedFeatures()) {

@@ -27,6 +27,9 @@ local ok, err = pcall(permission, "contacts")
 assert(not ok and tostring(err):find("isn't declared", 1, true), "permission('contacts'): " .. tostring(err))
 local request = requestPermission("notifications")
 assert(request.state == "done", "requestPermission('notifications') is " .. tostring(request.state))
+-- FEATURES notifications: the installed feature is linked, its functions are its own (not the "isn't linked" stubs).
+assert(table.concat(features(), ",") == "notifications", "features() is " .. table.concat(features(), ","))
+assert(type(notify) == "function" and type(cancelNotification) == "function", "the notifications' functions are missing")
 
 return ApplicationWindow {
     title = "imlui consumer", width = 320, height = 200,

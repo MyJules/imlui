@@ -16,8 +16,8 @@
 #     (libmain.so, which ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad
 #     (android/libmain.map), plus the target <target>_apk, which packages it into
 #     <runtime output dir>/<target>-<ABI>.apk (the runtime output dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current
-#     binary dir): SDL's Java side (vendored with SDL, external/SDL/android-project), ImluiActivity (android/java) and
-#     JAVA_SOURCES through javac and d8, a manifest and resources through aapt2, libmain.so stripped, stored
+#     binary dir): SDL's Java side (vendored with SDL, external/SDL/android-project), ImluiActivity (android/java), the
+#     Java sides of the features it links (imlui_feature_android) and JAVA_SOURCES through javac and d8, a manifest and resources through aapt2, libmain.so stripped, stored
 #     uncompressed and 16 KB-aligned (zipalign -P 16), signed with apksigner. Not built by `all`: `cmake --build <dir>
 #     --target <target>_apk` (<target>_run also installs and starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below)
 #     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
@@ -71,8 +71,9 @@
 #       MANIFEST      the app's AndroidManifest.xml instead of imlui's (android/AndroidManifest.xml.in), configured
 #                     the same way (@IMLUI_APK_PACKAGE@, @IMLUI_APK_ACTIVITY@, @IMLUI_APK_PERMISSIONS@)
 #       PERMISSIONS   the permissions the app may ask for at run time (the Lua side's permission(),
-#                     requestPermission()): camera microphone location notifications photos contacts bluetooth
-#                     internet, or a permission's full name (android.permission.VIBRATE), passed through. On Android
+#                     requestPermission()): camera microphone location photos contacts bluetooth internet, a
+#                     feature's own (imlui_feature_permission: notifications, with FEATURES notifications), or a
+#                     permission's full name (android.permission.VIBRATE), passed through. On Android
 #                     their <uses-permission> and <uses-feature android:required="false"> lines, each once, at
 #                     @IMLUI_APK_PERMISSIONS@ in the manifest (a MANIFEST without it is an error). On every platform a
 #                     generated source of <target> (imlui_app/<target>/imlui_permissions.cpp in the current binary dir)
@@ -168,15 +169,6 @@ function(imlui_add_app target)
         cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
         list(APPEND java_sources ${file})
     endforeach()
-    # PERMISSIONS: the names as written, each once, and their manifest lines, each once.
-    set(permissions ${arg_PERMISSIONS})
-    list(REMOVE_DUPLICATES permissions)
-    set(permission_lines "")
-    foreach(name IN LISTS permissions)
-        _imlui_app_permission_lines(lines "${caller}" "${name}")
-        list(APPEND permission_lines ${lines})
-    endforeach()
-    list(REMOVE_DUPLICATES permission_lines)
     # SKINS: given, else the build's IMLUI_SKINS; none at all is an error. Checked now.
     if(arg_SKINS)
         set(skins "${arg_SKINS}")
@@ -194,6 +186,16 @@ function(imlui_add_app target)
     _imlui_resolve_icons(icon_names "${caller}" "${skins}" "${icons}")
     # FEATURES: none means the core alone. Checked now.
     _imlui_resolve_features(features "${caller}" "${arg_FEATURES}")
+    # PERMISSIONS: the names as written, each once, and their manifest lines, each once (a feature's name needs the
+    # feature).
+    set(permissions ${arg_PERMISSIONS})
+    list(REMOVE_DUPLICATES permissions)
+    set(permission_lines "")
+    foreach(name IN LISTS permissions)
+        _imlui_app_permission_lines(lines "${caller}" "${name}" "${features}")
+        list(APPEND permission_lines ${lines})
+    endforeach()
+    list(REMOVE_DUPLICATES permission_lines)
 
     if(NOT ANDROID)
         add_executable(${target} ${sources})
@@ -427,7 +429,10 @@ function(imlui_add_app target)
     # imlui's: ImluiActivity, and ImluiTextEdit, its subclass of SDL's text editor view (in SDL's package, whose
     # constructor it needs).
     file(GLOB_RECURSE imlui_java CONFIGURE_DEPENDS ${android_dir}/java/*.java)
-    set(all_java ${sdl_java} ${imlui_java} ${java_sources})
+    # The features' Java sides (imlui_feature_android), and ImluiFeatures, the generated class that lists them for
+    # ImluiActivity (cmake/ImluiFeatures.cmake).
+    _imlui_feature_android_sources(feature_java features_class ${work} "${features}")
+    set(all_java ${sdl_java} ${imlui_java} ${feature_java} ${features_class} ${java_sources})
     list(TRANSFORM all_java REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
     list(JOIN quoted "\n" quoted)
     file(CONFIGURE OUTPUT ${work}/java_sources.txt CONTENT "${quoted}\n" @ONLY)
@@ -576,11 +581,22 @@ function(_imlui_android_device_targets target package activity apk multi_apk)
 endfunction()
 
 # The manifest lines (a list) of PERMISSIONS' <name> in <out>: a short name's permissions and, for hardware, a feature
-# that isn't required (so the store still shows the app to devices without it); a full name (with a dot) as it is.
+# that isn't required (so the store still shows the app to devices without it); a full name (with a dot) as it is; an
+# optional feature's name (imlui_feature_permission), the lines it declared, when <features> has the feature.
 # Permissions with a maxSdkVersion are the older ones a newer permission replaced (photos: READ_EXTERNAL_STORAGE before
 # Android 13; bluetooth: BLUETOOTH and BLUETOOTH_ADMIN before Android 12).
-function(_imlui_app_permission_lines out caller name)
+function(_imlui_app_permission_lines out caller name features)
     set(lines "")
+    get_property(feature GLOBAL PROPERTY _IMLUI_PERMISSION_FEATURE_${name})
+    if(feature)
+        if(NOT feature IN_LIST features)
+            message(FATAL_ERROR "${caller}: PERMISSIONS ${name} is the ${feature} feature's: add it to FEATURES "
+                                "(FEATURES ${feature})")
+        endif()
+        get_property(lines GLOBAL PROPERTY _IMLUI_PERMISSION_MANIFEST_${name})
+        set(${out} "${lines}" PARENT_SCOPE)
+        return()
+    endif()
     if(name STREQUAL "camera")
         list(APPEND lines [[<uses-permission android:name="android.permission.CAMERA" />]]
                           [[<uses-feature android:name="android.hardware.camera" android:required="false" />]])
@@ -591,8 +607,6 @@ function(_imlui_app_permission_lines out caller name)
         list(APPEND lines [[<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />]]
                           [[<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />]]
                           [[<uses-feature android:name="android.hardware.location" android:required="false" />]])
-    elseif(name STREQUAL "notifications")
-        list(APPEND lines [[<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />]])
     elseif(name STREQUAL "photos")
         list(APPEND lines
             [[<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />]]
@@ -615,9 +629,17 @@ function(_imlui_app_permission_lines out caller name)
     elseif(name MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
         list(APPEND lines "<uses-permission android:name=\"${name}\" />")
     else()
+        get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+        set(feature_names "")
+        foreach(feature IN LISTS declared)
+            get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${feature})
+            foreach(feature_name IN LISTS names)
+                string(APPEND feature_names "${feature_name} (FEATURES ${feature}), ")
+            endforeach()
+        endforeach()
         message(FATAL_ERROR "${caller}: PERMISSIONS '${name}' isn't a known permission: camera, microphone, "
-                            "location, notifications, photos, contacts, bluetooth, internet, or a permission's full "
-                            "name (android.permission.VIBRATE)")
+                            "location, photos, contacts, bluetooth, internet, ${feature_names}or a permission's "
+                            "full name (android.permission.VIBRATE)")
     endif()
     set(${out} "${lines}" PARENT_SCOPE)
 endfunction()

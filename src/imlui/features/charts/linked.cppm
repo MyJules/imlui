@@ -34,6 +34,7 @@ void mount(Resources& resources);
 /// The charts in a program's list of linked features.
 inline constexpr LinkedFeature linkedFeature{
     .name = "charts",
+    .permissions = {}, // none: a chart asks the OS for nothing
     .packages = &packages,
     .mount = &mount,
     .registerTypes = &registerTypes,
