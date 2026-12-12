@@ -21,8 +21,8 @@
 # the global property _IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin> is linked into each program that chose both (none is
 # declared yet: the first feature with controls declares them).
 #
-#   imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
-#                 [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...] [CONTROLS])
+#   imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [NAMES <lua name>...] [TARGET <target>] [MODULE <module>]
+#                 [ENTRY <expression>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...] [CONTROLS])
 #
 #     Builds and declares the feature <name> from a folder, by convention, as imlui_skin does a skin: its CMakeLists.txt
 #     is one line (src/imlui/features/notifications/CMakeLists.txt: `imlui_feature(notifications)`, then its platform
@@ -35,12 +35,33 @@
 #     DEPENDS: the features it builds on (declared before it): its modules link theirs, and a program that names it
 #     links them too. A feature that imports another one's modules without declaring it fails to compile, so the rule
 #     "a feature depends on the core and on what it declares" is the build's.
+#     NAMES: the Lua functions its part adds (`notify`, ...). Every program of the build knows them, linked or not: in a
+#     program without the feature each is a function that raises an error naming the feature and its FEATURES line
+#     (declaredFeatureNames(), imlui.features.linked; the unit that defines it is written once at the end of the
+#     configure, the same for every program, so a feature declared after a program still counts).
 #     CONTROLS: the feature has elements a skin draws, so imlui_add_feature_tests runs the skin test kit on them too.
 #
-#   imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS <feature>...] [CONTROLS])
+#   imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS <feature>...]
+#                     [NAMES <lua name>...] [CONTROLS])
 #
 #     The declaration imlui_feature makes once its targets exist, for a feature built some other way. <name>: what
 #     FEATURES takes, lowercase letters, digits and _. A declaration replaces an earlier one of the same name.
+#
+#   imlui_feature_permission(<feature> <name> [MANIFEST <line>...])
+#
+#     The runtime permission <name> (permission(), requestPermission()) is <feature>'s: its LinkedFeature describes it
+#     at run time (LinkedFeature::permissions: its Android permissions, its Windows settings), MANIFEST gives the
+#     Android manifest lines imlui_add_app's PERMISSIONS <name> adds (`<uses-permission .../>`). The core doesn't know
+#     the name: imlui_add_app's PERMISSIONS <name> without FEATURES <feature> is a configure error, and a script of a
+#     program without the feature gets an error naming it. After the feature's imlui_feature.
+#
+#   imlui_feature_android(<feature> [JAVA <dir>...] [CLASS <class>])
+#
+#     The feature's Java side: an Android app that links <feature> compiles every .java under JAVA (relative: to the
+#     calling folder) into its APK, and its activity (org.imlui.ImluiActivity) makes one <class>, an
+#     org.imlui.ImluiActivity.Feature that it tells of its creation and its new intents and hands to the C++ side by
+#     name (ImluiActivity.feature(name)). An app that doesn't link the feature carries none of it. Called on every
+#     platform (it only records); an install copies JAVA into the package (cmake/ImluiInstall.cmake).
 #
 #   imlui_set_features(<target> [<feature>...])
 #
@@ -52,7 +73,7 @@
 include_guard(GLOBAL)
 
 function(imlui_add_feature name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY" "DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY" "DEPENDS;NAMES")
     set(caller "imlui_add_feature(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -87,6 +108,12 @@ function(imlui_add_feature name)
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ENTRY_${name} "${arg_ENTRY}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name} "${arg_DEPENDS}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${name} ${arg_CONTROLS})
+    foreach(lua_name IN LISTS arg_NAMES)
+        if(NOT lua_name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+            message(FATAL_ERROR "${caller}: NAMES '${lua_name}' isn't a Lua name")
+        endif()
+    endforeach()
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
 endfunction()
 
 function(imlui_feature name)
@@ -100,7 +127,7 @@ function(imlui_feature name)
         set(module ${name}.feature)
         set(entry ::${name}::linkedFeature)
     endif()
-    cmake_parse_arguments(feature "CONTROLS" "" "DEPENDS" ${ARGN})
+    cmake_parse_arguments(feature "CONTROLS" "" "DEPENDS;NAMES" ${ARGN})
     _imlui_parse_addon(feature ${name} imlui_feature_${name} ${module} ${entry} "" ${feature_UNPARSED_ARGUMENTS})
     # The features it builds on: their modules, for its own to import.
     set(links ${arg_LINKS})
@@ -116,7 +143,7 @@ function(imlui_feature name)
         set(controls CONTROLS)
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY}
-                      DEPENDS ${feature_DEPENDS} ${controls})
+                      DEPENDS ${feature_DEPENDS} NAMES ${feature_NAMES} ${controls})
 endfunction()
 
 # The declared features <names> with their dependencies (each once, a dependency before what depends on it), in <out>.
@@ -233,7 +260,8 @@ function(_imlui_link_program_addons target)
     get_target_property(linked ${target} _IMLUI_FEATURE_TARGETS)
     if(NOT linked)
         set(linked "")
-        target_sources(${target} PRIVATE ${folder}/imlui_features.cpp)
+        _imlui_feature_names_source(names_source)
+        target_sources(${target} PRIVATE ${folder}/imlui_features.cpp ${names_source})
     endif()
     set(new ${targets})
     if(linked)
@@ -290,6 +318,57 @@ std::span<const LinkedFeature> linkedFeatures() {
     set(${out} ${targets} PARENT_SCOPE)
 endfunction()
 
+# The unit that defines declaredFeatureNames() (imlui.features.linked) for every program of the build, in <out>: one
+# file in the top build folder, written at the end of the top directory's configure (cmake_language(DEFER)), when
+# every feature has been declared, from their NAMES and their permissions (imlui_feature_permission,
+# cmake/ImluiAndroid.cmake).
+function(_imlui_feature_names_source out)
+    set(file ${CMAKE_BINARY_DIR}/imlui_app/imlui_feature_names.cpp)
+    get_property(deferred GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_DEFERRED)
+    if(NOT deferred)
+        set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_DEFERRED ON)
+        # The values now: a deferred call's arguments are evaluated when it runs, where this function's are gone.
+        cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]] CALL \
+                                   _imlui_write_feature_names_source [[${file}]])")
+    endif()
+    set(${out} ${file} PARENT_SCOPE)
+endfunction()
+
+function(_imlui_write_feature_names_source file)
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(entries "")
+    foreach(feature IN LISTS declared)
+        get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${feature})
+        foreach(name IN LISTS names)
+            string(APPEND entries "        {FeatureName::Kind::Lua, \"${name}\", \"${feature}\"},\n")
+        endforeach()
+        get_property(permissions GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${feature})
+        foreach(name IN LISTS permissions)
+            string(APPEND entries "        {FeatureName::Kind::Permission, \"${name}\", \"${feature}\"},\n")
+        endforeach()
+    endforeach()
+    if(entries)
+        set(body "static constexpr FeatureName names[]{\n${entries}    };\n    return names;")
+    else()
+        set(body "return {};")
+    endif()
+    file(CONFIGURE OUTPUT ${file} CONTENT [=[
+// Generated by cmake/ImluiFeatures.cmake: the Lua names and permissions of every feature this build declared, linked
+// or not, for the errors of a program that doesn't link one. Do not edit.
+module imlui.features.linked;
+
+import std;
+
+namespace imlui {
+
+std::span<const FeatureName> declaredFeatureNames() {
+    @body@
+}
+
+} // namespace imlui
+]=] @ONLY)
+endfunction()
+
 # The lines of imluiAddons.cmake (_imlui_write_addons_declarations) that declare imlui's own features, as installed,
 # appended to <text_var>.
 function(_imlui_append_feature_declarations text_var)
@@ -309,10 +388,133 @@ function(_imlui_append_feature_declarations text_var)
             list(JOIN depends " " depends)
             string(APPEND extra " DEPENDS ${depends}")
         endif()
+        get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name})
+        if(names)
+            list(JOIN names " " names)
+            string(APPEND extra " NAMES ${names}")
+        endif()
         if(controls)
             string(APPEND extra " CONTROLS")
         endif()
         string(APPEND text "imlui_add_feature(${name} TARGET ${target} MODULE ${module} ENTRY ${entry}${extra})\n")
+        get_property(permissions GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${name})
+        foreach(permission IN LISTS permissions)
+            get_property(lines GLOBAL PROPERTY _IMLUI_PERMISSION_MANIFEST_${permission})
+            set(manifest "")
+            foreach(line IN LISTS lines)
+                string(APPEND manifest " [==[${line}]==]")
+            endforeach()
+            if(manifest)
+                set(manifest " MANIFEST${manifest}")
+            endif()
+            string(APPEND text "imlui_feature_permission(${name} ${permission}${manifest})\n")
+        endforeach()
+        get_property(dirs GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_JAVA_${name})
+        get_property(class GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_CLASS_${name})
+        if(dirs OR class)
+            set(android "")
+            list(LENGTH dirs count)
+            if(count GREATER 0)
+                string(APPEND android " JAVA")
+                math(EXPR last "${count} - 1")
+                foreach(i RANGE ${last})
+                    # Where cmake/ImluiInstall.cmake copies it, next to imluiAddons.cmake.
+                    string(APPEND android " \"\${CMAKE_CURRENT_LIST_DIR}/android/features/${name}/java${i}\"")
+                endforeach()
+            endif()
+            if(class)
+                string(APPEND android " CLASS ${class}")
+            endif()
+            string(APPEND text "imlui_feature_android(${name}${android})\n")
+        endif()
     endforeach()
     set(${text_var} "${text}" PARENT_SCOPE)
+endfunction()
+
+function(imlui_feature_permission feature name)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "MANIFEST")
+    set(caller "imlui_feature_permission(${feature} ${name})")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    if(NOT feature IN_LIST declared)
+        message(FATAL_ERROR "${caller}: no feature '${feature}' (declare it with imlui_feature first)")
+    endif()
+    if(NOT name MATCHES "^[a-z][a-z0-9_]*$")
+        message(FATAL_ERROR "${caller}: a permission's name is lowercase letters, digits and _")
+    endif()
+    get_property(owner GLOBAL PROPERTY _IMLUI_PERMISSION_FEATURE_${name})
+    if(owner AND NOT owner STREQUAL feature)
+        message(FATAL_ERROR "${caller}: the permission '${name}' is already the ${owner} feature's")
+    endif()
+    get_property(permissions GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${feature})
+    list(APPEND permissions ${name})
+    list(REMOVE_DUPLICATES permissions)
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${feature} ${permissions})
+    set_property(GLOBAL PROPERTY _IMLUI_PERMISSION_FEATURE_${name} ${feature})
+    set_property(GLOBAL PROPERTY _IMLUI_PERMISSION_MANIFEST_${name} "${arg_MANIFEST}")
+endfunction()
+
+function(imlui_feature_android feature)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "CLASS" "JAVA")
+    set(caller "imlui_feature_android(${feature})")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    if(NOT feature IN_LIST declared)
+        message(FATAL_ERROR "${caller}: no feature '${feature}' (declare it with imlui_feature first)")
+    endif()
+    if(arg_CLASS AND NOT arg_CLASS MATCHES "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$")
+        message(FATAL_ERROR "${caller}: CLASS '${arg_CLASS}' isn't a Java class's full name (org.example.MyFeature)")
+    endif()
+    set(dirs "")
+    foreach(dir IN LISTS arg_JAVA)
+        cmake_path(ABSOLUTE_PATH dir BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+        if(NOT IS_DIRECTORY "${dir}")
+            message(FATAL_ERROR "${caller}: JAVA '${dir}' isn't a folder")
+        endif()
+        list(APPEND dirs ${dir})
+    endforeach()
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_JAVA_${feature} "${dirs}")
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_CLASS_${feature} "${arg_CLASS}")
+    _imlui_addon_is_own(own)
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_OWN_${feature} ${own})
+endfunction()
+
+# The Android side of an app's features <features> (imlui_add_app, cmake/ImluiAndroid.cmake): their Java files in
+# <java_out>, and <work>/java/org/imlui/ImluiFeatures.java, the class ImluiActivity asks for its features (one instance
+# of each imlui_feature_android CLASS, in <features>' order), in <class_file_out>.
+function(_imlui_feature_android_sources java_out class_file_out work features)
+    set(java "")
+    set(entries "")
+    foreach(feature IN LISTS features)
+        get_property(dirs GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_JAVA_${feature})
+        foreach(dir IN LISTS dirs)
+            file(GLOB_RECURSE files CONFIGURE_DEPENDS ${dir}/*.java)
+            list(APPEND java ${files})
+        endforeach()
+        get_property(class GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_CLASS_${feature})
+        if(class)
+            string(APPEND entries "            new ${class}(),\n")
+        endif()
+    endforeach()
+    set(file ${work}/java/org/imlui/ImluiFeatures.java)
+    file(CONFIGURE OUTPUT ${file} CONTENT [=[
+// Generated by imlui_add_app (cmake/ImluiFeatures.cmake): the Java side of the optional features this app links
+// (imlui_feature_android's CLASS). Do not edit.
+package org.imlui;
+
+final class ImluiFeatures {
+    private ImluiFeatures() {}
+
+    static ImluiActivity.Feature[] create() {
+        return new ImluiActivity.Feature[] {
+@entries@        };
+    }
+}
+]=] @ONLY)
+    set(${java_out} ${java} PARENT_SCOPE)
+    set(${class_file_out} ${file} PARENT_SCOPE)
 endfunction()

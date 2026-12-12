@@ -2,7 +2,9 @@
 // `photos`, ... or a full `android.permission.X`), the statuses it gets back, the Android permissions each name stands
 // for at each SDK level and how their states combine into one status, the Windows privacy settings that can block one,
 // and the list the app declared at build time (imlui_add_app's PERMISSIONS: declarePermissions, called before main by
-// a source file CMake generates). imlui.app.permissions asks the OS (imlui.platform.permissions) and keeps the cache,
+// a source file CMake generates). A linked optional feature adds its own names (LinkedFeature::permissions:
+// `notifications`, the notifications feature's), consulted after the core's: a program without the feature doesn't
+// know the name, and its error says which feature brings it. imlui.app.permissions asks the OS (imlui.platform.permissions) and keeps the cache,
 // the request queue and the injected statuses; the Lua functions are permission(), requestPermission() and
 // openAppSettings().
 //
@@ -11,6 +13,7 @@ export module imlui.runtime.permissions;
 
 import std;
 
+import imlui.features.linked;
 import imlui.platform.leak_report;
 
 export namespace imlui {
@@ -38,16 +41,19 @@ enum class Status {
 /// The status named `name` (statusName's), nullopt for any other name.
 [[nodiscard]] std::optional<Status> statusNamed(std::string_view name);
 
-/// The short names, in the order the docs and the messages list them.
-inline constexpr std::array<std::string_view, 8> knownNames = {
-    "camera", "microphone", "location", "notifications", "photos", "contacts", "bluetooth", "internet",
+/// The core's short names, in the order the docs and the messages list them. A linked feature adds its own
+/// (LinkedFeature::permissions), which isKnown() and the functions below take too.
+inline constexpr std::array<std::string_view, 7> knownNames = {
+    "camera", "microphone", "location", "photos", "contacts", "bluetooth", "internet",
 };
 /// The prefix of a full Android permission name, which passes through as it is.
 inline constexpr std::string_view androidPrefix = "android.permission.";
 
-/// Whether `name` is a short name or a full `android.permission.X` name.
+/// Whether `name` is a short name (the core's or a linked feature's) or a full `android.permission.X` name.
 [[nodiscard]] bool isKnown(std::string_view name);
-/// The error for a name isKnown() rejects: "unknown permission 'camra' (camera, microphone, ...)".
+/// The error for a name isKnown() rejects: "unknown permission 'camra' (camera, microphone, ...)", or for a feature's
+/// name when that feature isn't linked: "permission 'notifications' is the notifications feature's, which isn't
+/// linked in this program: add it to the program's FEATURES (...)".
 [[nodiscard]] std::string unknownMessage(std::string_view name);
 /// The error for a name the app didn't declare: "permission 'camera' isn't declared: add it to imlui_add_app's
 /// PERMISSIONS".
@@ -89,7 +95,7 @@ struct AndroidMapping {
 /// The key under Windows' CapabilityAccessManager\ConsentStore whose `Value` "Deny" blocks `name` (the privacy
 /// settings: "webcam", "microphone", "location"); empty for a name no such setting blocks.
 [[nodiscard]] std::string_view windowsConsentStore(std::string_view name);
-/// The Windows settings page for `name`: its privacy page (`ms-settings:privacy-webcam`, ...), the notifications page,
+/// The Windows settings page for `name`: its privacy page (`ms-settings:privacy-webcam`, ...), a linked feature's page,
 /// or the privacy overview (also for nullopt).
 [[nodiscard]] std::string_view windowsSettingsUri(std::optional<std::string_view> name);
 
@@ -131,13 +137,20 @@ std::optional<Status> statusNamed(std::string_view name) {
 
 bool isKnown(std::string_view name) {
     if (name.starts_with(androidPrefix)) return name.size() > androidPrefix.size();
-    return std::ranges::contains(knownNames, name);
+    return std::ranges::contains(knownNames, name) || linkedFeaturePermission(name) != nullptr;
 }
 
 std::string unknownMessage(std::string_view name) {
+    if (const std::string_view feature = declaredFeatureOf(FeatureName::Kind::Permission, name); !feature.empty())
+        return std::format("permission '{}' is the {} feature's, which isn't linked in this program: add it to the "
+                           "program's FEATURES (imlui_add_app(<target> ... FEATURES {}))",
+                           name, feature, feature);
     std::string known;
     for (const std::string_view n : knownNames)
         known += std::string{n} + ", ";
+    for (const LinkedFeature& f : linkedFeatures())
+        for (const FeaturePermission& p : f.permissions)
+            known += std::string{p.name} + ", ";
     return std::format("unknown permission '{}' ({}or a full android.permission.X name)", name, known);
 }
 
@@ -156,12 +169,15 @@ void setDeclared(std::optional<std::vector<std::string>> names) { declaredList()
 
 AndroidMapping androidMapping(std::string_view name, int sdk) {
     if (name.starts_with(androidPrefix)) return {{std::string{name}}};
+    if (const FeaturePermission* p = linkedFeaturePermission(name)) {
+        if (sdk < p->androidSince) return {};
+        return {{p->android.begin(), p->android.end()}};
+    }
     if (name == "camera") return {{android("CAMERA")}};
     if (name == "microphone") return {{android("RECORD_AUDIO")}};
     if (name == "contacts") return {{android("READ_CONTACTS")}};
     if (name == "location")
         return {{android("ACCESS_FINE_LOCATION"), android("ACCESS_COARSE_LOCATION")}, AndroidRule::FullOrLimited};
-    if (name == "notifications") return sdk >= 33 ? AndroidMapping{{android("POST_NOTIFICATIONS")}} : AndroidMapping{};
     if (name == "photos") {
         if (sdk >= 34)
             return {{android("READ_MEDIA_IMAGES"), android("READ_MEDIA_VISUAL_USER_SELECTED")},
@@ -192,6 +208,7 @@ AndroidState androidState(int number) {
 }
 
 std::string_view windowsConsentStore(std::string_view name) {
+    if (const FeaturePermission* p = linkedFeaturePermission(name)) return p->windowsConsentStore;
     if (name == "camera") return "webcam";
     if (name == "microphone") return "microphone";
     if (name == "location") return "location";
@@ -200,10 +217,11 @@ std::string_view windowsConsentStore(std::string_view name) {
 
 std::string_view windowsSettingsUri(std::optional<std::string_view> name) {
     if (!name) return "ms-settings:privacy";
+    if (const FeaturePermission* p = linkedFeaturePermission(*name))
+        return p->windowsSettingsUri.empty() ? "ms-settings:privacy" : p->windowsSettingsUri;
     if (*name == "camera") return "ms-settings:privacy-webcam";
     if (*name == "microphone") return "ms-settings:privacy-microphone";
     if (*name == "location") return "ms-settings:privacy-location";
-    if (*name == "notifications") return "ms-settings:notifications";
     if (*name == "contacts") return "ms-settings:privacy-contacts";
     return "ms-settings:privacy";
 }

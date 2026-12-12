@@ -271,7 +271,11 @@ Three findings, in the order the work goes:
    - *Skins*: the skin test kit runs a feature's elements under every skin linked with it.
 
    *Progress*: the mechanism, its tests and notifications are done ([Optional
-   features](architecture.md#optional-features)). Next: the other features of the first round, after step 1.
+   features](architecture.md#optional-features)), and the follow-ups the user decided: a feature's Android Java is
+   the feature's (`imlui_feature_android`; notifications' `ImluiNotifications`), a feature declares its own
+   permissions (`imlui_feature_permission`, `LinkedFeature::permissions`: `notifications` left the core), and the
+   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Next: the other features
+   of the first round, after step 1.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
    Android and the web.
 
