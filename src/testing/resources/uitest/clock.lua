@@ -26,6 +26,7 @@
 
   clock.install() also pins how the OS writes dates (native.injectDatePreferences({})): the pickers are in English, the
   week from Sunday, MM/dd/yyyy and the 12-hour clock, unless the app sets its own (dateLocale).
+  And the language: the system's is English, and no setLanguage() of the test before is left.
 
   os.clock() isn't pinned: it is the CPU time the process used, which code measures work with, and a loop that waits
   for it to move must see it move.
@@ -196,6 +197,8 @@ function clock.install()
     base, started, offset, zone = clock.DEFAULT, ui.time(), 0, nil
     os.time, os.date = time, date
     native.injectDatePreferences({})
+    native.injectSystemLanguages({ "en" })
+    native.setLanguageChoice(nil)
 end
 
 --- The real os.time and os.date, for the library's own use (none today) and tools.

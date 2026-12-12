@@ -43,6 +43,7 @@ public:
         double width = 1280.0;             ///< the window's size (dp)
         double height = 800.0;
         std::string platform;              ///< ui.platform for the app (--platform); empty: the build's own
+        std::string language;              ///< the app's language (--language); empty: English
         std::filesystem::path storage;     ///< ui.storage's folder, emptied before each test
         bool activate = true;              ///< the window takes the focus when it shows
     };
@@ -80,6 +81,7 @@ public:
     [[nodiscard]] double width() const { return m_options.width; }
     [[nodiscard]] double height() const { return m_options.height; }
     [[nodiscard]] std::string platform() const { return m_options.platform; }
+    [[nodiscard]] std::string language() const { return m_options.language; }
 
     // What the driver calls (methods).
     /// The current test starts: reported, the storage folder emptied, ImGui's focus and active item cleared (the
@@ -168,6 +170,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .property("width", &WatchSession::width)
         .property("height", &WatchSession::height)
         .property("platform", &WatchSession::platform)
+        .property("language", &WatchSession::language)
         .method("begin", &WatchSession::begin)
         .method("finish", &WatchSession::finish, {"passed", "message", "frames"})
         .method("advance", &WatchSession::advance)

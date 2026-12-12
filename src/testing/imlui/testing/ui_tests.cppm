@@ -71,6 +71,9 @@ struct UiTestsConfig {
     /// The platform the app is loaded as (`--platform <name>`): `ui.platform` is set to it before the app's entry
     /// script runs, so the app builds that platform's UI. Empty: the build's own (`native.platform()`).
     std::string platform;
+    /// The language the app is loaded in (`--language <tag>`), as setLanguage(tag) would. Empty: the system's, which is
+    /// English for a test.
+    std::string language;
     /// Which tests run: a test whose id (`<file>::<name>`) is the filter; when no id is, those whose id contains it,
     /// or matches it as a glob when it has `*` or `?` (`*` any characters, `?` one). Empty: all.
     std::string filter;
@@ -111,7 +114,8 @@ struct UiTestsConfig {
 };
 
 /// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
-/// `--size <width>x<height>` (or `--size=...`), `--platform <name>` (or `--platform=<name>`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
+/// `--size <width>x<height>` (or `--size=...`), `--platform <name>` (or `--platform=<name>`),
+/// `--language <tag>` (or `--language=<tag>`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
 /// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`), `--max-wait <ms>` (or `--max-wait=<ms>`),
 /// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
@@ -273,7 +277,8 @@ constexpr std::array<std::string_view, 6> platformNames{"windows", "macos", "lin
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
-           "                  [--platform <name>] [--snapshots <dir>] [--update-snapshots]\n"
+           "                  [--platform <name>] [--language <tag>]\n"
+           "                  [--snapshots <dir>] [--update-snapshots]\n"
            "                  [--watch [--slow <ms>] [--max-wait <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
@@ -282,6 +287,7 @@ void printUsage(std::ostream& out) {
            "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
            "  --platform <name>    load the app as windows, macos, linux, android or ios (ui.platform; default:\n"
            "                       the build's own)\n"
+           "  --language <tag>     load the app in that language, as setLanguage(tag) (default: en)\n"
            "  --snapshots <dir>    the folder of t:snapshot's golden images (default: __snapshots__ in the test\n"
            "                       files' source folder)\n"
            "  --update-snapshots   write t:snapshot's golden images instead of comparing (new or changed ones)\n"
@@ -562,6 +568,9 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (missing || std::ranges::find(platformNames, std::string_view{*name}) == platformNames.end())
                 config.usageError = "--platform needs one of windows, macos, linux, android, ios, web";
             config.platform = std::move(*name);
+        } else if (auto tag = optionValue(args, i, "--language", missing)) {
+            if (missing || tag->empty()) config.usageError = "--language needs a language's tag (uk, pt-BR)";
+            config.language = std::move(*tag);
         } else if (auto filter = optionValue(args, i, "--filter", missing)) {
             if (missing) config.usageError = "--filter needs a pattern";
             config.filter = std::move(*filter);
@@ -720,6 +729,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     if (!m_config.platform.empty())
         if (std::string error = h.run(std::format("ui.platform = {}", quote(m_config.platform))); !error.empty())
             return fail("setting the platform: " + error);
+    if (!m_config.language.empty())
+        if (std::string error = h.run(std::format("ui.setLanguage({})", quote(m_config.language))); !error.empty())
+            return fail("setting the language: " + error);
     if (std::string error = h.run(std::format("{} = ui.__load({})", rootName, quote(m_config.entry))); !error.empty())
         return fail("loading " + m_config.entry + ": " + error);
     {
@@ -893,6 +905,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .width = static_cast<double>(m_config.width),
                              .height = static_cast<double>(m_config.height),
                              .platform = m_config.platform,
+                             .language = m_config.language,
                              .storage = storage.path(),
                              .activate = m_config.pauseOnFailure,
                          },

@@ -43,6 +43,8 @@ import imlui.storage;
 import imlui.types.future;
 import imlui.calendar;
 import imlui.calendar.locale;
+import imlui.language;
+import imlui.language.own_texts;
 import imlui.types.calendar_convert;
 import imlui.input.drop_input;
 import imlui.input.keyboard;
@@ -341,6 +343,16 @@ calendar::LocaleOptions localeArg(lua::State* state, int idx, std::string_view w
     return std::move(*o);
 }
 
+/// Pushes `values` as a list.
+void pushStrings(lua::State* state, const std::ranges::sized_range auto& values) {
+    lua::createtable(state, static_cast<int>(std::ranges::size(values)), 0);
+    lua::Integer i = 0;
+    for (const auto& value : values) {
+        lua::pushstring(state, value);
+        lua::rawseti(state, -2, ++i);
+    }
+}
+
 struct NativeFn {
     const char* name;
     lua::CFunction fn;
@@ -553,6 +565,63 @@ constexpr NativeFn nativeFns[] = {
              p = calendar::Preferences{o.firstDayOfWeek, std::move(o.dateFormat), o.hour24};
          }
          if (calendar::injectPreferences(std::move(p))) requestFrame();
+         return 0;
+     }},
+    // The app's language (imlui:/imlui/_dsl/language.lua). systemLanguages() -> { "uk-UA", "en" }: the user's, best
+    // first; injectSystemLanguages(list): these instead of the platform's (for UI tests and tools), nil: the
+    // platform's again. languageChoice() -> the tag setLanguageChoice(tag, running) kept, nil
+    // when none, and whether it was made while the app runs (language::Choice).
+    {"systemLanguages",
+     [](lua::State* state) -> int {
+         pushStrings(state, language::systemLanguages());
+         return 1;
+     }},
+    {"injectSystemLanguages",
+     [](lua::State* state) -> int {
+         std::optional<std::vector<std::string>> tags;
+         if (!lua::isnoneornil(state, 1)) {
+             tags = luaTryGet<std::vector<std::string>>(state, 1);
+             if (!tags) lua::error(state, "injectSystemLanguages: a list of language tags expected");
+         }
+         if (!language::injectSystemLanguages(std::move(tags))) return 0;
+         constexpr std::string_view call = R"(local f = require("imlui").__systemLanguages; if f then f() end)";
+         if (lua::loadbuffer(state, call, "=imlui.systemLanguages") != lua::ok) lua::raise(state);
+         lua::call(state, 0, 0);
+         return 0;
+     }},
+    {"languageChoice",
+     [](lua::State* state) -> int {
+         if (language::choice().tag.empty())
+             lua::pushnil(state);
+         else
+             lua::pushstring(state, language::choice().tag);
+         lua::pushboolean(state, language::choice().running);
+         return 2;
+     }},
+    {"setLanguageChoice",
+     [](lua::State* state) -> int {
+         language::setChoice({lua::isnoneornil(state, 1) ? std::string{} : std::string{lua::tostring(state, 1)},
+                              lua::toboolean(state, 2)});
+         return 0;
+     }},
+    // ownTexts() -> imlui's own texts in English; setOwnTranslations(t): what the app's translation file has of them.
+    {"ownTexts",
+     [](lua::State* state) -> int {
+         pushStrings(state, language::ownTexts());
+         return 1;
+     }},
+    {"setOwnTranslations",
+     [](lua::State* state) -> int {
+         language::OwnTranslations texts;
+         for (const std::string_view english : language::ownTexts()) {
+             lua::pushstring(state, english);
+             if (lua::rawget(state, 1) == lua::Type::String)
+                 texts.emplace(std::string{english}, std::string{lua::tostring(state, -1)});
+             lua::pop(state);
+         }
+         language::setOwnTranslations(std::move(texts));
+         calendar::languageChanged();
+         requestFrame();
          return 0;
      }},
     {"color",
@@ -1483,6 +1552,9 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     injectedPen = {};
     calendar::setAppLocale({});     // nor its date locale
     calendar::injectPreferences(std::nullopt);
+    language::setOwnTranslations({}); // nor the texts its language translated
+    calendar::languageChanged();
+    language::injectSystemLanguages(std::nullopt);
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
     featuresNewState();             // nor what the linked features set up for it (injected notifications, dialogs, ...)

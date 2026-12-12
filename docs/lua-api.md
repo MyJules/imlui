@@ -1354,8 +1354,8 @@ The amount (`t`, `a`) is a number: a missing one, or any other value, raises an 
 How the app writes dates and times, in the [`DatePicker`](elements.md#datepicker), [`Calendar`](elements.md#calendar)
 and [`TimePicker`](elements.md#timepicker) (`FEATURES calendar`); an element's `locale` takes the same fields for itself.
 `dateLocale` itself is the core's: a program without the calendar feature sets it too (what it reads is the same). What `t` leaves out
-is what the user set in the OS (the first day of the week, a numeric date's order, the 12 or 24-hour clock), else
-English. A call replaces the one before (`dateLocale {}` takes everything back), and shows on the next frame, in an open
+is what the user set in the OS (the first day of the week, a numeric date's order, the 12 or 24-hour clock), else the app's
+[translations](#translations) (the names and words), else English. A call replaces the one before (`dateLocale {}` takes everything back), and shows on the next frame, in an open
 popup too. Without `t` it changes nothing and returns the locale in effect, every field set.
 
 ```lua
@@ -1383,6 +1383,87 @@ dateLocale {
 A list with another count of names, or a field that isn't one, is reported. The OS's date order comes from SDL, its
 first day of the week from Windows's setting and elsewhere from the country of the preferred language. A UI test starts
 without the OS's, so it sees English everywhere ([UI tests](ui-tests.md#how-it-runs)).
+
+## Translations
+
+An app's texts are written in English in its scripts, inside `tr()`. A language is a file next to the entry script that
+maps them to its own:
+
+```lua
+-- main.lua
+Button { text = tr "Save" }
+Text { text = tr("Hello, {name}", { name = user.name }) }
+Text { text = function() return tr("{n} files", { n = #s.files }) end }
+```
+
+```lua
+-- translations/uk.lua
+return {
+    ["Save"] = "Зберегти",
+    ["Hello, {name}"] = "Привіт, {name}",
+    ["{n} files"] = { one = "{n} файл", few = "{n} файли", many = "{n} файлів" },
+}
+```
+
+The English text is the key, so a text without a translation shows in English. The files are the app's resources: the
+manifest must include them (`"**/*.lua"` does).
+
+| Function | Notes |
+|---|---|
+| `tr(text, values?) -> string` | `text` in the app's language. `values` fills in its `{names}`; a name it doesn't have stays as it is. `n` also picks the plural. |
+| `language() -> tag` | The language in use: its file's name (`"uk"`), `"en"` without one. |
+| `languages() -> { tag, ... }` | The ones the app has, sorted: its files' and `"en"`. |
+| `setLanguage(tag)` | Chooses one; `nil`: the system's again. |
+
+- **Which language.** The first of the user's languages in the OS the app has a file for, with the country
+  (`translations/pt-BR.lua`) or without (`pt.lua` serves `pt-PT`); English when there is none, or when it comes first.
+  When the user changes it in the OS, the app follows.
+- **`setLanguage`** runs the script again in the new language, as a [hot reload](behavior.md#what-a-hot-reload-keeps)
+  does: `state {}` values, and the scroll of views with an `id`, are kept. The choice isn't saved. Keep it in
+  [`ui.storage`](#storage) and start with it; a choice made while the app runs isn't undone by that call:
+
+  ```lua
+  ui.app { org = "MyCompany", app = "MyApp" }
+  setLanguage(ui.storage.read("language")) -- nil the first time: the system's
+
+  Button { text = "Українська", onClicked = function()
+      ui.storage.write("language", "uk")
+      setLanguage "uk"
+  end }
+  ```
+
+- **Plurals.** A translation that depends on `n` is a table of forms: `zero`, `one`, `two`, `few`, `many`, `other`, by the
+  rules of Unicode CLDR for the language (Ukrainian: `one` 1, 21; `few` 2-4, 22; `many` 0, 5-20; `other` 1.5). A form left
+  out falls back to `other`, then `many`. English has its own in `translations/en.lua`:
+  `["{n} files"] = { one = "{n} file", other = "{n} files" }`.
+- **A word with two meanings** ("Open", a button and a status): give one a key of its own, `tr "Open (status)"`, and say
+  in `en.lua` too what it shows: `["Open (status)"] = "Open"`.
+- **imlui's own texts** are translated by the same file, with the app's: `Copy`, `Select all` (a selectable `Text`'s
+  menu), `Minimize`, `Maximize`, `Restore Down`, `Close` (a `TitleBar`'s buttons), `Hex` (the color picker), and the date
+  and time pickers': `OK`, `Cancel`, `Clear`, `AM`, `PM`, `Go to today`, `Enter time`, `Hour`, `Minute`, `Second`,
+  the months (`January`...) and weekdays (`Sunday`...), and their short names (`Jan`..., `Sun`...; left out, the first
+  letters of the full ones). Names count once all twelve, or all seven, are there. [`dateLocale`](#datelocalet---locale)
+  goes over them.
+- **What is missing.** `imlui_rc`, the build's resource tool (in the build's `bin` folder), lists the texts each file
+  lacks, with the line that shows them, ready to paste, and the ones no script uses any more. It fails when one is
+  missing, for CI:
+
+  ```
+  > imlui_rc --translations src/resources/resources.lua
+  translations/uk.lua: 1 of 40 texts not translated:
+      ["Delete"] = "", -- views/list.lua:12
+  ```
+
+  A translation that is `""` counts as missing. It reads the texts from the scripts, so `tr(title)` can't be checked:
+  write the text inside `tr()`.
+- **Fonts.** A letter the font lacks shows as `?`. Material's Roboto has Latin, Greek, Cyrillic and Vietnamese; Fluent's
+  Selawik has Latin alone, so a Fluent app in Ukrainian or Greek names [fonts](theming.md#fonts) that have them
+  (`regular` and `medium`, or a `fallback`). Right-to-left and joined scripts (Arabic, Hebrew, Hindi) aren't drawn
+  correctly yet.
+- **A wrong file** is reported like a script error, and its texts show in English.
+
+A UI test runs in English whatever the machine's language is; `--language uk` runs the tests in another
+([UI tests](ui-tests.md)).
 
 ## Timers and frames
 
@@ -1862,6 +1943,10 @@ it. The ones not wrapped are marked **native only**.
 | `native.iconPacks() -> { name, ... }` | Backs `iconPacks()`. |
 | `native.hasIcon(name) -> boolean` | Backs `hasIcon(name)`. |
 | `native.systemColors() -> table` | Backs `systemColors()`. |
+| `native.systemLanguages() -> { tag, ... }` | The languages the user prefers, best first (`"uk-UA"`). |
+| `native.injectSystemLanguages(tags)` | **Native only.** Sets them as the OS would, for UI tests and tools; `nil` is the platform's again. |
+| `native.languageChoice() -> tag, running`, `native.setLanguageChoice(tag, running)` | **Native only.** What `setLanguage` keeps over a reload, and whether it was called while the app runs. |
+| `native.ownTexts() -> { text, ... }`, `native.setOwnTranslations(t)` | **Native only.** The texts imlui itself shows, in English, and their translations from the app's file. |
 | `native.dateLocale(t?) -> locale` | Backs [`dateLocale`](#datelocalet---locale). |
 | `native.injectDatePreferences(t)` | **Native only.** Sets what the OS prefers for dates and times, `{ firstDayOfWeek =, dateFormat =, hour24 = }` (a field left out: it doesn't say), for UI tests and tools; `nil` is the platform's again. |
 | `native.injectSystemColors(t) -> changed` | **Native only.** Sets the system colors as the OS would, `t` in `systemColors()`'s shape (every palette with its 13 stops as `#hex`), for UI tests and tools; when they changed, the theme follows them as on a real change (`ui.__systemColors`) and a frame is asked for. In an app the platform's values come back when the OS reports a change or the app returns to the foreground. A malformed table raises an error. |

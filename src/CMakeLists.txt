@@ -71,6 +71,7 @@ endif()
 # ------------------------------------------------------------------ glob patterns (module `imlui.resources.glob`)
 # Its own library, like imlui_lua: the resource tools select a manifest's files with it at build time, and the library
 # matches a dev source folder's reads against the same patterns (ResourceSelection), but imlui_rc can't link imlui_core.
+# With it, for the same reason, the list of imlui's own texts (module `imlui.language.own_texts`).
 # It links imlui_lua only for the flags its importers need (-ftrapv in Debug, the sanitizers).
 add_library(imlui_glob STATIC)
 target_sources(imlui_glob
@@ -78,6 +79,7 @@ target_sources(imlui_glob
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
         FILES imlui/resources/glob.cppm
+              imlui/language/own_texts.cppm
 )
 target_link_libraries(imlui_glob PUBLIC imlui_lua)
 target_compile_features(imlui_glob PUBLIC cxx_std_23)
@@ -89,7 +91,8 @@ imlui_set_hardening(imlui_glob)
 add_library(imlui_core STATIC)
 file(GLOB_RECURSE modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
 list(REMOVE_ITEM modules ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
-                         ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
+                         ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm
+                         ${CMAKE_CURRENT_SOURCE_DIR}/imlui/language/own_texts.cppm)
 # testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library. The add-ons'
 # folders (every imlui/skin/<name>/, imlui/icons/<name>/ and imlui/features/<name>/ with a CMakeLists.txt): targets of
 # their own, which a program links only when it chooses them.

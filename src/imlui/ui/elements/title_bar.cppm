@@ -26,6 +26,7 @@ import imlui.runtime.layout_box;
 import imlui.ui.window_controls;
 import imlui.ui.window_drag;
 import imlui.widgets.common;
+import imlui.language;
 
 export namespace imlui {
 
@@ -169,7 +170,7 @@ void TitleBar::render(Frame& frame) {
             const char* id;
             CaptionButton kind;
             WindowAction action;
-            const char* tip;
+            std::string_view tip; ///< in English
         };
         const Caption captions[] = {
             {"##minimize", CaptionButton::Minimize, WindowAction::Minimize, "Minimize"},
@@ -181,7 +182,7 @@ void TitleBar::render(Frame& frame) {
         for (const Caption& c : captions) {
             ImGui::SetCursorScreenPos({x, y});
             if (skin().captionButton(c.id, c.kind, size, window.focused)) requestWindowAction(c.action);
-            if (ImGui::IsItemHovered()) skin().tooltip(c.tip, TooltipAppearance::Normal);
+            if (ImGui::IsItemHovered()) skin().tooltip(language::text(c.tip), TooltipAppearance::Normal);
             x += size.x + l.gap;
         }
     }

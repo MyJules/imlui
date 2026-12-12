@@ -572,7 +572,11 @@ function ui.__load(name)
     if not chunk then error(err, 0) end
     -- The page a script builds at its top level is a bulk build (see beginBulk).
     local _ <close> = beginBulk(true)
-    return chunk()
+    ui.__loading = true -- a load that fails ends this Lua state
+    local root = chunk()
+    ui.__loading = false
+    ui.__translate()
+    return root
 end
 
 -- The DSL's own tables, for the memory stats (native.memoryStats, the cache registry's `lua.dsl.*` stores): the

@@ -35,6 +35,7 @@ Save the script while the app runs and the window updates in place.
 - **About 60 built-in elements:** buttons, fields, menus, dialogs, navigation, tabs, tables, plots, a `Canvas` you
   draw on from Lua, and docking windows.
 - **Adaptive and DPI-aware:** window size classes, zoom, per-monitor DPI, and pen and touch input.
+- **Several languages:** `tr()` with a file per language, plurals included, following the OS's language.
 - **Extend from C++:** register your own element types and singletons, with properties, signals and methods.
 - **Hot reload in development, one file to ship:** dev builds read scripts from the source tree. Release builds embed
   everything into the executable (or `.pak` archives).

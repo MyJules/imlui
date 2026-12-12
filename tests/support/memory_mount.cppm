@@ -12,6 +12,7 @@ class MemoryMount final : public Mount {
 public:
     /// Files by normalized path (`a/b.lua`) and contents. Their folders exist implicitly.
     MemoryMount(std::initializer_list<std::pair<const std::string, std::string>> files, std::string name = "memory");
+    explicit MemoryMount(std::map<std::string, std::string, std::less<>> files) : m_files{std::move(files)}, m_name{"memory"} {}
 
     [[nodiscard]] std::optional<ResourceData> read(std::string_view path) const override;
     [[nodiscard]] bool exists(std::string_view path) const override;

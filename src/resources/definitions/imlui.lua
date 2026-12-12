@@ -729,6 +729,27 @@ function themeState(init) end
 ---@overload fun(): DateLocale
 function dateLocale(t) end
 
+---A text in the app's language: `text`, in English, is the key in `translations/<language>.lua`; itself when it isn't
+---translated. `values` fills in its {names}: `tr("Hello, {name}", { name = user })`; `n` also picks the plural:
+---`tr("{n} files", { n = #files })`.
+---@param text string
+---@param values? table<string, any>
+---@return string
+function tr(text, values) end
+
+---The tag of the language in use: its file's name ("uk"), "en" without one.
+---@return string
+function language() end
+
+---The languages the app has, sorted: the tags of its files in `translations/`, and "en".
+---@return string[]
+function languages() end
+
+---Chooses the app's language; nil: the system's again. The script runs again in it, as after a hot reload; a call at
+---its top (the saved language) doesn't undo a choice made while the app runs. Not saved: keep it in `ui.storage`.
+---@param tag? string
+function setLanguage(tag) end
+
 ---Color functions; they return `"#RRGGBB"` (or `"#RRGGBBAA"`) and raise for an invalid color.
 ---@class ui.color
 color = {}
@@ -1116,6 +1137,12 @@ function culling() end
 ---@field systemColors fun(): SystemColors
 ---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
 ---@field dateLocale fun(t?: DateLocale): DateLocale?
+---@field systemLanguages fun(): string[] The languages the user prefers, best first ("uk-UA").
+---@field injectSystemLanguages fun(tags?: string[]) Sets them, instead of the platform's (UI tests, tools); nil: the platform's again.
+---@field languageChoice fun(): string?, boolean
+---@field setLanguageChoice fun(tag?: string, running?: boolean)
+---@field ownTexts fun(): string[] The texts imlui itself shows, in English.
+---@field setOwnTranslations fun(texts: table<string, string>)
 ---@field injectDatePreferences fun(t?: { firstDayOfWeek?: Weekday, dateFormat?: string, hour24?: boolean }) Sets what the OS prefers for dates and times, instead of the platform's (UI tests, tools); nil: the platform's again.
 ---@field color fun(c: Color): string
 ---@field tone fun(c: Color, t: number): string
@@ -1257,6 +1284,10 @@ ui.tokensOf = tokensOf
 ui.systemColors = systemColors
 ui.themeState = themeState
 ui.dateLocale = dateLocale
+ui.tr = tr
+ui.language = language
+ui.languages = languages
+ui.setLanguage = setLanguage
 ui.color = color
 ui.isDark = isDark
 ui.skins = skins

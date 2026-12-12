@@ -46,6 +46,7 @@ require("uitest.clock").install()
 
 -- The platform asked for (--platform), before the app builds its UI, as headless.
 if session.platform ~= "" then ui.platform = session.platform end
+if session.language ~= "" then ui.setLanguage(session.language) end -- and the language (--language)
 
 --- The app, loaded as the Engine loads it. A failure fails the test (as headless) and leaves an empty window.
 local failure = nil

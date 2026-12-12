@@ -27,6 +27,7 @@ import imlui.ui.enum_names;
 import imlui.ui.text_span;
 import imlui.runtime.layout_box;
 import imlui.types.props;
+import imlui.language;
 
 export namespace imlui {
 
@@ -368,9 +369,9 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
         };
         const bool nothing = !r.text.hasSelection();
         if (nothing) ImGui::BeginDisabled();
-        if (menuItem("##copy", "Copy", "Ctrl+C")) r.text.copySelection();
+        if (menuItem("##copy", language::text("Copy"), "Ctrl+C")) r.text.copySelection();
         if (nothing) ImGui::EndDisabled();
-        if (menuItem("##all", "Select all", "Ctrl+A")) r.text.selectAll();
+        if (menuItem("##all", language::text("Select all"), "Ctrl+A")) r.text.selectAll();
         skin().endAnchoredMenu();
     }
     r.menuOpen = ImGui::IsPopupOpen("##menu");

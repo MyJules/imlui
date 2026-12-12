@@ -20,6 +20,10 @@
 //         warning for each name's first use in a script (imlui.tools.feature_scan), and writes <stamp> and its
 //         dependency file <stamp>.d (the manifest, its files, its scanned folders). --strict: the uses are errors and
 //         the run fails, writing no stamp
+//     imlui_rc --translations <manifest>
+//         for each translations/<language>.lua of the manifest, the texts its scripts give tr() that the file doesn't
+//         translate, as lines to paste into it, then the ones it translates and no script uses. Run by hand or in CI:
+//         it fails when one is missing
 //     imlui_rc --png-ico <png> <ico>
 //         writes a Windows icon holding the PNG as it is (pngIco()), only when it changed: imlui_add_app's ICON, the
 //         same image the Android launcher icon is made from, becomes the executable's icon
@@ -49,6 +53,8 @@ import imlui.tools.depfile;
 import imlui.tools.feature_scan;
 import imlui.tools.resource_manifest;
 import imlui.tools.source_files;
+import imlui.tools.translation_scan;
+import imlui.language.own_texts;
 
 export namespace imlui::tools {
 
@@ -481,11 +487,76 @@ int checkFeatures(std::vector<std::string> args) {
     return 0;
 }
 
+/// imlui_rc --translations (above).
+int checkTranslations(const std::string& manifestFile) {
+    std::string error;
+    const auto manifest = loadManifest(pathFromUtf8(manifestFile), error);
+    if (!manifest) return fail(error);
+    std::map<std::string, std::string> used; // each text, and where it is used first
+    std::map<std::string, std::set<std::string, std::less<>>> files;
+    for (const auto& group : manifest->groups) {
+        for (const auto& f : group.files) {
+            if (!f.path.ends_with(".lua")) continue;
+            const auto data = readFile(f.file);
+            if (!data) return fail("can't read '" + utf8(f.file) + "'");
+            const std::string_view source{reinterpret_cast<const char*>(data->data()), data->size()};
+            if (f.path.starts_with("translations/") || f.path.contains("/translations/")) {
+                files.emplace(f.path, translatedTexts(source));
+                continue;
+            }
+            for (const TranslationUse& use : translationUses(source)) {
+                const std::string where = std::format("{}:{}", f.path, use.line);
+                if (use.text.empty())
+                    std::cout << where << ": tr() of something else than a text written here isn't checked\n";
+                else
+                    used.emplace(use.text, where);
+            }
+        }
+    }
+    if (files.empty()) return fail("no translations/<language>.lua in '" + manifestFile + "'");
+    const auto quoted = [](std::string_view text) {
+        std::string out = "\"";
+        for (const char c : text) {
+            if (c == '"' || c == '\\') out += '\\';
+            if (c == '\n')
+                out += "\\n";
+            else
+                out += c;
+        }
+        return out + '"';
+    };
+    const std::vector<std::string_view> own = language::ownTexts();
+    bool complete = true;
+    for (const auto& [path, texts] : files) {
+        std::string missing;
+        std::string unused;
+        std::size_t missingCount = 0;
+        for (const auto& [text, where] : used) {
+            if (texts.contains(text)) continue;
+            ++missingCount;
+            missing += std::format("    [{}] = \"\", -- {}\n", quoted(text), where);
+        }
+        for (const std::string& text : texts)
+            if (!used.contains(text) && std::ranges::find(own, text) == own.end())
+                unused += std::format("    {}\n", quoted(text));
+        if (path.ends_with("/en.lua") || path == "translations/en.lua") missing.clear(); // the scripts are in English
+        std::cout << std::format("{}: {}\n", path,
+                                 missing.empty() ? "complete"
+                                                 : std::format("{} of {} texts not translated:", missingCount, used.size()))
+                  << missing;
+        if (!unused.empty()) std::cout << "  no script uses:\n" << unused;
+        if (!missing.empty()) complete = false;
+    }
+    std::cout.flush();
+    return complete ? 0 : 1;
+}
+
 int runRc(std::vector<std::string> args) {
     if (!args.empty() && args[0] == "--check-features") {
         args.erase(args.begin());
         return checkFeatures(std::move(args));
     }
+    if (args.size() == 2 && args[0] == "--translations") return checkTranslations(args[1]);
     if (args.size() == 3 && args[0] == "--png-ico") {
         const auto png = readFile(pathFromUtf8(args[1]));
         if (!png) return fail("can't read '" + args[1] + "'");
@@ -512,6 +583,7 @@ int runRc(std::vector<std::string> args) {
         return fail("usage: imlui_rc [--dev-paths | --source-dirs | --packed] <manifest> <name> <output folder>\n"
                     "       imlui_rc --list <manifest> <listing file>\n"
                     "       imlui_rc --check-features [--strict] [--own <file>] <manifest> <names file> <stamp>\n"
+                    "       imlui_rc --translations <manifest>\n"
                     "       imlui_rc --png-ico <png> <ico>");
     const std::string name{args[1]};
     if (!isResourceIdentifier(name)) return fail("invalid name '" + name + "'");
