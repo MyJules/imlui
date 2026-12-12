@@ -218,8 +218,13 @@ Three findings, in the order the work goes:
    Windows, `imlui_smoke_host` (`clang-ship`): SDL 1,690 → 1,093 KB, the program 11.07 → 10.45 MB (-605 KB). Gone:
    the table (132 KB), audio (103 KB), camera (12 KB), the 2D renderer (65 → 6 KB), most of joystick and gamepad
    (111 → 49 KB). Kept, because SDL's own code reaches them: the blitters and pixel conversion (514 KB, through
-   `SDL_ConvertSurface` from `SDL_SetWindowIcon` and the Windows cursor code), and the joystick core Dear ImGui's
-   SDL backend asks for. Android and Emscripten had the dynamic API off already, and Android already built with a
+   `SDL_ConvertSurface` from `SDL_PostInitMouse`'s cursor and each platform's cursor code), and the joystick core Dear
+   ImGui's SDL backend asks for. *Then, done*: SDL's own `SDL_LEAN_AND_MEAN` drops the optimized blitters, RLE and YUV
+   (every conversion takes the generic one: imlui converts only a cursor's or an icon's pixels), -420 KB; and fmt's
+   size mode with two spdlog switches that change no output, -16 KB ([Architecture](architecture.md#third-party-code)):
+   `imlui_smoke_host` 8.35 → 7.90 MB. Left in spdlog: its pattern formatter (about 215 KB with fmt), built by every
+   sink with a class per flag; only a logger of imlui's own (the timestamp, level, color and sinks `imlui.log` uses,
+   on `std::format`) would drop it. Android and Emscripten had the dynamic API off already, and Android already built with a
    section per function.
    *Then, done*: every target, not only SDL, with a section per function, and safe identical-code folding
    ([Architecture](architecture.md#binary-size)): `imlui_smoke_host` 8.72 → 8.23 MB (Dear ImGui -233 KB, the core
