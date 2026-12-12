@@ -121,6 +121,13 @@ else()
     # -Wthread-safety and makes three internal lock variables non-static. Already off on Android and Emscripten.
     # What it costs: the SDL3_DYNAMIC_API environment variable can't swap in another SDL library at run time.
     target_compile_definitions(SDL3-static PRIVATE SDL_THREAD_SAFETY_ANALYSIS)
+    # SDL's own footprint switch (SDL_internal.h): without the optimized blitters (SDL_blit_auto/N/A/0/1.c), RLE and
+    # YUV surfaces, every surface conversion takes the generic SDL_Blit_Slow. SDL's code keeps conversion reachable
+    # whatever imlui calls (SDL_PostInitMouse makes a 1x1 color cursor at every video init, each platform's
+    # CreateCursor converts the cursor's surface), so only this drops the tables (-343 KB on Windows). imlui blits no
+    # surfaces itself: SDL only converts a cursor's or (off Windows) the window icon's pixels, once, a few KB each.
+    # Also off: SDL's software 2D renderer, which imlui never creates (it draws through SDL_GPU).
+    target_compile_definitions(SDL3-static PRIVATE SDL_LEAN_AND_MEAN)
     # Its files get a section per function like every target here (cmake/ImluiSections.cmake): without that
     # SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths (and through them
     # the blitters, pixel conversion and the 2D renderer) as soon as any window function is used.
@@ -202,6 +209,12 @@ else()
     target_include_directories(imlui_ext_spdlog PUBLIC $<BUILD_INTERFACE:${spdlog_dir}/include>
                                                        $<INSTALL_INTERFACE:${ext_include}/spdlog>)
     target_compile_definitions(imlui_ext_spdlog PUBLIC SPDLOG_COMPILED_LIB)
+    # Smaller, with the same output (PUBLIC: every file that includes spdlog must see them as the library did):
+    # fmt's size mode (FMT_OPTIMIZE_SIZE 2: fewer inlined fast paths, no locale support, which spdlog never asks for);
+    # no default logger (spdlog's registry otherwise builds a stdout logger at start, which imlui never logs to:
+    # src/wrap/log.cppm makes its own); no thread id read per message (none of imlui's patterns prints %t).
+    target_compile_definitions(imlui_ext_spdlog PUBLIC FMT_OPTIMIZE_SIZE=2 SPDLOG_DISABLE_DEFAULT_LOGGER
+                                                       SPDLOG_NO_THREAD_ID)
     target_link_libraries(imlui_ext_spdlog PUBLIC Threads::Threads)
     # Android's log (liblog: __android_log_write), for the logcat sink src/wrap/log.cppm uses there; spdlog's own
     # CMakeLists.txt links it the same way, so an app's spdlog::spdlog has it too.

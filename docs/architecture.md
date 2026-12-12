@@ -3435,14 +3435,23 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
     thread-safety analysis, under which SDL turns the dynamic API off itself (it is already off on Android and
     Emscripten; its other effects: attributes nothing reads without `-Wthread-safety`, three internal lock variables
     not `static`). The cost: the `SDL3_DYNAMIC_API` environment variable can't swap in another SDL at run time.
-    Still linked, as SDL's own code calls them: the blitters and pixel conversion (with YUV and SDL's stb for MJPEG,
-    about 0.5 MB), through `SDL_ConvertSurface` from `SDL_SetWindowIcon` and the Windows cursor code; the joystick
-    and gamepad core (about 50 KB), through Dear ImGui's SDL backend asking for gamepads.
+    SDL's own code keeps surface conversion reachable whatever imlui calls (`SDL_PostInitMouse` makes a 1x1 color
+    cursor at every video init, and each platform's `CreateCursor` converts the cursor's pixels; on Windows imlui sets
+    the window icon itself), so `SDL_LEAN_AND_MEAN`, SDL's own footprint switch, is defined for its files: no
+    optimized blitters (`SDL_blit_auto/N/A/0/1.c`), RLE or YUV surfaces, and no software 2D renderer. Every
+    conversion takes the generic `SDL_Blit_Slow`, which is enough for a cursor's or an icon's few pixels, once;
+    imlui blits no surfaces and draws through SDL_GPU. On `imlui_smoke_host` (`clang-ship`) that is -420 KB. Still
+    linked: the generic conversion (about 45 KB), and the joystick and gamepad core (about 50 KB), through Dear
+    ImGui's SDL backend asking for gamepads.
   - imlui sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` and `SDL_HINT_NO_SIGNAL_HANDLERS` (a UI app leaves the screen saver
     and Ctrl+C alone), defines `SDL_MAIN_HANDLED` and calls `SDL_SetMainReady()`, so apps keep their plain `main`, and
     routes SDL's log to imlui's (tag `[sdl]`).
 - **spdlog 1.15.3**, built from its sources as its own CMake would build the static library: `SPDLOG_COMPILED_LIB`
-  with the bundled fmt. On Android it also links `log` (liblog), for the logcat sink `imlui.log` uses there.
+  with the bundled fmt, plus three definitions that make it smaller with the same output (public, so every file
+  that includes spdlog sees them): `FMT_OPTIMIZE_SIZE=2` (fmt's size mode: fewer inlined fast paths, no locale
+  support, which spdlog never asks for), `SPDLOG_DISABLE_DEFAULT_LOGGER` (no stdout logger built at start: `imlui.log`
+  makes its own) and `SPDLOG_NO_THREAD_ID` (none of imlui's patterns prints `%t`). -16 KB; what stays (about 215 KB)
+  is mostly spdlog's pattern formatter, which every sink builds and which keeps a class for each of its flags. On Android it also links `log` (liblog), for the logcat sink `imlui.log` uses there.
 - **GoogleTest 1.17.0** (`googletest/` only, for the tests: `IMLUI_BUILD_TESTS`), built from `gtest-all.cc` and
   `gtest_main.cc`.
 - **stb_image 2.34** (`external/stb/`, public domain or MIT), compiled as C in `external/imlui_stb_image.c` with only
