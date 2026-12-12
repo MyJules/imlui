@@ -74,6 +74,47 @@ document a linked feature's names with the `FEATURES` line they need, and declar
 program doesn't link in `unlinked_features.lua`: they complete, struck through as deprecated, and their hover says which
 feature to add. That file's first lines list those features with what each one gives.
 
+### The build checks the scripts
+
+So a missing `FEATURES` shows up when you build, not when the screen that uses it opens, the build reads the app's own
+scripts (the Lua files of each manifest its program adds with `imlui_add_resources`) for the names of the features the
+program doesn't link, and warns at each one's first use in a script, with its line, like a compiler warning:
+
+```
+src/resources/views/booking.lua:40: warning: DatePicker is the calendar feature's, which my_app doesn't link: add
+calendar to its FEATURES (imlui_add_app(my_app ... FEATURES calendar)) (2 more uses in this file)
+```
+
+It runs again when a script changes, and is quick (it reads tokens; it doesn't run the scripts). It is careful not to
+warn wrongly, so it misses some uses rather than report one that isn't:
+
+- a name in a comment or a string isn't a use;
+- a name the script makes its own isn't one anywhere in that script: a `local`, a parameter, a `for` variable,
+  `name = ...`, `function name()`, a table's key (`{ audio = true }`);
+- another table's field of the same name isn't one (`settings.audio`, `obj:notify()`); `ui.DatePicker` is;
+- a name the app makes its own in C++ (a singleton, an element type) is declared to the build with `OWN_NAMES`, since
+  the build can't see the C++ registrations: `imlui_add_app(my_app ... OWN_NAMES audio)` for an app with its own `audio`
+  object (or `imlui_set_own_names(my_app audio)`).
+
+To make a use an error that fails the build, set the option `IMLUI_FEATURES_STRICT=ON` (`-DIMLUI_FEATURES_STRICT=ON`;
+CI, a ship build) or a program's property (`set_target_properties(my_app PROPERTIES IMLUI_FEATURES_STRICT ON)`, which
+wins over the option either way). imlui's own build doesn't check its tests' scripts, which use every feature.
+
+### An app's name and a feature's
+
+A feature's names are its own while the program links it. An app that registers a singleton or an element type of
+one of them (`registerSingleton("audio", ...)` in a program with `FEATURES audio`) gets an exception naming the
+feature, rather than one silently hiding the other:
+
+```
+registerSingleton("audio"): audio is the audio feature's, which this program links (FEATURES audio): give yours
+another name, or leave audio out of the program's FEATURES
+```
+
+`OWN_NAMES` with a name of a linked feature stops the configure the same way. A name of a feature the program doesn't
+link is the app's to take: its scripts reach the app's singleton or type, not the "isn't linked" stub. Two features
+can't declare the same name (`NAMES`), so each name belongs to one feature.
+
 ## Features and skins
 
 A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`) asks the skin for its

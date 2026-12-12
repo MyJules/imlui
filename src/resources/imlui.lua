@@ -150,9 +150,10 @@ local function notLinked(name, feature, level)
 end
 -- A stub stands for a function (`notify`) or a table (`audio`): calling it, or reading or setting a field of it, raises.
 -- None for a name the app has made its own: a global set before this file runs (its C++ singletons are, by
--- registerSingleton), which scripts would otherwise find behind the stub (ui comes first in their lookup).
+-- registerSingleton) or an element type it registered (registerType), which scripts would otherwise find behind the
+-- stub (ui comes first in their lookup). A linked feature's names can't be the app's: the registry refuses them.
 for name, feature in pairs(featureOf) do
-    if ui[name] == nil and rawget(_G, name) == nil then
+    if ui[name] == nil and rawget(_G, name) == nil and not (types ~= nil and types.isType(name)) then
         ui[name] = setmetatable({}, {
             __call = function() notLinked(name, feature, 2) end,
             __index = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,

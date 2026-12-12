@@ -31,6 +31,11 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #   features_listed       the configure's line of an app's features, with the others and their DESCRIPTION the first
 #                         time; its UI tests (APP) say nothing at the default level
 #   error_feature_typo    FEATURES with a name that isn't declared: the error lists those that are and the near one
+#   feature_check         the build step that checks an app's scripts for features it doesn't link: the names it
+#                         looks for (none of a linked feature's, none of OWN_NAMES), the step a source of the app, and
+#                         not again for its UI tests, which add the same manifest
+#   error_own_name_linked OWN_NAMES with a name of a feature the app links
+#   error_feature_name_taken  two features with the same name in NAMES
 set(CMAKE_CXX_STANDARD 23)
 set(IMLUI_CMAKE_SKINS_CASE "" CACHE STRING "The case to configure")
 set(IMLUI_SOURCE_DIR "" CACHE PATH "imlui's source folder")
@@ -211,6 +216,47 @@ elseif(case STREQUAL "error_feature_permission")
     imlui_add_feature(delta TARGET feature_delta MODULE delta.feature ENTRY ::delta::linkedFeature NAMES beep)
     imlui_feature_permission(delta beeps MANIFEST [[<uses-permission android:name="delta.BEEPS" />]])
     imlui_add_app(app ${main} SKINS alpha PERMISSIONS beeps)
+elseif(case STREQUAL "feature_check" OR case STREQUAL "error_own_name_linked"
+       OR case STREQUAL "error_feature_name_taken")
+    foreach(feature IN ITEMS charts calendar audio)
+        add_library(feature_${feature} INTERFACE)
+    endforeach()
+    imlui_add_feature(charts TARGET feature_charts MODULE charts.feature ENTRY ::charts::linkedFeature NAMES Plot)
+    imlui_add_feature(calendar TARGET feature_calendar MODULE calendar.feature ENTRY ::calendar::linkedFeature
+                      NAMES DatePicker Calendar)
+    imlui_add_feature(audio TARGET feature_audio MODULE audio.feature ENTRY ::audio::linkedFeature
+                      NAMES audio playSound)
+    if(case STREQUAL "feature_check")
+        imlui_add_app(app ${main} SKINS alpha FEATURES charts OWN_NAMES audio)
+        imlui_add_resources(app scripts/resources.lua)
+        add_executable(app_tests ${main})
+        imlui_add_ui_tests(app_tests APP app LUA_DEFINITIONS NONE)
+        imlui_add_resources(app_tests scripts/resources.lua)
+        # After the checks' own deferred calls (imlui_add_resources).
+        function(check_feature_check)
+            set(dir ${CMAKE_BINARY_DIR}/imlui_resources)
+            file(READ ${dir}/app/scripts.features names)
+            set(expected "program app\nDatePicker calendar\nCalendar calendar\nplaySound audio\n")
+            if(NOT names STREQUAL expected)
+                message(FATAL_ERROR "cmake_skins ${case}: app's names are\n${names}\nexpected\n${expected}")
+            endif()
+            get_target_property(sources app SOURCES)
+            if(NOT "${dir}/app/scripts.features.stamp" IN_LIST sources)
+                message(FATAL_ERROR "cmake_skins ${case}: the check isn't a source of app: ${sources}")
+            endif()
+            get_target_property(sources app_tests SOURCES)
+            if(EXISTS ${dir}/app_tests/scripts.features OR "${dir}/app_tests/scripts.features.stamp" IN_LIST sources)
+                message(FATAL_ERROR "cmake_skins ${case}: app_tests checks the app's scripts again")
+            endif()
+            message(STATUS "cmake_skins ${case}: ok")
+        endfunction()
+        cmake_language(DEFER CALL check_feature_check)
+    elseif(case STREQUAL "error_own_name_linked")
+        imlui_add_app(app ${main} SKINS alpha FEATURES audio OWN_NAMES audio)
+    else()
+        add_library(feature_more INTERFACE)
+        imlui_add_feature(more TARGET feature_more MODULE more.feature ENTRY ::more::linkedFeature NAMES Plot)
+    endif()
 elseif(case STREQUAL "features_listed" OR case STREQUAL "error_feature_typo")
     add_library(feature_charts INTERFACE)
     imlui_add_feature(charts TARGET feature_charts MODULE charts.feature ENTRY ::charts::linkedFeature

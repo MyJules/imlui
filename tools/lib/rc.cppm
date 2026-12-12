@@ -13,6 +13,12 @@
 //         `mount()` mounts that archive
 //     imlui_rc --list <manifest> <listing file>
 //         writes the manifest's file list (manifestListing()), only when it changed
+//     imlui_rc --check-features [--strict] <manifest> <names file> <stamp>
+//         reads the manifest's Lua scripts for the names of features the program doesn't link (the names file, which
+//         cmake/ImluiFeatures.cmake writes: a line `program <name>`, then `<lua name> <feature>` per name), prints a
+//         warning for each name's first use in a script (imlui.tools.feature_scan), and writes <stamp> and its
+//         dependency file <stamp>.d (the manifest, its files, its scanned folders). --strict: the uses are errors and
+//         the run fails, writing no stamp
 //     imlui_rc --png-ico <png> <ico>
 //         writes a Windows icon holding the PNG as it is (pngIco()), only when it changed: imlui_add_app's ICON, the
 //         same image the Android launcher icon is made from, becomes the executable's icon
@@ -39,6 +45,7 @@ import std;
 import imlui.tools.resource_encoding;
 import imlui.tools.encoding_cache;
 import imlui.tools.depfile;
+import imlui.tools.feature_scan;
 import imlui.tools.resource_manifest;
 import imlui.tools.source_files;
 
@@ -401,7 +408,73 @@ std::optional<std::vector<std::byte>> pngIco(std::span<const std::byte> png, std
     return ico;
 }
 
+/// imlui_rc --check-features (above).
+int checkFeatures(std::vector<std::string> args) {
+    const bool strict = !args.empty() && args.front() == "--strict";
+    if (strict) args.erase(args.begin());
+    if (args.size() != 3) return fail("usage: imlui_rc --check-features [--strict] <manifest> <names file> <stamp>");
+    std::string error;
+    const auto manifest = loadManifest(pathFromUtf8(args[0]), error);
+    if (!manifest) return fail(error);
+    const auto namesText = readFile(pathFromUtf8(args[1]));
+    if (!namesText) return fail("can't read '" + args[1] + "'");
+    std::string program = "the program";
+    std::map<std::string, std::string, std::less<>> featureOf;
+    std::set<std::string, std::less<>> names;
+    {
+        std::istringstream in{std::string{reinterpret_cast<const char*>(namesText->data()), namesText->size()}};
+        std::string first;
+        std::string second;
+        while (in >> first >> second) {
+            if (first == "program") {
+                program = second;
+            } else {
+                names.insert(first);
+                featureOf.insert_or_assign(first, second);
+            }
+        }
+    }
+    int count = 0;
+    for (const auto& group : manifest->groups) {
+        if (names.empty()) break;
+        for (const auto& f : group.files) {
+            if (!f.path.ends_with(".lua")) continue;
+            const auto data = readFile(f.file);
+            if (!data) return fail("can't read '" + utf8(f.file) + "'");
+            const std::string_view source{reinterpret_cast<const char*>(data->data()), data->size()};
+            std::string shown = utf8(f.file);
+            std::ranges::replace(shown, '\\', '/');
+            for (const FeatureNameUse& use : featureNameUses(source, names)) {
+                const std::string& feature = featureOf.find(use.name)->second;
+                std::string more;
+                if (use.laterUses > 0)
+                    more = std::format(" ({} more use{} in this file)", use.laterUses, use.laterUses == 1 ? "" : "s");
+                std::cout << std::format("{}:{}: {}: {} is the {} feature's, which {} doesn't link: add {} to its "
+                                         "FEATURES (imlui_add_app({} ... FEATURES {})){}\n",
+                                         shown, use.line, strict ? "error" : "warning", use.name,
+                                         feature, program, feature, program, feature, more);
+                ++count;
+            }
+        }
+    }
+    std::cout.flush();
+    if (strict && count > 0) return 1;
+    const fs::path stamp = pathFromUtf8(args[2]);
+    const std::string text = std::format("{} use(s) of features {} doesn't link\n", count, program);
+    if (!replaceFile(stamp, std::as_bytes(std::span{text}), &error))
+        return fail("can't write '" + args[2] + "': " + error);
+    fs::path depfile = stamp;
+    depfile += ".d";
+    if (!writeDepfile(depfile, stamp, manifestDependencies(*manifest)))
+        return fail("can't write '" + utf8(depfile) + "'");
+    return 0;
+}
+
 int runRc(std::vector<std::string> args) {
+    if (!args.empty() && args[0] == "--check-features") {
+        args.erase(args.begin());
+        return checkFeatures(std::move(args));
+    }
     if (args.size() == 3 && args[0] == "--png-ico") {
         const auto png = readFile(pathFromUtf8(args[1]));
         if (!png) return fail("can't read '" + args[1] + "'");
@@ -427,6 +500,7 @@ int runRc(std::vector<std::string> args) {
     if (args.size() != 3)
         return fail("usage: imlui_rc [--dev-paths | --source-dirs | --packed] <manifest> <name> <output folder>\n"
                     "       imlui_rc --list <manifest> <listing file>\n"
+                    "       imlui_rc --check-features [--strict] <manifest> <names file> <stamp>\n"
                     "       imlui_rc --png-ico <png> <ico>");
     const std::string name{args[1]};
     if (!isResourceIdentifier(name)) return fail("invalid name '" + name + "'");

@@ -252,6 +252,27 @@ TEST(CoreOnlyTest, AnAppsOwnGlobalKeepsAFeaturesName) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// An app's own element type keeps a name an unlinked feature declares: its scripts build the app's DatePicker, not the
+// calendar feature's "isn't linked" stub.
+TEST(CoreOnlyTest, AnAppsOwnTypeKeepsAFeaturesName) {
+    class AppPicker final : public Element {
+    public:
+        static void declare(TypeBuilder<AppPicker>&) {}
+        void render(Frame&) override {}
+    };
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    h.registerType<AppPicker>("DatePicker");
+    EXPECT_EQ(h.run(R"(
+        local d = DatePicker { }
+        assert(d.__type == "DatePicker", "the app's DatePicker isn't reached")
+        local ok, err = pcall(function() return Calendar { } end)
+        assert(not ok and err:find("the calendar feature isn't linked", 1, true), err)
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // The editor definitions show what the program could add: every declared feature with its description, and each of
 // its Lua names declared, deprecated, with the FEATURES line (unlinked_features.lua). A name the app registers itself
 // (imlui-audio's `audio` singleton) is the app's, declared by types.lua, not here.

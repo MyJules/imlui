@@ -46,6 +46,10 @@
 #       AUDIO_FORMATS on every platform, with FEATURES audio: the audio formats the app decodes, of wav, ogg, mp3 and
 #                     flac (imlui_set_audio_formats, cmake/ImluiFeatures.cmake); the others' decoders aren't linked,
 #                     and a file of theirs is an error naming this line. Default: all four
+#       OWN_NAMES     on every platform: the Lua names the app makes its own in C++ that are also an optional
+#                     feature's (imlui_set_own_names, cmake/ImluiFeatures.cmake): `OWN_NAMES audio` for an app's own
+#                     `audio` singleton without FEATURES audio. The build's check of its scripts then doesn't take
+#                     them for the feature's; a name of a feature it links is an error
 #       ICONS         on every platform: the icon packs the app links besides those of its skins (imlui_set_skins'
 #                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` adds Material Icons, for app
 #                     icons named the Material way. Default: the cache variable IMLUI_ICONS (default: none)
@@ -137,7 +141,8 @@ set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}"
+                          "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS;OWN_NAMES")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -215,6 +220,9 @@ function(imlui_add_app target)
         endif()
         imlui_set_features(${target} ${features})
         imlui_set_skins(${target} ${skins} ICONS ${icons})
+        if(arg_OWN_NAMES)
+            imlui_set_own_names(${target} ${arg_OWN_NAMES})
+        endif()
         _imlui_app_declare_permissions(${target} "${permissions}")
         if(EMSCRIPTEN)
             set(title ${target})
@@ -266,6 +274,9 @@ function(imlui_add_app target)
     endif()
     imlui_set_features(${target} ${features})
     imlui_set_skins(${target} ${skins} ICONS ${icons})
+    if(arg_OWN_NAMES)
+        imlui_set_own_names(${target} ${arg_OWN_NAMES})
+    endif()
     set_target_properties(${target} PROPERTIES OUTPUT_NAME main LINK_DEPENDS ${android_dir}/libmain.map)
     target_link_options(${target} PRIVATE "LINKER:--version-script=${android_dir}/libmain.map")
     _imlui_app_declare_permissions(${target} "${permissions}")
