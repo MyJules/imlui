@@ -277,6 +277,10 @@ Three findings, in the order the work goes:
    "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Feature looks are done, with the charts as the pilot (`Plot` and its
    Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
    feature tokens, the kit's FeatureLooks check and `REQUIRE_OWN`; [Feature looks](extending.md#feature-looks)).
+   The file dialogs and inline Markdown moved too, neither with controls: `filedialogs` (`pickFile` and the others,
+   `readFile`, `writeFile`, their browser JavaScript; 96 KB of `imlui_smoke_host`, `clang-ship`, SDL's dialog code
+   with it, which a program without the feature drops by itself, so `SDL_DIALOG` stays on) and `markdown` (the parser
+   alone, 13 KB, behind a core hook: `RichText` stays core, a `Text`'s `spans` and `selectable` need it).
    Next: the other features of the first round, after step 1, each moved as the charts were (the recipe in
    [Feature looks](extending.md#feature-looks)). Open: the shared *selected* and *hover* fills the decision lists for
    neutral looks are not tokens yet (the charts' neutral look needs neither): they come with the first neutral look
