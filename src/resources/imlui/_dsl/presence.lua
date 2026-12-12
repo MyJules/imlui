@@ -18,7 +18,8 @@ local EMPTY = {}
 -- delegate, a Loader item that changed), it passes each to dropped(), and the next ui.__tick runs a full garbage
 -- collection when a ticking element is one of them or inside one (droppedTicking), so a dropped Timer that nothing
 -- else references stops right away instead of firing until the next GC cycle. (One still referenced, e.g. a page
--- kept in a table or by an id, is not collected and keeps ticking.) Content without a ticking element costs no
+-- kept in a table or by an id, is not collected and keeps ticking; it is told it was dropped: an AudioPlayer
+-- stops its sound then.) Content without a ticking element costs no
 -- collection: a full one is proportional to the whole heap, and a Loader whose item function builds a new Text on
 -- every call drops one every frame.
 -- What was dropped since the last tick, weak (a dropped element may be collected before it), and whether something
@@ -31,8 +32,10 @@ local function dropped(node)
 end
 
 -- Whether a ticking element was dropped since the last call: it is one of the dropped elements, or inside one (its
--- parents lead to one; a container's parent links outlive the drop). A Timer only a dropped element's function
--- refers to (not in its tree) isn't looked for: it stops at the next collection cycle. Forgets what was dropped.
+-- parents lead to one; a container's parent links outlive the drop). Each one found is told (types.dropped:
+-- Element::dropped(), which an AudioPlayer still held by a variable stops its sound in). A Timer only a dropped
+-- element's function refers to (not in its tree) isn't looked for: it stops at the next collection cycle. Forgets what
+-- was dropped.
 local tickingScratch = {}
 local function droppedTicking()
     local all, nodes = droppedAll, droppedNodes
@@ -43,12 +46,20 @@ local function droppedTicking()
     for i = 1, n do
         local el = tickingScratch[i]
         tickingScratch[i] = nil -- not kept: a dropped one must be collectable
-        local depth = 0
-        while not hit and el ~= nil do
+        local node, depth = el, 0
+        while node ~= nil do
             depth = depth + 1
+            if nodes[node] ~= nil then
+                hit = true
+                types.dropped(el)
+                break
+            end
             -- More ancestors than any tree has: parent links in a cycle. Collect, as before.
-            hit = nodes[el] ~= nil or depth > 10000
-            el = parents[el]
+            if depth > 10000 then
+                hit = true
+                break
+            end
+            node = parents[node]
         end
     end
     for k in pairs(nodes) do nodes[k] = nil end

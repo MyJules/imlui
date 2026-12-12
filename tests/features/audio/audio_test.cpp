@@ -735,6 +735,56 @@ TEST_F(LuaAudioTest, APlayerRemovedMidPlayStops) {
     check("l == 0");
 }
 
+TEST_F(LuaAudioTest, APlayerItsContainerDropsStopsAlsoWhenAVariableHoldsIt) {
+    // The second delegate's player is inside a Column (found through its parents), the first one is the delegate.
+    run(R"(s = state { count = 2 }
+           held = {}
+           root = Column { Repeater { model = function() return s.count end, delegate = function(i)
+               local p = AudioPlayer { "tone.wav", loop = true, autoplay = true }
+               held[i] = p
+               if i == 2 then return Column { p } end
+               return p end } })");
+    frames(3);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0");
+    run("s.count = 0");
+    frames(2);
+    run("native.audioRenderOffline(480); l = native.audioRenderOffline(480)");
+    check("l == 0");
+    check("held[1].playing == false and held[2].playing == false");
+    check("held[2].position > 0"); // where it was
+    // Played again by the script that holds it: it plays.
+    run("held[2]:play()");
+    frames(1);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0 and held[1].playing == false");
+}
+
+TEST_F(LuaAudioTest, APlayerNeverInTheTreeIsNeverDropped) {
+    run(R"(s = state { count = 2 }
+           p = AudioPlayer { "tone.wav", loop = true }
+           root = Column { Repeater { model = function() return s.count end, delegate = function(i)
+               return Text { tostring(i) } end } })");
+    frames(1);
+    run("p:play()");
+    frames(2);
+    run("s.count = 1"); // a drop elsewhere
+    frames(2);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0 and p.playing == true");
+}
+
+TEST_F(LuaAudioTest, AComponentsPlayerResolvesAgainstItsFolder) {
+    // sub/player.lua: `return AudioPlayer { "../tone.wav" }`, a tail call. Against the main script's folder the name
+    // would leave the resources (an error); against the component's it is app:/tone.wav.
+    run(R"(ui.__dir = "app:/" -- where require finds components, as ui.__load("app:/main.lua") sets it
+           p = require("sub.player")
+           root = Column { p })");
+    frames(2);
+    check("p.__base:find('app:/sub/', 1, true) == 1");
+    check("math.abs(p.duration - 0.25) < 0.01");
+}
+
 TEST_F(LuaAudioTest, AReloadStopsThePlayer) {
     run(R"(p = AudioPlayer { "tone.wav", loop = true, autoplay = true }
            root = Column { p })");

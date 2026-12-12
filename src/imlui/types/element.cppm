@@ -73,6 +73,12 @@ public:
     /// app clock's time in seconds (clockTime(), module imlui.runtime.clock, what ui.time() returns). Frames are rendered on demand: request the frame you need (requestFrameAfter).
     virtual void tick(double now);
 
+    /// While ticking is on: a container dropped the element, or a parent of it (a Repeater's delegate whose row went
+    /// away, a Loader's page it left, a Responsive layout it replaced). Called at the start of the next frame, before
+    /// tick() and before the collector runs, also when something else still holds its table (a script's variable),
+    /// so it lives on out of the tree. The default does nothing: a Timer keeps firing until it's collected.
+    virtual void dropped();
+
     /// Whether tick() is called every frame.
     [[nodiscard]] bool isTicking() const;
 
@@ -188,6 +194,7 @@ bool Element::contentFillsWidth(const Frame&) { return false; }
 void Element::componentComplete() {}
 void Element::destroyed() {}
 void Element::tick(double) {}
+void Element::dropped() {}
 std::optional<UiState> Element::saveUiState() const { return std::nullopt; }
 void Element::restoreUiState(const UiState&) {}
 
