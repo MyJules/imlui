@@ -352,9 +352,27 @@ The window starts hidden. It appears once the script has loaded, with the title 
 `my_app [script.lua]`: a script argument replaces the app's own `app:/` files. Its folder is mounted at `app:/`
 and it becomes the entry script. A relative path is taken relative to the current directory, and when no such file
 exists there, relative to the executable's folder. Any imlui app can so run another script, which is handy for
-trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that doesn't
-start with `-`: options are never taken for it (the host's own, or `-psn_...`, which macOS passes to an app started
-from the Finder), so name a script that starts with `-` as `./-name.lua`.
+trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that ends
+in `.lua` (any case) and doesn't start with `-`: options are never taken for it (the host's own, or `-psn_...`, which
+macOS passes to an app started from the Finder), so name a script that starts with `-` as `./-name.lua`.
+
+**The script's arguments.** Every other argument goes to the script, as `args` (UTF-8, also from Windows' UTF-16
+command line) and through `option(name)`: `my_app --page lists notes.txt`, or in a dev run `my_app main.lua --page
+lists`. imlui's own options below are taken out first; everything after `--` is the script's alone, imlui's option
+names and `.lua` files included (`my_app -- --screenshot` gives the script `--screenshot`). A shipped app gets them
+the same way. On Android, iOS and in a browser the list is empty. See [Command line](lua-api.md#command-line).
+
+`my_app --screenshot <file.png>` saves the window as a PNG once the UI has settled (no frame asked for: the start's
+transitions over, images loaded) and exits, with 1 when it couldn't save it: for docs, a tool or a quick look at a
+page. A UI that never settles (a spinner) is taken 5 seconds after the window opened. `--screenshot-after <seconds>`
+takes it that long after the window opened instead. The image is the window's client area in physical pixels, what
+the GPU drew (any renderer); it needs a desktop with a display (not a headless CI runner). Scripts take one with
+[`screenshot(path)`](lua-api.md#screenshots).
+
+```sh
+my_app --screenshot lists.png -- --page lists        # the app opens its lists page, the screenshot, then exit
+my_app main.lua --screenshot-after 2 --screenshot s.png
+```
 
 `my_app --lua-defs <dir>` (or `IMLUI_LUA_DEFS=<dir>`) writes the editor definitions of the DSL and of every type the
 app registered into `<dir>` and exits, without a window. Point the Lua language server at that folder for completion

@@ -51,6 +51,7 @@ public:
     void draw(ImDrawData* data, std::array<float, 3> clear) override;
     void renderPlatformWindows() override;
     bool present() override;
+    void captureNextPresent(std::function<void(FrameCapture)> done) override { m_capture = std::move(done); }
 
 private:
     /// The few GL entry points called here, from the context's driver (SDL_GL_GetProcAddress), so nothing links the
@@ -62,7 +63,13 @@ private:
         void(APIENTRY* clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
         void(APIENTRY* clear)(GLbitfield) = nullptr;
         void(APIENTRY* getIntegerv)(GLenum, GLint*) = nullptr;
+        // For captureNextPresent(): loaded with the others, but a driver without them only can't capture.
+        void(APIENTRY* readPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) = nullptr;
+        void(APIENTRY* pixelStorei)(GLenum, GLint) = nullptr;
     };
+
+    /// The back buffer's pixels, read before the swap (the default framebuffer, which ImGui's backend leaves bound).
+    [[nodiscard]] FrameCapture readBackBuffer() const;
 
     /// Shuts the ImGui backends down; the context stays.
     void stopImGui();
@@ -75,6 +82,7 @@ private:
     std::string m_device;  ///< GL_RENDERER, for description() and info()
     std::string m_version; ///< GL_VERSION, for info()
     int m_maxTextureSize = 0;
+    std::function<void(FrameCapture)> m_capture; ///< captureNextPresent()'s, until a frame is shown
 };
 
 } // namespace imlui::platform
@@ -154,6 +162,8 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
         detach();
         return false;
     }
+    load(m_gl.readPixels, "glReadPixels");
+    load(m_gl.pixelStorei, "glPixelStorei");
     if (const auto* renderer = reinterpret_cast<const char*>(m_gl.getString(GL_RENDERER))) m_device = renderer;
     if (const auto* version = reinterpret_cast<const char*>(m_gl.getString(GL_VERSION))) m_version = version;
     GLint maxTextureSize = 0;
@@ -221,7 +231,32 @@ void OpenGLBackend::renderPlatformWindows() {
     SDL_GL_MakeCurrent(m_window, m_context);
 }
 
+FrameCapture OpenGLBackend::readBackBuffer() const {
+    FrameCapture frame;
+    if (!m_gl.readPixels || !m_gl.pixelStorei) {
+        frame.error = "the OpenGL driver has no glReadPixels";
+        return frame;
+    }
+    SDL_GetWindowSizeInPixels(m_window, &frame.width, &frame.height);
+    if (frame.width <= 0 || frame.height <= 0) {
+        frame.error = "the window has no pixels";
+        return frame;
+    }
+    const auto row = static_cast<std::size_t>(frame.width) * 4;
+    std::vector<std::uint8_t> bottomUp(row * static_cast<std::size_t>(frame.height));
+    m_gl.pixelStorei(GL_PACK_ALIGNMENT, 1);
+    m_gl.readPixels(0, 0, frame.width, frame.height, GL_RGBA, GL_UNSIGNED_BYTE, bottomUp.data());
+    // GL's rows start at the bottom; the alpha the blending left in the buffer isn't the window's (it's opaque).
+    frame.rgba.resize(bottomUp.size());
+    for (std::size_t y = 0; y < static_cast<std::size_t>(frame.height); ++y)
+        std::memcpy(frame.rgba.data() + y * row, bottomUp.data() + (bottomUp.size() - (y + 1) * row), row);
+    for (std::size_t i = 3; i < frame.rgba.size(); i += 4)
+        frame.rgba[i] = 255;
+    return frame;
+}
+
 bool OpenGLBackend::present() {
+    if (m_capture) std::exchange(m_capture, nullptr)(readBackBuffer());
     SDL_GL_SwapWindow(m_window);
     return true;
 }

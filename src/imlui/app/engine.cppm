@@ -52,6 +52,8 @@ import imlui.resources.mount;
 import imlui.resources.name;
 import imlui.resources.path_text;
 import imlui.image.decode;
+import imlui.image.encode;
+import imlui.platform.atomic_file;
 import imlui.image.image_cache;
 import imlui.storage;
 import imlui.runtime.back_press;
@@ -232,6 +234,11 @@ private:
     /// What the window's hit test answers at (x, y) (window coordinates), from the drag areas the last frame published.
     [[nodiscard]] platform::WindowHit hitTest(float x, float y) const;
     void syncTitleBar();
+    /// Saves the window's next presented frame as a PNG at `path`, then calls `done` from a post with "" or what
+    /// failed.
+    void captureScreenshot(std::filesystem::path path, std::function<void(std::string error)> done);
+    /// EngineConfig::screenshot: takes it once the UI has settled (or at screenshotAfter), then quits. In step().
+    void checkScreenshotOption();
 
     EngineConfig m_config;
     platform::Window m_window;
@@ -295,6 +302,13 @@ private:
     std::optional<MemoryOverlay> m_memoryOverlay;
     /// The error overlay and the fresh-reload hotkey (EngineConfig::freshReloadHotkey).
     ReloadControls m_reloadControls{m_config.freshReloadHotkey};
+    /// native.screenshot's requests: nullopt while pending, then "" or what failed (forgotten once read).
+    std::map<std::int64_t, std::optional<std::string>> m_screenshots;
+    std::int64_t m_nextScreenshot = 1;
+    /// EngineConfig::screenshot: when the window opened, whether it was asked for, and whether it failed (exit code 1).
+    std::chrono::steady_clock::time_point m_openedAt;
+    bool m_screenshotTaken = false;
+    bool m_screenshotFailed = false;
 };
 
 } // namespace imlui
@@ -307,6 +321,9 @@ namespace {
 
 /// After any input, frames keep coming this long so transitions and hover layers finish.
 constexpr double settleSeconds = 0.3;
+/// EngineConfig::screenshot without screenshotAfter: taken at the latest this long after the window opened (a spinner
+/// never lets the UI settle).
+constexpr double screenshotSettleLimit = 5.0;
 /// Changed .lua files are looked for this often.
 constexpr double fileCheckSeconds = 0.4;
 /// While a text field is active: frames for the caret blink.
@@ -440,6 +457,25 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     // native.renderer(): nil while the first load runs, the window opening after it with the renderer it asks for.
     m_hooks.renderer = [this] { return m_window.rendererInfo(); };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
+    m_hooks.args = m_config.scriptArguments;
+    // native.screenshot(): the result waits in m_screenshots until the script reads it (screenshotResult).
+    m_hooks.screenshot = [this](std::filesystem::path path) {
+        const std::int64_t id = m_nextScreenshot++;
+        m_screenshots[id] = std::nullopt;
+        captureScreenshot(std::move(path), [this, id](std::string error) {
+            if (const auto it = m_screenshots.find(id); it != m_screenshots.end()) it->second = std::move(error);
+            requestFrame(); // for the script's wait
+        });
+        return id;
+    };
+    m_hooks.screenshotResult = [this](std::int64_t id) -> std::optional<std::string> {
+        const auto it = m_screenshots.find(id);
+        if (it == m_screenshots.end()) return "no such screenshot request";
+        if (!it->second) return std::nullopt;
+        std::string result = *std::move(it->second);
+        m_screenshots.erase(it);
+        return result;
+    };
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
     if (m_config.memoryDiagnostics)
         m_memoryOverlay.emplace(
@@ -554,6 +590,7 @@ int Engine::run() {
         while (step()) {}
         runQuitCallbacks();
     }
+    if (m_screenshotFailed) return 1;
     // A smoke run (exitAfterFrames) fails when the script reported an error.
     if (m_config.exitAfterFrames > 0 && !luaui::errors().empty()) {
         log::error("exiting after {} frames with script errors", m_framesRendered);
@@ -564,6 +601,7 @@ int Engine::run() {
 
 bool Engine::openWindow() {
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
+    m_screenshotTaken = m_screenshotFailed = false;
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
     // runs only inside waitEvents(), outside any frame, so the posted functions and due C++ timers run first, as the
     // loop would (they would stall for as long as the drag lasts otherwise).
@@ -656,7 +694,49 @@ bool Engine::openWindow() {
     requestFramesFor(settleSeconds);
     // From here on a post() from any thread wakes the loop. Functions posted before run() are run below, first.
     setPostWakeHandler([] { platform::Window::postEmptyEvent(); });
+    m_openedAt = std::chrono::steady_clock::now();
     return true;
+}
+
+void Engine::captureScreenshot(std::filesystem::path path, std::function<void(std::string error)> done) {
+    // The frame comes from inside present(): encoded and written from a post, after the frame.
+    m_window.captureNextFrame([path = std::move(path), done = std::move(done)](platform::FrameCapture frame) {
+        imlui::post([path, done, frame = std::move(frame)] { // the free one: Engine::post needs `this`
+            std::string error = frame.error;
+            if (error.empty()) {
+                const std::vector<std::byte> png = encodePng(frame.width, frame.height, frame.rgba);
+                if (png.empty())
+                    error = "the frame couldn't be encoded as a PNG";
+                else {
+                    std::filesystem::path temp = path;
+                    temp += ".partial";
+                    error = platform::replaceFileAtomically(path, temp,
+                                                            {reinterpret_cast<const char*>(png.data()), png.size()});
+                }
+            }
+            if (!error.empty()) error = std::format("screenshot {}: {}", pathToUtf8Lossy(path), error);
+            done(std::move(error));
+        });
+    });
+    requestFrame();
+}
+
+void Engine::checkScreenshotOption() {
+    if (m_config.screenshot.empty() || m_screenshotTaken) return;
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_openedAt).count();
+    const bool due = m_config.screenshotAfter ? elapsed >= *m_config.screenshotAfter
+                                              : elapsed >= screenshotSettleLimit || std::isinf(secondsUntilFrame());
+    if (!due) return;
+    m_screenshotTaken = true;
+    captureScreenshot(m_config.screenshot, [this](std::string error) {
+        if (error.empty())
+            log::info("screenshot saved to {}", pathToUtf8Lossy(m_config.screenshot));
+        else {
+            log::error("{}", error);
+            m_screenshotFailed = true;
+        }
+        m_quit = true;
+    });
 }
 
 void Engine::capFrameRate() {
@@ -681,8 +761,14 @@ bool Engine::step() {
         }
     }
     capFrameRate();
+    if (!background) checkScreenshotOption();
     double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
     if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
+    if (!m_config.screenshot.empty() && !m_screenshotTaken) // woken for the screenshot's time
+        wait = std::min(
+            wait,
+            std::max(0.0, m_config.screenshotAfter.value_or(screenshotSettleLimit) -
+                              std::chrono::duration<double>(std::chrono::steady_clock::now() - m_openedAt).count()));
     // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
     wait = std::min(wait, m_images.secondsUntilIdleSweep());
     if (background) wait = std::numeric_limits<double>::infinity();
@@ -839,6 +925,7 @@ void Engine::shutdown() {
     // the next run starts: run() reports it after this.
     m_quit = false;
     m_quitCallbacksRan = false;
+    m_screenshots.clear();
     m_reload = m_reloadFresh = false;
     m_rootRef = m_tickRef = m_overlayRef = lua::noRef; // references into the state closed above
     m_appliedWidth = m_appliedHeight = 0;               // the next window gets the root's size again

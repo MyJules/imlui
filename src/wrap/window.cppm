@@ -192,6 +192,11 @@ public:
     void draw(float r, float g, float b);
     /// Shows the last frame draw() drew.
     void present();
+    /// Reads back the main window's next frame that present() shows (FrameCapture: its framebuffer's pixels) and calls
+    /// `done` with it from inside that present(); a later call replaces one that hasn't run. Before open() it waits for
+    /// the renderer that opens (a script asks while it loads); one that can't read frames back calls `done` with an
+    /// error at once.
+    void captureNextFrame(std::function<void(FrameCapture)> done);
     /// The framebuffer size in pixels.
     [[nodiscard]] std::pair<int, int> framebufferSize() const;
 
@@ -316,6 +321,7 @@ private:
     bool m_shouldClose = false;
     SDL_Window* m_window = nullptr;
     std::unique_ptr<RenderBackend> m_backend;
+    std::function<void(FrameCapture)> m_pendingCapture; ///< captureNextFrame() before open(): given to its renderer
     bool m_attached = false;    ///< m_backend is attached to m_window: not while a lost renderer fails to start again
     bool m_lost = false;        ///< the device or context was lost: the next recoverRenderer() starts another
     bool m_contextGone = false; ///< and only the browser can give it back (SDL_EVENT_RENDER_DEVICE_RESET follows)
@@ -677,6 +683,7 @@ bool Window::open(GraphicsApi requested) {
     // The on-screen keyboard a field asks for, its height (imlui.platform.text_input): over the backend's IME callback.
     installTextInput(m_window);
     m_hadEvents = false;
+    if (m_pendingCapture) m_backend->captureNextPresent(std::exchange(m_pendingCapture, nullptr));
     return true;
 }
 
@@ -700,6 +707,7 @@ void Window::destroy() {
         m_backend->detach();
         m_backend.reset();
     }
+    m_pendingCapture = nullptr;
     m_attached = m_lost = m_contextGone = false;
     m_recoveries = m_simulatedFailures = 0;
     if (m_imguiReady) {
@@ -1244,6 +1252,15 @@ void Window::draw(float r, float g, float b) {
     // Multi-viewports: creates, moves, resizes and destroys the secondary windows for this frame. ImGui needs it after
     // every frame (a frame drawn again included) while viewports are on; it returns at once while they're off.
     ImGui::UpdatePlatformWindows();
+}
+
+void Window::captureNextFrame(std::function<void(FrameCapture)> done) {
+    if (!done) return;
+    if (!m_backend) {
+        m_pendingCapture = std::move(done);
+        return;
+    }
+    m_backend->captureNextPresent(std::move(done));
 }
 
 void Window::present() {

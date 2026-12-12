@@ -64,6 +64,10 @@ public:
     /// Shows the frame draw() drew last. False when it couldn't, but the next frame can (SDL_GPU on Android claimed
     /// the window again after its surface was lost): the window then renders another one without waiting for input.
     virtual bool present() = 0;
+    /// Reads back the window's next frame that present() shows, its main window only, and calls `done` with it from
+    /// inside that present(); a later request replaces an earlier one that hasn't run. A frame that isn't shown (lost,
+    /// minimized) waits for the next. Default: `done` at once with an error (a backend that can't).
+    virtual void captureNextPresent(std::function<void(FrameCapture)> done);
 };
 
 } // namespace imlui::platform
@@ -73,5 +77,9 @@ module :private;
 namespace imlui::platform {
 
 RenderBackend::~RenderBackend() = default;
+
+void RenderBackend::captureNextPresent(std::function<void(FrameCapture)> done) {
+    if (done) done(FrameCapture::failed("this renderer can't read its frames back"));
+}
 
 } // namespace imlui::platform

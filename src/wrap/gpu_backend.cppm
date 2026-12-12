@@ -47,6 +47,7 @@ public:
     void draw(ImDrawData* data, std::array<float, 3> clear) override;
     void renderPlatformWindows() override;
     bool present() override;
+    void captureNextPresent(std::function<void(FrameCapture)> done) override { m_capture = std::move(done); }
 
 private:
     /// A device for `requested`, or null (and a warning logged). `again`: one was lost.
@@ -61,6 +62,21 @@ private:
     /// Android: claims the window again (a new Vulkan surface and swapchain) after its surface was lost. True when
     /// the window is claimed.
     bool reclaim();
+
+    /// The off-screen copy of a frame captureNextPresent() reads back: a texture like the swapchain's that the frame is
+    /// drawn into too (a swapchain texture can't be read), and the buffer it's downloaded to.
+    struct CaptureTarget {
+        SDL_GPUTexture* texture = nullptr;
+        SDL_GPUTransferBuffer* download = nullptr;
+        SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        std::uint32_t width = 0, height = 0;
+    };
+    /// Records the frame's draw into a new CaptureTarget of `width` x `height` and its download, in `commands` (after
+    /// ImGui_ImplSDLGPU3_PrepareDrawData). Its texture and buffer are null, and `error` says why, when it can't.
+    [[nodiscard]] CaptureTarget recordCapture(SDL_GPUCommandBuffer* commands, std::uint32_t width, std::uint32_t height,
+                                              std::string& error);
+    /// The pixels of `target` once `fence` is signaled, and its texture and buffer released.
+    [[nodiscard]] FrameCapture finishCapture(CaptureTarget target, SDL_GPUFence* fence);
 
     SDL_GPUDevice* m_device = nullptr; ///< null after a restart() that failed
     RendererInfo m_info;               ///< the device's, also while there is none
@@ -87,6 +103,7 @@ private:
     bool m_vsync = true;          ///< setVsync()'s, for a window claimed again
     int m_reclaims = 0;           ///< reclaim()s since a frame was last shown
     static constexpr int maxReclaims = 3;
+    std::function<void(FrameCapture)> m_capture; ///< captureNextPresent()'s, until a frame is shown
     /// The claimed window's present mode: VSYNC as SDL_ClaimWindowForGPUDevice makes the swapchain. Unknown after
     /// SDL_SetGPUSwapchainParameters failed (its Vulkan driver keeps the new mode though the rebuild failed): the next
     /// setVsync() asks SDL whatever the mode.
@@ -457,7 +474,8 @@ bool GpuBackend::present() {
     }
     // Waits for a swapchain image (the vertical blank with vsync). None while the window is minimized or hidden.
     SDL_GPUTexture* target = nullptr;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, nullptr, nullptr)) {
+    std::uint32_t width = 0, height = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, &width, &height)) {
 #if defined(__ANDROID__)
         if (!std::exchange(m_failureLogged, true))
             log::write(log::Level::Warn, std::format("SDL_WaitAndAcquireGPUSwapchainTexture: {}", SDL_GetError()),
@@ -472,9 +490,13 @@ bool GpuBackend::present() {
         return true;
 #endif
     }
+    CaptureTarget capture;
+    std::string captureError;
+    const bool capturing = m_capture && target && m_drawData && !lost();
     if (target && m_drawData && !lost()) { // asked again: the wait above is where a frame spends its time
         // The vertices and indices go up in a copy pass, which can't be inside the render pass.
         ImGui_ImplSDLGPU3_PrepareDrawData(m_drawData, commands);
+        if (capturing) capture = recordCapture(commands, width, height, captureError);
         SDL_GPUColorTargetInfo color{};
         color.texture = target;
         color.clear_color = SDL_FColor{m_clear[0], m_clear[1], m_clear[2], 1.0f};
@@ -484,13 +506,101 @@ bool GpuBackend::present() {
         ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
         SDL_EndGPURenderPass(pass);
     }
-    if (!SDL_SubmitGPUCommandBuffer(commands)) {
+    if (capturing) {
+        // Waited for at once: a capture is a tool's, not a frame loop's (the frame is shown as it's read back).
+        SDL_GPUFence* fence = capture.texture ? SDL_SubmitGPUCommandBufferAndAcquireFence(commands) : nullptr;
+        const bool submitted = fence || (!capture.texture && SDL_SubmitGPUCommandBuffer(commands));
+        FrameCapture frame = capture.texture ? finishCapture(capture, fence) : FrameCapture::failed(captureError);
+        if (capture.texture && !fence)
+            frame.error = std::format("SDL_SubmitGPUCommandBufferAndAcquireFence: {}", SDL_GetError());
+        std::exchange(m_capture, nullptr)(std::move(frame));
+        if (!submitted) {
+            frameFailed("SDL_SubmitGPUCommandBuffer");
+            return true;
+        }
+    } else if (!SDL_SubmitGPUCommandBuffer(commands)) {
         frameFailed("SDL_SubmitGPUCommandBuffer");
         return true;
     }
     m_failures = 0;
     if (target) m_reclaims = 0;
     return true;
+}
+
+GpuBackend::CaptureTarget GpuBackend::recordCapture(SDL_GPUCommandBuffer* commands, std::uint32_t width,
+                                                    std::uint32_t height, std::string& error) {
+    CaptureTarget c;
+    c.format = SDL_GetGPUSwapchainTextureFormat(m_device, m_window);
+    c.width = width;
+    c.height = height;
+    SDL_GPUTextureCreateInfo texture{};
+    texture.type = SDL_GPU_TEXTURETYPE_2D;
+    texture.format = c.format; // the pipeline ImGui's backend made is for this format
+    texture.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    texture.width = width;
+    texture.height = height;
+    texture.layer_count_or_depth = 1;
+    texture.num_levels = 1;
+    texture.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    c.texture = SDL_CreateGPUTexture(m_device, &texture);
+    SDL_GPUTransferBufferCreateInfo buffer{};
+    buffer.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    buffer.size = SDL_CalculateGPUTextureFormatSize(c.format, width, height, 1);
+    c.download = c.texture ? SDL_CreateGPUTransferBuffer(m_device, &buffer) : nullptr;
+    if (!c.texture || !c.download) {
+        error = std::format("can't make the capture's texture: {}", SDL_GetError());
+        if (c.texture) SDL_ReleaseGPUTexture(m_device, c.texture);
+        return {};
+    }
+    SDL_GPUColorTargetInfo color{};
+    color.texture = c.texture;
+    color.clear_color = SDL_FColor{m_clear[0], m_clear[1], m_clear[2], 1.0f};
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
+    ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
+    SDL_EndGPURenderPass(pass);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
+    SDL_GPUTextureRegion region{};
+    region.texture = c.texture;
+    region.w = width;
+    region.h = height;
+    region.d = 1;
+    SDL_GPUTextureTransferInfo to{};
+    to.transfer_buffer = c.download;
+    SDL_DownloadFromGPUTexture(copy, &region, &to);
+    SDL_EndGPUCopyPass(copy);
+    return c;
+}
+
+FrameCapture GpuBackend::finishCapture(CaptureTarget c, SDL_GPUFence* fence) {
+    FrameCapture frame;
+    if (fence) {
+        SDL_WaitForGPUFences(m_device, true, &fence, 1);
+        SDL_ReleaseGPUFence(m_device, fence);
+        const bool bgra =
+            c.format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || c.format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+        const bool rgba =
+            c.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || c.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
+        const auto* pixels = static_cast<const std::uint8_t*>(SDL_MapGPUTransferBuffer(m_device, c.download, false));
+        if (!pixels) {
+            frame.error = std::format("SDL_MapGPUTransferBuffer: {}", SDL_GetError());
+        } else if (!bgra && !rgba) {
+            frame.error = std::format("can't read a swapchain of format {}", static_cast<int>(c.format));
+        } else {
+            frame.width = static_cast<int>(c.width);
+            frame.height = static_cast<int>(c.height);
+            frame.rgba.assign(pixels, pixels + std::size_t{c.width} * c.height * 4);
+            for (std::size_t i = 0; i < frame.rgba.size(); i += 4) {
+                if (bgra) std::swap(frame.rgba[i], frame.rgba[i + 2]);
+                frame.rgba[i + 3] = 255; // the window is opaque, whatever the blending left in alpha
+            }
+        }
+        if (pixels) SDL_UnmapGPUTransferBuffer(m_device, c.download);
+    }
+    SDL_ReleaseGPUTransferBuffer(m_device, c.download);
+    SDL_ReleaseGPUTexture(m_device, c.texture);
+    return frame;
 }
 
 } // namespace imlui::platform

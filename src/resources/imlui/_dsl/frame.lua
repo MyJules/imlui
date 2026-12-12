@@ -235,6 +235,48 @@ ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", andr
 -- "windows" | "macos" | "linux" | "android" | "ios" | "web" | "unknown" (also for a stub native without it: tests' own)
 ui.platform = native.platform and native.platform() or "unknown"
 
+-- The program's arguments, as strings (UTF-8), but imlui's own (the script's path, --lua-defs, --screenshot...); each
+-- one after `--` is the script's. Empty for a shipped app started without any, on a phone and in a browser. A plain
+-- field, like ui.platform: a test sets it.
+ui.args = native.args or {}
+
+--- option(name, default) -> the value of option `name` in ui.args: "--name=value", or "--name value" when the next
+--- argument doesn't start with "-"; true for "--name" alone; `default` (nil) when it isn't there. `name` without the
+--- dashes. The first one given wins.
+function ui.option(name, default)
+    if type(name) ~= "string" or name == "" then error("option: the option's name expected", 2) end
+    local flag = "--" .. name
+    local args = ui.args
+    for i = 1, #args do
+        local a = args[i]
+        if a == flag then
+            local nextArg = args[i + 1]
+            if nextArg ~= nil and nextArg:sub(1, 1) ~= "-" then return nextArg end
+            return true
+        end
+        if a:sub(1, #flag + 1) == flag .. "=" then return a:sub(#flag + 2) end
+    end
+    return default
+end
+
+--- screenshot(path) -> future: saves the window's next presented frame as a PNG at `path`, in physical pixels. The
+--- future is done once the file is written, and fails with why it couldn't be. Like onFrame, inside a component
+--- instance it waits only as long as the instance lives.
+function ui.screenshot(path)
+    if type(path) ~= "string" or path == "" then error("screenshot: a file path expected", 2) end
+    if not native.screenshot then error("screenshot: this host has no window", 2) end
+    local id = native.screenshot(path)
+    local f = ui.future()
+    local stop
+    stop = ui.onFrame(function()
+        local ok, err = native.screenshotResult(id)
+        if ok == nil then return end
+        stop()
+        if ok then f:resolve(path) else f:reject(err) end
+    end)
+    return f
+end
+
 -- The names isPlatform and byPlatform take: the platforms and their groups (and for byPlatform, `default`).
 local PLATFORM_NAMES = { desktop = true, mobile = true }
 for name in pairs(ui.PLATFORMS) do PLATFORM_NAMES[name] = true end

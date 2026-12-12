@@ -378,7 +378,9 @@ other keys (`rectOf`, a walk over the layout cache): narrow queries are cheaper.
 `t:snapshot(name, opts?)` renders a frame, draws it on the CPU and compares it with a golden image, a PNG kept with
 the test files. It fails when they differ, naming how much and where the images are, or when there is no golden image
 yet. Headless and deterministic: the same frame gives the same pixels on every machine, so the golden images can be
-committed and checked by CI without a GPU.
+committed and checked by CI without a GPU. (A capture of the real window, as the GPU drew it, is another thing:
+[`screenshot(path)`](lua-api.md#screenshots) in a script, `--screenshot <png>` on the
+[command line](getting-started.md#command-line). Both write their PNGs with the same encoder.)
 
 ```lua
 test("the empty list shows a hint", function(t)

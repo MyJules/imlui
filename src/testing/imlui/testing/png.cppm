@@ -1,12 +1,12 @@
-// PNG files of RasterImages, for the UI tests' screenshots (imlui.testing.snapshots): encodePng() with stb_image_write
-// (vendored for imlui_testing only), decodePng() with the library's decoder (imlui.image.decode, stb_image), and the
-// file reads and writes around them.
+// PNG files of RasterImages, for the UI tests' screenshots (imlui.testing.snapshots): encodePng() and decodePng() with
+// the library's encoder and decoder (imlui.image.encode, imlui.image.decode), and the file reads and writes around
+// them.
 export module imlui.testing.png;
 
 import std;
 
-import stb_image_write;
 import imlui.image.decode;
+import imlui.image.encode;
 import imlui.resources.path_text;
 import imlui.testing.rasterizer;
 
@@ -31,27 +31,8 @@ module :private;
 
 namespace imlui::testing {
 
-namespace {
-
-void appendBytes(void* context, void* data, int size) {
-    auto* out = static_cast<std::vector<std::byte>*>(context);
-    const auto* bytes = static_cast<const std::byte*>(data);
-    out->insert(out->end(), bytes, bytes + size);
-}
-
-} // namespace
-
 std::vector<std::byte> encodePng(const RasterImage& image) {
-    std::vector<std::byte> out;
-    if (image.width <= 0 || image.height <= 0) return out;
-    std::vector<std::uint8_t> rgb;
-    rgb.reserve(static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 3);
-    for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4)
-        rgb.insert(rgb.end(), {image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]});
-    if (stbiw::stbi_write_png_to_func(&appendBytes, &out, image.width, image.height, 3, rgb.data(), image.width * 3) ==
-        0)
-        out.clear();
-    return out;
+    return imlui::encodePng(image.width, image.height, image.rgba);
 }
 
 RasterImage decodePng(std::span<const std::byte> bytes, std::string& error) {

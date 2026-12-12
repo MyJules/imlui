@@ -488,6 +488,19 @@ endif()
 if(NOT APPLE)
     imlui_add_smoke_test(smoke.vulkan RENDERER vulkan EXPECT_RENDERER "renderer: SDL_GPU vulkan")
 endif()
+# `--screenshot` and the script's arguments (screenshot_run.cmake): the window saved once settled, then the exit; the
+# script's screenshot() too. On the default renderer and OpenGL (each reads its frames back its own way).
+foreach(renderer default opengl)
+    set(renderer_arg)
+    if(NOT renderer STREQUAL "default")
+        set(renderer_arg -DRENDERER=${renderer})
+    endif()
+    add_test(NAME smoke.screenshot.${renderer}
+             COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_smoke_host>
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/screenshot.${renderer} ${renderer_arg}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/screenshot_run.cmake)
+    set_tests_properties(smoke.screenshot.${renderer} PROPERTIES LABELS gl TIMEOUT 90 RUN_SERIAL ON)
+endforeach()
 # Without the system title bar (ApplicationWindow { titleBar = false } and a TitleBar), on each renderer.
 imlui_add_smoke_test(smoke.no_title_bar.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)
 imlui_add_smoke_test(smoke.no_title_bar.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " TITLE_BAR 0)

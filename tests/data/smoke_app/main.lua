@@ -55,6 +55,17 @@ onQuit(function()
              r.fallback and ", fallback" or "", r.device or "no device", r.version or "no version")
 end)
 
+-- The program's arguments (smoke.screenshot, tests/screenshot_run.cmake): logged, and `--lua-screenshot <png>` saves the
+-- first frame from the script while the command line's --screenshot waits for the UI to settle.
+if #args > 0 then
+    log.info("smoke: args [%s]", table.concat(args, "|"))
+    local shot = option("lua-screenshot")
+    if type(shot) == "string" then
+        screenshot(shot):next(function(path) log.info("smoke: lua screenshot saved to %s", path) end,
+                              function(err) log.error("smoke: lua screenshot failed: %s", err) end)
+    end
+end
+
 -- IMLUI_SMOKE_LIFECYCLE=1 (smoke.lifecycle): a phone's lifecycle, simulated through SDL's event watch as the OS would
 -- send it (native.injectLifecycle). The app goes to the background on its second frame while it asks for a frame on
 -- every one (as an animation does), gets a low-memory warning there and comes back 300 ms later: no frame may be
