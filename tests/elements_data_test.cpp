@@ -15,7 +15,7 @@ import imlui.types.type_builder;
 import imlui.ui.elements.circular_progress;
 import imlui.ui.elements.busy_indicator;
 import imlui.features.charts.plot;
-import imlui.ui.elements.table;
+import imlui.features.table.table;
 import imlui.ui.elements.canvas;
 import imlui.runtime.frame_request;
 import imlui.test.headless_frame;

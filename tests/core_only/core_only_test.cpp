@@ -20,6 +20,28 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     // No feature's look either: a skin's look of a feature is linked only with the feature.
     EXPECT_TRUE(linkedLooks().empty());
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
+    EXPECT_EQ(linkedFeature("table"), nullptr);
+    EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);
+}
+
+// Nor the table's Table and TreeNode: each name in a script is an error naming the feature.
+TEST(CoreOnlyTest, TheTableIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    for (const char* type : {"Table", "TreeNode"}) {
+        EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
+    }
+    EXPECT_EQ(h.run(R"(
+        for _, name in ipairs({ "Table", "TreeNode" }) do
+            local ok, err = pcall(function() return _G[name] { } end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the table feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES table", 1, true), err)
+        end
+    )"),
+              "");
+    EXPECT_FALSE(h.resources().exists("imlui:/imlui/_features/table.lua"));
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // The charts' Plot isn't a type, and `Plot` in a script is an error naming the feature; a theme that sets one of its

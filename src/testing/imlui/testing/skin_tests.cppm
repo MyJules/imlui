@@ -11,7 +11,7 @@
 //     (Skin::scopeDepths()) are the same after every call and begin/end pair as before; ImGui's recoverable errors fail
 //     instead of asserting.
 //   - States, Dialogs, Menus, Overlays: each control hovered, pressed, clicked, focused by Tab and disabled under the
-//     mouse; dialogs, drawers, menus, snackbars, tooltips, table cells, dock tabs in each state.
+//     mouse; dialogs, drawers, menus, snackbars, tooltips, dock tabs in each state (a feature's controls: FeatureLooks).
 //   - ChromeQueries: every chrome query and the tokens are finite, non-negative and colors in range.
 //   - Icons (and every check's end): each name Skin::iconNames() lists is in the skin's own pack, at a design size at
 //     least; the controls draw no other.
@@ -1357,7 +1357,7 @@ void Fixture::menusIn(bool /*dark*/) {
 }
 
 // The overlays and the chrome that draws without items: snackbars (an action hovered and pressed), tooltips (shown:
-// their button hovered past ImGui's delay), table cells, a broken image, dock tabs and a floating dock frame, in every
+// their button hovered past ImGui's delay), a broken image, dock tabs and a floating dock frame, in every
 // state they take.
 void Fixture::overlays() {
     for (const bool dark : {false, true}) {
@@ -2144,7 +2144,6 @@ constexpr std::string_view switchPage = R"(
                      Tab { id = "k_Tab", title = "One", Text { "first" } }, Tab { title = "Two", Text { "second" } } },
             Section { id = "k_Section", title = "Section", expanded = true, Text { "inside" } },
             Expander { id = "k_Expander", title = "Expander", Text { "folded" } },
-            TreeNode { id = "k_TreeNode", text = "Tree", Text { "leaf" } },
             Repeater { id = "k_Repeater", model = { 1, 2 }, delegate = function(n) return Text { "repeated " .. n } end },
             If { id = "k_If", condition = function() return s.on end, Text { "shown" } },
             Loader { id = "k_Loader", item = function() return Text { "loaded" } end },
@@ -2158,7 +2157,6 @@ constexpr std::string_view switchPage = R"(
                                           NavigationItem { text = "a", icon = "home" },
                                           NavigationItem { text = "b", icon = "add" } } } },
             @features@
-            Table { id = "k_Table", columns = { "A", "B" }, rows = { { "a", 1 }, { "b", 2 } }, height = 100 },
             Canvas { id = "k_Canvas", width = 100, height = 40,
                      onPaint = function(_, p) p:line(0, 0, 100, 40, "primary", 1) end },
             Image { id = "k_Image", source = "imlui:/icon/icon.png", width = 32, height = 32 },
