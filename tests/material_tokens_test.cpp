@@ -9,6 +9,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.features.colorpicker.looks.material;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
@@ -96,7 +97,8 @@ protected:
             z.tabs = sk.tabsSize(tabs, false, -1.0f);
             z.stackedTabs = sk.tabsSize(iconTabs, false, -1.0f);
             z.navigationItem = sk.navigationItemSize(-1.0f);
-            z.colorField = sk.colorFieldSize(Color{0, 0, 0, 1}, "Color", 0.0f, {});
+            // The colorpicker feature's Material look: the active skin's tokens.
+            z.colorField = colorpicker::MaterialColorFieldLook{}.colorFieldSize(Color{0, 0, 0, 1}, "Color", 0.0f, {});
         });
         return z;
     }

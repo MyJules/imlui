@@ -1,5 +1,5 @@
 // DatePicker: a text field for a date that opens a calendar, as a typed element.
-export module imlui.ui.elements.date_picker;
+export module imlui.features.calendar.date_picker;
 
 import std;
 
@@ -7,12 +7,12 @@ import imgui;
 import imlui.calendar;
 import imlui.controls;
 import imlui.lua.wall_clock;
-import imlui.skin;
+import imlui.features.calendar.neutral;
 import imlui.types.calendar_convert;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.elements.date_props;
-import imlui.ui.elements.picker_field;
+import imlui.features.calendar.date_props;
+import imlui.features.calendar.picker_field;
 
 export namespace imlui {
 
@@ -67,7 +67,7 @@ std::string DatePicker::valueText() {
     return calendar::formatDate(*m_date.date, locale.dateFormat, locale);
 }
 std::string DatePicker::typeHint() { return calendar::dateHint(resolvedLocale().dateFormat); }
-std::string_view DatePicker::icon() const { return skin().pickerChrome().dateIcon; }
+std::string_view DatePicker::icon() const { return calendar::calendarLook().pickerChrome().dateIcon; }
 
 void DatePicker::take(std::optional<calendar::Date> date) {
     if (m_date.date == date) return;
@@ -95,7 +95,7 @@ PickerField::Popup DatePicker::renderPopup(Frame& frame, ImVec2 a, ImVec2 b) {
     CalendarOptions o = calendarOptions(now, locale);
     o.large = large();
     o.clearable = clearable();
-    DatePopupResult res = skin().datePopup(popupId, a, b, m_popup, o);
+    DatePopupResult res = calendar::calendarLook().datePopup(popupId, a, b, m_popup, o);
     if (res.cleared)
         clearValue();
     else if (res.picked)

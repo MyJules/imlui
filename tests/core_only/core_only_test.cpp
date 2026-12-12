@@ -17,6 +17,8 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_TRUE(linkedFeaturePackages().empty());
     EXPECT_FALSE(featuresBlockPermission("notifications"));
     EXPECT_EQ(linkedFeature("charts"), nullptr);
+    EXPECT_EQ(linkedFeature("calendar"), nullptr);
+    EXPECT_EQ(linkedFeature("colorpicker"), nullptr);
     // No feature's look either: a skin's look of a feature is linked only with the feature.
     EXPECT_TRUE(linkedLooks().empty());
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
@@ -42,6 +44,27 @@ TEST(CoreOnlyTest, ChartsAreNotLinked) {
     };
     EXPECT_TRUE(named("controlRadius"));
     EXPECT_FALSE(named("charts.lineWidth"));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The pickers aren't types, and each name is an error naming its feature; dateLocale() and the date model it sets are
+// the core's, so a script that sets the app's date format works without them.
+TEST(CoreOnlyTest, PickersAreNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    for (const char* type : {"DatePicker", "Calendar", "TimePicker", "ColorPicker"})
+        EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
+    EXPECT_EQ(h.run(R"(
+        for name, feature in pairs { DatePicker = "calendar", Calendar = "calendar", TimePicker = "calendar",
+                                     ColorPicker = "colorpicker" } do
+            local ok, err = pcall(function() return _ENV[name] {} end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the " .. feature .. " feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES " .. feature, 1, true), err)
+        end
+        dateLocale { firstDayOfWeek = "monday" }
+    )"),
+              "");
     EXPECT_TRUE(luaui::errors().empty());
 }
 

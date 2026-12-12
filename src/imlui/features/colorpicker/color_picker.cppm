@@ -1,12 +1,13 @@
-// ColorPicker: a Material color field (swatch + hex, opening a picker popup), as a typed element.
-export module imlui.ui.elements.color_picker;
+// ColorPicker: a color field (a swatch and the hex value, opening a picker popup), as a typed element, the colorpicker
+// feature's (FEATURES colorpicker). Drawn with the active skin's color field look (colorFieldLook()).
+export module imlui.features.colorpicker.color_picker;
 
 import std;
 
 import imgui;
 import imlui.color;
 import imlui.controls;
-import imlui.skin;
+import imlui.features.colorpicker.neutral;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -76,7 +77,7 @@ void ColorPicker::declare(TypeBuilder<ColorPicker>& type) {
 
 void ColorPicker::render(Frame& frame) {
     Color c = m_color.value_or(Color{1, 1, 1, 1});
-    if (skin().colorField("##cf", &c, m_label, m_alpha, frame.size("width"), m_field)) {
+    if (colorpicker::colorFieldLook().colorField("##cf", &c, m_label, m_alpha, frame.size("width"), m_field)) {
         m_color = c;
         // Writes the color back as "#RRGGBB[AA]" (LuaConvert<Color>) and emits onColorChanged(hex) with it.
         notify("color");
@@ -95,7 +96,7 @@ bool ColorPicker::horizontal() const { return m_field.horizontal; }
 void ColorPicker::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 
 std::optional<ImVec2> ColorPicker::intrinsicSize(const Frame& frame, float maxWidth) {
-    return skin().colorFieldSize(m_color.value_or(Color{1, 1, 1, 1}), m_label, frame.widthIn(maxWidth), m_field);
+    return colorpicker::colorFieldLook().colorFieldSize(m_color.value_or(Color{1, 1, 1, 1}), m_label, frame.widthIn(maxWidth), m_field);
 }
 
 } // namespace imlui

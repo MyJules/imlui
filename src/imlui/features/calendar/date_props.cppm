@@ -1,6 +1,6 @@
 // What the DatePicker and the Calendar share: the date and which dates can be picked, a base of the element, and the
 // options of a calendar that shows them.
-export module imlui.ui.elements.date_props;
+export module imlui.features.calendar.date_props;
 
 import std;
 

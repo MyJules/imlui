@@ -14,7 +14,7 @@ import imlui.ui.elements.spin_box;
 import imlui.ui.elements.text_field;
 import imlui.ui.elements.text_area;
 import imlui.ui.elements.combo_box;
-import imlui.ui.elements.color_picker;
+import imlui.features.colorpicker.color_picker;
 import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.test.headless_frame;

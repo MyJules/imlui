@@ -58,11 +58,11 @@ constexpr bool libraryPacked = false;
 #endif
 
 /// The mounts defaultConfig() makes for the library's files and the linked skins', icon packs' and features' (the
-/// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications and charts): the
-/// library's two packages, Fluent's one, a package per pack and per feature, or the archives imlui.pak,
-/// imlui_skin_fluent.pak, imlui_icons_material.pak, imlui_icons_fluent.pak, imlui_feature_notifications.pak and
-/// imlui_feature_charts.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 6 : 7;
+/// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications, charts, calendar and
+/// colorpicker): the library's two packages, Fluent's one, a package per pack and per feature, or the archives
+/// imlui.pak, imlui_skin_fluent.pak, imlui_icons_material.pak, imlui_icons_fluent.pak, imlui_feature_notifications.pak,
+/// imlui_feature_charts.pak, imlui_feature_calendar.pak and imlui_feature_colorpicker.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 8 : 9;
 
 /// Copies the library's imlui.pak, the Fluent skin's imlui_skin_fluent.pak, the packs' imlui_icons_*.pak and the
 /// feature's imlui_feature_notifications.pak (next to the test executable) into `folder`, as shipping a packed build

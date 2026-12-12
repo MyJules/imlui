@@ -117,22 +117,6 @@ public:
     virtual bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                           const std::vector<std::string>& icons) const = 0;
     [[nodiscard]] virtual ImVec2 dropdownSize(const DropdownOptions& o) const = 0;
-    virtual bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                            const FieldOptions& field) const = 0;
-    [[nodiscard]] virtual ImVec2 colorFieldSize(Color c, std::string_view label, float width,
-                                                const FieldOptions& field) const = 0;
-
-    // Dates and times. The fields themselves are textField()s (TextFieldOptions::opener) with dateIcon or timeIcon.
-    /// A month's days, with a way to the other months and years. `st` is the caller's, between frames.
-    virtual CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const = 0;
-    [[nodiscard]] virtual ImVec2 calendarSize(const CalendarOptions& o) const = 0;
-    /// The popup `popupId` of a date field whose box is [a, b], when it is open: call it every frame, in the ID scope
-    /// ImGui::OpenPopup(popupId) was called in. It fits the window, and closes itself once a date is picked.
-    virtual DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                      const CalendarOptions& o) const = 0;
-    /// The same for a time field.
-    virtual TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                      const TimePopupOptions& o) const = 0;
 
     // Lists and menus
     virtual bool listItem(const char* id, const ListItemOptions& o) const = 0;
@@ -254,13 +238,6 @@ public:
     /// it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const = 0;
     [[nodiscard]] virtual TableChrome tableChrome() const = 0;
-    /// The trailing icons of a date field and of a time field (icon names).
-    struct PickerChrome {
-        std::string_view dateIcon;
-        std::string_view timeIcon;
-    };
-    /// MaterialSkin: "calendar_today" and "schedule".
-    [[nodiscard]] virtual PickerChrome pickerChrome() const = 0;
     /// A Separator's label color.
     [[nodiscard]] virtual Color separatorTextColor() const = 0;
     /// A Link's text color; nullopt: the ImGui style's TextLink.

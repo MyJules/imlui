@@ -38,7 +38,6 @@ import imlui.skin.fluent.slider;
 import imlui.skin.fluent.toggles;
 // ---- end (A) imports
 // ---- (B) inputs: imports
-import imlui.skin.fluent.calendar;
 import imlui.skin.fluent.inputs;
 // ---- end (B) imports
 // ---- (C) lists, menus, navigation, containers, messages, chrome: imports
@@ -116,8 +115,8 @@ public:
     // ======== end (A) ========
 
     // ======== (B) inputs ========
-    // textField, spinBox, dropdown, colorField, calendar, datePopup, timePopup (composites: drawn whole, with the
-    // core's shared behaviour, imlui.widgets)
+    // textField, spinBox, dropdown (composites: drawn whole, with the core's shared behaviour, imlui.widgets). The
+    // color field, the calendar and the pickers' popups are the features' Fluent looks (features/*/looks/fluent.cppm).
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
     bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
@@ -127,18 +126,6 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                    const FieldOptions& field) const override;
-    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width,
-                                        const FieldOptions& field) const override;
-    CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const override;
-    [[nodiscard]] ImVec2 calendarSize(const CalendarOptions& o) const override;
-    DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                              const CalendarOptions& o) const override;
-    TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                              const TimePopupOptions& o) const override;
-    /// A calendar, and a combo box's chevron.
-    [[nodiscard]] PickerChrome pickerChrome() const override;
     // ======== end (B) ========
 
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
@@ -313,26 +300,6 @@ bool FluentSkin::dropdown(const char* id, const std::vector<std::string>& items,
     return fluent::dropdown(look(), id, items, current, o, icons);
 }
 ImVec2 FluentSkin::dropdownSize(const DropdownOptions& o) const { return fluent::dropdownSize(look(), o); }
-bool FluentSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                            const FieldOptions& field) const {
-    return fluent::colorField(look(), id, c, label, alpha, width, field);
-}
-ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
-    return fluent::colorFieldSize(look(), c, label, width, field);
-}
-CalendarResult FluentSkin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
-    return fluent::calendar(look(), id, st, o);
-}
-ImVec2 FluentSkin::calendarSize(const CalendarOptions& o) const { return fluent::calendarSize(look(), o); }
-DatePopupResult FluentSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                      const CalendarOptions& o) const {
-    return fluent::datePopup(look(), popupId, a, b, st, o);
-}
-TimePopupResult FluentSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                      const TimePopupOptions& o) const {
-    return fluent::timePopup(look(), popupId, a, b, st, o);
-}
-Skin::PickerChrome FluentSkin::pickerChrome() const { return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"}; }
 // ======== end (B) ========
 
 // ======== (C) lists, menus, navigation, containers, messages; element chrome ========

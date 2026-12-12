@@ -9,6 +9,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.features.colorpicker.looks.material;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent;
@@ -282,7 +283,8 @@ TEST_F(SkinTest, ARegistrationTakesEffectFromTheNextFrame) {
 
 // The controls inside a Material composite go through the skin: a skin that overrides iconButton, menuItem and
 // textField (and nothing else) is asked for the snackbar's close button, the spin box's steppers, the dropdown's menu
-// and rows and the color field's hex box, with the IDs the composites always gave them.
+// and rows and (the colorpicker feature's Material look) the color field's hex box, with the IDs the composites always
+// gave them.
 TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
     const auto drawn = [&](std::function<void(const Skin&)> body) {
         Composite::body = std::move(body);
@@ -313,7 +315,7 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
     Color color{0.2f, 0.4f, 0.6f, 1.0f};
     EXPECT_EQ(drawn([&](const Skin& s) {
                   openPopup("color", "##picker");
-                  s.colorField("color", &color, "Color", false, 200.0f, {});
+                  colorpicker::MaterialColorFieldLook{}.colorField("color", &color, "Color", false, 200.0f, {});
               }),
               (std::vector<std::string>{"textField ##hex"}));
     SnackbarContent snack;

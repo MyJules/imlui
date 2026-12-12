@@ -1,5 +1,5 @@
 // Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for Skin::textField,
-// Skin::spinBox, Skin::dropdown and Skin::colorField. Same items, IDs, editing, callbacks and return values as the
+// Skin::spinBox, Skin::dropdown and ColorFieldLook::colorField (the colorpicker feature's Fluent look). Same items, IDs, editing, callbacks and return values as the
 // Material skin's (the core's shared input behaviour, imlui.widgets); only the look and the metrics are Fluent's:
 //
 //   the field  -> v9's Field (vertical): the label (body1, neutralForeground1) above the control, 2dp above and 4dp
@@ -65,7 +65,7 @@ inline constexpr float listboxPadding = 4.0f;    ///< a combo box's listbox padd
 inline constexpr float listboxRowGap = 2.0f;     ///< between its rows (v9's spacingHorizontalXXS)
 inline constexpr float swatchInset = 6.0f;       ///< a color field's swatch inset from the box's top and bottom
 inline constexpr float pickerPadding = 16.0f;    ///< the color flyout's padding
-inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (Skin::colorField's)
+inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (ColorFieldLook::colorField's)
 /// The focus underline's durations, seconds: v9's durationNormal growing in, durationUltraFast shrinking out.
 inline constexpr float underlineGrowSeconds = 0.2f, underlineShrinkSeconds = 0.05f;
 
@@ -87,7 +87,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
 /// The size dropdown() takes with the same options.
 [[nodiscard]] ImVec2 dropdownSize(const Look& look, const DropdownOptions& o);
 
-/// Skin::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
+/// ColorFieldLook::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
 bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width,
                 const FieldOptions& field);
 /// The size colorField() takes with the same color, label, width and field options.

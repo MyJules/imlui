@@ -303,8 +303,6 @@ enum class ControlKind {
     TextField,
     SpinBox,
     Dropdown,
-    ColorField,
-    Calendar,
     ListItem,
     Expander,
     MenuItem,

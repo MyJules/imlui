@@ -73,6 +73,9 @@ struct TokenSpec {
     /// (it lists the token as skipped, with this reason): a token no control draws with yet, or one drawn only in a
     /// state the kit doesn't reach.
     std::string_view unchecked{};
+    /// Non-empty: the optional feature whose look alone draws it (a skin's token for a feature's control: "calendar"),
+    /// so DeclaredTokens checks it only in a program that links that feature, and lists it as skipped elsewhere.
+    std::string_view feature{};
 };
 
 /// A token's value as given: a number, a bool, or text (an Enum choice's name, a Color's color spec).

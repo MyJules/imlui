@@ -1,6 +1,6 @@
 // The `locale` of the DatePicker, the Calendar and the TimePicker: a base of the element, like StackAlign, holding what
 // its property syncs and the locale it makes with the app's.
-export module imlui.ui.elements.picker_locale;
+export module imlui.features.calendar.picker_locale;
 
 import std;
 

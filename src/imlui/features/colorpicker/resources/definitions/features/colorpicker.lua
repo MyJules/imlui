@@ -1,0 +1,5 @@
+---@meta imlui_feature_colorpicker
+-- The colorpicker feature's editor definitions (imlui_add_app's FEATURES colorpicker): written next to imlui.lua as
+-- feature_colorpicker.lua by the Lua definitions step when the program links the feature. Shipped with the feature's
+-- files as imlui:/definitions/features/colorpicker.lua. The ColorPicker element's own fields and props are in
+-- types.lua, generated from the program's registered types (ColorPicker among them when the feature is linked).

@@ -98,6 +98,11 @@ consteval TokenField<Colors> colorTokenField(std::string_view name, std::string_
                                              std::string_view unchecked = {}) {
     return tokenField<Member...>({.name = name, .kind = TokenKind::Color, .doc = doc, .unchecked = unchecked});
 }
+/// A color token only the calendar feature's Fluent look draws with (features/calendar/looks/fluent.cppm).
+template <auto... Member>
+consteval TokenField<Colors> calendarColorTokenField(std::string_view name, std::string_view doc) {
+    return tokenField<Member...>({.name = name, .kind = TokenKind::Color, .doc = doc, .feature = "calendar"});
+}
 
 constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
     colorTokenField<&Colors::neutralForeground1>("neutralForeground1", "Primary text. Light / dark: g14 / white."),
@@ -115,13 +120,13 @@ constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
                                                  "Tertiary text, placeholders. Light / dark: g38 / g68."),
     colorTokenField<&Colors::neutralForeground3Hover>("neutralForeground3Hover", "Light / dark: g26 / g84."),
     colorTokenField<&Colors::neutralForeground3Pressed>("neutralForeground3Pressed", "Light / dark: g26 / g84."),
-    colorTokenField<&Colors::neutralForeground4>("neutralForeground4", "Light / dark: g44 / g60."),
+    calendarColorTokenField<&Colors::neutralForeground4>("neutralForeground4", "Light / dark: g44 / g60."),
     colorTokenField<&Colors::neutralForegroundDisabled>("neutralForegroundDisabled", "Light / dark: g74 / g36."),
     colorTokenField<&Colors::neutralForegroundOnBrand>("neutralForegroundOnBrand",
                                                        "Text on a brand fill. Light / dark: white."),
     colorTokenField<&Colors::neutralForegroundInverted>(
         "neutralForegroundInverted", "Text on neutralBackgroundInverted. Light / dark: white / g14."),
-    colorTokenField<&Colors::neutralForeground1Static>(
+    calendarColorTokenField<&Colors::neutralForeground1Static>(
         "neutralForeground1Static", "Text on a brandBackgroundInverted fill. Light / dark: g14 / g14."),
     colorTokenField<&Colors::neutralForegroundStaticInverted>(
         "neutralForegroundStaticInverted",
@@ -132,7 +137,7 @@ constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
     colorTokenField<&Colors::brandForegroundLink>("brandForegroundLink", "Links. Light / dark: b70 / b100."),
     colorTokenField<&Colors::brandForegroundLinkHover>("brandForegroundLinkHover", "Light / dark: b60 / b110."),
     colorTokenField<&Colors::brandForegroundLinkPressed>("brandForegroundLinkPressed", "Light / dark: b40 / b90."),
-    colorTokenField<&Colors::brandForegroundOnLightHover>(
+    calendarColorTokenField<&Colors::brandForegroundOnLightHover>(
         "brandForegroundOnLightHover", "On a brandBackgroundInverted fill. Light / dark: b70 / b70."),
     colorTokenField<&Colors::brandForegroundOnLightPressed>("brandForegroundOnLightPressed", "Light / dark: b50 / b50.",
                                                             calendarPress),
@@ -190,11 +195,11 @@ constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
                                                notDrawn),
     colorTokenField<&Colors::brandBackground2Hover>("brandBackground2Hover", "Light / dark: b150 / b40.", notDrawn),
     colorTokenField<&Colors::brandBackground2Pressed>("brandBackground2Pressed", "Light / dark: b130 / b10.", notDrawn),
-    colorTokenField<&Colors::brandBackgroundInvertedHover>(
+    calendarColorTokenField<&Colors::brandBackgroundInvertedHover>(
         "brandBackgroundInvertedHover", "Light in both themes (a calendar's day). Light / dark: b160 / b160."),
-    colorTokenField<&Colors::brandBackgroundInvertedPressed>("brandBackgroundInvertedPressed",
+    calendarColorTokenField<&Colors::brandBackgroundInvertedPressed>("brandBackgroundInvertedPressed",
                                                              "Light / dark: b140 / b140."),
-    colorTokenField<&Colors::brandBackgroundInvertedSelected>("brandBackgroundInvertedSelected",
+    calendarColorTokenField<&Colors::brandBackgroundInvertedSelected>("brandBackgroundInvertedSelected",
                                                               "Light / dark: b150 / b150."),
     colorTokenField<&Colors::neutralStrokeAccessible>(
         "neutralStrokeAccessible", "An input's bottom edge, an unchecked checkbox's outline. Light / dark: g38 / g68."),
