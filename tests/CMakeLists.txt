@@ -365,8 +365,9 @@ if(NOT EMSCRIPTEN)
     set(wav_only_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_audio_wav_only_tests.map)
     target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:${map_option}${wav_only_map}")
     # What isn't reached is dropped in every configuration here (outside Debug it is anyway: cmake/ImluiSections.cmake).
+    # Without folding: /OPT:REF alone turns lld-link's ICF on, and ASan reports folded constants as an ODR violation.
     if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
-        target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:/OPT:REF")
+        target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:/OPT:REF" "LINKER:/OPT:NOICF")
     else()
         target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:--gc-sections")
     endif()
