@@ -136,11 +136,10 @@ for _, name in ipairs(linkedFeatures) do runModule("imlui._features." .. name) e
 --- features() -> { name, ... }: the optional features this program links, in its build's order (a new table each call).
 function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, {}) end
 
--- The Lua names of imlui's own features, so a script that calls one its program doesn't link gets an error naming the
--- feature, rather than "attempt to call a nil value". Only these: a feature adds its own names when linked.
-local featureOf = {
-    notify = "notifications", cancelNotification = "notifications", onNotification = "notifications",
-}
+-- The Lua names of every feature the build declared (imlui_feature's NAMES, imlui's and the app's: native.featureNames(),
+-- absent from a stand-in `imlui.native`: none), so a script that calls one its program doesn't link gets an error
+-- naming the feature, rather than "attempt to call a nil value". A linked feature's part has set its own names already.
+local featureOf = native.featureNames and native.featureNames() or {}
 for name, feature in pairs(featureOf) do
     if ui[name] == nil then
         ui[name] = function()

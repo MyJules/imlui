@@ -148,6 +148,27 @@ install(FILES ${PROJECT_SOURCE_DIR}/android/libmain.map ${PROJECT_SOURCE_DIR}/an
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.png DESTINATION ${_imlui_android} RENAME ic_launcher.png)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/android/res ${PROJECT_SOURCE_DIR}/android/java DESTINATION ${_imlui_android})
 install(DIRECTORY ${_imlui_ext}/SDL/android-project/app/src/main/java/ DESTINATION ${_imlui_android}/sdl-java)
+# imlui's features' Java sides (imlui_feature_android's JAVA), each folder as android/features/<feature>/java<i>,
+# where imluiAddons.cmake's imlui_feature_android lines name them.
+get_property(_imlui_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+foreach(_imlui_feature IN LISTS _imlui_features)
+    get_property(_imlui_own GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_OWN_${_imlui_feature})
+    get_property(_imlui_dirs GLOBAL PROPERTY _IMLUI_FEATURE_ANDROID_JAVA_${_imlui_feature})
+    if(NOT _imlui_own)
+        continue()
+    endif()
+    set(_imlui_i 0)
+    foreach(_imlui_dir IN LISTS _imlui_dirs)
+        install(DIRECTORY ${_imlui_dir}/ DESTINATION ${_imlui_android}/features/${_imlui_feature}/java${_imlui_i})
+        math(EXPR _imlui_i "${_imlui_i} + 1")
+    endforeach()
+endforeach()
+unset(_imlui_features)
+unset(_imlui_feature)
+unset(_imlui_own)
+unset(_imlui_dirs)
+unset(_imlui_dir)
+unset(_imlui_i)
 # The Android toolchain file and the presets an app's CMakePresets.json includes, laid out as in the source tree's
 # cmake/ folder: the presets name the toolchain file $env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/cmake/toolchains/android-clang.cmake

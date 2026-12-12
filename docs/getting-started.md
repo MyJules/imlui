@@ -676,7 +676,7 @@ imlui_add_app(<target> <source>... SKINS <skin>...
 | `JAVA_SOURCES` | The app's own `.java` files. |
 | `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
 | `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`, `@IMLUI_APK_PERMISSIONS@`): for intent filters, other activities, manifest entries `PERMISSIONS` doesn't write. With `PERMISSIONS`, the template must have `@IMLUI_APK_PERMISSIONS@` on a line of its own inside `<manifest>` (the configure stops otherwise). |
-| `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
+| `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth`, `internet`, a feature's own (`notifications`, which needs `FEATURES notifications`), or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure, and so does a feature's name without the feature. Unlike the other Android options it matters on every platform. |
 | `SKINS` | Required: the skins the app registers, with their code, their fonts and their icon packs (`imlui_set_skins`): `material`, `fluent` or your own, the first being the default design. Without it, `IMLUI_SKINS` (default empty); no skin at all stops the configure. Like `PERMISSIONS` it matters on every platform; on Android a skin left out keeps `libmain.so` and the APK smaller. See [Designs](theming.md#designs). |
 | `ICONS` | The icon packs the app links besides its skins' packs (`imlui_set_skins`): `material`, `fluent`, `all`, or your own. Default: `IMLUI_ICONS` (none). `SKINS fluent ICONS material` adds Material Icons for the app's own icons named the Material way. On Android a pack left out keeps the APK smaller. See [Icons](theming.md#icons). |
 | `FEATURES` | The optional features the app links (`imlui_set_features`), with those they depend on: `notifications` or your own. Default: none, the core alone ([Optional features](#optional-features)). On Android a feature's files go into the APK as its own `.pak` when packed. |
@@ -730,9 +730,10 @@ permission and notification calls (below). It is used as is (the manifest names 
 subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable
 (`getLibraries`, `getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`,
 `getSystemPalettes`, `applySoftInputMode`, `handleTextInputMessage`, `textEdit`, `permissionStates`,
-`requestPermissions`, `permissionRequestInFlight`, `openAppSettings`, `declaredPermissions`,
-`initializeNotifications`, `notificationsEnabled`, `showNotification`, `cancelNotification`, `notificationIcon`,
-`handleNotificationIntent`). SDL's Java side
+`requestPermissions`, `permissionRequestInFlight`, `openAppSettings`, `declaredPermissions`, `feature`). The
+Java of the optional features the app links (`FEATURES`) comes with them: the notifications feature's
+`org.imlui.notifications.ImluiNotifications`, which `ImluiActivity` makes as an `ImluiActivity.Feature`; an app
+without the feature has none of it. SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
 (`external/SDL/android-project/app/src/main/java`); imlui adds one class to its package,
 `android/java/org/libsdl/app/ImluiTextEdit.java` (below).
@@ -777,12 +778,16 @@ On Android each name becomes the manifest's `<uses-permission>` lines (each once
 | `camera` | `CAMERA`; feature `android.hardware.camera` |
 | `microphone` | `RECORD_AUDIO`; feature `android.hardware.microphone` |
 | `location` | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`; feature `android.hardware.location` |
-| `notifications` | `POST_NOTIFICATIONS` |
+| `notifications` (the notifications feature's: `FEATURES notifications` too) | `POST_NOTIFICATIONS` |
 | `photos` | `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE` up to API 32 (`maxSdkVersion`) |
 | `contacts` | `READ_CONTACTS` |
 | `bluetooth` | `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (`usesPermissionFlags="neverForLocation"`), `BLUETOOTH` and `BLUETOOTH_ADMIN` up to API 30; feature `android.hardware.bluetooth` |
 | `internet` | `INTERNET` |
 | `android.permission.X` (any name with a dot) | that permission, as it is |
+
+A feature's own name (`notifications`) belongs to the feature: its manifest lines are the feature's
+(`imlui_feature_permission`, [Extending](extending.md#adding-a-feature)), and without the feature in `FEATURES` the
+name stops the configure.
 
 The short names' permissions are `android.permission.*`. On every platform `imlui_add_app` also adds a generated source to the
 target (`<build dir>/imlui_app/<target>/imlui_permissions.cpp`, rewritten only when the list changes), which hands the
@@ -809,23 +814,26 @@ to `SDLActivity`.
 
 #### Notifications
 
-The app needs `FEATURES notifications`. The C++ side (`src/imlui/features/notifications/platform/android.cpp`, the
-platform's part of `imlui.features.notifications.platform`) calls `ImluiActivity` through JNI from SDL's thread:
+The app needs `FEATURES notifications`, which puts the feature's Java side into the APK
+(`org.imlui.notifications.ImluiNotifications`, in `src/imlui/features/notifications/android/java/`). The C++ side
+(`src/imlui/features/notifications/platform/android.cpp`, the platform's part of
+`imlui.features.notifications.platform`) gets it from the activity (`ImluiActivity.feature("notifications")`) and
+calls it through JNI from SDL's thread, passing the activity:
 
 - **The channel.** Android 8 and later put every notification in a channel, which the user can mute or switch off in
-  the settings. `initializeNotifications(name)` makes one, id `imlui`, named after the app (its display name; the
+  the settings. `initialize(activity, name)` makes one, id `imlui`, named after the app (its display name; the
   label when empty), with the default importance (a sound, no pop-up over other apps). Calling it again renames it.
 - **The permission.** On Android 13 (API 33) and later an app shows notifications only once the user granted
-  `POST_NOTIFICATIONS`: name `notifications` in `imlui_add_app`'s `PERMISSIONS` (without it the manifest doesn't
-  declare it, the app can't ask, and nothing shows) and ask for it at run time (`requestPermission("notifications")`,
-  above). Before 13 there is no such permission: notifications are on unless the user switched them off.
-  `notificationsEnabled()` is true when the permission is granted (13 and later), the app's notifications are on
+  `POST_NOTIFICATIONS`: name `notifications` in `imlui_add_app`'s `PERMISSIONS` (the feature's permission, so
+  `FEATURES notifications` too; without it the manifest doesn't declare it, the app can't ask, and nothing shows)
+  and ask for it at run time (`requestPermission("notifications")`, above). Before 13 there is no such permission: notifications are on unless the user switched them off.
+  `enabled(activity)` is true when the permission is granted (13 and later), the app's notifications are on
   (`NotificationManager.areNotificationsEnabled()`) and the channel isn't switched off: imlui reads that as available,
-  otherwise as blocked. An activity that isn't an `ImluiActivity` has none of these methods: notifications are
-  unavailable then.
-- **Showing, replacing, cancelling.** `showNotification(tag, title, text)` posts it under its tag
+  otherwise as blocked. An activity that isn't an `ImluiActivity` (or an APK without the feature's Java) has none of
+  these methods: notifications are unavailable then.
+- **Showing, replacing, cancelling.** `show(activity, tag, title, text)` posts it under its tag
   (`NotificationManager.notify(tag, 0, ...)`), so a second one with the same tag replaces the first, and
-  `cancelNotification(tag)` removes it. It has the title, the text (shown whole when expanded), the small icon and no
+  `cancel(activity, tag)` removes it. It has the title, the text (shown whole when expanded), the small icon and no
   large one (Android shows the app's name and the small icon in its header), and it goes away once tapped.
 - **The small icon** is the drawable `imlui_notification`: imlui's (a white disc with an "i" cut out), or the app's
   through `imlui_add_app`'s `NOTIFICATION_ICON` (above) or a file of that name in `RES_DIR`. Android draws it from
@@ -833,11 +841,12 @@ platform's part of `imlui.features.notifications.platform`) calls `ImluiActivity
   (24 x 24 dp).
 - **A tap** opens the activity (it is `singleInstance`: the running one gets `onNewIntent`, a finished one is created
   again) with the tag and a run token in the intent's extras. The token is random per process: when it is this
-  process's, `handleNotificationIntent` calls the native `nativeNotificationTapped(tag)` (on the UI thread; the C++ side
+  process's, `ImluiNotifications` (told of the activity's creation and new intents) calls the native
+  `nativeNotificationTapped(tag)` (on the UI thread; the C++ side
   posts it to the main thread) and drops the extras, so the same intent isn't reported again; a recreated activity
   (`savedInstanceState`) or one reopened from the recent apps doesn't report its old intent either. A notification
   left from an earlier run (the app was closed or killed since) has another token: tapping it just opens the app, and
-  no tap is reported. A tap that comes while the C++ side has no handler (the activity created again in the same
+  no tap is reported; so does one left by a build that had the feature, in a build without it. A tap that comes while the C++ side has no handler (the activity created again in the same
   process, before the app's `main` set notifications up) is kept, the last one, and reported once it does.
 - **Bundles.** Android groups an app's notifications that have no group of their own under a summary it makes (on
   Android 16 from the second one, earlier from the fourth). Expanded, each one in the bundle is tapped as above. A tap

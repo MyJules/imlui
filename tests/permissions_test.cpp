@@ -113,8 +113,8 @@ TEST(PermissionRules, KnownNames) {
     EXPECT_FALSE(isKnown("camra"));
     EXPECT_FALSE(isKnown("Camera"));
     EXPECT_EQ(unknownMessage("camra"),
-              "unknown permission 'camra' (camera, microphone, location, notifications, photos, contacts, bluetooth, "
-              "internet, or a full android.permission.X name)");
+              "unknown permission 'camra' (camera, microphone, location, photos, contacts, bluetooth, internet, "
+              "notifications, or a full android.permission.X name)");
     EXPECT_EQ(undeclaredMessage("camera"), "permission 'camera' isn't declared: add it to imlui_add_app's PERMISSIONS");
 }
 

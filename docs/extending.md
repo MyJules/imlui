@@ -2777,10 +2777,15 @@ add-on folder like a skin's, with one line of CMake:
 
 ```cmake
 # features/sensors/CMakeLists.txt: every *.cppm here is a module of the feature, every *.cpp a unit of the program's
-# side (linked.cpp), resources.lua its files. DEPENDS: features it imports (linked with it); CONTROLS: it has elements.
-imlui_feature(sensors DEPENDS notifications)
+# side (linked.cpp), resources.lua its files. DEPENDS: features it imports (linked with it); NAMES: its Lua functions
+# (the "isn't linked" errors elsewhere); CONTROLS: it has elements.
+imlui_feature(sensors DEPENDS notifications NAMES readSensor onSensor)
 target_sources(imlui_feature_sensors_core PRIVATE platform/${platform}.cpp) # platform code, if any
 target_link_libraries(imlui_feature_sensors_core PRIVATE some_os_library)
+# A runtime permission of its own (the manifest lines PERMISSIONS sensors adds; FEATURES sensors is then required),
+# and its Java side on Android (in the APK only with the feature; CLASS implements org.imlui.ImluiActivity.Feature).
+imlui_feature_permission(sensors sensors MANIFEST [[<uses-permission android:name="android.permission.BODY_SENSORS" />]])
+imlui_feature_android(sensors JAVA android/java CLASS org.example.sensors.SensorsFeature)
 
 imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notifications too
 ```
@@ -2788,16 +2793,18 @@ imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notificat
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
 links), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
 `imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
-`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [CONTROLS])` declares one
+`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS])` declares one
 built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
 `imlui_feature_<name>.pak`).
 
 **The entry** is an `imlui::LinkedFeature` (module `imlui.features.linked`, in `import imlui;`): what the core calls,
-and only through it. Every member but `name` may be left null:
+and only through it. Every member but `name` may be left null or empty (list them all: imlui's warning flags want
+every field of a designated initializer):
 
 | `LinkedFeature` member | Called |
 |---|---|
 | `name` | the name `features()` lists and `FEATURES` names |
+| `permissions` | its runtime permissions, `span<const FeaturePermission>`: `{name, android, androidSince, windowsConsentStore, windowsSettingsUri}`, which `permission()` and `requestPermission()` take after the core's names |
 | `functions() -> span<const FeatureFunction>` | once per Lua state: each `{name, fn}` (a `lua::CFunction`) becomes `imlui.native.<name>`, wrapped so a C++ exception is a Lua error |
 | `newState()` | when a Lua state starts (a run, a reload): clear what a test injected |
 | `shutdown()` | when the Engine stops |
@@ -2817,8 +2824,9 @@ export namespace sensors {
 std::span<const imlui::FeatureFunction> luaFunctions(); // { {"readSensor", &readSensorFn}, ... }
 std::vector<imlui::ResourcePackage> packages();         // in linked.cpp, importing imlui.embedded.imlui_feature_sensors
 void mount(imlui::Resources& resources);
-inline constexpr imlui::LinkedFeature linkedFeature{.name = "sensors", .functions = &luaFunctions,
-                                                    .packages = &packages, .mount = &mount};
+inline constexpr imlui::LinkedFeature linkedFeature{
+    .name = "sensors", .permissions = {}, .functions = &luaFunctions, .newState = nullptr, .shutdown = nullptr,
+    .appIcon = nullptr, .permissionBlocked = nullptr, .packages = &packages, .mount = &mount};
 } // namespace sensors
 ```
 
@@ -2827,8 +2835,15 @@ inline constexpr imlui::LinkedFeature linkedFeature{.name = "sensors", .function
 `ui.*` functions over `ui.native`, and may use the DSL's extension points: `dsl.tickHooks` (functions run at the start
 of every frame, e.g. to deliver events) and `dsl.callbackLists` (handler lists, which a reload clears). Its editor
 definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which `--lua-defs` writes as
-`feature_<name>.lua`. For the "isn't linked" error in programs without the feature, its Lua functions go into the
-`featureOf` table in `src/resources/imlui.lua` (imlui's own features only).
+`feature_<name>.lua`. Its `NAMES` give programs of the same build without the feature the "isn't linked" error for
+those functions, an app's features as imlui's.
+
+**Android.** The Java side (`imlui_feature_android`) is compiled into the APK of an app that links the feature, and
+`ImluiActivity` makes one `CLASS` (an `org.imlui.ImluiActivity.Feature`: `name()`, and optionally `onCreate(activity,
+savedInstanceState)` and `onNewIntent(activity, intent)`) before SDL starts. The C++ side gets it with
+`ImluiActivity.feature("<name>")` through JNI and calls its methods, passing the activity (the notifications'
+`ImluiNotifications` and `platform/android.cpp` are the example). Its native methods are found by name: `libmain.so`
+exports `Java_org_imlui_*` only, so put them in a class under the `org.imlui` package.
 
 **The rules.** The core never imports a feature, and a feature imports another only if it `DEPENDS` on it: the test
 `FeatureIsolation` reads every source's imports and fails otherwise. Each feature has its own test program,

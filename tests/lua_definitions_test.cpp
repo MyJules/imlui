@@ -977,7 +977,7 @@ TEST(LuaDefinitions, BuiltInsAndPreludeAreValidLua) {
 
 // The hand-written prelude definitions keep up with the prelude: every member of `ui` (but the internal `__*` ones)
 // is defined in imlui.lua, in a linked feature's definitions, or, for the element constructors and `connect`, in the
-// generated types.lua.
+// generated types.lua. An unlinked feature's names are its stubs (errors naming the feature), not defined.
 TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
     test::HeadlessFrame h{{.builtins = true}};
     const std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");
@@ -986,9 +986,10 @@ TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
     lua::pushstring(h.state(), prelude + "\n" + types + linkedFeatureSources("definitions/features"));
     lua::setglobal(h.state(), "__definitions");
     EXPECT_EQ(h.run(R"(
-        local missing = {}
+        local missing, linked, featureOf = {}, {}, ui.native.featureNames()
+        for _, name in ipairs(features()) do linked[name] = true end
         for k in pairs(ui) do
-            if type(k) == "string" and not k:match("^__") then
+            if type(k) == "string" and not k:match("^__") and not (featureOf[k] and not linked[featureOf[k]]) then
                 local defined = __definitions:find("\nui%." .. k .. " = ") or __definitions:find("\nfunction ui%." .. k .. "%(")
                 if not defined then missing[#missing + 1] = k end
             end
