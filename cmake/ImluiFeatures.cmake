@@ -566,8 +566,6 @@ endfunction()
 
 # ================================================================================== the check of an app's scripts
 
-set(_IMLUI_FEATURE_CHECK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiFeatureCheck.cmake)
-
 # imlui_add_resources' call for each manifest <manifest> it adds to <target> (its generated files in <dir>, under
 # <name>), at the end of <target>'s directory: for an app's program (imlui's own build's scripts use every feature),
 # the build step, run once <target> is linked (target <target>_check_<name>, in `all`), that asks <target> its own
@@ -608,6 +606,7 @@ function(_imlui_feature_check target manifest name dir)
     if(NOT strict)
         set(strict OFF)
     endif()
+    set(script ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ImluiFeatureCheck.cmake) # next to this file, wherever it is included
     set(rc imlui_rc) # the tool's target, or (a configure without it: cmake_skins) its name
     if(TARGET imlui::imlui_rc)
         set(rc $<TARGET_FILE:imlui::imlui_rc>)
@@ -616,8 +615,8 @@ function(_imlui_feature_check target manifest name dir)
         OUTPUT ${stamp}
         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${target}> -DDEFS=${dir}/${name}.own -DRC=${rc}
                 -DMANIFEST=${manifest} -DNAMES=${names_file} -DSTAMP=${stamp}
-                -DSTRICT=${strict} -P ${_IMLUI_FEATURE_CHECK_SCRIPT}
-        DEPENDS ${target} imlui::imlui_rc ${manifest} ${names_file} ${_IMLUI_FEATURE_CHECK_SCRIPT}
+                -DSTRICT=${strict} -P ${script}
+        DEPENDS ${target} imlui::imlui_rc ${manifest} ${names_file} ${script}
         DEPFILE ${stamp}.d
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         COMMENT "Checking the scripts of ${manifest} for features ${target} doesn't link"
