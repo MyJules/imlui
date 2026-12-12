@@ -322,12 +322,12 @@ Three findings, in the order the work goes:
    The calendar (`Calendar`, `DatePicker`, `TimePicker`: `FEATURES calendar`) and the color picker (`ColorPicker`:
    `FEATURES colorpicker`) followed, their Material and Fluent looks thin adapters over the skins' drawing functions
    (which stay in the skins, unreferenced without the feature); the date model and `dateLocale()` stay in the core.
-   Their neutral looks take no new tokens: the selected day is `primary`, hover and press an `onSurface` overlay (the
-   scheme's roles, which every design has; the overlay later became the shared `hoverFill` token), the corners `controlRadius`. They don't draw a day as the skin's button,
-   as the decision above has it: a day is an item of the shared calendar logic (`widgets::dayButton`, one tab stop for
-   the grid, the arrows moving a focused day), which a skin's button, a tab stop of its own, would break; the header,
-   the popups and the fields are the skin's (`focusRing`, `beginAnchoredMenu`/`menuItem` for the time list,
-   `textField` for the color field). Then `Table`/`TreeNode` and docking (above). Next: input devices and capture; each moved as the charts were (the recipe in [Feature looks](extending.md#feature-looks)). Open:
+   Their neutral looks take no new tokens: they draw with the scheme's roles and the shared `selectedFill`,
+   `selectedContent` and `hoverFill`. Each day, month and year and the header's buttons are the skin's button faces
+   (`Skin::buttonFace()`, which paints a button's state without making an item), so the grid stays one tab stop with
+   the arrows moving a focused day; the fields are typed in with the skin's pack's calendar and clock icons, the time
+   list steps by 15 minutes, and the color popup's hex field shows the skin's error state and reverts on Escape. All
+   of it is checked under `plain`, a test skin with no base. Then `Table`/`TreeNode` and docking (above). Next: input devices and capture; each moved as the charts were (the recipe in [Feature looks](extending.md#feature-looks)). Open:
    the shared *selected* and *hover* fills as tokens, if a neutral look needs more than the scheme's roles (a table's
    rows), as color tokens resolved against the theme's scheme, which the shared tokens can't be today (`designTokens()`
    has no scheme), and under names that don't clash with Material's own `hoverOpacity`. 4. **Later, maybe.** A small

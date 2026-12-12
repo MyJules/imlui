@@ -127,7 +127,11 @@ A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `tabl
 **look**: the skin's own, else its base skin's (`imlui_skin(<name> BASE material)`), else a neutral look the feature
 ships, drawn with the skin's own controls, colors and corner radius, and a selection and a hover in the shared
 `selectedFill`, `selectedContent` and `hoverFill` tokens (the scheme's colors unless the design sets them:
-[Tokens](theming.md#tokens)). Material and Fluent have their own looks for each,
+[Tokens](theming.md#tokens)). The neutral looks are meant to ship as they are, not as a stopgap: the calendar's days
+and header are the skin's buttons (`Skin::buttonFace()`), the date and time fields are typed in with the skin's icons
+when its pack has a calendar and a clock, the time list steps by 15 minutes (`minuteStep`), the color popup's hex
+field shows the skin's error state; imlui's tests check them under a skin with no base (`plain`) with the skin test
+kit, golden images and keyboard tests. Material and Fluent have their own looks for each,
 so a skin of your own, with or without a base, needs no code for a feature to fit in; it can still restyle one by
 deriving from a look ([Feature looks](extending.md#feature-looks)). A feature's look is linked only into a program that
 has both the feature and the skin. `audio`'s `AudioPlayer { controls = true }` is drawn with the skin's own icon button

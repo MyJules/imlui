@@ -4,7 +4,9 @@
 // its own. The field is the skin's own text field (Skin::textField, a FieldOpener::Button: the whole field opens the
 // picker) showing the hex value, with the color's swatch at its right end in the skin's control radius, outlined in
 // `outlineVariant`; the popup is a surface in `surfaceContainerHigh` with the skin's overlay radius and border, the
-// shared picker in it (widgets::colorPickerBody()) with the skin's text field as its hex box.
+// shared picker in it (widgets::colorPickerBody()) with the skin's text field as its hex box, which has the keyboard
+// as the popup opens (Enter on the field, then type a color: an invalid one shows the skin's error state, Escape puts
+// the color back).
 export module imlui.features.colorpicker.neutral;
 
 import std;
@@ -115,13 +117,16 @@ bool NeutralColorFieldLook::colorField(const char* id, Color* c, std::string_vie
     widgets::trackAnchoredPopup(anchored, open);
     if (open) {
         widgets::pushSurface(s.surfaceContainerHigh);
-        // The hex box is the skin's text field, without the icon a look of its own gives it (the skin's pack's).
-        changed =
-            widgets::colorPickerBody(c, hex, alpha, dp(pickerWidth), [](std::string& value, const TextFieldOptions& h) {
+        // The hex box is the skin's text field, without the icon a look of its own gives it (the skin's pack's). It
+        // takes the keyboard as the popup opens: the field is a button, so a color is typed here.
+        changed = widgets::colorPickerBody(
+            c, hex, alpha, dp(pickerWidth),
+            [](std::string& value, const TextFieldOptions& h) {
                 TextFieldOptions plain = h;
                 plain.leadingIcon = {};
                 return skin().textField("##hex", value, plain);
-            });
+            },
+            ImGui::IsWindowAppearing());
         widgets::popSurface();
         ImGui::EndPopup();
     }

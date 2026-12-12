@@ -2360,7 +2360,10 @@ showing the hex value with the swatch at its end; [Feature looks](extending.md#f
 
 The hex field applies a whole `#RRGGBB` or `#RRGGBBAA` as you type, and the short `#RGB` / `#RGBA` only when the edit
 ends (Enter, or the field loses focus), so typing `#123456` doesn't pass through `#112233` and `#11223344`. The `#`
-may be left out there (the field holds hex digits only), unlike in a color spec.
+may be left out there (the field holds hex digits only), unlike in a color spec. A text that isn't a color when the
+edit ends stays with the skin's error colors until it is edited (after Enter the field keeps the keyboard), and Escape
+puts back the color from before the edit. Under the neutral look the hex field has the keyboard as the popup opens:
+Enter on the field, type a color, Enter.
 
 **Signals:** `onColorChanged(self, hex)`.
 **Two-way:** `color`.
@@ -2371,9 +2374,13 @@ A text field for a date that opens a calendar: Material's docked date picker, or
 `calendar` [feature](getting-started.md#optional-features) with `Calendar` and `TimePicker`: a program has them when
 its build names `FEATURES calendar`; elsewhere each raises "the calendar feature isn't linked" (`dateLocale()` is the
 core's and works without it). Each skin draws the calendar and the popups with its calendar look (Material's,
-Fluent's, or for a skin without one the neutral look: the calendar drawn in the theme's colors with the skin's radius
-and focus ring, a day taken at once, the time list the skin's own menu; [Feature looks](extending.md#feature-looks)).
-Under the neutral look the field has no icon and isn't typed in: the whole field opens the popup.
+Fluent's, or for a skin without one the neutral look: each day the skin's own button, the selected one filled and
+today outlined, the days one Tab stop with the arrow keys between them, a day taken at once, the time list the skin's
+own menu; [Feature looks](extending.md#feature-looks)). Under every look the field is typed in, in the locale's format
+(`dateLocale()`): Enter or leaving the field takes the text, Escape puts the date back, and a text that isn't a date
+(or is outside `min` and `max`) shows the error colors and emits `onRejected`. Its icon opens the popup; the neutral
+look's is the skin's pack's calendar (`calendar_today`, `event`, ... or a chevron), and with none of those in the pack
+the whole field opens it and isn't typed in.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2464,7 +2471,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
 | `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
-| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
+| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30) and the neutral look's (unset: 15), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |
 | `placeholderText` | string | — | Shown while the field is focused and empty (always while empty without a `label`). Unset: what to type (`HH:MM AM`, by the locale). |
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |

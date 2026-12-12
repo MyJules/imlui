@@ -246,7 +246,7 @@ TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     EXPECT_EQ(c.header, s.secondaryContainer);
     EXPECT_EQ(c.selectedText, s.onSecondaryContainer);
     EXPECT_EQ(c.headerHovered, s.onSurface.withAlpha(0.08f));
-    EXPECT_NEAR(c.headerPressed.a, 0.12f, 1e-6f);
+    EXPECT_NEAR(c.headerPressed.a, 30.0f / 255.0f, 1e-6f); // 1.5 x the 8% hover as drawn (20/255)
 
     applyTheme(R"(theme { design = "fluent" })");
     const fluent::Colors f = fluent::colorsFor(theme());

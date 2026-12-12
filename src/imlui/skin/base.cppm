@@ -21,8 +21,12 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.draw.primitives;
+import imlui.theme.dpi;
+import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.widgets.theme_access;
 
 export namespace imlui {
 
@@ -65,6 +69,21 @@ public:
     /// element that takes clicks itself (pointer props) draws while it has the keyboard focus. MaterialSkin: Material
     /// 3's focus ring; FluentSkin: Fluent's focus rectangle.
     virtual void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const = 0;
+
+    /// A button's face without its item: what buttonFace() draws in the state it is given.
+    struct ButtonFace {
+        ButtonVariant variant = ButtonVariant::Text;
+        bool hovered = false, pressed = false, focused = false, disabled = false;
+        float radius = -1.0f; ///< pixels; < 0: the skin's control radius
+    };
+    /// Draws a button's look (its container, outline, hover and press layers and focus indicator) in [a, b] for an
+    /// item the caller made, and returns the color its content (a label, a glyph) is drawn in. For controls that are
+    /// many buttons in one tab stop, which a button() each would break: the features' neutral calendar draws its days,
+    /// months and years with it (and its header's buttons), so a skin written from scratch gets them in its own
+    /// buttons' look by overriding it. Default: the theme's roles (Filled `primary`, Tonal `selectedFill`, Outlined a
+    /// `primary` outline, Text and the others none) with the shared `hoverFill` layer, the control radius and
+    /// focusRing().
+    virtual Color buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const;
 
     // Buttons
     virtual bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const = 0;
@@ -294,6 +313,45 @@ const SkinTokens& designThemeTokens() {
 const SkinTokens& Skin::tokens() const { return designThemeTokens(); }
 
 Outset Skin::drawOutset(ControlKind) const { return {}; }
+
+Color Skin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const {
+    const Scheme& s = widgets::scheme();
+    const SkinTokens& tk = tokens();
+    const float r = face.radius >= 0 ? face.radius : std::min(dp(tk.controlRadius), (b.y - a.y) * 0.5f);
+    constexpr Color none{0, 0, 0, 0};
+    Color fill = none, outline = none, content = s.primary;
+    // A token no theme resolved yet (schemeTokenColor) stands for the scheme's own.
+    const auto token = [](Color c, Color scheme) { return c.a < 0 ? scheme : c; };
+    switch (face.variant) {
+    case ButtonVariant::Filled:
+        fill = s.primary;
+        content = s.onPrimary;
+        break;
+    case ButtonVariant::Tonal:
+        fill = token(tk.selectedFill, s.secondaryContainer);
+        content = token(tk.selectedContent, s.onSecondaryContainer);
+        break;
+    case ButtonVariant::Outlined: outline = s.primary; break;
+    case ButtonVariant::Elevated: fill = s.surfaceContainerLow; break;
+    case ButtonVariant::Fab:
+        fill = s.primaryContainer;
+        content = s.onPrimaryContainer;
+        break;
+    case ButtonVariant::Text: break;
+    }
+    if (face.disabled) {
+        content = widgets::disabledContent();
+        if (fill.a > 0) fill = widgets::disabledContainer();
+        if (outline.a > 0) outline = widgets::disabledContent();
+    }
+    if (fill.a > 0) draw::fillRoundRect(dl, a, b, r, fill);
+    if (outline.a > 0) draw::strokeRoundRect(dl, a, b, r, outline, std::max(1.0f, dp(1)));
+    const Color hover = token(tk.hoverFill, s.onSurface.withAlpha(0.08f));
+    if (!face.disabled && (face.hovered || face.pressed))
+        draw::fillRoundRect(dl, a, b, r, face.pressed ? pressedFill(hover) : hover);
+    if (face.focused) focusRing(dl, a, b, r);
+    return content;
+}
 
 std::vector<Skin::ScopeDepth> Skin::scopeDepths() const { return {}; }
 
