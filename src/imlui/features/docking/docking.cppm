@@ -10,7 +10,7 @@
 // like its areas, and a Window docks at its place once per generation, before its `dock`. Windows name themselves here
 // (their layoutName or title, ImGui window and `dock`) while they live, so a DockSpace can tell which Window is docked
 // where when it saves its layout.
-export module imlui.ui.docking;
+export module imlui.features.docking.docking;
 
 import std;
 

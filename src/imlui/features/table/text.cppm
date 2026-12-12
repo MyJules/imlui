@@ -1,5 +1,6 @@
-// Header and body cell helpers for Material data tables (inside ImGui::BeginTable).
-export module imlui.widgets.table;
+// The text of a table's cells (inside ImGui::BeginTable), shared by the table looks: the header's and the body's, cut
+// with an ellipsis when the column is too narrow.
+export module imlui.features.table.text;
 
 import std;
 
@@ -10,7 +11,7 @@ import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
 
-export namespace imlui::widgets {
+export namespace imlui::table {
 
 /// How a table's cell shows its text: shared by the header and body cells of every skin.
 struct TableCellText {
@@ -27,11 +28,11 @@ struct TableCellText {
 /// narrow for it. The item it submits is as wide as the whole text (what fitting the column to its content measures).
 void tableText(std::string_view text, float rowH, const TableCellText& look);
 
-} // namespace imlui::widgets
+} // namespace imlui::table
 
 module :private;
 
-namespace imlui::widgets {
+namespace imlui::table {
 
 namespace {
 constexpr float sortIconSize = 16.0f;
@@ -48,7 +49,7 @@ void tableText(std::string_view text, float rowH, const TableCellText& look) {
     const float shown = std::min(ts.x, std::max(0.0f, room - icon));
     const float x = p.x + std::floor(std::max(0.0f, room - shown - icon) * look.align);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const Color color = itemDisabled() ? look.disabled : look.color; // of the item just submitted
+    const Color color = widgets::itemDisabled() ? look.disabled : look.color; // of the item just submitted
     const ImVec2 at{x, p.y + (rowH - ts.y) * 0.5f};
     if (shown < ts.x)
         draw::drawTextFit(dl, look.style, at, shown, color, text);
@@ -59,4 +60,4 @@ void tableText(std::string_view text, float rowH, const TableCellText& look) {
                        {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, sortIconSize, color);
 }
 
-} // namespace imlui::widgets
+} // namespace imlui::table

@@ -195,12 +195,13 @@ The registered element type names, sorted: every built-in (`Button`, `Column`, .
 `Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
-`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
+`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
-`Table`, `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`: `FEATURES calendar`;
-`ColorPicker`: `FEATURES colorpicker`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
+`Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
+`FEATURES calendar`; `ColorPicker`: `FEATURES colorpicker`; `Table` and `TreeNode`: `FEATURES table`; `DockSpace`:
+`FEATURES docking`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
 ### Property values
@@ -985,8 +986,9 @@ Some parts of imlui are **features** that a program links only when its build na
 `notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio)),
 `filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)), `markdown` (a `Text`'s [`format =
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
-[`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)) and `colorpicker`
-([`ColorPicker`](elements.md#colorpicker)).
+[`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
+([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`) and `docking` (`DockSpace`, and
+`ApplicationWindow { docking = true }`).
 
 | Function | Description |
 |---|---|

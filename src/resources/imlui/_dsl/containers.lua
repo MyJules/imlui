@@ -1,8 +1,8 @@
 -- imlui._dsl.containers: a part of the DSL, internal (not a module for scripts). src/resources/imlui.lua runs it
 -- once per Lua state, after the parts before it, with `ui` and `dsl` (what the parts share): see "The parts" there.
 --
--- The Lua-side containers: Repeater, ListView (its delegates in view), If, Loader and Responsive; and the elements a
--- Table's columns build for its cells.
+-- The Lua-side containers: Repeater, ListView (its delegates in view), If, Loader and Responsive. A feature's element
+-- that asks for delegates as a ListView does (the table feature's Table) uses its functions: dsl.listCount, ...
 local ui, dsl = ...
 if type(dsl) ~= "table" then error("imlui._dsl.containers is a part of the DSL, not a module: require \"imlui\"", 2) end
 local types, lastIndex = dsl.types, dsl.lastIndex
@@ -73,8 +73,8 @@ ui.__resolve = resolve
 local function buildDelegate(self, item, i, key)
     noteDelegate()
     -- Its slot, for the UI states kept over a hot reload (keepUiState): the item's key, else its index.
-    local delegate = self.delegate
-    if rawget(self, "__type") == "Table" then delegate = rawget(self, "__cells") end -- see ui.Table
+    -- An element that builds its delegates itself (the table feature's Table: its columns' cells) holds them in __cells.
+    local delegate = rawget(self, "__cells") or self.delegate
     local scope = newScope(rawget(self, "__type") .. " delegate", delegate, key ~= nil and key or i,
         rawget(self, "id"))
     local node = inScope(scope, delegate, item, i, scope.ids)
@@ -102,14 +102,15 @@ local function numberItem(_, i) return i end
 -- same, the model's keys keep delegates without a `key` function, and nothing is compared while the model's revision
 -- stands still. modelFnsOf(v) returns those functions, or nil for any other model.
 
--- The model of container `self` (a Repeater or ListView) for this call, its `model` (a Table's `rows`) resolved: the
+-- The model of container `self` (a Repeater or ListView) for this call, its `model` (or the prop its __modelProp
+-- names: the table feature's Table's `rows`) resolved: the
 -- items (a list or a C++ list model; nil for a number n, whose items are 1..n, without a table of them), their
 -- count, and a list model's functions (modelFnsOf; nil for any other model). A count that is NaN or negative raises,
 -- like a model that has no length; so does an infinite one in a Repeater, which would build delegates forever (a
 -- ListView builds only those in view: its C++ element caps the count at ListView::maxItems and reports it).
 local function resolveModel(self)
     local kind = rawget(self, "__type")
-    local model = resolve(self, kind == "Table" and self.rows or self.model)
+    local model = resolve(self, self[rawget(self, "__modelProp") or "model"])
     if type(model) == "number" then
         if not (model >= 0) or (model == math.huge and kind == "Repeater") then
             error(("%s: a model count must be a number >= 0 (finite in a Repeater), got %s"):format(kind,
@@ -606,92 +607,6 @@ function ui.ListView(p)
     return finishElement(p)
 end
 
--- The cells of a Table's columns with a `cell` function. The C++ element (imlui.ui.elements.table) asks for a row's as
--- for a ListView's delegates (`rows` is the model), by the row's index in `rows`, however the rows are sorted. A row's
--- delegate is a Row whose child `c` is the cell of column c; it holds them (their parent, their id scope), and the
--- table renders each in its column.
---
--- tableCount(self, cacheSize): listCount, which drops every row built for other columns first: a cell built for a
--- column would show in the one that took its place. Columns are told apart by their title, key and whether they have a
--- `cell`, not by the function: `columns = function() ... end` makes new ones on each read. One without a title in a list
--- that isn't made on each read is told apart by its table.
---
--- columnTitle(c, made): what stands for the title of column `c`; `made`: the list is made on each read.
-local function columnTitle(c, made)
-    if type(c) ~= "table" then return c end
-    local title = c.title
-    if title == nil and not made then return c end
-    return title
-end
-
-local function tableCount(self, cacheSize)
-    local given = self.columns
-    local made = type(given) == "function"
-        or (type(given) == "table" and rawget(given, "__bind") and not rawget(given, "t"))
-    local columns = resolve(self, given) or EMPTY
-    local known = rawget(self, "__columns")
-    local n, same = lastIndex(columns), known ~= nil
-    if same then same = known.n == n end
-    for i = 1, n do
-        if not same then break end
-        local c = columns[i]
-        local t = type(c) == "table"
-        same = known[3 * i - 2] == columnTitle(c, made) and known[3 * i - 1] == (t and c.key)
-            and known[3 * i] == (t and c.cell ~= nil)
-    end
-    if not same then
-        known = { n = n }
-        for i = 1, n do
-            local c = columns[i]
-            local t = type(c) == "table"
-            known[3 * i - 2], known[3 * i - 1], known[3 * i] = columnTitle(c, made), t and c.key, t and c.cell ~= nil
-        end
-        rawset(self, "__columns", known)
-        local st = rawget(self, "__view")
-        if st then
-            for i, c in pairs(st.cache) do st.cache[i] = nil; dropEntry(st, c) end
-            filterKeyed(st, keepNone)
-        end
-    end
-    return listCount(self, cacheSize)
-end
-
--- The delegate of row `row`: its columns' cells. A column without a cell has `false` at its index, not a hole: the Row's
--- children are read up to lastIndex, which stops at the border `#` picks when the holes outnumber the cells (a cell in
--- the last of many columns only), and the cells past it would get no parent.
-local function tableCells(self, row, index, ids)
-    local cells = {}
-    local columns = resolve(self, self.columns) or EMPTY
-    for i = 1, lastIndex(columns) do
-        cells[i] = false
-        local c = columns[i]
-        local cell = type(c) == "table" and c.cell
-        if type(cell) == "function" then
-            local el = cell(row, index, ids)
-            if el then
-                if not isElement(el) then
-                    error(("Table: columns[%d].cell must return an element, got a %s"):format(i, type(el)), 0)
-                end
-                if rawget(el, "__inline") then el = ui.Row { el } end -- an If or a Repeater shows its children in it
-                cells[i] = el
-            end
-        end
-    end
-    return ui.Row(cells)
-end
-
-local newTable = ui.Table
-local WEAK_VALUES = { __mode = "v" }
---- Table { columns = { "Name", { title = "Size", key = "size" } }, rows = ... }
-function ui.Table(p)
-    local self = newTable(p)
-    rawset(self, "__count", tableCount)
-    rawset(self, "__range", listRange)
-    rawset(self, "__sorted", setmetatable({}, WEAK_VALUES)) -- [1]: the list the C++ element sorted last
-    rawset(self, "__cells", function(row, index, ids) return tableCells(self, row, index, ids) end)
-    return self
-end
-
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
 function ui.If(p)
     checkProps("If", p)
@@ -792,3 +707,8 @@ function ui.Responsive(p)
     end
     return finishElement(p)
 end
+
+-- For the features' parts (the table feature's Table): a ListView's way of asking for delegates, and the reading of a
+-- prop.
+dsl.resolve, dsl.listCount, dsl.listRange = resolve, listCount, listRange
+dsl.dropEntry, dsl.filterKeyed, dsl.keepNone = dropEntry, filterKeyed, keepNone

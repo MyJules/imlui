@@ -80,10 +80,11 @@ imlui_add_fuzz_target(image LIBRARIES imlui_core)
 # test support library the tests link (imlui_test_support, ../CMakeLists.txt). Seeds: corpus/churn/ (random bytes).
 imlui_add_fuzz_target(churn LIBRARIES imlui_test_support)
 # It links imlui (through imlui_test_support), so it names its skins, as every test program: both of imlui's; and the
-# markdown feature, for a Text's `format = "markdown"` (the built-in types' props: without it, an error).
+# features whose elements its scripts build (Table, TreeNode, DockSpace), and markdown, for a Text's
+# `format = "markdown"` (the built-in types' props: without it, an error).
 foreach(target imlui_fuzz_replay_churn imlui_fuzz_churn)
     if(TARGET ${target})
-        imlui_set_features(${target} markdown)
         imlui_set_skins(${target} material fluent)
+        imlui_set_features(${target} charts table docking markdown)
     endif()
 endforeach()

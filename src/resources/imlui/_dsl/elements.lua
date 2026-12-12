@@ -244,8 +244,9 @@ debug.getregistry()["imlui.uiStateKeys"] = uiStateOwners
 local loadUiKeys = {}
 
 -- The built-in types that save a UI state (Element::saveUiState): an element of one of them with an `id` keeps it
--- unless built with `keepUiState = false`. Another type (an app's C++ element) keeps it with `keepUiState = true`.
-local KEEPS_UI_STATE = { ScrollView = true, ListView = true, TreeNode = true, TabBar = true }
+-- unless built with `keepUiState = false`. Another type (an app's C++ element) keeps it with `keepUiState = true`. A
+-- feature's part adds its own (dsl.KEEPS_UI_STATE: the table feature's TreeNode).
+local KEEPS_UI_STATE = { ScrollView = true, ListView = true, TabBar = true }
 
 -- Element `el` (with an id) keeps its UI state over a hot reload: `keepUiState` when set, else by its type. Returns
 -- whether it does and whether the script asked for it.
@@ -587,7 +588,7 @@ local BUILTIN = {
     -- windows
     "ApplicationWindow", "Window", "Dialog", "BottomSheet",
     -- layout
-    "Column", "Item", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander", "TreeNode",
+    "Column", "Item", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander",
     -- app bars, navigation & menus
     "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "NavigationSuite", "ModalNavigationDrawer",
     "MenuBar", "Menu", "MenuItem",
@@ -597,7 +598,7 @@ local BUILTIN = {
     "Button", "IconButton", "Checkbox", "Switch", "RadioButton", "RadioGroup", "Chip", "SegmentedButton", "ListItem",
     "Slider", "SpinBox", "TextField", "TextArea", "ComboBox",
     -- data & feedback
-    "ProgressBar", "CircularProgress", "BusyIndicator", "Table", "Canvas",
+    "ProgressBar", "CircularProgress", "BusyIndicator", "Canvas",
     -- non-visual / debugging
     "Timer", "ImGuiDemo",
 }
@@ -650,7 +651,7 @@ end
 dsl.weakIds, dsl.pinnedIds, dsl.unpinIds = weakIds, pinnedIds, unpinIds
 dsl.scopeStack, dsl.useScopes, dsl.scopeOf = scopeStack, useScopes, scopeOf
 dsl.inScope, dsl.inCurrentScope, dsl.atAppLevel, dsl.newScope = inScope, inCurrentScope, atAppLevel, newScope
-dsl.uiStateOwners = uiStateOwners
+dsl.uiStateOwners, dsl.KEEPS_UI_STATE = uiStateOwners, KEEPS_UI_STATE
 -- The load ends at the first ui.__tick: from then on a key's newest element replaces the last (a rebuilt delegate).
 dsl.endUiStateLoad = function() loadUiKeys = nil end
 dsl.WEAK_VALUES, dsl.ownedFns, dsl.listenerOf = WEAK_VALUES, ownedFns, listenerOf

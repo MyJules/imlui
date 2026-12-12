@@ -1,4 +1,5 @@
-// Table beyond plain rows (tests/elements_data_test.cpp has those): column tables (key, width, align, format, cell),
+// The table feature's Table beyond plain rows (tests/elements_data_test.cpp has those, in the program with every
+// feature): column tables (key, width, align, format, cell),
 // sorting, several selected rows, resizing and the rows scrolling under the header, through the headless frame harness.
 #include <gtest/gtest.h>
 
@@ -13,11 +14,10 @@ import imlui.types.lua_convert;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.vector_model;
-import imlui.ui.elements.table;
-import imlui.widgets.table;
+import imlui.features.table.neutral;
+import imlui.features.table.table;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
-import imlui.skin.material;
 
 namespace tabletest {
 
@@ -65,7 +65,7 @@ public:
     void render(Frame&) override {
         const ImDrawList* list = ImGui::GetWindowDrawList();
         const int from = list->VtxBuffer.Size;
-        md::tableHeaderCell("", dp(56.0f), {.align = 0.0f, .descending = true});
+        table::tableLook().headerCell("", dp(56.0f), {.align = 0.0f, .descending = true});
         float top = std::numeric_limits<float>::max(), bottom = std::numeric_limits<float>::lowest();
         for (int i = from; i < list->VtxBuffer.Size; ++i) {
             top = std::min(top, list->VtxBuffer[i].pos.y);

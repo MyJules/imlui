@@ -778,20 +778,27 @@ in the notification center does nothing (it doesn't start the app either).
 
 ### Docking
 
-ImGui's docking (the docking branch's `ImGuiConfigFlags_DockingEnable`) is off unless the root asks for it:
-`ApplicationWindow { docking = true }`, read at every load like `viewports` and applied by `platform::Window` at the
-next `beginFrame`. Then [`Window`](elements.md#window)s dock onto each other and into
+Docking is the optional `docking` [feature](#optional-features) (`src/imlui/features/docking/`: `DockSpace`, the
+named areas and layouts, the dock look's pass, a Window's docking and the dock looks). ImGui's docking code stays in
+every program (it is compiled into `imgui.cpp`); the feature holds imlui's part of it. ImGui's docking (the docking
+branch's `ImGuiConfigFlags_DockingEnable`) is off unless the root asks for it: `ApplicationWindow { docking = true }`,
+read at every load like `viewports` and applied by `platform::Window` at the next `beginFrame`; without the feature
+linked that is an error naming the feature, and docking stays off. Then [`Window`](elements.md#window)s dock onto each other and into
 [`DockSpace`](elements.md#dockspace)s. imlui's own top-level windows (the `ApplicationWindow`, the error overlay, the
 modal drawer, the snackbars) are `NoDocking`.
 
-- **Names.** A DockSpace's `name` and its `layout`'s area names share one app-wide name space (`imlui.ui.docking`).
+- **Names.** A DockSpace's `name` and its `layout`'s area names share one app-wide name space (`imlui.features.docking.docking`).
   The dock space's ImGui ID is hashed from its name alone, not the ID stack. Every frame it renders, a DockSpace
   publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up.
 - **Layout.** On its first render (an element made by a reload too) and after `resetLayout()`, a DockSpace builds its
   `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows),
   `DockBuilderSetNodeSize`, one `DockBuilderSplitNode` per split, `DockBuilderFinish`. Each build has a new
   *generation*.
-- **Docking a Window.** A `Window` with `dock` calls `SetNextWindowDockID` when its area's generation isn't the one it
+- **Docking a Window.** `Window` is the core's and doesn't import the feature: it asks a `WindowDock`
+  (`imlui.ui.window_docking`) for the node to dock into before its `Begin`, for the pane it lies on when docked and to
+  install the look; each Window makes its own from a factory the feature sets when it registers its types
+  (`imlui.features.docking.window_dock`), and has none without the feature (its `dock` is then warned about once). A
+  `Window` with `dock` calls `SetNextWindowDockID` when its area's generation isn't the one it
   last docked at, so it docks once per build and the user may move it afterwards. On that frame it sets no position
   (ImGui undocks a window whose position is set). ImGui undocks a window submitted before its dock space's host
   window, so a `Window` whose DockSpace hasn't rendered yet in the frame (an area found from the last frame only)
@@ -811,12 +818,12 @@ modal drawer, the snackbars) are `NoDocking`.
 - **Saving.** There is no `imgui.ini` (`IniFilename` is null, and imlui's windows are `NoSavedSettings`): ImGui saves
   nothing, and each start builds `layout` again unless the app saves the arrangement itself, from Lua.
   `DockSpace:saveLayout()` walks the dock node tree into imlui's own form, the `layout` prop's extended with each
-  area's windows (`imlui.ui.dock_layout`: `{ area, windows, selected }` leaves, a root `floating` list), rather than
+  area's windows (`imlui.features.docking.dock_layout`: `{ area, windows, selected }` leaves, a root `floating` list), rather than
   ImGui's ini section: that keys windows and nodes by ImGui IDs (hashes of scope paths, not names an app can read or
   keep stable across versions), stores nothing for `NoSavedSettings` windows, and isn't the form `layout` takes.
   Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
   is the first child's share of the size less the separator, as the build divides it. Windows are named by their
-  `layoutName`, else their `title`: every `Window` names itself to `imlui.ui.docking` while it lives (`nameWindow`:
+  `layoutName`, else their `title`: every `Window` names itself to `imlui.features.docking.docking` while it lives (`nameWindow`:
   that name, its ImGui window ID, its `dock`; a `layoutName` another window named itself by on the same frame is refused and reported; one that didn't, closed or dropped from the tree and not collected yet, loses it to the new window), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
   leaf's tab bar. The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
   parser of literals (no Lua runs). `loadLayout` builds it like `layout`, and the leaves' windows become *places*:
@@ -826,8 +833,8 @@ modal drawer, the snackbars) are `NoDocking`.
   to the central node. `onLayoutChanged` compares the text each frame with the last one told; a change waits for the
   left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it.
 - **Look.** ImGui lays the areas out, moves the splitters and handles the tabs (clicks, drags, reordering,
-  undocking, the drop preview); the look is the skin's (`Skin::dockChrome`, `dockTab`, `dockFloatingFrame`, see
-  [Theming](theming.md#docking)), drawn by `imlui.ui.dock_chrome`. ImGui's own drawing of a dock host is made
+  undocking, the drop preview); the look is the skin's dock look (`docking::DockLook`: `chrome`, `tab`,
+  `floatingFrame`, a feature look; see [Theming](theming.md#docking)), drawn by `imlui.features.docking.dock_chrome`. ImGui's own drawing of a dock host is made
   transparent: `hostColors` (the tab bar row's `TitleBg*`, the splitters' `Border`, `ResizeGripHovered`/`Active` and
   the `WindowBg` under them, the tab bar's line, `DockingEmptyBg`, `NavCursor`, a close button's `ButtonHovered`/
   `Active`; `TabBarBorderSize` 0) are pushed transparent around `ImGui::DockSpace()`, and swapped into the style
@@ -840,7 +847,7 @@ modal drawer, the snackbars) are `NoDocking`.
   visible root node it draws into the host window's draw list, which ImGui keeps split in two channels until it
   renders: into the background channel a floating group's background (a DockSpace's, when the skin's `dockSpace` is set) and each visible leaf's pane (marking the
   node's background drawn, so ImGui adds none at the end of the frame), into the foreground one a floating group's
-  frame, each tab bar's divider, its tabs (`Skin::dockTab`, from the tab bar's `Tabs`, `BarRect`, `ScrollingAnim`,
+  frame, each tab bar's divider, its tabs (`DockLook::tab`, from the tab bar's `Tabs`, `BarRect`, `ScrollingAnim`,
   `VisibleTabContentsId`, and the hovered, active and nav IDs, the close button's ID being ImGui's `#CLOSE` seeded with the
   window's) and the selected tab's indicator (its ends animated relative to the tab bar, so it slides between tabs),
   and a hovered (after ImGui's 0.04 s) or dragged splitter's handle (the splitter's ID is ImGui's: `##Splitter`
@@ -2009,11 +2016,10 @@ Elements don't draw their controls themselves. They call the **active skin**: `s
 | Lists and menus | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem` (`MenuItemOptions`), `beginMenu`/`endMenu` (menu-bar menus and submenus), `beginSplitMenu` (a `split` submenu's row, `SplitMenuResult`; `endMenu` after it), `beginAnchoredMenu`/`endAnchoredMenu` (a `menu` prop's dropdown) |
 | Navigation | `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `navigationBarSize` (the NavigationBar's container), `beginModalDrawer`/`endModalDrawer` |
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
-| Others | `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize` (a `Divider` with `vertical`), `tableHeaderCell`, `tableCell`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
+| Others | `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize` (a `Divider` with `vertical`), `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); `MaterialSkin`'s forwards make them the `md::` widgets' tokens for the call |
 | Focus | `focusRing(dl, a, b, radius)`: the focus indicator the renderer draws around an element with a pointer prop (Material's ring, Fluent's `drawFocusRect`) |
-| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming`, `dialogActionsChrome` ([Element chrome](extending.md#element-chrome)) |
-| Docking | `dockChrome`, `dockTab`, `dockFloatingFrame`: the dock areas' panes, tabs and splitter handles ([Docking](#docking)) |
+| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `separatorTextColor`, `linkColor`, `snackbarTiming`, `dialogActionsChrome` ([Element chrome](extending.md#element-chrome)) |
 
 The engine's error overlay draws its buttons through the skin too.
 
@@ -2474,8 +2480,7 @@ cleanly:
 |---|---|
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize`, `refreshIndicator`/`refreshIndicatorSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
 | (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize` (the module `inputs`; its `fluent::colorField` and the module `calendar` are drawn by the `colorpicker` and `calendar` features' Fluent looks) |
-| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`, `tableHeaderCell`, `tableCell`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
-| (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
+| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
 
 **Steps for one control family** (say the checkbox and radio, in group A):
 
@@ -2564,8 +2569,9 @@ A **feature** is one of imlui's larger parts that a program links only when it n
 `FEATURES` has the core alone, which is not an error. It is the add-on pattern of the skins and icon packs ([Add-on
 skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `charts` (the `Plot` element and its looks),
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
-`calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks) and `colorpicker` (`ColorPicker` and its looks);
-the [roadmap](roadmap.md) lists the next.
+`calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
+`table` (`Table`, `TreeNode`, their looks) and `docking` (`DockSpace`, a Window's docking, the dock looks); the
+[roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -2657,7 +2663,11 @@ each program's types after the built-ins (`registerLinkedFeatureTypes`, called b
 harness), so the generated LuaLS `types.lua` lists them only for a program that links the feature; its Lua part
 defines the DSL names (`ui.Plot = ui.element("Plot")`), and its `NAMES` (`imlui_feature(charts ... NAMES Plot)`) make each a "not linked"
 stub elsewhere. `charts` is the first: `Plot` moved out of the built-ins into `src/imlui/features/charts/`; the
-`calendar` and `colorpicker` features followed (`src/imlui/features/calendar/`, `src/imlui/features/colorpicker/`).
+`calendar` and `colorpicker` features followed (`src/imlui/features/calendar/`, `src/imlui/features/colorpicker/`),
+then `Table` and `TreeNode` into `features/table/` and `DockSpace` into `features/docking/`. A core element may hand
+part of its work to a feature through a hook the core declares and the feature fills when it registers its types:
+`Window` docks through `imlui.ui.window_docking` (a `WindowDock` per Window from a factory the docking feature sets),
+and has no docking without it.
 
 **Looks.** A feature with controls draws them through a skin interface of its own, a *look* (a `FeatureLook`
 subclass: `charts::ChartLook` with `chart`, `chartSize`, `drawOutset` and `tokenDefaults`), never through `Skin`, so
@@ -2681,6 +2691,19 @@ The charts' modules: `imlui.features.charts.look` (`ChartOptions`, `ChartTokens`
 `chartAxis`, `chartLabel`), `.neutral` (`NeutralChartLook`, `chartLook()`: the active skin's look), `.plot` (the
 `Plot` element), `.looks.material` (`MaterialChartLook`) and `.looks.fluent` (`FluentChartLook`), `.linked` (the
 entry).
+
+The table's: `imlui.features.table.look` (`TableHeaderOptions`, `TableChrome`, `TableLook`: `chrome`, `headerCell`,
+`cell`), `.text` (`tableText`, the cell text the looks share: aligned, cut with an ellipsis, a sort arrow), `.neutral`
+(`NeutralTableLook`: rows as tall as the skin's list rows, `tableLook()`), `.table` (the `Table` element), `.tree_node`
+(`TreeNode`), `.sort_key` (`SortKey`, `compareKeys`: the order a `Table` sorts by), `.looks.material`,
+`.looks.fluent`, `.linked`. Its Lua part holds `ui.Table`'s column cells (the core's `ListView` functions it uses are
+on `dsl`: `listCount`, `listRange`, ...; a container's model prop and delegate are `__modelProp` and `__cells`).
+
+The docking's: `imlui.features.docking.look` (`DockChrome`, `DockTab`, `DockLook`: `chrome`, `tab`,
+`floatingFrame`), `.neutral` (`NeutralDockLook`: panes of the skin's Window surface, the skin's focus ring,
+`dockLook()`), `.docking` (the named areas), `.dock_layout` (`DockLayout`), `.dock_chrome` (the pass),
+`.dock_space` (the `DockSpace` element), `.window_dock` (a Window's `WindowDock`), `.looks.material`,
+`.looks.fluent`, `.linked`. ImGui's docking code itself is in every program: it is compiled into `imgui.cpp`.
 
 A look's **tokens** are the feature's (`LinkedFeature::tokens`: `charts.lineWidth`, `charts.areaOpacity`,
 `charts.barRadius`), registered with the theme while the feature is linked (`registerFeatureTokens`): a theme's and a
@@ -2963,7 +2986,6 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 | `imlui.widgets.card` | `beginCard(id, CardStyle, width, padding, height)` (the card's window in a skin's fill, corner radius and border; asks for the frame an auto-height card fits its content on), `endCard`, `cardSize`, `lastCardHeight`, `cardDepth`/`restoreCardDepth` |
 | `imlui.widgets.dialog` | What every skin's dialog shares: `beginModal` (open, center, size limits; the modal never scrolls itself: no scrollbar, no wheel, its scroll held at 0), `modalMaxHeight` (90% of the work area), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first), `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles), `endDialog` |
 | `imlui.widgets.snackbar` | `snackbarWidth`, `snackbarLines` |
-| `imlui.widgets.table` | `tableText` (`TableCellText`: the text's place, its ellipsis, the sort arrow), what every skin's table cells draw with |
 | `imlui.widgets` | Umbrella: `export import` of the core's widget modules above (and `imlui.text.text`, `text_span`, `markdown`, `rich_text`) |
 
 ### Material skin (`src/imlui/skin/material/`)
@@ -3000,7 +3022,6 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.card` | `beginCard(id, CardVariant, ...)`: the variant's fill, border and elevation shadow over `widgets::beginCard` |
 | `imlui.skin.material.dialog` | `beginDialog` |
 | `imlui.skin.material.snackbar` | `snackbar` |
-| `imlui.skin.material.table` | `tableHeaderCell`, `tableCell` |
 | `imlui.skin.material.divider` | `tooltip`, `divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` |
 
 ### Skin (`src/imlui/skin/`)
@@ -3035,9 +3056,8 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.fluent.segmented` | `fluent::segmented`, `segmentedSize` (joined v9 ToggleButtons, the selection marked with a TabList indicator); `segmentColors` (+ `SegmentColors`), `segmentIndicatorThickness`, `segmentIndicatorInset` |
 | `imlui.skin.fluent.slider` | `fluent::slider`, `sliderSize`, `sliderThumbDp`, `sliderRailDp` (v9's Slider; the core's format check and snapping, `imlui.widgets.slider`) |
 | `imlui.skin.fluent.progress` | `fluent::progress`, `circularProgress` and their sizes (v9's ProgressBar, Spinner); `refreshIndicator`/`refreshIndicatorSize` (pull to refresh: v9's tiny Spinner on a disc) |
-| `imlui.skin.fluent.dock` | Fluent's dock look (group D of `fluent_skin`, its own section): `fluent::dockChrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `dockTab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `dockFloatingFrame` (`shadow28`), `dockHandleLength`, `dockHandleActiveLength` |
 | `imlui.skin.fluent.caption_buttons` | Fluent's TitleBar (group C): `fluent::titleBarChrome` (a 32dp bar), `captionButton` (Windows 11's caption buttons, the glyphs drawn as lines), `captionButtonWidth`, `captionGlyph`, `captionCloseRed` |
-| `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
+| `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `separatorTextColor`, `linkColor`, `brokenImage` (the Table's chrome is the table feature's Fluent look) |
 | `imlui.skin.fluent.inputs` | Fluent's inputs (group B, v9's Field with an Input, Textarea, SpinButton or Dropdown): `fluent::textField`, `spinBox`, `dropdown`, `colorField` and their sizes; `headerHeight`, `descriptionHeight`, `flyoutRowHeight`, `spinButtonWidth`, the focus underline (`underlineProgress`, `underlineSpan`, `underlineGrowSeconds`, `underlineShrinkSeconds`) and the Fluent constants without a token (`innerButtonMargin`, `flyoutGap`, `listboxPadding`, `listboxRowGap`, `swatchInset`, `pickerPadding`, `pickerWidth`). The combo box and the color field open `common`'s flyout; privately, the listbox rows (`listboxRow`: v9's Option) and the spin buttons |
 | `imlui.skin.fluent.calendar` | The calendar feature's Fluent look draws with it: `fluent::calendar`, `calendarSize`, `datePopup` (v9's Calendar and DatePicker), `timePopup` (v9's TimePicker), `defaultTimeStep` |
 | `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (Fluent 2's AccordionHeader) |
@@ -3051,7 +3071,6 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel`, `toastIntentIcon`, `toastIntentColor` (Fluent 2's Toast: v9's ToastTitle / ToastBody and intents) |
 | `imlui.skin.fluent.tooltip` | `fluent::tooltip`, `tooltipColors` (+ `TooltipColors`) (Fluent 2's Tooltip, `normal` and `inverted`) |
 | `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
-| `imlui.skin.fluent.table` | `fluent::tableHeaderCell`, `tableCell` |
 
 ### Runtime (`src/imlui/runtime/`)
 
@@ -3091,9 +3110,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 
 | Module | Purpose |
 |---|---|
-| `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
-| `imlui.ui.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
-| `imlui.ui.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), written and read as text (`writeDockLayout`, `readDockLayoutText`: a parser of Lua literals, no code runs), `LuaConvert<DockLayout>` (a table or the text) and `DockLayoutText` (pushed as the table) |
+| `imlui.ui.window_docking` | What a `Window` asks of the docking feature (namespace `imlui::window_docking`): `WindowInfo`, `WindowDock` (`beforeBegin`: names the window for saved layouts and returns the node to dock into; `nodeNow`; `installChrome`; `pane`), `setFactory` (the feature's, set when it registers its types) and `make` (null without the feature) |
 | `imlui.ui.text_span` | `LuaConvert<text::TextSpan>`: a part of a `Text`'s `spans` (a string or a table), compared in place |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `outOfReach` (the same without the focus search's exemption: `ListView`'s range), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
 | `imlui.ui.radio_peers` | `inRadioGroup`, `uncheckRadioPeers`: the `RadioButton`s and `MenuItem`s sharing a Lua-side `group` (the member set the DSL puts in `__radioGroup`) |
@@ -3109,10 +3126,9 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.stack_layout` | The stack layout, free functions over a `Renderer`: `renderStack(renderer, node[, spacing[, flow]])` (children top to bottom, the `spacing` gap, placed by `align` in the box, its intrinsic width or the widest child of the last frame; children out of view culled, `StackFlow`: a `height` of the stack's own distributed by `justify`), `stackSize(renderer, node, maxWidth[, spacing])` (the size it takes, from the children's intrinsic sizes), `stackAlign(node)`. `Frame::renderStack` and `Frame::stackSize` reach them through the `RenderHost`; `stackLayout()` gives both as a `Renderer::StackLayout`, which whoever makes a `Renderer` passes to its constructor (the `Engine`, `imlui::testing::HeadlessFrame`), since the `Renderer` can't import this module |
 | `imlui.ui.pointer_props` | `PointerProps`: the common pointer props the `Renderer` applies after a visual element's group: `trackHover` (`hovered`, `onHoverChanged`), `notePress` (which element a press of the primary button goes to: the innermost), `trackPress` (the press item: `pressed`, `onPressedChanged`, a common `onClicked`; the focus ring), `releaseUnseenPress` (an element left pressed that stopped rendering), the function bindings' last states (`renderer.tracked` in the cache registry) |
 | `imlui.ui.delegates` | The calls to the Lua side's built delegates (namespace `imlui::delegates`), shared by `ListView` and `Table`: `count` (`__count`), `pushRange` (`__range`) |
-| `imlui.ui.sort_key` | `SortKey` (a row's value, made comparable) and `compareKeys`: the order a `Table` sorts by |
 | `imlui.ui.drag_drop` | `DragDrop`: the common drag and drop props (`dragValue`, `onDropped`, ...), see [How the common props work](#how-the-common-props-work): `beginFrame`, `track`, `finishFrame`, its distances and times (`startDp`, `touchHoldSeconds`, `scrollEdgeDp`, `scrollSpeedDp`) |
 | `imlui.ui.tracked_states` | `TrackedStates`: writes an opt-in two-way bool the renderer keeps (`hovered`, `pressed`, `dropHovered`, `dragging`) when it changes, also for function bindings |
-| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
+| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
 
@@ -3260,6 +3276,39 @@ features](#optional-features)).
 | `imlui.features.notifications.platform` | The OS's notifications (see [Lua API: Notifications](lua-api.md#notifications)), the cross-platform subset: `initialize(AppIdentity, TapHandler)` (the app's id, name, icon PNG and storage folder; the handler may be called on any thread), `shutdown`, `availability()` (`Available`, `Blocked`, `Unavailable`), `show(Notification)` (a tag, a title, a text; the same tag replaces), `cancel(tag)`, `dropConnection()` (tests: Linux's connection drops). One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp`, `android.cpp`, `linux.cpp` (`org.freedesktop.Notifications` over D-Bus, `libdbus-1.so.3` loaded with `SDL_LoadObject`; one private connection owned by a thread of its own: `show` and `cancel` queue a request and the main thread never waits on the bus, the calls go out without waiting and their replies (5 s each) are matched by serial in the thread's `poll()`; no bus, no server or a dropped connection is `Unavailable`, tried again after 1 s, then twice as long each time up to 60 s; `shutdown` sends what is queued if the connection is ready within 1 s; the server's ids to the tags in `notifications.linuxIds` (cap)), `other.cpp` (unavailable). Namespace `imlui::platform::notifications` |
 | `imlui.features.notifications.lua_functions` | `luaFunctions()`: the feature's functions in `imlui.native` (`notify`, `cancelNotification`, `notificationTaps`, `injectNotifications`, `injectNotificationTap`, `shownNotifications`) |
 | `imlui.features.notifications.linked` | The entry, `imlui::notifications::linkedFeature` (a `LinkedFeature`): its functions and its hooks (a new Lua state clears the injected platform, the Engine's shutdown and icon, the `notifications` permission blocked on Windows, its files), defined in `linked.cpp` |
+
+### Table feature (`src/imlui/features/table/`, target `imlui::feature_table`)
+
+Not in `imlui_core`: linked only by a program that names `table` in its `FEATURES` ([Optional
+features](#optional-features)).
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.table.sort_key` | `SortKey` (a row's value, made comparable) and `compareKeys`: the order a `Table` sorts by |
+| `imlui.features.table.text` | `tableText` (`TableCellText`: the text's place, its ellipsis, the sort arrow), what every skin's table cells draw with |
+| `imlui.features.table.look` | `TableHeaderOptions`, `TableChrome` (the rules, the selected row, the padding, the header and row heights), `TableLook` (`chrome`, `headerCell`, `cell`): a skin's table look |
+| `imlui.features.table.neutral` | `NeutralTableLook` (drawn through the skin's list rows, its scheme and the shared tokens), `tableLook()` (the active skin's look), `tableLookOf(skin)` |
+| `imlui.features.table.table`, `.tree_node` | The `Table` and `TreeNode` elements |
+| `imlui.features.table.looks.material`, `.looks.fluent` | `MaterialTableLook`, `FluentTableLook`: Material 3's data table, Fluent 2's Table (targets `imlui_feature_table_look_material`, `_fluent`) |
+| `imlui.features.table.linked` | The entry, `imlui::table::linkedFeature`: the types, the kit's table, the files (its Lua part, `ui.Table`'s cells; its definitions, `TableColumn`) |
+
+### Docking feature (`src/imlui/features/docking/`, target `imlui::feature_docking`)
+
+Not in `imlui_core`: linked only by a program that names `docking` in its `FEATURES`. ImGui's docking code is in
+every program (`imgui.cpp`).
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
+| `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), written and read as text (`writeDockLayout`, `readDockLayoutText`: a parser of Lua literals, no code runs), `LuaConvert<DockLayout>` (a table or the text) and `DockLayoutText` (pushed as the table) |
+| `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
+| `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockLook` (`chrome`, `tab`, `floatingFrame`): a skin's dock look |
+| `imlui.features.docking.neutral` | `NeutralDockLook` (panes of the skin's Window surface, its focus ring, scheme roles and the shared tokens), `dockLook()`, `dockLookOf(skin)` |
+| `imlui.features.docking.dock_space` | The `DockSpace` element |
+| `imlui.features.docking.window_dock` | `makeWindowDock`: a Window's `WindowDock` (`imlui.ui.window_docking`), its docking state and the order checks |
+| `imlui.features.docking.looks.fluent` | Fluent's dock look (`FluentDockLook`, target `imlui_feature_docking_look_fluent`): `chrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `tab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `floatingFrame` (`shadow28`), `fluentDockHandleLength`, `fluentDockHandleActiveLength` |
+| `imlui.features.docking.looks.material` | `MaterialDockLook` (target `imlui_feature_docking_look_material`): Material 3's pane layout |
+| `imlui.features.docking.linked` | The entry, `imlui::docking::linkedFeature`: `DockSpace` and the Windows' factory, the kit's dock tabs and floating frame, the files (its Lua part, its definitions file) |
 
 ### Generated and tool modules
 

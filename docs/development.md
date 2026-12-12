@@ -611,16 +611,20 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     backend, and the Lua functions), `imlui_feature_filedialogs_tests`, `imlui_feature_markdown_tests`,
     `imlui_feature_calendar_tests` and `imlui_feature_colorpicker_tests` (`tests/features/calendar/`,
     `tests/features/colorpicker/`: the elements, the looks found per skin, the neutral look's calendar, popups and field
-    drawn under both skins at their sizes). A feature declared with `CONTROLS` also gets `<target>_skins`, the skin
-    test kit with the feature, so its controls run under every linked skin ([The skin test kit](#the-skin-test-kit));
-    `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own (the charts', the calendar's
-    and the color picker's Material and Fluent). `tests/CMakeLists.txt` fails the configure when one of imlui's
-    features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the other
-    tests see a full program).
+    drawn under both skins at their sizes), `imlui_feature_table_tests` (`tests/features/table/`: Table's columns,
+    sorting, selection and scrolling, TreeNode, the table looks and their chrome) and `imlui_feature_docking_tests`
+    (`tests/features/docking/`: DockSpace's layouts, saved layouts and persistence, Windows docking through the
+    feature, the dock look's pass, the dock looks). A feature declared with `CONTROLS` also gets `<target>_skins`, the
+    skin test kit with the feature, so its controls run under every linked skin ([The skin test
+    kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
+    (the charts', the calendar's, the color picker's, the table's and the docking's Material and Fluent).
+    `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test program or is missing from
+    `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
-    files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker` or `ColorPicker` type (but `dateLocale()` works), each
-    known feature's Lua name raising the "isn't linked in this program" error at the
+    files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode` or `DockSpace` type
+    (but `dateLocale()` works), a `Window` with `dock` floating, each known feature's Lua name raising the "isn't
+    linked in this program" error at the
     caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
     with that token ignored.
   - **Imports.** `FeatureIsolation` (in `imlui_tests`, `tests/feature_isolation_test.cpp`) reads every source under
@@ -628,10 +632,11 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
-    `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`; for audio also miniaudio and SDL's audio)
-    fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own test
-    program's map (so the check can't pass by matching nothing). The calendar's namespace is the core date model's
-    (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each ABI spells them.
+    `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`; for audio also
+    miniaudio and SDL's audio) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
+    the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
+    ABI spells them.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -883,8 +888,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
 - **States** (`States`, `Dialogs`, `Menus`, `Overlays`): each control hovered, pressed, clicked, focused by Tab and
   disabled under the mouse, checked and not, in light and dark, through ImGui's input events; dialogs and drawers
   closed, opening, open and closed by Escape; a menu bar's menu with its submenus, an anchored menu; snackbars (one's
-  action hovered and pressed), tooltips (shown, their button hovered past ImGui's delay, in each appearance), table
-  cells, a broken image, dock tabs in each state and a floating dock frame.
+  action hovered and pressed), tooltips (shown, their button hovered past ImGui's delay, in each appearance) and
+  a broken image (the table's cells and the dock tabs and frame are their features' controls, drawn in every check).
 - **ChromeQueries**: every chrome query, the tokens and `drawOutset()` give finite, non-negative sizes and colors in
   range, in light and dark, at each preset.
 - **Icons** (and the end of every check): each name `Skin::iconNames()` lists is in the skin's own pack (its design's

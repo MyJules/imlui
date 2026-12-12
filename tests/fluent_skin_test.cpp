@@ -515,12 +515,6 @@ TEST_F(FluentSkinTest, MaterialChromeIsTheElementsOldLook) {
         EXPECT_FLOAT_EQ(bar.height, dp(height)) << name;
         EXPECT_EQ(bar.title, s.onSurface);
     }
-    const Skin::TableChrome table = material.tableChrome();
-    EXPECT_EQ(table.border, s.outlineVariant);
-    EXPECT_EQ(table.header, s.secondaryContainer);
-    EXPECT_EQ(table.selectedText, s.onSecondaryContainer);
-    EXPECT_FLOAT_EQ(table.cellPaddingX, dp(16));
-    EXPECT_FLOAT_EQ(table.headerHeight, dp(56));
     EXPECT_EQ(material.separatorTextColor(), s.onSurfaceVariant);
     EXPECT_EQ(material.linkColor(), std::nullopt);
 }

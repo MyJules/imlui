@@ -16,7 +16,6 @@ import imlui.ui.elements.column;
 import imlui.ui.elements.combo_box;
 import imlui.ui.elements.dialog;
 import imlui.ui.elements.divider;
-import imlui.ui.elements.dock_space;
 import imlui.ui.elements.grid;
 import imlui.ui.elements.icon;
 import imlui.ui.elements.icon_button;
@@ -51,14 +50,12 @@ import imlui.ui.elements.spin_box;
 import imlui.ui.elements.switch_toggle;
 import imlui.ui.elements.tab;
 import imlui.ui.elements.tab_bar;
-import imlui.ui.elements.table;
 import imlui.ui.elements.text;
 import imlui.ui.elements.text_area;
 import imlui.ui.elements.text_field;
 import imlui.ui.elements.timer;
 import imlui.ui.elements.title_bar;
 import imlui.ui.elements.top_app_bar;
-import imlui.ui.elements.tree_node;
 import imlui.ui.elements.window;
 
 export namespace imlui {
@@ -77,7 +74,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     // Windows and overlays
     types.registerType<ApplicationWindow>("ApplicationWindow");
     types.registerType<Window>("Window");
-    types.registerType<DockSpace>("DockSpace");
     types.registerType<Dialog>("Dialog");
     types.registerType<Snackbar>("Snackbar");
     types.registerType<ImGuiDemo>("ImGuiDemo");
@@ -95,7 +91,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<Tab>("Tab"); // rendered by TabBar; a stray Tab renders its content inline
     types.registerType<Section>("Section");
     types.registerType<Section>("Expander");
-    types.registerType<TreeNode>("TreeNode");
     // Implemented on the Lua side (`__inline`, `__children`): parents splice their children in, so these only
     // render themselves as the root element.
     types.registerType<InlineContainer>("Repeater");
@@ -149,7 +144,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<ProgressBar>("ProgressBar");
     types.registerType<CircularProgress>("CircularProgress");
     types.registerType<BusyIndicator>("BusyIndicator");
-    types.registerType<Table>("Table");
     types.registerType<Canvas>("Canvas");
 
     // Non-visual

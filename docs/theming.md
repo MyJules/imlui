@@ -392,10 +392,12 @@ Every control is Fluent-drawn:
 ### Docking
 
 The areas `Window`s dock into (a `DockSpace`'s, and a floating group of docked windows) and their tab bars are the
-skin's too: `Skin::dockChrome()` gives the look (the pane's color and corners, the floating group's background, the
-divider under a tab bar, the selected tab's indicator, the splitter handle), `Skin::dockTab()` draws a tab (its state
-layer, label, close button and focus ring) and `Skin::dockFloatingFrame()` what sets a floating group apart (its
-outline or shadow). ImGui still lays the areas out, moves the splitters and handles the tabs (clicks, drags,
+skin's too, through its look of the `docking` [feature](getting-started.md#optional-features) (`docking::DockLook`,
+[Feature looks](extending.md#feature-looks)): `chrome()` gives the look (the pane's color and corners, the floating
+group's background, the divider under a tab bar, the selected tab's indicator, the splitter handle), `tab()` draws a
+tab (its state layer, label, close button and focus ring) and `floatingFrame()` what sets a floating group apart (its
+outline or shadow). A skin without a dock look of its own (nor a base with one) draws the neutral look: panes of its
+Window surface, its tabs' roles and its own focus ring. ImGui still lays the areas out, moves the splitters and handles the tabs (clicks, drags,
 reordering, undocking); imlui makes its own drawing of them transparent and draws the skin's look over it at the end
 of each frame (see [Architecture](architecture.md#docking)). The gap between areas is ImGui's `DockingSeparatorSize`,
 the theme's `spacing` (8dp) under both designs. Under Material nothing is drawn in it, so it shows what is under the

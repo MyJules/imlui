@@ -55,12 +55,8 @@ import imlui.skin.fluent.bottom_sheet;
 import imlui.skin.fluent.dialog;
 import imlui.skin.fluent.divider;
 import imlui.skin.fluent.snackbar;
-import imlui.skin.fluent.table;
 import imlui.skin.fluent.tooltip;
 // ---- end (C) imports
-// ---- (D) docking: imports
-import imlui.skin.fluent.dock;
-// ---- end (D) imports
 
 export namespace imlui {
 
@@ -131,7 +127,7 @@ public:
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
     // listItem, expander, menuItem, beginMenu/beginSplitMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs,
     // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer,
-    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell;
+    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider;
     // the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -187,22 +183,13 @@ public:
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
     void verticalDivider(float insetTop, float insetBottom, float height) const override;
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
-    void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
-    void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
     [[nodiscard]] TitleBarChrome titleBarChrome() const override;
     bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const override;
-    [[nodiscard]] TableChrome tableChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
     // ======== end (C) ========
-
-    // ======== (D) docking: the dock areas and their tab bars ========
-    [[nodiscard]] DockChrome dockChrome() const override;
-    void dockTab(ImDrawList* dl, const DockTab& tab) const override;
-    void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
-    // ======== end (D) ========
 };
 
 } // namespace imlui
@@ -397,12 +384,6 @@ void FluentSkin::verticalDivider(float insetTop, float insetBottom, float height
     fluent::verticalDivider(look(), insetTop, insetBottom, height);
 }
 ImVec2 FluentSkin::verticalDividerSize(float height) const { return fluent::verticalDividerSize(look(), height); }
-void FluentSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
-    fluent::tableHeaderCell(look(), text, rowH, o);
-}
-void FluentSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
-    fluent::tableCell(look(), text, rowH, color, align);
-}
 void FluentSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const { fluent::brokenImage(look(), a, b, radius); }
 Skin::TitleBarChrome FluentSkin::titleBarChrome() const { return fluent::titleBarChrome(look()); }
 bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const {
@@ -411,17 +392,8 @@ bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, 
 Skin::TopAppBarChrome FluentSkin::topAppBarChrome(TopAppBarVariant variant) const {
     return fluent::topAppBarChrome(look(), variant);
 }
-Skin::TableChrome FluentSkin::tableChrome() const { return fluent::tableChrome(look()); }
 Color FluentSkin::separatorTextColor() const { return fluent::separatorTextColor(look()); }
 std::optional<Color> FluentSkin::linkColor() const { return fluent::linkColor(look()); }
 // ======== end (C) ========
-
-// ======== (D) docking ========
-Skin::DockChrome FluentSkin::dockChrome() const { return fluent::dockChrome(look()); }
-void FluentSkin::dockTab(ImDrawList* dl, const DockTab& tab) const { fluent::dockTab(look(), dl, tab); }
-void FluentSkin::dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
-    fluent::dockFloatingFrame(look(), dl, a, b, radius);
-}
-// ======== end (D) ========
 
 } // namespace imlui

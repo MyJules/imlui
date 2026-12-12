@@ -1,8 +1,8 @@
-// The dock look (imlui.ui.dock_chrome, Skin::dockChrome / dockTab): Material's and Fluent's metrics, the ImGui style
-// under them (an 8dp gap, no overline, no close-all button), and through the headless frame harness what the pass
-// draws: a pane per area, ImGui's tabs made transparent and drawn by the skin, the selected tab's indicator along the
-// bottom of its tab, nothing in the gaps (the background shows), a hovered splitter's handle, and a window's tab the
-// skin's from the frame after it docks.
+// The docking feature's dock look (imlui.features.docking.dock_chrome, the skins' DockLooks): Material's and Fluent's
+// metrics, the ImGui style under them (an 8dp gap, no overline, no close-all button), and through the headless frame
+// harness what the pass draws: a pane per area, ImGui's tabs made transparent and drawn by the look, the selected tab's
+// indicator along the bottom of its tab, nothing in the gaps (the background shows), a hovered splitter's handle, and a
+// window's tab the look's from the frame after it docks.
 #include <gtest/gtest.h>
 
 import std;
@@ -16,8 +16,10 @@ import imlui.skin.fluent;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.theme;
-import imlui.ui.dock_chrome;
-import imlui.ui.elements.dock_space;
+import imlui.features.docking.dock_chrome;
+import imlui.features.docking.dock_space;
+import imlui.features.docking.look;
+import imlui.features.docking.neutral;
 import imlui.ui.elements.window;
 import imlui.test.headless_frame;
 
@@ -68,7 +70,7 @@ constexpr std::string_view editor = R"(
 
 TEST_F(DockChromeTest, MaterialIsThePaneLayout) {
     useDesign("material", true);
-    const Skin::DockChrome c = skin().dockChrome();
+    const docking::DockChrome c = docking::dockLook().chrome();
     const Scheme& s = theme().scheme;
     EXPECT_TRUE(sameColor(c.pane, s.surfaceContainerLow)); // a Window's background
     EXPECT_TRUE(sameColor(c.pane, skin().windowChrome().background));
@@ -89,7 +91,7 @@ TEST_F(DockChromeTest, MaterialIsThePaneLayout) {
 
 TEST_F(DockChromeTest, FluentIsATabListOnPanes) {
     useDesign("fluent", false);
-    const Skin::DockChrome c = skin().dockChrome();
+    const docking::DockChrome c = docking::dockLook().chrome();
     const fluent::Colors f = fluent::colorsFor(theme());
     EXPECT_TRUE(sameColor(c.pane, f.neutralBackground1));
     EXPECT_TRUE(sameColor(c.pane, skin().windowChrome().background));
@@ -118,7 +120,7 @@ TEST_F(DockChromeTest, TheStyleHasAnEightDpGapAndNoTabOverline) {
 }
 
 TEST_F(DockChromeTest, TheIndicatorLiesAlongTheBottomOfTheTab) {
-    Skin::DockChrome c;
+    docking::DockChrome c;
     c.indicatorSize = 2.0f;
     c.indicatorInset = 0.0f;
     ImRect r = dock_chrome::indicatorRect({100, 20}, {180, 52}, c);
@@ -170,14 +172,14 @@ TEST_F(DockChromeTest, TheSkinDrawsTheTabsAndTheSelectedOnesIndicator) {
         EXPECT_TRUE(dock_chrome::drawsTab(w->ID)) << w->Name;
         EXPECT_EQ(w->DockStyle.Colors[0], 0u) << w->Name; // ImGuiWindowDockStyleCol_Text
     }
-    const Skin::DockChrome c = skin().dockChrome();
+    const docking::DockChrome c = docking::dockLook().chrome();
     const dock_chrome::AreaLook look = dock_chrome::areaLook(*side, c);
     EXPECT_FLOAT_EQ(look.pane.Min.x, side->Pos.x);
     EXPECT_FLOAT_EQ(look.pane.Max.y, side->Pos.y + side->Size.y);
     ASSERT_EQ(look.tabs.size(), 2u);
-    const auto selected = std::ranges::find_if(look.tabs, [](const Skin::DockTab& t) { return t.selected; });
+    const auto selected = std::ranges::find_if(look.tabs, [](const docking::DockTab& t) { return t.selected; });
     ASSERT_NE(selected, look.tabs.end());
-    EXPECT_EQ(std::ranges::count_if(look.tabs, [](const Skin::DockTab& t) { return t.selected; }), 1);
+    EXPECT_EQ(std::ranges::count_if(look.tabs, [](const docking::DockTab& t) { return t.selected; }), 1);
     EXPECT_FALSE(selected->label.empty());
     // The tabs sit at the top of the pane, inside it.
     EXPECT_FLOAT_EQ(selected->min.y, side->Pos.y);
@@ -263,7 +265,7 @@ TEST_F(DockChromeTest, AHoveredSplitterShowsItsHandle) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     // The ID the pass computes is the one ImGui hovers.
     EXPECT_EQ(g.HoveredId, dock_chrome::splitterId(*split));
-    const Skin::DockChrome c = skin().dockChrome();
+    const docking::DockChrome c = docking::dockLook().chrome();
     const ImRect handle = dock_chrome::handleRect(*split, false, c);
     EXPECT_FLOAT_EQ(handle.GetWidth(), c.handleSize);
     EXPECT_FLOAT_EQ(handle.GetHeight(), c.handleLength);

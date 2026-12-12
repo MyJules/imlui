@@ -1,0 +1,6 @@
+---@meta imlui_feature_docking
+-- The docking feature's editor definitions (imlui_add_app's FEATURES docking): written next to imlui.lua as
+-- feature_docking.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files
+-- as imlui:/definitions/features/docking.lua. The DockSpace element's own fields and props are in types.lua, generated
+-- from the program's registered types (DockSpace among them when the feature is linked), its `layout`'s form too
+-- (`DockLayout`, `DockArea`, `DockSplit`). The feature has no Lua functions of its own to declare.

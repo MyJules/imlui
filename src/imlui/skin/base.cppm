@@ -166,15 +166,12 @@ public:
     virtual SnackbarResult snackbar(const SnackbarContent& content, float t) const = 0;
     virtual void tooltip(std::string_view s, TooltipAppearance appearance) const = 0;
 
-    // Dividers and tables
+    // Dividers
     virtual void divider(float insetStart, float insetEnd, float width) const = 0;
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const = 0;
     /// A vertical divider `height` high (the Divider element's `vertical`), inset from the top and the bottom (dp).
     virtual void verticalDivider(float insetTop, float insetBottom, float height) const = 0;
     [[nodiscard]] virtual ImVec2 verticalDividerSize(float height) const = 0;
-    virtual void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const = 0;
-    /// `align`: the text's place across the cell (0 start, 0.5 center, 1 end).
-    virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const = 0;
     /// The placeholder of an Image whose file is missing or can't be decoded, filling [a, b] (pixels) with corner
     /// radius `radius` (pixels): a container with a broken-image icon of at most 24dp. The size is the element's.
     virtual void brokenImage(ImVec2 a, ImVec2 b, float radius) const = 0;
@@ -206,17 +203,6 @@ public:
         Color scrolledBackground;
         Color title;
     };
-    /// A Table's look.
-    struct TableChrome {
-        Color border;           ///< the rules between rows (TableBorderLight and TableBorderStrong)
-        Color header;           ///< ImGuiCol_Header: the selected row's background
-        Color selectedText;     ///< the selected row's text
-        float cellPaddingX = 0; ///< pixels
-        float headerHeight = 0; ///< pixels
-        Color headerHovered;    ///< the background of a header cell that sorts, under the mouse
-        Color headerPressed;    ///< ... and pressed
-        float rowHeight = 0;    ///< the rows' height when the Table sets no `rowHeight`, pixels; 0: its 52dp
-    };
 
     /// The ApplicationWindow's background when it has no `color`; nullopt: the ImGui style's WindowBg (what the
     /// preset and the `imgui` overrides made it).
@@ -237,7 +223,6 @@ public:
     /// MaterialSkin (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under
     /// it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const = 0;
-    [[nodiscard]] virtual TableChrome tableChrome() const = 0;
     /// A Separator's label color.
     [[nodiscard]] virtual Color separatorTextColor() const = 0;
     /// A Link's text color; nullopt: the ImGui style's TextLink.
@@ -277,63 +262,6 @@ public:
     /// window has the focus; its glyph is dimmed when not. MaterialSkin: a standard icon button ("remove",
     /// "crop_square", "filter_none", "close"), its icon in onSurfaceVariant at 38% while the window is inactive.
     virtual bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const = 0;
-
-    // Docking: the look of the areas Windows dock into (ImGui's dock nodes, a DockSpace's and a floating group's) and
-    // of their tab bars. ImGui still lays them out, moves the splitters and handles the tabs; imlui.ui.dock_chrome
-    // makes ImGui's own drawing of them transparent and draws this look instead, at the end of each frame. Sizes are
-    // pixels.
-
-    /// A dock area's look.
-    struct DockChrome {
-        Color pane;             ///< an area's surface: its tab bar and its docked window lie on it
-        float paneRounding = 0; ///< the pane's corner radius
-        Color background;       ///< under a floating group's areas, its gaps
-        /// Under a DockSpace's areas, its gaps; none: they show what is under the DockSpace (the app's background).
-        std::optional<Color> dockSpace;
-        Color divider;                ///< the line along the bottom of a tab bar, the pane's width
-        float dividerSize = 0;        ///< its thickness; 0: none
-        Color indicator;              ///< the selected tab's line along the bottom of its tab
-        float indicatorSize = 0;      ///< its thickness
-        float indicatorInset = 0;     ///< how far inside the tab's sides it ends (at most a quarter of the tab)
-        float indicatorRounding = 0;  ///< its corner radius
-        Color handle;                 ///< a hovered splitter's handle: a pill in the middle of the gap
-        Color handleActive;           ///< a dragged splitter's
-        float handleSize = 0;         ///< the pill's thickness, across the gap
-        float handleLength = 0;       ///< its length along the gap, hovered
-        float handleActiveLength = 0; ///< dragged
-    };
-    /// One tab of a dock area's tab bar, as dockTab() draws it. ImGui's tab is there (it takes the clicks and drags),
-    /// drawn transparent.
-    struct DockTab {
-        ImGuiID id = 0;                   ///< the tab's ImGui ID (a key for its animations)
-        ImVec2 min, max;                  ///< the tab
-        std::string_view label;           ///< its window's title (the part ImGui shows)
-        float labelMin = 0, labelMax = 0; ///< the x range its label lies in (inside the padding, before a close button)
-        bool selected = false;            ///< the tab whose window the area shows
-        bool hovered = false;             ///< the mouse is over it (or its close button)
-        bool pressed = false;             ///< held: clicked, or being dragged
-        bool focused = false;             ///< has the keyboard focus, with ImGui's nav cursor showing
-        bool closeButton = false;         ///< its close button shows (a closable Window's tab: selected, or hovered)
-        bool closeHovered = false, closePressed = false;
-        ImVec2 closeMin, closeMax; ///< the close button (ImGui's: the font size square)
-    };
-
-    /// The dock look. MaterialSkin: Material 3's pane layout. Each area is a pane of a Window's background
-    /// (surfaceContainerLow) with the shape scale's medium corners (12dp) on the app's background, the gaps between
-    /// them (ImGui's DockingSeparatorSize, the theme's `spacing`, 8dp) just that background; secondary tabs (a 2dp
-    /// primary line under the selected tab's whole width) over a 1dp outlineVariant divider; a hovered splitter shows
-    /// a 4dp primary pill, 40dp long (48dp dragged).
-    [[nodiscard]] virtual DockChrome dockChrome() const = 0;
-    /// Draws a dock tab's look over ImGui's transparent tab, in its tab bar's draw list: what changes with its state
-    /// (a state layer, the label, the close button's glyph, a focus ring). The selected tab's indicator is drawn
-    /// after it, from dockChrome(). MaterialSkin: a secondary tab, its label in Title Small, onSurface selected and
-    /// onSurfaceVariant not, the state layer (onSurface, primary when selected) of 8% hovered and 10% pressed, the
-    /// focus ring inside the tab.
-    virtual void dockTab(ImDrawList* dl, const DockTab& tab) const = 0;
-    /// Draws what sets a floating group of dock areas (the rect [a, b], corner radius `radius`, pixels) apart from
-    /// what is under it, as a floating Window is: into its draw list, over its areas' panes (a shadow draws only
-    /// outside the rect). MaterialSkin: a floating Window's outline (windowChrome()'s border).
-    virtual void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const = 0;
 };
 
 } // namespace imlui

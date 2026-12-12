@@ -1263,6 +1263,13 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
     m_window.setViewports(viewports);
+    // Docking is the docking feature's (DockSpace, the dock look, Windows docking where a layout puts them): without
+    // it ImGui's docking stays off, so no window docks with ImGui's own look.
+    if (docking && !linkedFeature("docking")) {
+        luaui::reportError("ApplicationWindow: `docking` needs the docking feature: add it to the program's FEATURES "
+                           "(imlui_add_app(<target> ... FEATURES docking))");
+        docking = false;
+    }
     m_window.setDocking(docking);
     // Read before the window opens (openWindow), which is when it counts: switching renderers takes a new window.
     const std::optional<platform::GraphicsApi> api =

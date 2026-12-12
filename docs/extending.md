@@ -2512,14 +2512,10 @@ them too; the Material defaults are what those elements always drew:
 | `navigationRailColor()` | `NavigationRail` without `color`, a `NavigationSuite`'s rail and drawer layouts | `surface` |
 | `topAppBarChrome(variant)` (`Skin::TopAppBarChrome`: `rowHeight`, `height`, `background`, `scrolledBackground`, `title`) | `TopAppBar` | 64dp row; 64, 112 or 152dp; the current surface; `surfaceContainer` while content scrolls under it; `onSurface` |
 | `titleBarChrome()` (`Skin::TitleBarChrome`: `height`, `padding`, `button`: a caption button's size, a height of 0 for the bar's, `buttonGap`, `buttonInset`) and `captionButton(id, kind, size, active)` (draws one caption button, a `CaptionButton`, at the cursor; returns whether it was clicked; `active`: the window has the focus) | `TitleBar` | 48dp, 16dp, standard icon buttons (48dp) 4dp from the end; Fluent: 32dp, 46dp x the bar's height, Windows 11's glyphs |
-| `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 | `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
 | `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`, `divider`, `dividerSize`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions; the dividers across the dialog between content that scrolls and the title (while scrolled down) and the actions (while there is more below), `dividerSize` thick (0: none) | 24dp and 8dp, 1dp `outlineVariant` dividers (Fluent: 8dp and 8dp, v9's DIALOG_GAP; no dividers) |
-| `dockChrome()` (`Skin::DockChrome`: `pane`, `paneRounding`, `background`, `dockSpace` (a DockSpace's background; unset: what is under it shows), `divider`, `dividerSize`, `indicator`, `indicatorSize`, `indicatorInset`, `indicatorRounding`, `handle`, `handleActive`, `handleSize`, `handleLength`, `handleActiveLength`) | the dock areas (a `DockSpace`'s, a floating group's), drawn at the end of the frame (`imlui.ui.dock_chrome`) | `windowChrome().background`, `shape.medium`, the app background, no `dockSpace`, `outlineVariant` 1dp, `primary` 2dp under the whole tab, `primary` (60 % hovered) 4 x 40dp (48dp dragged) |
-| `dockTab(dl, tab)` (`Skin::DockTab`: the tab's rect, label and its room, `selected`, `hovered`, `pressed`, `focused`, the close button's rect and state) | a dock tab, over ImGui's transparent one | a secondary tab: Title Small, the state layer, the close glyph, the focus ring |
-| `dockFloatingFrame(dl, a, b, radius)` | a floating group of docked windows, over its panes | `windowChrome()`'s outline (Fluent: `shadow28`) |
 
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per
@@ -2945,7 +2941,12 @@ delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`. W
 can stay a thin adapter instead (the `calendar` and `colorpicker` features): the `md::` and `fluent::` functions stay
 in the skin's modules, called only by the look, so a program without the feature drops them at link time. A skin's
 token only that look draws names the feature (`TokenSpec::feature`), and the kit checks it where the feature is
-linked.
+linked. The table (`TableLook`:
+`chrome`, `headerCell`, `cell`) and the docking (`DockLook`: `chrome`, `tab`, `floatingFrame`) followed it too: what
+was `Skin::tableChrome`, `tableHeaderCell`, `tableCell`, `dockChrome`, `dockTab` and `dockFloatingFrame` is now each
+feature's look, so a skin that overrode them derives from `MaterialTableLook` / `MaterialDockLook` (or Fluent's) and
+registers the look instead. A core element that needs a feature (`Window` docking) reaches it through a hook the core
+declares and the feature fills when it registers its types (`imlui.ui.window_docking`).
 
 The feature looks imlui ships:
 
@@ -2954,6 +2955,8 @@ The feature looks imlui ships:
 | `charts` | `charts::ChartLook` | `Plot` |
 | `calendar` | `calendar::CalendarLook` (`calendar`, `calendarSize`, `datePopup`, `timePopup`, `pickerChrome`) | `Calendar`; `DatePicker`'s and `TimePicker`'s popups and icons |
 | `colorpicker` | `colorpicker::ColorFieldLook` (`colorField`, `colorFieldSize`) | `ColorPicker` |
+| `table` | `table::TableLook` (`chrome`, `headerCell`, `cell`) | `Table`, `TreeNode` |
+| `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`) | `DockSpace` and docked `Window`s |
 
 ## The built-ins as examples
 

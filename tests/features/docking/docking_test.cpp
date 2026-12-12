@@ -1,6 +1,6 @@
-// Docking through the headless frame harness: DockSpace builds its `layout` into dock nodes of the right sizes,
-// Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
-// its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
+// The docking feature through the headless frame harness: DockSpace builds its `layout` into dock nodes of the right
+// sizes, Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats
+// while its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
 // layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported, taken over by
 // the window built again for its row). Layouts that contain themselves, or are too large, end with one error.
@@ -14,10 +14,10 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.runtime.context_key;
-import imlui.ui.elements.dock_space;
+import imlui.features.docking.dock_chrome;
+import imlui.features.docking.dock_space;
+import imlui.features.docking.docking;
 import imlui.ui.elements.window;
-import imlui.ui.dock_chrome;
-import imlui.ui.docking;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;

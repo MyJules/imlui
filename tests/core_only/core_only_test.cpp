@@ -6,7 +6,9 @@
 
 import std;
 
+import imgui;
 import imlui;
+import imlui.ui.window_docking;
 import imlui.testing;
 
 using namespace imlui;
@@ -23,6 +25,51 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     // No feature's look either: a skin's look of a feature is linked only with the feature.
     EXPECT_TRUE(linkedLooks().empty());
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
+    EXPECT_EQ(linkedFeature("table"), nullptr);
+    EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);
+}
+
+// Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,
+// not an error), with no docking of its own even while ImGui's docking is on.
+TEST(CoreOnlyTest, DockingIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(linkedFeature("docking"), nullptr);
+    EXPECT_EQ(resolveLook("docking", "material").source, LookSource::Neutral);
+    EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{"DockSpace"}));
+    EXPECT_EQ(window_docking::make(&h), nullptr);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(function() return DockSpace { name = "editor" } end)
+        assert(not ok, "DockSpace didn't raise")
+        assert(err:find("DockSpace: the docking feature isn't linked in this program", 1, true), err)
+        assert(err:find("FEATURES docking", 1, true), err)
+        root = Column { Window { id = "w", title = "W", dock = "editor", Text { "x" } } }
+    )"),
+              "");
+    h.renderFrames("root", 3);
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Nor the table's Table and TreeNode: each name in a script is an error naming the feature.
+TEST(CoreOnlyTest, TheTableIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    for (const char* type : {"Table", "TreeNode"}) {
+        EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
+    }
+    EXPECT_EQ(h.run(R"(
+        for _, name in ipairs({ "Table", "TreeNode" }) do
+            local ok, err = pcall(function() return ui[name] { } end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the table feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES table", 1, true), err)
+        end
+    )"),
+              "");
+    EXPECT_FALSE(h.resources().exists("imlui:/imlui/_features/table.lua"));
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // The charts' Plot isn't a type, and `Plot` in a script is an error naming the feature; a theme that sets one of its

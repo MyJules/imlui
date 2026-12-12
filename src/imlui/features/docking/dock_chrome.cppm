@@ -1,5 +1,6 @@
-// Dock chrome: the look of the docking areas, drawn by the skin (Skin::dockChrome, dockTab, dockFloatingFrame) over
-// ImGui's docking, which keeps laying the areas out, moving the splitters and handling the tabs.
+// Dock chrome: the look of the docking areas, drawn by the active skin's dock look (docking::DockLook: its chrome, tab
+// and floatingFrame; imlui.features.docking.look) over ImGui's docking, which keeps laying the areas out, moving the
+// splitters and handling the tabs.
 //
 // ImGui draws a dock host (a DockSpace's, or a floating group's own window) in two draw list channels: the areas'
 // backgrounds first, then their tab bars and splitters. Its own drawing is made transparent: the host colors below
@@ -8,17 +9,18 @@
 // applies to its tab, set transparent on the frame before), a docked Window's background (imlui.ui.elements.window).
 // Then a pass at the end of each frame (ImGui's EndFramePre context hook) draws, for each visible dock tree: a floating
 // group's background (a DockSpace's, when the skin gives one) and each area's pane into the background channel; a
-// floating group's frame (its outline or shadow), each tab bar's divider, its tabs (Skin::dockTab) and the selected
+// floating group's frame (its outline or shadow), each tab bar's divider, its tabs (DockLook::tab) and the selected
 // tab's indicator, sliding between tabs, and a hovered or dragged splitter's handle into the foreground one. A tab
 // whose window's tab colors weren't transparent on this frame (docked on this very frame, or in a group being dragged,
 // whose tabs ImGui's docking preview shows) keeps ImGui's look.
-export module imlui.ui.dock_chrome;
+export module imlui.features.docking.dock_chrome;
 
 import std;
 
 import imgui;
 import imlui.color;
-import imlui.skin;
+import imlui.features.docking.look;
+import imlui.features.docking.neutral;
 import imlui.theme.dpi;
 import imlui.widgets.common;
 
@@ -48,20 +50,20 @@ struct AreaLook {
     ImRect pane;                     ///< its surface
     std::optional<ImRect> divider;   ///< the line along the bottom of its tab bar
     std::optional<ImRect> indicator; ///< under its selected tab (where the drawn one slides to)
-    std::vector<Skin::DockTab> tabs; ///< its tabs (none while its tab bar is hidden)
+    std::vector<docking::DockTab> tabs; ///< its tabs (none while its tab bar is hidden)
 };
 /// The look of `node` (a leaf) under `chrome`. Its tabs' states are ImGui's on this frame.
-[[nodiscard]] AreaLook areaLook(const ImGuiDockNode& node, const Skin::DockChrome& chrome);
+[[nodiscard]] AreaLook areaLook(const ImGuiDockNode& node, const docking::DockChrome& chrome);
 /// The selected tab's indicator under the tab [min, max]: indicatorSize high along its bottom, indicatorInset inside
 /// its sides (at most a quarter of its width).
-[[nodiscard]] ImRect indicatorRect(ImVec2 min, ImVec2 max, const Skin::DockChrome& chrome);
+[[nodiscard]] ImRect indicatorRect(ImVec2 min, ImVec2 max, const docking::DockChrome& chrome);
 /// The gap between the two areas of `split` (a node split in two): its splitter.
 [[nodiscard]] ImRect splitterRect(const ImGuiDockNode& split);
 /// The ImGui ID of `split`'s splitter (an item of its host window).
 [[nodiscard]] ImGuiID splitterId(const ImGuiDockNode& split);
 /// The handle `split`'s splitter shows, hovered or dragged (`active`): a handleSize thick pill in the middle of the
 /// gap.
-[[nodiscard]] ImRect handleRect(const ImGuiDockNode& split, bool active, const Skin::DockChrome& chrome);
+[[nodiscard]] ImRect handleRect(const ImGuiDockNode& split, bool active, const docking::DockChrome& chrome);
 /// Whether the pass drew the tab of the window `window` (its ImGui ID) on the last frame, ImGui's being transparent.
 [[nodiscard]] bool drawsTab(ImGuiID window);
 
@@ -122,8 +124,8 @@ float slide(ImGuiID key, float px) {
 
 struct Pass {
     ImGuiContext& g;
-    const Skin& skin;
-    const Skin::DockChrome& chrome;
+    const docking::DockLook& dockLook;
+    const docking::DockChrome& chrome;
     const State& last;
     ImDrawList* dl = nullptr;
     ImRect clip;
@@ -160,13 +162,13 @@ struct Pass {
         if (look.divider) draw::fillRoundRect(dl, look.divider->Min, look.divider->Max, 0.0f, chrome.divider);
         const ImRect tabsClip = clipped(row, clip);
         dl->PushClipRect(tabsClip.Min, tabsClip.Max, false);
-        const Skin::DockTab* selected = nullptr;
-        for (const Skin::DockTab& tab : look.tabs) {
+        const docking::DockTab* selected = nullptr;
+        for (const docking::DockTab& tab : look.tabs) {
             const ImGuiTabItem* item = nullptr;
             for (const ImGuiTabItem& t : bar.Tabs)
                 if (t.ID == tab.id) item = &t;
             if (!item || !item->Window || !isCustom(last, item->Window->ID)) continue; // ImGui drew it visibly
-            skin.dockTab(dl, tab);
+            dockLook.tab(dl, tab);
             if (tab.selected) selected = &tab;
         }
         if (selected && look.indicator) {
@@ -225,7 +227,7 @@ struct Pass {
         dl->ChannelsSetCurrent(imgui::dockHostChannelForeground);
         dl->PushClipRect(clip.Min, clip.Max, false);
         // What sets it apart from what is under it, as a floating Window (its outline, its shadow).
-        if (floating && !host->ViewportOwned) skin.dockFloatingFrame(dl, r.Min, r.Max, rounding);
+        if (floating && !host->ViewportOwned) dockLook.floatingFrame(dl, r.Min, r.Max, rounding);
         foregrounds(root);
         dl->PopClipRect();
     }
@@ -236,9 +238,9 @@ void onEndFrame(ImGuiContext* ctx, ImGuiContextHook* hook) {
     ImGuiContext& g = *ctx;
     std::vector<ImGuiID> next;
     if ((g.IO.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0) {
-        const Skin& sk = skin();
-        const Skin::DockChrome chrome = sk.dockChrome();
-        Pass pass{g, sk, chrome, st, nullptr, {}};
+        const docking::DockLook& look = docking::dockLook();
+        const docking::DockChrome chrome = look.chrome();
+        Pass pass{g, look, chrome, st, nullptr, {}};
         for (const ImGuiStoragePair& pair : g.DockContext.Nodes.Data) {
             auto* node = static_cast<ImGuiDockNode*>(pair.val_p);
             if (!node || !node->IsRootNode() || node->LastFrameActive != g.FrameCount || !node->IsVisible) continue;
@@ -324,12 +326,12 @@ void popHostStyle() {
     ImGui::PopStyleColor(static_cast<int>(hostColors.size()));
 }
 
-ImRect indicatorRect(ImVec2 min, ImVec2 max, const Skin::DockChrome& chrome) {
+ImRect indicatorRect(ImVec2 min, ImVec2 max, const docking::DockChrome& chrome) {
     const float inset = std::min(chrome.indicatorInset, (max.x - min.x) * 0.25f);
     return {{min.x + inset, max.y - chrome.indicatorSize}, {max.x - inset, max.y}};
 }
 
-AreaLook areaLook(const ImGuiDockNode& node, const Skin::DockChrome& chrome) {
+AreaLook areaLook(const ImGuiDockNode& node, const docking::DockChrome& chrome) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     AreaLook look;
     look.pane = {node.Pos, {node.Pos.x + node.Size.x, node.Pos.y + node.Size.y}};
@@ -346,7 +348,7 @@ AreaLook areaLook(const ImGuiDockNode& node, const Skin::DockChrome& chrome) {
     for (const ImGuiTabItem& item : bar->Tabs) {
         const ImGuiWindow* window = item.Window;
         if ((item.Flags & ImGuiTabItemFlags_Button) || !window) continue;
-        Skin::DockTab tab;
+        docking::DockTab tab;
         tab.id = item.ID;
         tab.min = {r.Min.x + std::trunc(item.Offset - bar->ScrollingAnim), r.Min.y};
         tab.max = {tab.min.x + item.Width, r.Max.y};
@@ -400,7 +402,7 @@ ImGuiID splitterId(const ImGuiDockNode& split) {
     return ImHashStr("##Splitter", 0, scope);
 }
 
-ImRect handleRect(const ImGuiDockNode& split, bool active, const Skin::DockChrome& chrome) {
+ImRect handleRect(const ImGuiDockNode& split, bool active, const docking::DockChrome& chrome) {
     const ImRect gap = splitterRect(split);
     const ImVec2 c = gap.GetCenter();
     const float size = chrome.handleSize * 0.5f;

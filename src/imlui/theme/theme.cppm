@@ -379,7 +379,8 @@ void applySchemeStyle(const Theme& t, ImGuiStyle& st) {
     st.FrameBorderSize = 0;
     st.TabBorderSize = 0;
     st.TabBarBorderSize = 1;
-    // Material's tabs are flat: no line along a tab's top (a dock area's tabs are the skin's, imlui.ui.dock_chrome).
+    // Material's tabs are flat: no line along a tab's top (a dock area's tabs are the skin's dock look's,
+    // imlui.features.docking.dock_chrome).
     st.TabBarOverlineSize = 0;
     st.SeparatorTextBorderSize = 1;
     // Docked windows: no window-menu button on their tab bars, nor a close-all button (a closable window's tab has its
