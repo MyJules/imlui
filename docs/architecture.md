@@ -605,17 +605,18 @@ stages; ImGui's shaders have none), with which SDL skips the first one there. Fr
 frame shown, imlui-bench's `idle` scene, medians of 12 runs: 427 → 288 ms, and 236 ms with OpenGL. Windows 10 still
 creates both.
 
-**The device is made while the program loads.** The renderer is the script's choice, so the window can only open
-after the script loaded; but the device is most of the time to open (210 to 280 ms of Direct3D 12's driver, against
-about 35 ms of imlui's own work from `main` to the script loaded). `Engine::openWindow` therefore asks
-`Window::prepareRenderer` for the renderer the script will most likely ask for (`IMLUI_RENDERER`, else `"auto"`) right
-after `SDL_Init`, and `GpuBackend::createInBackground` makes that device on a thread of its own (`std::async`) while the
-fonts, the icons and the script load. `Window::open` creates the SDL_GPU window meanwhile (it takes no flag of the
-device's), then takes the device when the script asked for that renderer, and destroys it otherwise (a script with
-`renderer = "opengl"` pays for a device it doesn't use; nothing else changes). Only Direct3D 12 is made this way: its
+**The device is made on a thread of its own, once the renderer is known.** The device is most of the time to open (210 to
+280 ms of Direct3D 12's driver, against about 35 ms of imlui's own work from `main` to the script loaded).
+`Window::prepareRenderer` has `GpuBackend::createInBackground` make it on its own thread (`std::async`), and
+`Window::open` creates the SDL_GPU window meanwhile (it takes no flag of the device's), then takes the device.
+`Engine::openWindow` calls it as soon as the renderer is certain, never by guess, so no device is made and thrown away:
+right after `SDL_Init` when it is fixed before the script (`IMLUI_RENDERER`, `EngineConfig::renderer`), while the fonts,
+the icons and the script load; else once the script has loaded (its `renderer`, or the default), while the OS window is
+created (about 11 ms). Only Direct3D 12 is made this way: its
 creation touches nothing of SDL's video state, where Vulkan's loads its library into it (`SDL_Vulkan_LoadLibrary`),
 and an `SDL_GPU_DRIVER` hint (which could name Vulkan) turns it off. The imlui-vs-QML comparison app, release build,
-15 runs of each interleaved: first frame 312 → 296 ms (from `SDL_Init`: 254 → 234 ms), memory unchanged. The
+15 runs of each interleaved, with the device started right after `SDL_Init`: first frame 312 → 296 ms, memory
+unchanged. The
 [startup timeline](development.md#startup-timeline) shows the device's own start and end.
 
 What the same app holds 3 s after its start (same machine, medians of 5 to 15 runs): OpenGL first frame 256 ms, 95 MB

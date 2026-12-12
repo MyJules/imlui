@@ -70,10 +70,10 @@ public:
     /// no OpenGL 3.3), the window falls back to the other one (OpenGL for SDL_GPU, SDL_GPU for OpenGL) and logs a
     /// warning. Returns false (and logs why) when neither starts. Once per create().
     bool open(GraphicsApi requested);
-    /// Starts making the graphics device open() will most likely ask for (`requested`, as open() takes it) on another
-    /// thread, while the program loads its UI: open() takes it when it asks for that renderer and throws it away
-    /// otherwise. Only where that's safe (GpuBackend::createInBackground: Direct3D 12); nothing otherwise. After
-    /// create(), before open().
+    /// Starts making the graphics device open() will ask for (`requested`, as open() takes it) on another thread, so
+    /// the program loads its UI or creates the OS window meanwhile. Call it only once the renderer is known: a device for
+    /// another one would be made for nothing. Only where that's safe (GpuBackend::createInBackground: Direct3D 12);
+    /// nothing otherwise, nor when one is being made already. After create(), before open().
     void prepareRenderer(GraphicsApi requested);
     void destroy();
     /// The renderer in use and its device, as logged (`SDL_GPU direct3d12 (NVIDIA ...)`); empty before open().

@@ -608,9 +608,9 @@ int Engine::run() {
 }
 
 bool Engine::openWindow() {
-    // The graphics device is most of the window's opening time: made meanwhile for the renderer the script most likely
-    // asks for (EngineConfig::renderer, else the default), and thrown away if it asks for another.
-    m_window.prepareRenderer(m_config.renderer.value_or(platform::GraphicsApi::Auto));
+    // The graphics device is most of the window's opening time: made in the background while the script loads, when the
+    // renderer is fixed already (EngineConfig::renderer); else once the script has said which (below), never by guess.
+    if (m_config.renderer) m_window.prepareRenderer(*m_config.renderer);
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     m_screenshotTaken = m_screenshotFailed = false;
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
@@ -675,6 +675,7 @@ bool Engine::openWindow() {
     m_window.setTitleBar(m_requestedTitleBar);
     m_window.setHitTest([this](float x, float y) { return hitTest(x, y); });
     window_drag::clear();
+    m_window.prepareRenderer(renderer); // the device made while the OS window is created
     if (!m_window.open(renderer)) {
         log::error("failed to create the window");
         return false;

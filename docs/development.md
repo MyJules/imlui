@@ -1565,7 +1565,8 @@ memory at rest (3290.9 ms): private 111.4 MB, private working set 53.9 MB, heaps
 Read it as: imlui's own work, from `main` to the script loaded, is about 35 ms and 8 MB; the
 graphics driver's is most of the rest. Creating the Direct3D 12 device takes 210 to 280 ms and adds about 86 MB of
 private bytes (the driver's, committed but mostly never touched: the private working set at rest is 54 MB), which is
-why it is made on a thread of its own while the program loads ([Renderers](architecture.md#renderers)); the swapchain
+why it is made on a thread of its own ([Renderers](architecture.md#renderers)): here from right after `SDL_Init`, as
+with `IMLUI_RENDERER` set; without, from the script loaded; the swapchain
 and the first frame (the backend's pipelines, buffers and the font texture) add 11 MB more. Of the 18 MB in the heaps at rest, 5.5 MB were
 there before the window; the driver and the first frames took the rest from the same heaps.
 
