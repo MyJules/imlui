@@ -320,6 +320,12 @@ function(imlui_add_resources target manifest)
     if(WIN32 AND type STREQUAL "EXECUTABLE")
         _imlui_app_icon(${target})
     endif()
+    # An app's scripts, checked for the features its program doesn't link (cmake/ImluiFeatures.cmake), at the end of
+    # this directory, when its features are chosen. Not imlui's own build: its tests' scripts use every feature.
+    if(NOT PROJECT_NAME STREQUAL "imlui" AND COMMAND _imlui_feature_check)
+        cmake_language(EVAL CODE "cmake_language(DEFER CALL _imlui_feature_check [[${target}]] [[${manifest}]] \
+                                   [[${name}]] [[${dir}]])")
+    endif()
 endfunction()
 
 # Adds to executable <target> (once) a generated .rc with its icon: the target's IMLUI_APP_ICON (imlui_set_app_icon),

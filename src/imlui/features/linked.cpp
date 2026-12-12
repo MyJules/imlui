@@ -67,8 +67,17 @@ bool featuresBlockPermission(std::string_view name) {
 }
 
 void registerLinkedFeatureTypes(TypeRegistry& types) {
+    types.releaseNames(); // a second call registers the features' types again
     for (const LinkedFeature& f : linkedFeatures())
         if (f.registerTypes) f.registerTypes(types);
+    // Then their names are theirs: an app's type or singleton of one of them is an error, not a silent replacement.
+    for (const FeatureName& name : declaredFeatureNames()) {
+        if (name.kind != FeatureName::Kind::Lua) continue;
+        const bool linked = std::ranges::any_of(linkedFeatures(), [&](const LinkedFeature& f) {
+            return f.name == name.feature;
+        });
+        if (linked) types.reserveName(std::string{name.name}, std::string{name.feature});
+    }
 }
 
 namespace {

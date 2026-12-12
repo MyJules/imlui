@@ -23,6 +23,11 @@ import imlui.skin;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.ui.elements.slider;
+import imlui.types.element;
+import imlui.types.frame;
+import imlui.types.registry;
+import imlui.types.script_object;
+import imlui.types.type_builder;
 
 using namespace imlui;
 using namespace imlui::audio;
@@ -861,4 +866,43 @@ TEST(AudioPlayerTransport, TheFeatureListsItForTheKit) {
     ASSERT_NE(it->controls, nullptr);
     EXPECT_EQ(it->controls().size(), 1u);
     EXPECT_TRUE(it->sampleElements.contains("AudioPlayer { id = \"k_AudioPlayer\""));
+}
+
+// A linked feature's Lua names are its own: an app's singleton or element type of one is refused, naming the feature
+// (the feature's would hide the app's, or the app's replace the feature's), and the feature keeps working. A name of a
+// feature the program doesn't link (the charts' Plot: this program links audio alone) is the app's to take, and its
+// scripts reach the app's type, not the "isn't linked" stub.
+TEST(AudioFeatureNames, AnAppsTypeOrSingletonOfALinkedFeaturesNameIsRefused) {
+    class Mixer final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Mixer>&) {}
+    } mixer;
+    class AppBox final : public Element {
+    public:
+        static void declare(TypeBuilder<AppBox>&) {}
+        void render(Frame&) override {}
+    };
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    const auto refusal = [](auto&& registration) -> std::string {
+        try {
+            registration();
+        } catch (const std::invalid_argument& e) {
+            return e.what();
+        }
+        return "";
+    };
+    EXPECT_EQ(refusal([&] { h.types().registerSingleton("audio", mixer); }),
+              "registerSingleton(\"audio\"): audio is the audio feature's, which this program links (FEATURES audio): "
+              "give yours another name, or leave audio out of the program's FEATURES");
+    EXPECT_NE(refusal([&] { h.registerType<AppBox>("AudioPlayer"); }).find("AudioPlayer is the audio feature's"),
+              std::string::npos);
+    EXPECT_NE(refusal([&] { h.types().registerSingleton("playSound", mixer); }).find("the audio feature's"),
+              std::string::npos);
+    EXPECT_EQ(refusal([&] { h.registerType<AppBox>("Plot"); }), "");
+    EXPECT_EQ(h.run(R"(
+        assert(type(playSound) == "function" and type(audio.outputs) == "function", "the feature's names are gone")
+        local p = Plot { }
+        assert(p.__type == "Plot", "the app's Plot isn't reached")
+    )"),
+              "");
 }

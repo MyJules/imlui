@@ -104,7 +104,10 @@ An element type derives from `imlui::Element` (module `imlui.types.element`), is
 registers with `Engine::registerType<T>(name)`, usually before `engine.run()`. A registration takes effect at
 once, in a running Lua state too: elements created from then on get the type (registering a name again replaces
 it, and elements that already have an instance keep it). The name must start with a capital letter, like every
-element constructor.
+element constructor. A name of an optional feature the program links (`Plot` with `FEATURES charts`) is the feature's:
+`registerType` and `registerSingleton` throw `std::invalid_argument` naming it. One of a feature the program doesn't
+link is the app's to take; declare it to the build with `OWN_NAMES`, so the check of the app's scripts doesn't take a
+use of it for the feature's ([An app's name and a feature's](features.md#an-apps-name-and-a-features)).
 
 ```cpp
 class Element : public ScriptObject {

@@ -181,6 +181,10 @@ set(cmake_skins_cases
     "error_feature_permission|PERMISSIONS beeps is the delta feature's: add it to FEATURES (FEATURES delta)"
     "features_listed|ok:imlui: app links the features: charts. Also available (FEATURES <name>, docs/features.md): \
 calendar picking dates|imlui: app_tests"
+    "feature_check|"
+    "error_own_name_linked|app: OWN_NAMES audio is the audio feature's, which app links: give yours another name, or \
+leave audio out of its FEATURES"
+    "error_feature_name_taken|imlui_add_feature(more): NAMES Plot is the charts feature's already"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
 if(CMAKE_CROSSCOMPILING)
@@ -207,6 +211,18 @@ foreach(entry IN LISTS cmake_skins_cases)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_skins/run.cmake)
     set_tests_properties(cmake_skins.${case} PROPERTIES LABELS cmake TIMEOUT 120)
 endforeach()
+
+# The build's check of an app's scripts for features its program doesn't link (imlui_rc --check-features,
+# cmake/ImluiFeatures.cmake), on feature_check/: its warnings and their lines, none for a comment, a string or a name
+# the script makes its own, and --strict failing. The tokens it reads are unit-tested (feature_scan_test.cpp); the
+# configure's part is cmake_skins' feature_check case.
+if(TARGET imlui_rc)
+    add_test(NAME feature_check.scripts
+             COMMAND ${CMAKE_COMMAND} -DRC=$<TARGET_FILE:imlui_rc>
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/feature_check
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/feature_check/run.cmake)
+    set_tests_properties(feature_check.scripts PROPERTIES LABELS feature)
+endif()
 
 # The skin test kit (imlui.testing.skin_tests, docs/development.md "The skin test kit") on imlui's skins and the
 # tests' "flat", as an app runs it on its own (imlui_add_skin_tests, cmake/ImluiSkinTests.cmake): a test per check and

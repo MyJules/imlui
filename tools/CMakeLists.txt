@@ -24,6 +24,7 @@ target_sources(imlui_resource_tools
             lib/encoding_cache.cppm
             lib/source_files.cppm
             lib/depfile.cppm
+            lib/feature_scan.cppm
             lib/resource_manifest.cppm
             lib/rc.cppm
 )

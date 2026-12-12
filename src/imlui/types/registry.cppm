@@ -95,6 +95,7 @@ public:
     template <class T>
         requires std::derived_from<T, Element> && std::default_initializable<T>
     TypeInfo& registerType(std::string name) {
+        refuseReserved("registerType", name);
         auto info = std::make_unique<TypeInfo>(std::move(name));
         info->setFactory(TypeInfo::factoryOf<T>());
         declareType<T>(*info);
@@ -109,6 +110,7 @@ public:
     template <class T>
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, T& object) {
+        refuseReserved("registerSingleton", name);
         auto info = std::make_unique<TypeInfo>(name);
         declareType<T>(*info);
         // Before the call: its arguments are evaluated in no set order, and one of them moves `info` away.
@@ -123,6 +125,7 @@ public:
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, std::shared_ptr<T> object) {
         if (!object) throw std::invalid_argument{"registerSingleton(\"" + name + "\"): null object"};
+        refuseReserved("registerSingleton", name);
         auto info = std::make_unique<TypeInfo>(name);
         declareType<T>(*info);
         ScriptObject& ref = *object;
@@ -130,6 +133,14 @@ public:
         return addSingleton(std::move(name), ref, std::move(info), std::shared_ptr<ScriptObject>{std::move(object)},
                             std::move(push));
     }
+
+    /// Reserves the Lua name `name` for the linked feature `feature` (registerLinkedFeatureTypes(), after the features
+    /// registered their types): registerType and registerSingleton then throw std::invalid_argument for it, naming the
+    /// feature, since the feature's would hide the app's or the app's replace the feature's. A name of a feature the
+    /// program doesn't link is the app's to take.
+    void reserveName(std::string name, std::string feature);
+    /// Forgets every reserved name (before the features register their types again).
+    void releaseNames();
 
     /// Installs the types and singletons into a new Lua state (before src/resources/imlui.lua is loaded). First calls
     /// ScriptObject::scriptReloading() on every live singleton an earlier install() linked (an exception is reported).
@@ -216,6 +227,9 @@ private:
     /// change its table ran since (luaui::changes()).
     Element* renderSync(const luaui::Node& node) const;
 
+    /// Throws std::invalid_argument when `name` is reserveName()'s.
+    void refuseReserved(std::string_view call, std::string_view name) const;
+
     TypeInfo& addType(std::unique_ptr<TypeInfo> info);
     TypeInfo& addSingleton(std::string name, ScriptObject& object, std::unique_ptr<TypeInfo> info,
                            std::shared_ptr<ScriptObject> owner, ValuePusher pushValue);
@@ -239,6 +253,8 @@ private:
     };
     mutable std::array<FoundType, 64> m_found{};
     std::vector<Singleton> m_singletons;
+    /// The Lua names of the features the program links: name -> feature (reserveName()).
+    std::map<std::string, std::string, std::less<>> m_reserved;
 };
 
 } // namespace imlui
@@ -563,6 +579,21 @@ Box* syncBox(const TypeRegistry& registry, const Node& node, Sync mode) {
 
 TypeRegistry::TypeRegistry() : m_instances{[this](const Node& node) -> ScriptObject* { return renderSync(node); }} {
     transition::setElementKeyOf(&elementKeyOf);
+}
+
+void TypeRegistry::reserveName(std::string name, std::string feature) {
+    m_reserved.insert_or_assign(std::move(name), std::move(feature));
+}
+
+void TypeRegistry::releaseNames() { m_reserved.clear(); }
+
+void TypeRegistry::refuseReserved(std::string_view call, std::string_view name) const {
+    const auto it = m_reserved.find(name);
+    if (it == m_reserved.end()) return;
+    throw std::invalid_argument{std::format(
+        "{}(\"{}\"): {} is the {} feature's, which this program links (FEATURES {}): give yours another name, or "
+        "leave {} out of the program's FEATURES",
+        call, name, name, it->second, it->second, it->second)};
 }
 
 TypeInfo& TypeRegistry::addType(std::unique_ptr<TypeInfo> info) {

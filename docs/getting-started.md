@@ -266,6 +266,11 @@ main.lua:12: notify: the notifications feature isn't linked in this program: add
 (imlui_add_app(<target> ... FEATURES notifications))
 ```
 
+The build also reads the app's scripts and warns at the first use of an unlinked feature's name in each, with its line
+(`booking.lua:40: warning: DatePicker is the calendar feature's, which my_app doesn't link: add calendar to its
+FEATURES ...`); `-DIMLUI_FEATURES_STRICT=ON` makes that an error ([The build checks the
+scripts](features.md#the-build-checks-the-scripts)).
+
 `imlui_add_ui_tests(my_app_uitests APP my_app)` takes the app's features as it takes its skins; without `APP` it takes
 `FEATURES` of its own.
 

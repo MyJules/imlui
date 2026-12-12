@@ -37,7 +37,8 @@
 #     DEPENDS: the features it builds on (declared before it): its modules link theirs, and a program that names it
 #     links them too. A feature that imports another one's modules without declaring it fails to compile, so the rule
 #     "a feature depends on the core and on what it declares" is the build's.
-#     NAMES: the Lua functions and tables its part adds (`notify`, `audio`, ...). Every program of the build knows them,
+#     NAMES: the Lua functions and tables its part adds (`notify`, `audio`, ...), each one feature's only (another
+#     feature declaring the same name is an error). Every program of the build knows them,
 #     linked or not: in a program without the feature each is a stub (callable, with fields) that raises an error naming
 #     the feature and its FEATURES line
 #     (declaredFeatureNames(), imlui.features.linked; the unit that defines it is written once at the end of the
@@ -98,6 +99,26 @@
 #     (`cmake --log-level=VERBOSE` shows them). A name that isn't declared is an error listing those that are, with a
 #     "did you mean" for a near one.
 #
+#   imlui_set_own_names(<target> <lua name>...)
+#
+#     The Lua names program <target> makes its own in C++ (its singletons, element types and globals: `audio` in an app
+#     with its own audio object) that are also a feature's NAMES: the build's check of its scripts (below) doesn't take
+#     a use of one for the feature's. A name of a feature <target> links is an error (at the end of its directory): the
+#     feature's would hide or replace the app's (registerSingleton and registerType refuse it at run time too). Sets
+#     <target>'s property IMLUI_OWN_NAMES. imlui_add_app calls it with its OWN_NAMES.
+#
+#   The check of an app's scripts: for each resource manifest a program adds (imlui_add_resources) outside imlui's own
+#   build, a build step (imlui_rc --check-features, re-run when a script changes) reads its Lua scripts for the NAMES of
+#   the features the program doesn't link, and warns at each one's first use in a script, with its line:
+#
+#       main.lua:40: warning: DatePicker is the calendar feature's, which my_app doesn't link: add calendar to its
+#       FEATURES (imlui_add_app(my_app ... FEATURES calendar))
+#
+#   A name in a comment or a string isn't a use, nor one the script makes its own (`local audio`, a parameter,
+#   `audio = ...`), nor another table's field (`settings.audio`; `ui.DatePicker` is a use). With the option
+#   IMLUI_FEATURES_STRICT ON, or the program's property IMLUI_FEATURES_STRICT ON (which wins either way), a use is an
+#   error that fails the build.
+#
 #   imlui_set_audio_formats(<target> <format>...)
 #
 #     The audio formats a program that links the `audio` feature decodes: wav, ogg (Vorbis), mp3, flac, each once. Without
@@ -106,6 +127,8 @@
 #     of one of those is an error that names AUDIO_FORMATS. Sets <target>'s property IMLUI_AUDIO_FORMATS, before or after
 #     its features are chosen. imlui_add_app calls it with its AUDIO_FORMATS, and imlui_add_ui_tests' APP takes the app's.
 include_guard(GLOBAL)
+
+option(IMLUI_FEATURES_STRICT "A use of a feature the program doesn't link, in an app's scripts, fails the build" OFF)
 
 function(imlui_add_feature name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY;DESCRIPTION" "DEPENDS;NAMES")
@@ -147,6 +170,12 @@ function(imlui_add_feature name)
         if(NOT lua_name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
             message(FATAL_ERROR "${caller}: NAMES '${lua_name}' isn't a Lua name")
         endif()
+        # One feature's: a script's use, the "isn't linked" error and the build's check name the one feature.
+        get_property(owner GLOBAL PROPERTY _IMLUI_FEATURE_OF_NAME_${lua_name})
+        if(owner AND NOT owner STREQUAL name)
+            message(FATAL_ERROR "${caller}: NAMES ${lua_name} is the ${owner} feature's already: give it another name")
+        endif()
+        set_property(GLOBAL PROPERTY _IMLUI_FEATURE_OF_NAME_${lua_name} ${name})
     endforeach()
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
     string(REGEX REPLACE "[ \t\r\n]+" " " description "${arg_DESCRIPTION}")
@@ -507,6 +536,104 @@ function(imlui_set_features target)
     endforeach()
 endfunction()
 
+# ---------------------------------------------------------------------------------------------- an app's own names
+
+function(imlui_set_own_names target)
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "imlui_set_own_names(${target}): no such target")
+    endif()
+    foreach(name IN LISTS ARGN)
+        if(NOT name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+            message(FATAL_ERROR "imlui_set_own_names(${target}): '${name}' isn't a Lua name")
+        endif()
+    endforeach()
+    set_property(TARGET ${target} APPEND PROPERTY IMLUI_OWN_NAMES ${ARGN})
+    # Checked against its features once they are final.
+    get_property(deferred TARGET ${target} PROPERTY _IMLUI_OWN_NAMES_DEFERRED)
+    if(NOT deferred)
+        set_property(TARGET ${target} PROPERTY _IMLUI_OWN_NAMES_DEFERRED ON)
+        cmake_language(EVAL CODE "cmake_language(DEFER CALL _imlui_check_own_names [[${target}]])")
+    endif()
+endfunction()
+
+# The end of <target>'s directory: none of its OWN_NAMES may be a name of a feature it links.
+function(_imlui_check_own_names target)
+    get_target_property(features ${target} IMLUI_FEATURES)
+    get_target_property(own ${target} IMLUI_OWN_NAMES)
+    foreach(name IN LISTS own)
+        get_property(feature GLOBAL PROPERTY _IMLUI_FEATURE_OF_NAME_${name})
+        if(feature AND feature IN_LIST features)
+            message(FATAL_ERROR "${target}: OWN_NAMES ${name} is the ${feature} feature's, which ${target} links: "
+                                "give yours another name, or leave ${feature} out of its FEATURES")
+        endif()
+    endforeach()
+endfunction()
+
+# -------------------------------------------------------------------------------------- the check of an app's scripts
+
+# imlui_add_resources' call for each manifest <manifest> it adds to <target> (its generated files in <dir>, under
+# <name>), at the end of <target>'s directory: for a program of an app (not imlui's own build: its tests' scripts use
+# every feature), adds the build step that reads the manifest's scripts for the names of the features <target> doesn't
+# link (imlui_rc --check-features), as a source of <target>. Once per manifest and set of names: a program's UI tests,
+# which add its manifest again, don't print its warnings twice.
+function(_imlui_feature_check target manifest name dir)
+    get_target_property(type ${target} TYPE)
+    get_target_property(folder ${target} _IMLUI_APP_FOLDER)
+    if(NOT type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$" OR NOT folder)
+        return()
+    endif()
+    get_target_property(features ${target} IMLUI_FEATURES)
+    get_target_property(own ${target} IMLUI_OWN_NAMES)
+    get_target_property(app ${target} _IMLUI_FEATURES_APP)
+    if(app)
+        get_target_property(app_own ${app} IMLUI_OWN_NAMES)
+        list(APPEND own ${app_own})
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(text "")
+    foreach(feature IN LISTS declared)
+        if(feature IN_LIST features)
+            continue()
+        endif()
+        get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${feature})
+        foreach(lua_name IN LISTS names)
+            if(NOT lua_name IN_LIST own)
+                string(APPEND text "${lua_name} ${feature}\n")
+            endif()
+        endforeach()
+    endforeach()
+    if(NOT text)
+        return()
+    endif()
+    string(MD5 key "${manifest}\n${text}")
+    get_property(done GLOBAL PROPERTY _IMLUI_FEATURE_CHECKED_${key})
+    if(done)
+        return()
+    endif()
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_CHECKED_${key} ON)
+    set(names_file ${dir}/${name}.features)
+    set(stamp ${dir}/${name}.features.stamp)
+    file(CONFIGURE OUTPUT ${names_file} CONTENT "program ${target}\n${text}")
+    set(strict ${IMLUI_FEATURES_STRICT})
+    get_target_property(own_strict ${target} IMLUI_FEATURES_STRICT)
+    if(NOT own_strict STREQUAL "own_strict-NOTFOUND")
+        set(strict ${own_strict})
+    endif()
+    set(flags "")
+    if(strict)
+        set(flags --strict)
+    endif()
+    add_custom_command(
+        OUTPUT ${stamp}
+        COMMAND imlui::imlui_rc --check-features ${flags} ${manifest} ${names_file} ${stamp}
+        DEPENDS imlui::imlui_rc ${manifest} ${names_file}
+        DEPFILE ${stamp}.d
+        COMMENT "Checking the scripts of ${manifest} for features ${target} doesn't link"
+        VERBATIM
+    )
+    target_sources(${target} PRIVATE ${stamp})
+endfunction()
+
 # ---------------------------------------------------------------------------------------------------- audio formats
 
 function(imlui_set_audio_formats target)
@@ -593,6 +720,7 @@ function(_imlui_features_from_app target app)
     if(aliased)
         set(app ${aliased})
     endif()
+    set_target_properties(${target} PROPERTIES _IMLUI_FEATURES_APP ${app}) # its OWN_NAMES are the UI tests' too
     get_target_property(chosen ${app} IMLUI_FEATURES_CHOSEN)
     if(chosen)
         get_target_property(names ${app} IMLUI_FEATURES)
