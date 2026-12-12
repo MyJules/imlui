@@ -3,7 +3,11 @@
 # function used out of a file keeps the whole file and all it calls.
 #
 #   IMLUI_SECTION_COMPILE_OPTIONS  -ffunction-sections -fdata-sections, for C and C++: added to every target imlui
-#                                  builds (its own and the vendored libraries; included before external/).
+#                                  builds (its own and the vendored libraries; included before external/), and a
+#                                  usage requirement of imlui_lua (src/CMakeLists.txt), so every target that links
+#                                  imlui, the app's own included, is compiled with them too. Importing a module with
+#                                  other flags than it was built with makes CMake build it again for the importer
+#                                  (`<target>@synth` BMIs), and two `import std` BMIs then collide in one program.
 #   IMLUI_SECTION_LINK_OPTIONS     what makes the linker drop them, outside Debug: lld-link /OPT:REF and /OPT:SAFEICF,
 #                                  ld --gc-sections on Linux. A usage requirement of Dear ImGui's target
 #                                  (external/CMakeLists.txt), which every program links: the app's executable gets it,
