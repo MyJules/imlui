@@ -980,8 +980,10 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there are
-two: `notifications` ([Notifications](#notifications)) and `audio` ([Audio](#audio)).
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today:
+`notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio)),
+`filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)) and `markdown` (a `Text`'s [`format =
+"markdown"`](elements.md#markdown)).
 
 | Function | Description |
 |---|---|
@@ -1135,6 +1137,9 @@ Text only: no images, files or other formats. Android and Wayland let only the f
 clipboard of their own, empty at the start of each test ([`native.injectClipboard`](#native)): the user's isn't touched.
 
 ## File dialogs and the user's files
+
+An [optional feature](getting-started.md#optional-features): a program has these functions when its build names
+`FEATURES filedialogs`; elsewhere each raises "the filedialogs feature isn't linked".
 
 The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
 [future](#async) of what the user chose, and `nil` when they cancelled:

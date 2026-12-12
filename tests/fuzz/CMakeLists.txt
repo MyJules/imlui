@@ -69,8 +69,8 @@ imlui_add_fuzz_target(manifest LIBRARIES imlui_resource_tools
 # Resource names and glob patterns: normalizing, parsing, resolving, matching (against a backtracking reference).
 imlui_add_fuzz_target(names LIBRARIES imlui_core)
 
-# Inline Markdown (a Text's `format = "markdown"`).
-imlui_add_fuzz_target(markdown LIBRARIES imlui_core)
+# Inline Markdown (a Text's `format = "markdown"`): the markdown feature's parser.
+imlui_add_fuzz_target(markdown LIBRARIES imlui_feature_markdown)
 
 # PNG and JPEG decoding (stb_image).
 imlui_add_fuzz_target(image LIBRARIES imlui_core)
@@ -79,9 +79,11 @@ imlui_add_fuzz_target(image LIBRARIES imlui_core)
 # element types and actions on it, run in the headless harness (tests/support/headless_frame.cppm), both from the
 # test support library the tests link (imlui_test_support, ../CMakeLists.txt). Seeds: corpus/churn/ (random bytes).
 imlui_add_fuzz_target(churn LIBRARIES imlui_test_support)
-# It links imlui (through imlui_test_support), so it names its skins, as every test program: both of imlui's.
+# It links imlui (through imlui_test_support), so it names its skins, as every test program: both of imlui's; and the
+# markdown feature, for a Text's `format = "markdown"` (the built-in types' props: without it, an error).
 foreach(target imlui_fuzz_replay_churn imlui_fuzz_churn)
     if(TARGET ${target})
+        imlui_set_features(${target} markdown)
         imlui_set_skins(${target} material fluent)
     endif()
 endforeach()

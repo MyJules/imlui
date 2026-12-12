@@ -1,0 +1,14 @@
+# The filedialogs feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): the system's file dialogs and the
+# user's files (dialogs.cppm, platform.cppm: SDL's dialogs, the browser's picker; user_file.cppm: reading and writing a
+# file by its path), its Lua functions (lua_functions.cppm), its files (resources.lua: its Lua part and editor
+# definitions) and linked.cpp, linked by a program that names `filedialogs` in its FEATURES. NAMES: its part's Lua
+# functions, which a program without it turns into errors that name the feature.
+imlui_feature(filedialogs NAMES pickFile pickFiles pickSaveFile pickFolder readFile writeFile)
+# The browser's side (web/filedialogs.lib.js): its picker and the downloads of the files written, linked into a page
+# whose program links the feature. It uses the core's $imluiFiles (web/imlui.lib.js).
+if(EMSCRIPTEN)
+    target_link_options(imlui_feature_filedialogs_core INTERFACE
+                        "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/filedialogs.lib.js\"")
+    set_property(TARGET imlui_feature_filedialogs_core APPEND PROPERTY INTERFACE_LINK_DEPENDS
+                 ${CMAKE_CURRENT_SOURCE_DIR}/web/filedialogs.lib.js)
+endif()

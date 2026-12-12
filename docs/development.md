@@ -1849,7 +1849,8 @@ instead of `Window::simulateLifecycle`, whose background would stop the frames t
 
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
 `ui_tests.cppm`; watch: `watch.lua`) turn on the stand-ins for `openAppSettings` (`native.injectOpenAppSettings(true)`,
-`imlui.app.permissions`) and the file dialogs (`native.injectFileDialogs(true)`, `imlui.app.file_dialogs`),
+`imlui.app.permissions`) and the file dialogs when the program links them (`native.injectFileDialogs(true)`, the filedialogs feature's
+`imlui.features.filedialogs.dialogs`),
 give the test a clipboard of its own (`native.injectClipboard(true)`, `imlui.platform.clipboard`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
 that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without

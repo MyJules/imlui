@@ -15,7 +15,8 @@ imlui_add_resources(imlui_ui_app_tests resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_tests tests/resources.lua NAME ui_app_tests)
 # SNAPSHOTS: the golden images of t:snapshot, also where a build without source folders (clang-ship) runs them.
 # SKINS material fluent: imlui's tests link every skin imlui ships, Material the default (the tests draw with Fluent too).
-imlui_add_ui_tests(imlui_ui_app_tests SNAPSHOTS tests/__snapshots__ SKINS material fluent)
+# FEATURES filedialogs markdown: the features its tests use (file_dialogs_test.lua; a Text's `format = "markdown"`).
+imlui_add_ui_tests(imlui_ui_app_tests SNAPSHOTS tests/__snapshots__ SKINS material fluent FEATURES filedialogs markdown)
 # The folder main.cpp's setUp mounts at extra:/ (a mount of the host's own, as an app's host adds one).
 target_compile_definitions(imlui_ui_app_tests PRIVATE IMLUI_UI_APP_EXTRA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/extra")
 

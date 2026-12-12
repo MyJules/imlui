@@ -2561,7 +2561,8 @@ cleanly:
 A **feature** is one of imlui's larger parts that a program links only when it names it: `FEATURES notifications` in
 `imlui_add_app`, or `imlui_set_features(<target> notifications)`. Features are explicit: a program with no
 `FEATURES` has the core alone, which is not an error. It is the add-on pattern of the skins and icon packs ([Add-on
-skins](#add-on-skins)), with Lua functions on top. imlui has three, `notifications`, `charts` (the `Plot` element and its looks) and `audio`; the
+skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `charts` (the `Plot` element and its looks),
+`audio`, `filedialogs` (the file dialogs and the user's files) and `markdown` (a `Text`'s `format = "markdown"`); the
 [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
@@ -2585,7 +2586,8 @@ tests with `APP` follow the app's choice even when the app makes it later.
 every Lua state's `imlui.native` (`openNative`, each a closure over the feature's and the function's index);
 `newState` runs when `registerNative` starts a state (clearing injected platforms); `shutdown` and `appIcon` from the
 Engine; `permissionBlocked` from `imlui.app.permissions`; `packages` and `mount` with the library's own files (embedded,
-`.pak` or dev folders). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs after the DSL's parts with `(ui, dsl)`,
+`.pak` or dev folders). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs after the DSL's parts with `(ui, dsl)`
+(only for a feature with `packages`: `native.features()` also returns which; `markdown` is C++ alone),
 and uses the DSL's extension points: `dsl.tickHooks` (run at the start of each frame) and `dsl.callbackLists` (handler
 lists that a reload clears). Its editor definitions, `imlui:/definitions/features/<name>.lua`, are written as
 `feature_<name>.lua` by `--lua-defs`, and a stale one of an unlinked feature is removed.
@@ -2623,6 +2625,29 @@ to `android/features/<feature>/java<i>` in the package.
 `FeatureIsolation` checks every source's imports. A core-only program (`imlui_core_only_tests`) is linked with a map,
 and `feature_isolation.link_map.<feature>` checks that none of the feature's symbols is in it (and that the feature
 tests' map has them; for audio, SDL's `SDL_OpenAudioDeviceStream` too).
+
+**Core hooks.** A feature that changes what a core element does, rather than adding one, sets a hook the core reads
+from its `registerTypes`: `markdown` sets `imlui.text.markdown_format`'s parser (`setMarkdownParser`), which the core's
+`Text` calls for `format = "markdown"`; with no parser set the prop reports `markdownNotLinked()` once and the text is
+drawn as typed. `filedialogs` needs none: its functions, its `newState` (clearing the injected dialogs) and its
+`shutdown` (closing an open dialog) are `LinkedFeature` fields, and its browser side, `web/filedialogs.lib.js`, is a
+`--js-library` its `_core` target links on the web (`target_link_options(... INTERFACE ...)` in its `CMakeLists.txt`):
+a feature's JavaScript is linked only with the feature.
+
+The filedialogs' modules (`src/imlui/features/filedialogs/`): `imlui.features.filedialogs.dialogs` (namespace
+`imlui::file_dialogs`: `pickPath(Request)` and `pickPaths(Request)`, a `Future` of the path or paths, nullopt for a
+cancel, failing when there is no dialog; one at a time, another settling at once as cancelled; the answer posted to
+the main thread; `Backend`/`setBackend` for tests; `setInjected`/`clearInjected`/`openRequest`/`answer` behind
+`native.injectFileDialogs`; `shutdown`, the open one's future cancelled; its store `fileDialogs.open`, cap 1),
+`.platform` (the system's dialogs, `SDL_ShowFileDialogWithProperties`, modal to the main window:
+`showFileDialog(FileDialogRequest, done)`, `abandonFileDialogs()`, `fileDialogLocation(folder, name)`; SDL gets a
+number, and the open dialogs with their filter strings are in a store never destroyed; in a browser the page's own
+picker, the files copied to `/files/<n>/` in memory as dropped ones are, core `$imluiFiles`), `.user_file`
+(`readUserFile`, `writeUserFile` through `imlui.platform.atomic_file` or in place, in a browser in memory and as a
+download; `userPathProblem`; by an absolute UTF-8 path or Android's `content://` URI), `.lua_functions` (the
+`imlui.native` functions behind `pickFile()` and the others, the options checked, and the UI tests'
+`injectFileDialogs`, `openFileDialog` and `answerFileDialog`), `.linked` (the entry). The markdown's:
+`imlui.features.markdown` (`toSpans`: inline Markdown as spans, in linear time, for any input) and `.linked`.
 See [Development](development.md#testing).
 
 **Elements.** A feature may bring element types: `LinkedFeature::registerTypes(TypeRegistry&)` registers them with
@@ -2784,8 +2809,6 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.utf8` | `validUtf8(text)`, and `repairUtf8(text)`, which puts U+FFFD where `text` isn't UTF-8: for what refuses anything else (D-Bus, a storage name) |
 | `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`, again for about 150 ms while another program holds the target, `retryWhileHeld`; `rename`, then the folder flushed; the temporary file is made with mode 0600 and gets the target's before the rename), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
-| `imlui.platform.file_dialogs` | The system's file dialogs (`SDL_ShowFileDialogWithProperties`), modal to the main window: `showFileDialog(FileDialogRequest, done)` (`done` on any thread, maybe inside the call), `abandonFileDialogs()` (late answers reach nobody), `fileDialogLocation(folder, name)`. SDL gets a number, not a pointer: the open dialogs, with the filter strings SDL reads until it answers, are in a store that is never destroyed. In a browser, the page's own picker in place of SDL's: the files chosen are copied to `/files/<n>/` in memory, as dropped ones are (`$imluiFiles`, `web/imlui.lib.js`), the oldest freed past 256 MB |
-| `imlui.platform.user_file` | The user's files, whole, by an absolute UTF-8 path or Android's `content://` URI (SDL opens those): `readUserFile`, `writeUserFile` (through `imlui.platform.atomic_file`, or in place where the folder takes no new file; in a browser, in memory and as a download), `userPathProblem` |
 | `imlui.platform.clipboard` | The system's clipboard, text only (SDL's): `clipboardText`, `setClipboardText`, `hasClipboardText`; `useClipboard()` gives it to ImGui's text fields (the `Window`, the test harness), `injectClipboard(on)` an in-memory one in its place (UI tests; always, without an SDL window), `handleClipboardEvent` a frame when it changed and a script asked about it |
 | `imlui.platform.drop_events` | `forwardDropEvent(event)`: SDL's drop events of the app's windows (files, or text with its lines joined) to `imlui.input.drop_input`; `followWantedDrops()`: the windows accept drops only while something wants them |
 | `imlui.platform.stack` | `stackRemaining()`: the bytes of the calling thread's stack left below the caller (Windows and Linux; nullopt elsewhere), which the renderer checks per level (`Renderer::stackReserve`) |
@@ -2861,7 +2884,6 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
 | `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
-| `imlui.lua.file_functions` | The `imlui.native` functions behind `pickFile()`, `pickFiles()`, `pickSaveFile()`, `pickFolder()`, `readFile()` and `writeFile()`, with the options checked, and the UI tests' `injectFileDialogs`, `openFileDialog` and `answerFileDialog` |
 
 ### Controls (`src/imlui/controls/`, namespace `imlui`)
 
@@ -2884,7 +2906,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.text.text` | `text`, `textSize`, `textIn`, `textBlock`/`textBlockSize` (a tooltip's lines), `icon`, `iconSize` |
 | `imlui.text.text_overhang` | `TextOverhangScope`: letters at the edge of a clip rect drawn whole |
 | `imlui.text.text_span` | `TextSpan`: a part of a rich text (a `Text`'s `spans`) and its look |
-| `imlui.text.markdown` | `markdownSpans`: inline Markdown as spans, in linear time, for any input |
+| `imlui.text.markdown_format` | The hook a `Text`'s `format = "markdown"` reads: `setMarkdownParser` (the markdown feature sets it), `markdownParser()`, `markdownNotLinked()` (the message without it) |
 | `imlui.text.text_layout` | `TextLayout`: the lines of a paragraph in several fonts and sizes (ImGui's wrapping rules, one baseline a line), and what is where in it |
 | `imlui.text.rich_text` | `RichText`: a paragraph of spans with its links and its selection, kept by its `Text`. The layout is built when the content, the fonts or the width change; a frame draws the lines in view and hit-tests the links. A focused link's ring takes the active skin's `focusStrokeWidth` token (at most 2dp) |
 | `imlui.text.row_text` | `fitRowText` (`RowTextFit`, `minRowTextWidth`, `minTrailingWidth`): how a row's text shares the row with its trailing text, the trailing text yielding first (a ListItem's `trailingText`, under both designs) |
@@ -3160,7 +3182,6 @@ See [Registering C++ types](extending.md).
 | `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |
 | `imlui.app.lifecycle` | A phone's app lifecycle (see [App lifecycle](#app-lifecycle)): `Lifecycle` (`platform::Window::Lifecycle`: `Background`, `Foreground`, `LowMemory`, `Terminating`), `lifecycleName`/`lifecycleNamed` (Lua's names), `runLifecycleHooks(state, event)` (`ui.__lifecycle`), `releaseMemory(state)` (`MemoryRelease`: the trims, the atlas, a full collection; logged), `handleLifecycle(state, event)`: the app's part of an event, shared by the Engine and the test harness |
 | `imlui.app.permissions` | The runtime permissions behind `permission()`, `requestPermission()` and `openAppSettings()` (namespace `imlui::permissions`): `status(name)` (the name checked, then an injected status, the cache, the backend), `request(name)` (a `Future<std::string>`; one dialog at a time, queued, waiting in the background), `openSettings`, `inject`/`clearInjected` (`native.injectPermission`; cleared by `registerNative`), `injectSettings`/`openedSettings` (`native.injectOpenAppSettings`/`openedAppSettings`: `openSettings` records instead of opening; cleared with them), `invalidate`, `setForeground` (`imlui.app.lifecycle`; settles a request whose dialog the backend's `dialogPending` says is gone without a result, as the next `request` does), `dialogClosed` and `postDialogClosed` (the platform's result handler: counted on its thread, then posted; a result counted before the request in flight started settles nothing), `Backend` (`platformBackend()`, `setBackend` for tests), `reset` (tests). Its stores are registered: `permissions.statuses` (cap), `permissions.openedSettings` (cap), `permissions.requests` (drained) |
-| `imlui.app.file_dialogs` | The file dialogs behind `pickFile()` and the others (namespace `imlui::file_dialogs`): `pickPath(Request)` and `pickPaths(Request)` (a `Future` of the path or paths, nullopt for a cancel; it fails when there is no dialog), one at a time (`isOpen`; another settles at once as cancelled), the answer posted to the main thread; `Backend`/`setBackend` (tests), `setInjected`/`clearInjected`/`openRequest`/`answer` (`native.injectFileDialogs`; cleared by `registerNative`), `shutdown` (the Engine's: the open one's future is cancelled, its answer dropped), `reset` (tests). Its store `fileDialogs.open` is registered (cap 1) |
 | `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, the error overlay and the fresh-reload hotkey (`ReloadControls`), the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `requestFreshReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 

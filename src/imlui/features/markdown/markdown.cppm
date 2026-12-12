@@ -1,4 +1,5 @@
-// Inline Markdown as text spans (a Text's `format = "markdown"`).
+// Inline Markdown as text spans: the markdown feature (imlui_add_app's FEATURES markdown), which a Text's
+// `format = "markdown"` reads through the core's hook (imlui.text.markdown_format; linked.cppm sets it).
 //
 // A small subset, and nothing else: what isn't below stays as it is typed.
 //
@@ -14,25 +15,27 @@
 // paragraph in Markdown.
 //
 // Any input is valid, and takes time in proportion to its length (a link's target is at most maxLinkTarget bytes).
-export module imlui.text.markdown;
+export module imlui.features.markdown;
 
 import std;
 
 import imlui.text.text_span;
 
-export namespace imlui::text {
+export namespace imlui::markdown {
+
+using text::TextSpan;
 
 /// The longest link target read (bytes); a longer one leaves the link as typed.
 inline constexpr std::size_t maxLinkTarget = 2048;
 
 /// `text` as spans: adjacent parts that look the same are one, none is empty.
-[[nodiscard]] std::vector<TextSpan> markdownSpans(std::string_view text);
+[[nodiscard]] std::vector<TextSpan> toSpans(std::string_view text);
 
-} // namespace imlui::text
+} // namespace imlui::markdown
 
 module :private;
 
-namespace imlui::text {
+namespace imlui::markdown {
 
 namespace {
 
@@ -248,7 +251,7 @@ private:
 
 } // namespace
 
-std::vector<TextSpan> markdownSpans(std::string_view text) {
+std::vector<TextSpan> toSpans(std::string_view text) {
     std::vector<TextSpan> spans;
     // Paragraph by paragraph, each with the blank line that ends it.
     std::size_t start = 0;
@@ -265,4 +268,4 @@ std::vector<TextSpan> markdownSpans(std::string_view text) {
     return spans;
 }
 
-} // namespace imlui::text
+} // namespace imlui::markdown

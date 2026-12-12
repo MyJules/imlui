@@ -41,7 +41,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
-imlui_set_features(imlui_tests notifications charts audio)
+imlui_set_features(imlui_tests notifications charts audio filedialogs markdown)
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
@@ -262,6 +262,13 @@ imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material f
 # The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
 target_compile_definitions(imlui_feature_audio_tests PRIVATE
                            IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
+# The file dialogs and the user's files (no controls): the dialogs' request and answer, the Lua functions, reading and
+# writing a file.
+imlui_add_feature_tests(imlui_feature_filedialogs_tests FEATURE filedialogs SKINS material fluent
+                        SOURCES features/filedialogs/file_dialogs_test.cpp LINKS imlui_test_support)
+# Inline Markdown (no controls): the parser, and a Text's `format = "markdown"` reading it once the feature is linked.
+imlui_add_feature_tests(imlui_feature_markdown_tests FEATURE markdown SKINS material fluent
+                        SOURCES features/markdown/markdown_test.cpp LINKS imlui_test_support)
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -306,9 +313,12 @@ if(NOT EMSCRIPTEN)
     # SDL's own init and event pump would reach it, external/CMakeLists.txt).
     set(feature_patterns_audio "@audio@imlui@@" "5imlui5audio" "imlui::audio::" "ma_context_init" "SDL_audio.c"
                                "SDL_InitAudio")
+    set(feature_patterns_filedialogs "@filedialogs@" "11filedialogs" "filedialogs::" "@file_dialogs@" "12file_dialogs"
+                                     "file_dialogs::")
+    set(feature_patterns_markdown "@markdown@" "8markdown" "markdown::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
-    foreach(feature notifications charts audio)
+    foreach(feature notifications charts audio filedialogs markdown)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -328,7 +338,7 @@ endif()
 add_executable(imlui_smoke_host smoke_host/main.cpp)
 target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
-imlui_set_features(imlui_smoke_host notifications charts)
+imlui_set_features(imlui_smoke_host notifications charts filedialogs markdown)
 imlui_set_skins(imlui_smoke_host material fluent)
 if(WIN32)
     target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
@@ -338,7 +348,8 @@ imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
-                   imlui_feature_charts_tests imlui_feature_audio_tests
+                   imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
+                   imlui_feature_markdown_tests
                    imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
@@ -445,11 +456,12 @@ set_tests_properties(smoke.modes PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)
 
 # The editor definitions of the test host (imlui_add_lua_definitions: `cmake --build <build> --target
 # imlui_smoke_host_lua_definitions` writes them to <build>/tests/lua-definitions/), and a test that runs the host alone
-# with --lua-defs and IMLUI_LUA_DEFS (lua_definitions_run.cmake).
+# with --lua-defs and IMLUI_LUA_DEFS (lua_definitions_run.cmake). FEATURES: the host's features with definitions
+# (markdown, C++ alone, has none).
 imlui_add_lua_definitions(imlui_smoke_host)
 add_test(NAME lua_definitions.imlui_smoke_host
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_smoke_host>
-                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions -DFEATURES=notifications,charts
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions -DFEATURES=notifications,charts,filedialogs
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 

@@ -2803,7 +2803,7 @@ imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notificat
 ```
 
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
-links), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
+links; a feature with no `*.cpp` and no files, like `markdown`, has the second alone, holding the modules), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
 `imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
 `imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS])` declares one
 built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
@@ -2848,7 +2848,22 @@ inline constexpr imlui::LinkedFeature linkedFeature{
 of every frame, e.g. to deliver events) and `dsl.callbackLists` (handler lists, which a reload clears). Its editor
 definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which `--lua-defs` writes as
 `feature_<name>.lua`. Its `NAMES` give programs of the same build without the feature the "isn't linked" error for
-those functions, an app's features as imlui's.
+those functions, an app's features as imlui's. A feature that is C++ alone (imlui's `markdown`) has no
+`resources.lua` and leaves `packages` and `mount` null: no Lua part runs for it.
+
+**A core hook.** A feature that changes what a core element does instead of adding one (imlui's `markdown`: a
+`Text`'s `format = "markdown"`) sets a hook the core declares, from its `registerTypes`; the core checks the hook and,
+without it, reports that the feature isn't linked. A hook is a function pointer in a core module, so the core still
+imports no feature.
+
+**The web.** A feature's JavaScript (an Emscripten `addToLibrary` file) is linked only with the feature: on the web its
+`CMakeLists.txt` adds it to the `_core` target's interface (`filedialogs`' `web/filedialogs.lib.js`):
+
+```cmake
+if(EMSCRIPTEN)
+    target_link_options(imlui_feature_sensors_core INTERFACE "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/sensors.lib.js\"")
+endif()
+```
 
 **Android.** The Java side (`imlui_feature_android`) is compiled into the APK of an app that links the feature, and
 `ImluiActivity` makes one `CLASS` (an `org.imlui.ImluiActivity.Feature`: `name()`, and optionally `onCreate(activity,

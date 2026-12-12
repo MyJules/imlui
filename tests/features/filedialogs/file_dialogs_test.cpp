@@ -1,16 +1,16 @@
-// File dialogs and the user's files: the service (imlui.app.file_dialogs: a cancel, a failure, one dialog at a time, an
-// answer from another thread, after a hot reload or after the app ended) with a backend that plays the system's dialogs,
-// the Lua functions (pickFile(), pickFiles(), pickSaveFile(), pickFolder(), readFile(), writeFile()) and the UI tests'
-// injected dialogs in the headless harness, and reading and writing a file by its path (imlui.platform.user_file). No
-// test shows a real dialog: without a window the platform's refuses.
+// The filedialogs feature: the service (imlui.features.filedialogs.dialogs: a cancel, a failure, one dialog at a time,
+// an answer from another thread, after a hot reload or after the app ended) with a backend that plays the system's
+// dialogs, the Lua functions (pickFile(), pickFiles(), pickSaveFile(), pickFolder(), readFile(), writeFile()) and the
+// UI tests' injected dialogs in the headless harness, and reading and writing a file by its path
+// (imlui.features.filedialogs.user_file). No test shows a real dialog: without a window the platform's refuses.
 #include <gtest/gtest.h>
 
 import std;
 
-import imlui.app.file_dialogs;
+import imlui.features.filedialogs.dialogs;
 import imlui.lua.errors;
-import imlui.platform.file_dialogs;
-import imlui.platform.user_file;
+import imlui.features.filedialogs.platform;
+import imlui.features.filedialogs.user_file;
 import imlui.runtime.main_thread;
 import imlui.types.future;
 import imlui.test.file_lock;

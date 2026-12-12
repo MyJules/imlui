@@ -126,3 +126,36 @@ TEST(CoreOnlyTest, AnUnlinkedFeaturesPermissionNamesTheFeature) {
               "");
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// The file dialogs' and the user files' functions are the filedialogs feature's: calling one is the error naming it.
+TEST(CoreOnlyTest, FileDialogsAreNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    EXPECT_EQ(linkedFeature("filedialogs"), nullptr);
+    EXPECT_EQ(h.run(R"(
+        for _, name in ipairs { "pickFile", "pickFiles", "pickSaveFile", "pickFolder", "readFile", "writeFile" } do
+            local ok, err = pcall(function() return ui[name]("x") end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the filedialogs feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES filedialogs", 1, true), err)
+        end
+        assert(ui.native.injectFileDialogs == nil)
+    )"),
+              "");
+}
+
+// Without the markdown feature a Text's `format = "markdown"` is reported once, naming the feature, and the text is
+// drawn as typed.
+TEST(CoreOnlyTest, MarkdownIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(linkedFeature("markdown"), nullptr);
+    ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**a**", format = "markdown", selectable = true } })"), "");
+    h.renderFrame("root");
+    h.renderFrame("root");
+    ASSERT_EQ(h.run(R"(ids.t:selectAll(); assert(ids.t:selectedText() == "**a**", ids.t:selectedText()))"), "");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors().front().find("the markdown feature isn't linked in this program"), std::string::npos)
+        << luaui::errors().front();
+    EXPECT_NE(luaui::errors().front().find("FEATURES markdown"), std::string::npos);
+    luaui::clearErrors();
+}

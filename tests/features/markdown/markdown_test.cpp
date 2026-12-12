@@ -1,10 +1,14 @@
-// Inline Markdown as text spans (imlui.text.markdown): the subset it reads, what it leaves as typed, and that any
-// input is read in time proportional to its length.
+// The markdown feature: inline Markdown as text spans (imlui.features.markdown): the subset it reads, what it leaves as
+// typed, and that any input is read in time proportional to its length; and a Text's `format = "markdown"` reading it
+// once the feature is linked (the feature's own program: imlui_add_feature_tests).
 #include <gtest/gtest.h>
 
 import std;
 
-import imlui.text.markdown;
+import imlui.features.markdown;
+import imlui.lua.errors;
+import imlui.test.headless_frame;
+import imlui.text.markdown_format;
 import imlui.text.text_span;
 
 using namespace imlui;
@@ -13,9 +17,9 @@ namespace {
 
 /// The spans as text: {b:bold}, {c:code}, {s:struck}, {l=target:link}, together ({bl=x:...}); what has no look as it
 /// is.
-std::string show(std::string_view markdown) {
+std::string show(std::string_view source) {
     std::string out;
-    for (const text::TextSpan& s : text::markdownSpans(markdown)) {
+    for (const text::TextSpan& s : markdown::toSpans(source)) {
         std::string look;
         if (s.bold) look += 'b';
         if (s.code) look += 'c';
@@ -81,12 +85,12 @@ TEST(MarkdownTest, LeavesTheRestAsTyped) {
                              "[a\n\nb](c)"})
         EXPECT_EQ(show(text), text);
     EXPECT_EQ(show("[a [b](c) d](e)"), "[a {l=c:b} d](e)"); // no link in a link
-    EXPECT_EQ(show(std::string{"[a]("} + std::string(text::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
+    EXPECT_EQ(show(std::string{"[a]("} + std::string(markdown::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
 }
 
 TEST(MarkdownTest, MergesPartsThatLookTheSame) {
-    EXPECT_EQ(text::markdownSpans("a \\* b [c] **").size(), 1u);
-    for (const text::TextSpan& s : text::markdownSpans("**a** ** `` `x` [](y) ~~ ~~"))
+    EXPECT_EQ(markdown::toSpans("a \\* b [c] **").size(), 1u);
+    for (const text::TextSpan& s : markdown::toSpans("**a** ** `` `x` [](y) ~~ ~~"))
         EXPECT_FALSE(s.text.empty());
 }
 
@@ -96,14 +100,14 @@ TEST(MarkdownTest, AnyInputIsReadInLinearTime) {
     std::string backticks;
     for (std::size_t n = 1; backticks.size() < 300'000; ++n)
         backticks += std::string(n % 1400 + 1, '`') + " ";
-    EXPECT_FALSE(text::markdownSpans(backticks).empty());
+    EXPECT_FALSE(markdown::toSpans(backticks).empty());
     for (const std::string_view unit : {"**", "**a", "__a ", "~~a", "[", "]", "[a](", "[a](b)", "[a](<b", "(", "`a",
                                         "\\", "***a** ", "\n\n**", "[**", "\xFF", "\xE2\x82"}) {
         std::string text;
         while (text.size() < 300'000)
             text += unit;
         std::size_t shown = 0;
-        for (const text::TextSpan& s : text::markdownSpans(text))
+        for (const text::TextSpan& s : markdown::toSpans(text))
             shown += s.text.size();
         EXPECT_LE(shown, text.size()) << unit;
     }
@@ -120,9 +124,22 @@ TEST(MarkdownTest, RandomMarkupNeverLosesText) {
         std::string letters, shown;
         for (const char c : text)
             if (c == 'a' || static_cast<unsigned char>(c) >= 0x80) letters += c;
-        for (const text::TextSpan& s : text::markdownSpans(text))
+        for (const text::TextSpan& s : markdown::toSpans(text))
             for (const char c : s.text)
                 if (c == 'a' || static_cast<unsigned char>(c) >= 0x80) shown += c;
         EXPECT_EQ(shown, letters) << text;
     }
+}
+
+// Linked, the feature is the core's parser: a Text's `format = "markdown"` draws the spans, the markup gone.
+TEST(MarkdownTest, ATextReadsItOnceLinked) {
+    luaui::clearErrors();
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    EXPECT_NE(text::markdownParser(), nullptr);
+    ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**bold** and `code`", format = "markdown",
+                                               selectable = true } })"),
+              "");
+    h.renderFrame("root");
+    ASSERT_EQ(h.run(R"(ids.t:selectAll(); assert(ids.t:selectedText() == "bold and code", ids.t:selectedText()))"), "");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }

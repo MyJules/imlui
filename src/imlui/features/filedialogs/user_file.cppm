@@ -1,11 +1,11 @@
 // Module wrapper around the files the user names (a file dialog's answer, a file dropped on the window): whole files
 // read and written by a UTF-8 path, or on Android by the content:// URI its file picker gives, which only the system's
-// ContentResolver opens (through SDL, used there alone). The app's own files are the resources' (imlui.resources) and the
-// storage's (imlui.storage).
+// ContentResolver opens (through SDL, used there alone). The app's own files are the resources' (imlui.resources) and
+// the storage's (imlui.storage).
 //
 // In a browser the paths are in a file system in memory, where the file dialogs put the files chosen
-// (imlui.platform.file_dialogs). A file written is also downloaded (web/imlui.lib.js), whatever its path: in memory
-// alone the user would never get it.
+// (imlui.features.filedialogs.platform). A file written is also downloaded (web/filedialogs.lib.js), whatever its path:
+// in memory alone the user would never get it.
 module;
 
 #include <errno.h> // errno: a macro, not in `import std`
@@ -16,10 +16,10 @@ module;
 
 #if defined(__EMSCRIPTEN__)
 #include <stddef.h> // size_t, before `import std`
-extern "C" int imlui_web_save_file(const char* path, const char* data, size_t size); // web/imlui.lib.js
+extern "C" int imlui_web_save_file(const char* path, const char* data, size_t size); // web/filedialogs.lib.js
 #endif
 
-export module imlui.platform.user_file;
+export module imlui.features.filedialogs.user_file;
 
 import std;
 
