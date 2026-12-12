@@ -244,7 +244,8 @@ Three findings, in the order the work goes:
 
    *Done*: notifications (the pilot), charts (the first with controls), table (`Table`, `TreeNode`) and docking
    (`DockSpace`, a Window's docking: `Window` stays in the core behind `imlui.ui.window_docking`; ImGui's docking code
-   stays in `imgui.cpp`, so only imlui's part leaves the core). Next: the neutral table and dock looks take the shared
+   stays in `imgui.cpp`, so only imlui's part leaves the core). Measured on `imlui_smoke_host` (clang-ship, with
+   notifications and charts): table 90 KB, docking 154 KB, both 242 KB (8.30 → 8.05 MB). Next: the neutral table and dock looks take the shared
    selected and hover fill tokens once they are in the core token set.
 
    **Features and skins** (*decided*). A feature with controls defines its own skin interface (a *look*, e.g.
