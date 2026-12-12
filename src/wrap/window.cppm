@@ -30,6 +30,7 @@ export module imlui.platform.window;
 import std;
 
 import imlui.log;
+import imlui.platform.startup;
 import imlui.platform.gpu_backend;
 export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
@@ -565,10 +566,12 @@ bool Window::create(const Config& cfg) {
     // first and turn the second into a quit event).
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    startup::mark("until Window::create");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         logSdlError("SDL_Init");
         return false;
     }
+    startup::mark("SDL_Init (video)");
     m_sdlInitialized = true;
     m_shouldClose = false;
 
@@ -620,6 +623,7 @@ bool Window::openWith(RenderBackend& backend) {
     if (!m_titleBar) flags |= SDL_WINDOW_BORDERLESS;
     followWantedDrops(); // the window takes drops once something in the app does
     m_window = SDL_CreateWindow(m_title.c_str(), m_size.first, m_size.second, flags);
+    startup::mark("SDL_CreateWindow");
     if (!m_window) {
         logSdlError("SDL_CreateWindow");
         return false;

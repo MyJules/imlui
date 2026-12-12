@@ -12,6 +12,7 @@ import std;
 
 import imlui.embedded.imlui;
 import imlui.features.linked;
+import imlui.platform.startup;
 import imlui.resources.package;
 import imlui.skin.linked;
 import imlui.theme.linked_icons;
@@ -49,7 +50,10 @@ void mountLibraryFiles(Resources& resources) {
 }
 
 EngineConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app) {
-    return withLibraryFiles(argc, argv, std::move(app));
+    startup::mark("until defaultConfig (the loader, static initializers)");
+    EngineConfig config = withLibraryFiles(argc, argv, std::move(app));
+    startup::mark("defaultConfig (resources mounted)");
+    return config;
 }
 
 EngineConfig defaultConfig(int argc, char** argv, std::initializer_list<std::vector<ResourcePackage>> apps) {
