@@ -92,6 +92,8 @@ import imlui.platform.host_loop;
 import imlui.platform.leak_report;
 import imlui.platform.system_appearance;
 import imlui.platform.date_preferences;
+import imlui.platform.system_languages;
+import imlui.language;
 import imlui.calendar.locale;
 import imlui.theme.system_colors;
 
@@ -194,6 +196,8 @@ private:
     /// (imlui.calendar.locale), and asks for frames when that changed. At the start, when the OS says so and when the
     /// app comes back to the foreground (Android's 24-hour setting says nothing). Between frames.
     static void refreshDatePreferences();
+    /// The languages the user prefers (imlui.language): an app that follows them reloads in the new one.
+    void refreshSystemLanguages();
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -627,7 +631,10 @@ bool Engine::openWindow() {
     // them at once, and again when they change.
     m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
     refreshSystemColors();
-    m_window.setLocaleCallback([] { refreshDatePreferences(); });
+    m_window.setLocaleCallback([this] {
+        refreshDatePreferences();
+        refreshSystemLanguages();
+    });
     // The images' pixels were on the lost graphics device alone: decoded again. And the whole frame, as a new size.
     m_window.setRendererResetCallback([this] {
         m_images.clear();
@@ -636,6 +643,7 @@ bool Engine::openWindow() {
     });
     m_images.setMaxTextureSize([this] { return m_window.maxTextureSize(); });
     refreshDatePreferences();
+    refreshSystemLanguages();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
         setContentScale(scale);
@@ -840,6 +848,7 @@ void Engine::onLifecycle(Lifecycle event) {
     case Lifecycle::Foreground:
         refreshSystemColors(); // the wallpaper (Android's dynamic colors) may have changed meanwhile
         refreshDatePreferences();
+        refreshSystemLanguages();
         // A full frame, laid out again: the surface may be a new one, its size another (rotated meanwhile).
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
@@ -890,6 +899,21 @@ void Engine::refreshDatePreferences() {
         }
     }
     if (calendar::setPlatformPreferences(std::move(p))) requestFramesFor(settleSeconds);
+}
+
+void Engine::refreshSystemLanguages() {
+    if (m_rendering) {
+        post([this] { refreshSystemLanguages(); });
+        return;
+    }
+    if (!language::setSystemLanguages(platform::readSystemLanguages()) || !m_state) return;
+    lua::StackGuard guard{m_state};
+    constexpr std::string_view call = R"(local f = require("imlui").__systemLanguages; if f then f() end)";
+    if (lua::loadbuffer(m_state, call, "=imlui.systemLanguages") != lua::ok) {
+        luaui::reportError(std::string{lua::tostring(m_state, -1)});
+        return;
+    }
+    luaui::safeCall(m_state, 0, 0);
 }
 
 void Engine::runQuitCallbacks() {

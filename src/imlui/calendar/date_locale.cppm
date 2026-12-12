@@ -1,15 +1,17 @@
-// How the app writes dates and times (calendar::Locale): the built-in English one, what the OS prefers over it, what
-// the script set for the app over that (dateLocale { ... }), and an element's own settings (its `locale`) last.
+// How the app writes dates and times (calendar::Locale): the built-in English one, the words the app's translations have
+// (imlui.language) over it, then what the OS prefers, what the script set for the app over that (dateLocale { ... }), and an element's own settings (its `locale`) last.
 //
 // The OS gives only what a user sets there: the first day of the week, the order of a numeric date and the 12 or
 // 24-hour clock (imlui.platform.date_preferences, read by the Engine at the start, when the OS says they changed and
-// when the app comes back to the foreground); the names stay the script's, as imlui has no translations. Without an
+// when the app comes back to the foreground); the names are the translations' or the script's. Without an
 // Engine (the headless harness) there are none; the UI tests pin them (native.injectDatePreferences). Main thread only.
 export module imlui.calendar.locale;
 
 import std;
 
 import imlui.calendar;
+import imlui.language;
+import imlui.language.own_texts;
 
 export namespace imlui::calendar {
 
@@ -52,6 +54,9 @@ bool setPlatformPreferences(Preferences p);
 /// Replaces the OS's preferences, for tests; nullopt: the OS's again.
 bool injectPreferences(std::optional<Preferences> p);
 
+/// After language::setOwnTranslations(): the pickers' words follow. True when the app's locale changed.
+bool languageChanged();
+
 /// The script's settings for the app ({}: none, a new Lua state's). True when the app's locale changed.
 bool setAppLocale(LocaleOptions o);
 /// The script's settings for the app, as setAppLocale() last set them (a failed reload puts them back).
@@ -74,13 +79,47 @@ LocaleOptions app;
 Locale current;
 std::uint64_t generation = 1;
 
+/// `english` translated, all of them or nothing; `may` is left out of that: "May" is a short name too, so its full
+/// one's translation says nothing about the others.
+template <std::size_t N>
+std::optional<std::vector<std::string>> translatedNames(const std::array<std::string_view, N>& english) {
+    std::vector<std::string> names;
+    for (const std::string_view name : english) {
+        if (!language::ownTranslations().contains(name)) return std::nullopt;
+        names.emplace_back(language::text(name));
+    }
+    return names;
+}
+
+/// What the app's translations say of a Locale.
+LocaleOptions translated() {
+    LocaleOptions o;
+    if (language::ownTranslations().empty()) return o;
+    const auto word = [](std::string_view english) { return std::optional{std::string{language::text(english)}}; };
+    o.months = translatedNames(language::monthNames);
+    o.monthsShort = translatedNames(language::shortMonthNames);
+    o.weekdays = translatedNames(language::weekdayNames);
+    o.weekdaysShort = translatedNames(language::shortWeekdayNames);
+    o.am = word("AM");
+    o.pm = word("PM");
+    o.ok = word("OK");
+    o.cancel = word("Cancel");
+    o.clear = word("Clear");
+    o.goToToday = word("Go to today");
+    o.enterTime = word("Enter time");
+    o.hour = word("Hour");
+    o.minute = word("Minute");
+    o.second = word("Second");
+    return o;
+}
+
 bool update() {
     const Preferences& p = injected ? *injected : platform;
     LocaleOptions system;
     system.firstDayOfWeek = p.firstDayOfWeek;
     system.dateFormat = p.dateFormat;
     system.hour24 = p.hour24;
-    Locale next = applied(applied(Locale{}, system), app);
+    Locale next = applied(applied(applied(Locale{}, translated()), system), app);
     if (next == current) return false;
     current = std::move(next);
     ++generation;
@@ -177,6 +216,8 @@ bool injectPreferences(std::optional<Preferences> p) {
     injected = std::move(p);
     return update();
 }
+
+bool languageChanged() { return update(); }
 
 bool setAppLocale(LocaleOptions o) {
     app = std::move(o);

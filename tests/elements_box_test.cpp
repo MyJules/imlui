@@ -95,7 +95,7 @@ TEST_F(BoxTest, EachAnchorPlacesItsChildInTheBox) {
     run(R"(
         local function p(id, anchor) return Probe { id = id, w = 40, h = 20, intrinsic = true, anchor = anchor } end
         root = Last { id = "box", Box { width = 300, height = 200,
-            p("tl", "topLeft"), p("t", "top"), p("tr", "topRight"),
+            p("tl", "topLeft"), p("t", "top"), p("topr", "topRight"),
             p("l", "left"), p("c", "center"), p("r", "right"),
             p("bl", "bottomLeft"), p("b", "bottom"), p("br", "bottomRight") } })");
     renderWhileRequested("root");
@@ -108,7 +108,7 @@ TEST_F(BoxTest, EachAnchorPlacesItsChildInTheBox) {
     };
     at("tl", 0, 0);
     at("t", 130, 0);
-    at("tr", 260, 0);
+    at("topr", 260, 0);
     at("l", 0, 90);
     at("c", 130, 90);
     at("r", 260, 90);
@@ -255,15 +255,15 @@ TEST_F(BoxTest, ANegativeMarginOverhangsTheBox) {
             Last { id = "box", Box { width = 300, height = 100,
                 Probe { id = "tl", w = 40, h = 20, intrinsic = true, marginLeft = -6, marginTop = -4 },
                 Card { width = 300, height = 100 },
-                Probe { id = "tr", w = 40, h = 20, intrinsic = true, anchor = "topRight", margin = -6 },
+                Probe { id = "topr", w = 40, h = 20, intrinsic = true, anchor = "topRight", margin = -6 },
                 Probe { id = "br", w = 40, h = 20, intrinsic = true, anchor = "bottomRight", margin = -6 } } },
             Probe { id = "after" } })");
     renderWhileRequested("root");
     const ImVec2 o = lastMin("box");
     EXPECT_FLOAT_EQ(probe("tl").pos().x - o.x, -6.0f);
     EXPECT_FLOAT_EQ(probe("tl").pos().y - o.y, -4.0f);
-    EXPECT_FLOAT_EQ(probe("tr").pos().x - o.x, 300.0f + 6.0f - 40.0f);
-    EXPECT_FLOAT_EQ(probe("tr").pos().y - o.y, -6.0f);
+    EXPECT_FLOAT_EQ(probe("topr").pos().x - o.x, 300.0f + 6.0f - 40.0f);
+    EXPECT_FLOAT_EQ(probe("topr").pos().y - o.y, -6.0f);
     EXPECT_FLOAT_EQ(probe("br").pos().x - o.x, 300.0f + 6.0f - 40.0f);
     EXPECT_FLOAT_EQ(probe("br").pos().y - o.y, 100.0f + 6.0f - 20.0f);
     EXPECT_FLOAT_EQ(lastSize("box").x, 300.0f);

@@ -11,6 +11,8 @@ export module imlui.tools.feature_scan;
 
 import std;
 
+import imlui.tools.lua_tokens;
+
 export namespace imlui::tools {
 
 /// The first use in a script of one name of a feature the program doesn't link.
@@ -30,133 +32,6 @@ struct FeatureNameUse {
 module :private;
 
 namespace imlui::tools {
-
-namespace {
-
-struct Token {
-    enum class Kind { Name, Symbol, Other };
-    Kind kind = Kind::Other;
-    std::string_view text;
-    int line = 1;
-};
-
-bool nameStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool nameChar(char c) { return nameStart(c) || (c >= '0' && c <= '9'); }
-bool digit(char c) { return c >= '0' && c <= '9'; }
-
-/// The level of a long bracket opening at `s[i]` (`[[` 0, `[==[` 2), or -1 when there is none.
-int longBracketLevel(std::string_view s, std::size_t i) {
-    if (i >= s.size() || s[i] != '[') return -1;
-    std::size_t j = i + 1;
-    while (j < s.size() && s[j] == '=') ++j;
-    if (j < s.size() && s[j] == '[') return static_cast<int>(j - i - 1);
-    return -1;
-}
-
-/// Lua's tokens of `s`: names, symbols (`.`, `:`, `=`, `==`, `,`, ...) and the rest (numbers, strings) as Other;
-/// comments are skipped.
-std::vector<Token> tokenize(std::string_view s) {
-    std::vector<Token> tokens;
-    int line = 1;
-    std::size_t i = 0;
-    const auto countLines = [&](std::size_t from, std::size_t to) {
-        for (std::size_t k = from; k < to && k < s.size(); ++k)
-            if (s[k] == '\n') ++line;
-    };
-    // Skips a long bracket of `level` opening at `i`: the index after its close, or s.size().
-    const auto skipLong = [&](std::size_t at, int level) {
-        const std::string close = "]" + std::string(static_cast<std::size_t>(level), '=') + "]";
-        const std::size_t end = s.find(close, at + static_cast<std::size_t>(level) + 2);
-        const std::size_t after = end == std::string_view::npos ? s.size() : end + close.size();
-        countLines(at, after);
-        return after;
-    };
-    while (i < s.size()) {
-        const char c = s[i];
-        if (c == '\n') {
-            ++line;
-            ++i;
-        } else if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
-            ++i;
-        } else if (c == '-' && i + 1 < s.size() && s[i + 1] == '-') {
-            if (const int level = longBracketLevel(s, i + 2); level >= 0) {
-                i = skipLong(i + 2, level);
-            } else {
-                const std::size_t end = s.find('\n', i);
-                i = end == std::string_view::npos ? s.size() : end;
-            }
-        } else if (nameStart(c)) {
-            const std::size_t start = i;
-            while (i < s.size() && nameChar(s[i])) ++i;
-            tokens.push_back({Token::Kind::Name, s.substr(start, i - start), line});
-        } else if (digit(c) || (c == '.' && i + 1 < s.size() && digit(s[i + 1]))) {
-            const int at = line;
-            while (i < s.size()) {
-                const char d = s[i];
-                if (nameChar(d) || d == '.') {
-                    ++i;
-                } else if ((d == '+' || d == '-') && (s[i - 1] == 'e' || s[i - 1] == 'E' || s[i - 1] == 'p' ||
-                                                      s[i - 1] == 'P')) {
-                    ++i;
-                } else {
-                    break;
-                }
-            }
-            tokens.push_back({Token::Kind::Other, {}, at});
-        } else if (c == '"' || c == '\'') {
-            const int at = line;
-            ++i;
-            while (i < s.size() && s[i] != c && s[i] != '\n') {
-                if (s[i] == '\\' && i + 1 < s.size()) {
-                    ++i;
-                    if (s[i] == '\n') {
-                        ++line;
-                    } else if (s[i] == 'z') { // \z skips the white space after it, newlines included
-                        while (i + 1 < s.size() && std::isspace(static_cast<unsigned char>(s[i + 1]))) {
-                            if (s[i + 1] == '\n') ++line;
-                            ++i;
-                        }
-                    }
-                }
-                ++i;
-            }
-            if (i < s.size() && s[i] == c) ++i;
-            tokens.push_back({Token::Kind::Other, {}, at});
-        } else if (const int level = longBracketLevel(s, i); level >= 0) {
-            const int at = line;
-            i = skipLong(i, level);
-            tokens.push_back({Token::Kind::Other, {}, at});
-        } else {
-            // A symbol: the two- and three-character ones the check tells apart from their first character.
-            std::size_t length = 1;
-            const std::string_view rest = s.substr(i);
-            for (const std::string_view two : {"...", "..", "==", "~=", "<=", ">=", "::", "//", "<<", ">>"}) {
-                if (rest.starts_with(two)) {
-                    length = two.size();
-                    break;
-                }
-            }
-            tokens.push_back({Token::Kind::Symbol, s.substr(i, length), line});
-            i += length;
-        }
-    }
-    return tokens;
-}
-
-bool is(const std::vector<Token>& t, std::size_t i, std::string_view symbol) {
-    return i < t.size() && t[i].kind != Token::Kind::Other && t[i].text == symbol;
-}
-bool isName(const std::vector<Token>& t, std::size_t i) { return i < t.size() && t[i].kind == Token::Kind::Name; }
-
-/// Lua's keywords: never a variable.
-bool keyword(std::string_view s) {
-    static constexpr std::array<std::string_view, 22> words{
-        "and",   "break", "do",  "else", "elseif", "end",    "false", "for",  "function", "goto",  "if",
-        "in",    "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until", "while"};
-    return std::ranges::find(words, s) != words.end();
-}
-
-} // namespace
 
 std::vector<FeatureNameUse> featureNameUses(std::string_view source, const std::set<std::string, std::less<>>& names) {
     const std::vector<Token> t = tokenize(source);

@@ -13,6 +13,7 @@ export namespace imlui::luaui {
 ///  * `require("imlui.resource")` is the native library behind `ui.resource`. Its functions take full names and
 ///    never raise: `resolve(base, name)`, `read(name)`, `load(name [, env])` (a text chunk named `@name`) and
 ///    `find(module, folder)` return the result or nil plus a message; `exists(name)` returns a boolean.
+///    `list(folder)` returns the names of its files and folders (none when there is no such folder).
 ///    `loadModule(module, folder)` is find and load with one read: the chunk (in the global environment) and its
 ///    full name, nil and find's message when there is no such module, or false and load's message.
 ///  * a package.searchers entry, second after the preload searcher, finds modules in `imlui:/`: `imlui` is
@@ -164,6 +165,21 @@ int readFn(lua::State* state) {
     });
 }
 
+int listFn(lua::State* state) {
+    const std::string_view name = lua::tostring(state, 1);
+    return guarded(state, [&] {
+        const auto canonical = normalizeName(name);
+        const std::vector<std::string> names =
+            canonical ? context(state).resources->list(*canonical) : std::vector<std::string>{};
+        lua::createtable(state, static_cast<int>(names.size()), 0);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            lua::pushstring(state, names[i]);
+            lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+        }
+        return 1;
+    });
+}
+
 int existsFn(lua::State* state) {
     const std::string_view name = lua::tostring(state, 1);
     bool exists = false;
@@ -243,7 +259,7 @@ constexpr struct {
     const char* name;
     lua::CFunction fn;
 } libraryFns[] = {
-    {"resolve", &resolveFn}, {"read", &readFn}, {"exists", &existsFn},
+    {"resolve", &resolveFn}, {"read", &readFn}, {"exists", &existsFn}, {"list", &listFn},
     {"load", &loadFn},       {"find", &findFn}, {"loadModule", &loadModuleFn},
 };
 

@@ -14,6 +14,7 @@ import imlui.widgets.common;
 import imlui.widgets.anchored_popup;
 import imlui.widgets.field;
 import imlui.runtime.layout_box;
+import imlui.language;
 
 export namespace imlui::widgets {
 
@@ -89,7 +90,7 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
     }
     ImGui::Dummy({0, dp(4)});
     TextFieldOptions o;
-    o.label = "Hex";
+    o.label = language::text("Hex");
     o.outlined = true;
     o.width = width;
     o.leadingIcon = "tag";

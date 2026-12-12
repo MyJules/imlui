@@ -102,6 +102,7 @@ ui.native = native
 --   async       futures, async/await, all/race/timeout/sleep, the coroutine library's scope-keeping functions
 --   frame       ui.__tick, the snackbar, logging, the native functions ui passes on
 --   scripts     the theme, the environment of UI scripts, ui.resource, ui.storage, ui.__load, ui.__memory
+--   language    tr, language, setLanguage, languages: the app's translations
 -- Then each linked feature's part (below).
 -- A part is a chunk run with (ui, dsl). `dsl` is what the parts share: native, the whole debug library (`debug`
 -- above), types, lastIndex, and what each part adds for the ones after it (its functions and tables). A part takes
@@ -133,6 +134,7 @@ runPart("containers")
 runPart("async")
 runPart("frame")
 runPart("scripts")
+runPart("language")
 
 -------------------------------------------------------------------------------
 -- The optional features

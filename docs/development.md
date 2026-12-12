@@ -710,6 +710,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   plain and nested tables, method calls, built or escaped ids, non-names, keywords, Lua globals, names the definitions
   declare, assignments in handlers, `==`); puts the declarations before the chunk's final `return` or at the end; and
   the text it hands the server compiles.
+- `language_test.cpp` covers the translations (`tr()`, the plural rules, which file a language takes, wrong files, a
+  change of the language, imlui's own texts), `translation_scan_test.cpp` the check of what they lack.
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
   holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
@@ -1393,6 +1395,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_SMOKE_DEVICE_LOSS=simulated` | Test host and its smoke app only: lose the graphics device after 10 frames. `simulated`: the renderer starts again at once; `retry`: at the third try; `gone`: never; `removed`: the Direct3D 12 device is really removed (`tests/smoke_host/device_removal.cppm`). For `smoke.device_*`. |
 | `IMLUI_SMOKE_TITLE_BAR=0` | Test host's smoke app only (`tests/data/smoke_app/main.lua`): open the window without the system title bar and draw the app's own `TitleBar`. For `smoke.no_title_bar.*`. |
 | `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
+| `IMLUI_UI_APP_LANGUAGE=<tag>` | The UI test app only (`tests/ui_app/tests/language_test.lua`): the language the CTest passed with `--language` (`ui_tests.language`, `ui_tests.watch_language`). |
 | `IMLUI_UI_APP_PLATFORM=<name>` | The UI test app only (`tests/ui_app/tests/platform_test.lua`): the platform the CTest passed with `--platform` (`ui_tests.platform`, `ui_tests.watch_platform` set it to `macos`), which the test expects `ui.platform` and the app's `saveShortcut` to follow. |
 | `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
 | `IMLUI_SMOKE_TIMER_QUIT=1` | Test host only (`imlui_smoke_host`): quit each run from a C++ main timer after 1.5 seconds, while the app idles, failing when the run goes on after it. For `smoke.timer_quit`. |

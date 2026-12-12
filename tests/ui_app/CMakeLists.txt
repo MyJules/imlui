@@ -41,7 +41,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 118 UI tests.;[  PASSED  ] 118 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 119 UI tests.;[  PASSED  ] 119 tests." "-DNOT_LINES=FAILED"
                  "-DERR_LINES=watch mode: setUp mounted late:/ <- directory"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set(failing_lines
@@ -88,6 +88,24 @@ add_test(NAME ui_tests.watch_platform
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch_platform PROPERTIES ENVIRONMENT IMLUI_UI_APP_PLATFORM=macos)
+# --language: the app in a language of its own (translations/uk.lua), the same two ways; tests/language_test.lua reads
+# the one asked for from IMLUI_UI_APP_LANGUAGE.
+add_test(NAME ui_tests.language
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--language;uk;--filter;language_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 1 test." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.language PROPERTIES LABELS uitest TIMEOUT 300 ENVIRONMENT IMLUI_UI_APP_LANGUAGE=uk)
+add_test(NAME ui_tests.watch_language
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--watch;--slow;0;--no-pause;--language;uk;--filter;language_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 1 test." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.watch_language PROPERTIES ENVIRONMENT IMLUI_UI_APP_LANGUAGE=uk)
+# The check of an app's translations (imlui_rc --translations): the app's file lacks nothing its script shows.
+add_test(NAME ui_tests.translations
+         COMMAND imlui::imlui_rc --translations ${CMAKE_CURRENT_SOURCE_DIR}/resources.lua)
+set_tests_properties(ui_tests.translations PROPERTIES LABELS uitest)
 # A long t:wait in watch mode skips the clock ahead instead of sleeping (--max-wait; 0: every wait skips at once):
 # tests/long_wait_test.lua waits 16 minutes of the app's clock, which took 16 minutes to watch. The TIMEOUT keeps it
 # to seconds.
@@ -97,5 +115,6 @@ add_test(NAME ui_tests.watch_long_wait
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
+                     ui_tests.watch_language
                      PROPERTIES LABELS "gl;uitest" TIMEOUT 300 RUN_SERIAL ON)
 set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS "gl;uitest" TIMEOUT 60 RUN_SERIAL ON)

@@ -35,6 +35,8 @@ local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
 -- Picked by platform while the app builds (tests/platform_test.lua: the runner's --platform is set by then). A global,
 -- not an element, so the snapshots don't depend on it.
 saveShortcut = byPlatform { macos = "Cmd+S", default = "Ctrl+S" }
+-- Likewise the language it builds in (tests/language_test.lua, the runner's --language).
+saveLabel = tr "Save"
 
 return ApplicationWindow {
     title = "UI test app", width = 640, height = 480, viewports = viewports,
