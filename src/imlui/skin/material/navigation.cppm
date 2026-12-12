@@ -29,12 +29,15 @@ bool navigationBarItem(const char* id, std::string_view iconName, std::string_vi
 /// A navigation bar `width` wide (pixels, already resolved): 80dp high, its destinations' height.
 [[nodiscard]] ImVec2 navigationBarSize(float width);
 
-/// Navigation rail destination, `width` x 56dp: a 24dp icon in a 56x32dp pill indicator with the label below.
+/// Navigation rail destination, `width` x 56dp: a 24dp icon in a 56x32dp pill indicator with the label below, centered;
+/// a label too wide for the destination wraps to a second line (the item a line taller), cut with an ellipsis past it.
 /// Returns true when clicked.
 bool navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                         std::string_view badge, float width);
-/// The size of navigationRailItem() `width` wide.
+/// The size of navigationRailItem() `width` wide, with a one-line label.
 [[nodiscard]] ImVec2 navigationRailItemSize(float width);
+/// The size of navigationRailItem() `width` wide with `label`.
+[[nodiscard]] ImVec2 navigationRailItemSize(float width, std::string_view label);
 
 } // namespace imlui::md
 
@@ -94,8 +97,18 @@ struct DestinationLayout {
     float height;         ///< whole item (the click target)
     float indicatorWidth; ///< the pill behind the icon; 32dp tall
     float indicatorTop;
-    float labelCenter; ///< vertical center of the label
+    float labelCenter; ///< vertical center of the label's first line
+    int maxLines;      ///< lines a long label wraps to
 };
+
+/// A destination's label: LabelMedium, 4dp from each side of the destination.
+constexpr TextStyle labelStyle = TextStyle::LabelMedium;
+constexpr float labelInset = 4.0f;
+
+std::vector<std::string> labelLines(std::string_view label, float width, const DestinationLayout& l) {
+    return draw::wrapLines(labelStyle, label, width - 2.0f * dp(labelInset), l.maxLines);
+}
+float labelLineHeight() { return draw::measure(labelStyle, "Ag").y; }
 
 /// Small M3 badge on the icon's top-right: a 6dp dot for "•", else a 16dp pill with labelSmall text. Disabled: the
 /// dot in the disabled content color (the disabled container's 12% would all but hide it), the pill in the disabled
@@ -114,16 +127,24 @@ void drawBadge(ImDrawList* dl, ImVec2 iconCenter, std::string_view badge, bool d
                     disabled ? md::disabledContent() : s.onError, badge);
 }
 
-constexpr DestinationLayout barDestination{.height = 80, .indicatorWidth = 64, .indicatorTop = 12, .labelCenter = 56};
-constexpr DestinationLayout railDestination{.height = 56, .indicatorWidth = 56, .indicatorTop = 0, .labelCenter = 44};
+constexpr DestinationLayout barDestination{
+    .height = 80, .indicatorWidth = 64, .indicatorTop = 12, .labelCenter = 56, .maxLines = 1};
+constexpr DestinationLayout railDestination{
+    .height = 56, .indicatorWidth = 56, .indicatorTop = 0, .labelCenter = 44, .maxLines = 2};
 
 ImVec2 destinationSize(float width, const DestinationLayout& l) { return {std::max(1.0f, width), dp(l.height)}; }
+/// With `label`'s lines: a line taller for each past the first.
+ImVec2 destinationSize(float width, std::string_view label, const DestinationLayout& l) {
+    const ImVec2 size = destinationSize(width, l);
+    const auto lines = static_cast<float>(labelLines(label, size.x, l).size());
+    return {size.x, size.y + std::max(0.0f, lines - 1.0f) * labelLineHeight()};
+}
 
 bool destination(const char* id, std::string_view iconName, std::string_view label, bool selected,
                  std::string_view badge, float width, const DestinationLayout& l) {
     const Scheme& s = widgets::scheme();
-    const ImVec2 size = destinationSize(width, l);
-    const float w = size.x, h = size.y;
+    const ImVec2 size = destinationSize(width, label, l);
+    const float w = size.x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = widgets::navButton(id, size);
     const bool dis = widgets::itemDisabled();
@@ -153,12 +174,14 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
 
     if (!label.empty()) {
         const Color labelColor = dis ? md::disabledContent() : (selected ? s.onSurface : s.onSurfaceVariant);
-        const float lw = draw::measure(TextStyle::LabelMedium, label).x;
-        // Long labels are clipped to the destination rather than running into the next one.
-        dl->PushClipRect({p.x, p.y}, {p.x + w, p.y + h}, true);
-        draw::drawTextV(dl, TextStyle::LabelMedium, std::max(p.x + dp(2), cx - lw * 0.5f), p.y + dp(l.labelCenter),
-                        labelColor, label);
-        dl->PopClipRect();
+        // A long label wraps (the rail's) or is cut with an ellipsis (the bar's), each line centered.
+        const float lineH = labelLineHeight();
+        float cy = p.y + dp(l.labelCenter);
+        for (const std::string& line : labelLines(label, w, l)) {
+            const float lw = draw::measure(labelStyle, line).x;
+            draw::drawTextV(dl, labelStyle, cx - lw * 0.5f, cy, labelColor, line);
+            cy += lineH;
+        }
     }
     // M3 rings the indicator, where the state layer is.
     if (focused) focusRing(dl, ia, ib, ih * 0.5f);
@@ -181,5 +204,8 @@ bool navigationRailItem(const char* id, std::string_view iconName, std::string_v
 }
 
 ImVec2 navigationRailItemSize(float width) { return destinationSize(width, railDestination); }
+ImVec2 navigationRailItemSize(float width, std::string_view label) {
+    return destinationSize(width, label, railDestination);
+}
 
 } // namespace imlui::md

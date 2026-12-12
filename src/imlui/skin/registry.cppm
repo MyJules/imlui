@@ -175,6 +175,7 @@ public:
         return false;
     }
     ImVec2 navigationRailItemSize(float) const override { return {}; }
+    ImVec2 navigationRailItemSize(float, std::string_view) const override { return {}; }
     bool beginModalDrawer(const char*, bool*, float) const override { return false; }
     void endModalDrawer() const override {}
     bool beginCard(const char*, CardVariant, float, float, float, std::optional<Color>, float) const override {

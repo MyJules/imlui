@@ -36,7 +36,9 @@ import imlui.types.transition;
 import imlui.ui.window_drag;
 import imlui.types.props;
 import imlui.types.render_host;
+import imlui.ui.context_menu;
 import imlui.ui.drag_drop;
+import imlui.runtime.touch_scroll;
 import imlui.ui.pointer_props;
 import imlui.ui.scroll_link;
 import imlui.ui.tracked_states;
@@ -185,13 +187,20 @@ public:
         bool m_cullsBelow = false;
     };
 
-    void attachMenu(const luaui::Node& node, bool clicked) override;
+    void attachMenu(const luaui::Node& node, bool clicked, const lua::Key& prop) override;
 
     /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
     /// preview over everything and the end of a drop (imlui.ui.drag_drop). Nothing without one.
     void finishFrame(lua::State* state);
 
 private:
+    /// The Menu element in `node`'s field `prop` as the popup `popupId`, anchored to [a, b]: opened when `open`,
+    /// rendered while open (its own `visible = false` closes it, `enabled = false` disables its items).
+    void popupMenu(const luaui::Node& node, const lua::Key& prop, const char* popupId, ImVec2 a, ImVec2 b, bool open);
+    /// The common `contextMenu` of the element whose group just ended: opened at the pointer by a right click or a long
+    /// press on it, or under the focused item inside it by the Menu key or Shift+F10, unless an element inside took
+    /// the request; rendered while open.
+    void contextMenu(const luaui::Node& node);
     /// render() from the element's ID scope on, for a known type; `key` its elementId().
     bool renderElement(const luaui::Node& node, Types::Kind kind, std::uint64_t key);
 
@@ -516,6 +525,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.
         // Kept, releaseUnseenPress() would write pressed = false (and call onPressedChanged) once it stops rendering.
         if (!pressed && m_pointer.heldKey() == key) m_pointer.dropHeld(n.state());
+        // Not inside an exiting element, like its tooltip; a table without one (its stamp says) costs no lookup.
+        if ((keys & menuKeys) != 0 && widgets::inertDepth() == 0) contextMenu(n);
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
@@ -714,20 +725,70 @@ std::optional<Renderer::Skipped> Renderer::skipOutOfView(ImGuiID key, ImVec2 at,
     return Skipped{at, *size};
 }
 
-void Renderer::attachMenu(const Node& node, bool clicked) {
+void Renderer::attachMenu(const Node& node, bool clicked, const lua::Key& prop) {
+    popupMenu(node, prop, "##menu", ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), clicked);
+}
+
+void Renderer::contextMenu(const Node& node) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiIO& io = g.IO;
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(); // the element's group
+    constexpr const char* popupId = "##contextMenu";
+    const ImGuiID popup = ImGui::GetID(popupId);
+    // Where it opens, kept in the window's storage while it's open (by the popup's ID and the next one).
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    std::optional<ImVec2> openAt;
+    const int frame = ImGui::GetFrameCount();
+    if (!context_menu::claimed(frame) && !widgets::itemDisabled()) {
+        const bool over = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
+        if (over && !touch && io.MouseReleased[ImGuiMouseButton_Right]) {
+            openAt = io.MousePos;
+        } else if (over && touch && io.MouseDown[0] && touch::owner() == 0 &&
+                   io.MouseDownDurationPrev[0] < context_menu::longPressSeconds &&
+                   io.MouseDownDuration[0] >= context_menu::longPressSeconds &&
+                   io.MouseDragMaxDistanceSqr[0] <= dp(touch::slopDp) * dp(touch::slopDp)) {
+            // A finger has no right button. What it pressed inside lets go: lifting it doesn't click too.
+            openAt = io.MousePos;
+            ImGui::ClearActiveID();
+        } else if (g.NavId != 0 && g.NavCursorVisible && g.NavWindow == ImGui::GetCurrentWindow() &&
+                   (ImGui::IsKeyPressed(ImGuiKey_Menu, false) ||
+                    (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F10, false)))) {
+            // The focused item, if it is inside: its rect, as the window's navigation keeps it.
+            // (relative to the window's content start, as ImGui's WindowRectRelToAbs() reads it)
+            const ImRect rel = g.NavWindow->NavRectRel[g.NavLayer];
+            const ImVec2 off = g.NavWindow->DC.CursorStartPos;
+            const ImVec2 min{rel.Min.x + off.x, rel.Min.y + off.y}, max{rel.Max.x + off.x, rel.Max.y + off.y};
+            const ImVec2 c{(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f};
+            if (c.x >= a.x && c.x <= b.x && c.y >= a.y && c.y <= b.y) openAt = ImVec2{min.x, max.y};
+        }
+    }
+    if (openAt) {
+        context_menu::claim(frame);
+        storage->SetFloat(popup, openAt->x);
+        storage->SetFloat(popup + 1, openAt->y);
+    } else if (!ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None)) {
+        return; // neither opening nor open: nothing more to do
+    }
+    const ImVec2 at{storage->GetFloat(popup, a.x), storage->GetFloat(popup + 1, b.y)};
+    const auto item = g.LastItemData; // the group stays the last item (its tooltip, its parent's layout)
+    popupMenu(node, luaui::keys::contextMenu, popupId, at, at, openAt.has_value());
+    g.LastItemData = item;
+}
+
+void Renderer::popupMenu(const Node& node, const lua::Key& prop, const char* popupId, ImVec2 a, ImVec2 b, bool open) {
     lua::State* state = node.state();
-    if (node.pushRaw("menu") != lua::Type::Table) {
+    if (node.pushRaw(prop) != lua::Type::Table) {
         lua::pop(state);
         return;
     }
     const int menuIdx = lua::gettop(state);
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const Node menu{state, menuIdx};
     // The Menu's own common props, as the renderer's wrapper applies them to an element: `visible = false` doesn't
     // open it (and closes it when it is open), `enabled = false` disables its items.
     const bool menuShown = shown(menu);
-    if (clicked && menuShown) ImGui::OpenPopup("##menu");
-    if (skin().beginAnchoredMenu("##menu", a, b, dp(112))) {
+    if (open && menuShown) ImGui::OpenPopup(popupId);
+    if (skin().beginAnchoredMenu(popupId, a, b, dp(112))) {
         if (menuShown) {
             const bool disabled = menu.has(luaui::keys::enabled) && !menu.boolean(luaui::keys::enabled, true);
             if (disabled) ImGui::BeginDisabled();

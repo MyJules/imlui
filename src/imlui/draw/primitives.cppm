@@ -34,6 +34,10 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
 /// `s` cut to `maxWidth` pixels in `style`: unchanged when it fits, else its longest prefix (cut between code points,
 /// trailing spaces dropped) followed by ellipsis(). Empty when not even the ellipsis fits.
 [[nodiscard]] std::string fitText(TextStyle style, std::string_view s, float maxWidth);
+/// `s` broken at spaces into at most `maxLines` lines of at most `maxWidth` pixels in `style` (a short label under an
+/// icon): a word too long for a line is cut like fitText(), and the last line takes the rest of `s`, cut with an
+/// ellipsis when it is too long. One line, `s` itself, when it fits; none for an empty `s`.
+[[nodiscard]] std::vector<std::string> wrapLines(TextStyle style, std::string_view s, float maxWidth, int maxLines);
 /// Draws `s` at `pos`, cut to `maxWidth` pixels like fitText(): a line too long for it ends in the font's ellipsis,
 /// and nothing is drawn when not even the ellipsis fits. Returns the width drawn. Unlike ImGui::RenderTextEllipsis it
 /// takes the style's font, not the current one.
@@ -123,6 +127,36 @@ std::string ellipsis(TextStyle style) {
     if (ch < 0x800) return {static_cast<char>(0xC0 | (ch >> 6)), static_cast<char>(0x80 | (ch & 0x3F))};
     return {static_cast<char>(0xE0 | (ch >> 12)), static_cast<char>(0x80 | ((ch >> 6) & 0x3F)),
             static_cast<char>(0x80 | (ch & 0x3F))};
+}
+
+std::vector<std::string> wrapLines(TextStyle style, std::string_view s, float maxWidth, int maxLines) {
+    std::vector<std::string> lines;
+    if (s.empty()) return lines;
+    if (maxLines <= 1 || measure(style, s).x <= maxWidth) {
+        lines.push_back(fitText(style, s, maxWidth));
+        return lines;
+    }
+    std::size_t at = 0; // where the text not placed yet starts
+    while (true) {
+        while (at < s.size() && s[at] == ' ') ++at;
+        if (at >= s.size()) break;
+        if (static_cast<int>(lines.size()) == maxLines - 1) {
+            lines.push_back(fitText(style, s.substr(at), maxWidth));
+            break;
+        }
+        // The most words from `at` that fit; a first word that doesn't fit alone is cut.
+        std::size_t end = s.find(' ', at);
+        if (end == std::string_view::npos) end = s.size();
+        while (end < s.size()) {
+            std::size_t next = s.find(' ', end + 1);
+            if (next == std::string_view::npos) next = s.size();
+            if (measure(style, s.substr(at, next - at)).x > maxWidth) break;
+            end = next;
+        }
+        lines.push_back(fitText(style, s.substr(at, end - at), maxWidth));
+        at = end;
+    }
+    return lines;
 }
 
 std::string fitText(TextStyle style, std::string_view s, float maxWidth) {

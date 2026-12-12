@@ -637,7 +637,9 @@ std::vector<Control> controls() {
                        s.navigationRailItem("##nav", a.icon, visible(a.label), a.on, a.on ? "12" : "",
                                             destinationWidth(a.width));
                    },
-                   [](const Skin& s, const Args& a) { return s.navigationRailItemSize(destinationWidth(a.width)); }});
+                   [](const Skin& s, const Args& a) {
+                       return s.navigationRailItemSize(destinationWidth(a.width), visible(a.label));
+                   }});
     // The Divider element passes a resolved width (its `width`, or the room it has), never 0 or -1.
     out.push_back(
         {"divider",
