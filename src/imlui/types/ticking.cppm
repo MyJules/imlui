@@ -30,6 +30,10 @@ int libTick(lua::State* state);
 /// their ancestors, and collects garbage only when it finds one (a dropped Timer then stops right away).
 int libTicking(lua::State* state);
 
+/// dropped(el): tells the ticking element whose table is `el` that a container dropped it (Element::dropped()), when
+/// ui.__tick found it in a dropped element's tree. Nothing for a table that isn't a ticking element's.
+int libDropped(lua::State* state);
+
 } // namespace imlui::registry_detail
 
 module :private;
@@ -117,6 +121,15 @@ int libTick(lua::State* state) {
     luaui::catchCxx(state, [&] { tickElements(state, now); }, "imlui.types.tick");
     CarriedUiStates::tick(); // the UI states a hot reload carried and no element took go at the load's third frame
     compactSideTables(state);
+    return 0;
+}
+
+int libDropped(lua::State* state) {
+    Box* b = lua::istable(state, 1) ? selfBox(state, 1) : nullptr;
+    Element* e = b ? b->element : nullptr;
+    if (!e || !e->isTicking()) return 0;
+    const InUse inUse{*b};
+    luaui::reportCxx([e] { e->dropped(); }, b->type->name(), ".dropped()");
     return 0;
 }
 

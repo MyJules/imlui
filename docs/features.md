@@ -12,7 +12,7 @@ the in-app `Dialog`s and menus) is always there.
 |---|---|---|---|---|
 | [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
 | [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
-| [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB | all | — |
+| [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB (all four formats) | all | — |
 | [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the system's file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
@@ -129,7 +129,10 @@ local player = AudioPlayer { "music/theme.ogg", loop = true, controls = true }
 Slider { value = bind(player, "position"), to = bind(player, "duration") }
 ```
 
-`FEATURES audio`. Reference: [Audio](lua-api.md#audio), [AudioPlayer](elements.md#audioplayer).
+`FEATURES audio`. Every format is linked unless the app names the ones it plays: `AUDIO_FORMATS wav ogg` (or
+`imlui_set_audio_formats(<target> wav ogg)`). The decoders add FLAC 108 KB, Ogg Vorbis 59 KB, MP3 52 KB and WAV 39 KB;
+playing a file whose format isn't linked is an error that names `AUDIO_FORMATS`. Reference: [Audio](lua-api.md#audio),
+[AudioPlayer](elements.md#audioplayer).
 
 ## filedialogs
 

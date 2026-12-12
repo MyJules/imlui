@@ -43,6 +43,9 @@
 #                     cmake/ImluiFeatures.cmake): names declared with imlui_feature (imlui's `notifications`, an app's
 #                     own), with what they depend on. Without it the app links the core alone: a feature's Lua functions
 #                     then raise an error that names the feature (docs/lua-api.md, "Optional features")
+#       AUDIO_FORMATS on every platform, with FEATURES audio: the audio formats the app decodes, of wav, ogg, mp3 and
+#                     flac (imlui_set_audio_formats, cmake/ImluiFeatures.cmake); the others' decoders aren't linked,
+#                     and a file of theirs is an error naming this line. Default: all four
 #       ICONS         on every platform: the icon packs the app links besides those of its skins (imlui_set_skins'
 #                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` adds Material Icons, for app
 #                     icons named the Material way. Default: the cache variable IMLUI_ICONS (default: none)
@@ -134,7 +137,7 @@ set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -186,6 +189,13 @@ function(imlui_add_app target)
     _imlui_resolve_icons(icon_names "${caller}" "${skins}" "${icons}")
     # FEATURES: none means the core alone. Checked now.
     _imlui_resolve_features(features "${caller}" "${arg_FEATURES}")
+    # AUDIO_FORMATS: with the audio feature only. Checked now.
+    if(DEFINED arg_AUDIO_FORMATS OR "AUDIO_FORMATS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        if(NOT "audio" IN_LIST features)
+            message(FATAL_ERROR "${caller}: AUDIO_FORMATS without the audio feature: add audio to its FEATURES")
+        endif()
+        _imlui_check_audio_formats("${caller}" "${arg_AUDIO_FORMATS}")
+    endif()
     # PERMISSIONS: the names as written, each once, and their manifest lines, each once (a feature's name needs the
     # feature).
     set(permissions ${arg_PERMISSIONS})
@@ -200,6 +210,9 @@ function(imlui_add_app target)
     if(NOT ANDROID)
         add_executable(${target} ${sources})
         target_link_libraries(${target} PRIVATE imlui::imlui)
+        if(arg_AUDIO_FORMATS)
+            set_target_properties(${target} PROPERTIES IMLUI_AUDIO_FORMATS "${arg_AUDIO_FORMATS}")
+        endif()
         imlui_set_features(${target} ${features})
         imlui_set_skins(${target} ${skins} ICONS ${icons})
         _imlui_app_declare_permissions(${target} "${permissions}")
@@ -248,6 +261,9 @@ function(imlui_add_app target)
     # `main` and SDL's JNI_OnLoad in its dynamic symbols, nothing else.
     add_library(${target} SHARED ${sources})
     target_link_libraries(${target} PRIVATE imlui::imlui)
+    if(arg_AUDIO_FORMATS)
+        set_target_properties(${target} PROPERTIES IMLUI_AUDIO_FORMATS "${arg_AUDIO_FORMATS}")
+    endif()
     imlui_set_features(${target} ${features})
     imlui_set_skins(${target} ${skins} ICONS ${icons})
     set_target_properties(${target} PROPERTIES OUTPUT_NAME main LINK_DEPENDS ${android_dir}/libmain.map)

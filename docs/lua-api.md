@@ -1070,7 +1070,10 @@ what is shown with `native.shownNotifications()` and tap with `native.injectNoti
 ## Audio
 
 Plays sound files: WAV, Ogg Vorbis, MP3 and FLAC. Needs the `audio` feature (`FEATURES audio` in `imlui_add_app`,
-see [Optional features](#optional-features)). Sounds are resources named like `ui.resource`'s: relative to the
+see [Optional features](#optional-features)). An app that plays only some formats names them, `AUDIO_FORMATS wav ogg`
+(of `wav`, `ogg`, `mp3`, `flac`; all four by default), and links only their decoders (FLAC's is about 108 KB, Vorbis'
+59, MP3's 52, WAV's 39); a file of another format then raises "FLAC isn't linked in this program: add flac to its
+AUDIO_FORMATS". Sounds are resources named like `ui.resource`'s: relative to the
 calling script (`"sounds/click.ogg"`) or full (`"app:/sounds/click.ogg"`); the format is told by the file's first
 bytes. A sound is loaded at its first use and kept for the Lua state (a reload forgets it, and stops what plays).
 
@@ -1096,7 +1099,7 @@ onAudioDevicesChanged(function() refreshOutputs() end)
 |---|---|
 | `playSound(name, options?) -> Sound \| nil` | Plays the sound file `name`. nil when there is no output device (logged once, not an error). Raises at the caller's line for a bad argument, a missing file or one that isn't a sound. `options`: `volume` (0 and up, 1 by default), `pan` (-1 left to 1 right), `loop`, `paused` (starts paused), `fadeIn` (seconds from silence), `stream` (decode as it plays instead of once at load; by default sounds longer than 20 seconds stream), `onEnded(sound)`. |
 | `preloadSound(name, { stream }?)` | Loads it now, so its first `playSound` doesn't wait for the decoding. |
-| `AudioPlayer { source, ... }` | An element that plays one sound: `playing` and `position` (two-way: setting `position` seeks), `duration`, `volume`, `loop`, `autoplay`, `stream`, `controls` (a transport from the skin's controls), `onEnded`. It refreshes its position while it plays, and stops when it is collected or the script reloads. See [AudioPlayer](elements.md#audioplayer). |
+| `AudioPlayer { source, ... }` | An element that plays one sound: `playing` and `position` (two-way: setting `position` seeks), `duration`, `volume`, `loop`, `autoplay`, `stream`, `controls` (a transport from the skin's controls), `onEnded`. It refreshes its position while it plays, and stops when its container drops it (a variable holding it too), when it is collected or when the script reloads. See [AudioPlayer](elements.md#audioplayer). |
 | `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed, or the system's default output changes; when the chosen output went, the default took over. Scoped like `onFrame`. See the notes for what each platform tells. |
 | `audio.outputs() -> { { id, name, default }, ... }` | The output devices there are now; `default` marks the system's default. An `id` stays the same for a device while the program runs. |
 | `audio.output` | The output chosen (`{ id, name, default }`), nil for the system's default. Set it to one of `outputs()`, an id, a name, or nil; an unknown one raises. What plays moves along. |

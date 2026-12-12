@@ -273,6 +273,17 @@ imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material f
 # The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
 target_compile_definitions(imlui_feature_audio_tests PRIVATE
                            IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
+# Audio with one format (AUDIO_FORMATS wav): the others are errors that name the line, and not linked (below).
+add_executable(imlui_audio_wav_only_tests features/audio/wav_only_test.cpp)
+target_link_libraries(imlui_audio_wav_only_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
+imlui_set_features(imlui_audio_wav_only_tests audio)
+imlui_set_audio_formats(imlui_audio_wav_only_tests wav)
+imlui_set_skins(imlui_audio_wav_only_tests material)
+target_compile_definitions(imlui_audio_wav_only_tests PRIVATE
+                           IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
+imlui_set_warnings(imlui_audio_wav_only_tests)
+imlui_set_hardening(imlui_audio_wav_only_tests)
+gtest_discover_tests(imlui_audio_wav_only_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS feature)
 # The file dialogs and the user's files (no controls): the dialogs' request and answer, the Lua functions, reading and
 # writing a file.
 imlui_add_feature_tests(imlui_feature_filedialogs_tests FEATURE filedialogs SKINS material fluent
@@ -359,6 +370,22 @@ if(NOT EMSCRIPTEN)
                          "-DPATTERNS=${patterns}" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
         set_tests_properties(feature_isolation.link_map.${feature} PROPERTIES LABELS feature)
     endforeach()
+    # The formats a program leaves out of AUDIO_FORMATS: their decoders (dr_flac's, dr_mp3's, stb_vorbis) are in the
+    # audio feature's test program (all four) and not in the one that decodes WAV alone.
+    set(wav_only_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_audio_wav_only_tests.map)
+    target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:${map_option}${wav_only_map}")
+    # What isn't reached is dropped in every configuration here (outside Debug it is anyway: cmake/ImluiSections.cmake).
+    # Without folding: /OPT:REF alone turns lld-link's ICF on, and ASan reports folded constants as an ODR violation.
+    if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
+        target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:/OPT:REF" "LINKER:/OPT:NOICF")
+    else()
+        target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:--gc-sections")
+    endif()
+    add_test(NAME feature_isolation.audio_formats
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${wav_only_map}
+                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_audio_tests.map
+                     "-DPATTERNS=ma_dr_flac_,ma_dr_mp3_,stb_vorbis_" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+    set_tests_properties(feature_isolation.audio_formats PROPERTIES LABELS feature)
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
 endif()
 
@@ -381,7 +408,7 @@ imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
-                   imlui_feature_table_tests imlui_feature_docking_tests
+                   imlui_feature_table_tests imlui_feature_docking_tests imlui_audio_wav_only_tests
                    imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an

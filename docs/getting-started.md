@@ -246,7 +246,8 @@ Some of imlui's larger parts are **features**, which an app links only when it n
 in `imlui_add_app` (or `imlui_set_features(my_app charts calendar)` after `add_executable`). Without a `FEATURES` line
 an app has the core alone, which is not an error: the app then carries none of the features' code, platform libraries
 or Lua files. **[Optional features](features.md)** lists them (notifications, charts, audio, file dialogs, Markdown,
-the calendar, the color picker, tables and docking) with what each gives and adds to a program. The configure says
+the calendar, the color picker, tables and docking) with what each gives and adds to a program. An app with `audio` can link only the decoders it needs:
+`AUDIO_FORMATS wav ogg` (all four without it). The configure says
 which ones the app links and what else there is:
 
 ```

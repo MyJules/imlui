@@ -4,10 +4,11 @@
 //
 // It ticks from its creation, rendered or not (Element::setTicking, like Timer), so a headless player works anywhere
 // in the script. While it plays it reads its voice's position about 15 times a second and asks for frames at that
-// rate; paused, stopped or ended it asks for none. Its voice stops when the element dies: Lua collected its table (a
-// container that drops it, a Repeater delegate or a Loader page, has it collected on the next frame when nothing
-// else holds it) or the Lua state closed (a hot reload, where the audio feature's newState hook has already stopped
-// every voice). A sound is loaded through the audio feature's Lua part (the loader it registers, audioPlayerLoader),
+// rate; paused, stopped or ended it asks for none. Its voice stops when it leaves the tree: a container dropped it (a
+// Repeater delegate, a Loader page; Element::dropped(), also when a variable still holds it: `playing` turns false,
+// the position stays) or Lua collected its table. And when the Lua state closed (a hot reload, where the audio
+// feature's newState hook has already stopped every voice). One never put in a tree is never dropped: a headless
+// player a script keeps to control plays until it's stopped or collected. A sound is loaded through the audio feature's Lua part (the loader it registers, audioPlayerLoader),
 // which keeps each sound loaded once per Lua state, shared with playSound.
 export module imlui.features.audio.player;
 
@@ -48,6 +49,7 @@ public:
     void render(Frame& frame) override;
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
     void tick(double now) override;
+    void dropped() override;
     void destroyed() override;
 
     [[nodiscard]] const std::string& source() const;
@@ -139,8 +141,9 @@ constexpr std::string_view defaultBase = "app:/";
 void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
     type.doc("A sound resource as an element: `playing`, `position` and `volume` are properties that bindings follow "
              "and set. Headless by default (it takes no space); `controls = true` draws a transport from the skin's "
-             "own controls (play / pause, the time, a position slider). It plays whether or not it is rendered, and "
-             "stops when it is collected (dropped by its container) or the script reloads.\n"
+             "own controls (play / pause, the time, a position slider). It plays whether or not it is rendered (a "
+             "hidden page), and stops when it leaves the tree (its container drops it: `playing` turns false, also "
+             "when a variable still holds it) or the script reloads. One never put in a tree plays until stopped.\n"
              "`AudioPlayer { \"music/track.ogg\" }` sets `source`.")
         .property("source", &AudioPlayer::source, &AudioPlayer::setSource)
         .doc("A sound resource (WAV, Ogg Vorbis, MP3 or FLAC): `\"app:/music/track.ogg\"`, or relative to the folder "
@@ -178,6 +181,15 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
 }
 
 AudioPlayer::AudioPlayer() { setTicking(true); }
+
+void AudioPlayer::dropped() {
+    if (!m_voice && !wantsToPlay()) return;
+    // Where it was: playing again starts there.
+    if (m_voice && !m_seekPending && !m_seekStale)
+        if (const auto info = voiceInfo(m_voice)) setPositionFromHere(info->position);
+    stopVoice();
+    setPlayingFromHere(false);
+}
 
 void AudioPlayer::destroyed() {
     stopVoice();

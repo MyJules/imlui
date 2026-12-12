@@ -794,11 +794,13 @@ void TypeRegistry::install(lua::State* state) {
     }
 
     // require("imlui.types")
-    lua::createtable(state, 0, 12);
-    const lua::CFunction lib[] = {&libNames, &libIsType, &libAttach,  &libBuild,  &libPlainPathKeys, &libMeta,
-                                  &libTick,  &libTicking, &libListen, &libSetDispatch, &libKeepUiState};
-    const char* libNamesList[] = {"names", "isType", "attach",  "build",  "plainPathKeys", "meta",
-                                  "tick",  "ticking", "listen", "setDispatch", "keepUiState"};
+    lua::createtable(state, 0, 13);
+    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,   &libPlainPathKeys,
+                                  &libMeta,  &libTick,    &libTicking, &libDropped, &libListen,
+                                  &libSetDispatch, &libKeepUiState};
+    const char* libNamesList[] = {"names", "isType", "attach",  "build",   "plainPathKeys",
+                                  "meta",  "tick",   "ticking", "dropped", "listen",
+                                  "setDispatch", "keepUiState"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);
