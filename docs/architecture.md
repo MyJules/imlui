@@ -2590,9 +2590,12 @@ adds by folder after the skins. Like a skin it builds two targets, both excluded
 **Linking.** `imlui.features.linked` (in `imlui_core`) declares `linkedFeatures()`, a span of `LinkedFeature`.
 `imlui_set_features` records the program's list (with dependencies, depth first) and the build generates its
 definition, `imlui_app/<target>/imlui_features.cpp`, next to `linkedSkins()`'s: an array of the features'
-`linkedFeature` constants, no static initializers. The meeting point is `_imlui_link_program_addons(<target>)`, which
-both `imlui_set_skins` and `imlui_set_features` call, so the order of the two calls doesn't matter; it writes the unit
-once both are known and links the targets. A program that never calls `imlui_set_features` gets an empty list. UI
+`linkedFeature` constants, no static initializers. The meeting point is `_imlui_update_program(<target>)`
+(`cmake/ImluiSkins.cmake`), which `imlui_set_skins`, `imlui_set_features` and `imlui_set_feature_option` call, so the
+order of the calls doesn't matter: once the skins are chosen (which sets the program's folder) it writes every unit of
+the program from its choice (`imlui_skins.cpp`, `imlui_icons.cpp`, `imlui_features.cpp`, one per option of a linked
+feature, `_imlui_feature_units`), each with one helper (`_imlui_write_unit`, rewritten only when its text changes), and
+links what isn't linked yet. A program that never calls `imlui_set_features` gets an empty list. UI
 tests with `APP` follow the app's choice even when the app makes it later.
 
 **What a feature hooks into.** The core calls a feature only through its `LinkedFeature`: `functions` are added to
@@ -2704,7 +2707,7 @@ tokens, so a skin written from scratch still draws the feature in its own style.
 |---|---|
 | a skin's look | `features/<feature>/looks/<skin>.cppm`, module `imlui.features.<feature>.looks.<skin>`, declaring a `LinkedLook{feature, skin, make}` |
 | its target | `imlui_feature_<feature>_look_<skin>` (alias `imlui::feature_<feature>_look_<skin>`), made by `imlui_feature_look(<feature> <skin>)`, linking the feature's and the skin's modules; the GLOBAL property `_IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin>` names it |
-| linking | `_imlui_link_program_addons` walks each of the program's skins' BASE chains and, for each linked feature, links every pair target found along them |
+| linking | `_imlui_feature_units` walks each of the program's skins' BASE chains and, for each linked feature, links every pair target found along them |
 | the lists | the generated `imlui_features.cpp` also defines `linkedLooks()` (the linked pairs' entries) and `linkedSkinBases()` (the chains' `{skin, base}`), read by the registry on first use |
 | an app's | `registerLook(feature, skin, factory)` (replaces a linked one) and `registerSkinBase(skin, base)` for a skin registered from C++ only |
 | the neutral look | in the feature (`charts::NeutralChartLook`), the fallback `lookOf<L>(feature, neutral)` returns |
@@ -3264,7 +3267,9 @@ program. `feature_isolation.link_map.audio` checks the core-only program's map f
 and SDL's audio. Size (`imlui_smoke_host`, `clang-ship`, Windows): 8,253,440 bytes without the feature, 8,704,512
 with it, +440 KB: miniaudio 360 KB (the decoders about 225: FLAC 103, MP3 49, Vorbis about 40, WAV 33; the device,
 the converters and WASAPI about 135), the feature's code 63 KB, its files 7 KB. A program decodes only the formats it
-names (`AUDIO_FORMATS`, all four by default; `imlui.features.audio.formats`), and links only their decoders. Each
+names (`AUDIO_FORMATS`, all four by default; `imlui.features.audio.formats`, a feature option:
+`imlui_feature_option(audio formats ...)`, see [Extending](extending.md#adding-a-feature)), and links only their
+decoders. Each
 format's cost, measured by relinking one program (`imlui_audio_wav_only_tests`, `clang-ship`) with each alone against
 none: FLAC 110,592 bytes, Vorbis 59,904, MP3 52,736, WAV 39,424, all four 262,144.
 `feature_isolation.audio_formats` checks the WAV-only program's map for the other three decoders.

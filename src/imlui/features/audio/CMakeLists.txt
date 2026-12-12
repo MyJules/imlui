@@ -7,3 +7,7 @@ imlui_feature(audio CONTROLS
               DESCRIPTION "playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices"
               NAMES playSound preloadSound onAudioDevicesChanged audio AudioPlayer
               LINKS ext::miniaudio ext::sdl3)
+# The formats a program decodes (imlui_add_app's AUDIO_FORMATS): its linkedFormats() has only theirs, so the linker
+# keeps only their decoders.
+imlui_feature_option(audio formats TYPE FormatDecoder
+                     CHOICES "wav=wavDecoder()" "ogg=vorbisDecoder()" "mp3=mp3Decoder()" "flac=flacDecoder()")

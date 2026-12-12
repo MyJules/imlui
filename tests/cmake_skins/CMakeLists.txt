@@ -36,6 +36,9 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #                         not again for its UI tests, which add the same manifest
 #   own_name_linked       OWN_NAMES with a name of a feature the app links: allowed (the bare name is the app's)
 #   error_feature_name_taken  two features with the same name in NAMES
+#   feature_option        a feature option (AUDIO_FORMATS): the app's generated unit has its choices, and its UI tests,
+#                         made before it, take the same
+#   error_option_without_feature  an option chosen for a program that doesn't link the feature
 set(CMAKE_CXX_STANDARD 23)
 set(IMLUI_CMAKE_SKINS_CASE "" CACHE STRING "The case to configure")
 set(IMLUI_SOURCE_DIR "" CACHE PATH "imlui's source folder")
@@ -217,7 +220,8 @@ elseif(case STREQUAL "error_feature_permission")
     imlui_feature_permission(delta beeps MANIFEST [[<uses-permission android:name="delta.BEEPS" />]])
     imlui_add_app(app ${main} SKINS alpha PERMISSIONS beeps)
 elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
-       OR case STREQUAL "error_feature_name_taken")
+       OR case STREQUAL "error_feature_name_taken" OR case STREQUAL "feature_option"
+       OR case STREQUAL "error_option_without_feature")
     foreach(feature IN ITEMS charts calendar audio)
         add_library(feature_${feature} INTERFACE)
     endforeach()
@@ -226,7 +230,27 @@ elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
                       NAMES DatePicker Calendar)
     imlui_add_feature(audio TARGET feature_audio MODULE audio.feature ENTRY ::audio::linkedFeature
                       NAMES audio playSound)
-    if(case STREQUAL "feature_check")
+    imlui_feature_option(audio formats TYPE Decoder CHOICES "wav=wav()" "ogg=vorbis()" "mp3=mp3()")
+    if(case STREQUAL "feature_option")
+        add_executable(app_tests ${main})
+        imlui_add_ui_tests(app_tests APP app LUA_DEFINITIONS NONE)
+        imlui_add_app(app ${main} SKINS alpha FEATURES audio AUDIO_FORMATS ogg wav)
+        foreach(program IN ITEMS app app_tests)
+            file(READ ${CMAKE_BINARY_DIR}/imlui_app/${program}/imlui_audio_formats.cpp unit)
+            foreach(expected IN ITEMS "module audio.formats;" "namespace audio {"
+                                      "std::span<const Decoder> linkedFormats()"
+                                      "std::array<Decoder, 2> formats{vorbis(), wav()}")
+                string(FIND "${unit}" "${expected}" at)
+                if(at LESS 0)
+                    message(FATAL_ERROR "cmake_skins ${case}: ${program}'s unit has no '${expected}':\n${unit}")
+                endif()
+            endforeach()
+        endforeach()
+        message(STATUS "cmake_skins ${case}: ok")
+    elseif(case STREQUAL "error_option_without_feature")
+        imlui_add_app(app ${main} SKINS alpha FEATURES charts)
+        imlui_set_audio_formats(app wav)
+    elseif(case STREQUAL "feature_check")
         imlui_add_app(app ${main} SKINS alpha FEATURES charts OWN_NAMES audio)
         imlui_add_resources(app scripts/resources.lua)
         add_executable(app_tests ${main})

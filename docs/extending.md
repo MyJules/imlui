@@ -2891,6 +2891,24 @@ savedInstanceState)` and `onNewIntent(activity, intent)`) before SDL starts. The
 `ImluiNotifications` and `platform/android.cpp` are the example). Its native methods are found by name: `libmain.so`
 exports `Java_org_imlui_*` only, so put them in a class under the `org.imlui` package.
 
+**Options.** A choice a program makes inside a feature it links, such as the formats `audio` decodes, is an option:
+`imlui_feature_option(<feature> <option> TYPE <type> CHOICES <choice>=<entry>... [MODULE <m>] [NAMESPACE <ns>]
+[FUNCTION <f>])` declares it, and the module (`MODULE`, by default `imlui.features.<feature>.<option>` for imlui's own
+and `<feature>.<option>` for an app's) declares `std::span<const <type>> <function>()` (by default `linked<Option>`, in
+`NAMESPACE`, by default `imlui::<feature>` or `<feature>`). The build defines it for each program that links the
+feature, in a unit of that module (`imlui_app/<target>/imlui_<feature>_<option>.cpp`), from the entries of the choices
+the program names with `imlui_set_feature_option(<target> <feature> <option> <choice>...)`, every choice without one.
+The linker keeps only what those entries reach. `audio` declares its formats this way:
+
+```cmake
+imlui_feature_option(audio formats TYPE FormatDecoder
+                     CHOICES "wav=wavDecoder()" "ogg=vorbisDecoder()" "mp3=mp3Decoder()" "flac=flacDecoder()")
+```
+
+`imlui_add_app`'s `AUDIO_FORMATS wav ogg` and `imlui_set_audio_formats(<target> wav ogg)` are shorthands for
+`imlui_set_feature_option(<target> audio formats wav ogg)`. Choosing an option of a feature the program doesn't link
+is an error.
+
 **Elements.** A feature with elements registers them in `registerTypes(TypeRegistry&)` (`types.registerType<Plot>("Plot")`),
 called for each program's types after the built-ins, and names them in its Lua part (`ui.Plot = ui.element("Plot")`);
 the generated `types.lua` describes them only for a program that links it. For the skin test kit it lists its

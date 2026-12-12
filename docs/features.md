@@ -173,7 +173,8 @@ Slider { value = bind(player, "position"), to = bind(player, "duration") }
 ```
 
 `FEATURES audio`. Every format is linked unless the app names the ones it plays: `AUDIO_FORMATS wav ogg` (or
-`imlui_set_audio_formats(<target> wav ogg)`). The decoders add FLAC 108 KB, Ogg Vorbis 59 KB, MP3 52 KB and WAV 39 KB;
+`imlui_set_audio_formats(<target> wav ogg)`, a shorthand for the feature option
+`imlui_set_feature_option(<target> audio formats wav ogg)`). The decoders add FLAC 108 KB, Ogg Vorbis 59 KB, MP3 52 KB and WAV 39 KB;
 playing a file whose format isn't linked is an error that names `AUDIO_FORMATS`. Reference: [Audio](lua-api.md#audio),
 [AudioPlayer](elements.md#audioplayer).
 
