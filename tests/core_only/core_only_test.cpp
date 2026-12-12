@@ -68,3 +68,34 @@ TEST(CoreOnlyTest, AnUnlinkedFeatureIsAClearError) {
               "");
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// A feature an app declares (tests/CMakeLists.txt: app_style, NAMES appStyleGreet) gets the same error in a program
+// that doesn't link it: the build's declared names, not a list kept by hand.
+TEST(CoreOnlyTest, AnAppsUnlinkedFeatureIsAClearErrorToo) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(function() appStyleGreet("you") end)
+        assert(not ok, "appStyleGreet didn't raise")
+        assert(err:find("appStyleGreet: the app_style feature isn't linked in this program", 1, true), err)
+        assert(err:find("FEATURES app_style", 1, true), err)
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The notifications' permission is the feature's: without it the name is unknown, and its error names the feature.
+TEST(CoreOnlyTest, AnUnlinkedFeaturesPermissionNamesTheFeature) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(permission, "notifications")
+        assert(not ok, "permission('notifications') didn't raise")
+        assert(err:find("permission 'notifications' is the notifications feature's, which isn't linked", 1, true), err)
+        assert(err:find("FEATURES notifications", 1, true), err)
+        -- The core's own names stay.
+        assert(permission("internet") == "granted")
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+}

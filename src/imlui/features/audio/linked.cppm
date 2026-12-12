@@ -27,6 +27,7 @@ void mount(Resources& resources);
 /// Audio in a program's list of linked features.
 inline constexpr LinkedFeature linkedFeature{
     .name = "audio",
+    .permissions = {}, // the microphone comes with capture
     .functions = &luaFunctions,
     .newState = &newStateHook,
     .shutdown = &shutdownHook,

@@ -1,7 +1,14 @@
 # The notifications feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): its modules (every *.cppm here),
 # its files (resources.lua: its Lua part and editor definitions) and linked.cpp, linked by a program that names
-# `notifications` in its FEATURES.
-imlui_feature(notifications)
+# `notifications` in its FEATURES. NAMES: its part's Lua functions, which a program without it turns into errors that
+# name the feature.
+imlui_feature(notifications NAMES notify cancelNotification onNotification)
+# Its runtime permission (described at run time by linked.cppm's `permissions`): PERMISSIONS notifications needs
+# FEATURES notifications.
+imlui_feature_permission(notifications notifications
+    MANIFEST [[<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />]])
+# Its Java side (android/java): in the APK of an app that links it, made by ImluiActivity.
+imlui_feature_android(notifications JAVA android/java CLASS org.imlui.notifications.ImluiNotifications)
 
 # imlui.features.notifications.platform's implementation for the platform (platform.cppm), with the modules.
 if(ANDROID)

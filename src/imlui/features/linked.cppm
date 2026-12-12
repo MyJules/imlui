@@ -27,10 +27,36 @@ struct FeatureFunction {
     lua::CFunction fn = nullptr;
 };
 
+/// A runtime permission a feature owns (permission(), requestPermission(): imlui.runtime.permissions), as the core's
+/// own names are described there: the name exists only in a program that links the feature. Its manifest lines come
+/// from the feature's build (imlui_feature_permission, cmake/ImluiAndroid.cmake).
+struct FeaturePermission {
+    std::string_view name; ///< what a script asks for: "notifications"
+    /// The Android permissions to check and request together, from SDK level `androidSince` on; below it (and when
+    /// empty) there is nothing to ask: granted.
+    std::span<const std::string_view> android;
+    int androidSince = 0;
+    /// The key under Windows' CapabilityAccessManager\ConsentStore whose "Deny" blocks it; empty: none.
+    std::string_view windowsConsentStore;
+    /// Its Windows settings page (openAppSettings(name)); empty: the privacy overview.
+    std::string_view windowsSettingsUri;
+};
+
+/// A name a feature brings, for the errors a program that doesn't link it gives: one of its Lua functions (`notify`),
+/// or one of its permissions (`notifications`).
+struct FeatureName {
+    enum class Kind { Lua, Permission };
+    Kind kind = Kind::Lua;
+    std::string_view name;
+    std::string_view feature;
+};
+
 /// One feature, as its module describes it to the programs that link it (notifications': notifications::linkedFeature).
 /// Every hook may be null: the feature has nothing to do then.
 struct LinkedFeature {
     std::string_view name; ///< what FEATURES names, and what native.features() lists
+    /// The runtime permissions it owns (imlui.runtime.permissions consults them after its own names).
+    std::span<const FeaturePermission> permissions;
     /// Its functions in `imlui.native`, added to every Lua state's table.
     std::span<const FeatureFunction> (*functions)() = nullptr;
     /// A new Lua state is being made (the first load, a reload, a test's): drop what the previous state set up (an
@@ -55,8 +81,17 @@ struct LinkedFeature {
 /// by the unit the build generates for the program (see above), not by imlui_core.
 [[nodiscard]] std::span<const LinkedFeature> linkedFeatures();
 
+/// The Lua names and permissions of every feature the build declared (imlui_feature's NAMES, imlui_feature_permission),
+/// linked in this program or not: what the "isn't linked" errors are made from. Defined by a unit the build generates
+/// at the end of its configure, the same for every program of the build (cmake/ImluiFeatures.cmake).
+[[nodiscard]] std::span<const FeatureName> declaredFeatureNames();
+/// The feature that declared `name` of `kind` (declaredFeatureNames()), or empty.
+[[nodiscard]] std::string_view declaredFeatureOf(FeatureName::Kind kind, std::string_view name);
+
 /// The linked feature `name`, or null.
 [[nodiscard]] const LinkedFeature* linkedFeature(std::string_view name);
+/// The permission `name` of a linked feature, or null.
+[[nodiscard]] const FeaturePermission* linkedFeaturePermission(std::string_view name);
 
 /// The resource packages of every linked feature, in order: what defaultConfig() adds to the library's own.
 [[nodiscard]] std::vector<ResourcePackage> linkedFeaturePackages();

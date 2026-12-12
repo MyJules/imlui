@@ -22,6 +22,8 @@ file(READ ${SOURCE}/src/wrap/text_input.cppm text_input)
 file(READ ${SOURCE}/src/wrap/permissions.cppm cpp_permissions)
 file(READ ${SOURCE}/src/imlui/features/notifications/platform/android.cpp cpp_notifications)
 file(READ ${SOURCE}/android/java/org/imlui/ImluiActivity.java java)
+file(READ ${SOURCE}/src/imlui/features/notifications/android/java/org/imlui/notifications/ImluiNotifications.java
+     java_notifications)
 
 # A number both sides name: `cpp_name = <n>;` in `cpp_text` (from `cpp_file`), `java_name = <n>;` in the activity.
 function(check_number cpp_text cpp_file cpp_name java_name what)
@@ -99,38 +101,60 @@ foreach(entry "androidPermissionStatesMethod;int\\[\\];[^)]*String\\[\\][^)]*"
     message("permissions: ${method}() in both")
 endforeach()
 
-# The notifications: each method the C++ side calls, its name and JNI signature there (`<cpp_name>Method = "<name>";`,
-# `<cpp_name>Signature = "<signature>";`) and the Java method with the result and parameters the signature says.
+# The notifications: the C++ side finds the feature's Java object with ImluiActivity's feature(String), then calls
+# each method on it, its name and JNI signature there (`<cpp_name>Method = "<name>";`, `<cpp_name>Signature =
+# "<signature>";`) and the Java method of ImluiNotifications with the result and parameters the signature says.
+if(NOT cpp_notifications MATCHES "androidFeatureSignature = \"\\(Ljava/lang/String;\\)Lorg/imlui/ImluiActivity\\$Feature;\";")
+    message(FATAL_ERROR "androidFeatureSignature in src/imlui/features/notifications/platform/android.cpp isn't "
+                        "ImluiActivity.feature(String)'s")
+endif()
+if(NOT java MATCHES "public Feature feature\\(String [A-Za-z_0-9]+\\)")
+    message(FATAL_ERROR "ImluiActivity has no `public Feature feature(String)`")
+endif()
+if(NOT java_notifications MATCHES "public String name\\(\\) {[ \t\r\n]*return \"notifications\";")
+    message(FATAL_ERROR "ImluiNotifications.name() isn't \"notifications\", the name the C++ side asks for")
+endif()
 function(check_notification_method cpp_name result parameters signature)
     if(NOT cpp_notifications MATCHES "${cpp_name}Method = \"([A-Za-z_0-9]+)\";")
         message(FATAL_ERROR "no ${cpp_name}Method in src/imlui/features/notifications/platform/android.cpp")
     endif()
     set(method ${CMAKE_MATCH_1})
-    string(FIND "${cpp_notifications}" "${cpp_name}Signature = \"${signature}\";" at)
+    string(REPLACE "\n" "" flat "${cpp_notifications}")
+    string(REGEX REPLACE "\"[ \t]+\"" "" flat "${flat}")
+    string(REGEX REPLACE "Signature =[ \t]+" "Signature = " flat "${flat}")
+    string(FIND "${flat}" "${cpp_name}Signature = \"${signature}\";" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "${cpp_name}Signature in src/imlui/features/notifications/platform/android.cpp isn't "
-                            "\"${signature}\", the JNI signature of ImluiActivity.${method}()")
+                            "\"${signature}\", the JNI signature of ImluiNotifications.${method}()")
     endif()
-    if(NOT java MATCHES "public ${result} ${method}\\(${parameters}\\)")
-        message(FATAL_ERROR "ImluiActivity has no public ${method}() returning ${result} with the parameters the C++ "
-                            "side passes")
+    if(NOT java_notifications MATCHES "public ${result} ${method}\\(${parameters}\\)")
+        message(FATAL_ERROR "ImluiNotifications has no public ${method}() returning ${result} with the parameters the "
+                            "C++ side passes")
     endif()
     message("notifications: ${method}() in both")
 endfunction()
+set(activity_parameter "Activity [A-Za-z_0-9]+")
 set(string_parameter "String [A-Za-z_0-9]+")
-check_notification_method(androidInitializeNotifications boolean "${string_parameter}" "(Ljava/lang/String;)Z")
-check_notification_method(androidNotificationsEnabled boolean "" "()Z")
+check_notification_method(androidInitializeNotifications boolean "${activity_parameter}, ${string_parameter}"
+                          "(Landroid/app/Activity;Ljava/lang/String;)Z")
+check_notification_method(androidNotificationsEnabled boolean "${activity_parameter}" "(Landroid/app/Activity;)Z")
 check_notification_method(androidShowNotification boolean
-                          "${string_parameter}, ${string_parameter}, ${string_parameter}"
-                          "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
-check_notification_method(androidCancelNotification void "${string_parameter}" "(Ljava/lang/String;)V")
+                          "${activity_parameter}, ${string_parameter}, ${string_parameter}, ${string_parameter}"
+                          "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
+check_notification_method(androidCancelNotification void "${activity_parameter}, ${string_parameter}"
+                          "(Landroid/app/Activity;Ljava/lang/String;)V")
 # The tap: Java's native method and the C++ file's export, which takes the tag (jstring).
-if(NOT java MATCHES "static native void nativeNotificationTapped\\(String [A-Za-z_0-9]+\\)")
-    message(FATAL_ERROR "ImluiActivity has no `static native void nativeNotificationTapped(String)`")
+if(NOT java_notifications MATCHES "static native void nativeNotificationTapped\\(String [A-Za-z_0-9]+\\)")
+    message(FATAL_ERROR "ImluiNotifications has no `static native void nativeNotificationTapped(String)`")
 endif()
-if(NOT cpp_notifications MATCHES
-   "void JNICALL Java_org_imlui_ImluiActivity_nativeNotificationTapped\\(JNIEnv\\* [a-z]*, *jclass,[ \t\r\n]*jstring")
+if(NOT cpp_notifications MATCHES "Java_org_imlui_notifications_ImluiNotifications_nativeNotificationTapped\\(JNIEnv\\* [a-z]*, *jclass, *jstring")
     message(FATAL_ERROR "src/imlui/features/notifications/platform/android.cpp doesn't export "
-                        "Java_org_imlui_ImluiActivity_nativeNotificationTapped(JNIEnv*, jclass, jstring)")
+                        "Java_org_imlui_notifications_ImluiNotifications_nativeNotificationTapped(JNIEnv*, jclass, "
+                        "jstring)")
+endif()
+# ImluiActivity keeps no notification code: it is the feature's.
+if(java MATCHES "NotificationManager")
+    message(FATAL_ERROR "ImluiActivity uses NotificationManager: the notifications' Java side is the feature's "
+                        "(ImluiNotifications)")
 endif()
 message("notifications: nativeNotificationTapped(String) in both")

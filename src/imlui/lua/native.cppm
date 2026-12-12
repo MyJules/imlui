@@ -825,6 +825,20 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
+    // featureNames() -> { [luaName] = feature }: the Lua functions of every optional feature the build declared, linked
+    // or not (imlui_feature's NAMES: declaredFeatureNames()), so the DSL gives a name whose feature this program doesn't
+    // link a function that raises an error naming the feature.
+    {"featureNames",
+     [](lua::State* state) -> int {
+         lua::createtable(state, 0, 0);
+         for (const FeatureName& n : declaredFeatureNames()) {
+             if (n.kind != FeatureName::Kind::Lua) continue;
+             lua::pushstring(state, n.name);
+             lua::pushstring(state, n.feature);
+             lua::rawset(state, -3);
+         }
+         return 1;
+     }},
     // clipboardText() -> string: the clipboard's text, "" when it has none (imlui.platform.clipboard).
     {"clipboardText",
      [](lua::State* state) -> int {
