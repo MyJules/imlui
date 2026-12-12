@@ -8,10 +8,10 @@
 // strings SDL points into until it calls back; abandonFileDialogs() drops their handlers, and a late answer then
 // reaches nobody.
 //
-// SDL has no dialogs in a browser, so there this module shows the browser's own (web/filedialogs.lib.js). A page gets files,
-// not paths: those chosen are copied into the file system, which is in memory.
-// Not every browser has a dialog to name a file to write: SaveFile answers at once with a path that ends in the name
-// suggested, and writing that file downloads it (imlui.features.filedialogs.user_file).
+// SDL has no dialogs in a browser, so there this module shows the browser's own (web/filedialogs.lib.js). A page gets
+// files, not paths: those chosen are copied into the file system, which is in memory. Not every browser has a dialog to
+// name a file to write: SaveFile answers at once with a path that ends in the name suggested, and writing that file
+// downloads it (imlui.features.filedialogs.user_file).
 module;
 
 #include <SDL3/SDL.h>
@@ -273,8 +273,8 @@ void abandonFileDialogs() {
 } // namespace imlui::platform
 
 #if defined(__EMSCRIPTEN__)
-/// Called by web/filedialogs.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a line
-/// break there), "" for a cancel. `error`: "", or what went wrong.
+/// Called by web/filedialogs.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a
+/// line break there), "" for a cancel. `error`: "", or what went wrong.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_files_picked(int dialog, const char* paths, const char* error) {
     imlui::platform::FileDialogResult result;
     if (*error)

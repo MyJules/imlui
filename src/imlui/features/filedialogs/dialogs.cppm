@@ -6,8 +6,8 @@
 //    press on the button that opened the first. A future cancelled by the script, or one whose Lua state a hot reload
 //    closed, doesn't close its dialog (no platform can): the answer is dropped when it comes, and until then the dialog
 //    counts as open.
-//  * The answer comes on any thread (imlui.features.filedialogs.platform) and is posted to the main thread. After shutdown()
-//    (the Engine's loop ended) nobody hears it.
+//  * The answer comes on any thread (imlui.features.filedialogs.platform) and is posted to the main thread. After
+//    shutdown() (the Engine's loop ended) nobody hears it.
 //
 // Tests replace the backend (setBackend), and UI tests inject one that shows nothing (setInjected:
 // native.injectFileDialogs): openRequest() is what the dialog would show, answer() what the user does with it. A new
@@ -30,8 +30,8 @@ using Filter = platform::FileDialogFilter;
 using Request = platform::FileDialogRequest;
 using Result = platform::FileDialogResult;
 
-/// What the OS side does: imlui.features.filedialogs.platform' functions. `done` is called once, on any thread, also inside
-/// show(), and never after abandon().
+/// What the OS side does: imlui.features.filedialogs.platform's functions. `done` is called once, on any thread, also
+/// inside show(), and never after abandon().
 struct Backend {
     std::function<void(const Request& request, std::function<void(Result)> done)> show;
     std::function<void()> abandon;

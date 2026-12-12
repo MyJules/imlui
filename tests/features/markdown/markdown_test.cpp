@@ -136,7 +136,8 @@ TEST(MarkdownTest, ATextReadsItOnceLinked) {
     luaui::clearErrors();
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     EXPECT_NE(text::markdownParser(), nullptr);
-    ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**bold** and `code`", format = "markdown", selectable = true } })"),
+    ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**bold** and `code`", format = "markdown",
+                                               selectable = true } })"),
               "");
     h.renderFrame("root");
     ASSERT_EQ(h.run(R"(ids.t:selectAll(); assert(ids.t:selectedText() == "bold and code", ids.t:selectedText()))"), "");

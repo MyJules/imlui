@@ -125,11 +125,11 @@ runPart("scripts")
 -------------------------------------------------------------------------------
 -- The optional features
 -------------------------------------------------------------------------------
-
--- The features the program links (imlui_add_app's FEATURES; native.features(), absent from a stand-in `imlui.native`:
+--  The features the program links (imlui_add_app's FEATURES; native.features(), absent from a stand-in `imlui.native`:
 -- none), each with files with its part, imlui:/imlui/_features/<name>.lua, run like the core's parts (with ui and dsl,
 -- after them, in the build's order) to add its functions to ui; a feature without files (C++ alone) has none. What the
--- parts share for them: dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and the
+-- parts share for them: dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and
+-- the
 -- record functions.
 local linkedFeatures, featureParts = {}, {}
 if native.features then linkedFeatures, featureParts = native.features() end

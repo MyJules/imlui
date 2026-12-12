@@ -1,7 +1,7 @@
-// The filedialogs feature as an add-on (imlui.features.linked): what a program that links it (imlui_add_app's
-// FEATURES filedialogs) lists in its generated linkedFeatures(), so `imlui.native` gets its functions, the DSL runs its
-// part (pickFile, pickFiles, pickSaveFile, pickFolder, readFile, writeFile) and the core calls its hooks. Declarations
-// only: linked.cpp defines them in the target that holds the feature's files (imlui.embedded.imlui_feature_filedialogs).
+// The filedialogs feature as an add-on (imlui.features.linked): what a program that links it (imlui_add_app's FEATURES
+// filedialogs) lists in its generated linkedFeatures(), so `imlui.native` gets its functions, the DSL runs its part
+// (pickFile, pickFiles, pickSaveFile, pickFolder, readFile, writeFile) and the core calls its hooks. Declarations only:
+// linked.cpp defines them in the target that holds the feature's files (imlui.embedded.imlui_feature_filedialogs).
 export module imlui.features.filedialogs.linked;
 
 import std;
