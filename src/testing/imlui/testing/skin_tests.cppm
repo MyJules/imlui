@@ -11,7 +11,7 @@
 //     (Skin::scopeDepths()) are the same after every call and begin/end pair as before; ImGui's recoverable errors fail
 //     instead of asserting.
 //   - States, Dialogs, Menus, Overlays: each control hovered, pressed, clicked, focused by Tab and disabled under the
-//     mouse; dialogs, drawers, menus, snackbars, tooltips, dock tabs in each state (a feature's controls: FeatureLooks).
+//     mouse; dialogs, drawers, menus, snackbars, tooltips in each state (a feature's controls: FeatureLooks).
 //   - ChromeQueries: every chrome query and the tokens are finite, non-negative and colors in range.
 //   - Icons (and every check's end): each name Skin::iconNames() lists is in the skin's own pack, at a design size at
 //     least; the controls draw no other.
@@ -1357,8 +1357,7 @@ void Fixture::menusIn(bool /*dark*/) {
 }
 
 // The overlays and the chrome that draws without items: snackbars (an action hovered and pressed), tooltips (shown:
-// their button hovered past ImGui's delay), a broken image, dock tabs and a floating dock frame, in every
-// state they take.
+// their button hovered past ImGui's delay) and a broken image, in every state they take.
 void Fixture::overlays() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
@@ -1401,29 +1400,6 @@ void Fixture::overlaysIn(bool /*dark*/) {
         balanced("broken image", [&] { s.brokenImage(p, {p.x + 120.0f, p.y + 80.0f}, 8.0f); });
         balanced("broken image, tiny", [&] { s.brokenImage(p, {p.x + 2.0f, p.y + 2.0f}, 0.0f); });
         ImGui::Dummy({120.0f, 80.0f});
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        for (int state = 0; state < 32; ++state) {
-            const ImVec2 at{p.x + 200.0f, p.y + static_cast<float>(state) * 36.0f};
-            Skin::DockTab tab;
-            tab.id = ImGui::GetID(state);
-            tab.min = at;
-            tab.max = {at.x + 140.0f, at.y + 32.0f};
-            tab.label = state % 5 == 4 ? std::string_view{labels[2]} : std::string_view{"Tab"};
-            tab.labelMin = at.x + 8.0f;
-            tab.labelMax = at.x + 112.0f;
-            tab.selected = (state & 1) != 0;
-            tab.hovered = (state & 2) != 0;
-            tab.pressed = (state & 4) != 0;
-            tab.focused = (state & 8) != 0;
-            tab.closeButton = (state & 16) != 0;
-            tab.closeHovered = tab.closeButton && tab.hovered;
-            tab.closePressed = tab.closeButton && tab.pressed;
-            tab.closeMin = {at.x + 116.0f, at.y + 8.0f};
-            tab.closeMax = {at.x + 132.0f, at.y + 24.0f};
-            balanced("dock tab", [&] { s.dockTab(dl, tab); });
-        }
-        balanced("dock floating frame",
-                 [&] { s.dockFloatingFrame(dl, {p.x, p.y + 100.0f}, {p.x + 160.0f, p.y + 220.0f}, 8.0f); });
     };
     render(body, 3);
     mouse(tipButton);
@@ -1542,18 +1518,6 @@ void Fixture::chromeQueries() {
                 size("title bar button height", title.button.y);
                 size("title bar buttonGap", title.buttonGap);
                 size("title bar buttonInset", title.buttonInset);
-                const Skin::DockChrome dock = s.dockChrome();
-                color("dock pane", dock.pane);
-                color("dock background", dock.background);
-                if (dock.dockSpace) color("dock dockSpace", *dock.dockSpace);
-                color("dock divider", dock.divider);
-                color("dock indicator", dock.indicator);
-                color("dock handle", dock.handle);
-                color("dock handleActive", dock.handleActive);
-                for (const float v :
-                     {dock.paneRounding, dock.dividerSize, dock.indicatorSize, dock.indicatorInset,
-                      dock.indicatorRounding, dock.handleSize, dock.handleLength, dock.handleActiveLength})
-                    size("a dock size", v);
                 for (int k = 0; k <= static_cast<int>(ControlKind::Card); ++k) {
                     const Outset o = s.drawOutset(static_cast<ControlKind>(k));
                     for (const float v : {o.left, o.top, o.right, o.bottom})
@@ -2160,7 +2124,6 @@ constexpr std::string_view switchPage = R"(
             Canvas { id = "k_Canvas", width = 100, height = 40,
                      onPaint = function(_, p) p:line(0, 0, 100, 40, "primary", 1) end },
             Image { id = "k_Image", source = "imlui:/icon/icon.png", width = 32, height = 32 },
-            DockSpace { id = "k_DockSpace", name = "kitDock", height = 120 },
         },
         Window { id = "k_Window", title = "Window", Text { "in a window" } },
         Dialog { id = "k_Dialog", title = "Dialog", open = bind(s, "dialog"), Text { "in a dialog" } },
@@ -2230,7 +2193,9 @@ void skinSwitch(std::string_view skinName) {
                                            .rootWindow = false,
                                            .overlays = true}};
     catchImGuiErrors();
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // Docking on when the program links the feature (as ApplicationWindow { docking = true } turns it on), for its
+    // DockSpace sample.
+    if (linkedFeature("docking")) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     h.start();
     {
         const std::string error = runDesignScripts(h);
@@ -2340,7 +2305,7 @@ constexpr std::array<SkinTest, 17> kitTests{{
     {"Cards", "a card is cardSize() around its content, balanced", &fixtureCheck<&Fixture::cards>},
     {"Dialogs", "dialogs and modal drawers open, close, balance", &fixtureCheck<&Fixture::dialogs>},
     {"Menus", "menus, submenus, split and anchored menus open, close, balance", &fixtureCheck<&Fixture::menus>},
-    {"Overlays", "snackbars, tooltips, table cells, dock chrome draw balanced", &fixtureCheck<&Fixture::overlays>},
+    {"Overlays", "snackbars, tooltips, a broken image draw balanced", &fixtureCheck<&Fixture::overlays>},
     {"ChromeQueries", "every chrome query and token is finite and in range", &fixtureCheck<&Fixture::chromeQueries>},
     {"Icons", "the icons the skin lists are in its pack, and it draws no other", &fixtureCheck<&Fixture::iconsResolve>},
     {"TextStyles", "the design's faces load and every text style draws", &fixtureCheck<&Fixture::textStyles>},

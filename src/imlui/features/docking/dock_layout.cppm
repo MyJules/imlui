@@ -10,7 +10,7 @@
 // and the root may also have `floating = { "C" }`: Windows the layout leaves floating. A saved layout's text form is
 // the same value written as a Lua table constructor; readDockLayoutText reads it back without running Lua (a small
 // parser of literals: tables, strings, numbers, booleans, nil).
-export module imlui.ui.dock_layout;
+export module imlui.features.docking.dock_layout;
 
 import std;
 

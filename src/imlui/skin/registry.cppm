@@ -220,9 +220,6 @@ public:
     DialogActionsChrome dialogActionsChrome() const override { return {}; }
     TitleBarChrome titleBarChrome() const override { return {}; }
     bool captionButton(const char*, CaptionButton, ImVec2, bool) const override { return false; }
-    DockChrome dockChrome() const override { return {}; }
-    void dockTab(ImDrawList*, const DockTab&) const override {}
-    void dockFloatingFrame(ImDrawList*, ImVec2, ImVec2, float) const override {}
 };
 
 const NullSkin nullSkin{};

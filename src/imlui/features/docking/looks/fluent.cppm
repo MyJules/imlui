@@ -1,5 +1,6 @@
-// Fluent dock look: the areas Windows dock into and their tab bars (Skin's docking hooks), as Fluent 2 draws a pane
-// and a TabList (Fluent UI React v9's `react-tabs`, size medium, appearance `subtle`).
+// Fluent's dock look (imlui_feature_look(docking fluent)): linked into a program that has both the docking and the
+// Fluent skin, or a skin built on it (BASE fluent). The areas Windows dock into and their tab bars, as Fluent 2 draws a
+// pane and a TabList (Fluent UI React v9's `react-tabs`, size medium, appearance `subtle`).
 //
 // An area is a neutralBackground1 pane with the overlay radius (borderRadiusXLarge, 8dp: a Window's corners) on
 // neutralBackground3, which a DockSpace and a floating group paint under their areas (on the app's neutralBackground2
@@ -10,14 +11,18 @@
 // unselected and Semibold (body1Strong) neutralForeground1 selected; the selected tab's indicator a 3dp
 // (strokeWidthThicker) compoundBrandStroke pill 12dp inside the tab's sides; the focus rectangle inside the tab. No
 // divider under the tab bar (TabList has none). A hovered splitter shows a 3dp neutralStrokeAccessibleHover pill, a
-// dragged one compoundBrandStroke.
-export module imlui.skin.fluent.dock;
+// dragged one compoundBrandStroke. Drawn with the active FluentSkin's colors and tokens (a subclass's included), else
+// with the theme's Fluent ones.
+export module imlui.features.docking.looks.fluent;
 
 import std;
 
 import imgui;
 import imlui.color;
-import imlui.skin.base;
+import imlui.features.docking.look;
+import imlui.features.linked;
+import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.chrome;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
@@ -26,26 +31,46 @@ import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
 
-export namespace imlui::fluent {
+export namespace imlui::docking {
 
-/// The Fluent dock look (Skin::dockChrome()).
-[[nodiscard]] Skin::DockChrome dockChrome(const Look& look);
-/// Draws a dock tab (Skin::dockTab()).
-void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab);
-/// A floating group's shadow28, a floating Window's (Skin::dockFloatingFrame()).
-void dockFloatingFrame(const Look& look, ImDrawList* dl, ImVec2 a, ImVec2 b, float radius);
+/// Fluent 2's panes and TabList (see above).
+class FluentDockLook : public DockLook {
+public:
+    [[nodiscard]] DockChrome chrome() const override;
+    void tab(ImDrawList* dl, const DockTab& tab) const override;
+    /// A floating group's shadow28, a floating Window's.
+    void floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
+};
 
 /// The splitter handle's length, dp: hovered and dragged.
-inline constexpr float dockHandleLength = 32.0f;
-inline constexpr float dockHandleActiveLength = 48.0f;
+inline constexpr float fluentDockHandleLength = 32.0f;
+inline constexpr float fluentDockHandleActiveLength = 48.0f;
 
-} // namespace imlui::fluent
+} // namespace imlui::docking
+
+export namespace imlui::docking::looks::fluent {
+
+[[nodiscard]] std::unique_ptr<FeatureLook> make();
+
+/// The look in a program's generated list of looks (linkedLooks()).
+inline constexpr LinkedLook linkedLook{.feature = "docking", .skin = "fluent", .make = &make};
+
+} // namespace imlui::docking::looks::fluent
 
 module :private;
 
-namespace imlui::fluent {
+namespace imlui::docking {
+
+using namespace imlui::fluent;
 
 namespace {
+
+/// The active skin's Fluent look: a FluentSkin's (its subclass's colors and tokens), else the theme's Fluent ones (a
+/// skin built on Fluent's looks that isn't a FluentSkin).
+Look activeFluentLook() {
+    if (const auto* fluentSkin = dynamic_cast<const FluentSkin*>(&skin())) return fluentSkin->look();
+    return {themeTokens(), themeColors()};
+}
 
 /// A pill `thickness` pixels high along the bottom of [x0, x1] at `bottom`.
 void drawBar(ImDrawList* dl, float x0, float x1, float bottom, float thickness, Color color) {
@@ -55,7 +80,8 @@ void drawBar(ImDrawList* dl, float x0, float x1, float bottom, float thickness, 
 
 } // namespace
 
-Skin::DockChrome dockChrome(const Look& look) {
+DockChrome FluentDockLook::chrome() const {
+    const Look look = activeFluentLook();
     const Colors& c = look.colors;
     const float indicator = std::max(1.0f, std::round(dp(tabIndicatorThickness)));
     const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
@@ -76,11 +102,12 @@ Skin::DockChrome dockChrome(const Look& look) {
             .handle = c.neutralStrokeAccessibleHover,
             .handleActive = c.compoundBrandStroke,
             .handleSize = indicator,
-            .handleLength = dp(dockHandleLength),
-            .handleActiveLength = dp(dockHandleActiveLength)};
+            .handleLength = dp(fluentDockHandleLength),
+            .handleActiveLength = dp(fluentDockHandleActiveLength)};
 }
 
-void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
+void FluentDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
+    const Look look = activeFluentLook();
     const Colors& c = look.colors;
     const State state = tab.pressed ? State::Pressed : tab.hovered ? State::Hover : State::Rest;
     const float radius = controlRadius(look);
@@ -117,8 +144,14 @@ void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
     }
 }
 
-void dockFloatingFrame(const Look& look, ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) {
-    drawShadow(dl, a, b, radius, look.colors.shadow28);
+void FluentDockLook::floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
+    drawShadow(dl, a, b, radius, activeFluentLook().colors.shadow28);
 }
 
-} // namespace imlui::fluent
+} // namespace imlui::docking
+
+namespace imlui::docking::looks::fluent {
+
+std::unique_ptr<FeatureLook> make() { return std::make_unique<FluentDockLook>(); }
+
+} // namespace imlui::docking::looks::fluent

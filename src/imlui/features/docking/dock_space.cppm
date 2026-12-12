@@ -1,6 +1,6 @@
 // DockSpace: an area that Windows dock into (ImGui's dock space), with an optional initial split layout, which it can
 // save (the user's arrangement, as data) and load again.
-export module imlui.ui.elements.dock_space;
+export module imlui.features.docking.dock_space;
 
 import std;
 import lua;
@@ -17,9 +17,9 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.results;
 import imlui.types.type_builder;
-import imlui.ui.dock_chrome;
-import imlui.ui.dock_layout;
-import imlui.ui.docking;
+import imlui.features.docking.dock_chrome;
+import imlui.features.docking.dock_layout;
+import imlui.features.docking.docking;
 
 export namespace imlui {
 
@@ -261,8 +261,8 @@ void DockSpace::render(Frame& frame) {
     if (!m_resizable) flags |= ImGuiDockNodeFlags_NoResize;
     if (!m_splittable) flags |= ImGuiDockNodeFlags_NoDockingSplit;
     if (m_autoHideTabBar) flags |= ImGuiDockNodeFlags_AutoHideTabBar;
-    // The skin draws its areas (panes, tab bars, splitter handles) at the end of the frame (imlui.ui.dock_chrome);
-    // ImGui's own drawing of them is transparent, so its gaps show what is under the DockSpace.
+    // The skin's dock look draws its areas (panes, tab bars, splitter handles) at the end of the frame
+    // (imlui.features.docking.dock_chrome); ImGui's own drawing of them is transparent, so its gaps show what is under the DockSpace.
     dock_chrome::install();
     dock_chrome::pushHostStyle();
     ImGui::DockSpace(space, size, flags);

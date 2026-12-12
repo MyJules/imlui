@@ -1,8 +1,8 @@
 // The table's neutral look, and the look a Table draws with (tableLook()). The neutral look is what a skin with no table
 // look of its own and no base that has one draws with (a skin written from scratch, `imlui_skin(<name> ...)` without
-// BASE): it draws only with the theme and the shared tokens of the theme's design, never in a design of its own, so the
-// table looks like the skin's controls: rows as tall as its list rows (a compact control's height and 20dp, by its
-// density), cells padded as its controls are (`paddingX`), the header as tall as a control; the rules in
+// BASE): it draws only through the skin's core controls, the theme and the shared tokens of the theme's design, never
+// in a design of its own, so the table looks like the skin's controls: rows as tall as its one-line list rows
+// (Skin::listItemSize), cells padded as its controls are (`paddingX`), the header as tall as a control; the rules in
 // `outlineVariant`, the selected row in `secondaryContainer`, a hovered sorting header in an 8% `onSurface` layer (12%
 // pressed); header text in Title Small `onSurfaceVariant`, body text in Body Medium `onSurface`, disabled text in
 // `onSurface` at 38%. The card around an outlined Table is the skin's own (Skin::beginCard).
@@ -11,9 +11,11 @@ export module imlui.features.table.neutral;
 import std;
 
 import imlui.color;
+import imlui.controls;
 import imlui.features.looks;
 import imlui.features.table.look;
 import imlui.features.table.text;
+import imlui.skin;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
@@ -64,7 +66,7 @@ TableChrome NeutralTableLook::chrome() const {
             .headerHeight = dp(tk.controlHeight * density),
             .headerHovered = s.onSurface.withAlpha(0.08f),
             .headerPressed = s.onSurface.withAlpha(0.12f),
-            .rowHeight = dp((tk.compactHeight + 20.0f) * density)};
+            .rowHeight = skin().listItemSize({.headline = "Ag", .width = dp(200)}).y};
 }
 
 void NeutralTableLook::headerCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
