@@ -70,7 +70,7 @@ imlui_add_fuzz_target(manifest LIBRARIES imlui_resource_tools
 imlui_add_fuzz_target(names LIBRARIES imlui_core)
 
 # Inline Markdown (a Text's `format = "markdown"`): the markdown feature's parser.
-imlui_add_fuzz_target(markdown LIBRARIES imlui_feature_markdown_core)
+imlui_add_fuzz_target(markdown LIBRARIES imlui_feature_markdown)
 
 # PNG and JPEG decoding (stb_image).
 imlui_add_fuzz_target(image LIBRARIES imlui_core)
