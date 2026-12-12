@@ -730,7 +730,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         if (std::string error = h.run(std::format("ui.platform = {}", quote(m_config.platform))); !error.empty())
             return fail("setting the platform: " + error);
     if (!m_config.language.empty())
-        if (std::string error = h.run(std::format("ui.setLanguage({})", quote(m_config.language))); !error.empty())
+        if (std::string error = h.run(std::format("ui.native.setLanguageChoice({}, true)", quote(m_config.language))); !error.empty())
             return fail("setting the language: " + error);
     if (std::string error = h.run(std::format("{} = ui.__load({})", rootName, quote(m_config.entry))); !error.empty())
         return fail("loading " + m_config.entry + ": " + error);
