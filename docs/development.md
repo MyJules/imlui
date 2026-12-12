@@ -606,16 +606,21 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     [REQUIRE_OWN])` (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing
     else optional (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`),
     `imlui_feature_charts_tests` (`tests/features/charts/`: Plot, the looks found per skin, along a base chain, the
-    neutral one, an app's registered look, the charts' tokens) and `imlui_feature_audio_tests` (`tests/features/audio/`:
+    neutral one, an app's registered look, the charts' tokens), `imlui_feature_audio_tests` (`tests/features/audio/`:
     decoder round trips on tiny files in `data/`, the mixer on an offline device, a real device on miniaudio's null
-    backend, and the Lua functions). A feature declared with `CONTROLS` also gets `<target>_skins`, the skin test kit
-    with the feature, so its controls run under every linked skin ([The skin test kit](#the-skin-test-kit));
-    `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own (the charts' Material and
-    Fluent). `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test program or is missing
-    from `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
+    backend, and the Lua functions), `imlui_feature_filedialogs_tests`, `imlui_feature_markdown_tests`,
+    `imlui_feature_calendar_tests` and `imlui_feature_colorpicker_tests` (`tests/features/calendar/`,
+    `tests/features/colorpicker/`: the elements, the looks found per skin, the neutral look's calendar, popups and field
+    drawn under both skins at their sizes). A feature declared with `CONTROLS` also gets `<target>_skins`, the skin
+    test kit with the feature, so its controls run under every linked skin ([The skin test kit](#the-skin-test-kit));
+    `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own (the charts', the calendar's
+    and the color picker's Material and Fluent). `tests/CMakeLists.txt` fails the configure when one of imlui's
+    features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the other
+    tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
-    files, no `Plot` type, each known feature's Lua name raising the "isn't linked in this program" error at the
+    files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker` or `ColorPicker` type (but `dateLocale()` works), each
+    known feature's Lua name raising the "isn't linked in this program" error at the
     caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
     with that token ignored.
   - **Imports.** `FeatureIsolation` (in `imlui_tests`, `tests/feature_isolation_test.cpp`) reads every source under
@@ -623,8 +628,10 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
-    `charts`, `audio`; for audio also miniaudio and SDL's audio) fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own
-    test program's map (so the check can't pass by matching nothing).
+    `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`; for audio also miniaudio and SDL's audio)
+    fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own test
+    program's map (so the check can't pass by matching nothing). The calendar's namespace is the core date model's
+    (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each ABI spells them.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -859,9 +866,9 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
 
 - **Footprints** (`Footprints`, `DisabledFootprints`, `Cards`): every control that has a size function (buttons of each
   variant, icon buttons, checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields,
-  spin box, dropdown, color field, a picker's field, the calendar's views, list item, expander, tabs, the navigation
-  items, divider, caption buttons, and each linked feature's controls (`LinkedFeature::controls`: the charts'
-  chart, drawn by the look for the skin); cards around their content) draws an ImGui item rect exactly the size
+  spin box, dropdown, a picker's field, list item, expander, tabs, the navigation items, divider, caption buttons, and
+  each linked feature's controls (`LinkedFeature::controls`: the charts' chart, the calendar's three views, the color
+  picker's field, drawn by the look for the skin); cards around their content) draws an ImGui item rect exactly the size
   function's for the same arguments, where the cursor was (placed at whole pixels, as the layouts place). Each is drawn
   with three labels (a word, none, one longer than the window), three icons (none, `<pack>:home` from the skin's own
   pack, or `app_icon:home` when the pack has no `home`, and a name no font has), off and on (checked, selected,
@@ -895,7 +902,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   out); its color is its vertices' (alpha included); what it is drawn over is the frame's pixel at its center with
   every glyph made transparent, rasterized in software (`imlui.testing.rasterizer`), so fills, state layers, cards
   and scrims count as the GPU would draw them. The controls are drawn in a column on pages (as many as fit), the
-  dialog on a page of its own. A glyph counts for the item whose rect, grown by its `drawOutset()`, holds its center
+  dialog on a page of its own (the calendar feature's views are left out: their days outside the limits are
+  disabled text in an enabled control). A glyph counts for the item whose rect, grown by its `drawOutset()`, holds its center
   (one outside every item is noted); an item whose size function measures its label must have a glyph measured, so a
   control whose text the kit can't find fails rather than passes unseen. The notes give the lowest ratios a skin
   reaches and how many glyphs were measured.
@@ -923,6 +931,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   first warm-up run goes before), and stops at the first part that differs. A token that changes nothing fails; one
   whose `TokenSpec::unchecked` says why (not drawn yet, or only in a state the kit doesn't reach) is a note "skipped
   '<name>': <why>", and it is tried anyway: one that does change the drawing says so, its reason stale.
+  One whose `TokenSpec::feature` names a feature (drawn only by that feature's look: Fluent's calendar colors) is
+  checked only in a program that links the feature, and is a note "skipped" elsewhere.
 - **TokenDefaults**: every token set at once to the default `tokensOf()` lists for the mode (`default.light`,
   `default.dark`) draws the same as no tokens. On a difference, the tokens that make one alone are named.
 - **FeatureLooks**: for each linked feature with controls, a note of where the skin's look comes from, `<skin>

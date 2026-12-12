@@ -4,7 +4,7 @@
 //
 // The text is typed with a mouse and a keyboard around. Touched, the field is a button that opens the popup: the
 // on-screen keyboard would cover it, and picking is what a finger does best.
-export module imlui.ui.elements.picker_field;
+export module imlui.features.calendar.picker_field;
 
 import std;
 
@@ -17,7 +17,7 @@ import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.elements.picker_locale;
+import imlui.features.calendar.picker_locale;
 import imlui.ui.enum_names;
 
 export namespace imlui {
@@ -195,7 +195,10 @@ void PickerField::render(Frame& frame) {
     o.width = frame.size("width");
     o.open = m_open;
     o.reload = reload ? FieldReload::SelectAll : FieldReload::None;
-    o.opener = m_editable && (m_editing || !touch) ? FieldOpener::Typed : FieldOpener::Button;
+    // Typed in, unless it can't be or is touched; a look without the field's icon (the neutral one) has nothing to
+    // click that opens it then, so the whole field is the button.
+    o.opener =
+        m_editable && (m_editing || !touch) && !o.trailingIcon.empty() ? FieldOpener::Typed : FieldOpener::Button;
     const TextFieldResult res = skin().textField("##field", m_text, o);
     if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     m_editing = res.active;

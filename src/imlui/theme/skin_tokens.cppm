@@ -67,12 +67,15 @@ struct TokenSpec {
     std::string_view name{};
     TokenKind kind = TokenKind::Number;
     std::string_view doc{};
-    float min = 0.0f, max = 0.0f;              ///< a Number's accepted range
+    float min = 0.0f, max = 0.0f;                ///< a Number's accepted range
     std::span<const std::string_view> choices{}; ///< an Enum's names, by value (the first is value 0)
     /// Non-empty: why the skin test kit's DeclaredTokens check doesn't ask that changing it changes what the skin draws
     /// (it lists the token as skipped, with this reason): a token no control draws with yet, or one drawn only in a
     /// state the kit doesn't reach.
     std::string_view unchecked{};
+    /// Non-empty: the optional feature whose look alone draws it (a skin's token for a feature's control: "calendar"),
+    /// so DeclaredTokens checks it only in a program that links that feature, and lists it as skipped elsewhere.
+    std::string_view feature{};
 };
 
 /// A token's value as given: a number, a bool, or text (an Enum choice's name, a Color's color spec).

@@ -148,18 +148,6 @@ public:
         return false;
     }
     ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
-    bool colorField(const char*, Color*, std::string_view, bool, float, const FieldOptions&) const override {
-        return false;
-    }
-    ImVec2 colorFieldSize(Color, std::string_view, float, const FieldOptions&) const override { return {}; }
-    CalendarResult calendar(const char*, CalendarState&, const CalendarOptions&) const override { return {}; }
-    ImVec2 calendarSize(const CalendarOptions&) const override { return {}; }
-    DatePopupResult datePopup(const char*, ImVec2, ImVec2, DatePopupState&, const CalendarOptions&) const override {
-        return {};
-    }
-    TimePopupResult timePopup(const char*, ImVec2, ImVec2, TimePopupState&, const TimePopupOptions&) const override {
-        return {};
-    }
     bool listItem(const char*, const ListItemOptions&) const override { return false; }
     ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
     bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
@@ -216,7 +204,6 @@ public:
     Color navigationRailColor() const override { return {}; }
     TopAppBarChrome topAppBarChrome(TopAppBarVariant) const override { return {}; }
     TableChrome tableChrome() const override { return {}; }
-    PickerChrome pickerChrome() const override { return {}; }
     Color separatorTextColor() const override { return {}; }
     std::optional<Color> linkColor() const override { return {}; }
     SnackbarTiming snackbarTiming() const override { return {}; }

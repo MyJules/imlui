@@ -1,0 +1,6 @@
+---@meta imlui_feature_calendar
+-- The calendar feature's editor definitions (imlui_add_app's FEATURES calendar): written next to imlui.lua as
+-- feature_calendar.lua by the Lua definitions step when the program links the feature. Shipped with the feature's
+-- files as imlui:/definitions/features/calendar.lua. The DatePicker, Calendar and TimePicker elements' own fields and
+-- props are in types.lua, generated from the program's registered types (these among them when the feature is linked).
+-- dateLocale(), which they write dates and times with, is the core's (imlui.lua): it works without the feature.

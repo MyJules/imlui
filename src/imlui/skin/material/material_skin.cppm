@@ -16,9 +16,7 @@ import imlui.controls;
 import imlui.skin.base;
 import imlui.skin.material.bottom_sheet;
 import imlui.skin.material.button;
-import imlui.skin.material.calendar;
 import imlui.skin.material.card;
-import imlui.skin.material.color_field;
 import imlui.skin.material.common;
 import imlui.skin.material.design;
 import imlui.skin.material.dialog;
@@ -37,7 +35,6 @@ import imlui.skin.material.spin_box;
 import imlui.skin.material.table;
 import imlui.skin.material.tabs;
 import imlui.skin.material.text_field;
-import imlui.skin.material.time_popup;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
@@ -94,16 +91,6 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                    const FieldOptions& field) const override;
-    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width,
-                                        const FieldOptions& field) const override;
-    CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const override;
-    [[nodiscard]] ImVec2 calendarSize(const CalendarOptions& o) const override;
-    DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                              const CalendarOptions& o) const override;
-    TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                              const TimePopupOptions& o) const override;
     bool listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
@@ -156,7 +143,6 @@ public:
     [[nodiscard]] Color navigationRailColor() const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
     [[nodiscard]] TableChrome tableChrome() const override;
-    [[nodiscard]] PickerChrome pickerChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
     [[nodiscard]] SnackbarTiming snackbarTiming() const override;
@@ -271,8 +257,7 @@ Outset MaterialSkin::drawOutset(ControlKind kind) const {
     // An outlined field's floating label sits on its top edge, centered on it (md::field).
     case ControlKind::TextField:
     case ControlKind::SpinBox:
-    case ControlKind::Dropdown:
-    case ControlKind::ColorField: out.top = std::max(out.top, fontPixels(TextStyle::BodySmall) * 0.5f); break;
+    case ControlKind::Dropdown: out.top = std::max(out.top, fontPixels(TextStyle::BodySmall) * 0.5f); break;
     default: break;
     }
     return out;
@@ -423,41 +408,6 @@ ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::dropdownSize(o);
 }
-bool MaterialSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                              const FieldOptions& field) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::colorField(id, c, label, alpha, width, field);
-}
-ImVec2 MaterialSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
-    const TokenScope scope{tokens(), look()};
-    return md::colorFieldSize(c, label, width, field);
-}
-
-CalendarResult MaterialSkin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    return md::calendar(id, st, o);
-}
-ImVec2 MaterialSkin::calendarSize(const CalendarOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    return md::calendarSize(o);
-}
-DatePopupResult MaterialSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                        const CalendarOptions& o) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::datePopup(popupId, a, b, st, o);
-}
-TimePopupResult MaterialSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                        const TimePopupOptions& o) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::timePopup(popupId, a, b, st, o);
-}
-MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const {
-    return {.dateIcon = "calendar_today", .timeIcon = "schedule"};
-}
-
 bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::listItem(id, o);

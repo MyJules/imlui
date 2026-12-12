@@ -11,10 +11,6 @@ import imlui.ui.elements.card;
 import imlui.ui.elements.checkbox;
 import imlui.ui.elements.chip;
 import imlui.ui.elements.circular_progress;
-import imlui.ui.elements.color_picker;
-import imlui.ui.elements.calendar;
-import imlui.ui.elements.date_picker;
-import imlui.ui.elements.time_picker;
 import imlui.ui.elements.box;
 import imlui.ui.elements.column;
 import imlui.ui.elements.combo_box;
@@ -148,10 +144,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<TextField>("TextField");
     types.registerType<TextArea>("TextArea");
     types.registerType<ComboBox>("ComboBox");
-    types.registerType<ColorPicker>("ColorPicker");
-    types.registerType<DatePicker>("DatePicker");
-    types.registerType<Calendar>("Calendar");
-    types.registerType<TimePicker>("TimePicker");
 
     // Progress, data and custom drawing
     types.registerType<ProgressBar>("ProgressBar");

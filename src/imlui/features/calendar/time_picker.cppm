@@ -1,5 +1,5 @@
 // TimePicker: a text field for a time of day that opens a list of times or boxes to enter it, as a typed element.
-export module imlui.ui.elements.time_picker;
+export module imlui.features.calendar.time_picker;
 
 import std;
 
@@ -7,11 +7,11 @@ import imgui;
 import imlui.calendar;
 import imlui.controls;
 import imlui.lua.wall_clock;
-import imlui.skin;
+import imlui.features.calendar.neutral;
 import imlui.types.calendar_convert;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.elements.picker_field;
+import imlui.features.calendar.picker_field;
 
 export namespace imlui {
 
@@ -100,7 +100,7 @@ std::string TimePicker::typeHint() {
     if (m_seconds) hint += locale.timeSeparator + "SS";
     return locale.hour24 ? hint : hint + " " + locale.am;
 }
-std::string_view TimePicker::icon() const { return skin().pickerChrome().timeIcon; }
+std::string_view TimePicker::icon() const { return calendar::calendarLook().pickerChrome().timeIcon; }
 
 void TimePicker::take(std::optional<calendar::Time> time) {
     if (m_time.time == time) return;
@@ -137,7 +137,7 @@ PickerField::Popup TimePicker::renderPopup(Frame&, ImVec2 a, ImVec2 b) {
     o.locale = &resolvedLocale();
     o.large = large();
     o.clearable = clearable();
-    TimePopupResult res = skin().timePopup(popupId, a, b, m_popup, o);
+    TimePopupResult res = calendar::calendarLook().timePopup(popupId, a, b, m_popup, o);
     if (res.cleared)
         clearValue();
     else if (res.picked)

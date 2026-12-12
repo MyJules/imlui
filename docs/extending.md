@@ -2254,10 +2254,11 @@ What goes through the skin and what stays a direct call into the core is listed 
 [Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too (when it
 derives from `MaterialSkin`): override `iconButton` and the spin box's steppers and the snackbar's close button follow
 it; `menuItem` and `beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex
-box, `button` the date and time popups' actions. Override the composite itself (`snackbar`, `spinBox`, `dropdown`,
-`colorField`, `calendar` with `calendarSize`, `datePopup`, `timePopup`) when its own frame should change too. A date or
-time field is your `textField()` with `TextFieldOptions::opener` set (`widgets::textFieldInput` does its part) and
-`pickerChrome()`'s icon.
+box, `button` the date and time popups' actions (the `colorpicker` and `calendar` features' Material looks nest the
+active skin's controls the same way). Override the composite itself (`snackbar`, `spinBox`, `dropdown`) when its own
+frame should change too; the color field, the calendar and the pickers' popups are the features' looks ([Feature
+looks](#feature-looks)). A date or time field is your `textField()` with `TextFieldOptions::opener` set
+(`widgets::textFieldInput` does its part) and the calendar look's `pickerChrome()` icon.
 
 **Run your skin through the skin test kit.** imlui ships the checks every skin passes, its own included, in
 `imlui::testing` ([The skin test kit](development.md#the-skin-test-kit)), and one CMake call runs them on yours, from
@@ -2940,7 +2941,19 @@ values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tok
 `Skin` functions it replaces; move Material's and Fluent's implementations into `looks/<skin>.cppm` as subclasses;
 write the neutral look from `skin()`'s controls and the shared tokens; move the element into the feature
 (`registerTypes`), its Lua name into the feature's Lua part and its `NAMES`, and its kit control into `controls()`;
-delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`.
+delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`. When the skins' drawing is large, a look
+can stay a thin adapter instead (the `calendar` and `colorpicker` features): the `md::` and `fluent::` functions stay
+in the skin's modules, called only by the look, so a program without the feature drops them at link time. A skin's
+token only that look draws names the feature (`TokenSpec::feature`), and the kit checks it where the feature is
+linked.
+
+The feature looks imlui ships:
+
+| Feature | Look | Draws |
+|---|---|---|
+| `charts` | `charts::ChartLook` | `Plot` |
+| `calendar` | `calendar::CalendarLook` (`calendar`, `calendarSize`, `datePopup`, `timePopup`, `pickerChrome`) | `Calendar`; `DatePicker`'s and `TimePicker`'s popups and icons |
+| `colorpicker` | `colorpicker::ColorFieldLook` (`colorField`, `colorFieldSize`) | `ColorPicker` |
 
 ## The built-ins as examples
 

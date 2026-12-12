@@ -31,7 +31,8 @@
 //     what it draws when set to another value alone, in light or dark: the overlays, menus, dialogs and every
 //     control's states drawn, each frame's draw lists hashed and compared where the default theme draws the same
 //     twice (what moves with the clock is left out), and ImGui's style. A token whose spec gives a reason
-//     (TokenSpec::unchecked) is listed as skipped.
+//     (TokenSpec::unchecked) is listed as skipped, and so is one only a feature's look draws (TokenSpec::feature) in a
+//     program that doesn't link the feature.
 //   - TokenDefaults: every token set explicitly to the default tokensOf() lists changes nothing drawn.
 //   - FeatureLooks: for each linked feature with controls (LinkedFeature::controls, which the drawing checks draw too),
 //     where the skin's look of it comes from, noted: its own, inherited (from a base skin, imlui_skin's BASE), or the
@@ -47,7 +48,6 @@ import std;
 
 import lua;
 import imgui;
-import imlui.calendar;
 import imlui.color;
 import imlui.controls;
 import imlui.features.linked;
@@ -403,7 +403,7 @@ Outset outsetOf(const Skin& s, const Control& c) { return c.outset ? c.outset() 
 
 /// The kind of the control named `name` (controls()' names: "<kind> <variant>").
 ControlKind kindOf(std::string_view name) {
-    static constexpr std::array<std::pair<std::string_view, ControlKind>, 25> kinds{{
+    static constexpr std::array<std::pair<std::string_view, ControlKind>, 23> kinds{{
         {"button", ControlKind::Button},
         {"iconButton", ControlKind::IconButton},
         {"checkbox", ControlKind::Checkbox},
@@ -417,8 +417,6 @@ ControlKind kindOf(std::string_view name) {
         {"textField", ControlKind::TextField},
         {"spinBox", ControlKind::SpinBox},
         {"dropdown", ControlKind::Dropdown},
-        {"colorField", ControlKind::ColorField},
-        {"calendar", ControlKind::Calendar},
         {"listItem", ControlKind::ListItem},
         {"expander", ControlKind::Expander},
         {"menuItem", ControlKind::MenuItem},
@@ -438,20 +436,6 @@ ControlKind kindOf(std::string_view name) {
 
 /// The items of a segmented button or a dropdown with `label`.
 std::vector<std::string> itemsFor(const Args& a) { return {std::string{visible(a.label)}, "Two", "Three"}; }
-
-constexpr calendar::Date calendarDay{std::chrono::year{2026}, std::chrono::December, std::chrono::day{18}};
-CalendarOptions calendarOptions(const Args& a) {
-    static const calendar::Locale english;
-    CalendarOptions o;
-    o.selected = calendarDay;
-    o.today = calendar::addDays(calendarDay, -11);
-    o.limits.min = calendar::addDays(calendarDay, -20);
-    o.locale = &english;
-    o.width = a.width;
-    o.large = a.on;
-    o.clearable = a.on;
-    return o;
-}
 
 TextFieldOptions textFieldOptions(const Args& a, bool multiline, bool password) {
     TextFieldOptions o;
@@ -607,42 +591,21 @@ std::vector<Control> controls() {
                                                  : std::vector<std::string>(3, std::string{a.icon}));
                    },
                    [](const Skin& s, const Args& a) { return s.dropdownSize(dropdownOptions(a)); }});
-    out.push_back({"colorField",
-                   [](const Skin& s, Args& a) {
-                       s.colorField("##color", &a.v.color, visible(a.label), a.on, a.width,
-                                    {.required = a.on, .horizontal = a.on});
-                   },
-                   [](const Skin& s, const Args& a) {
-                       return s.colorFieldSize(a.v.color, visible(a.label), a.width,
-                                               {.required = a.on, .horizontal = a.on});
-                   }});
-    // A picker's field: the text typed in, or the whole field a button.
+    // A picker's field (the calendar feature's DatePicker, TimePicker): the text typed in, or the whole field a button.
     for (const auto& [opener, name] :
          {std::pair{FieldOpener::Typed, "typed"}, std::pair{FieldOpener::Button, "button"}})
         out.push_back({std::format("textField opener {}", name),
                        [opener](const Skin& s, Args& a) {
                            TextFieldOptions o = textFieldOptions(a, false, false);
-                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           o.trailingIcon = a.icon;
                            o.opener = opener;
                            s.textField("##tf", a.v.text, o);
                        },
                        [](const Skin& s, const Args& a) {
                            TextFieldOptions o = textFieldOptions(a, false, false);
-                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           o.trailingIcon = a.icon;
                            return s.textFieldSize(o);
                        }});
-    for (const CalendarView view : {CalendarView::Days, CalendarView::Months, CalendarView::Years})
-        out.push_back({std::format("calendar {}", static_cast<int>(view)),
-                       [view](const Skin& s, Args& a) {
-                           CalendarState st;
-                           st.month = calendar::monthOf(calendarDay);
-                           st.focus = calendarDay;
-                           st.selected = calendarDay;
-                           st.view = view;
-                           st.firstYear = 2020;
-                           s.calendar("##calendar", st, calendarOptions(a));
-                       },
-                       [](const Skin& s, const Args& a) { return s.calendarSize(calendarOptions(a)); }});
     out.push_back({"listItem", [](const Skin& s, Args& a) { s.listItem("##li", listItemOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.listItemSize(listItemOptions(a)); }});
     out.push_back(
@@ -1707,8 +1670,8 @@ void Fixture::textStyles() {
 // Text the skin draws meets WCAG 2's contrast: imlui.testing.contrast finds every glyph of a frame with the color
 // under it. Owners are the controls (labels on their fills, field text, placeholders, supporting text) and body text
 // on the skin's surfaces (the window, the three cards, a dialog), each in its rect; each fails at most once, with its
-// worst glyph. Icons (an icon pack's font) aren't text. The calendar is left out: its days outside the limits are
-// disabled text inside an enabled control, which the check can't tell apart.
+// worst glyph. Icons (an icon pack's font) aren't text. The calendar feature's calendar is left out: its days outside
+// the limits are disabled text inside an enabled control, which the check can't tell apart.
 void Fixture::textContrast() {
     struct Owner {
         std::string what;
@@ -1721,7 +1684,7 @@ void Fixture::textContrast() {
     for (const std::string& name : iconPackNames())
         if (const ImFont* f = iconPackFont(name)) iconFonts.insert(f);
     std::vector<Control> all = controls();
-    std::erase_if(all, [](const Control& c) { return c.kind == ControlKind::Calendar; });
+    std::erase_if(all, [](const Control& c) { return c.name.starts_with("calendar view "); });
     std::array<Values, 256> values{};
     const std::size_t entries = all.size() * 4; // each control off and on, enabled and disabled
     // The lowest contrast of enabled and of disabled text, light and dark: notes, the numbers a skin is at.
@@ -2050,7 +2013,8 @@ KitFrames Fixture::recordScenario(bool dark, const std::string& tokens,
 // Every token the design takes (designTokenDefaults()) changes what it draws: set to
 // another value (perturbedTokens()) alone, in light, else in dark, the scenario (overlays, menus, dialogs, every
 // control's states) draws something differently, or ImGui's style differs. A token whose spec says why it's unchecked
-// is listed as skipped; it's still tried, and one that does change the drawing is noted (its reason may be stale).
+// is listed as skipped; it's still tried, and one that does change the drawing is noted (its reason may be stale). One
+// only a feature's look draws (TokenSpec::feature) is checked where the program links that feature, else skipped.
 void Fixture::declaredTokens() {
     static_cast<void>(recordScenario(false, "")); // the first run after the fixture's start draws some things apart
     std::array<KitFrames, 2> base, again;
@@ -2069,6 +2033,12 @@ void Fixture::declaredTokens() {
     int checked = 0, skipped = 0;
     for (std::size_t k = 0; k < defaults[0].size(); ++k) {
         const TokenSpec& spec = *defaults[0][k].spec;
+        if (!spec.feature.empty() && linkedFeature(spec.feature) == nullptr) {
+            ++skipped;
+            note(std::format("skipped '{}': drawn only by the {} feature's look, which this program doesn't link",
+                             spec.name, spec.feature));
+            continue;
+        }
         bool changed = false;
         std::string tried;
         for (const bool dark : {false, true}) {
@@ -2150,9 +2120,7 @@ constexpr std::string_view switchPage = R"(
                   RadioGroup { id = "k_RadioGroup", model = { "a", "b" } }, RadioButton { id = "k_RadioButton", text = "r" },
                   Chip { id = "k_Chip", text = "Chip" }, SegmentedButton { id = "k_SegmentedButton", model = { "x", "y" } } },
             Row { Slider { id = "k_Slider", value = bind(s, "value") }, SpinBox { id = "k_SpinBox", value = 3 },
-                  ComboBox { id = "k_ComboBox", model = { "one", "two" } }, ColorPicker { id = "k_ColorPicker", color = "#336699" } },
-            Row { DatePicker { id = "k_DatePicker", label = "Date", date = "2026-12-18" },
-                  TimePicker { id = "k_TimePicker", time = "09:30" }, Calendar { id = "k_Calendar", date = "2026-12-18" } },
+                  ComboBox { id = "k_ComboBox", model = { "one", "two" } } },
             Row { TextField { id = "k_TextField", text = bind(s, "text"), label = "Field" },
                   TextArea { id = "k_TextArea", label = "Area", height = 60 } },
             Row { ProgressBar { id = "k_ProgressBar", value = 0.3 }, CircularProgress { id = "k_CircularProgress", value = 0.6 },

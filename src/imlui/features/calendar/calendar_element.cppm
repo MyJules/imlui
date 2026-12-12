@@ -1,5 +1,5 @@
 // Calendar: a month to pick a date in, in the layout, as a typed element. DatePicker shows one in a popup.
-export module imlui.ui.elements.calendar;
+export module imlui.features.calendar.calendar_element;
 
 import std;
 
@@ -7,14 +7,14 @@ import imgui;
 import imlui.calendar;
 import imlui.controls;
 import imlui.lua.wall_clock;
-import imlui.skin;
+import imlui.features.calendar.neutral;
 import imlui.theme.dpi;
 import imlui.types.calendar_convert;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.elements.date_props;
-import imlui.ui.elements.picker_locale;
+import imlui.features.calendar.date_props;
+import imlui.features.calendar.picker_locale;
 
 export namespace imlui {
 
@@ -67,7 +67,7 @@ void Calendar::render(Frame& frame) {
     CalendarOptions o = calendarOptions(now, locale);
     o.width = frame.size("width");
     o.large = largeCells();
-    const CalendarResult res = skin().calendar("##calendar", m_state, o);
+    const CalendarResult res = calendar::calendarLook().calendar("##calendar", m_state, o);
     for (const PickerPart& part : res.parts)
         frame.recordRect({part.rect.x, part.rect.y}, {part.rect.width, part.rect.height}, part.name);
     if (res.picked && res.picked != m_date.date) {
@@ -80,7 +80,7 @@ std::optional<ImVec2> Calendar::intrinsicSize(const Frame& frame, float maxWidth
     CalendarOptions o;
     o.width = frame.widthIn(maxWidth);
     o.large = largeCells();
-    return skin().calendarSize(o);
+    return calendar::calendarLook().calendarSize(o);
 }
 
 } // namespace imlui
