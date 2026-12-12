@@ -36,7 +36,7 @@ TEST(FeatureScanTest, CommentsAndStringsAreNoUse) {
     EXPECT_EQ(uses("-- DatePicker\n--[[ notify\n audio ]]\n--[==[ Table ]] still ]==] x = 1"), Uses{});
     EXPECT_EQ(uses("print('DatePicker', \"notify \\\" audio\", [[Table]], [=[ ]] DatePicker ]=])"), Uses{});
     // The lines inside a comment and a string count.
-    EXPECT_EQ(uses("--[[\n\n]]\nlocal s = [[\n\n]]\nnotify()"), (Uses{"notify:6+0"}));
+    EXPECT_EQ(uses("--[[\n\n]]\nlocal s = [[\n\n]]\nnotify()"), (Uses{"notify:7+0"}));
     EXPECT_EQ(uses("local s = 'a\\z\n\n   b'\nnotify()"), (Uses{"notify:4+0"}));
 }
 
