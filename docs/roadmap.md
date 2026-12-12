@@ -246,8 +246,10 @@ Three findings, in the order the work goes:
    colorpicker, table (`Table`, `TreeNode`) and docking (`DockSpace`, a Window's docking: `Window` stays in the core
    behind `imlui.ui.window_docking`; ImGui's docking code stays in `imgui.cpp`, so only imlui's part leaves the core).
    Measured on `imlui_smoke_host` (clang-ship, with notifications and charts): table 90 KB, docking 154 KB, both
-   242 KB (8.30 → 8.05 MB). Next: the neutral table and dock looks take the shared selected and hover fill tokens once
-   they are in the core token set.
+   242 KB (8.30 → 8.05 MB). *Then, done*: the shared selection and hover tokens (`selectedFill`, `selectedContent`,
+   `hoverFill`; the scheme's `secondaryContainer`, `onSecondaryContainer` and `onSurface` at 8% unless a design sets
+   them, Fluent's subtle fills under Fluent), which the neutral table, dock and calendar looks draw with
+   ([Tokens](theming.md#tokens)).
    All of them together, on `imlui_smoke_host` (`clang-ship`, Windows): with its eight features (all but audio)
    8.35 MB, relinked with none 7.35 MB, so the eight cost 971 KB, and a program that names no feature pays none of
    it. With steps 1 and 2, a core-only program is 34% smaller than the 11.07 MB the work started from.
@@ -306,7 +308,7 @@ Three findings, in the order the work goes:
    `FEATURES colorpicker`) followed, their Material and Fluent looks thin adapters over the skins' drawing functions
    (which stay in the skins, unreferenced without the feature); the date model and `dateLocale()` stay in the core.
    Their neutral looks take no new tokens: the selected day is `primary`, hover and press an `onSurface` overlay (the
-   scheme's roles, which every design has), the corners `controlRadius`. They don't draw a day as the skin's button,
+   scheme's roles, which every design has; the overlay later became the shared `hoverFill` token), the corners `controlRadius`. They don't draw a day as the skin's button,
    as the decision above has it: a day is an item of the shared calendar logic (`widgets::dayButton`, one tab stop for
    the grid, the arrows moving a focused day), which a skin's button, a tab stop of its own, would break; the header,
    the popups and the fields are the skin's (`focusRing`, `beginAnchoredMenu`/`menuItem` for the time list,

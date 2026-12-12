@@ -191,7 +191,7 @@ TEST_F(FluentSkinTest, DesignFluentResolvesTheFluentSkin) {
     EXPECT_EQ(theme().design, "fluent");
     EXPECT_EQ(skin().name(), "fluent");
     EXPECT_NE(dynamic_cast<const FluentSkin*>(&skin()), nullptr);
-    EXPECT_EQ(skin().tokens(), fluent::tokens());
+    EXPECT_EQ(skin().tokens(), fluent::tokensUnder(theme())); // tokens() with its selection and hover fills
 }
 
 TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {

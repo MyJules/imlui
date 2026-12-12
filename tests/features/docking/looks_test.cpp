@@ -178,3 +178,30 @@ TEST_F(DockLooksTest, TheNeutralLookDrawsUnderEachSkin) {
     }
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// A tab's hover and press layer, and its close button's, are the shared `hoverFill` token (pressed: 1.5x its alpha):
+// a theme's `tokens` restyle them; a tab at rest draws none.
+TEST_F(DockLooksTest, TheNeutralLookTakesTheHoverToken) {
+    applyTheme(R"(theme { design = "material", tokens = { hoverFill = "#123456" } })");
+    const docking::NeutralDockLook& look = docking::neutralDockLook();
+    const auto tabDrawn = [&](bool hovered, bool pressed, bool selected) {
+        return drawn([&](ImDrawList* dl, ImVec2 p) {
+            docking::DockTab t;
+            t.min = p;
+            t.max = {p.x + 140.0f, p.y + 32.0f};
+            t.label = "Tab";
+            t.labelMin = p.x + 8.0f;
+            t.labelMax = p.x + 132.0f;
+            t.selected = selected;
+            t.hovered = hovered;
+            t.pressed = pressed;
+            look.tab(dl, t);
+        });
+    };
+    const Color fill = *parseHex("#123456");
+    EXPECT_TRUE(has(tabDrawn(true, false, false), fill));
+    EXPECT_TRUE(has(tabDrawn(true, true, true), fill)); // the selected tab's too
+    EXPECT_FALSE(has(tabDrawn(false, false, false), fill));
+    EXPECT_EQ(designTokens(theme()).hoverFill, fill);
+    EXPECT_TRUE(luaui::errors().empty());
+}

@@ -6,8 +6,8 @@
 // background (Skin::applicationBackground, else ImGui's WindowBg), the gaps just that background; a floating group has
 // a floating Window's outline (or a 1px `outlineVariant` one when the skin's Windows have none). Its tabs are the
 // skin's tabs' roles: a 1px `outlineVariant` divider under the tab bar, the label in Title Small, `onSurface` selected
-// and `onSurfaceVariant` not, a state layer (`onSurface`, `primary` when selected) of 8% hovered and 12% pressed, the
-// close button's cross in the label's color, the skin's own focus ring (Skin::focusRing) inside a focused tab; the
+// and `onSurfaceVariant` not, the shared `hoverFill` under a hovered tab or close button (pressed: pressedFill(), 1.5x
+// its alpha; by default `onSurface` at 8%), the close button's cross in the label's color, the skin's own focus ring (Skin::focusRing) inside a focused tab; the
 // selected tab's indicator a 2dp `primary` line under its whole width. A hovered splitter shows a `primary` pill
 // (60% hovered), as thick as the tokens' `focusStrokeWidth` and 40dp long (48dp dragged).
 export module imlui.features.docking.neutral;
@@ -83,9 +83,9 @@ DockChrome NeutralDockLook::chrome() const {
 
 void NeutralDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
     const Scheme& s = widgets::scheme();
-    const float layer = tab.pressed ? 0.12f : tab.hovered ? 0.08f : 0.0f;
-    if (layer > 0)
-        draw::fillRoundRect(dl, tab.min, tab.max, 0.0f, (tab.selected ? s.primary : s.onSurface).withAlpha(layer));
+    const SkinTokens tk = designTokens(theme());
+    if (tab.pressed || tab.hovered)
+        draw::fillRoundRect(dl, tab.min, tab.max, 0.0f, tab.pressed ? pressedFill(tk.hoverFill) : tk.hoverFill);
     const Color fg = tab.selected ? s.onSurface : s.onSurfaceVariant;
     constexpr TextStyle style = TextStyle::TitleSmall;
     // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
@@ -96,7 +96,7 @@ void NeutralDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
         const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            draw::fillCircle(dl, c, side * 0.5f + dp(2), s.onSurface.withAlpha(tab.closePressed ? 0.12f : 0.08f));
+            draw::fillCircle(dl, c, side * 0.5f + dp(2), tab.closePressed ? pressedFill(tk.hoverFill) : tk.hoverFill);
         // A cross, not an icon: the skin's icon pack names its glyphs its own way.
         const float r = side * 0.25f, thickness = line(1.5f);
         const ImU32 col = widgets::col(fg);
@@ -105,7 +105,6 @@ void NeutralDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
     }
     if (tab.focused) {
         // Inside the tab: its tab bar clips what lies outside.
-        const SkinTokens tk = designTokens(theme());
         const float in = dp(tk.focusStrokeWidth + tk.focusOffset);
         skin().focusRing(dl, {tab.min.x + in, tab.min.y + in}, {tab.max.x - in, tab.max.y - in}, 0.0f);
     }

@@ -412,7 +412,7 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     ASSERT_TRUE(d.tokens);
     Theme t;
     t.shape.extraLarge = 20.0f;
-    SkinTokens expected = material::tokens();
+    SkinTokens expected = schemeTokenColors(material::tokens(), t.scheme);
     expected.overlayRadius = 20.0f;
     EXPECT_EQ(d.tokens(t), expected);
     EXPECT_EQ(material::tokensFor(t), expected);

@@ -3,7 +3,8 @@
 //
 // Two sets. The **shared** tokens are SkinTokens: the metrics of a flat design (control height, corner radii, stroke
 // widths, focus and underline styles, paddings, density) that every skin and the ImGui style under each read, so one
-// `controlHeight` restyles Material, Fluent and an app's skin alike. A **skin's own** tokens are the values only it
+// `controlHeight` restyles Material, Fluent and an app's skin alike, and the selection and hover fills the optional
+// features' neutral looks draw with (their defaults the theme's scheme's: schemeTokenColors()). A **skin's own** tokens are the values only it
 // reads (Fluent's alias colors, Material's state-layer opacities): it declares them with a field table over the struct
 // it draws with, a TokenField per token (its TokenSpec: name, kind, range or choices, doc; and how to read and set it
 // in the struct), and its Design names the schema (Design::skinTokens, imlui.theme.theme), so the theme layer checks,
@@ -32,6 +33,10 @@ enum class ButtonFill {
     Outline, ///< transparent inside, an accent stroke and accent text
 };
 
+/// A shared color token's value that stands for the scheme's own (schemeTokenColors()): what SkinTokens' colors hold
+/// until a theme's scheme resolves them (applyTokenOverrides(), designTokens()). Not a color: its alpha is negative.
+inline constexpr Color schemeTokenColor{0.0f, 0.0f, 0.0f, -1.0f};
+
 /// A flat design's metrics, the shared tokens. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density`
 /// multiplies the heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium
 /// metrics (the Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
@@ -50,6 +55,12 @@ struct SkinTokens {
     float gap = 8.0f;                           ///< the gap between a control's parts (icon and label, label and glyph)
     float iconSize = 20.0f;                     ///< the size of icons inside controls
     float density = 1.0f;                       ///< multiplies heights, paddings and gaps: < 1 compact, > 1 roomy
+    /// The selection and hover fills the optional features' neutral looks draw with (a Table's selected row, a dock
+    /// tab's state): schemeTokenColor (the scheme's, below) until a theme resolves them. A skin with looks of its own
+    /// sets them to what its controls draw with, so a look built from scratch on it matches.
+    Color selectedFill = schemeTokenColor;    ///< a selected row's or item's background (`secondaryContainer`)
+    Color selectedContent = schemeTokenColor; ///< text and icons on selectedFill (`onSecondaryContainer`)
+    Color hoverFill = schemeTokenColor; ///< the layer over a hovered row or item (`onSurface/0.08`); pressed, 1.5x its alpha
 
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
@@ -219,9 +230,16 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// `value` as a TokenValue a script could give (a Color as "#RRGGBBAA", an Enum as its choice's name).
 [[nodiscard]] TokenValue tokenValueOf(const TokenSpec& spec, const TokenResolved& value);
 
-/// `base` with the shared tokens of `overrides` applied in order; one that isn't a shared token, or has a
+/// `base` with its colors still schemeTokenColor set from `scheme` (schemeTokenColors()), then the shared tokens of
+/// `overrides` applied in order (a color's roles against `scheme`); one that isn't a shared token, or has a
 /// tokenProblem(), is skipped.
-[[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides);
+[[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides,
+                                             const Scheme& scheme);
+/// `tokens` with each color still schemeTokenColor set to the scheme's: selectedFill `secondaryContainer`,
+/// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%.
+[[nodiscard]] SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme);
+/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at 1.5 times its alpha.
+[[nodiscard]] constexpr Color pressedFill(Color hover) { return hover.withAlpha(std::min(1.0f, hover.a * 1.5f)); }
 
 /// The ButtonFill named `name`, or nullopt.
 [[nodiscard]] std::optional<ButtonFill> buttonFillFromName(std::string_view name);
@@ -236,7 +254,11 @@ namespace {
 
 constexpr std::array<std::string_view, 2> buttonFillNames{"filled", "outline"};
 
-constexpr std::array<TokenField<SkinTokens>, 14> sharedFields{
+/// Why the kit's DeclaredTokens check doesn't ask the shared colors to change what a skin draws.
+constexpr std::string_view neutralLooksOnly =
+    "drawn by the optional features' neutral looks, which a skin with looks of its own doesn't use";
+
+constexpr std::array<TokenField<SkinTokens>, 17> sharedFields{
     tokenField<&SkinTokens::controlHeight>({.name = "controlHeight",
                                             .doc = "A standard control's height (dp): buttons, text fields, combo "
                                                    "boxes.",
@@ -288,6 +310,23 @@ constexpr std::array<TokenField<SkinTokens>, 14> sharedFields{
          .doc = "Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy.",
          .min = 0.5f,
          .max = 2.0f}),
+    tokenField<&SkinTokens::selectedFill>(
+        {.name = "selectedFill",
+         .kind = TokenKind::Color,
+         .doc = "A selected row's or item's background, in the features' neutral looks (a Table's selected row). "
+                "Default: the scheme's `secondaryContainer`.",
+         .unchecked = neutralLooksOnly}),
+    tokenField<&SkinTokens::selectedContent>(
+        {.name = "selectedContent",
+         .kind = TokenKind::Color,
+         .doc = "Text and icons on `selectedFill`. Default: the scheme's `onSecondaryContainer`.",
+         .unchecked = neutralLooksOnly}),
+    tokenField<&SkinTokens::hoverFill>(
+        {.name = "hoverFill",
+         .kind = TokenKind::Color,
+         .doc = "The layer over a hovered row or item in the features' neutral looks (a sorting header, a dock tab, a "
+                "day); pressed, 1.5 times its alpha. Default: the scheme's `onSurface/0.08`.",
+         .unchecked = neutralLooksOnly}),
 };
 
 constexpr std::array<TokenSpec, sharedFields.size()> sharedSpecs = tokenSpecs(sharedFields);
@@ -379,12 +418,22 @@ TokenValue tokenValueOf(const TokenSpec& spec, const TokenResolved& value) {
                : std::string{};
 }
 
-SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides) {
+SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme) {
+    const auto fill = [](Color& c, Color value) {
+        if (c == schemeTokenColor) c = value;
+    };
+    fill(tokens.selectedFill, scheme.secondaryContainer);
+    fill(tokens.selectedContent, scheme.onSecondaryContainer);
+    fill(tokens.hoverFill, scheme.onSurface.withAlpha(0.08f));
+    return tokens;
+}
+
+SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides, const Scheme& scheme) {
+    base = schemeTokenColors(base, scheme);
     for (const TokenOverride& o : overrides) {
         const auto it = std::ranges::find(sharedFields, o.name, [](const auto& f) { return f.spec.name; });
         if (it == sharedFields.end()) continue;
-        // Shared tokens have no colors: no scheme is needed to resolve them.
-        if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, Scheme{})) it->set(base, *v);
+        if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, scheme)) it->set(base, *v);
     }
     return base;
 }

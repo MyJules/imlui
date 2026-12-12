@@ -587,6 +587,9 @@ function windowNormalSize() end
 ---@field gap? number The gap between a control's parts: icon and label, label and glyph (0..100; Fluent 8).
 ---@field iconSize? number The size of icons inside controls (8..64; Fluent 20).
 ---@field density? number Multiplies heights, paddings and gaps, not radii or strokes (0.5..2; Fluent 1).
+---@field selectedFill? Color A selected row's or item's background in the features' neutral looks (default: the scheme's secondaryContainer).
+---@field selectedContent? Color Text and icons on selectedFill (default: the scheme's onSecondaryContainer).
+---@field hoverFill? Color The layer over a hovered row or item in the features' neutral looks; pressed, 1.5x its alpha (default: onSurface/0.08).
 
 ---Applies theme table `t` at the start of the next frame and returns the scheme it produces (docs/theming.md).
 ---@param t ThemeTable

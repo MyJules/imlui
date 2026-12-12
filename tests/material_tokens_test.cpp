@@ -111,7 +111,7 @@ protected:
 // Without overrides the Material skin's tokens are Material 3's metrics; its overlay radius is the shape scale's
 // extraLarge (a dialog's corners), which a theme's `shape` sets as before.
 TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
-    EXPECT_EQ(skin().tokens(), material::tokens());
+    EXPECT_EQ(skin().tokens(), schemeTokenColors(material::tokens(), theme().scheme)); // its scheme's fills
     const SkinTokens& t = skin().tokens();
     EXPECT_FLOAT_EQ(t.controlHeight, 40.0f);
     EXPECT_FLOAT_EQ(t.compactHeight, 32.0f);

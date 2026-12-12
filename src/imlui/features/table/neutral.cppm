@@ -3,8 +3,9 @@
 // without BASE): it draws only through the skin's core controls, the theme and the shared tokens of the theme's design,
 // never in a design of its own, so the table looks like the skin's controls: rows as tall as its one-line list rows
 // (Skin::listItemSize), cells padded as its controls are (`paddingX`), the header as tall as a control; the rules in
-// `outlineVariant`, the selected row in `secondaryContainer`, a hovered sorting header in an 8% `onSurface` layer (12%
-// pressed); header text in Title Small `onSurfaceVariant`, body text in Body Medium `onSurface`, disabled text in
+// `outlineVariant`, the selected row in the shared `selectedFill` (its text `selectedContent`), a hovered sorting header
+// in the `hoverFill` layer (pressed: pressedFill(), 1.5x its alpha); the tokens' defaults are the scheme's
+// `secondaryContainer`, `onSecondaryContainer` and `onSurface` at 8%; header text in Title Small `onSurfaceVariant`, body text in Body Medium `onSurface`, disabled text in
 // `onSurface` at 38%. The card around an outlined Table is the skin's own (Skin::beginCard).
 export module imlui.features.table.neutral;
 
@@ -68,12 +69,12 @@ TableChrome NeutralTableLook::chrome() const {
     const SkinTokens tk = designTokens(theme());
     const float density = tk.density > 0.0f ? tk.density : 1.0f;
     return {.border = s.outlineVariant,
-            .header = s.secondaryContainer,
-            .selectedText = s.onSecondaryContainer,
+            .header = tk.selectedFill,
+            .selectedText = tk.selectedContent,
             .cellPaddingX = dp(tk.paddingX * density),
             .headerHeight = dp(tk.controlHeight * density),
-            .headerHovered = s.onSurface.withAlpha(0.08f),
-            .headerPressed = s.onSurface.withAlpha(0.12f),
+            .headerHovered = tk.hoverFill,
+            .headerPressed = pressedFill(tk.hoverFill),
             .rowHeight = rowHeight()};
 }
 
