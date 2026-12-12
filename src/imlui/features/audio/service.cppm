@@ -1,20 +1,29 @@
 // The audio feature's service: sounds loaded from bytes, voices playing them through the mixer
-// (imlui.features.audio.mixer), and the output device SDL plays the mix on. Main thread, except what the mixer and the
-// device do on SDL's audio thread.
+// (imlui.features.audio.mixer), and the output device miniaudio plays the mix on. Main thread, except what the mixer
+// does on miniaudio's audio thread (its data callback).
 //
-// A sound is decoded at load (a short one: kept as samples in the mixer's format, every voice shares them) or streamed
-// (a long one: its file stays encoded in memory, each voice decodes it as it plays, on the audio thread). The device is
-// opened at the first play, on the output chosen (the system's default unless setOutput named one), and closed by
-// shutdown(). A voice that ends is reported to the main thread: post() wakes the loop, and takeEnded() gives the ids.
-// Devices plugged in or removed set a flag takeDevicesChanged() reads; when the chosen output goes, the default takes
-// over. In a browser the mix stays silent, voices waiting, until the user's first click, tap or key press: the page may
-// not play sound before (the autoplay rule).
+// A sound is decoded at load (a short one: converted to the mixer's format, every voice shares the samples) or
+// streamed (a long one: its file stays encoded in memory, each voice decodes it as it plays, on the audio thread). The
+// device is opened at the first play, on the output chosen (the system's default unless setOutput named one), and
+// closed by shutdown(). A voice that ends is reported to the main thread: post() wakes the loop, and takeEnded() gives
+// the ids.
+//
+// Device changes: miniaudio reports a playing device that moved to another (the default output changed, `rerouted`)
+// and one that stopped on its own (unplugged, `stopped`); a lost device is reopened on the default. It has no event for
+// a device plugged in or removed, so while watchDevices(true) the device list is read again every two seconds, on the
+// main thread (WASAPI's enumeration wants the thread's COM). Either sets the flag takeDevicesChanged() reads.
+// Android: the device stops while the app is in the background (SDL's app events) and starts again after. A browser
+// starts the page's audio suspended: the voices wait, silent, until the user's first click or tap, when miniaudio
+// resumes it (the autoplay rule).
 //
 // Offline mode (tests): no device is opened; renderOffline() runs the mixer for a number of frames on the calling
 // thread and hands back what it would have played.
 module;
 
+#include "miniaudio.h"
+#if defined(__ANDROID__)
 #include <SDL3/SDL.h>
+#endif
 
 export module imlui.features.audio.service;
 
@@ -45,8 +54,9 @@ struct VoiceInfo {
 };
 
 struct Output {
-    std::uint32_t id = 0;
+    std::uint32_t id = 0;       ///< imlui's: the same device keeps it while the program runs
     std::string name;
+    bool isDefault = false;     ///< the system's default output
 };
 
 /// Sounds decoded at load when they last at most this long and `stream` isn't said: longer ones stream.
@@ -83,8 +93,12 @@ void setMasterGain(float gain);
 [[nodiscard]] std::optional<Output> output();
 /// Plays on `id` (nullopt: the system's default) from now on; an open device moves, voices go on.
 [[nodiscard]] std::expected<void, std::string> setOutput(std::optional<std::uint32_t> id);
-/// Whether output devices were added or removed since the last call.
+/// Whether output devices were added or removed (as far as the platform tells, see above) since the last call. A lost
+/// device is reopened here, on the default.
 [[nodiscard]] bool takeDevicesChanged();
+/// Reads the device list every two seconds (true) or not (false), to see devices plugged in or removed. Off again with
+/// a new Lua state.
+void watchDevices(bool watch);
 
 /// A new Lua state: every voice stops at once (no end reported), every sound is forgotten.
 void newState();
@@ -95,8 +109,11 @@ void shutdown();
 void setOffline(bool offline);
 /// Tests, offline: mixes `frames` frames on this thread; the interleaved stereo samples.
 [[nodiscard]] std::vector<float> renderOffline(std::size_t frames);
-/// Tests: holds the mix as a browser does before the first gesture (true), or releases it.
+/// Tests: holds the mix (true), or releases it.
 void setHeld(bool held);
+/// Tests: miniaudio's null backend from now on (a device that consumes in real time, nothing heard), or the platform's
+/// again (false). Closes the device and the audio system.
+void useNullBackend(bool use);
 
 } // namespace imlui::audio
 
@@ -106,59 +123,21 @@ namespace imlui::audio {
 
 namespace {
 
-/// A Source that decodes a file as it plays, converting to the mixer's format through an SDL_AudioStream.
+/// A Source that decodes a file as it plays, converted to the mixer's format by the decoder.
 class StreamSource final : public Source {
 public:
     static std::unique_ptr<StreamSource> open(std::shared_ptr<const std::vector<std::byte>> bytes) {
-        auto decoder = openDecoder(std::move(bytes));
+        auto decoder = openDecoder(std::move(bytes), DecoderOutput{.channels = mixChannels, .rate = mixRate});
         if (!decoder) return nullptr;
-        auto source = std::unique_ptr<StreamSource>(new StreamSource(std::move(*decoder)));
-        return source->m_stream ? std::move(source) : nullptr;
+        return std::unique_ptr<StreamSource>(new StreamSource(std::move(*decoder)));
     }
-    ~StreamSource() override {
-        if (m_stream) SDL_DestroyAudioStream(m_stream);
-    }
-    std::size_t read(float* out, std::size_t frames) override {
-        const int frameBytes = static_cast<int>(sizeof(float)) * mixChannels;
-        const int wanted = static_cast<int>(frames) * frameBytes;
-        while (!m_flushed && SDL_GetAudioStreamAvailable(m_stream) < wanted) {
-            const std::size_t got = m_decoder->read(m_chunk.data(), chunkFrames);
-            if (got == 0) {
-                SDL_FlushAudioStream(m_stream);
-                m_flushed = true;
-            } else {
-                SDL_PutAudioStreamData(m_stream, m_chunk.data(),
-                                       static_cast<int>(got * static_cast<std::size_t>(m_decoder->channels()) *
-                                                        sizeof(float)));
-            }
-        }
-        const int bytes = SDL_GetAudioStreamData(m_stream, out, wanted);
-        return bytes > 0 ? static_cast<std::size_t>(bytes / frameBytes) : 0;
-    }
-    bool seek(std::uint64_t frame) override {
-        const auto at = frame * static_cast<std::uint64_t>(m_decoder->rate()) / mixRate;
-        if (!m_decoder->seek(at)) return false;
-        SDL_ClearAudioStream(m_stream);
-        m_flushed = false;
-        return true;
-    }
-    [[nodiscard]] std::optional<std::uint64_t> length() const override {
-        if (!m_decoder->frames()) return std::nullopt;
-        return *m_decoder->frames() * mixRate / static_cast<std::uint64_t>(m_decoder->rate());
-    }
+    std::size_t read(float* out, std::size_t frames) override { return m_decoder->read(out, frames); }
+    bool seek(std::uint64_t frame) override { return m_decoder->seek(frame); }
+    [[nodiscard]] std::optional<std::uint64_t> length() const override { return m_decoder->frames(); }
 
 private:
-    static constexpr std::size_t chunkFrames = 4096;
-    explicit StreamSource(std::unique_ptr<Decoder> decoder) : m_decoder{std::move(decoder)} {
-        m_chunk.resize(chunkFrames * static_cast<std::size_t>(m_decoder->channels()));
-        const SDL_AudioSpec from{SDL_AUDIO_F32, m_decoder->channels(), m_decoder->rate()};
-        const SDL_AudioSpec to{SDL_AUDIO_F32, mixChannels, mixRate};
-        m_stream = SDL_CreateAudioStream(&from, &to);
-    }
+    explicit StreamSource(std::unique_ptr<Decoder> decoder) : m_decoder{std::move(decoder)} {}
     std::unique_ptr<Decoder> m_decoder;
-    std::vector<float> m_chunk;
-    SDL_AudioStream* m_stream = nullptr;
-    bool m_flushed = false;
 };
 
 struct Sound {
@@ -171,6 +150,12 @@ struct Voice {
     std::shared_ptr<VoiceState> state;
 };
 
+/// A device miniaudio listed, and the id imlui gives it.
+struct KnownDevice {
+    ma_device_id id;
+    std::uint32_t key;
+};
+
 struct State {
     Mixer mixer;
     std::unordered_map<SoundId, Sound> sounds;
@@ -180,14 +165,27 @@ struct State {
     std::mutex endedLock;
     std::vector<VoiceId> ended; // filled on the audio thread
 
+    std::unique_ptr<ma_context> context; // the audio system, started at the first need
+    std::unique_ptr<ma_device> device;
+    std::mutex deviceLock;               // the device's opening, closing, stopping and starting
+    std::atomic<bool> closing{false};    // a `stopped` that is ours, not the device's
+    std::atomic<bool> backgrounded{false};
     std::atomic<bool> devicesChanged{false};
-    bool audioStarted = false; // SDL_INIT_AUDIO
-    bool watching = false;     // the event watch is installed
-    SDL_AudioStream* device = nullptr;
+    std::atomic<bool> deviceLost{false};
     std::optional<std::uint32_t> chosen;
+    std::vector<KnownDevice> known;
+    std::uint32_t nextKey = 1;
     bool offline = false;
+    bool nullBackend = false;
     bool deviceFailedLogged = false;
-    std::vector<float> buffer; // audio thread: the device callback's
+    bool eventWatch = false;
+
+    // watchDevices: a thread that only asks the main thread to look, every two seconds.
+    std::thread ticker;
+    std::mutex tickerLock;
+    std::condition_variable tickerWake;
+    bool tickerStop = false;
+    std::string lastDevices; // what the last look saw
 
     State() {
         mixer.setEndedHandler([this](std::span<const VoiceId> ids) {
@@ -207,72 +205,130 @@ State& state() {
     return s;
 }
 
-void SDLCALL deviceCallback(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/) {
-    auto& s = *static_cast<State*>(userdata);
-    const std::size_t frames = static_cast<std::size_t>(additional) / (sizeof(float) * mixChannels);
-    if (frames == 0) return;
-    if (s.buffer.size() < frames * mixChannels) s.buffer.resize(frames * mixChannels);
-    s.mixer.render(s.buffer.data(), frames);
-    SDL_PutAudioStreamData(stream, s.buffer.data(), static_cast<int>(frames * mixChannels * sizeof(float)));
+void dataCallback(ma_device* device, void* out, const void* /*in*/, ma_uint32 frames) {
+    static_cast<State*>(device->pUserData)->mixer.render(static_cast<float*>(out), frames);
 }
 
-bool SDLCALL watchEvents(void* userdata, SDL_Event* event) {
-    auto& s = *static_cast<State*>(userdata);
-    switch (event->type) {
-    case SDL_EVENT_AUDIO_DEVICE_ADDED:
-    case SDL_EVENT_AUDIO_DEVICE_REMOVED:
-        if (!event->adevice.recording && !s.devicesChanged.exchange(true)) post([] {});
+void notificationCallback(const ma_device_notification* notification) {
+    auto& s = *static_cast<State*>(notification->pDevice->pUserData);
+    switch (notification->type) {
+    case ma_device_notification_type_rerouted: // the default output changed, and the device followed it
+        if (!s.devicesChanged.exchange(true)) post([] {});
         break;
-#if defined(__EMSCRIPTEN__)
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_FINGER_DOWN: s.mixer.setHeld(false); break;
-#endif
+    case ma_device_notification_type_stopped: // ours (closing, the background), or the device went away
+        if (!s.closing.load() && !s.backgrounded.load() && !s.deviceLost.exchange(true)) post([] {});
+        break;
     default: break;
     }
+}
+
+#if defined(__ANDROID__)
+bool SDLCALL watchAppEvents(void* userdata, SDL_Event* event) {
+    auto& s = *static_cast<State*>(userdata);
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        const std::lock_guard lock{s.deviceLock};
+        s.backgrounded = true;
+        if (s.device) (void)ma_device_stop(s.device.get());
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        const std::lock_guard lock{s.deviceLock};
+        if (s.device) (void)ma_device_start(s.device.get());
+        s.backgrounded = false;
+    }
+    return true;
+}
+#endif
+
+bool startAudio(State& s) {
+    if (s.context) return true;
+    auto context = std::make_unique<ma_context>();
+    const ma_context_config config = ma_context_config_init();
+    const std::array<ma_backend, 1> nullOnly{ma_backend_null};
+    const ma_result r = s.nullBackend ? ma_context_init(nullOnly.data(), 1, &config, context.get())
+                                      : ma_context_init(nullptr, 0, &config, context.get());
+    if (r != MA_SUCCESS) {
+        log::warn("audio: no audio system ({})", ma_result_description(r));
+        return false;
+    }
+    s.context = std::move(context);
+#if defined(__ANDROID__)
+    if (!s.eventWatch) s.eventWatch = SDL_AddEventWatch(&watchAppEvents, &s);
+#endif
     return true;
 }
 
-bool startAudio(State& s) {
-    if (s.audioStarted) return true;
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        log::warn("audio: no audio system ({})", SDL_GetError());
-        return false;
-    }
-    s.audioStarted = true;
-    if (!s.watching) {
-        s.watching = SDL_AddEventWatch(&watchEvents, &s);
-    }
-    return true;
+std::uint32_t keyOf(State& s, const ma_device_id& id) {
+    for (const KnownDevice& k : s.known)
+        if (ma_device_id_equal(&k.id, &id)) return k.key;
+    s.known.push_back(KnownDevice{.id = id, .key = s.nextKey});
+    return s.nextKey++;
+}
+
+std::optional<ma_device_id> idOf(const State& s, std::uint32_t key) {
+    for (const KnownDevice& k : s.known)
+        if (k.key == key) return k.id;
+    return std::nullopt;
+}
+
+std::vector<Output> listOutputs(State& s) {
+    if (s.offline || !startAudio(s)) return {};
+    ma_device_info* infos = nullptr;
+    ma_uint32 count = 0;
+    if (ma_context_get_devices(s.context.get(), &infos, &count, nullptr, nullptr) != MA_SUCCESS) return {};
+    std::vector<Output> out;
+    out.reserve(count);
+    for (ma_uint32 i = 0; i < count; ++i)
+        out.push_back(Output{.id = keyOf(s, infos[i].id), .name = infos[i].name, .isDefault = infos[i].isDefault != 0});
+    return out;
 }
 
 void closeDevice(State& s) {
-    if (s.device) {
-        SDL_DestroyAudioStream(s.device); // closes the device it opened; the callback no longer runs after
-        s.device = nullptr;
+    const std::lock_guard lock{s.deviceLock};
+    if (!s.device) return;
+    s.closing = true;
+    ma_device_uninit(s.device.get()); // the data callback no longer runs after
+    s.device.reset();
+    s.closing = false;
+}
+
+bool openOn(State& s, const ma_device_id* id) {
+    ma_device_config config = ma_device_config_init(ma_device_type_playback);
+    config.playback.pDeviceID = id;
+    config.playback.format = ma_format_f32;
+    config.playback.channels = static_cast<ma_uint32>(mixChannels);
+    config.sampleRate = static_cast<ma_uint32>(mixRate);
+    config.dataCallback = &dataCallback;
+    config.notificationCallback = &notificationCallback;
+    config.pUserData = &s;
+    config.noPreSilencedOutputBuffer = MA_TRUE; // the mixer writes every sample, clamped
+    config.noClip = MA_TRUE;
+    auto device = std::make_unique<ma_device>();
+    if (ma_device_init(s.context.get(), &config, device.get()) != MA_SUCCESS) return false;
+    if (!s.backgrounded && ma_device_start(device.get()) != MA_SUCCESS) {
+        ma_device_uninit(device.get());
+        return false;
     }
+    s.device = std::move(device);
+    return true;
 }
 
 bool openDevice(State& s) {
     if (s.device) return true;
     if (!startAudio(s)) return false;
-    const SDL_AudioSpec spec{SDL_AUDIO_F32, mixChannels, mixRate};
-    const SDL_AudioDeviceID id = s.chosen ? *s.chosen : SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
-    s.device = SDL_OpenAudioDeviceStream(id, &spec, &deviceCallback, &s);
-    if (!s.device && s.chosen) { // the chosen output is gone: the default
-        s.chosen.reset();
-        s.device = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &deviceCallback, &s);
+    const std::lock_guard lock{s.deviceLock};
+    bool opened = false;
+    if (s.chosen) {
+        if (const auto id = idOf(s, *s.chosen)) opened = openOn(s, &*id);
+        if (!opened) s.chosen.reset(); // the chosen output is gone: the default
     }
-    if (!s.device) {
-        if (!s.deviceFailedLogged) log::warn("audio: no output device ({})", SDL_GetError());
+    if (!opened) opened = openOn(s, nullptr);
+    if (!opened) {
+        if (!s.deviceFailedLogged) log::warn("audio: no output device");
         s.deviceFailedLogged = true;
         return false;
     }
 #if defined(__EMSCRIPTEN__)
-    s.mixer.setHeld(true);
-    log::info("audio: sound waits for the first click, tap or key press (the browser's autoplay rule)");
+    log::info("audio: sound starts at the first click or tap (the browser's autoplay rule)");
 #endif
-    SDL_ResumeAudioStreamDevice(s.device);
     return true;
 }
 
@@ -282,41 +338,63 @@ std::optional<Output> findOutput(std::uint32_t id) {
     return std::nullopt;
 }
 
+/// What a look at the device list saw, to compare with the next.
+std::string describeOutputs(const std::vector<Output>& list) {
+    std::string out;
+    for (const Output& o : list) out += std::format("{}{}\n", o.isDefault ? "*" : "", o.name);
+    return out;
+}
+
+void lookAtDevices() {
+    State& s = state();
+    if (!s.ticker.joinable()) return; // stopped meanwhile
+    std::string now = describeOutputs(listOutputs(s));
+    if (now != s.lastDevices) {
+        s.lastDevices = std::move(now);
+        s.devicesChanged = true; // read by this wake's frame
+    }
+}
+
+void stopTicker(State& s) {
+    if (!s.ticker.joinable()) return;
+    {
+        const std::lock_guard lock{s.tickerLock};
+        s.tickerStop = true;
+    }
+    s.tickerWake.notify_all();
+    s.ticker.join();
+    s.tickerStop = false;
+}
+
 } // namespace
 
 std::expected<SoundId, std::string> load(std::vector<std::byte> bytes, std::string_view name,
                                          std::optional<bool> stream) {
     auto shared = std::make_shared<const std::vector<std::byte>>(std::move(bytes));
-    auto decoder = openDecoder(shared);
+    auto decoder = openDecoder(shared, DecoderOutput{.channels = mixChannels, .rate = mixRate});
     if (!decoder) return std::unexpected{std::format("sound '{}': {}", name, decoder.error())};
     Decoder& d = **decoder;
     Sound sound;
-    sound.info.channels = d.channels();
-    sound.info.rate = d.rate();
-    if (d.frames()) sound.info.duration = static_cast<double>(*d.frames()) / d.rate();
+    sound.info.channels = d.fileChannels();
+    sound.info.rate = d.fileRate();
+    if (d.frames()) sound.info.duration = static_cast<double>(*d.frames()) / mixRate;
     const bool streamIt = stream.value_or(!sound.info.duration || *sound.info.duration > streamFromSeconds);
     if (streamIt) {
         sound.bytes = std::move(shared);
         sound.info.streamed = true;
     } else {
-        std::vector<float> samples;
-        std::vector<float> chunk(4096 * static_cast<std::size_t>(d.channels()));
-        if (d.frames()) samples.reserve(static_cast<std::size_t>(*d.frames()) * static_cast<std::size_t>(d.channels()));
-        while (const std::size_t got = d.read(chunk.data(), 4096))
-            samples.insert(samples.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got * static_cast<std::size_t>(d.channels())));
+        constexpr std::size_t chunk = 4096;
+        constexpr auto channels = static_cast<std::size_t>(mixChannels);
         auto clip = std::make_shared<Clip>();
-        if (!samples.empty()) {
-            const SDL_AudioSpec from{SDL_AUDIO_F32, d.channels(), d.rate()};
-            const SDL_AudioSpec to{SDL_AUDIO_F32, mixChannels, mixRate};
-            Uint8* out = nullptr;
-            int outBytes = 0;
-            if (!SDL_ConvertAudioSamples(&from, reinterpret_cast<const Uint8*>(samples.data()),
-                                         static_cast<int>(samples.size() * sizeof(float)), &to, &out, &outBytes))
-                return std::unexpected{std::format("sound '{}': can't convert it ({})", name, SDL_GetError())};
-            const auto* f = reinterpret_cast<const float*>(out);
-            clip->samples.assign(f, f + static_cast<std::size_t>(outBytes) / sizeof(float));
-            SDL_free(out);
+        if (d.frames()) clip->samples.reserve(static_cast<std::size_t>(*d.frames()) * channels);
+        for (;;) {
+            const std::size_t at = clip->samples.size();
+            clip->samples.resize(at + chunk * channels);
+            const std::size_t got = d.read(clip->samples.data() + at, chunk);
+            clip->samples.resize(at + got * channels);
+            if (got == 0) break;
         }
+        clip->samples.shrink_to_fit();
         sound.info.duration = static_cast<double>(clip->frames()) / mixRate;
         sound.clip = std::move(clip);
     }
@@ -388,19 +466,7 @@ std::vector<VoiceId> takeEnded() {
 float masterGain() { return state().mixer.masterGain(); }
 void setMasterGain(float gain) { state().mixer.setMasterGain(gain); }
 
-std::vector<Output> outputs() {
-    State& s = state();
-    if (s.offline || !startAudio(s)) return {};
-    int count = 0;
-    SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&count);
-    std::vector<Output> out;
-    for (int i = 0; ids && i < count; ++i) {
-        const char* name = SDL_GetAudioDeviceName(ids[i]);
-        out.push_back(Output{ids[i], name ? name : ""});
-    }
-    SDL_free(ids);
-    return out;
-}
+std::vector<Output> outputs() { return listOutputs(state()); }
 
 std::optional<Output> output() {
     const State& s = state();
@@ -422,20 +488,40 @@ std::expected<void, std::string> setOutput(std::optional<std::uint32_t> id) {
 
 bool takeDevicesChanged() {
     State& s = state();
-    const bool changed = s.devicesChanged.exchange(false);
-    // The chosen output was unplugged: the default takes over (a device SDL lost plays nothing).
-    if (changed && s.chosen && !findOutput(*s.chosen)) {
-        s.chosen.reset();
-        if (s.device) {
-            closeDevice(s);
-            (void)openDevice(s);
-        }
+    const bool lost = s.deviceLost.exchange(false);
+    bool changed = s.devicesChanged.exchange(false) || lost;
+    // The device stopped on its own (unplugged), or the chosen output is gone: the default takes over.
+    if (changed && s.chosen && !findOutput(*s.chosen)) s.chosen.reset();
+    if (lost && s.device) {
+        closeDevice(s);
+        (void)openDevice(s);
     }
     return changed;
 }
 
+void watchDevices(bool watch) {
+    State& s = state();
+#if defined(__EMSCRIPTEN__)
+    (void)s;
+    (void)watch; // a page has one output, the browser's: nothing to watch
+#else
+    if (!watch || s.offline) {
+        stopTicker(s);
+        return;
+    }
+    if (s.ticker.joinable()) return;
+    s.lastDevices = describeOutputs(listOutputs(s));
+    s.ticker = std::thread([&s] {
+        std::unique_lock lock{s.tickerLock};
+        while (!s.tickerWake.wait_for(lock, std::chrono::seconds{2}, [&s] { return s.tickerStop; }))
+            post(&lookAtDevices);
+    });
+#endif
+}
+
 void newState() {
     State& s = state();
+    stopTicker(s);
     s.mixer.stopAll();
     if (s.offline) { // nothing renders between states: apply it now
         std::array<float, mixChannels> none{};
@@ -449,34 +535,49 @@ void newState() {
 
 void shutdown() {
     State& s = state();
+    stopTicker(s);
     closeDevice(s);
     s.mixer.stopAll();
     std::array<float, mixChannels> none{};
     s.mixer.render(none.data(), 0); // the device is closed: drop the voices here
     s.voices.clear();
-    if (s.watching) {
-        SDL_RemoveEventWatch(&watchEvents, &s);
-        s.watching = false;
+#if defined(__ANDROID__)
+    if (s.eventWatch) SDL_RemoveEventWatch(&watchAppEvents, &s);
+#endif
+    s.eventWatch = false;
+    if (s.context) {
+        (void)ma_context_uninit(s.context.get());
+        s.context.reset();
     }
-    if (s.audioStarted) {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        s.audioStarted = false;
-    }
+    s.known.clear();
+    s.chosen.reset();
     s.deviceFailedLogged = false;
+    s.deviceLost = false;
+    s.devicesChanged = false;
 }
 
 void setOffline(bool offline) {
     State& s = state();
-    if (offline) closeDevice(s);
+    if (offline) {
+        stopTicker(s);
+        closeDevice(s);
+    }
     s.offline = offline;
 }
 
 std::vector<float> renderOffline(std::size_t frames) {
-    std::vector<float> out(frames * mixChannels);
+    std::vector<float> out(frames * static_cast<std::size_t>(mixChannels));
     state().mixer.render(out.data(), frames);
     return out;
 }
 
 void setHeld(bool held) { state().mixer.setHeld(held); }
+
+void useNullBackend(bool use) {
+    State& s = state();
+    if (s.nullBackend == use) return;
+    shutdown();
+    s.nullBackend = use;
+}
 
 } // namespace imlui::audio

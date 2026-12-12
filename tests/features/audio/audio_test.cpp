@@ -1,11 +1,9 @@
 // The audio feature, alone (imlui_add_feature_tests: the core and this feature, no other): the decoders on tiny files
 // (data/, a quarter second of a 440 Hz tone at 22050 Hz, mono, in each format), the mixer on synthetic sources
-// (gain, pan, sums and the clamp, fades, stop with a fade, loop, pause, seek, the browser's hold, the end reports),
+// (gain, pan, sums and the clamp, fades, stop with a fade, loop, pause, seek, the hold, the end reports),
 // the service offline, the Lua functions (playSound and its handles, preloadSound, ui.audio) in the headless harness,
-// and a real device on SDL's dummy driver.
+// and a real device on miniaudio's null backend.
 #include <gtest/gtest.h>
-
-#include <SDL3/SDL.h>
 
 import std;
 
@@ -132,6 +130,30 @@ TEST(AudioDecoders, EachFormatDecodesTheTone) {
         ASSERT_TRUE(d.seek(*d.frames() / 2));
         std::vector<float> rest(*d.frames());
         EXPECT_NEAR(static_cast<double>(d.read(rest.data(), rest.size())), static_cast<double>(*d.frames()) / 2, 64.0);
+    }
+}
+
+TEST(AudioDecoders, EachFormatConvertsToTheMixersFormat) {
+    for (const std::string name : {"tone.wav", "tone.ogg", "tone.mp3", "tone.flac"}) {
+        SCOPED_TRACE(name);
+        auto decoder = openDecoder(readFile(name), DecoderOutput{.channels = 2, .rate = 48000});
+        ASSERT_TRUE(decoder) << decoder.error();
+        Decoder& d = **decoder;
+        EXPECT_EQ(d.channels(), 2);
+        EXPECT_EQ(d.rate(), 48000);
+        EXPECT_EQ(d.fileChannels(), 1);
+        EXPECT_EQ(d.fileRate(), 22050);
+        ASSERT_TRUE(d.frames());
+        EXPECT_NEAR(static_cast<double>(*d.frames()), 12000.0, 2700.0); // a quarter second at 48 kHz
+        std::vector<float> samples((*d.frames() + 100) * 2);
+        const std::size_t got = d.read(samples.data(), *d.frames() + 100);
+        EXPECT_NEAR(static_cast<double>(got), static_cast<double>(*d.frames()), 2.0);
+        samples.resize(got * 2);
+        // Mono to stereo: both sides the same; 440 Hz still about 220 crossings on each.
+        for (std::size_t i = 0; i + 1 < samples.size(); i += 2) ASSERT_FLOAT_EQ(samples[i], samples[i + 1]);
+        std::vector<float> left;
+        for (std::size_t i = 0; i < samples.size(); i += 2) left.push_back(samples[i]);
+        EXPECT_NEAR(zeroCrossings(left, 1), 220, 25);
     }
 }
 
@@ -394,8 +416,8 @@ TEST_F(ServiceTest, ANewStateStopsEverything) {
     EXPECT_TRUE(takeEnded().empty());
 }
 
-TEST_F(ServiceTest, ARealDeviceOnSdlsDummyDriver) {
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+TEST_F(ServiceTest, ARealDeviceOnMiniaudiosNullBackend) {
+    useNullBackend(true);
     setOffline(false);
     auto sound = load(*readFile("tone.wav"), "tone.wav", false);
     ASSERT_TRUE(sound);
@@ -403,7 +425,7 @@ TEST_F(ServiceTest, ARealDeviceOnSdlsDummyDriver) {
     ASSERT_TRUE(voice) << voice.error();
     EXPECT_FALSE(outputs().empty());
     EXPECT_EQ(output(), std::nullopt);
-    // The dummy driver consumes in real time: the quarter second ends within a few.
+    // The null backend consumes in real time: the quarter second ends within a few.
     const auto start = std::chrono::steady_clock::now();
     std::vector<VoiceId> ended;
     while (ended.empty() && std::chrono::steady_clock::now() - start < std::chrono::seconds{5}) {
@@ -416,8 +438,14 @@ TEST_F(ServiceTest, ARealDeviceOnSdlsDummyDriver) {
     EXPECT_EQ(output().value_or(Output{}).id, first.id);
     EXPECT_TRUE(setOutput(std::nullopt));
     EXPECT_FALSE(setOutput(0xFFFFFFF0u));
+    EXPECT_TRUE(std::ranges::any_of(outputs(), &Output::isDefault));
+    // Watching the device list: nothing changes on the null backend; it stops cleanly.
+    watchDevices(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    watchDevices(false);
+    EXPECT_FALSE(takeDevicesChanged());
     shutdown();
-    SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+    useNullBackend(false);
     setOffline(true);
 }
 

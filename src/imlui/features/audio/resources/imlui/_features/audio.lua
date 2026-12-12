@@ -144,7 +144,7 @@ end
 -- ui.audio: the master volume, the output devices.
 local audio = {}
 
---- audio.outputs() -> { { id, name }, ... }: the output devices there are now.
+--- audio.outputs() -> { { id, name, default }, ... }: the output devices there are now.
 function audio.outputs() return native.audioOutputs() end
 
 ui.audio = setmetatable(audio, {
@@ -180,6 +180,9 @@ ui.audio = setmetatable(audio, {
 
 local deviceCallbacks = {} -- records (see newRecord in the elements part)
 dsl.callbackLists[#dsl.callbackLists + 1] = deviceCallbacks
+-- The device list is read again every two seconds (natively) only while a handler is live.
+local watching = false
+local liveDeviceFns = {}
 
 --- Calls fn() when output devices are plugged in or removed (audio.outputs() then lists the new ones; when the chosen
 --- output went, the default took over). Scoped like onFrame. Returns a function that removes it.
@@ -187,6 +190,10 @@ function ui.onAudioDevicesChanged(fn)
     if type(fn) ~= "function" then error("onAudioDevicesChanged: a function expected, got " .. type(fn), 2) end
     local rec = newRecord(fn)
     addRecord(deviceCallbacks, rec)
+    if not watching then
+        watching = true
+        native.audioWatchDevices(true)
+    end
     return function()
         dropRecord(rec)
         removeFrom(deviceCallbacks, rec)
@@ -207,9 +214,17 @@ dsl.tickHooks[#dsl.tickHooks + 1] = function()
             end
         end
     end
-    if native.audioDevicesChanged() then
-        local fns = {}
-        local n = liveFns(deviceCallbacks, fns)
-        for j = 1, n do callReporting(fns[j]) end
+    local changed = native.audioDevicesChanged()
+    if changed or watching then
+        local n = liveFns(deviceCallbacks, liveDeviceFns)
+        if watching and n == 0 then
+            watching = false
+            native.audioWatchDevices(false)
+        end
+        if changed then
+            local fns = table.move(liveDeviceFns, 1, n, 1, {})
+            for j = 1, n do callReporting(fns[j]) end
+        end
+        for j = 1, n do liveDeviceFns[j] = nil end
     end
 end

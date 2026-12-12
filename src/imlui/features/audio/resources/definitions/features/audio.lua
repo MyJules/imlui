@@ -60,6 +60,7 @@ function onAudioDevicesChanged(fn) end
 ---@class AudioOutput
 ---@field id integer
 ---@field name string
+---@field default boolean Whether it is the system's default output.
 
 ---The master volume and the output device.
 ---@class imlui.audio
@@ -88,5 +89,7 @@ ui.audio = audio
 ---@field audioOutput fun(): AudioOutput? The chosen output, nil for the system's default.
 ---@field audioSetOutput fun(id: integer?): boolean?, string?
 ---@field audioDevicesChanged fun(): boolean Whether output devices came or went since the last call. Internal.
+---@field audioWatchDevices fun(on: boolean) Reads the device list every two seconds while on. Internal.
+---@field audioNullBackend fun(on: boolean) Tests: miniaudio's null backend (a device that consumes in real time, silent).
 ---@field audioOffline fun(on: boolean) Tests: no output device; audioRenderOffline mixes instead.
 ---@field audioRenderOffline fun(frames: integer): number, number Tests: mixes `frames` frames (48 kHz) offline; the peaks of the left and right channels.

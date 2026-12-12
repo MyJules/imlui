@@ -15,7 +15,8 @@ import imlui.features.linked;
 export namespace imlui::audio {
 
 /// audioLoad, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo, audioTakeEnded, audioMasterGain,
-/// audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, and for tests audioOffline, audioRenderOffline.
+/// audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices, and for tests audioOffline,
+/// audioRenderOffline, audioNullBackend.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::audio
@@ -169,14 +170,16 @@ int masterGainFn(lua::State* state) {
 }
 
 void pushOutput(lua::State* state, const Output& o) {
-    lua::createtable(state, 0, 2);
+    lua::createtable(state, 0, 3);
     lua::pushinteger(state, static_cast<lua::Integer>(o.id));
     lua::setfield(state, -2, "id");
     lua::pushstring(state, o.name);
     lua::setfield(state, -2, "name");
+    lua::pushboolean(state, o.isDefault);
+    lua::setfield(state, -2, "default");
 }
 
-// audioOutputs() -> { { id, name }, ... }
+// audioOutputs() -> { { id, name, default }, ... }
 int outputsFn(lua::State* state) {
     const auto list = outputs();
     lua::createtable(state, static_cast<int>(list.size()), 0);
@@ -188,7 +191,7 @@ int outputsFn(lua::State* state) {
     return 1;
 }
 
-// audioOutput() -> { id, name } | nil (the system's default)
+// audioOutput() -> { id, name, default } | nil (the system's default)
 int outputFn(lua::State* state) {
     const auto o = output();
     if (!o) return 0;
@@ -212,6 +215,18 @@ int setOutputFn(lua::State* state) {
 int devicesChangedFn(lua::State* state) {
     lua::pushboolean(state, takeDevicesChanged());
     return 1;
+}
+
+// audioWatchDevices(on): reads the device list every two seconds while on (an onAudioDevicesChanged handler exists).
+int watchDevicesFn(lua::State* state) {
+    watchDevices(lua::toboolean(state, 1));
+    return 0;
+}
+
+// audioNullBackend(on): tests: miniaudio's null backend (a device that consumes in real time, nothing heard).
+int nullBackendFn(lua::State* state) {
+    useNullBackend(lua::toboolean(state, 1));
+    return 0;
 }
 
 // audioOffline(on): tests: no device; audioRenderOffline mixes instead.
@@ -249,6 +264,8 @@ constexpr std::array functions{
     FeatureFunction{.name = "audioOutput", .fn = &outputFn},
     FeatureFunction{.name = "audioSetOutput", .fn = &setOutputFn},
     FeatureFunction{.name = "audioDevicesChanged", .fn = &devicesChangedFn},
+    FeatureFunction{.name = "audioWatchDevices", .fn = &watchDevicesFn},
+    FeatureFunction{.name = "audioNullBackend", .fn = &nullBackendFn},
     FeatureFunction{.name = "audioOffline", .fn = &offlineFn},
     FeatureFunction{.name = "audioRenderOffline", .fn = &renderOfflineFn},
 };

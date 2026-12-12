@@ -2,7 +2,7 @@
 // pause and seek, and a master gain; the result clamped to [-1, 1]. Pure C++: no device (imlui.features.audio.service
 // feeds a device from render(), or the tests render offline).
 //
-// Threads: render() runs on the audio thread (SDL's callback); everything else is called from the main thread and only
+// Threads: render() runs on the audio thread (miniaudio's data callback); everything else is called from the main thread and only
 // queues a command, which the next render() applies, so a voice changes at a buffer's start. What the main thread reads
 // back (a voice's position, whether it plays) is in its VoiceState, atomics the audio thread publishes after each
 // buffer. A voice that ends (its source ran out, not looping, or a fade-out to stop finished) is reported once through
@@ -13,7 +13,7 @@ import std;
 
 export namespace imlui::audio {
 
-/// The mixer's format: every source delivers it, the device gets it (SDL converts to the device's own).
+/// The mixer's format: every source delivers it, the device gets it (miniaudio converts to the device's own).
 inline constexpr int mixRate = 48000;
 inline constexpr int mixChannels = 2;
 
@@ -91,7 +91,7 @@ public:
     /// The gain applied to the sum, 0..
     void setMasterGain(float gain);
     [[nodiscard]] float masterGain() const { return m_master.load(); }
-    /// While held, render() gives silence and voices don't advance (a browser before the user's first gesture).
+    /// While held, render() gives silence and voices don't advance (tests: a device that isn't to play yet).
     void setHeld(bool held) { m_held.store(held); }
     [[nodiscard]] bool held() const { return m_held.load(); }
 

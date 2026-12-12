@@ -1,14 +1,11 @@
-// Module wrapper around the audio decoders (external/CMakeLists.txt, "audio decoders"): stb_vorbis (Ogg Vorbis) and
-// dr_libs' dr_wav, dr_mp3 and dr_flac, decoding from memory. A Decoder reads a file's samples as interleaved floats
-// in the file's own channel count and rate, from the start or from a frame it seeks to; the mixer's format comes later
-// (imlui.features.audio.service converts). The format is told by the file's first bytes, not by its name.
+// Module wrapper around miniaudio's decoders (external/CMakeLists.txt, "miniaudio"): WAV, FLAC and MP3 (the dr_libs
+// miniaudio carries) and Ogg Vorbis (stb_vorbis, through miniaudio's own glue), decoding from memory. A Decoder reads
+// a file's samples as interleaved floats, in the file's own channel count and rate or converted to the ones asked for
+// (miniaudio's channel and rate converters), from the start or from a frame it seeks to. The format is told by the
+// file's first bytes, not by its name.
 module;
 
-#include "dr_flac.h"
-#include "dr_mp3.h"
-#include "dr_wav.h"
-#define STB_VORBIS_HEADER_ONLY
-#include "stb_vorbis.c"
+#include "miniaudio.h"
 
 export module imlui.features.audio.decoders;
 
@@ -23,32 +20,49 @@ enum class Format { Wav, Vorbis, Mp3, Flac };
 [[nodiscard]] std::optional<Format> detectFormat(std::span<const std::byte> bytes);
 [[nodiscard]] std::string_view formatName(Format format);
 
+/// What a decoder hands out: 0 for the file's own channel count or rate.
+struct DecoderOutput {
+    int channels = 0;
+    int rate = 0;
+};
+
 /// A file's samples, read in order from a position.
 class Decoder {
 public:
-    virtual ~Decoder() = default;
+    ~Decoder();
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;
 
+    /// What read() gives: the output asked for, or the file's.
     [[nodiscard]] int channels() const { return m_channels; }
     [[nodiscard]] int rate() const { return m_rate; }
-    /// The number of frames in the file, when the format tells it (all four do for a well-formed file).
+    /// The file's own.
+    [[nodiscard]] int fileChannels() const { return m_fileChannels; }
+    [[nodiscard]] int fileRate() const { return m_fileRate; }
+    /// The number of frames read() gives in all, when the format tells it (all four do for a well-formed file).
     [[nodiscard]] std::optional<std::uint64_t> frames() const { return m_frames; }
     /// Reads up to `frames` frames into `out` (channels() floats each, interleaved); fewer at the end, 0 after it.
-    virtual std::size_t read(float* out, std::size_t frames) = 0;
-    /// Goes to `frame` (clamped to the end). False when the decoder can't.
-    virtual bool seek(std::uint64_t frame) = 0;
+    std::size_t read(float* out, std::size_t frames);
+    /// Goes to `frame` (in read()'s rate, clamped to the end). False when the decoder can't.
+    bool seek(std::uint64_t frame);
 
-protected:
+private:
+    friend std::expected<std::unique_ptr<Decoder>, std::string> openDecoder(std::shared_ptr<const std::vector<std::byte>>,
+                                                                            DecoderOutput);
     Decoder() = default;
+    std::shared_ptr<const std::vector<std::byte>> m_bytes; // the decoder reads them in place
+    ma_decoder m_decoder{};
+    bool m_open = false;
     int m_channels = 0;
     int m_rate = 0;
+    int m_fileChannels = 0;
+    int m_fileRate = 0;
     std::optional<std::uint64_t> m_frames;
 };
 
 /// A decoder for `bytes`, which it keeps alive; the message when the format is unknown or the file is damaged.
 [[nodiscard]] std::expected<std::unique_ptr<Decoder>, std::string>
-openDecoder(std::shared_ptr<const std::vector<std::byte>> bytes);
+openDecoder(std::shared_ptr<const std::vector<std::byte>> bytes, DecoderOutput output = {});
 
 } // namespace imlui::audio
 
@@ -65,137 +79,38 @@ bool startsWith(std::span<const std::byte> bytes, std::string_view magic, std::s
     return true;
 }
 
-/// The most channels a decoder hands on: the mixer folds more to stereo, and a file claiming hundreds is damaged.
+/// The most channels a file may have: the mixer folds more to stereo, and a file claiming hundreds is damaged.
 constexpr int maxChannels = 8;
 
 bool usable(int channels, int rate) { return channels >= 1 && channels <= maxChannels && rate >= 1000 && rate <= 384000; }
 
-class WavDecoder final : public Decoder {
-public:
-    explicit WavDecoder(std::shared_ptr<const std::vector<std::byte>> bytes) : m_bytes{std::move(bytes)} {}
-    ~WavDecoder() override {
-        if (m_open) drwav_uninit(&m_wav);
+ma_encoding_format encodingOf(Format format) {
+    switch (format) {
+    case Format::Wav: return ma_encoding_format_wav;
+    case Format::Vorbis: return ma_encoding_format_vorbis;
+    case Format::Mp3: return ma_encoding_format_mp3;
+    case Format::Flac: return ma_encoding_format_flac;
     }
-    bool open() {
-        m_open = drwav_init_memory(&m_wav, m_bytes->data(), m_bytes->size(), nullptr) != 0;
-        if (!m_open) return false;
-        m_channels = static_cast<int>(m_wav.channels);
-        m_rate = static_cast<int>(m_wav.sampleRate);
-        m_frames = m_wav.totalPCMFrameCount;
-        return true;
-    }
-    std::size_t read(float* out, std::size_t frames) override {
-        return static_cast<std::size_t>(drwav_read_pcm_frames_f32(&m_wav, frames, out));
-    }
-    bool seek(std::uint64_t frame) override {
-        return drwav_seek_to_pcm_frame(&m_wav, std::min<std::uint64_t>(frame, m_wav.totalPCMFrameCount)) != 0;
-    }
-
-private:
-    std::shared_ptr<const std::vector<std::byte>> m_bytes;
-    drwav m_wav{};
-    bool m_open = false;
-};
-
-class Mp3Decoder final : public Decoder {
-public:
-    explicit Mp3Decoder(std::shared_ptr<const std::vector<std::byte>> bytes) : m_bytes{std::move(bytes)} {}
-    ~Mp3Decoder() override {
-        if (m_open) drmp3_uninit(&m_mp3);
-    }
-    bool open() {
-        m_open = drmp3_init_memory(&m_mp3, m_bytes->data(), m_bytes->size(), nullptr) != 0;
-        if (!m_open) return false;
-        m_channels = static_cast<int>(m_mp3.channels);
-        m_rate = static_cast<int>(m_mp3.sampleRate);
-        // Counting decodes the whole file once (MP3 has no length field dr_mp3 trusts); it seeks back to the start.
-        m_frames = drmp3_get_pcm_frame_count(&m_mp3);
-        return true;
-    }
-    std::size_t read(float* out, std::size_t frames) override {
-        return static_cast<std::size_t>(drmp3_read_pcm_frames_f32(&m_mp3, frames, out));
-    }
-    bool seek(std::uint64_t frame) override { return drmp3_seek_to_pcm_frame(&m_mp3, frame) != 0; }
-
-private:
-    std::shared_ptr<const std::vector<std::byte>> m_bytes;
-    drmp3 m_mp3{};
-    bool m_open = false;
-};
-
-class FlacDecoder final : public Decoder {
-public:
-    explicit FlacDecoder(std::shared_ptr<const std::vector<std::byte>> bytes) : m_bytes{std::move(bytes)} {}
-    ~FlacDecoder() override {
-        if (m_flac) drflac_close(m_flac);
-    }
-    bool open() {
-        m_flac = drflac_open_memory(m_bytes->data(), m_bytes->size(), nullptr);
-        if (!m_flac) return false;
-        m_channels = static_cast<int>(m_flac->channels);
-        m_rate = static_cast<int>(m_flac->sampleRate);
-        if (m_flac->totalPCMFrameCount != 0) m_frames = m_flac->totalPCMFrameCount;
-        return true;
-    }
-    std::size_t read(float* out, std::size_t frames) override {
-        return static_cast<std::size_t>(drflac_read_pcm_frames_f32(m_flac, frames, out));
-    }
-    bool seek(std::uint64_t frame) override { return drflac_seek_to_pcm_frame(m_flac, frame) != 0; }
-
-private:
-    std::shared_ptr<const std::vector<std::byte>> m_bytes;
-    drflac* m_flac = nullptr;
-};
-
-class VorbisDecoder final : public Decoder {
-public:
-    explicit VorbisDecoder(std::shared_ptr<const std::vector<std::byte>> bytes) : m_bytes{std::move(bytes)} {}
-    ~VorbisDecoder() override {
-        if (m_vorbis) stb_vorbis_close(m_vorbis);
-    }
-    bool open() {
-        if (m_bytes->size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) return false;
-        int error = 0;
-        m_vorbis = stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(m_bytes->data()),
-                                          static_cast<int>(m_bytes->size()), &error, nullptr);
-        if (!m_vorbis) return false;
-        const stb_vorbis_info info = stb_vorbis_get_info(m_vorbis);
-        m_channels = info.channels;
-        m_rate = static_cast<int>(info.sample_rate);
-        if (const auto n = stb_vorbis_stream_length_in_samples(m_vorbis); n != 0) m_frames = n;
-        return true;
-    }
-    std::size_t read(float* out, std::size_t frames) override {
-        const auto floats = std::min<std::size_t>(frames * static_cast<std::size_t>(m_channels),
-                                                  static_cast<std::size_t>(std::numeric_limits<int>::max()));
-        return static_cast<std::size_t>(
-            stb_vorbis_get_samples_float_interleaved(m_vorbis, m_channels, out, static_cast<int>(floats)));
-    }
-    bool seek(std::uint64_t frame) override {
-        if (m_frames) frame = std::min(frame, *m_frames);
-        if (frame > std::numeric_limits<unsigned int>::max()) return false;
-        return stb_vorbis_seek(m_vorbis, static_cast<unsigned int>(frame)) != 0;
-    }
-
-private:
-    std::shared_ptr<const std::vector<std::byte>> m_bytes;
-    stb_vorbis* m_vorbis = nullptr;
-};
-
-template <class D>
-std::expected<std::unique_ptr<Decoder>, std::string> openAs(Format format,
-                                                           std::shared_ptr<const std::vector<std::byte>> bytes) {
-    auto decoder = std::make_unique<D>(std::move(bytes));
-    if (!decoder->open())
-        return std::unexpected{std::format("not a readable {} file (damaged, or a variant the decoder doesn't read)",
-                                           formatName(format))};
-    if (!usable(decoder->channels(), decoder->rate()))
-        return std::unexpected{std::format("{} file with {} channels at {} Hz: not supported", formatName(format),
-                                           decoder->channels(), decoder->rate())};
-    return std::unique_ptr<Decoder>{std::move(decoder)};
+    return ma_encoding_format_unknown;
 }
 
 } // namespace
+
+Decoder::~Decoder() {
+    if (m_open) ma_decoder_uninit(&m_decoder);
+}
+
+std::size_t Decoder::read(float* out, std::size_t frames) {
+    ma_uint64 got = 0;
+    const ma_result r = ma_decoder_read_pcm_frames(&m_decoder, out, frames, &got);
+    if (r != MA_SUCCESS && r != MA_AT_END) return 0;
+    return static_cast<std::size_t>(got);
+}
+
+bool Decoder::seek(std::uint64_t frame) {
+    if (m_frames) frame = std::min(frame, *m_frames);
+    return ma_decoder_seek_to_pcm_frame(&m_decoder, frame) == MA_SUCCESS;
+}
 
 std::optional<Format> detectFormat(std::span<const std::byte> bytes) {
     if (startsWith(bytes, "RIFF") && startsWith(bytes, "WAVE", 8)) return Format::Wav;
@@ -220,17 +135,38 @@ std::string_view formatName(Format format) {
     return "?";
 }
 
-std::expected<std::unique_ptr<Decoder>, std::string> openDecoder(std::shared_ptr<const std::vector<std::byte>> bytes) {
+std::expected<std::unique_ptr<Decoder>, std::string> openDecoder(std::shared_ptr<const std::vector<std::byte>> bytes,
+                                                                DecoderOutput output) {
     if (!bytes) return std::unexpected{std::string{"no data"}};
     const auto format = detectFormat(*bytes);
     if (!format) return std::unexpected{std::string{"not a WAV, Ogg Vorbis, MP3 or FLAC file"}};
-    switch (*format) {
-    case Format::Wav: return openAs<WavDecoder>(*format, std::move(bytes));
-    case Format::Mp3: return openAs<Mp3Decoder>(*format, std::move(bytes));
-    case Format::Flac: return openAs<FlacDecoder>(*format, std::move(bytes));
-    case Format::Vorbis: return openAs<VorbisDecoder>(*format, std::move(bytes));
-    }
-    return std::unexpected{std::string{"unknown format"}};
+    auto decoder = std::unique_ptr<Decoder>(new Decoder());
+    Decoder& d = *decoder;
+    d.m_bytes = std::move(bytes);
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, static_cast<ma_uint32>(output.channels),
+                                                      static_cast<ma_uint32>(output.rate));
+    config.encodingFormat = encodingOf(*format); // the one the first bytes tell: miniaudio tries no other
+    d.m_open = ma_decoder_init_memory(d.m_bytes->data(), d.m_bytes->size(), &config, &d.m_decoder) == MA_SUCCESS;
+    if (!d.m_open)
+        return std::unexpected{std::format("not a readable {} file (damaged, or a variant the decoder doesn't read)",
+                                           formatName(*format))};
+    // The file's format is its decoding backend's; the decoder's own is what it converts to.
+    ma_uint32 fileChannels = 0;
+    ma_uint32 fileRate = 0;
+    if (ma_data_source_get_data_format(d.m_decoder.pBackend, nullptr, &fileChannels, &fileRate, nullptr, 0) !=
+        MA_SUCCESS)
+        return std::unexpected{std::format("not a readable {} file (no format)", formatName(*format))};
+    d.m_fileChannels = static_cast<int>(fileChannels);
+    d.m_fileRate = static_cast<int>(fileRate);
+    if (!usable(d.m_fileChannels, d.m_fileRate))
+        return std::unexpected{std::format("{} file with {} channels at {} Hz: not supported", formatName(*format),
+                                           d.m_fileChannels, d.m_fileRate)};
+    d.m_channels = static_cast<int>(d.m_decoder.outputChannels);
+    d.m_rate = static_cast<int>(d.m_decoder.outputSampleRate);
+    // Asked once: for MP3 it decodes the whole file (it has no length field miniaudio trusts), then goes back.
+    ma_uint64 length = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&d.m_decoder, &length) == MA_SUCCESS && length != 0) d.m_frames = length;
+    return decoder;
 }
 
 } // namespace imlui::audio

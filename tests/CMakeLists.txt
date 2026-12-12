@@ -294,7 +294,10 @@ if(NOT EMSCRIPTEN)
         set(map_option "-Map=")
     endif()
     set(feature_patterns_notifications "@notifications@" "13notifications" "notifications::")
-    set(feature_patterns_audio "@audio@imlui@@" "5imlui5audio" "imlui::audio::")
+    # Audio's also miniaudio (C names), and SDL's audio, which must stay out of every program (SDL_AUDIO is off:
+    # SDL's own init and event pump would reach it, external/CMakeLists.txt).
+    set(feature_patterns_audio "@audio@imlui@@" "5imlui5audio" "imlui::audio::" "ma_context_init" "SDL_audio.c"
+                               "SDL_InitAudio")
     foreach(program imlui_core_only_tests imlui_feature_notifications_tests imlui_feature_audio_tests)
         set(${program}_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${${program}_map}")
