@@ -313,7 +313,7 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
               }),
               (std::vector<std::string>{"beginAnchoredMenu ##menu", "menuItem ##it One", "menuItem ##it Two"}));
     Color color{0.2f, 0.4f, 0.6f, 1.0f};
-    EXPECT_EQ(drawn([&](const Skin& s) {
+    EXPECT_EQ(drawn([&](const Skin&) {
                   openPopup("color", "##picker");
                   colorpicker::MaterialColorFieldLook{}.colorField("color", &color, "Color", false, 200.0f, {});
               }),
