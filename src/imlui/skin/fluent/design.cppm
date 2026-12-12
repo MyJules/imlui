@@ -43,8 +43,6 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.tt
 /// the palette's color under the theme. The brand ramp itself stays the seed's (or `primary`'s). Design::skinTokens of
 /// the Fluent design, and of every design built on it.
 [[nodiscard]] const TokenSchema& tokenSchema();
-/// The fields of tokenSchema(), in its order.
-[[nodiscard]] std::span<const TokenField<Colors>> colorTokenFields();
 
 /// Fluent 2's type ramp on the text styles (Medium is the Semibold face under Fluent).
 [[nodiscard]] const TypeScale& typeScale();
@@ -305,7 +303,6 @@ Colors colorsFor(const Theme& t) {
 }
 
 const TokenSchema& tokenSchema() { return fluentTokenSchema; }
-std::span<const TokenField<Colors>> colorTokenFields() { return fluentColorFields; }
 
 const TypeScale& typeScale() { return ramp; }
 

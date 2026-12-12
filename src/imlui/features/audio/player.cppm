@@ -73,9 +73,6 @@ public:
     void pause();
     void stop();
 
-    /// The voice playing now, 0 without one (tests).
-    [[nodiscard]] VoiceId voice() const { return m_voice; }
-
 private:
     /// Loads `source` (the old voice stops), when it or `stream` changed.
     void load();

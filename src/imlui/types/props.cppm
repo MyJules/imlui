@@ -71,13 +71,6 @@ enum class Align { Start, Center, End };
 /// renderer's per-element wrapper applies them, imlui.runtime.draw_transform).
 enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX, ScaleY };
 
-/// One visual prop of `node`, a plain value or a binding: its default (opacity and the scales 1, the offsets 0) when
-/// unset, not a number or not finite; `opacity` clamped to [0, 1], a scale to +-1e4 and an offset to +-1e6 (where
-/// the vertices they move stay finite); the offsets in dp. Unset costs one raw lookup.
-/// The one place these props are read: a set one is eased here when the element's `transition` names it (an unset one
-/// is its default at once), and one its `enter` or `exit` names, set or not, while that plays (imlui.types.presence).
-[[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
-
 /// An element's visual props together, as the renderer applies them.
 struct VisualProps {
     float opacity = 1.0f; ///< 0..1, multiplies the alpha of everything the element draws
@@ -118,9 +111,13 @@ inline constexpr VisualKeys allVisualKeys = 0xFFFF;
 /// the renderer leaves it to the type.
 [[nodiscard]] VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick = false);
 
-/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again), and
-/// whether it exits. An element with none of them set, and no `enter` or `exit`, costs eight raw lookups (and
-/// `transition` isn't read).
+/// The visual props of `node`, and whether it exits. Each, a plain value or a binding, is its default (opacity and the
+/// scales 1, the offsets 0) when unset, not a number or not finite; `opacity` clamped to [0, 1], a scale to +-1e4 and an
+/// offset to +-1e6 (where the vertices they move stay finite); the offsets in dp; `scale` multiplied into `scaleX` and
+/// `scaleY` (the product clamped to +-1e4 again). The one place these props are read: a set one is eased here when the
+/// element's `transition` names it (an unset one is its default at once), and one its `enter` or `exit` names, set or
+/// not, while that plays (imlui.types.presence). An element with none of them set, and no `enter` or `exit`, costs
+/// eight raw lookups (and `transition` isn't read).
 [[nodiscard]] VisualProps visualProps(const luaui::Node& node);
 /// visualProps() reading only the fields `keys` says the table may hold: the others read as unset, without a lookup.
 /// No keys (the common case, known from the table's stamp) cost nothing at all.
@@ -250,8 +247,8 @@ const transition::Spec* presenceSpec(const transition::Transitions* t, std::stri
     return &presence::defaultSpec();
 }
 
-/// visualProp() with the element's transitions looked up (once) through `transitions`, and its `enter` / `exit`
-/// motion `motion` (which it notes what it reached in).
+/// One visual prop of `node`, as visualProps() reads it, with the element's transitions looked up (once) through
+/// `transitions`, and its `enter` / `exit` motion `motion` (which it notes what it reached in).
 float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, presence::Motion& motion,
                  VisualKeys keys) {
     const lua::Key* key = &luaui::keys::opacity;
@@ -370,12 +367,6 @@ int indexValue(int index) { return std::max(index, 0); }
 float progressFraction(double value) {
     if (!std::isfinite(value)) return 0.0f;
     return static_cast<float>(std::clamp(value, 0.0, 1.0));
-}
-
-float visualProp(const luaui::Node& node, VisualProp prop) {
-    Lookup transitions{node};
-    presence::Motion motion = presence::motion(node);
-    return readVisual(node, prop, transitions, motion, allVisualKeys);
 }
 
 VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick) {

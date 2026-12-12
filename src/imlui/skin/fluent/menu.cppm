@@ -95,13 +95,14 @@ struct MenuRowColors {
     Color icon;      ///< the icon and a submenu's chevron
     Color secondary; ///< the shortcut
 };
-[[nodiscard]] MenuRowColors menuRowColors(const Look& look, State state, bool selected);
 
 } // namespace imlui::fluent
 
 module :private;
 
 namespace imlui::fluent {
+
+[[nodiscard]] MenuRowColors menuRowColors(const Look& look, State state, bool selected);
 
 namespace {
 

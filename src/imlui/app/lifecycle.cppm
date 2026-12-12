@@ -34,9 +34,6 @@ export namespace imlui {
 
 using Lifecycle = platform::Window::Lifecycle;
 
-/// The event's name in Lua (`native.injectLifecycle`, `ui.__lifecycle`): "background", "foreground", "lowMemory",
-/// "terminating".
-[[nodiscard]] std::string_view lifecycleName(Lifecycle event);
 /// The event named `name` (lifecycleName's), nullopt for any other name.
 [[nodiscard]] std::optional<Lifecycle> lifecycleNamed(std::string_view name);
 
@@ -50,15 +47,6 @@ struct MemoryRelease {
     std::optional<std::size_t> processBefore, processAfter; ///< the process's private bytes, where the OS tells
 };
 
-/// Releases what can be rebuilt (see the module comment) and logs what it freed. `state`: the app's Lua state (null:
-/// no Lua part). Between frames; with an ImGui context, its caches too.
-MemoryRelease releaseMemory(lua::State* state);
-
-/// Runs the script's hooks for `event` (`ui.__lifecycle(name)`: onBackground, onForeground, onLowMemory) on `state`,
-/// which must be the running thread of the app's state. One that raises an error is reported; the others still run.
-/// Nothing for Terminating, nor without a state.
-void runLifecycleHooks(lua::State* state, Lifecycle event);
-
 /// The app's part of `event` (see the module comment): the hooks, the saves, the trims. `state` as for
 /// runLifecycleHooks (null: no script).
 void handleLifecycle(lua::State* state, Lifecycle event);
@@ -68,6 +56,17 @@ void handleLifecycle(lua::State* state, Lifecycle event);
 module :private;
 
 namespace imlui {
+
+/// The event's name in Lua (`native.injectLifecycle`, `ui.__lifecycle`): "background", "foreground", "lowMemory",
+/// "terminating".
+[[nodiscard]] std::string_view lifecycleName(Lifecycle event);
+/// Releases what can be rebuilt (see the module comment) and logs what it freed. `state`: the app's Lua state (null:
+/// no Lua part). Between frames; with an ImGui context, its caches too.
+MemoryRelease releaseMemory(lua::State* state);
+/// Runs the script's hooks for `event` (`ui.__lifecycle(name)`: onBackground, onForeground, onLowMemory) on `state`,
+/// which must be the running thread of the app's state. One that raises an error is reported; the others still run.
+/// Nothing for Terminating, nor without a state.
+void runLifecycleHooks(lua::State* state, Lifecycle event);
 
 std::string_view lifecycleName(Lifecycle event) {
     switch (event) {

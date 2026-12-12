@@ -73,7 +73,6 @@ public:
 
     bool renderUnseen(lua::State* state, int idx) override;
     /// render() of an element whose `visible` the caller has just read as true: not read again.
-    bool renderShown(lua::State* state, int idx);
     bool renderShown(const luaui::Node& node, const Types::Identity& identity) override;
     /// Through the stack layout passed to the constructor.
     float renderStack(const luaui::Node& node, std::optional<double> spacing) override;
@@ -404,12 +403,6 @@ bool Renderer::render(lua::State* state, int idx) {
     }
     if (!shown(n)) return false;
     return renderElement(n, kind, elementId(n));
-}
-
-bool Renderer::renderShown(lua::State* state, int idx) {
-    lua::checkstack(state, 32);
-    const Node n{state, idx};
-    return renderShown(n, identity(n));
 }
 
 bool Renderer::renderShown(const Node& node, const Types::Identity& identity) {

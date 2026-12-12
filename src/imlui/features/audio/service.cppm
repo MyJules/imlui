@@ -109,8 +109,6 @@ void shutdown();
 void setOffline(bool offline);
 /// Tests, offline: mixes `frames` frames on this thread; the interleaved stereo samples.
 [[nodiscard]] std::vector<float> renderOffline(std::size_t frames);
-/// Tests: holds the mix (true), or releases it.
-void setHeld(bool held);
 /// Tests: miniaudio's null backend from now on (a device that consumes in real time, nothing heard), or the platform's
 /// again (false). Closes the device and the audio system.
 void useNullBackend(bool use);
@@ -573,8 +571,6 @@ std::vector<float> renderOffline(std::size_t frames) {
     state().mixer.render(out.data(), frames);
     return out;
 }
-
-void setHeld(bool held) { state().mixer.setHeld(held); }
 
 void useNullBackend(bool use) {
     State& s = state();

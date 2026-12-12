@@ -43,12 +43,8 @@ public:
 
     [[nodiscard]] bool isOpen() const { return m_open; }
     void setOpen(bool open);
-    /// The hotkey as parsed (0: none).
-    [[nodiscard]] ImGuiKeyChord hotkey() const { return m_hotkey; }
     /// Samples taken since it was created (each a memoryStats() call).
     [[nodiscard]] std::size_t sampleCount() const { return m_samples; }
-    /// The warnings and what they logged.
-    [[nodiscard]] const MemoryWatch& watch() const { return m_watch; }
 
     /// "Ctrl+Shift+M" as an ImGui key chord; 0 for an empty text or one it can't read (logged).
     [[nodiscard]] static ImGuiKeyChord parseHotkey(std::string_view text);

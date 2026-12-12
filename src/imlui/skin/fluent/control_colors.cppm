@@ -34,8 +34,6 @@ struct ControlColors {
 /// unchecked button's, disabled as an unchecked one.
 [[nodiscard]] ControlColors toggleColors(const Look& look, Fill fill, State state);
 
-/// Whether `look.colors` are a dark scheme's: lighter text than background.
-[[nodiscard]] bool darkColors(const Look& look);
 /// The fill of an accent toggle (a checked checkbox or switch, a slider's value and thumb dot) in `state`, whatever
 /// `tokens.buttonFill`: compoundBrandBackground (Hover, Pressed), neutralBackgroundDisabled when disabled.
 [[nodiscard]] Color accentToggleFill(const Look& look, State state);
@@ -124,11 +122,6 @@ ControlColors toggleColors(const Look& look, Fill fill, State state) {
         return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground2Hover};
     }
     return controlColors(look, fill, state);
-}
-
-bool darkColors(const Look& look) {
-    const auto luma = [](Color c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
-    return luma(look.colors.neutralForeground1) > luma(look.colors.neutralBackground1);
 }
 
 Color accentToggleFill(const Look& look, State state) {

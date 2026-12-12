@@ -93,7 +93,6 @@ public:
     [[nodiscard]] float masterGain() const { return m_master.load(); }
     /// While held, render() gives silence and voices don't advance (tests: a device that isn't to play yet).
     void setHeld(bool held) { m_held.store(held); }
-    [[nodiscard]] bool held() const { return m_held.load(); }
 
     /// Called on the audio thread with the ids of the voices that ended in a render() (each once).
     void setEndedHandler(std::function<void(std::span<const VoiceId>)> handler);

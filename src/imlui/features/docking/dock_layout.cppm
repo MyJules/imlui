@@ -43,24 +43,15 @@ struct DockLayout {
 /// Reads the layout value at `idx` (nil: one area without a name). `path` names it in errors ("layout").
 [[nodiscard]] DockLayout readDockLayout(lua::State* state, int idx, std::string_view path);
 
-/// Reads a layout's text form (a Lua table constructor, as writeDockLayout writes). Malformed text gives a layout whose
-/// `errors` say where.
+/// Reads a layout's text form (a Lua table constructor, as DockSpace:saveLayoutText() gives). Malformed text gives a
+/// layout whose `errors` say where.
 [[nodiscard]] DockLayout readDockLayoutText(lua::State* state, std::string_view text, std::string_view path);
-
-/// Pushes the value of a layout's text form (well-formed: one writeDockLayout wrote) as a Lua table; nil if it isn't.
-void pushDockLayoutText(lua::State* state, std::string_view text);
-
-/// Appends the text form of `layout` (its errors left out) to `out`: a Lua table constructor, always a table.
-void writeDockLayout(const DockLayout& layout, std::string& out);
 
 /// Appends a split's ratio as the text form writes it (4 significant digits).
 void appendDockRatio(std::string& out, double ratio);
 
 /// Appends `s` to `out` as a Lua string literal ("..." with the quotes, backslashes and control bytes escaped).
 void appendLuaString(std::string& out, std::string_view s);
-
-/// The side name of a split ("left", ...); "" for Split::None.
-[[nodiscard]] std::string_view splitName(DockLayout::Split split);
 
 /// A saved layout handed to Lua: its text form, pushed as the table it describes (DockSpace:saveLayout(),
 /// onLayoutChanged).
@@ -75,8 +66,6 @@ struct LuaConvert<DockLayout> {
     static std::string luaType(LuaTypes& types);
     static bool check(lua::State* s, int idx);
     static DockLayout get(lua::State* s, int idx);
-    /// As its text form's table.
-    static void push(lua::State* s, const DockLayout& layout);
 };
 
 template <>
@@ -91,6 +80,9 @@ struct LuaConvert<DockLayoutText> {
 module :private;
 
 namespace imlui {
+
+/// Pushes the value of a layout's text form (well-formed: one DockSpace wrote) as a Lua table; nil if it isn't.
+void pushDockLayoutText(lua::State* state, std::string_view text);
 namespace {
 
 /// Splits and tables nested deeper than this are reported (a layout that refers to itself, ...).
@@ -490,75 +482,7 @@ void appendLuaString(std::string& out, std::string_view s) {
     out += '"';
 }
 
-namespace {
-
-void appendNames(std::string& out, const std::vector<std::string>& names) {
-    out += '{';
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        out += i ? ", " : " ";
-        appendLuaString(out, names[i]);
-    }
-    out += names.empty() ? "}" : " }";
-}
-
-/// `root`: the layout's root, always a table (an area name alone would read as the text of a string).
-void writeNode(const DockLayout::Node& node, std::string& out, bool root, const std::vector<std::string>& floating) {
-    std::string_view sep = " ";
-    if (node.split != DockLayout::Split::None && node.children.size() == 2) {
-        out += "{ split = ";
-        appendLuaString(out, splitName(node.split));
-        out += ", ratio = ";
-        appendDockRatio(out, node.ratio);
-        out += ", ";
-        writeNode(node.children[0], out, false, floating);
-        out += ", ";
-        writeNode(node.children[1], out, false, floating);
-        sep = ", ";
-    } else if (!root && node.windows.empty() && node.selected.empty() && !node.area.empty()) {
-        appendLuaString(out, node.area);
-        return;
-    } else {
-        out += '{';
-        if (!node.area.empty()) {
-            out += std::exchange(sep, ", ");
-            out += "area = ";
-            appendLuaString(out, node.area);
-        }
-        if (!node.windows.empty()) {
-            out += std::exchange(sep, ", ");
-            out += "windows = ";
-            appendNames(out, node.windows);
-        }
-        if (!node.selected.empty()) {
-            out += std::exchange(sep, ", ");
-            out += "selected = ";
-            appendLuaString(out, node.selected);
-        }
-    }
-    if (root && !floating.empty()) {
-        out += std::exchange(sep, ", ");
-        out += "floating = ";
-        appendNames(out, floating);
-    }
-    out += sep == " " ? "}" : " }";
-}
-
-} // namespace
-
-void writeDockLayout(const DockLayout& layout, std::string& out) { writeNode(layout.root, out, true, layout.floating); }
-
 void appendDockRatio(std::string& out, double ratio) { std::format_to(std::back_inserter(out), "{:.4g}", ratio); }
-
-std::string_view splitName(DockLayout::Split split) {
-    switch (split) {
-    case DockLayout::Split::Left: return "left";
-    case DockLayout::Split::Right: return "right";
-    case DockLayout::Split::Up: return "up";
-    case DockLayout::Split::Down: return "down";
-    case DockLayout::Split::None: break;
-    }
-    return "";
-}
 
 std::string LuaConvert<DockLayout>::luaType(LuaTypes& types) {
     constexpr std::string_view alias = "DockLayout";
@@ -595,12 +519,6 @@ bool LuaConvert<DockLayout>::check(lua::State* s, int idx) {
 DockLayout LuaConvert<DockLayout>::get(lua::State* s, int idx) {
     if (lua::type(s, idx) == lua::Type::String) return readDockLayoutText(s, lua::tostring(s, idx), "loadLayout");
     return readDockLayout(s, idx, "loadLayout");
-}
-
-void LuaConvert<DockLayout>::push(lua::State* s, const DockLayout& layout) {
-    std::string text;
-    writeDockLayout(layout, text);
-    pushDockLayoutText(s, text);
 }
 
 void LuaConvert<DockLayoutText>::push(lua::State* s, const DockLayoutText& layout) {

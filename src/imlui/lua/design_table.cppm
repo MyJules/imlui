@@ -29,9 +29,6 @@ import imlui.skin;
 
 export namespace imlui::luaui {
 
-/// The fields a design table takes, sorted (what an unknown field's error lists).
-[[nodiscard]] std::span<const std::string_view> designFields();
-
 /// Registers the design table at `idx` under `name` (the Lua `registerDesign(name, t)`): checks the call, builds the
 /// Design on its base (designFromTable's rules, docs/theming.md "Designs from Lua"), registers it with the theme layer
 /// (registerDesign()) and its base's skin under its name (registerSkinAlias()), and remembers it as the script's.
@@ -386,8 +383,6 @@ void addLuaDesign(const std::string& name, Design design, std::string_view skinN
 }
 
 } // namespace
-
-std::span<const std::string_view> designFields() { return designFieldNames; }
 
 std::expected<void, std::string> registerLuaDesign(lua::State* state, int idx, std::string_view name,
                                                    std::string_view script, std::string_view source) {

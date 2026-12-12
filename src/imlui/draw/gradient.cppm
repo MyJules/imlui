@@ -56,17 +56,18 @@ void fillGradientRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Gr
 /// Fills the disc of the radial gradient `g` (its center and radius) with it: rings at its stops and between them
 /// where the mix would show, an anti-aliased edge.
 void fillRadialGradient(ImDrawList* dl, const Gradient& g);
-/// Colors the vertices `dl` got from vertex `fromVertex` and index `fromIndex` on (a shape just filled, in any color)
-/// with `g`, keeping each vertex's alpha as a factor (the anti-aliased fringe), and splits the triangles whose
-/// vertices are all inside the shape (the highest alpha) until the gradient is linear enough across them: along a
-/// linear gradient's stop lines, then at the middle of the longest side. Parts out of the clip rect aren't split.
-void shadeGradient(ImDrawList* dl, int fromVertex, int fromIndex, const Gradient& g);
 
 } // namespace imlui::draw
 
 module :private;
 
 namespace imlui::draw {
+
+/// Colors the vertices `dl` got from vertex `fromVertex` and index `fromIndex` on (a shape just filled, in any color)
+/// with `g`, keeping each vertex's alpha as a factor (the anti-aliased fringe), and splits the triangles whose
+/// vertices are all inside the shape (the highest alpha) until the gradient is linear enough across them: along a
+/// linear gradient's stop lines, then at the middle of the longest side. Parts out of the clip rect aren't split.
+void shadeGradient(ImDrawList* dl, int fromVertex, int fromIndex, const Gradient& g);
 
 namespace {
 

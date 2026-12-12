@@ -34,27 +34,25 @@ struct StackFlow {
     float fillHeight = 0.0f;
 };
 
-/// Renders the children of `node` top-to-bottom. `spacing` (dp) overrides the gap between visible items; `align`
-/// positions them horizontally in the layout box (imlui.runtime.layout_box), by their intrinsic widths or else last
-/// frame's (imlui.runtime.layout_cache). Returns the right edge (screen x) of the widest visual child, or the stack's
-/// left edge without one: for a container that pads its content on the right.
-float renderStack(Renderer& renderer, const luaui::Node& node);
-/// The same with the gap given: an element that holds its `spacing` synced (Column, ScrollView, Card) passes it, so
-/// the stack doesn't read it from the table again. (`align` is read from the table: a name that isn't an Align
-/// places the children at the start, while the element's property keeps the value it had.)
+/// Renders the children of `node` top-to-bottom, `spacing` (dp) apart (unset: the default gap); `align` positions them
+/// horizontally in the layout box (imlui.runtime.layout_box), by their intrinsic widths or else last frame's
+/// (imlui.runtime.layout_cache). Returns the right edge (screen x) of the widest visual child, or the stack's left edge
+/// without one: for a container that pads its content on the right. The gap is given, not read here: an element that
+/// holds its `spacing` synced (Column, ScrollView, Card) passes it (Frame::renderStack() reads the table's).
+/// (`align` is read from the table: a name that isn't an Align places the children at the start, while the element's
+/// property keeps the value it had.)
 float renderStack(Renderer& renderer, const luaui::Node& node, std::optional<double> spacing);
 /// The same, distributing a height of the stack's own (StackFlow).
 float renderStack(Renderer& renderer, const luaui::Node& node, std::optional<double> spacing, const StackFlow& flow);
 
-/// The `align` renderStack(node) places the children by, read from the table (a value or a binding): Start when
+/// The `align` renderStack() places the children by, read from the table (a value or a binding): Start when
 /// it is unset or not an Align name. The element's `align` property (Column's, StackAlign) reports such a name,
 /// once, when its field is written: this read doesn't, as it runs every frame.
 [[nodiscard]] Align stackAlign(const luaui::Node& node);
 
-/// The size renderStack(node) takes with `maxWidth` available, composed from the visual children's intrinsic
-/// sizes (and ImGui's whole-pixel line advance); {0, 0} without visual children. nullopt when a child has none,
-/// or when an aligned stack is in an auto-sized window (it aligns in the widest child of the last frame).
-[[nodiscard]] std::optional<ImVec2> stackSize(Renderer& renderer, const luaui::Node& node, float maxWidth);
+/// The size renderStack() takes with `maxWidth` available and the gap `spacing`, composed from the visual children's
+/// intrinsic sizes (and ImGui's whole-pixel line advance); {0, 0} without visual children. nullopt when a child has
+/// none, or when an aligned stack is in an auto-sized window (it aligns in the widest child of the last frame).
 [[nodiscard]] std::optional<ImVec2> stackSize(Renderer& renderer, const luaui::Node& node, float maxWidth,
                                               std::optional<double> spacing);
 
@@ -321,8 +319,6 @@ Align stackAlign(const Node& node) {
     return align;
 }
 
-float renderStack(Renderer& renderer, const Node& node) { return renderStack(renderer, node, node.number("spacing")); }
-
 float renderStack(Renderer& renderer, const Node& node, std::optional<double> spacing) {
     return renderStack(renderer, node, spacing, StackFlow{});
 }
@@ -337,10 +333,6 @@ float renderStack(Renderer& renderer, const Node& node, std::optional<double> sp
     pass.justify();
     renderer.forEachChild(node, Renderer::Memo::Reuse, [&](const ChildRef& ref) { pass.child(ref); });
     return pass.finish();
-}
-
-std::optional<ImVec2> stackSize(Renderer& renderer, const Node& node, float maxWidth) {
-    return stackSize(renderer, node, maxWidth, node.number("spacing"));
 }
 
 std::optional<ImVec2> stackSize(Renderer& renderer, const Node& node, float maxWidth, std::optional<double> spacing) {

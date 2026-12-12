@@ -34,9 +34,6 @@ constexpr const char* anchorsKey = "imlui.anchors"; ///< { [element table] = its
 void pushRegistryTable(lua::State* state, const char* key);
 void pushRegistryTable(lua::State* state, const lua::Key& key);
 
-/// Pushes registry[key][info] (nil if absent).
-void pushPerType(lua::State* state, const lua::Key& key, const TypeInfo* info);
-
 /// __gc of an element's box: destroys its instance (in place, in the userdata).
 int instanceGc(lua::State* state);
 
@@ -81,6 +78,9 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info);
 module :private;
 
 namespace imlui::registry_detail {
+
+/// Pushes registry[key][info] (nil if absent).
+void pushPerType(lua::State* state, const lua::Key& key, const TypeInfo* info);
 
 namespace {
 

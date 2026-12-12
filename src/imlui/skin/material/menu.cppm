@@ -20,9 +20,6 @@ import imlui.widgets.menu;
 
 export namespace imlui::md {
 
-/// Push before BeginPopup/BeginMenu so the popup gets Material menu styling.
-void pushMenuStyle();
-void popMenuStyle();
 /// One menu row (controlHeight + 8dp, 48dp; 64dp with a `subText` line). Must be inside a popup/menu. Returns true
 /// when chosen. Every row is as wide as the widest (layout::claimWidth in the menu's shrink-to-fit box), so the menu
 /// shrinks back when its rows get shorter. Material has no checkmark column of its own: a checkable row shows its
@@ -54,6 +51,10 @@ void endAnchoredMenu();
 module :private;
 
 namespace imlui::md {
+
+/// Push before BeginPopup/BeginMenu so the popup gets Material menu styling.
+void pushMenuStyle();
+void popMenuStyle();
 
 namespace {
 

@@ -65,10 +65,6 @@ private:
     std::size_t m_last = 0;
 };
 
-/// The height of `lines` lines of the current font's text spaced by `advance` pixels: a line's height (the font
-/// size), plus `advance` for each line after the first.
-[[nodiscard]] float linesHeight(int lines, float advance);
-
 /// Text of several lines at the cursor, wrapped `wrapWidth` pixels wide (0: at line breaks only) whatever the layout
 /// box, its lines lineAdvance() apart: a tooltip's. In the current text color.
 void textBlock(std::string_view s, TextStyle style, float wrapWidth = 0.0f);
@@ -87,6 +83,10 @@ void icon(std::string_view name, float size = 24.0f, std::optional<Color> color 
 module :private;
 
 namespace imlui::text {
+
+/// The height of `lines` lines of the current font's text spaced by `advance` pixels: a line's height (the font
+/// size), plus `advance` for each line after the first.
+[[nodiscard]] float linesHeight(int lines, float advance);
 
 namespace {
 

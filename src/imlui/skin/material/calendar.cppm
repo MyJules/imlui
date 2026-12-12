@@ -59,14 +59,15 @@ struct PickerActions {
 /// "OK" at the right, "OK" disabled when not `okEnabled`.
 PickerActions pickerActions(const calendar::Locale& locale, float width, bool clear, bool okEnabled,
                             std::vector<PickerPart>& parts);
-/// The height of pickerActions().
-[[nodiscard]] float pickerActionsHeight(const calendar::Locale& locale);
 
 } // namespace imlui::md
 
 module :private;
 
 namespace imlui::md {
+
+/// The height of pickerActions().
+[[nodiscard]] float pickerActionsHeight(const calendar::Locale& locale);
 
 namespace {
 

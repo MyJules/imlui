@@ -44,8 +44,6 @@ void setPlatformSafeArea(SafeInsets insets);
 /// Replaces the platform's insets with `dp` (times dpiScale() at each frame) until called with nullopt: UI tests and
 /// previews of a phone's layout on a desktop.
 void injectSafeArea(std::optional<SafeInsets> dp);
-/// What injectSafeArea() set, in dp; nullopt while the platform's insets apply.
-[[nodiscard]] std::optional<SafeInsets> injectedSafeArea();
 /// Call right after ImGui::NewFrame() and keyboard::beginFrame(): insets the main viewport's work rect by the safe area
 /// (the injected insets, else the platform's), each pair of opposite insets shrunk to fit when the window is smaller
 /// than they are, and at the bottom by the on-screen keyboard where it reaches higher. Nothing while they are 0.
@@ -89,8 +87,6 @@ void fit(float& a, float& b, float extent) {
 void setPlatformSafeArea(SafeInsets insets) { platformInsets = insets; }
 
 void injectSafeArea(std::optional<SafeInsets> dp) { injected = dp; }
-
-std::optional<SafeInsets> injectedSafeArea() { return injected; }
 
 void applySafeArea() {
     if (!ImGui::GetCurrentContext()) return;

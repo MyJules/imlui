@@ -223,9 +223,6 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// tokenProblem(), is skipped.
 [[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides);
 
-/// The ButtonFill named `name`, or nullopt.
-[[nodiscard]] std::optional<ButtonFill> buttonFillFromName(std::string_view name);
-
 } // namespace imlui
 
 module :private;
@@ -387,12 +384,6 @@ SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> o
         if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, Scheme{})) it->set(base, *v);
     }
     return base;
-}
-
-std::optional<ButtonFill> buttonFillFromName(std::string_view name) {
-    if (name == buttonFillNames[0]) return ButtonFill::Filled;
-    if (name == buttonFillNames[1]) return ButtonFill::Outline;
-    return std::nullopt;
 }
 
 } // namespace imlui

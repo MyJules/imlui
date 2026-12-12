@@ -48,10 +48,6 @@ public:
     /// Records the child windows the current window began since it had `before` of them (DC.ChildWindows.Size): the
     /// windows ImGui opens inside a widget (a multiline input's).
     void noteChildWindowsSince(int before);
-    /// The windows noted (for tests).
-    [[nodiscard]] std::vector<ImGuiID> ids() const;
-    /// How many things were noted (for tests).
-    [[nodiscard]] std::size_t size() const;
 
     /// What was noted: a window (`window`), a table (`key`), or a storage entry (`key` in `window`'s storage).
     enum class Kind : std::uint8_t { Window, Table, Storage };
@@ -164,15 +160,6 @@ void Owner::noteChildWindowsSince(int before) {
     for (int i = std::max(0, before); i < children.Size; ++i)
         add({Kind::Window, children[i]->ID, 0});
 }
-
-std::vector<ImGuiID> Owner::ids() const {
-    std::vector<ImGuiID> out;
-    for (const Item& item : m_items)
-        if (item.kind == Kind::Window) out.push_back(item.window);
-    return out;
-}
-
-std::size_t Owner::size() const { return m_items.size(); }
 
 Scope::Scope(Owner& owner) : m_previous{current} { current = &owner; }
 Scope::~Scope() { current = m_previous; }
