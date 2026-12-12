@@ -114,6 +114,7 @@ public:
     bool navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                             std::string_view badge, float width) const override;
     [[nodiscard]] ImVec2 navigationRailItemSize(float width) const override;
+    [[nodiscard]] ImVec2 navigationRailItemSize(float width, std::string_view label) const override;
     bool beginModalDrawer(const char* id, bool* open, float width) const override;
     void endModalDrawer() const override;
     bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
@@ -482,6 +483,10 @@ bool MaterialSkin::navigationRailItem(const char* id, std::string_view iconName,
 ImVec2 MaterialSkin::navigationRailItemSize(float width) const {
     const TokenScope scope{tokens(), look()};
     return md::navigationRailItemSize(width);
+}
+ImVec2 MaterialSkin::navigationRailItemSize(float width, std::string_view label) const {
+    const TokenScope scope{tokens(), look()};
+    return md::navigationRailItemSize(width, label);
 }
 bool MaterialSkin::beginModalDrawer(const char* id, bool* open, float width) const {
     const TokenScope scope{tokens(), look()};

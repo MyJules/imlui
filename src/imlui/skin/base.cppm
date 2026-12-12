@@ -149,6 +149,12 @@ public:
     virtual bool navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                                     std::string_view badge, float width) const = 0;
     [[nodiscard]] virtual ImVec2 navigationRailItemSize(float width) const = 0;
+    /// The size of navigationRailItem() with `label`: taller where the skin wraps a long label to a second line.
+    /// Default: navigationRailItemSize(width), a skin that keeps every label on one line.
+    [[nodiscard]] virtual ImVec2 navigationRailItemSize(float width, std::string_view label) const {
+        (void)label;
+        return navigationRailItemSize(width);
+    }
     virtual bool beginModalDrawer(const char* id, bool* open, float width) const = 0;
     virtual void endModalDrawer() const = 0;
 

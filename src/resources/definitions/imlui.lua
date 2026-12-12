@@ -73,6 +73,7 @@ ui = {}
 ---@field enabled? boolean
 ---@field tooltip? string
 ---@field tooltipAppearance? "normal"|"inverted" The tooltip's look: `"inverted"` is dark in both themes under design "fluent" (Material's tooltip is already inverse).
+---@field contextMenu? Element A `Menu` opened at the pointer by a right click, a long press, or the Menu key or Shift+F10 on the focused element (visual elements only).
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field focus fun(self: Self) Gives the keyboard focus to the element, or to the first control inside it, on the next frame it shows.
@@ -151,6 +152,7 @@ ui = {}
 ---@field enabled? boolean|(fun(self: Self): boolean?)|Binding
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
 ---@field tooltipAppearance? "normal"|"inverted"|(fun(self: Self): string?)|Binding `"normal"` (default) or `"inverted"`: Fluent 2's inverted tooltip, dark in both themes (Material's plain tooltip is already the inverse surface and draws both alike).
+---@field contextMenu? Element *Raw.* A `Menu { ... }` opened at the pointer by a right click, a long press of a finger, or the Menu key or Shift+F10 while the focus is on the element (visual elements only; the innermost wins).
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).

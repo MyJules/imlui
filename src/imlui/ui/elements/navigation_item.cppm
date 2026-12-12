@@ -106,7 +106,7 @@ std::optional<ImVec2> NavigationItem::intrinsicSize(const Frame& frame, float ma
     const NavigationScope::Context& context = NavigationScope::current();
     switch (context.style) {
     case NavigationScope::Style::Bar: return skin().navigationBarItemSize(context.itemWidth);
-    case NavigationScope::Style::Rail: return skin().navigationRailItemSize(context.itemWidth);
+    case NavigationScope::Style::Rail: return skin().navigationRailItemSize(context.itemWidth, m_text);
     case NavigationScope::Style::Drawer: break;
     }
     return skin().navigationItemSize(frame.widthIn(maxWidth));

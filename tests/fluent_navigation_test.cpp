@@ -9,6 +9,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.draw.primitives;
 import imlui.lua.errors;
 import imlui.skin.fluent.colors;
 import imlui.skin;
@@ -133,6 +134,51 @@ TEST_F(FluentNavigationTest, DestinationSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(84));
     EXPECT_FLOAT_EQ(skin().navigationRailItemSize(80).y, dp(60 + 48));
     EXPECT_FLOAT_EQ(skin().navigationBarItemSize(100).y, dp(80));
+    expectNoErrors();
+}
+
+// A short label under an icon: broken at spaces into the lines asked for, a word too long for a line cut, the rest of a
+// label too long for the last line cut with an ellipsis.
+TEST_F(FluentNavigationTest, WrapLinesBreaksAtSpacesAndCutsTheLastLine) {
+    inFrame([] {
+        constexpr TextStyle style = TextStyle::LabelMedium;
+        const float width = draw::measure(style, "Dates &").x + 1.0f;
+        EXPECT_TRUE(draw::wrapLines(style, "", width, 2).empty());
+        EXPECT_EQ(draw::wrapLines(style, "Dates", width, 2), (std::vector<std::string>{"Dates"}));
+        EXPECT_EQ(draw::wrapLines(style, "Dates & colors", width, 2), (std::vector<std::string>{"Dates &", "colors"}));
+        EXPECT_EQ(draw::wrapLines(style, "Dates & colors", width, 1),
+                  (std::vector<std::string>{draw::fitText(style, "Dates & colors", width)}));
+        const auto three = draw::wrapLines(style, "Dates & colors and more of them", width, 2);
+        ASSERT_EQ(three.size(), 2u);
+        EXPECT_EQ(three[0], "Dates &");
+        EXPECT_TRUE(three[1].ends_with(draw::ellipsis(style))) << three[1];
+        EXPECT_LE(draw::measure(style, three[1]).x, width);
+        const auto word = draw::wrapLines(style, "Supercalifragilistic word", width, 2);
+        ASSERT_EQ(word.size(), 2u);
+        EXPECT_TRUE(word[0].ends_with(draw::ellipsis(style))) << word[0];
+        EXPECT_EQ(word[1], "word");
+    });
+}
+
+// Under both designs a rail destination's label too wide for it wraps to a second line, the destination a line taller,
+// and no taller for a label longer still (its second line is cut); a short label keeps the one-line height.
+TEST_F(FluentNavigationTest, ARailDestinationWrapsALongLabelUnderBothDesigns) {
+    for (const std::string_view design : {"fluent", "material"}) {
+        run(std::format(R"(theme {{ design = "{}" }})", design));
+        ASSERT_TRUE(applyPendingTheme());
+        ASSERT_EQ(skin().name(), design);
+        inFrame([design] {
+            const float width = dp(80);
+            const float one = skin().navigationRailItemSize(width).y;
+            EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "Home").y, one) << design;
+            EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "").y, one) << design;
+            const float two = skin().navigationRailItemSize(width, "Dates & colors and things").y;
+            EXPECT_GT(two, one) << design;
+            EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "Dates & colors and many more things than that").y,
+                            two)
+                << design;
+        });
+    }
     expectNoErrors();
 }
 

@@ -10,7 +10,7 @@ way your own elements are written: see [Registering C++ types](extending.md) (wh
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `tooltipAppearance`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `tooltipAppearance`, `contextMenu`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -54,7 +54,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
 - Any prop can be a plain value, a binding function or a `bind(...)`
   ([property values](lua-api.md#property-values)). A binding that returns `nil` resets the prop to its default.
 - Props marked *raw* aren't C++ properties: the element reads them straight from its table while rendering
-  (sizes, element-valued props, a few presence checks). They take the same three forms, except `menu` (the
+  (sizes, element-valued props, a few presence checks). They take the same three forms, except `menu` and `contextMenu` (the
   `Menu` itself, never a binding) and `RadioButton`'s and `MenuItem`'s `group` (read once, on the Lua side). The editor's
   [Lua definitions](extending.md#editor-support-lua-definitions) know them too.
 - Signal handlers get `self` first: `onToggled = function(self, checked) ... end`. A handler runs after the prop
@@ -91,6 +91,7 @@ drag and drop and their handlers for the visual ones only).
 | `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoverChanged`: see [Drag and drop](#drag-and-drop). |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None for an empty text (a binding that returns `nil` or `""`) or inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
+| `contextMenu` | `Menu` | — | *Raw.* A [`Menu`](#menubar-menu-menuitem) opened at the pointer by a right click on the element, a long press of a finger (0.5s, without moving), or the Menu key or Shift+F10 while the keyboard focus is on the element or inside it (under the focused item). Visual elements only; see [`contextMenu`](#contextmenu). |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
@@ -447,6 +448,37 @@ Only the elements whose table lists `width` / `height` read them. `Window`'s `wi
 `Button` and `IconButton` take `menu = Menu { ... }` (*raw*): clicking the button opens the menu's children as an
 anchored Material dropdown (at least 112dp wide) under the button. The `Menu`'s own `visible = false` keeps it from
 opening (and closes it while open); its `enabled = false` disables every item in it. See [Menu](#menubar-menu-menuitem).
+
+### `contextMenu`
+
+Every visual element takes `contextMenu = Menu { ... }` (*raw*): the same `Menu` (`MenuItem`s, `Divider`s, submenus,
+a `Repeater` of items) as a popup at the pointer, drawn by the design's menu. It opens on
+
+- a **right click** on the element (on its release, as desktop context menus do);
+- a **long press** of a finger on it: held 0.5s without moving past the touch slop (8dp). What the finger pressed
+  lets go, so lifting it neither clicks nor picks an item;
+- the **Menu key or Shift+F10** while the keyboard focus (shown, after Tab or the arrow keys) is on the element or
+  on a control inside it: the menu opens under the focused item and takes the focus, so the arrow keys and Enter
+  choose an item.
+
+The **innermost** element with a menu under the pointer (or around the focus) opens its own; its ancestors' stay shut.
+A row of a `ListView` or a `Repeater` delegate has its own (built with the row, so its items see the row's data). An
+element doesn't track anything for it until it has one (its table's stamp says so): an element without one costs
+nothing. Not on a disabled element, or one inside an exiting element. Like `menu`, the `Menu`'s own
+`visible = false` keeps it shut, and `enabled = false` disables its items. Escape or a click elsewhere closes it.
+
+```lua
+ListView { model = function() return files.items end, delegate = function(file)
+    return ListItem { file.name, contextMenu = Menu {
+        MenuItem { "Open", onTriggered = function() files.open(file) end },
+        MenuItem { "Rename", onTriggered = function() files.rename(file) end },
+        Divider {},
+        MenuItem { "Delete", onTriggered = function() files.delete(file) end } } }
+end }
+```
+
+A `selectable` [Text](#text--label)'s right click is its own: its `menu` (or the default Copy / Select all), and without a
+`menu`, its `contextMenu` in place of the default one.
 
 ### Stacking containers
 
@@ -1544,6 +1576,11 @@ A navigation destination. It takes the look of the navigation container it's ren
 - **in a `NavigationBar`** (and a `NavigationSuite`'s bar layout): a bar destination, an 80dp tall cell with a 24dp icon in a 64x32dp pill indicator and a
   `labelMedium` label below;
 - **in a `NavigationRail`** (and a `NavigationSuite`'s rail layout): a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
+  A label too long for the rail's width wraps to a **second line**, centred, at the spaces (a word longer than the
+  line is cut), and the destination grows by that line; past two lines the rest is cut with an ellipsis. Both designs
+  do this: Material 3's rail allows two-line labels, and Fluent 2's vertical nav items stack a short caption under the
+  icon the same way (Fluent breaks the lines by its bold selected label, so a label doesn't reflow when chosen). A bar
+  destination keeps one line, cut with an ellipsis.
 
 In a bar or rail the indicator is `secondaryContainer` when selected, the icon `onSecondaryContainer` (selected) or
 `onSurfaceVariant`, the label `onSurface` (selected) or `onSurfaceVariant`, and the hover and press layer sits on
@@ -1798,7 +1835,7 @@ ApplicationWindow { menuBar = MenuBar {
 | `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
 | `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
 | `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
-| `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. |
+| `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. Unset, a common [`contextMenu`](#contextmenu) replaces the default one. |
 | `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill or fill-minus width takes a share of a `Row` like any fill. |
 
 **Signals:** `onLinkClicked(self, link)`: a link in the text was clicked, or chosen with Space or Enter.

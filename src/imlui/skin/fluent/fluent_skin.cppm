@@ -164,6 +164,7 @@ public:
     bool navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                             std::string_view badge, float width) const override;
     [[nodiscard]] ImVec2 navigationRailItemSize(float width) const override;
+    [[nodiscard]] ImVec2 navigationRailItemSize(float width, std::string_view label) const override;
     bool beginModalDrawer(const char* id, bool* open, float width) const override;
     void endModalDrawer() const override;
     [[nodiscard]] Color navigationBarColor() const override;
@@ -347,6 +348,9 @@ bool FluentSkin::navigationRailItem(const char* id, std::string_view iconName, s
     return fluent::navigationRailItem(look(), id, iconName, label, selected, badge, width);
 }
 ImVec2 FluentSkin::navigationRailItemSize(float width) const { return fluent::navigationRailItemSize(look(), width); }
+ImVec2 FluentSkin::navigationRailItemSize(float width, std::string_view label) const {
+    return fluent::navigationRailItemSize(look(), width, label);
+}
 bool FluentSkin::beginModalDrawer(const char* id, bool* open, float width) const {
     return fluent::beginModalDrawer(look(), id, open, width);
 }

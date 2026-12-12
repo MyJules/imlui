@@ -21,6 +21,8 @@ import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_info;
 import imlui.types.type_builder;
+import imlui.ui.context_menu;
+import imlui.lua.node;
 import imlui.ui.enum_names;
 import imlui.ui.text_span;
 import imlui.runtime.layout_box;
@@ -329,10 +331,21 @@ void Text::drawRich(Frame& frame, const text::RichText::Options& options) {
 
 void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
     Rich& r = *m_rich;
-    if (openAt) r.menuAt = *openAt;
-    const lua::Type menu = frame.node().pushRaw("menu");
+    if (openAt) {
+        r.menuAt = *openAt;
+        // Its own: the common contextMenu of this element (the renderer's wrapper) and its ancestors' stay shut.
+        context_menu::claim(ImGui::GetFrameCount());
+    }
+    lua::Type menu = frame.node().pushRaw("menu");
     const bool off = menu == lua::Type::Boolean && !lua::toboolean(frame.node().state(), -1);
     lua::pop(frame.node().state());
+    // No `menu`: the common contextMenu, if it has one, in place of the default Copy / Select all.
+    const lua::Key* prop = &luaui::keys::menu;
+    if (menu == lua::Type::Nil) {
+        menu = frame.node().pushRaw(luaui::keys::contextMenu);
+        lua::pop(frame.node().state());
+        prop = &luaui::keys::contextMenu;
+    }
     r.menuOpen = false;
     if (off) return;
     if (menu == lua::Type::Table) {
@@ -340,7 +353,7 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
         ImGuiContext& g = *ImGui::GetCurrentContext();
         const auto item = g.LastItemData;
         g.LastItemData.Rect = {r.menuAt, r.menuAt};
-        frame.attachMenu(openAt.has_value());
+        frame.attachMenu(openAt.has_value(), *prop);
         g.LastItemData = item;
         if (m_rich) m_rich->menuOpen = ImGui::IsPopupOpen("##menu");
         return;

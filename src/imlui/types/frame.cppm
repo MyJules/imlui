@@ -184,9 +184,9 @@ public:
     /// Renders the element held by prop `key` at the cursor. False when there is none or it's hidden.
     bool renderElementProp(const char* key);
 
-    /// The `menu` prop (a Menu element) as a popup anchored to the last item: opens it when `clicked`, and
-    /// renders it while it's open. Call it right after the widget that opens it.
-    void attachMenu(bool clicked);
+    /// The `menu` prop (a Menu element; `prop`: another field holding one) as a popup anchored to the last item: opens
+    /// it when `clicked`, and renders it while it's open. Call it right after the widget that opens it.
+    void attachMenu(bool clicked, const lua::Key& prop = luaui::keys::menu);
 
     // ---- common props
 
@@ -359,7 +359,7 @@ bool Frame::renderElementProp(const char* key) {
     return rendered;
 }
 
-void Frame::attachMenu(bool clicked) { m_renderer.attachMenu(m_node, clicked); }
+void Frame::attachMenu(bool clicked, const lua::Key& prop) { m_renderer.attachMenu(m_node, clicked, prop); }
 
 float Frame::size(const char* key) const {
     const float v = sizeProp(m_node, key);

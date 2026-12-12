@@ -224,8 +224,9 @@ public:
     virtual bool renderUnseen(lua::State* state, int idx) = 0;
     /// Renders every child of `node` in order (inline containers spliced in, hidden children skipped).
     virtual void renderChildren(const luaui::Node& node) = 0;
-    /// Pops up `node.menu` (a Menu element) anchored to the last item when `clicked`; renders it while open.
-    virtual void attachMenu(const luaui::Node& node, bool clicked) = 0;
+    /// Pops up the Menu element in `node`'s field `prop` (`menu`, or a selectable Text's `contextMenu`) anchored to the
+    /// last item when `clicked`; renders it while open.
+    virtual void attachMenu(const luaui::Node& node, bool clicked, const lua::Key& prop) = 0;
     /// The stack layout (imlui.ui.stack_layout): renders the children of `node` top to bottom with the gap
     /// `spacing` (dp), placed by its `align`; returns the right edge (screen x) of the widest visual child.
     virtual float renderStack(const luaui::Node& node, std::optional<double> spacing) = 0;

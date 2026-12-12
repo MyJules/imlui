@@ -32,6 +32,8 @@ inline const lua::Key visible{"visible"};
 inline const lua::Key enabled{"enabled"};
 inline const lua::Key tooltip{"tooltip"};
 inline const lua::Key tooltipAppearance{"tooltipAppearance"};
+inline const lua::Key menu{"menu"};
+inline const lua::Key contextMenu{"contextMenu"};
 inline const lua::Key width{"width"};
 inline const lua::Key height{"height"};
 inline const lua::Key fillWidth{"fillWidth"};
