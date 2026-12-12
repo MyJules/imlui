@@ -239,7 +239,8 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const Layout& l,
     const bool years = st.view == CalendarView::Years;
     const int count = years ? yearsShown : 12;
     const float cellW = l.w / static_cast<float>(viewColumns);
-    const float cellH = (l.size.y - l.headerH) / static_cast<float>(count / viewColumns);
+    const int rows = count / viewColumns; // whole rows: count is a multiple of viewColumns
+    const float cellH = (l.size.y - l.headerH) / static_cast<float>(rows);
     const Month shownMonth = st.month;
     const int year = static_cast<int>(shownMonth.year()), firstYear = st.firstYear;
     const bool hasCurrent = !years || (year >= firstYear && year < firstYear + count);
@@ -253,8 +254,8 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const Layout& l,
         const bool allowed = years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m);
         const std::string label = years ? std::format("{}", y) : o.locale->monthsShort[static_cast<std::size_t>(i)];
 
-        const ImVec2 at{p.x + static_cast<float>(i % viewColumns) * cellW,
-                        p.y + static_cast<float>(i / viewColumns) * cellH};
+        const int column = i % viewColumns, row = i / viewColumns;
+        const ImVec2 at{p.x + static_cast<float>(column) * cellW, p.y + static_cast<float>(row) * cellH};
         ImGui::SetCursorScreenPos(at);
         ImGui::PushID(i);
         const bool clicked = widgets::viewButton(st, hasCurrent ? selected : i == 0, allowed, {cellW, cellH});
