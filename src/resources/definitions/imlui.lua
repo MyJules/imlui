@@ -6,7 +6,9 @@
 -- Hand-written: keep it in step with the prelude (lua_definitions_test.cpp checks that every `ui` member is here, or,
 -- for `connect` and the element constructors, which depend on the registered types, in the generated types.lua).
 
----The `ui` table: everything below, plus the element constructors (types.lua). Its members are also free names.
+---`ui`, imlui's namespace: everything below, plus the element constructors (types.lua). Its members are also free
+---names, the same values, unless the app has a name of its own that hides one (a C++ singleton): `ui.x` is always
+---imlui's.
 ---@class ui
 ui = {}
 

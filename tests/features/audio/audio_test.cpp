@@ -872,17 +872,19 @@ TEST(AudioPlayerTransport, TheFeatureListsItForTheKit) {
 // (the feature's would hide the app's, or the app's replace the feature's), and the feature keeps working. A name of a
 // feature the program doesn't link (the charts' Plot: this program links audio alone) is the app's to take, and its
 // scripts reach the app's type, not the "isn't linked" stub.
-TEST(AudioFeatureNames, AnAppsTypeOrSingletonOfALinkedFeaturesNameIsRefused) {
+TEST(AudioFeatureNames, AnAppsSingletonHidesALinkedFeaturesNameButNotUi) {
     class Mixer final : public ScriptObject {
     public:
-        static void declare(TypeBuilder<Mixer>&) {}
+        static void declare(TypeBuilder<Mixer>& t) { t.method("level", &Mixer::level); }
+        [[nodiscard]] int level() const { return 7; }
     } mixer;
     class AppBox final : public Element {
     public:
         static void declare(TypeBuilder<AppBox>&) {}
         void render(Frame&) override {}
     };
-    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    // A dev build (the whole debug library) says once that the app's name hides the feature's.
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true, .fullDebug = true}};
     const auto refusal = [](auto&& registration) -> std::string {
         try {
             registration();
@@ -891,16 +893,26 @@ TEST(AudioFeatureNames, AnAppsTypeOrSingletonOfALinkedFeaturesNameIsRefused) {
         }
         return "";
     };
-    EXPECT_EQ(refusal([&] { h.types().registerSingleton("audio", mixer); }),
-              "registerSingleton(\"audio\"): audio is the audio feature's, which this program links (FEATURES audio): "
-              "give yours another name, or leave audio out of the program's FEATURES");
-    EXPECT_NE(refusal([&] { h.registerType<AppBox>("AudioPlayer"); }).find("AudioPlayer is the audio feature's"),
-              std::string::npos);
-    EXPECT_NE(refusal([&] { h.types().registerSingleton("playSound", mixer); }).find("the audio feature's"),
-              std::string::npos);
+    // A singleton of a linked feature's name is allowed; an element type isn't (one set of type names).
+    EXPECT_EQ(refusal([&] { h.types().registerSingleton("audio", mixer); }), "");
+    EXPECT_EQ(refusal([&] { h.registerType<AppBox>("AudioPlayer"); }),
+              "registerType(\"AudioPlayer\"): AudioPlayer is the audio feature's, which this program links (FEATURES "
+              "audio): element types share one set of names, so give yours another name, or leave audio out of the "
+              "program's FEATURES");
     EXPECT_EQ(refusal([&] { h.registerType<AppBox>("Plot"); }), "");
+    h.reload();
     EXPECT_EQ(h.run(R"(
-        assert(type(playSound) == "function" and type(audio.outputs) == "function", "the feature's names are gone")
+        local native = require("imlui").native
+        local logged, log = {}, native.log
+        native.log = function(level, msg) logged[#logged + 1] = level .. ": " .. msg end
+        assert(audio:level() == 7, "the bare name isn't the app's")
+        assert(audio:level() == 7)
+        native.log = log
+        assert(type(ui.audio.outputs) == "function", "ui.audio isn't the feature's")
+        assert(type(playSound) == "function", "the feature's other names are gone")
+        assert(#logged == 1, "warned " .. #logged .. " times")
+        assert(logged[1] == "warn: audio (the app's) hides imlui's audio (the audio feature): scripts reach imlui's "
+            .. "as ui.audio", logged[1])
         local p = Plot { }
         assert(p.__type == "Plot", "the app's Plot isn't reached")
     )"),

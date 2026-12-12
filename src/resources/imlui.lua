@@ -72,7 +72,19 @@ end
 local typesOk, types = pcall(require, "imlui.types")
 if not typesOk then types = nil end
 
-local ui = {}
+-- Two tables. `publicUi` is imlui's namespace, the `ui` scripts see (docs/lua-api.md, "Names"): a plain table, so a
+-- script's `ui.Text` is a read of tables only, as is a free name's lookup. `ui` here, which the parts get and
+-- require("imlui") returns, holds the DSL's internals (the members named `__...`: ui.__load, ui.__tick, ...) and
+-- reads everything else from publicUi (__index, a table). Writing a member that isn't an internal goes to publicUi
+-- (__newindex: a function, run for writes only, never for reads); writing an internal stays here, out of scripts'
+-- sight. The engine and the testing kit read the internals from require("imlui").
+local publicUi = {}
+local ui = setmetatable({}, {
+    __index = publicUi,
+    __newindex = function(t, k, v)
+        if type(k) == "string" and k:sub(1, 2) == "__" then rawset(t, k, v) else publicUi[k] = v end
+    end,
+})
 ui.native = native
 
 -------------------------------------------------------------------------------
@@ -100,7 +112,7 @@ ui.native = native
 -- imlui:/imlui/_dsl/elements.lua, and loading one marks it for hot reload like this file), but not loaded through
 -- require: package.loaded holds none of them, so a script can't reach the DSL's internals with require, and each Lua
 -- state (a hot reload makes a new one) runs them anew.
-local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex }
+local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex, publicUi = publicUi }
 
 local function runModule(module)
     local tried = {}
@@ -149,16 +161,22 @@ local function notLinked(name, feature, level)
         .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
 end
 -- A stub stands for a function (`notify`) or a table (`audio`): calling it, or reading or setting a field of it, raises.
--- None for a name the app has made its own: a global set before this file runs (its C++ singletons are, by
--- registerSingleton) or an element type it registered (registerType), which scripts would otherwise find behind the
--- stub (ui comes first in their lookup). A linked feature's names can't be the app's: the registry refuses them.
+-- Every unlinked name has one in ui, imlui's namespace, so `ui.DatePicker` says what to add. A name the app has made its
+-- own still reaches the app's, by the scripts' lookup order (the app's names before ui: dsl.appTypes' comment): a
+-- global (its C++ singletons, by registerSingleton) by itself, an element type it registered (registerType), which
+-- isn't a global, through dsl.appTypes. A linked feature's element type names can't be the app's: the registry refuses
+-- them; a linked feature's other names can, and the app's then hides it for the bare name (said once in a dev build).
+local appTypes, stubs, featureOfName = dsl.appTypes, dsl.stubs, dsl.featureOfName
 for name, feature in pairs(featureOf) do
-    if ui[name] == nil and rawget(_G, name) == nil and not (types ~= nil and types.isType(name)) then
+    featureOfName[name] = feature
+    if ui[name] == nil then
+        stubs[name] = true
         ui[name] = setmetatable({}, {
             __call = function() notLinked(name, feature, 2) end,
             __index = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
             __newindex = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
         })
+        if types ~= nil and types.isType(name) then appTypes[name] = true end
     end
 end
 

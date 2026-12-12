@@ -989,7 +989,7 @@ TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
     EXPECT_EQ(h.run(R"(
         local missing, linked, featureOf = {}, {}, ui.native.featureNames()
         for _, name in ipairs(features()) do linked[name] = true end
-        for k in pairs(ui) do
+        for k in pairs(getmetatable(ui).__index) do -- the members scripts see (imlui.lua's publicUi)
             if type(k) == "string" and not k:match("^__") and not (featureOf[k] and not linked[featureOf[k]]) then
                 local defined = __definitions:find("\nui%." .. k .. " = ") or __definitions:find("\nfunction ui%." .. k .. "%(")
                 if not defined then missing[#missing + 1] = k end

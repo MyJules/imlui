@@ -103,9 +103,8 @@
 #
 #     The Lua names program <target> makes its own in C++ (its singletons, element types and globals: `audio` in an app
 #     with its own audio object) that are also a feature's NAMES: the build's check of its scripts (below) doesn't take
-#     a use of one for the feature's. A name of a feature <target> links is an error (at the end of its directory): the
-#     feature's would hide or replace the app's (registerSingleton and registerType refuse it at run time too). Sets
-#     <target>'s property IMLUI_OWN_NAMES. imlui_add_app calls it with its OWN_NAMES.
+#     a use of one for the feature's. One of a feature <target> links is allowed: scripts' bare name is the app's, and
+#     `ui.<name>` the feature's. Sets <target>'s property IMLUI_OWN_NAMES. imlui_add_app calls it with its OWN_NAMES.
 #
 #   The check of an app's scripts: for each resource manifest a program adds (imlui_add_resources) outside imlui's own
 #   build, a build step (imlui_rc --check-features, re-run when a script changes) reads its Lua scripts for the NAMES of
@@ -548,25 +547,6 @@ function(imlui_set_own_names target)
         endif()
     endforeach()
     set_property(TARGET ${target} APPEND PROPERTY IMLUI_OWN_NAMES ${ARGN})
-    # Checked against its features once they are final.
-    get_property(deferred TARGET ${target} PROPERTY _IMLUI_OWN_NAMES_DEFERRED)
-    if(NOT deferred)
-        set_property(TARGET ${target} PROPERTY _IMLUI_OWN_NAMES_DEFERRED ON)
-        cmake_language(EVAL CODE "cmake_language(DEFER CALL _imlui_check_own_names [[${target}]])")
-    endif()
-endfunction()
-
-# The end of <target>'s directory: none of its OWN_NAMES may be a name of a feature it links.
-function(_imlui_check_own_names target)
-    get_target_property(features ${target} IMLUI_FEATURES)
-    get_target_property(own ${target} IMLUI_OWN_NAMES)
-    foreach(name IN LISTS own)
-        get_property(feature GLOBAL PROPERTY _IMLUI_FEATURE_OF_NAME_${name})
-        if(feature AND feature IN_LIST features)
-            message(FATAL_ERROR "${target}: OWN_NAMES ${name} is the ${feature} feature's, which ${target} links: "
-                                "give yours another name, or leave ${feature} out of its FEATURES")
-        endif()
-    endforeach()
 endfunction()
 
 # -------------------------------------------------------------------------------------- the check of an app's scripts

@@ -22,12 +22,15 @@ A free name `x` in a script is looked up in this order:
 
 1. **Globals the scripts assigned**: `count = 0` at a script's top level (or in any function it runs) sets a global
    in `ui.env`, shared by all scripts, and it wins over everything below, `ui.*` names included.
-2. **`ui.x`**: everything on this page, plus the built-in element constructors. `ui` itself is also available.
-3. **Lua globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ..., and the
-   [C++ singletons](extending.md#singletons) the app registered (for example `backend`).
-4. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
+2. **The app's names**: the [C++ singletons](extending.md#singletons) the app registered (for example `backend`) and
+   any other global its C++ set, and an element type it registered under the name of a feature its program doesn't
+   link. See [Names](#names).
+3. **`ui.x`**: everything on this page, plus the built-in element constructors, the linked
+   [features](features.md)' names, and an "isn't linked" error for the others. `ui` itself is also available.
+4. **Lua's own globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ....
+5. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
    style (see [Element ids](#element-ids)).
-5. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
+6. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
    from C++ work without any Lua changes. For a [registered C++ type](extending.md) it's a typed constructor.
    The constructor stays below the ids: a name read before an element registers it as an id (a binding that runs
    before a `Loader` builds `Card { id = "Details" }`) is the id from then on, not stuck as a constructor.
@@ -36,6 +39,37 @@ A free name `x` in a script is looked up in this order:
 TextField { id = "nameField", label = "Name", text = "" },
 Text { text = function() return "Hello, " .. nameField.text end },
 ```
+
+### Names
+
+`ui` is imlui's namespace: what this page lists, the element constructors, the names of the
+[features](features.md) the program links, and for those it doesn't, a stand-in that raises "the X feature isn't
+linked: add it to the program's FEATURES". A script's free names are those same members (`Text` is `ui.Text`), with
+one difference: **the app's own names come first**. A C++ singleton the app registers under a name imlui also uses
+is what the bare name means in every script, and `ui.<name>` stays imlui's:
+
+```lua
+-- The app registered its own `audio` object (registerSingleton("audio", mixer)) and links FEATURES audio.
+audio:switchOutput("Speakers")    -- the app's
+ui.audio.volume = 0.5             -- the audio feature's
+ui.playSound("click.wav")         -- ui.x is always imlui's
+```
+
+A dev build says so once per name, in the log:
+
+```
+audio (the app's) hides imlui's audio (the audio feature): scripts reach imlui's as ui.audio
+```
+
+The name of a feature the program doesn't link isn't reported: there the app's is the only one (`audio` in an app
+without `FEATURES audio`). Element types are different: an element table is built by its type's name, so there is
+one type per name. An app's `registerType` under a linked feature's element name (`Plot` with `FEATURES charts`)
+throws; under a built-in's, it replaces the built-in for every script, as it always has. The build's check of the
+scripts ([features](features.md#the-build-checks-the-scripts)) needs the app's names that are also a feature's
+(`OWN_NAMES`), since it doesn't see C++.
+
+`ui` as a script sees it holds no internals: the members whose names start with two underscores (`ui.__load`,
+`ui.__tick`, ...) are the engine's and the testing kit's, which get the whole DSL table from `require("imlui")`.
 
 ### Element ids
 

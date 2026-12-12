@@ -161,8 +161,9 @@ struct LinkedFeature {
 
 /// Registers every linked feature's element types (LinkedFeature::registerTypes) with `types`: where a program's
 /// registry gets the built-in ones (the engine, the test harnesses), after them. Then reserves the linked features'
-/// Lua names (TypeRegistry::reserveName): an app's registerType or registerSingleton of one throws, naming the feature.
-/// A name of a feature the program doesn't link stays the app's to take.
+/// Lua names (TypeRegistry::reserveName): an app's registerType of one throws, naming the feature (an app's singleton of
+/// one is allowed: scripts' bare name is the app's, `ui.<name>` the feature's). A name of a feature the program doesn't
+/// link stays the app's to take.
 void registerLinkedFeatureTypes(TypeRegistry& types);
 
 /// The Lua names and permissions of every feature the build declared (imlui_feature's NAMES, imlui_feature_permission),

@@ -6,6 +6,7 @@
 local ui, dsl = ...
 if type(dsl) ~= "table" then error("imlui._dsl.elements is a part of the DSL, not a module: require \"imlui\"", 2) end
 local native, debug, types, lastIndex = dsl.native, dsl.debug, dsl.types, dsl.lastIndex
+local publicUi = dsl.publicUi -- ui without the DSL's internals: what scripts see (imlui.lua)
 
 -------------------------------------------------------------------------------
 -- Element ids and their scopes
@@ -324,7 +325,7 @@ function ui.checkId(id)
         what = "the ui table 'ui'"
     elseif ui.env ~= nil and rawget(ui.env, id) ~= nil then
         what = "script global '" .. id .. "'"
-    elseif rawget(ui, id) ~= nil then
+    elseif rawget(publicUi, id) ~= nil then
         what = "ui member 'ui." .. id .. "'"
     elseif _G[id] ~= nil then
         what = "Lua global '" .. id .. "'"
