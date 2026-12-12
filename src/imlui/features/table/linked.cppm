@@ -33,8 +33,9 @@ inline constexpr LinkedFeature linkedFeature{
     .mount = &mount,
     .registerTypes = &registerTypes,
     .controls = &controls,
-    .sampleElements = R"(Table { id = "k_Table", columns = { "A", "B" }, rows = { { "a", 1 }, { "b", 2 } }, height = 100 },)"
-                      R"(TreeNode { id = "k_TreeNode", text = "Tree", Text { "leaf" } },)",
+    .sampleElements =
+        R"(Table { id = "k_Table", columns = { "A", "B" }, rows = { { "a", 1 }, { "b", 2 } }, height = 100 },)"
+        R"(TreeNode { id = "k_TreeNode", text = "Tree", Text { "leaf" } },)",
 };
 
 } // namespace imlui::table

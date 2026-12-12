@@ -878,8 +878,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
 - **States** (`States`, `Dialogs`, `Menus`, `Overlays`): each control hovered, pressed, clicked, focused by Tab and
   disabled under the mouse, checked and not, in light and dark, through ImGui's input events; dialogs and drawers
   closed, opening, open and closed by Escape; a menu bar's menu with its submenus, an anchored menu; snackbars (one's
-  action hovered and pressed), tooltips (shown, their button hovered past ImGui's delay, in each appearance), table
-  cells, a broken image, dock tabs in each state and a floating dock frame.
+  action hovered and pressed), tooltips (shown, their button hovered past ImGui's delay, in each appearance) and
+  a broken image (the table's cells and the dock tabs and frame are their features' controls, drawn in every check).
 - **ChromeQueries**: every chrome query, the tokens and `drawOutset()` give finite, non-negative sizes and colors in
   range, in light and dark, at each preset.
 - **Icons** (and the end of every check): each name `Skin::iconNames()` lists is in the skin's own pack (its design's

@@ -1,5 +1,5 @@
-// The docking feature through the headless frame harness: DockSpace builds its `layout` into dock nodes of the right sizes,
-// Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
+// The docking feature through the headless frame harness: DockSpace builds its `layout` into dock nodes of the right
+// sizes, Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
 // its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
 // layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported, taken over by

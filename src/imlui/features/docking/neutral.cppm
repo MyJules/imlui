@@ -65,7 +65,8 @@ DockChrome NeutralDockLook::chrome() const {
     const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
     return {.pane = skin().windowChrome().background,
             .paneRounding = dp(tk.overlayRadius),
-            .background = skin().applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .background =
+                skin().applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
             .dockSpace = std::nullopt, // the app's background shows
             .divider = s.outlineVariant,
             .dividerSize = line(1),

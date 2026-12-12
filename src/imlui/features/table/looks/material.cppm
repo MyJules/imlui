@@ -1,9 +1,10 @@
 // Material's table look (imlui_feature_look(table material)): linked into a program that has both the table and the
 // Material skin, or a skin built on it (BASE material). Material 3's data table: outlineVariant rules, the selected row
 // in secondaryContainer (onSecondaryContainer text), 16dp cell padding, a header as tall as a 16dp-padded control, its
-// cells in Title Small onSurfaceVariant (a sorting one's state layer in onSurface), body cells in Body Medium onSurface.
-// Drawn with the active MaterialSkin's tokens (a subclass's included), else with the theme's Material ones. A skin built
-// on Material that draws tables its own way derives from MaterialTableLook and registers its own (registerLook()).
+// cells in Title Small onSurfaceVariant (a sorting one's state layer in onSurface), body cells in Body Medium
+// onSurface. Drawn with the active MaterialSkin's tokens (a subclass's included), else with the theme's Material ones.
+// A skin built on Material that draws tables its own way derives from MaterialTableLook and registers its own
+// (registerLook()).
 export module imlui.features.table.looks.material;
 
 import std;

@@ -29,7 +29,8 @@ void drawKitTabs(const FeatureControlArgs& a) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const DockLook& look = dockLook();
     for (int state = 0; state < 32; ++state) {
-        const ImVec2 at{p.x + static_cast<float>(state % 4) * (w + gap), p.y + static_cast<float>(state / 4) * (h + gap)};
+        const ImVec2 at{p.x + static_cast<float>(state % 4) * (w + gap),
+                        p.y + static_cast<float>(state / 4) * (h + gap)};
         DockTab tab;
         tab.id = ImGui::GetID(state);
         tab.min = at;

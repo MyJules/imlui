@@ -30,7 +30,8 @@ public:
     /// used twice is reported) and returns the dock node it docks into on this frame (where a layout places it, else
     /// its `dock` area, once per layout build), or 0.
     virtual ImGuiID beforeBegin(const WindowInfo& w) = 0;
-    /// The node beforeBegin() returned on this frame, looked up again (ImGui deleted it while the Window left its area).
+    /// The node beforeBegin() returned on this frame, looked up again (ImGui deleted it while the Window left its
+    /// area).
     [[nodiscard]] virtual ImGuiID nodeNow(const WindowInfo& w) const = 0;
     /// Installs the dock look in the current ImGui context (once; a docked Window calls it).
     virtual void installChrome() const = 0;

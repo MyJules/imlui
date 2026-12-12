@@ -74,7 +74,8 @@ DockChrome MaterialDockLook::chrome() const {
     const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
     return {.pane = skin().windowChrome().background,
             .paneRounding = dp(widgets::shape().medium),
-            .background = skin().applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .background =
+                skin().applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
             .dockSpace = std::nullopt, // the app's background shows
             .divider = s.outlineVariant,
             .dividerSize = std::max(1.0f, std::round(dp(1))),
@@ -105,9 +106,9 @@ void MaterialDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
         const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            draw::fillCircle(dl, c, side * 0.5f + dp(2),
-                             s.onSurface.withAlpha(tab.closePressed ? md::look().pressedOpacity
-                                                                    : md::look().hoverOpacity));
+            draw::fillCircle(
+                dl, c, side * 0.5f + dp(2),
+                s.onSurface.withAlpha(tab.closePressed ? md::look().pressedOpacity : md::look().hoverOpacity));
         draw::drawIcon(dl, "close", c, side / dp(1.0f), fg);
     }
     if (tab.focused) {

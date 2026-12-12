@@ -82,7 +82,8 @@ protected:
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const int before = dl->VtxBuffer.Size;
             body();
-            for (int i = before; i < dl->VtxBuffer.Size; ++i) colors.push_back(dl->VtxBuffer[i].col & 0x00FFFFFFu);
+            for (int i = before; i < dl->VtxBuffer.Size; ++i)
+                colors.push_back(dl->VtxBuffer[i].col & 0x00FFFFFFu);
         };
         EXPECT_EQ(m_h.run("call = TableCall {}"), "");
         m_h.renderFrame("call");

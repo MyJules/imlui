@@ -1,7 +1,7 @@
-// The table's neutral look, and the look a Table draws with (tableLook()). The neutral look is what a skin with no table
-// look of its own and no base that has one draws with (a skin written from scratch, `imlui_skin(<name> ...)` without
-// BASE): it draws only through the skin's core controls, the theme and the shared tokens of the theme's design, never
-// in a design of its own, so the table looks like the skin's controls: rows as tall as its one-line list rows
+// The table's neutral look, and the look a Table draws with (tableLook()). The neutral look is what a skin with no
+// table look of its own and no base that has one draws with (a skin written from scratch, `imlui_skin(<name> ...)`
+// without BASE): it draws only through the skin's core controls, the theme and the shared tokens of the theme's design,
+// never in a design of its own, so the table looks like the skin's controls: rows as tall as its one-line list rows
 // (Skin::listItemSize), cells padded as its controls are (`paddingX`), the header as tall as a control; the rules in
 // `outlineVariant`, the selected row in `secondaryContainer`, a hovered sorting header in an 8% `onSurface` layer (12%
 // pressed); header text in Title Small `onSurfaceVariant`, body text in Body Medium `onSurface`, disabled text in
