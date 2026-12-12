@@ -446,11 +446,12 @@ set_tests_properties(smoke.modes PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)
 
 # The editor definitions of the test host (imlui_add_lua_definitions: `cmake --build <build> --target
 # imlui_smoke_host_lua_definitions` writes them to <build>/tests/lua-definitions/), and a test that runs the host alone
-# with --lua-defs and IMLUI_LUA_DEFS (lua_definitions_run.cmake).
+# with --lua-defs and IMLUI_LUA_DEFS (lua_definitions_run.cmake). FEATURES: the host's features with definitions
+# (markdown, C++ alone, has none).
 imlui_add_lua_definitions(imlui_smoke_host)
 add_test(NAME lua_definitions.imlui_smoke_host
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_smoke_host>
-                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions -DFEATURES=notifications,charts,filedialogs,markdown
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions -DFEATURES=notifications,charts,filedialogs
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 
