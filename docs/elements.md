@@ -1832,7 +1832,9 @@ target that isn't yours: `if link:match("^https?://") then ui.openUrl(link) end`
 
 #### Markdown
 
-`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans:
+`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans. It is an
+[optional feature](getting-started.md#optional-features): a program reads it when its build names `FEATURES markdown`;
+elsewhere setting it reports "the markdown feature isn't linked" (once) and the text shows as typed:
 
 ```lua
 Text { "**Saved.** See `~/notes.txt` or [undo](undo).", format = "markdown",

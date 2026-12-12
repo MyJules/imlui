@@ -623,6 +623,7 @@ std::string readSource(const std::filesystem::path& file) {
 std::string linkedFeatureSources(std::string_view folder) {
     std::string text;
     for (const LinkedFeature& feature : linkedFeatures()) {
+        if (!feature.packages) continue; // C++ alone (markdown): no files
         const std::filesystem::path file = std::filesystem::path{IMLUI_SOURCE_DIR} / "imlui" / "features" /
                                            feature.name / "resources" / folder / (std::string{feature.name} + ".lua");
         std::string source = readSource(file);

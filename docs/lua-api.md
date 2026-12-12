@@ -1080,6 +1080,9 @@ clipboard of their own, empty at the start of each test ([`native.injectClipboar
 
 ## File dialogs and the user's files
 
+An [optional feature](getting-started.md#optional-features): a program has these functions when its build names
+`FEATURES filedialogs`; elsewhere each raises "the filedialogs feature isn't linked".
+
 The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
 [future](#async) of what the user chose, and `nil` when they cancelled:
 
