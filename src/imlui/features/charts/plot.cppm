@@ -1,12 +1,13 @@
-// Plot: a Material line / bar chart, as a typed element.
-export module imlui.ui.elements.plot;
+// Plot: a line or bar chart, as a typed element, the charts feature's (FEATURES charts). Drawn with the active skin's
+// chart look (imlui.features.charts.neutral's chartLook()).
+export module imlui.features.charts.plot;
 
 import std;
 
 import imgui;
 import imlui.color;
-import imlui.controls;
-import imlui.skin;
+import imlui.features.charts.look;
+import imlui.features.charts.neutral;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
@@ -102,7 +103,7 @@ void Plot::declare(TypeBuilder<Plot>& type) {
 }
 
 void Plot::render(Frame& frame) {
-    ChartOptions o;
+    charts::ChartOptions o;
     o.bars = m_kind == Kind::Bars;
     o.fill = m_fill;
     o.width = frame.size("width");
@@ -114,7 +115,7 @@ void Plot::render(Frame& frame) {
         o.min = static_cast<float>(m_min.value_or(0.0));
         o.max = static_cast<float>(m_max.value_or(1.0));
     }
-    skin().chart("##chart", m_values, o);
+    charts::chartLook().chart("##chart", m_values, o);
 }
 
 const std::vector<float>& Plot::values() const { return m_values; }
@@ -137,10 +138,10 @@ void Plot::setMax(std::optional<double> max) { m_max = max; }
 std::optional<ImVec2> Plot::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");
     if (height < 0) return std::nullopt; // fills a height known only where it renders
-    ChartOptions o;
+    charts::ChartOptions o;
     o.width = frame.widthIn(maxWidth);
     o.height = height;
-    return skin().chartSize(o);
+    return charts::chartLook().chartSize(o);
 }
 
 } // namespace imlui

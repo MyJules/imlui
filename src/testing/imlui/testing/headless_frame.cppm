@@ -68,6 +68,7 @@ import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
 import imlui.skin.linked;
+import imlui.features.linked;
 import imlui.theme.linked_icons;
 import imlui.runtime.touch_scroll;
 import imlui.input.drop_input;
@@ -325,6 +326,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     m_renderer.setImages(&m_images);
     if (m_options.builtins) {
         registerBuiltinTypes(m_types);
+        registerLinkedFeatureTypes(m_types); // the elements of the features the test program links
     }
 }
 

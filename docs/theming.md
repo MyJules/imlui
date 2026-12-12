@@ -371,7 +371,7 @@ Every control is Fluent-drawn:
 | `tooltip` | Fluent 2's Tooltip. Its default `normal` appearance: `neutralBackground1`, no visible border, Tooltip's shadow (`shadow8`), the control radius, 12dp padding at the sides and 5dp / 7dp above and below (plus half of caption1's leading), `bodySmall` (Fluent's caption1) in `neutralForeground1`, wrapping at 240dp. Placed as v9's default positioning: centered above the element, 4dp away (below it without room), not at the mouse. `tooltipAppearance = "inverted"` is v9's `inverted` appearance: the same tooltip in `neutralBackgroundStatic` (g20 / g24, dark in both themes) with `neutralForegroundStaticInverted` (white) text. |
 | `Divider` | A 1dp `neutralStroke2` line (Material's size and insets). In a menu, Fluent 2's MenuDivider: across the whole menu, 11dp high with the line 5dp down (4dp and the menu list's 2dp gap on each side, less the rows' half gaps), no insets. |
 | `Table` | Fluent 2's Table / DataGrid (size medium): `neutralStroke2` rules, the selected row in `subtleBackgroundSelected` with primary text, 8dp cell padding (`spacingHorizontalS`), a 32dp header (`controlHeight`), 44dp rows (`controlHeight` + 12dp, TableCell's medium height) unless the Table sets `rowHeight`; header and body cells in body text (v9's header cells are Regular) and `neutralForeground1`; a header that sorts is `subtleBackgroundHover` / `subtleBackgroundPressed` under the mouse, with a 16dp arrow while the rows are sorted by it; an `outlined` table sits in an outlined Fluent card. |
-| `Plot` | Material's chart (axis, sizes, gaps, hover) with the series in `brandBackground` (or `color`), `neutralStroke2` gridlines over a `neutralStrokeAccessible` base line, axis labels in `neutralForeground2`, bars with the control radius at the top, and a flyout for the hover readout. |
+| `Plot` (`FEATURES charts`) | Material's chart (axis, sizes, gaps, hover) with the series in `brandBackground` (or `color`), `neutralStroke2` gridlines over a `neutralStrokeAccessible` base line, axis labels in `neutralForeground2`, bars with the control radius at the top, and a flyout for the hover readout. |
 | `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color, the same while content scrolls under it. |
 | `TitleBar` | Windows 11's title bar (WinUI's TitleBar), the one place the look follows Windows rather than the web: a 32dp bar (Windows' caption height), 16dp of padding, no background of its own. The caption buttons are Windows 11's: 46dp wide and the bar's full height at its very right end, no corners, transparent at rest, `subtleBackgroundHover` / `subtleBackgroundPressed` under the pointer (faded as the buttons' fills are); the close button `#C42B1C` (Windows' caption red; 90% of it pressed) with a `neutralForegroundOnBrand` (white) glyph. The glyphs are Segoe Fluent Icons' caption glyphs drawn as lines (Windows' own, which Fluent UI System Icons' maximize and restore squares aren't): 10dp, a 1dp stroke on whole pixels, a line, a square with 1dp corners, two overlapped squares while maximized, an X (its diagonals between the centers of the corner pixels, with anti-aliased ends); `neutralForeground1`, `neutralForegroundDisabled` while the window isn't active (full again under the pointer). Under Material: a 48dp bar with standard icon buttons (`remove`, `crop_square` / `filter_none`, `close`), their icons at 38% `onSurfaceVariant` while the window isn't active. |
 | `Separator`, `Link` | A separator's label in `neutralForeground2`; a link in `brandForegroundLink` (Fluent 2's Link). |
@@ -516,6 +516,29 @@ A skin's tokens are resolved once, when the theme is applied (`resolveSkinTokens
 lookup by name and no Lua. The [skin test kit](development.md#the-skin-test-kit) checks that every token a design takes
 changes what it draws (DeclaredTokens) and that setting each to its listed default changes nothing (TokenDefaults).
 How a skin declares them: [Declaring tokens for a new skin](extending.md#declaring-tokens-for-a-new-skin).
+
+#### A feature's tokens
+
+An [optional feature](architecture.md#optional-features) with controls may declare tokens for its looks, named
+`<feature>.<name>`, which every design takes while the program links the feature (and only then): the charts'
+(`FEATURES charts`) are
+
+| Token | Type | Range | Material | Fluent | Neutral | Meaning |
+|---|---|---|---|---|---|---|
+| `charts.lineWidth` | number | 0.5..8 | 2 | 2 | twice `strokeWidth` (1..8) | A line chart's line width. |
+| `charts.areaOpacity` | number | 0..1 | 0.28 | 0.24 | 0.2 | The area under a line, at its top (it fades to 0 at the bottom); 0: none. |
+| `charts.barRadius` | number | 0..32 | 6 | `controlRadius` | `controlRadius` | The corner radius at a bar's far end. |
+
+Each look gives its own defaults (the Neutral column: the look a skin without one of its own draws with, from the
+shared tokens); a theme's or a design's `tokens` override them by name, per mode as a skin's tokens are, and
+`tokensOf()` lists them after the skin's:
+
+```lua
+theme { design = "fluent", tokens = { ["charts.lineWidth"] = 3, ["charts.areaOpacity"] = 0 } }
+```
+
+In a program that doesn't link the feature, a token named after one (`charts.lineWidth`) is ignored with a one-time
+warning in the log, not reported as an error, so one design file serves programs with and without the feature.
 
 #### Tokens under Material
 

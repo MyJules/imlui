@@ -88,7 +88,8 @@ A complete, runnable version is described in [A complete example](#a-complete-ex
 - [Skins](#skins): the look of the controls: subclass `Skin`, override what you draw, `registerSkin` (with a
   `Design` for the seed, tokens, type ramp, fonts, icons and ImGui style),
   `theme { design = ... }`; [adding a design](#adding-a-design), walked through with the test skin `"flat"`
-- [Adding a feature](#adding-a-feature): an optional part a program links only when it names it in `FEATURES`
+- [Adding a feature](#adding-a-feature): an optional part a program links only when it names it in `FEATURES`;
+  [feature looks](#feature-looks): its controls' look per skin, and [BASE skins](#base-skins)
 - [Threading and frame requests](#threading-and-frame-requests): `runAsync` (and its `Task`), [futures](#futures)
   (`Future<T>`, `Promise<T>`, `runAsyncThen`, guarantees, combinators: `delay`, `withTimeout`, `race`, `all`;
   progress, Lua futures as arguments), `Live<T>`, the background pool;
@@ -2649,9 +2650,9 @@ inline constexpr imlui::LinkedSkin linkedSkin{.name = "flat", .add = &addSkin, .
 
 ```cmake
 # Every *.cppm in skins/flat/ (the modules), its *.cpp (linked.cpp: the definitions, importing the generated
-# imlui.embedded.imlui_skin_flat) and skins/flat/resources.lua (its fonts). LINKS: the skin it derives from.
-# ICONS: the icon pack its design names (Design::iconPack), linked with the skin.
-imlui_skin(flat DIR skins/flat ICONS material LINKS imlui::skin_material)
+# imlui.embedded.imlui_skin_flat) and skins/flat/resources.lua (its fonts). BASE: the skin it derives from (linked,
+# and its feature looks inherited). ICONS: the icon pack its design names (Design::iconPack), linked with the skin.
+imlui_skin(flat DIR skins/flat ICONS material BASE material)
 
 imlui_add_app(my_app main.cpp SKINS flat fluent) # flat first: the app's default design
 imlui_add_ui_tests(my_app_uitests APP my_app) # its UI tests draw with the same skins
@@ -2668,17 +2669,28 @@ namespace: `MODULE example.flat_skin.linked ENTRY example::flatSkin`), `RESOURCE
 `tests/package/consumer/src/skin/plain.cppm`, a `MaterialSkin` under another name, is one).
 
 `imlui_skin` is the convenient form of the lower-level declaration, `imlui_add_skin(<name> TARGET <target> MODULE
-<module> ENTRY <expression> [ICONS <pack>])`, which it calls once its targets exist. Use `imlui_add_skin` directly for a
+<module> ENTRY <expression> [ICONS <pack>] [BASE <skin>])`, which it calls once its targets exist. Use `imlui_add_skin` directly for a
 skin you build some other way (your own targets and `imlui_add_resources`, a prebuilt library): it only tells the
 build which target a program that chooses `<name>` links and which entry its generated list names.
 
-**A skin that links another** (`LINKS imlui::skin_material`, or any target that reaches a declared skin's) gets that
-skin's files with it: the build finds the declared skins a chosen skin's target links (through the targets those link,
+#### BASE skins
+
+`BASE <skin>` names the skin yours builds on (declared before it: `BASE material` for a `MaterialSkin` subclass).
+It does two things: your skin's modules link the base's target (as `LINKS imlui::skin_material` did, which still
+works for the files but declares no base), and the build records the chain, so a feature's look falls back along it:
+a program that has your skin and a feature links the feature's look for your skin if there is one, else your base's,
+else its base's, and the looks registry draws with the first it finds (then the feature's neutral look;
+[Feature looks](#feature-looks)). The skin test kit's `FeatureLooks` check notes which one each skin got: `flat
+charts: inherited (from material)`. A skin registered from C++ only (no `imlui_skin`) declares its base with
+`registerSkinBase("brutal", "material")`.
+
+**A skin that links another** (`BASE material`, `LINKS imlui::skin_material`, or any target that reaches a declared
+skin's) gets that skin's files with it: the build finds the declared skins a chosen skin's target links (through the targets those link,
 as they are when the program chooses its skins) and lists them in the program's `linkedBaseSkins()`. Their packages
 and mounts come with the program (`defaultConfig()`, the test harnesses, a packed build's and an APK's `.pak`
 archives), so a `MaterialSkin` subclass draws with Roboto even when the program doesn't choose `material`; their
 designs aren't registered, so `material` isn't a design such a program offers. Link the base skin when you declare
-yours (`LINKS`), not later with `target_link_libraries`, so the program sees it.
+yours (`BASE`), not later with `target_link_libraries`, so the program sees it.
 
 The build then generates the app's list of linked skins with `flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
@@ -2830,10 +2842,75 @@ definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which 
 `feature_<name>.lua`. For the "isn't linked" error in programs without the feature, its Lua functions go into the
 `featureOf` table in `src/resources/imlui.lua` (imlui's own features only).
 
+**Elements.** A feature with elements registers them in `registerTypes(TypeRegistry&)` (`types.registerType<Plot>("Plot")`),
+called for each program's types after the built-ins, and names them in its Lua part (`ui.Plot = ui.element("Plot")`);
+the generated `types.lua` describes them only for a program that links it. For the skin test kit it lists its
+controls (`controls()`: a `FeatureControl{name, draw, size, outset}` each, drawn from a `FeatureControlArgs{label, icon,
+on, width}`) and a sample of each element (`sampleElements`: Lua, `Plot { id = "k_Plot", ... },`) for the page every
+registered type is on.
+
+| More `LinkedFeature` members | Called |
+|---|---|
+| `registerTypes(types)` | with each program's types, after the built-ins |
+| `tokens() -> span<const TokenSpec>` | at static initialization: its looks' tokens (`<feature>.<name>`), registered with the theme |
+| `controls() -> span<const FeatureControl>` | by the skin test kit |
+| `sampleElements` | by the skin test kit's SkinSwitch page |
+
 **The rules.** The core never imports a feature, and a feature imports another only if it `DEPENDS` on it: the test
 `FeatureIsolation` reads every source's imports and fails otherwise. Each feature has its own test program,
-`imlui_add_feature_tests(<target> FEATURE <name> SOURCES ...)`, which links the feature alone; a feature with
-`CONTROLS` also runs under every skin through the skin test kit. See [Development](development.md#testing).
+`imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [REQUIRE_OWN])`, which links the feature alone; a
+feature with `CONTROLS` also runs under every skin through the skin test kit (`REQUIRE_OWN`: each skin must have a
+look of its own). See [Development](development.md#testing).
+
+### Feature looks
+
+A feature with controls draws them through its own skin interface, a **look**, never through `Skin`. The charts are
+the worked example (`src/imlui/features/charts/`):
+
+| File | Holds |
+|---|---|
+| `look.cppm` | the interface, `class ChartLook : public imlui::FeatureLook` (`chart`, `chartSize`, `drawOutset`, `tokenDefaults`, and `tokens()`: the resolved `ChartTokens`), the options and the token specs |
+| `neutral.cppm` | `NeutralChartLook`, the look of a skin that has none (drawn only through `skin()` and the shared tokens: its readout is the skin's tooltip, its colors scheme roles, its bar radius `controlRadius`), and `chartLook()`: `lookOf<ChartLook>("charts", neutralChartLook())` |
+| `looks/material.cppm`, `looks/fluent.cppm` | `MaterialChartLook`, `FluentChartLook`, each with a `LinkedLook` entry `{feature, skin, make}` |
+
+```cmake
+# features/charts/CMakeLists.txt
+imlui_feature(charts CONTROLS)
+imlui_feature_look(charts material) # looks/material.cppm: target imlui_feature_charts_look_material
+imlui_feature_look(charts fluent)
+```
+
+`imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET ...] [MODULE ...] [ENTRY ...])` builds the look's module
+(default `looks/<skin>.cppm`; imlui's own: module `imlui.features.<feature>.looks.<skin>`, entry
+`imlui::<feature>::looks::<skin>::linkedLook`; an app's: `<feature>.looks.<skin>`, `::<feature>::looks::<skin>::linkedLook`)
+into a target linking the feature's and the skin's modules, and a program that has the feature and the skin (or a
+skin whose `BASE` chain reaches it) links it and lists it in its `linkedLooks()`. A skin this build leaves out is
+skipped. `imlui_add_feature_look(<feature> <skin> TARGET MODULE ENTRY)` declares one built some other way.
+
+**An app's skin** restyles a feature by deriving from its base's look, and either declares it in CMake
+(`imlui_feature_look(charts brutal SOURCE src/brutal/chart_look.cppm)`, defining `::charts::looks::brutal::linkedLook`)
+or registers it from C++, from its skin's `add`:
+
+```cpp
+class BrutalChartLook final : public imlui::charts::MaterialChartLook {
+    imlui::charts::ChartTokens tokenDefaults(const imlui::Theme&) const override { return {.lineWidth = 4}; }
+};
+imlui::registerLook("charts", "brutal", [] { return std::make_unique<BrutalChartLook>(); });
+```
+
+**The lookup** (`imlui.features.looks`): `resolveLook(feature, skin)` returns the look and where it came from
+(`LookSource::Own`, `Inherited` with `from`, or `Neutral`); `activeLook(feature)` for the active skin; a control draws
+with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the program.
+
+**Tokens.** A look's tokens are the feature's (`LinkedFeature::tokens`), declared with `TokenField`s over the
+feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
+values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
+
+**Moving a feature's controls out of `Skin`** (the recipe the charts followed): define the look interface with the
+`Skin` functions it replaces; move Material's and Fluent's implementations into `looks/<skin>.cppm` as subclasses;
+write the neutral look from `skin()`'s controls and the shared tokens; move the element into the feature
+(`registerTypes`), its Lua name into the feature's Lua part and `featureOf`, and its kit control into `controls()`;
+delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`.
 
 ## The built-ins as examples
 

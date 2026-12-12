@@ -10,6 +10,7 @@ export import imlui.theme.typography;
 export import imlui.theme.icons;
 export import imlui.theme.linked_icons; // linkedIconPacks(): imlui_add_app's ICONS and its skins' packs
 export import imlui.features.linked;    // linkedFeatures(): imlui_add_app's FEATURES
+export import imlui.features.looks;     // registerLook(), resolveLook(): the features' looks per skin
 export import imlui.theme.theme;
 export import imlui.theme.color_spec;
 export import imlui.theme.style_fields;

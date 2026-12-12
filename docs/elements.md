@@ -2461,7 +2461,11 @@ An indeterminate circular indicator.
 
 ### Plot
 
-A line or bar chart with a grid, a gradient area and a hover readout.
+A line or bar chart with a grid, a gradient area and a hover readout. Part of the `charts`
+[feature](getting-started.md#optional-features): a program has it when its build names `FEATURES charts`; elsewhere
+`Plot` raises "the charts feature isn't linked". Each skin draws it with its chart look (Material's, Fluent's, or
+the neutral one for a skin without; [Feature looks](extending.md#feature-looks)), whose tokens are
+`charts.lineWidth`, `charts.areaOpacity` and `charts.barRadius` ([A feature's tokens](theming.md#a-features-tokens)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

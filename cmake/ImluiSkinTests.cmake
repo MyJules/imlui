@@ -3,7 +3,7 @@
 # add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
 #   imlui_add_skin_tests(<target> SKINS <skin>... [DESIGNS <lua-file>...] [ICONS <pack>...] [LABELS <label>...]
-#                        [SOURCES <file>...] [FEATURES <feature>...])
+#                        [SOURCES <file>...] [FEATURES <feature>...] [REQUIRE_OWN <feature>...])
 #
 #     Makes the executable <target>: a GoogleTest program that runs every check of the skin test kit
 #     (imlui.testing.skin_tests, in imlui::testing) on each skin SKINS names, a test per check and skin,
@@ -16,7 +16,9 @@
 #     designs' bases must be among SKINS. ICONS: the icon packs it links besides its skins', as
 #     imlui_set_skins' ICONS. SOURCES: more sources of the program (none needed). FEATURES: the optional features it
 #     links (imlui_set_features), so their controls are drawn under each skin (imlui_add_feature_tests passes its
-#     feature for one declared with CONTROLS). The executable links imlui::testing and GoogleTest: imlui's
+#     feature for one declared with CONTROLS); the check FeatureLooks notes, per skin and feature, where its look comes
+#     from (own, inherited from a BASE skin, neutral). REQUIRE_OWN: features (among FEATURES) each skin must have a
+#     look of its own for: an inherited or neutral one fails FeatureLooks. The executable links imlui::testing and GoogleTest: imlui's
 #     (imlui::gtest), else the project's GTest::gtest.
 #
 #     Registers the tests with gtest_discover_tests (DISCOVERY_MODE PRE_TEST: listed when ctest runs), with the labels
@@ -33,7 +35,7 @@ else()
 endif()
 
 function(imlui_add_skin_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;DESIGNS;ICONS;LABELS;SOURCES;FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SKINS;DESIGNS;ICONS;LABELS;SOURCES;FEATURES;REQUIRE_OWN")
     set(caller "imlui_add_skin_tests(${target})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -70,6 +72,15 @@ function(imlui_add_skin_tests target)
         # them at its start), not rebuilt.
         list(JOIN designs "?" joined)
         target_compile_definitions(${target} PRIVATE "IMLUI_SKIN_TEST_DESIGNS=\"${joined}\"")
+    endif()
+    foreach(feature IN LISTS arg_REQUIRE_OWN)
+        if(NOT feature IN_LIST arg_FEATURES)
+            message(FATAL_ERROR "${caller}: REQUIRE_OWN names ${feature}, which FEATURES doesn't")
+        endif()
+    endforeach()
+    if(arg_REQUIRE_OWN)
+        list(JOIN arg_REQUIRE_OWN " " joined)
+        target_compile_definitions(${target} PRIVATE "IMLUI_SKIN_TEST_REQUIRE_OWN=\"${joined}\"")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing ${gtest})
     imlui_set_features(${target} ${arg_FEATURES})

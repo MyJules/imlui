@@ -1,7 +1,8 @@
 // The main() of a skin test program (imlui_add_skin_tests, cmake/ImluiSkinTests.cmake, compiles this file into it): the
 // skin test kit (imlui.testing.skin_tests) as GoogleTest tests, one per check and skin, `SkinTest.<Check>/<skin>`, for
 // every skin the program links (skinsUnderTest(): the SKINS it was given) and every Lua design its DESIGNS scripts
-// register (IMLUI_SKIN_TEST_DESIGNS, the scripts' paths joined by '?': loadDesignScripts()). A check's failures are
+// register (IMLUI_SKIN_TEST_DESIGNS, the scripts' paths joined by '?': loadDesignScripts()); the features whose look
+// each skin must have of its own (IMLUI_SKIN_TEST_REQUIRE_OWN, space-separated: requireOwnLooks()). A check's failures are
 // GoogleTest failures, its notes are printed. `--gtest_filter=*/<skin>` runs one skin, `--gtest_filter=SkinTest.<Check>/*` one check.
 //
 // A test file: it includes <gtest/gtest.h> (its macros can't cross a module boundary) and imports the rest
@@ -52,6 +53,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     skins.insert(skins.end(), designs->begin(), designs->end());
+#endif
+#ifdef IMLUI_SKIN_TEST_REQUIRE_OWN
+    std::vector<std::string> own;
+    for (const auto part : std::string_view{IMLUI_SKIN_TEST_REQUIRE_OWN} | std::views::split(' '))
+        if (!part.empty()) own.emplace_back(std::string_view{part.begin(), part.end()});
+    imlui::testing::requireOwnLooks(std::move(own));
 #endif
     for (const imlui::testing::SkinTest& check : imlui::testing::skinTests())
         for (const std::string& skin : skins) {

@@ -29,8 +29,8 @@
 # names a target that doesn't exist, imlui_no_skins_chosen_see_imlui_set_skins, for a program whose IMLUI_SKINS_CHOSEN
 # isn't set, so the generate step fails naming it instead of the link failing on an undefined linkedSkins().
 #
-#   imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
-#              [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
+#   imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [BASE <skin>] [TARGET <target>] [MODULE <module>]
+#              [ENTRY <expression>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
 #
 #     Builds and declares the skin <name> from a folder, by convention, so a skin's CMakeLists.txt is one line
 #     (src/imlui/skin/material/CMakeLists.txt: `imlui_skin(material ICONS material)`); an app's own skin names its
@@ -48,7 +48,10 @@
 #     the entry) and ENTRY imlui.skin.<name>.linked and imlui::<name>::linkedSkin for imlui's own skins, <name>.skin and
 #     ::<name>::linkedSkin for an app's, RESOURCES resources.lua (when it exists),
 #     BASE_DIR the folder the modules' file set is relative to (<dir>; imlui's own: src/, as installed). ICONS as
-#     imlui_add_skin's. The targets are built only for a program that chooses the skin. imlui's own skins (the folders
+#     imlui_add_skin's. BASE: the skin it builds on (declared before it; `BASE material` for one that derives from
+#     MaterialSkin): its modules link that skin's target, and a feature's look falls back along the chain, its own
+#     look, then its base's (and that one's base's...), then the feature's neutral look (docs/extending.md, "BASE
+#     skins"). The targets are built only for a program that chooses the skin. imlui's own skins (the folders
 #     under src/imlui/skin/ that have a CMakeLists.txt, added by src/CMakeLists.txt) also get the alias
 #     imlui::skin_<name> and, with IMLUI_INSTALL, an installed copy (imlui::skin_<name>, with its files embedded, which
 #     the installed package declares).
@@ -65,7 +68,7 @@
 #   call once the targets exist: a skin or pack built some other way (its own CMake, a prebuilt library) is declared
 #   with them directly.
 #
-#   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])
+#   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>] [BASE <skin>])
 #
 #     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _, not `all` nor `none`; by
 #     convention the design name it registers): <target> is what a program that chooses it links (its modules and its
@@ -77,8 +80,9 @@
 #     draws with whatever packs the program links; a program whose skins name none and whose ICONS add none is a
 #     configure error (its controls would draw every icon as a placeholder). imlui_skin declares imlui's `material`
 #     (TARGET imlui_skin_material, MODULE imlui.skin.material.linked, ENTRY imlui::material::linkedSkin, ICONS
-#     material) and `fluent` (imlui_skin_fluent, imlui.skin.fluent.linked, imlui::fluent::linkedSkin, ICONS fluent). A
-#     declaration replaces an earlier one of the same name.
+#     material) and `fluent` (imlui_skin_fluent, imlui.skin.fluent.linked, imlui::fluent::linkedSkin, ICONS fluent).
+#     BASE: the skin it builds on (declared before it), as imlui_skin's: only recorded here (<target> links it itself).
+#     A declaration replaces an earlier one of the same name.
 #
 #   imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)
 #
@@ -128,7 +132,7 @@ set(IMLUI_ICONS "" CACHE STRING
     "The icon packs imlui_add_app links besides its skins' when a call gives no ICONS: none, all, names (material)")
 
 function(imlui_add_skin name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TARGET;MODULE;ENTRY;ICONS" "")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TARGET;MODULE;ENTRY;ICONS;BASE" "")
     set(caller "imlui_add_skin(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -160,6 +164,28 @@ function(imlui_add_skin name)
         message(FATAL_ERROR "${caller}: ICONS '${arg_ICONS}' isn't an icon pack name")
     endif()
     set_property(GLOBAL PROPERTY _IMLUI_SKIN_ICONS_${name} "${arg_ICONS}")
+    # BASE: the skin it builds on, which a feature's look falls back to (its own look, then its base's, then the
+    # feature's neutral one: docs/extending.md, "Feature looks").
+    if(arg_BASE)
+        get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+        if(NOT arg_BASE IN_LIST declared OR arg_BASE STREQUAL name)
+            list(REMOVE_ITEM declared ${name})
+            list(JOIN declared ", " known)
+            message(FATAL_ERROR "${caller}: BASE ${arg_BASE} isn't a skin declared before it (declared: ${known})")
+        endif()
+    endif()
+    set_property(GLOBAL PROPERTY _IMLUI_SKIN_BASE_${name} "${arg_BASE}")
+endfunction()
+
+# The skin <name> and the skins it builds on (BASE, then that one's BASE...), in <out>: [name, base, base's base...].
+function(_imlui_skin_chain out name)
+    set(chain "")
+    set(skin ${name})
+    while(skin AND NOT skin IN_LIST chain)
+        list(APPEND chain ${skin})
+        get_property(skin GLOBAL PROPERTY _IMLUI_SKIN_BASE_${skin})
+    endwhile()
+    set(${out} ${chain} PARENT_SCOPE)
 endfunction()
 
 function(imlui_add_icon_pack name)
@@ -367,13 +393,27 @@ function(imlui_skin name)
         # imlui's namespaces (text, layout) would find that one first.
         set(entry ::${name}::linkedSkin)
     endif()
-    _imlui_parse_addon(skin ${name} imlui_skin_${name} ${module} ${entry} ICONS ${ARGN})
-    _imlui_add_addon_targets(skin ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${arg_LINKS}")
+    _imlui_parse_addon(skin ${name} imlui_skin_${name} ${module} ${entry} "ICONS;BASE" ${ARGN})
+    # BASE: the skin it builds on, whose modules (and files) its own link, and whose feature looks it inherits.
+    set(links ${arg_LINKS})
+    set(base "")
+    if(arg_BASE)
+        get_property(base_target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${arg_BASE})
+        if(NOT base_target)
+            get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+            list(JOIN declared ", " known)
+            message(FATAL_ERROR "imlui_skin(${name}): BASE ${arg_BASE} isn't a skin declared before it "
+                                "(declared: ${known})")
+        endif()
+        list(APPEND links ${base_target})
+        set(base BASE ${arg_BASE})
+    endif()
+    _imlui_add_addon_targets(skin ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${links}")
     set(icons "")
     if(DEFINED arg_ICONS)
         set(icons ICONS ${arg_ICONS})
     endif()
-    imlui_add_skin(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} ${icons})
+    imlui_add_skin(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} ${icons} ${base})
 endfunction()
 
 function(imlui_icon_pack name)
@@ -430,9 +470,13 @@ function(_imlui_write_addons_declarations file)
         get_property(module GLOBAL PROPERTY _IMLUI_SKIN_MODULE_${name})
         get_property(entry GLOBAL PROPERTY _IMLUI_SKIN_ENTRY_${name})
         get_property(icons GLOBAL PROPERTY _IMLUI_SKIN_ICONS_${name})
+        get_property(base GLOBAL PROPERTY _IMLUI_SKIN_BASE_${name})
         set(pack "")
         if(icons)
             set(pack " ICONS ${icons}")
+        endif()
+        if(base)
+            string(APPEND pack " BASE ${base}")
         endif()
         string(APPEND text "imlui_add_skin(${name} TARGET ${target} MODULE ${module} ENTRY ${entry}${pack})\n")
     endforeach()

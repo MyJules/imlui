@@ -288,17 +288,6 @@ struct SplitMenuResult {
     bool triggered = false; ///< the main part was chosen (the menu closes)
 };
 
-/// A line or bar chart's range, kind, size, color and title.
-struct ChartOptions {
-    float min = 0, max = 1;
-    bool autoRange = true;
-    bool bars = false;
-    bool fill = true;
-    float width = -1.0f, height = 0.0f;
-    std::optional<Color> color;
-    std::string_view title;
-};
-
 /// The controls a skin draws as one ImGui item, by kind: what Skin::drawOutset() is asked about.
 enum class ControlKind {
     Button,
@@ -324,7 +313,6 @@ enum class ControlKind {
     NavigationBarItem,
     NavigationRailItem,
     Divider,
-    Chart,
     CaptionButton,
     Card,
 };

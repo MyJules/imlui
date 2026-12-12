@@ -1,7 +1,7 @@
 // A feature lives in its folder: no source of the library outside src/imlui/features/<name>/ imports one of the
 // feature's modules (imlui.features.<name>, imlui.features.<name>.*), so the core never refers to a feature and a
 // program without it links without it (the core reaches a feature only through the generated linkedFeatures(),
-// imlui.features.linked, which isn't a feature's). A feature may import another feature it declares (DEPENDS): listed
+// imlui.features.linked, and their looks through imlui.features.looks, which aren't a feature's). A feature may import another feature it declares (DEPENDS): listed
 // below with the reason, none yet. The sources are read from the source tree (IMLUI_SOURCE_DIR). The link-map check
 // (feature_isolation.link_map) covers what an import can't show: a feature's code compiled into the core.
 #include <gtest/gtest.h>
@@ -13,13 +13,13 @@ namespace {
 namespace fs = std::filesystem;
 
 /// The feature a line imports (`import imlui.features.<name>...;`, exported or not), or "" for none (the core's own
-/// imlui.features.linked included).
+/// imlui.features.linked and imlui.features.looks included).
 std::string importedFeature(const std::string& line) {
     static const std::regex import{R"(^\s*(export\s+)?import\s+imlui\.features\.([a-z][a-z0-9_]*)\b)"};
     std::smatch m;
     if (!std::regex_search(line, m, import)) return {};
     const std::string name = m[2].str();
-    return name == "linked" ? std::string{} : name;
+    return name == "linked" || name == "looks" ? std::string{} : name;
 }
 
 /// The feature whose folder `relative` (to src/, '/' separators) is in, or "".

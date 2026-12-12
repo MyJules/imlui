@@ -1,18 +1,20 @@
-// Line / bar chart with "nice" axis, grid, gradient area and hover readout.
-export module imlui.widgets.chart;
+// The charts' drawing, the same for every look (imlui.features.charts.look): the "nice" axis, the grid, the line and its
+// gradient area or the bars, the gaps for non-finite values and the hover readout. A look gives the colors, the
+// readout's background and the token values (ChartPalette).
+export module imlui.features.charts.draw;
 
 import std;
 
 import imgui;
 import imlui.color;
-import imlui.controls;
+import imlui.features.charts.look;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 
-export namespace imlui::widgets {
+export namespace imlui::charts {
 
 /// What a skin's chart draws differently: its colors, the bars' radius and the hover readout. drawChart() does the
 /// rest, the same for every skin.
@@ -24,20 +26,21 @@ struct ChartPalette {
     Color gridLine;         ///< the other grid lines
     Color hoverLine;        ///< the vertical line through the hovered point of a line chart
     Color barHover;         ///< a hovered bar
+    float lineWidth = 2.0f; ///< the line's width, pixels
     float areaAlpha = 0.0f; ///< the area's opacity under the line (it fades to 0 at the bottom)
-    float barRadius = 0.0f; ///< the bars' top corner radius, pixels (at most half a bar)
+    float barRadius = 0.0f; ///< the bars' far-end corner radius, pixels (at most half a bar)
     TextStyle readoutStyle = TextStyle::LabelMedium;
     Color readoutText;
     /// Draws the hover readout's background in [a, b].
     std::function<void(ImDrawList* dl, ImVec2 a, ImVec2 b)> readoutBackground;
+    /// Shows the hover readout's text itself (the neutral look's: the skin's tooltip), in place of the readout drawn in
+    /// the chart (readoutStyle, readoutText, readoutBackground).
+    std::function<void(std::string_view text)> readout;
 };
 /// chart() in `palette`: the layout, the axis (chartAxis()), the gaps for non-finite values and the hover readout of
 /// every skin's chart. A line with more points than pixel columns is drawn through each column's lowest and highest
 /// point, so its cost follows the chart's width, not the number of values.
 void drawChart(const char* id, const std::vector<float>& values, const ChartOptions& o, const ChartPalette& palette);
-/// The size of chart() with the same options (`o.width` resolved like itemWidth(): 0 is the natural 320dp).
-[[nodiscard]] ImVec2 chartSize(const ChartOptions& o);
-
 /// The y axis of a chart: its value range (max > min as floats) and how many grid steps divide it.
 struct ChartAxis {
     float min, max;
@@ -50,11 +53,14 @@ struct ChartAxis {
 /// a smaller step apart.
 [[nodiscard]] std::string chartLabel(const ChartAxis& axis, int i);
 
-} // namespace imlui::widgets
+} // namespace imlui::charts
 
 module :private;
 
-namespace imlui::widgets {
+namespace imlui::charts {
+
+using widgets::col;
+using widgets::surfaceColor;
 
 /// Computed in double: for large values a float `max = min + 1` doesn't change max, and the axis math would take
 /// log10(0).
@@ -112,10 +118,6 @@ std::string chartLabel(const ChartAxis& axis, int i) {
     char buf[48];
     std::snprintf(buf, sizeof buf, "%.*g", std::min(digits, 17), value);
     return buf;
-}
-
-ImVec2 chartSize(const ChartOptions& o) {
-    return {layout::itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)};
 }
 
 namespace {
@@ -248,7 +250,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             if (o.fill) // a vertical gradient under the line, between neighbouring points
                 for (std::size_t k = 0; k + 1 < linePoints.size(); ++k)
                     draw::fillAreaBelow(dl, linePoints[k], linePoints[k + 1], bottom, cTop, cBot);
-            dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), dp(2),
+            dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), palette.lineWidth,
                             ImDrawFlags_AALineEnds);
             i = end + 1;
         }
@@ -262,6 +264,10 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
         }
         char buf[48];
         std::snprintf(buf, sizeof buf, "%.3g", static_cast<double>(value(hoverIdx)));
+        if (palette.readout) {
+            palette.readout(buf);
+            return;
+        }
         const TextStyle style = palette.readoutStyle;
         ImVec2 ts = draw::measure(style, buf);
         float bw = ts.x + dp(16), bh = dp(24);
@@ -272,4 +278,4 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
     }
 }
 
-} // namespace imlui::widgets
+} // namespace imlui::charts

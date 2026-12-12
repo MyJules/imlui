@@ -4,19 +4,20 @@
 # that makes a feature tests it the same way.
 #
 #   imlui_add_feature_tests(<target> FEATURE <feature> SOURCES <file>... [SKINS <skin>...] [LINKS <target>...]
-#                           [LABELS <label>...])
+#                           [LABELS <label>...] [REQUIRE_OWN])
 #
 #     Makes the GoogleTest executable <target> from SOURCES (with GoogleTest's main), linking imlui::imlui, LINKS, the
 #     feature <feature> and the features it declares (DEPENDS), and no other feature (imlui_set_features), and the
 #     skins SKINS (imlui_set_skins; default: every declared skin, so the feature is tested under each skin a program may
 #     link it with). Registers its tests with gtest_discover_tests (DISCOVERY_MODE PRE_TEST), labels `feature` and
 #     LABELS. A feature declared with CONTROLS (elements a skin draws) also gets <target>_skins: the skin test kit
-#     (imlui_add_skin_tests) on the same skins with the feature linked, label `feature` too. Cross-compiling (Android,
+#     (imlui_add_skin_tests) on the same skins with the feature linked, label `feature` too; REQUIRE_OWN: each of those
+#     skins must have a look of its own for the feature (imlui_add_skin_tests' REQUIRE_OWN). Cross-compiling (Android,
 #     the web) the programs are built and no CTest is registered.
 include_guard(GLOBAL)
 
 function(imlui_add_feature_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "FEATURE" "SOURCES;SKINS;LINKS;LABELS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "REQUIRE_OWN" "FEATURE" "SOURCES;SKINS;LINKS;LABELS")
     set(caller "imlui_add_feature_tests(${target})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -46,7 +47,11 @@ function(imlui_add_feature_tests target)
     imlui_set_hardening(${target})
     get_property(controls GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${arg_FEATURE})
     if(controls)
-        imlui_add_skin_tests(${target}_skins SKINS ${skins} FEATURES ${arg_FEATURE} LABELS feature ${arg_LABELS})
+        set(own "")
+        if(arg_REQUIRE_OWN)
+            set(own REQUIRE_OWN ${arg_FEATURE})
+        endif()
+        imlui_add_skin_tests(${target}_skins SKINS ${skins} FEATURES ${arg_FEATURE} ${own} LABELS feature ${arg_LABELS})
     endif()
     if(CMAKE_CROSSCOMPILING)
         message(STATUS "${caller}: no CTests when cross-compiling (${target} can't run on this machine)")

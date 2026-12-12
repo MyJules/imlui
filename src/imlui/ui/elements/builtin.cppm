@@ -39,7 +39,6 @@ import imlui.ui.elements.navigation_bar;
 import imlui.ui.elements.navigation_item;
 import imlui.ui.elements.navigation_rail;
 import imlui.ui.elements.navigation_suite;
-import imlui.ui.elements.plot;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.radio_button;
 import imlui.ui.elements.radio_group;
@@ -158,7 +157,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<ProgressBar>("ProgressBar");
     types.registerType<CircularProgress>("CircularProgress");
     types.registerType<BusyIndicator>("BusyIndicator");
-    types.registerType<Plot>("Plot");
     types.registerType<Table>("Table");
     types.registerType<Canvas>("Canvas");
 

@@ -33,6 +33,9 @@
 //     twice (what moves with the clock is left out), and ImGui's style. A token whose spec gives a reason
 //     (TokenSpec::unchecked) is listed as skipped.
 //   - TokenDefaults: every token set explicitly to the default tokensOf() lists changes nothing drawn.
+//   - FeatureLooks: for each linked feature with controls (LinkedFeature::controls, which the drawing checks draw too),
+//     where the skin's look of it comes from, noted: its own, inherited (from a base skin, imlui_skin's BASE), or the
+//     feature's neutral look; a feature requireOwnLooks() names (imlui_add_skin_tests' REQUIRE_OWN) fails unless own.
 //
 // Lua designs (imlui_add_skin_tests' DESIGNS: scripts that call registerDesign, loadDesignScripts()) are checked like
 // skins, `SkinTest.<Check>/<design>`: each check runs the scripts first (each one's folder mounted at
@@ -47,6 +50,8 @@ import imgui;
 import imlui.calendar;
 import imlui.color;
 import imlui.controls;
+import imlui.features.linked;
+import imlui.features.looks;
 import imlui.lua.design_table;
 import imlui.lua.errors;
 import imlui.resources;
@@ -107,6 +112,10 @@ struct SkinTest {
 loadDesignScripts(std::vector<std::filesystem::path> files);
 /// The Lua designs a test program checks: loadDesignScripts()'s.
 [[nodiscard]] std::vector<std::string> designsUnderTest();
+
+/// Makes the check FeatureLooks fail for a skin whose look of one of `features` is a base's or the feature's neutral one
+/// (imlui_add_skin_tests' REQUIRE_OWN). Main thread only, before the checks run.
+void requireOwnLooks(std::vector<std::string> features);
 
 /// Runs `test` on the registered skin `skin` in a headless frame of its own, its findings in `report`. Never throws: a
 /// check that can't go on (an exception included) is a failure. Main thread only, one at a time.
@@ -386,11 +395,15 @@ struct Control {
     Draw draw;
     Size size{};                            ///< empty: the control has no size function (a menu row)
     ControlKind kind = ControlKind::Button; ///< what drawOutset() is asked about (controls() sets it from the name)
+    Outset (*outset)() = nullptr;           ///< a feature's control: its look's drawOutset(), instead of the skin's
 };
+
+/// What `c` may draw past its item rect: its feature look's outset, else the skin's for its kind.
+Outset outsetOf(const Skin& s, const Control& c) { return c.outset ? c.outset() : s.drawOutset(c.kind); }
 
 /// The kind of the control named `name` (controls()' names: "<kind> <variant>").
 ControlKind kindOf(std::string_view name) {
-    static constexpr std::array<std::pair<std::string_view, ControlKind>, 26> kinds{{
+    static constexpr std::array<std::pair<std::string_view, ControlKind>, 25> kinds{{
         {"button", ControlKind::Button},
         {"iconButton", ControlKind::IconButton},
         {"checkbox", ControlKind::Checkbox},
@@ -414,7 +427,6 @@ ControlKind kindOf(std::string_view name) {
         {"navigationBarItem", ControlKind::NavigationBarItem},
         {"navigationRailItem", ControlKind::NavigationRailItem},
         {"divider", ControlKind::Divider},
-        {"chart", ControlKind::Chart},
         {"captionButton", ControlKind::CaptionButton},
         {"card", ControlKind::Card},
     }};
@@ -480,17 +492,6 @@ ListItemOptions listItemOptions(const Args& a) {
     o.width = a.width;
     return o;
 }
-
-ChartOptions chartOptions(const Args& a) {
-    ChartOptions o;
-    o.bars = a.on;
-    o.width = a.width;
-    o.height = a.on ? 80.0f : 0.0f;
-    o.title = visible(a.label);
-    return o;
-}
-
-const std::vector<float> chartValues{3, 1, 4, 1, 5, 9, 2, 6};
 
 std::vector<TabInfo> tabsFor(const Args& a) {
     return {{std::string{visible(a.label)}, std::string{a.icon}}, {"Two", std::string{a.icon}}, {"Three", ""}};
@@ -686,8 +687,21 @@ std::vector<Control> controls() {
              s.verticalDivider(a.on ? 8.0f : 0.0f, a.on ? 4.0f : 0.0f, a.width > 0.0f ? a.width : dp(24));
          },
          [](const Skin& s, const Args& a) { return s.verticalDividerSize(a.width > 0.0f ? a.width : dp(24)); }});
-    out.push_back({"chart", [](const Skin& s, Args& a) { s.chart("##chart", chartValues, chartOptions(a)); },
-                   [](const Skin& s, const Args& a) { return s.chartSize(chartOptions(a)); }});
+    // The linked features' controls (LinkedFeature::controls), drawn by the feature's look for the active skin.
+    for (const LinkedFeature& f : linkedFeatures()) {
+        if (!f.controls) continue;
+        for (const FeatureControl& fc : f.controls()) {
+            const auto args = [](const Args& a) {
+                return FeatureControlArgs{.label = a.label, .icon = a.icon, .on = a.on, .width = a.width};
+            };
+            Control c{std::format("{} {}", f.name, fc.name), [draw = fc.draw, args](const Skin&, Args& a) {
+                          draw(args(a));
+                      }};
+            if (fc.size) c.size = [size = fc.size, args](const Skin&, const Args& a) { return size(args(a)); };
+            if (fc.outset) c.outset = fc.outset;
+            out.push_back(std::move(c));
+        }
+    }
     constexpr std::array<std::pair<CaptionButton, const char*>, 4> captions{{{CaptionButton::Minimize, "minimize"},
                                                                              {CaptionButton::Maximize, "maximize"},
                                                                              {CaptionButton::Restore, "restore"},
@@ -918,6 +932,7 @@ public:
     void bounds();
     void declaredTokens();
     void tokenDefaults();
+    void featureLooks();
 
 private:
     /// Makes `look` the theme (between frames, as the Engine does), with the skin under test.
@@ -1447,6 +1462,37 @@ void Fixture::overlaysIn(bool /*dark*/) {
 }
 
 // Every chrome query and the tokens: finite, non-negative sizes and valid colors, in light and dark, at each preset.
+/// requireOwnLooks()'s features.
+std::vector<std::string> kitRequireOwn;
+
+void Fixture::featureLooks() {
+    const std::string_view registered = activeSkinName();
+    const std::string who =
+        registered == m_skin ? m_skin : std::format("{} (skin {})", m_skin, registered);
+    for (const LinkedFeature& f : linkedFeatures()) {
+        if (!f.controls) continue;
+        const LookResolution r = resolveLook(f.name, registered);
+        std::string what{lookSourceName(r.source)};
+        if (r.source == LookSource::Inherited) what += std::format(" (from {})", r.from);
+        note(std::format("{} {}: {}", who, f.name, what));
+        if (r.source != LookSource::Own && std::ranges::contains(kitRequireOwn, f.name))
+            fail() << who << " has no look of its own for the feature " << f.name << " (" << what
+                   << "), which the test program requires (imlui_add_skin_tests' REQUIRE_OWN)";
+        // It draws, whichever it is.
+        render([&](const Skin&) {
+            for (const FeatureControl& c : f.controls()) {
+                ImGui::PushID(c.name.data(), c.name.data() + c.name.size());
+                balanced(std::format("{} {}", f.name, c.name),
+                         [&] { c.draw({.label = "Look", .icon = "", .on = false, .width = 0.0f}); });
+                ImGui::PopID();
+            }
+        });
+    }
+    for (const std::string& name : kitRequireOwn)
+        if (!std::ranges::any_of(linkedFeatures(), [&](const LinkedFeature& f) { return f.name == name; }))
+            fail() << "REQUIRE_OWN names " << name << ", which the program doesn't link";
+}
+
 void Fixture::chromeQueries() {
     const auto color = [](std::string_view what, Color c) {
         for (const float v : {c.r, c.g, c.b, c.a})
@@ -1762,7 +1808,7 @@ void Fixture::textContrast() {
                     const bool text = withLabel.x != without.x || withLabel.y != without.y;
                     own(std::format("{} ({}{})", c.name, on ? "on" : "off", disabled ? ", disabled" : ""), disabled,
                         text);
-                    owners.back().outset = s.drawOutset(c.kind);
+                    owners.back().outset = outsetOf(s, c);
                 }
                 next = n;
             };
@@ -1908,7 +1954,7 @@ void Fixture::bounds() {
                         const KitExtent e = drawnExtent(*dl, from, to);
                         triangles += e.triangles;
                         if (e.empty()) return;
-                        const Outset o = s.drawOutset(c.kind);
+                        const Outset o = outsetOf(s, c);
                         const float left = min.x - e.min.x, top = min.y - e.min.y, right = e.max.x - max.x,
                                     bottom = e.max.y - max.y;
                         if (left > o.left + tolerance || top > o.top + tolerance || right > o.right + tolerance ||
@@ -2134,7 +2180,7 @@ constexpr std::string_view switchPage = R"(
                         NavigationSuite { id = "k_NavigationSuite", content = Text { "content" },
                                           NavigationItem { text = "a", icon = "home" },
                                           NavigationItem { text = "b", icon = "add" } } } },
-            Plot { id = "k_Plot", height = 60, values = { 3, 1, 4, 1, 5 } },
+            @features@
             Table { id = "k_Table", columns = { "A", "B" }, rows = { { "a", 1 }, { "b", 2 } }, height = 100 },
             Canvas { id = "k_Canvas", width = 100, height = 40,
                      onPaint = function(_, p) p:line(0, 0, 100, 40, "primary", 1) end },
@@ -2217,12 +2263,18 @@ void skinSwitch(std::string_view skinName) {
     }
     require(skinOf(skinUnderTest).has_value(), std::format("no skin or design '{}' is registered", skinUnderTest));
 
-    // The page holds every registered type.
+    // The page holds every registered type: the core's, and a sample of each linked feature's
+    // (LinkedFeature::sampleElements).
+    std::string features;
+    for (const LinkedFeature& f : linkedFeatures())
+        features += f.sampleElements;
+    std::string page{switchPage};
+    page.replace(page.find("@features@"), std::string_view{"@features@"}.size(), features);
     std::string ids = "kitIds = {";
     for (const std::string& type : h.types().typeNames()) {
         if (std::ranges::contains(switchPageSkips, type)) continue;
-        if (!switchPage.contains(std::format("{} {{ id = \"k_{}\"", type, type)))
-            fail() << "the page has no " << type << " (a type registered since: add it to switchPage)";
+        if (!page.contains(std::format("{} {{ id = \"k_{}\"", type, type)))
+            fail() << "the page has no " << type << " (a type registered since: add it to switchPage, or to its feature's sampleElements)";
         ids += std::format("\"k_{}\", ", type);
     }
     ids += "}";
@@ -2241,7 +2293,7 @@ void skinSwitch(std::string_view skinName) {
     };
     switchTo(skinUnderTest, false);
     {
-        const std::string error = h.run(switchPage);
+        const std::string error = h.run(page);
         require(error.empty(), std::format("the page didn't load: {}", error));
     }
     h.renderFrames("root", 10);
@@ -2304,7 +2356,7 @@ void fixtureCheck(std::string_view skinName, SkinTestReport&) {
 
 void skinSwitchCheck(std::string_view skinName, SkinTestReport&) { skinSwitch(skinName); }
 
-constexpr std::array<SkinTest, 16> kitTests{{
+constexpr std::array<SkinTest, 17> kitTests{{
     {"Footprints", "every control's item rect is its size function's, at every look",
      &fixtureCheck<&Fixture::footprints>},
     {"DisabledFootprints", "the same, disabled", &fixtureCheck<&Fixture::disabledFootprints>},
@@ -2325,6 +2377,8 @@ constexpr std::array<SkinTest, 16> kitTests{{
      &fixtureCheck<&Fixture::declaredTokens>},
     {"TokenDefaults", "every token set to tokensOf()'s default changes nothing",
      &fixtureCheck<&Fixture::tokenDefaults>},
+    {"FeatureLooks", "where each linked feature's look comes from: the skin's own, a base's or the neutral one",
+     &fixtureCheck<&Fixture::featureLooks>},
 }};
 
 } // namespace
@@ -2337,6 +2391,8 @@ void SkinTestReport::fail(std::string message) { m_failures.push_back(std::move(
 void SkinTestReport::note(std::string message) { m_notes.push_back(std::move(message)); }
 
 std::span<const SkinTest> skinTests() { return skin_kit::kitTests; }
+
+void requireOwnLooks(std::vector<std::string> features) { skin_kit::kitRequireOwn = std::move(features); }
 
 std::expected<std::vector<std::string>, std::string> loadDesignScripts(std::vector<std::filesystem::path> files) {
     skin_kit::kitDesignScripts = std::move(files);

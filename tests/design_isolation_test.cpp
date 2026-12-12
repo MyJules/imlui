@@ -4,7 +4,9 @@
 // design, factory)), with no edit to the core's theme, icon, Lua, widget or element code. The sources are read from the
 // source tree (IMLUI_SOURCE_DIR): no module outside a design's folder imports one of its imlui.skin.<design>.*
 // modules, names its namespaces (<design>::, Material's controls' md::) or its skin class, or compares a design with
-// "<design>" in its code (comments may mention its look), except the files each design lists below with the reason.
+// "<design>" in its code (comments may mention its look), except the files each design lists below with the reason,
+// and a feature's look for the design (imlui/features/<feature>/looks/<design>.cppm: a target of its own, linked only
+// into a program that has both the feature and the skin, imlui_feature_look).
 #include <gtest/gtest.h>
 
 import std;
@@ -69,6 +71,15 @@ bool names(const BuiltInDesign& design, std::string_view line) {
            std::ranges::any_of(design.qualifiers, [&](const std::string& q) { return c.find(q) != std::string::npos; });
 }
 
+/// Whether `rel` is a feature's look for `design`: imlui/features/<feature>/looks/<design>.cppm.
+bool isFeatureLook(std::string_view rel, std::string_view design) {
+    constexpr std::string_view features = "imlui/features/";
+    if (!rel.starts_with(features)) return false;
+    const std::string_view rest = rel.substr(features.size());
+    const std::size_t slash = rest.find('/');
+    return slash != std::string_view::npos && rest.substr(slash) == std::format("/looks/{}.cppm", design);
+}
+
 const BuiltInDesign& design(std::string_view name) { return *std::ranges::find(designs(), name, &BuiltInDesign::name); }
 
 /// Fails for every line that names `design` in a source file outside its folder and its allowed files.
@@ -81,7 +92,7 @@ void expectIsolated(const BuiltInDesign& design) {
         const fs::path& path = entry.path();
         if (!entry.is_regular_file() || (path.extension() != ".cppm" && path.extension() != ".cpp")) continue;
         const std::string rel = path.lexically_relative(src).generic_string();
-        if (rel.starts_with(design.folder) || design.allowed.contains(rel)) continue;
+        if (rel.starts_with(design.folder) || design.allowed.contains(rel) || isFeatureLook(rel, design.name)) continue;
         ++files;
         std::ifstream in{path};
         std::string line;

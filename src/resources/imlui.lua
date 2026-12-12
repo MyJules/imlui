@@ -140,6 +140,7 @@ function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, 
 -- feature, rather than "attempt to call a nil value". Only these: a feature adds its own names when linked.
 local featureOf = {
     notify = "notifications", cancelNotification = "notifications", onNotification = "notifications",
+    Plot = "charts",
 }
 for name, feature in pairs(featureOf) do
     if ui[name] == nil then

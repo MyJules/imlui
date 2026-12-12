@@ -18,7 +18,6 @@ import imlui.skin.material.bottom_sheet;
 import imlui.skin.material.button;
 import imlui.skin.material.calendar;
 import imlui.skin.material.card;
-import imlui.skin.material.chart;
 import imlui.skin.material.color_field;
 import imlui.skin.material.common;
 import imlui.skin.material.design;
@@ -147,8 +146,6 @@ public:
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
     void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
     void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
-    void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const override;
-    [[nodiscard]] ImVec2 chartSize(const ChartOptions& o) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -615,14 +612,6 @@ void MaterialSkin::tableHeaderCell(std::string_view text, float rowH, const Tabl
 void MaterialSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
     const TokenScope scope{tokens(), look()};
     md::tableCell(text, rowH, color, align);
-}
-void MaterialSkin::chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    md::chart(id, values, o);
-}
-ImVec2 MaterialSkin::chartSize(const ChartOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    return widgets::chartSize(o);
 }
 void MaterialSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
     const Scheme& s = widgets::scheme();
