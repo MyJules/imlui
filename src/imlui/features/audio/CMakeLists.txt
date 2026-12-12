@@ -3,5 +3,7 @@
 # FEATURES. miniaudio (external/CMakeLists.txt: the output devices and the decoders) is reached from here only; SDL
 # for its events (an app going to the background on Android). CONTROLS: AudioPlayer's transport is drawn from the
 # skin's controls, so its tests run the skin test kit too.
-imlui_feature(audio CONTROLS NAMES playSound preloadSound onAudioDevicesChanged audio AudioPlayer
+imlui_feature(audio CONTROLS
+              DESCRIPTION "playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices"
+              NAMES playSound preloadSound onAudioDevicesChanged audio AudioPlayer
               LINKS ext::miniaudio ext::sdl3)

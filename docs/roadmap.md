@@ -251,6 +251,11 @@ Three findings, in the order the work goes:
    All of them together, on `imlui_smoke_host` (`clang-ship`, Windows): with its eight features (all but audio)
    8.35 MB, relinked with none 7.35 MB, so the eight cost 971 KB, and a program that names no feature pays none of
    it. With steps 1 and 2, a core-only program is 34% smaller than the 11.07 MB the work started from.
+   *Then, done*: what an app's developer sees of them. [Optional features](features.md) lists each with what it gives,
+   its size alone (from 13 KB, markdown, to 470 KB, audio) and its platforms; each declares a one-line `DESCRIPTION`,
+   which the configure prints for the features a program could add, the "no feature" error lists with a "did you mean",
+   and the editor shows: the names of a feature the program doesn't link complete struck through, with the `FEATURES`
+   line to add.
 
    **Features and skins** (*decided*). A feature with controls defines its own skin interface (a *look*, e.g.
    `CalendarLook`: `calendar`, `calendarSize`, `datePopup`, `pickerChrome`); those functions leave the `Skin` base

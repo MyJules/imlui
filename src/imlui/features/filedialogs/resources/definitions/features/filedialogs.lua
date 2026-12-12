@@ -23,32 +23,44 @@
 
 ---Asks the user for a file with the system's dialog. The future's value is the path (on Android a `content://` URI), nil
 ---when they cancelled; it fails when the dialog can't be shown. One dialog at a time: nil at once while one is open.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param options? FileDialogOptions
 ---@return Future<string?>
 function pickFile(options) end
 
 ---Asks for one or more files: a list of paths, nil when the user cancelled.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param options? FileDialogOptions
 ---@return Future<string[]?>
 function pickFiles(options) end
 
 ---Asks where to save a file: the path to write to, nil when the user cancelled.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param options? SaveDialogOptions
 ---@return Future<string?>
 function pickSaveFile(options) end
 
 ---Asks for a folder: its path, nil when the user cancelled.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param options? FolderDialogOptions
 ---@return Future<string?>
 function pickFolder(options) end
 
 ---The contents of a user's file (a dialog's, a dropped one), by its absolute path: nil and a message when it can't be read.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param path string
 ---@return string? bytes
 ---@return string? message
 function readFile(path) end
 
 ---Replaces the contents of a user's file, or makes it: false and a message when it can't be written.
+---
+---Needs `FEATURES filedialogs` (docs/features.md).
 ---@param path string An absolute path.
 ---@param bytes string
 ---@return boolean ok

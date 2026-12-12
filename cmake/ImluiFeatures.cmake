@@ -22,8 +22,9 @@
 # and the skin, or a skin built on it, and listed in its linkedLooks(); linkedSkinBases() lists its skins' BASE chains,
 # which the looks registry (imlui.features.looks) falls back along.
 #
-#   imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [NAMES <lua name>...] [TARGET <target>] [MODULE <module>]
-#                 [ENTRY <expression>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...] [CONTROLS])
+#   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...]
+#                 [TARGET <target>] [MODULE <module>] [ENTRY <expression>] [RESOURCES <manifest>] [BASE_DIR <dir>]
+#                 [LINKS <target>...] [CONTROLS])
 #
 #     Builds and declares the feature <name> from a folder, by convention, as imlui_skin does a skin: its CMakeLists.txt
 #     is one line (src/imlui/features/notifications/CMakeLists.txt: `imlui_feature(notifications)`, then its platform
@@ -42,9 +43,12 @@
 #     (declaredFeatureNames(), imlui.features.linked; the unit that defines it is written once at the end of the
 #     configure, the same for every program, so a feature declared after a program still counts).
 #     CONTROLS: the feature has elements a skin draws, so imlui_add_feature_tests runs the skin test kit on them too.
+#     DESCRIPTION: what it gives, one line (`Plot: line and bar charts`), for the developer choosing features: the
+#     configure's list of the features an app could add, the "no feature" error and the editor definitions of a
+#     program that doesn't link it (declaredFeatures(), imlui.features.linked). imlui's own have one each; optional.
 #
 #   imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS <feature>...]
-#                     [NAMES <lua name>...] [CONTROLS])
+#                     [NAMES <lua name>...] [CONTROLS] [DESCRIPTION <text>])
 #
 #     The declaration imlui_feature makes once its targets exist, for a feature built some other way. <name>: what
 #     FEATURES takes, lowercase letters, digits and _. A declaration replaces an earlier one of the same name.
@@ -89,10 +93,14 @@
 #     IMLUI_FEATURES (the names, dependencies included, in the order linkedFeatures() lists them). Once per target,
 #     before or after its skins are chosen. imlui_add_app, imlui_add_ui_tests and imlui_add_skin_tests call it with
 #     their FEATURES (imlui_add_ui_tests' APP: the app's); a program made with add_executable calls it itself.
+#     It says which features the program links in the configure's output, and the first time, which others there are
+#     with their DESCRIPTION: a STATUS message for an app's program, VERBOSE for a test program and for imlui's own
+#     (`cmake --log-level=VERBOSE` shows them). A name that isn't declared is an error listing those that are, with a
+#     "did you mean" for a near one.
 include_guard(GLOBAL)
 
 function(imlui_add_feature name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY" "DEPENDS;NAMES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY;DESCRIPTION" "DEPENDS;NAMES")
     set(caller "imlui_add_feature(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -133,6 +141,9 @@ function(imlui_add_feature name)
         endif()
     endforeach()
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " description "${arg_DESCRIPTION}")
+    string(STRIP "${description}" description)
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name} "${description}")
 endfunction()
 
 function(imlui_feature name)
@@ -148,7 +159,7 @@ function(imlui_feature name)
     endif()
     # The add-on's own keywords are listed here too, so DEPENDS and NAMES end at them (NAMES a LINKS b: b is a link).
     set(addon_one DIR TARGET MODULE ENTRY RESOURCES BASE_DIR)
-    cmake_parse_arguments(feature "CONTROLS" "${addon_one}" "DEPENDS;NAMES;LINKS" ${ARGN})
+    cmake_parse_arguments(feature "CONTROLS" "${addon_one};DESCRIPTION" "DEPENDS;NAMES;LINKS" ${ARGN})
     set(addon_args ${feature_UNPARSED_ARGUMENTS})
     foreach(keyword IN LISTS addon_one ITEMS LINKS)
         if(DEFINED feature_${keyword})
@@ -170,7 +181,8 @@ function(imlui_feature name)
         set(controls CONTROLS)
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY}
-                      DEPENDS ${feature_DEPENDS} NAMES ${feature_NAMES} ${controls})
+                      DEPENDS ${feature_DEPENDS} NAMES ${feature_NAMES} ${controls}
+                      DESCRIPTION "${feature_DESCRIPTION}")
 endfunction()
 
 function(imlui_add_feature_look feature skin)
@@ -302,16 +314,145 @@ function(_imlui_resolve_features out caller names)
             continue()
         endif()
         if(NOT name IN_LIST declared)
-            list(JOIN declared ", " known)
-            if(NOT known)
-                set(known "none")
+            _imlui_closest_feature(closest ${name})
+            set(hint "")
+            if(closest)
+                set(hint " Did you mean '${closest}'?")
             endif()
-            message(FATAL_ERROR "${caller}: no feature '${name}' (declared with imlui_feature or imlui_add_feature: "
-                                "${known})")
+            _imlui_feature_list(known "${declared}")
+            if(NOT known)
+                set(known "\n  none")
+            endif()
+            message(FATAL_ERROR "${caller}: no feature '${name}'.${hint} The features this build has "
+                                "(docs/features.md):${known}")
         endif()
         _imlui_feature_with_depends(resolved ${name} "${resolved}")
     endforeach()
     set(${out} ${resolved} PARENT_SCOPE)
+endfunction()
+
+# <out>: the features <names>, one per line ("\n  <name>  <description>"), in a message's text.
+function(_imlui_feature_list out names)
+    set(width 0)
+    foreach(name IN LISTS names)
+        string(LENGTH "${name}" length)
+        if(length GREATER width)
+            set(width ${length})
+        endif()
+    endforeach()
+    set(text "")
+    foreach(name IN LISTS names)
+        get_property(description GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name})
+        string(LENGTH "${name}" length)
+        math(EXPR pad "${width} - ${length} + 2")
+        string(REPEAT " " ${pad} spaces)
+        if(description)
+            string(APPEND text "\n  ${name}${spaces}${description}")
+        else()
+            string(APPEND text "\n  ${name}")
+        endif()
+    endforeach()
+    set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+# Tells which features program <target> links (<names>) and, the first time in a configure, what else there is: a
+# STATUS message for an app's program; VERBOSE for imlui's own (its project's: its tests and tools) and for test
+# programs (_IMLUI_FEATURES_QUIET, set by the functions that make them), so an app's configure shows its own programs.
+function(_imlui_report_features target names)
+    set(level STATUS)
+    if(_IMLUI_FEATURES_QUIET OR PROJECT_NAME STREQUAL "imlui") # imlui's own programs: its tests, its tools
+        set(level VERBOSE)
+    endif()
+    list(JOIN names " " linked)
+    if(NOT linked)
+        set(linked "none (the core alone)")
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(others ${declared})
+    if(names)
+        list(REMOVE_ITEM others ${names})
+    endif()
+    get_property(listed GLOBAL PROPERTY _IMLUI_FEATURES_LISTED_${level})
+    if(others AND NOT listed)
+        set_property(GLOBAL PROPERTY _IMLUI_FEATURES_LISTED_${level} ON)
+        _imlui_feature_list(list "${others}")
+        message(${level} "imlui: ${target} links the features: ${linked}. Also available (FEATURES <name>, "
+                         "docs/features.md):${list}")
+    else()
+        message(${level} "imlui: ${target} links the features: ${linked}")
+    endif()
+endfunction()
+
+# <out>: the declared feature <name> is likely a typo of (one name contains the other, or an edit distance of at most
+# a third of the name), or empty.
+function(_imlui_closest_feature out name)
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    string(LENGTH "${name}" name_length)
+    math(EXPR limit "(${name_length} + 2) / 3")
+    set(best "")
+    set(best_distance 1000)
+    foreach(candidate IN LISTS declared)
+        string(FIND "${candidate}" "${name}" inside)
+        string(FIND "${name}" "${candidate}" around)
+        if(name_length GREATER 2 AND (inside GREATER -1 OR around GREATER -1))
+            set(distance 0)
+        else()
+            _imlui_edit_distance(distance "${name}" "${candidate}")
+        endif()
+        if(distance LESS best_distance)
+            set(best ${candidate})
+            set(best_distance ${distance})
+        endif()
+    endforeach()
+    if(best_distance GREATER limit)
+        set(best "")
+    endif()
+    set(${out} "${best}" PARENT_SCOPE)
+endfunction()
+
+# <out>: the edit (Levenshtein) distance between <a> and <b>, a row at a time.
+function(_imlui_edit_distance out a b)
+    string(LENGTH "${a}" la)
+    string(LENGTH "${b}" lb)
+    if(la EQUAL 0 OR lb EQUAL 0)
+        math(EXPR distance "${la} + ${lb}")
+        set(${out} ${distance} PARENT_SCOPE)
+        return()
+    endif()
+    set(row "")
+    foreach(j RANGE 0 ${lb})
+        list(APPEND row ${j})
+    endforeach()
+    math(EXPR la_last "${la} - 1")
+    math(EXPR lb_last "${lb} - 1")
+    foreach(i RANGE 0 ${la_last})
+        string(SUBSTRING "${a}" ${i} 1 ca)
+        math(EXPR next "${i} + 1")
+        foreach(j RANGE 0 ${lb_last})
+            string(SUBSTRING "${b}" ${j} 1 cb)
+            math(EXPR j1 "${j} + 1")
+            list(GET row ${j} diagonal)
+            list(GET row ${j1} up)
+            list(GET next ${j} left)
+            if(ca STREQUAL cb)
+                set(cost ${diagonal})
+            else()
+                math(EXPR cost "${diagonal} + 1")
+            endif()
+            math(EXPR up "${up} + 1")
+            math(EXPR left "${left} + 1")
+            if(up LESS cost)
+                set(cost ${up})
+            endif()
+            if(left LESS cost)
+                set(cost ${left})
+            endif()
+            list(APPEND next ${cost})
+        endforeach()
+        set(row ${next})
+    endforeach()
+    list(GET row ${lb} distance)
+    set(${out} ${distance} PARENT_SCOPE)
 endfunction()
 
 # <list> with <name> appended after its dependencies (which are declared before it, so there is no cycle), in <out>.
@@ -345,11 +486,13 @@ function(imlui_set_features target)
     endif()
     _imlui_resolve_features(names "${caller}" "${ARGN}")
     set_target_properties(${target} PROPERTIES IMLUI_FEATURES_CHOSEN ON IMLUI_FEATURES "${names}")
+    _imlui_report_features(${target} "${names}")
     _imlui_link_program_addons(${target})
     # The UI test programs that take this program's choice (imlui_add_ui_tests' APP) and took its skins before it named
     # its features.
     get_property(followers GLOBAL PROPERTY _IMLUI_FEATURE_FOLLOWERS_${target})
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_FOLLOWERS_${target} "")
+    set(_IMLUI_FEATURES_QUIET ON) # its UI tests: the app's choice, reported already
     foreach(follower IN LISTS followers)
         imlui_set_features(${follower} ${names})
     endforeach()
@@ -369,6 +512,7 @@ function(_imlui_features_from_app target app)
         if(NOT names)
             set(names "")
         endif()
+        set(_IMLUI_FEATURES_QUIET ON) # the app's choice, reported already
         imlui_set_features(${target} ${names})
     else()
         set_property(GLOBAL APPEND PROPERTY _IMLUI_FEATURE_FOLLOWERS_${app} ${target})
@@ -534,7 +678,10 @@ endfunction()
 function(_imlui_write_feature_names_source file)
     get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
     set(entries "")
+    set(features "")
     foreach(feature IN LISTS declared)
+        get_property(description GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${feature})
+        string(APPEND features "        {\"${feature}\", R\"imlui(${description})imlui\"},\n")
         get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${feature})
         foreach(name IN LISTS names)
             string(APPEND entries "        {FeatureName::Kind::Lua, \"${name}\", \"${feature}\"},\n")
@@ -549,9 +696,15 @@ function(_imlui_write_feature_names_source file)
     else()
         set(body "return {};")
     endif()
+    if(features)
+        set(features_body "static constexpr DeclaredFeature features[]{\n${features}    };\n    return features;")
+    else()
+        set(features_body "return {};")
+    endif()
     file(CONFIGURE OUTPUT ${file} CONTENT [=[
-// Generated by cmake/ImluiFeatures.cmake: the Lua names and permissions of every feature this build declared, linked
-// or not, for the errors of a program that doesn't link one. Do not edit.
+// Generated by cmake/ImluiFeatures.cmake: every feature this build declared, with its description, its Lua names and
+// its permissions, linked or not: for the errors of a program that doesn't link one and for its editor definitions.
+// Do not edit.
 module imlui.features.linked;
 
 import std;
@@ -560,6 +713,10 @@ namespace imlui {
 
 std::span<const FeatureName> declaredFeatureNames() {
     @body@
+}
+
+std::span<const DeclaredFeature> declaredFeatures() {
+    @features_body@
 }
 
 } // namespace imlui
@@ -592,6 +749,10 @@ function(_imlui_append_feature_declarations text_var)
         endif()
         if(controls)
             string(APPEND extra " CONTROLS")
+        endif()
+        get_property(description GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name})
+        if(description)
+            string(APPEND extra " DESCRIPTION [==[${description}]==]")
         endif()
         string(APPEND text "imlui_add_feature(${name} TARGET ${target} MODULE ${module} ENTRY ${entry}${extra})\n")
         get_property(permissions GLOBAL PROPERTY _IMLUI_FEATURE_PERMISSIONS_${name})

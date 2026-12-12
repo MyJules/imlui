@@ -4,7 +4,8 @@
 # `calendar` in its FEATURES. The date model (imlui.calendar, Lua's dateLocale()) stays in the core. CONTROLS: the
 # calendar is drawn by a look, so its tests run the skin test kit too. NAMES: its Lua names, an "isn't linked" error
 # elsewhere.
-imlui_feature(calendar CONTROLS NAMES DatePicker Calendar TimePicker)
+imlui_feature(calendar CONTROLS DESCRIPTION "the Calendar, DatePicker and TimePicker elements: picking dates and times"
+               NAMES DatePicker Calendar TimePicker)
 
 # Its looks for the skins imlui ships (looks/<skin>.cppm), each linked into a program that has both the calendar and
 # that skin, or a skin built on it (imlui_skin's BASE).

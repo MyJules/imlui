@@ -41,18 +41,24 @@ function Sound:seek(seconds) end
 ---Plays the sound file `name` (a resource: relative to this script, or full; WAV, Ogg Vorbis, MP3 or FLAC), loaded on
 ---first use and kept. nil when there is no output device (logged once). Raises for a bad argument or a file that isn't
 ---a sound.
+---
+---Needs `FEATURES audio` (docs/features.md).
 ---@param name string
 ---@param options? PlaySoundOptions
 ---@return Sound?
 function playSound(name, options) end
 
 ---Loads the sound `name` now, so its first `playSound` doesn't wait for the decoding.
+---
+---Needs `FEATURES audio` (docs/features.md).
 ---@param name string
 ---@param options? { stream: boolean? }
 function preloadSound(name, options) end
 
 ---Calls `fn()` when output devices are plugged in or removed (when the chosen output went, the default took over).
 ---Scoped like onFrame. Returns a function that removes it.
+---
+---Needs `FEATURES audio` (docs/features.md).
 ---@param fn fun()
 ---@return fun() stop
 function onAudioDevicesChanged(fn) end
@@ -64,6 +70,8 @@ function onAudioDevicesChanged(fn) end
 ---@field default boolean Whether it is the system's default output.
 
 ---The master volume and the output device.
+---
+---Needs `FEATURES audio` (docs/features.md).
 ---@class imlui.audio
 ---@field volume number The gain of everything played, 0 and up (1 by default).
 ---@field output AudioOutput|integer|string|nil The output chosen (nil: the system's default). Set it to one of `outputs()`, its id or its name, or nil.

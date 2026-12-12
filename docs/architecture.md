@@ -2604,7 +2604,14 @@ lists that a reload clears). Its editor definitions, `imlui:/definitions/feature
 onNotification)`, the charts' `NAMES Plot`) and its permissions (`imlui_feature_permission`). At the end of the configure the build writes
 `imlui_app/imlui_feature_names.cpp` in the top build folder, one unit for every program of the build:
 `declaredFeatureNames()` (`imlui.features.linked`), every declared feature's names, linked or not, imlui's and the
-app's (an installed package declares imlui's through `imluiAddons.cmake`). `native.featureNames()` hands the Lua ones
+app's (an installed package declares imlui's through `imluiAddons.cmake`), and `declaredFeatures()`, each feature
+with its `DESCRIPTION`. The Lua definitions step writes `unlinked_features.lua` from them
+(`luaUnlinkedFeatureDefinitions`): the features the program doesn't link and their names, deprecated, each with the
+`FEATURES` line to add; `types.lua` says which feature an element type of a feature needs
+([Editor support](extending.md#editor-support-lua-definitions)). The configure tells the same to the app's developer:
+`imlui_set_features` prints the program's features and, the first time, the others with their descriptions (a STATUS
+line for an app's program, VERBOSE for imlui's own and for test programs), and a name that isn't declared stops it
+with that list and the declared name nearest to it ([Optional features](features.md)). `native.featureNames()` hands the Lua ones
 to `imlui.lua`, which, for each name whose feature this program doesn't link, sets a stub that raises "`<fn>`: the
 `<feature>` feature isn't linked in this program: add it to the program's FEATURES (...)" at the caller's line (a
 check is `features()`, the linked names). A stub is a callable table: calling it, or reading or setting a field of it,

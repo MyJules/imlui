@@ -3,7 +3,8 @@
 # file by its path), its Lua functions (lua_functions.cppm), its files (resources.lua: its Lua part and editor
 # definitions) and linked.cpp, linked by a program that names `filedialogs` in its FEATURES. NAMES: its part's Lua
 # functions, which a program without it turns into errors that name the feature.
-imlui_feature(filedialogs NAMES pickFile pickFiles pickSaveFile pickFolder readFile writeFile)
+imlui_feature(filedialogs DESCRIPTION "pickFile, pickSaveFile, pickFolder (the system's file dialogs), readFile and writeFile"
+              NAMES pickFile pickFiles pickSaveFile pickFolder readFile writeFile)
 # The browser's side (web/filedialogs.lib.js): its picker and the downloads of the files written, linked into a page
 # whose program links the feature. It uses the core's $imluiFiles (web/imlui.lib.js).
 if(EMSCRIPTEN)

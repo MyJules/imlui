@@ -111,6 +111,7 @@ function(imlui_add_ui_tests target)
     # Its features: FEATURES (not with APP, which takes the app's), else those chosen before, else none.
     get_target_property(features_chosen ${target} IMLUI_FEATURES_CHOSEN)
     if(NOT DEFINED arg_APP AND (arg_FEATURES OR NOT features_chosen))
+        set(_IMLUI_FEATURES_QUIET ON) # a test program: its features in a VERBOSE line only
         imlui_set_features(${target} ${arg_FEATURES})
     endif()
     if(DEFINED arg_APP)

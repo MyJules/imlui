@@ -12,16 +12,22 @@
 
 ---Shows a notification (the `notifications` permission must be declared). Its id, or nil when it can't be shown: the
 ---permission isn't granted, the platform has none or the user turned them off. Raises for a bad argument.
+---
+---Needs `FEATURES notifications` (docs/features.md).
 ---@param options NotificationOptions
 ---@return string? id
 function notify(options) end
 
 ---Removes the notification `id` (notify's).
+---
+---Needs `FEATURES notifications` (docs/features.md).
 ---@param id string
 function cancelNotification(id) end
 
 ---Calls `fn(payload)` when the user taps a notification this run showed (`notify`'s payload, nil without one), at the
 ---start of the next frame. Scoped like onFrame. Returns a function that removes it.
+---
+---Needs `FEATURES notifications` (docs/features.md).
 ---@param fn fun(payload: string?)
 ---@return fun() stop
 function onNotification(fn) end
