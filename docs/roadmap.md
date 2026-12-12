@@ -248,6 +248,15 @@ Three findings, in the order the work goes:
    Measured on `imlui_smoke_host` (clang-ship, with notifications and charts): table 90 KB, docking 154 KB, both
    242 KB (8.30 → 8.05 MB). Next: the neutral table and dock looks take the shared selected and hover fill tokens once
    they are in the core token set.
+   *Decided, not a feature*: diagnostics, the candidate list's last one. It is the memory overlay and its leak warnings
+   (`imlui.diag.memory_overlay`, `memory_watch`): about 25 KB of `imlui_smoke_host` (`clang-ship`; the overlay 14 KB, the
+   warnings 12 KB, the ImGui calls they make are the core's anyway), the smallest candidate after markdown. It is a tool
+   for the app's developer, not something the app offers: no element, no Lua name, on in every dev build so that any app
+   is a leak detector while it is developed, and in a release build with `IMLUI_MEMORY_OVERLAY=1`. Behind `FEATURES` it
+   would be off unless each app asked for it, which defeats that. The rest of `imlui.diag` (`memory_stats`,
+   `cache_registry`, 33 KB) is the core's: the caches register with it, and the lifecycle's trim and Lua's `memoryStats()`
+   read it. If the 25 KB ever matter, the cut is a ship build without the overlay (`IMLUI_DEV_PATHS=OFF`), at the cost
+   of `IMLUI_MEMORY_OVERLAY=1` there.
    All of them together, on `imlui_smoke_host` (`clang-ship`, Windows): with its eight features (all but audio)
    8.35 MB, relinked with none 7.35 MB, so the eight cost 971 KB, and a program that names no feature pays none of
    it. With steps 1 and 2, a core-only program is 34% smaller than the 11.07 MB the work started from.
