@@ -231,8 +231,8 @@ Three findings, in the order the work goes:
    notifications 160 KB, docking 149 KB, Table and tree 115 KB, file dialogs and user files 97 KB, charts 84 KB,
    diagnostics 44 KB, markdown 38 KB, color picker 30 KB (about 1.07 MB together, before step 1 shrinks them).
    First the mechanism with notifications moved onto it, then the others, then **audio**, the first feature born
-   optional: SDL's audio (already in the binary, step 2 aside; enabling `SDL_AUDIO` adds only its drivers), our
-   own small mixer, single-file decoders (WAV, Ogg Vorbis, MP3, FLAC), `playSound`, an `AudioPlayer` element with
+   optional: miniaudio for the devices and the decoders (WAV, Ogg Vorbis with stb_vorbis, MP3, FLAC; SDL's audio stays
+   off, as its own init would link it into every program), our own small mixer, `playSound`, an `AudioPlayer` element with
    reactive `position` / `duration` / `playing`, output and input devices, and later capture and visualisation.
 
    *Decided*: features are explicit like skins (an app gets only the `FEATURES` it names; none named, the core
@@ -274,8 +274,8 @@ Three findings, in the order the work goes:
    features](architecture.md#optional-features)), and the follow-ups the user decided: a feature's Android Java is
    the feature's (`imlui_feature_android`; notifications' `ImluiNotifications`), a feature declares its own
    permissions (`imlui_feature_permission`, `LinkedFeature::permissions`: `notifications` left the core), and the
-   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Audio's engine is done too: the
-   decoders, the mixer, `playSound` and the output devices ([Audio
+   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Audio's engine is done too, on
+   miniaudio: the decoders, the mixer, `playSound` and the output devices ([Audio
    feature](architecture.md#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)). Next: the other features
    of the first round, after step 1, then the `AudioPlayer` element, input devices and capture.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on

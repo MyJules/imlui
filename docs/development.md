@@ -606,7 +606,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing else optional
     (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`) and
     `imlui_feature_audio_tests` (`tests/features/audio/`: decoder round trips on tiny files in `data/`, the mixer on
-    an offline device, a real device on SDL's `dummy` driver, and the Lua functions). A feature declared
+    an offline device, a real device on miniaudio's null backend, and the Lua functions). A feature declared
     with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under every
     linked skin ([The skin test kit](#the-skin-test-kit)). `tests/CMakeLists.txt` fails the configure when one of
     imlui's features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the

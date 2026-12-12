@@ -338,6 +338,7 @@ std::optional<Output> findOutput(std::uint32_t id) {
     return std::nullopt;
 }
 
+#if !defined(__EMSCRIPTEN__) // a page has one output: nothing to watch
 /// What a look at the device list saw, to compare with the next.
 std::string describeOutputs(const std::vector<Output>& list) {
     std::string out;
@@ -354,6 +355,8 @@ void lookAtDevices() {
         s.devicesChanged = true; // read by this wake's frame
     }
 }
+
+#endif
 
 void stopTicker(State& s) {
     if (!s.ticker.joinable()) return;

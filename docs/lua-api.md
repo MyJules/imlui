@@ -1085,9 +1085,9 @@ onAudioDevicesChanged(function() refreshOutputs() end)
 |---|---|
 | `playSound(name, options?) -> Sound \| nil` | Plays the sound file `name`. nil when there is no output device (logged once, not an error). Raises at the caller's line for a bad argument, a missing file or one that isn't a sound. `options`: `volume` (0 and up, 1 by default), `pan` (-1 left to 1 right), `loop`, `paused` (starts paused), `fadeIn` (seconds from silence), `stream` (decode as it plays instead of once at load; by default sounds longer than 20 seconds stream), `onEnded(sound)`. |
 | `preloadSound(name, { stream }?)` | Loads it now, so its first `playSound` doesn't wait for the decoding. |
-| `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed; when the chosen output went, the default took over. Scoped like `onFrame`. |
-| `audio.outputs() -> { { id, name }, ... }` | The output devices there are now. |
-| `audio.output` | The output chosen (`{ id, name }`), nil for the system's default. Set it to one of `outputs()`, an id, a name, or nil; an unknown one raises. What plays moves along. |
+| `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed, or the system's default output changes; when the chosen output went, the default took over. Scoped like `onFrame`. See the notes for what each platform tells. |
+| `audio.outputs() -> { { id, name, default }, ... }` | The output devices there are now; `default` marks the system's default. An `id` stays the same for a device while the program runs. |
+| `audio.output` | The output chosen (`{ id, name, default }`), nil for the system's default. Set it to one of `outputs()`, an id, a name, or nil; an unknown one raises. What plays moves along. |
 | `audio.volume` | The master gain, 0 and up (1 by default). |
 
 A **`Sound`** (what `playSound` returns) is one playing of a sound. Its fields are read live: `playing` (until it
@@ -1100,14 +1100,19 @@ forgotten.
 
 Notes:
 
-- Mixing is in stereo at 48 kHz, in 32-bit floats; SDL converts to the device's format. A short sound is decoded once
+- Mixing is in stereo at 48 kHz, in 32-bit floats; miniaudio converts to the device's format. A short sound is decoded once
   and shared by its playings; a streamed one keeps its file in memory, encoded, and each playing decodes it as it goes
   (on the audio thread).
-- In a browser, sound waits for the user's first click, tap or key press (the page may not play before: the autoplay
-  rule). Sounds started before then wait, and start then.
+- In a browser, sound waits for the user's first click or tap (the page may not play before: the autoplay rule; a
+  key press doesn't count). Sounds started before then wait, and start then.
 - On Android, sound pauses while the app is in the background.
+- Device changes: on Windows, macOS and Linux, while an `onAudioDevicesChanged` handler is live, the device list is
+  read every two seconds, so plugging in or removing a device calls it; so does the default output changing while a
+  sound plays. On Android and in a browser there is one output, the system's: a handler is called when what plays
+  moves to another device (Android), and never in a browser.
 - Tests: `native.audioOffline(true)` opens no device; `native.audioRenderOffline(frames)` mixes that many frames
-  (48 kHz) on the spot and returns the left and right peaks.
+  (48 kHz) on the spot and returns the left and right peaks; `native.audioNullBackend(true)` plays on miniaudio's
+  null backend (real time, silent).
 
 ## Clipboard
 
