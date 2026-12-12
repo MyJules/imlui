@@ -267,3 +267,20 @@ return ApplicationWindow { docking = true, padding = 0,
 
 An app (or a library for apps) declares a feature the same way imlui does, with its own `DESCRIPTION`, and it shows in
 the configure's list and the editor like these: [Adding a feature](extending.md#adding-a-feature).
+
+## What becomes a feature
+
+A part of imlui moves out of the core into a feature when either of these holds:
+
+- **It adds about 50 KB or more** to a program that uses it (measured as in [Binary size](architecture.md#binary-size):
+  the feature alone on top of the core-only program).
+- **It brings something a program would rather not carry unasked:** a platform library, a runtime permission, an
+  Android Java part, or a third-party library.
+
+It also needs a clear edge: it is something an app offers to its users (elements or Lua functions a script calls), and
+the core can work without it (at most behind a small hook, like docking's `imlui.ui.window_docking`). Tools for the
+app's developer stay in the core, whatever their size: they are on in every dev build so that any app gets them
+(the memory overlay, [roadmap](roadmap.md#smaller-binaries-and-optional-features)).
+
+By this rule `markdown` (13 KB, no library) would stay in the core today. It is a feature because it moved before the
+rule was written, and it stays one: moving it back would break apps that name it.
