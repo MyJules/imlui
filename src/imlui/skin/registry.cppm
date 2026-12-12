@@ -148,18 +148,6 @@ public:
         return false;
     }
     ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
-    bool colorField(const char*, Color*, std::string_view, bool, float, const FieldOptions&) const override {
-        return false;
-    }
-    ImVec2 colorFieldSize(Color, std::string_view, float, const FieldOptions&) const override { return {}; }
-    CalendarResult calendar(const char*, CalendarState&, const CalendarOptions&) const override { return {}; }
-    ImVec2 calendarSize(const CalendarOptions&) const override { return {}; }
-    DatePopupResult datePopup(const char*, ImVec2, ImVec2, DatePopupState&, const CalendarOptions&) const override {
-        return {};
-    }
-    TimePopupResult timePopup(const char*, ImVec2, ImVec2, TimePopupState&, const TimePopupOptions&) const override {
-        return {};
-    }
     bool listItem(const char*, const ListItemOptions&) const override { return false; }
     ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
     bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
@@ -204,8 +192,6 @@ public:
     ImVec2 dividerSize(float) const override { return {}; }
     void verticalDivider(float, float, float) const override {}
     ImVec2 verticalDividerSize(float) const override { return {}; }
-    void tableHeaderCell(std::string_view, float, const TableHeaderOptions&) const override {}
-    void tableCell(std::string_view, float, std::optional<Color>, float) const override {}
     void brokenImage(ImVec2, ImVec2, float) const override {}
     std::optional<Color> applicationBackground() const override { return {}; }
     WindowChrome windowChrome() const override { return {}; }
@@ -215,17 +201,12 @@ public:
     Color navigationBarColor() const override { return {}; }
     Color navigationRailColor() const override { return {}; }
     TopAppBarChrome topAppBarChrome(TopAppBarVariant) const override { return {}; }
-    TableChrome tableChrome() const override { return {}; }
-    PickerChrome pickerChrome() const override { return {}; }
     Color separatorTextColor() const override { return {}; }
     std::optional<Color> linkColor() const override { return {}; }
     SnackbarTiming snackbarTiming() const override { return {}; }
     DialogActionsChrome dialogActionsChrome() const override { return {}; }
     TitleBarChrome titleBarChrome() const override { return {}; }
     bool captionButton(const char*, CaptionButton, ImVec2, bool) const override { return false; }
-    DockChrome dockChrome() const override { return {}; }
-    void dockTab(ImDrawList*, const DockTab&) const override {}
-    void dockFloatingFrame(ImDrawList*, ImVec2, ImVec2, float) const override {}
 };
 
 const NullSkin nullSkin{};

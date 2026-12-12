@@ -274,16 +274,6 @@ function ListModel:set(i, v) end
 ---@field delegate? Delegate<any> Builds one item's element (`---@type Delegate<Row>` above it types `item`).
 ---@field key? KeyFunction<any> Keeps delegates by key instead of by index (a list model's own keys without it).
 
----A column of a `Table` (a plain string is a column with only a title).
----@class TableColumn
----@field title? string The header's label.
----@field key? string The field of a row it shows (`row[key]`); unset: the row's value at the column's place.
----@field width? number Its width (dp); unset or 0: it shares what the others leave.
----@field align? "start"|"center"|"end" Where the header and the cells go across the column (`"start"`).
----@field format? fun(value: any, row: any): any The text shown for a value; sorting uses the value itself.
----@field cell? fun(row: any, index: integer, ids: table<string, any>): Element? Builds the element shown instead of text, like a ListView's delegate: kept while the row is.
----@field sortable? boolean `false`: a click on its header doesn't sort a `sortable` table.
-
 ---@class IfProps
 ---@field condition any|(fun(self: If): any)|Binding Shows the children while truthy.
 ---@field otherwise? Element Shown while `condition` is falsy.
@@ -511,58 +501,6 @@ function setClipboardText(text) end
 ---Whether the clipboard holds text, without reading it (a binding may ask).
 ---@return boolean
 function hasClipboardText() end
-
----A file type a dialog offers: `{ name = "Images", extensions = { "png", "jpg" } }` (`"*"`: every file).
----@class FileFilter
----@field name string
----@field extensions string[]
-
----What `pickFolder` takes.
----@class FolderDialogOptions
----@field folder? string Where it opens; by default the system decides.
----@field title? string The dialog's title.
-
----What `pickFile` and `pickFiles` take.
----@class FileDialogOptions: FolderDialogOptions
----@field filters? FileFilter[] The file types offered; by default every file.
-
----What `pickSaveFile` takes.
----@class SaveDialogOptions: FileDialogOptions
----@field name? string The file name suggested, with its extension.
-
----Asks the user for a file with the system's dialog. The future's value is the path (on Android a `content://` URI), nil
----when they cancelled; it fails when the dialog can't be shown. One dialog at a time: nil at once while one is open.
----@param options? FileDialogOptions
----@return Future<string?>
-function pickFile(options) end
-
----Asks for one or more files: a list of paths, nil when the user cancelled.
----@param options? FileDialogOptions
----@return Future<string[]?>
-function pickFiles(options) end
-
----Asks where to save a file: the path to write to, nil when the user cancelled.
----@param options? SaveDialogOptions
----@return Future<string?>
-function pickSaveFile(options) end
-
----Asks for a folder: its path, nil when the user cancelled.
----@param options? FolderDialogOptions
----@return Future<string?>
-function pickFolder(options) end
-
----The contents of a user's file (a dialog's, a dropped one), by its absolute path: nil and a message when it can't be read.
----@param path string
----@return string? bytes
----@return string? message
-function readFile(path) end
-
----Replaces the contents of a user's file, or makes it: false and a message when it can't be written.
----@param path string An absolute path.
----@param bytes string
----@return boolean ok
----@return string? message
-function writeFile(path, bytes) end
 
 ---Resizes the native window to `w` x `h` dp, after the current frame.
 ---@param w number
@@ -1182,15 +1120,6 @@ function culling() end
 ---@field setClipboardText fun(text: string): boolean?, string? Backs `setClipboardText()`: nil and the message for a bad argument.
 ---@field hasClipboardText fun(): boolean
 ---@field injectClipboard fun(on: boolean) An in-memory clipboard, empty, in place of the system's, for scripts and text fields (UI tests); false or a new Lua state: the system's again.
----@field pickFile fun(options?: FileDialogOptions): Future<string?>?, string? Backs `pickFile()`: nil and the message for a bad option.
----@field pickFiles fun(options?: FileDialogOptions): Future<string[]?>?, string? Backs `pickFiles()`.
----@field pickSaveFile fun(options?: SaveDialogOptions): Future<string?>?, string? Backs `pickSaveFile()`.
----@field pickFolder fun(options?: FolderDialogOptions): Future<string?>?, string? Backs `pickFolder()`.
----@field readFile fun(path: string): string?, string?, true? Backs `readFile()`; the third result marks a bad argument.
----@field writeFile fun(path: string, bytes: string): true?, string?, true? Backs `writeFile()`, likewise.
----@field injectFileDialogs fun(on: boolean) The file dialogs are shown nowhere and wait for `answerFileDialog` (UI tests); false or a new Lua state: the system's again.
----@field openFileDialog fun(): { kind: "file"|"files"|"save"|"folder", filters: FileFilter[], folder: string?, name: string?, title: string? }? The injected dialog that is open.
----@field answerFileDialog fun(answer: string|string[]|nil, error?: string): boolean Closes the injected dialog: the path(s), nil for a cancel, or nil and why it failed. False when none is open.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field mobileBrowser fun(): boolean Whether the app runs in a browser on a phone or a tablet.
@@ -1233,7 +1162,7 @@ function culling() end
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
 ---@field reportError fun(message: string)
 ---@field memoryStats fun(): imlui.MemoryStats Tooling: what the app holds now (process memory, ImGui, elements, Lua, images, every registered cache). Walks a few tables: a few calls a second, not per element.
----@field features fun(): string[] Backs `features()`: the linked features' names.
+---@field features fun(): string[], table<string, true> Backs `features()`: the linked features' names (and those with a Lua part).
 ---@field featureNames fun(): table<string, string> Every feature declared in the build (imlui_feature's NAMES, linked or not): its Lua names, each to its feature's name. The prelude's stubs for the unlinked ones.
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
@@ -1277,12 +1206,6 @@ ui.openAppSettings = openAppSettings
 ui.clipboardText = clipboardText
 ui.setClipboardText = setClipboardText
 ui.hasClipboardText = hasClipboardText
-ui.pickFile = pickFile
-ui.pickFiles = pickFiles
-ui.pickSaveFile = pickSaveFile
-ui.pickFolder = pickFolder
-ui.readFile = readFile
-ui.writeFile = writeFile
 ui.setWindowSize = setWindowSize
 ui.minimizeWindow = minimizeWindow
 ui.maximizeWindow = maximizeWindow

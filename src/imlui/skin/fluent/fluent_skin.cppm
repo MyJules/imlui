@@ -38,7 +38,6 @@ import imlui.skin.fluent.slider;
 import imlui.skin.fluent.toggles;
 // ---- end (A) imports
 // ---- (B) inputs: imports
-import imlui.skin.fluent.calendar;
 import imlui.skin.fluent.inputs;
 // ---- end (B) imports
 // ---- (C) lists, menus, navigation, containers, messages, chrome: imports
@@ -56,12 +55,8 @@ import imlui.skin.fluent.bottom_sheet;
 import imlui.skin.fluent.dialog;
 import imlui.skin.fluent.divider;
 import imlui.skin.fluent.snackbar;
-import imlui.skin.fluent.table;
 import imlui.skin.fluent.tooltip;
 // ---- end (C) imports
-// ---- (D) docking: imports
-import imlui.skin.fluent.dock;
-// ---- end (D) imports
 
 export namespace imlui {
 
@@ -116,8 +111,8 @@ public:
     // ======== end (A) ========
 
     // ======== (B) inputs ========
-    // textField, spinBox, dropdown, colorField, calendar, datePopup, timePopup (composites: drawn whole, with the
-    // core's shared behaviour, imlui.widgets)
+    // textField, spinBox, dropdown (composites: drawn whole, with the core's shared behaviour, imlui.widgets). The
+    // color field, the calendar and the pickers' popups are the features' Fluent looks (features/*/looks/fluent.cppm).
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
     bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
@@ -127,24 +122,12 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                    const FieldOptions& field) const override;
-    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width,
-                                        const FieldOptions& field) const override;
-    CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const override;
-    [[nodiscard]] ImVec2 calendarSize(const CalendarOptions& o) const override;
-    DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                              const CalendarOptions& o) const override;
-    TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                              const TimePopupOptions& o) const override;
-    /// A calendar, and a combo box's chevron.
-    [[nodiscard]] PickerChrome pickerChrome() const override;
     // ======== end (B) ========
 
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
     // listItem, expander, menuItem, beginMenu/beginSplitMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs,
     // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer,
-    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell;
+    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider;
     // the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -200,22 +183,13 @@ public:
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
     void verticalDivider(float insetTop, float insetBottom, float height) const override;
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
-    void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
-    void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
     [[nodiscard]] TitleBarChrome titleBarChrome() const override;
     bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const override;
-    [[nodiscard]] TableChrome tableChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
     // ======== end (C) ========
-
-    // ======== (D) docking: the dock areas and their tab bars ========
-    [[nodiscard]] DockChrome dockChrome() const override;
-    void dockTab(ImDrawList* dl, const DockTab& tab) const override;
-    void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
-    // ======== end (D) ========
 };
 
 } // namespace imlui
@@ -313,26 +287,6 @@ bool FluentSkin::dropdown(const char* id, const std::vector<std::string>& items,
     return fluent::dropdown(look(), id, items, current, o, icons);
 }
 ImVec2 FluentSkin::dropdownSize(const DropdownOptions& o) const { return fluent::dropdownSize(look(), o); }
-bool FluentSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                            const FieldOptions& field) const {
-    return fluent::colorField(look(), id, c, label, alpha, width, field);
-}
-ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
-    return fluent::colorFieldSize(look(), c, label, width, field);
-}
-CalendarResult FluentSkin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
-    return fluent::calendar(look(), id, st, o);
-}
-ImVec2 FluentSkin::calendarSize(const CalendarOptions& o) const { return fluent::calendarSize(look(), o); }
-DatePopupResult FluentSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                      const CalendarOptions& o) const {
-    return fluent::datePopup(look(), popupId, a, b, st, o);
-}
-TimePopupResult FluentSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                      const TimePopupOptions& o) const {
-    return fluent::timePopup(look(), popupId, a, b, st, o);
-}
-Skin::PickerChrome FluentSkin::pickerChrome() const { return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"}; }
 // ======== end (B) ========
 
 // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
@@ -430,12 +384,6 @@ void FluentSkin::verticalDivider(float insetTop, float insetBottom, float height
     fluent::verticalDivider(look(), insetTop, insetBottom, height);
 }
 ImVec2 FluentSkin::verticalDividerSize(float height) const { return fluent::verticalDividerSize(look(), height); }
-void FluentSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
-    fluent::tableHeaderCell(look(), text, rowH, o);
-}
-void FluentSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
-    fluent::tableCell(look(), text, rowH, color, align);
-}
 void FluentSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const { fluent::brokenImage(look(), a, b, radius); }
 Skin::TitleBarChrome FluentSkin::titleBarChrome() const { return fluent::titleBarChrome(look()); }
 bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const {
@@ -444,17 +392,8 @@ bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, 
 Skin::TopAppBarChrome FluentSkin::topAppBarChrome(TopAppBarVariant variant) const {
     return fluent::topAppBarChrome(look(), variant);
 }
-Skin::TableChrome FluentSkin::tableChrome() const { return fluent::tableChrome(look()); }
 Color FluentSkin::separatorTextColor() const { return fluent::separatorTextColor(look()); }
 std::optional<Color> FluentSkin::linkColor() const { return fluent::linkColor(look()); }
 // ======== end (C) ========
-
-// ======== (D) docking ========
-Skin::DockChrome FluentSkin::dockChrome() const { return fluent::dockChrome(look()); }
-void FluentSkin::dockTab(ImDrawList* dl, const DockTab& tab) const { fluent::dockTab(look(), dl, tab); }
-void FluentSkin::dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
-    fluent::dockFloatingFrame(look(), dl, a, b, radius);
-}
-// ======== end (D) ========
 
 } // namespace imlui

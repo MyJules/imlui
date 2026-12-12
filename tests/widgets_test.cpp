@@ -1048,14 +1048,6 @@ TEST_F(WidgetsTest, DisabledBadgeAndTableHeaderLookDisabled) {
         EXPECT_FALSE(hasColor(drawn, s.error)) << badge;
         EXPECT_FALSE(hasColor(drawn, s.onError)) << badge;
     }
-    std::vector<Vertex> header;
-    frame([&] {
-        ImGui::BeginDisabled();
-        header = verticesOf([&] { md::tableHeaderCell("Name", dp(56)); });
-        ImGui::EndDisabled();
-    });
-    EXPECT_TRUE(hasColor(header, widgets::disabledContent()));
-    EXPECT_FALSE(hasColor(header, s.onSurfaceVariant));
 }
 
 // ------------------------------------------------------------------ Focus indicators

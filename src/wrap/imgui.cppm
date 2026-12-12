@@ -53,7 +53,7 @@ export using ::ImGuiInputEventType;
 export using ::ImGuiInputEventType_MouseWheel;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
-export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuilder functions (imlui.ui.docking)
+export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuilder functions (the docking feature)
 // a dock node's tabs: a DockSpace saves and restores their order and the selected one (imlui.ui.elements.dock_space)
 export using ::ImGuiTabBar;
 export using ::ImGuiTabItem;
@@ -234,7 +234,7 @@ export using ::ImGuiDockNodeFlags_NoResize;
 export using ::ImGuiDockNodeFlags_AutoHideTabBar;
 export using ::ImGuiDockNodeFlags_NoUndocking;
 export using ::ImGuiDockNodeFlags_DockSpace;
-export using ::ImGuiDockNodeFlags_NoResizeX; // a splitter that doesn't move shows no handle (imlui.ui.dock_chrome)
+export using ::ImGuiDockNodeFlags_NoResizeX; // a splitter that doesn't move shows no handle (the dock look's pass)
 export using ::ImGuiDockNodeFlags_NoResizeY;
 export using ::ImGuiDir;
 export using ::ImGuiDir_None;
@@ -376,8 +376,8 @@ export using ::ImGuiKey_F12;
 export using ::ImGuiTabBarFlags_;
 export using ::ImGuiTabBarFlags_None;
 export using ::ImGuiTabBarFlags_FittingPolicyScroll;
-// a dock tab bar's tabs, which imlui draws itself (imlui.ui.dock_chrome): its buttons are skipped, and the colors each
-// docked window keeps for its tab (DockStyle) are made transparent
+// a dock tab bar's tabs, which imlui draws itself (imlui.features.docking.dock_chrome): its buttons are skipped, and
+// the colors each docked window keeps for its tab (DockStyle) are made transparent
 export using ::ImGuiTabItemFlags_Button;
 export using ::ImGuiWindowDockStyleCol_UnsavedMarker;
 // the dock look's per-frame pass and the colors it swaps in while ImGui updates floating dock nodes (NewFrame)
@@ -724,7 +724,7 @@ using ImGui::NavMoveRequestCancel;
 using ImGui::ScrollToRect;
 using ImGui::SetMouseCursor;
 using ImGui::SetClipboardText;
-// internal: the dock look's per-frame pass (imlui.ui.dock_chrome)
+// internal: the dock look's per-frame pass (imlui.features.docking.dock_chrome)
 using ImGui::AddContextHook;
 } // namespace ImGui
 

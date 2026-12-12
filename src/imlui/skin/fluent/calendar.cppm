@@ -1,6 +1,6 @@
 // Fluent's Calendar, and the flyouts of a date field (v9's DatePicker) and a time field (v9's TimePicker), for
-// Skin::calendar, Skin::datePopup and Skin::timePopup. The same state, keys and results; the look and the parts are
-// Fluent's:
+// CalendarLook::calendar, ::datePopup and ::timePopup (the calendar feature's Fluent look,
+// features/calendar/looks/fluent.cppm). The same state, keys and results; the look and the parts are Fluent's:
 //
 //   the days    -> a 196dp column: a 28dp header (the month and the year in body1Strong, a button that shows the
 //   months;
@@ -39,14 +39,14 @@ import imlui.widgets.field;
 
 export namespace imlui::fluent {
 
-/// Skin::calendar's parameters: a Fluent calendar.
+/// CalendarLook::calendar's parameters: a Fluent calendar.
 CalendarResult calendar(const Look& look, const char* id, CalendarState& st, const CalendarOptions& o);
 /// The size calendar() takes with the same options.
 [[nodiscard]] ImVec2 calendarSize(const Look& look, const CalendarOptions& o);
-/// Skin::datePopup's parameters: the calendar in a flyout.
+/// CalendarLook::datePopup's parameters: the calendar in a flyout.
 DatePopupResult datePopup(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
                           const CalendarOptions& o);
-/// Skin::timePopup's parameters: a list of times in a flyout.
+/// CalendarLook::timePopup's parameters: a list of times in a flyout.
 TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
                           const TimePopupOptions& o);
 

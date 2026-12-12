@@ -15,8 +15,7 @@ import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.log;
 import imlui.lua.errors;
-import imlui.ui.dock_chrome;
-import imlui.ui.docking;
+import imlui.ui.window_docking;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
 
@@ -26,7 +25,8 @@ export namespace imlui {
 ///
 /// Props:   title = "Window", open = true, x = 60, y = 60, width = 0, height = 0, autoResize = unset,
 ///          titleBar = true, resizable = true, movable = true, align = "start" ("center", "end"; the children's,
-///          StackAlign), dock = unset (a DockSpace's name or area: docks the window there), dockable = true,
+///          StackAlign), dock = unset (a DockSpace's name or area: docks the window there; the docking feature's),
+///          dockable = true,
 ///          layoutName = unset (what a saved dock layout names the window by; unset: its title)
 /// Raw:     menuBar (a MenuBar), spacing, cull
 /// Signals: onClosed(self)
@@ -38,7 +38,8 @@ export namespace imlui {
 /// nor height is set. An auto-resized window takes its content's size, at least width x height; a fill inside it
 /// is `width` wide (240dp when unset), never the window's current width, so the window shrinks back with its
 /// content. A docked window (DockSpace) takes the dock area's size: its content fills it, like a window that isn't
-/// auto-resized.
+/// auto-resized. Docking into a DockSpace is the docking feature's (imlui.ui.window_docking): without it `dock` is
+/// warned about once and does nothing.
 class Window final : public Element, public StackAlign {
 public:
     /// The width of a fill in an auto-resized window without a `width` (dp).
@@ -47,7 +48,7 @@ public:
     static void declare(TypeBuilder<Window>& type);
 
     void render(Frame& frame) override;
-    void destroyed() override; ///< forgets its name for saved dock layouts (docking::forgetWindow)
+    void destroyed() override; ///< forgets its name for saved dock layouts (its WindowDock)
 
     [[nodiscard]] bool open() const;
     void setOpen(bool open);
@@ -84,11 +85,8 @@ public:
     [[nodiscard]] bool docked() const;
 
 private:
-    /// Docks the window on this frame where a DockSpace's layout places it (a saved layout), else into its `dock`
-    /// area, when it hasn't been yet for that layout build. The node it docks into on this frame, or 0.
-    ImGuiID dockIfDue();
-    /// The node dockIfDue() found, looked up again (the same layout placement or `dock` area).
-    [[nodiscard]] ImGuiID dockNodeNow() const;
+    /// What its WindowDock is told on this frame.
+    [[nodiscard]] window_docking::WindowInfo dockInfo() const;
 
     bool m_open = true;
     /// Closed by the user while `open` is a function binding that returned true: hidden until it returns false.
@@ -106,16 +104,9 @@ private:
     bool m_dockable = true;
     std::string m_layoutName;
     bool m_docked = false;
-    std::string m_dockedTo;               ///< the `dock` it docked to last
-    std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
-    std::uint64_t m_placedGeneration = 0; ///< the layout build that placed it last (docking::placement)
-    bool m_dockFromLayout = false;        ///< dockIfDue() docked it where a layout placed it (else at `dock`)
-    int m_firstFrame = -1;                ///< the ImGui frame it first tried to dock on
-    bool m_warnedDock = false;            ///< an area not found was logged
-    /// A frame its area (or the layout placing it) was published on the frame before only: told on the next frame
-    /// whether its DockSpace rendered after it (an error) or not at all (culled, hidden). -1: none.
-    int m_orderCheck = -1;
-    bool m_orderCheckPlaced = false; ///< m_orderCheck is about a layout's placement (else the `dock` area)
+    /// Its docking (the docking feature's), made when it first renders with docking on; null without the feature.
+    std::unique_ptr<window_docking::WindowDock> m_dockHook;
+    bool m_warnedDock = false; ///< a `dock` without the docking feature was logged
     /// The window's name (widgets::scopedWindowName: the title, and an ID from the element's scope), made again only
     /// when the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
     std::string m_name;
@@ -164,7 +155,7 @@ void Window::declare(TypeBuilder<Window>& type) {
              "when it first renders with the area there, and again when the area's layout is built again (a "
              "`resetLayout()`); in between, the user may undock it. Changing it docks the window anew. A layout "
              "that places the window by its `layoutName` or `title` (a saved one, `DockSpace:loadLayout`) wins over "
-             "`dock`.")
+             "`dock`. Needs the docking feature (`FEATURES docking`) and `ApplicationWindow { docking = true }`.")
         .property("dockable", &Window::dockable, &Window::setDockable)
         .doc("The user can dock the window, into a `DockSpace` or onto another window (`true`). Needs "
              "`ApplicationWindow { docking = true }`.")
@@ -189,24 +180,30 @@ void Window::render(Frame& frame) {
         m_nameTitle = m_title;
         m_windowId = ImHashStr(m_name.c_str(), 0, 0); // ImGui's window ID: the part after "###"
     }
-    if (docking::enabled() && !docking::nameWindow(this, layoutKey(), !m_layoutName.empty(), m_windowId, m_dock))
-        luaui::reportError(std::format("Window \"{}\": the layoutName \"{}\" is used twice", m_title, m_layoutName));
     const std::string& title = m_name;
+    const bool dockingOn = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0;
+    if (dockingOn && !m_dockHook) m_dockHook = window_docking::make(this);
+    if (!m_dockHook && !m_dock.empty() && !m_warnedDock) {
+        log::warn("Window \"{}\": `dock` needs the docking feature (FEATURES docking) and ApplicationWindow "
+                  "{{ docking = true }}",
+                  m_title);
+        m_warnedDock = true;
+    }
     // A window that left a dock area earlier on this frame (docked elsewhere, made undockable: inside its Begin) may
     // have left a dock root pointing at a deleted node, which finding this one's area (its central node) and its
     // Begin read.
-    if (docking::enabled()) imgui::repairDockRoots();
+    if (dockingOn) imgui::repairDockRoots();
     // x, y are relative to the app window: with multi-viewports ImGui places windows in screen coordinates, and the
     // main viewport's position is where the app window is (0, 0 without them).
     // A docked window takes its dock area's size: no auto-resize (which ImGui would apply to the area). One docking
     // on this frame sets no position either: ImGui undocks a window whose position is set.
-    const ImGuiID dockTo = dockIfDue();
+    const ImGuiID dockTo = dockingOn && m_dockHook ? m_dockHook->beforeBegin(dockInfo()) : 0;
     const bool docksNow = dockTo != 0;
     // Docked on this frame: docking now, or in a dock area already (ImGui docked or undocked it in NewFrame, after a
     // drag, before this Begin).
     const ImGuiWindow* imguiWindow = ImGui::FindWindowByID(m_windowId);
     const bool docking = docksNow || (imguiWindow ? imguiWindow->DockNode != nullptr : m_docked);
-    if (docking) dock_chrome::install();
+    if (docking && m_dockHook) m_dockHook->installChrome();
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
     if (!docksNow)
         ImGui::SetNextWindowPos({origin.x + frame.dp(m_x), origin.y + frame.dp(m_y)}, ImGuiCond_FirstUseEver);
@@ -229,7 +226,7 @@ void Window::render(Frame& frame) {
     const bool closable = frame.node().has("open");
     bool keep = true;
     const Skin::WindowChrome chrome = skin().windowChrome();
-    // Docked, it lies on its area's pane, which the skin draws (Skin::dockChrome): no background of its own.
+    // Docked, it lies on its area's pane, which the dock look draws: no background of its own.
     ImGui::PushStyleColor(ImGuiCol_WindowBg, docking ? ImVec4{0, 0, 0, 0} : chrome.background.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBg, chrome.titleBar.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, chrome.titleBarActive.vec4());
@@ -252,7 +249,7 @@ void Window::render(Frame& frame) {
         // parent): then the same placement finds the node that took its place.
         if (imguiWindow && imguiWindow->DockNode && imguiWindow->DockNode->ID != node) {
             imgui::undockWindow(m_windowId);
-            if (!ImGui::DockBuilderGetNode(node)) node = dockNodeNow();
+            if (!ImGui::DockBuilderGetNode(node)) node = m_dockHook->nodeNow(dockInfo());
         }
         ImGui::SetNextWindowDockID(node, ImGuiCond_Always);
     }
@@ -263,7 +260,7 @@ void Window::render(Frame& frame) {
     m_docked = ImGui::IsWindowDocked();
     if (shown && !m_docked) skin().windowShadow();
     if (shown) {
-        widgets::pushSurface(m_docked ? skin().dockChrome().pane : chrome.background);
+        widgets::pushSurface(m_docked && m_dockHook ? m_dockHook->pane() : chrome.background);
         if (menu) frame.renderElementProp("menuBar");
         if (autoResize && !m_docked) {
             // The window takes its content's width: a fill is the minimum width (`width`, else defaultFillWidth),
@@ -298,7 +295,7 @@ void Window::render(Frame& frame) {
     emit("onClosed");
 }
 
-void Window::destroyed() { docking::forgetWindow(this); }
+void Window::destroyed() { m_dockHook.reset(); }
 
 bool Window::open() const { return m_open; }
 void Window::setOpen(bool open) {
@@ -333,79 +330,12 @@ void Window::setLayoutName(std::string layoutName) { m_layoutName = std::move(la
 const std::string& Window::layoutKey() const { return m_layoutName.empty() ? m_title : m_layoutName; }
 bool Window::docked() const { return m_docked; }
 
-ImGuiID Window::dockIfDue() {
-    if (!docking::enabled()) return 0;
-    if (const int frame = ImGui::GetFrameCount(); m_orderCheck >= 0 && frame > m_orderCheck) {
-        // On that frame its area had been published on the frame before only. Published on that frame after all, its
-        // DockSpace renders after this window, and ImGui would undock the window again at once; not, the DockSpace
-        // wasn't rendered then (culled at the edge of the view, hidden): the window floated for a frame.
-        const int checked = std::exchange(m_orderCheck, -1);
-        if (m_orderCheckPlaced) {
-            if (const std::optional<docking::Placement> p = docking::placement(layoutKey()); p && p->frame == checked)
-                luaui::reportError(
-                    std::format("Window \"{}\": the DockSpace that places it must render before it", m_title));
-        } else if (const std::optional<docking::Area> a = docking::find(m_dockedTo); a && a->frame == checked) {
-            luaui::reportError(
-                std::format("Window \"{}\": its DockSpace (\"{}\") must render before it", m_title, m_dockedTo));
-        }
-    }
-    std::optional<docking::Area> area;
-    if (!m_dock.empty()) {
-        if (m_firstFrame < 0 || m_dock != m_dockedTo) {
-            // A new `dock`: looked for from this frame.
-            if (m_dock != m_dockedTo) m_dockedGeneration = 0;
-            m_firstFrame = ImGui::GetFrameCount();
-            m_dockedTo = m_dock;
-            m_warnedDock = false;
-        }
-        area = docking::find(m_dock);
-    }
-    // A layout that places the window by its layoutName or title (a saved one) comes first, once per build.
-    if (const std::optional<docking::Placement> placed = docking::placement(layoutKey());
-        placed && placed->generation != m_placedGeneration) {
-        if (!placed->current) { // its DockSpace renders later in the frame, or not on this one: see m_orderCheck
-            m_orderCheck = ImGui::GetFrameCount();
-            m_orderCheckPlaced = true;
-            return 0;
-        }
-        m_placedGeneration = placed->generation;
-        // The same build as its `dock` area's: that one is done (the layout put the window elsewhere, or left it
-        // floating).
-        if (area && area->generation == placed->generation) m_dockedGeneration = area->generation;
-        if (placed->floating) return 0;
-        m_dockFromLayout = true;
-        return placed->node;
-    }
-    if (m_dock.empty()) return 0;
-    if (!area) {
-        // Not there yet (its DockSpace renders later in the frame, or on a later page): the window floats until it
-        // is. Logged once, after a frame: a misspelled name.
-        if (!m_warnedDock && ImGui::GetFrameCount() > m_firstFrame + 1) {
-            log::warn("Window \"{}\": no DockSpace area \"{}\" is rendered", m_title, m_dock);
-            m_warnedDock = true;
-        }
-        return 0;
-    }
-    if (area->generation == m_dockedGeneration) return 0;
-    if (!area->current) {
-        // Its DockSpace renders later in the frame (ImGui would undock the window again at once), or not on this
-        // frame: told on the next (m_orderCheck).
-        m_orderCheck = ImGui::GetFrameCount();
-        m_orderCheckPlaced = false;
-        return 0;
-    }
-    m_dockedGeneration = area->generation;
-    m_dockFromLayout = false;
-    return area->node;
-}
-
-ImGuiID Window::dockNodeNow() const {
-    if (m_dockFromLayout) {
-        const std::optional<docking::Placement> placed = docking::placement(layoutKey());
-        return placed ? placed->node : 0;
-    }
-    const std::optional<docking::Area> area = docking::find(m_dock);
-    return area ? area->node : 0;
+window_docking::WindowInfo Window::dockInfo() const {
+    return {.title = m_title,
+            .layoutKey = layoutKey(),
+            .namedLayout = !m_layoutName.empty(),
+            .windowId = m_windowId,
+            .dock = m_dock};
 }
 
 } // namespace imlui

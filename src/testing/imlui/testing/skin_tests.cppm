@@ -11,7 +11,7 @@
 //     (Skin::scopeDepths()) are the same after every call and begin/end pair as before; ImGui's recoverable errors fail
 //     instead of asserting.
 //   - States, Dialogs, Menus, Overlays: each control hovered, pressed, clicked, focused by Tab and disabled under the
-//     mouse; dialogs, drawers, menus, snackbars, tooltips, table cells, dock tabs in each state.
+//     mouse; dialogs, drawers, menus, snackbars, tooltips in each state (a feature's controls: FeatureLooks).
 //   - ChromeQueries: every chrome query and the tokens are finite, non-negative and colors in range.
 //   - Icons (and every check's end): each name Skin::iconNames() lists is in the skin's own pack, at a design size at
 //     least; the controls draw no other.
@@ -31,7 +31,8 @@
 //     what it draws when set to another value alone, in light or dark: the overlays, menus, dialogs and every
 //     control's states drawn, each frame's draw lists hashed and compared where the default theme draws the same
 //     twice (what moves with the clock is left out), and ImGui's style. A token whose spec gives a reason
-//     (TokenSpec::unchecked) is listed as skipped.
+//     (TokenSpec::unchecked) is listed as skipped, and so is one only a feature's look draws (TokenSpec::feature) in a
+//     program that doesn't link the feature.
 //   - TokenDefaults: every token set explicitly to the default tokensOf() lists changes nothing drawn.
 //   - FeatureLooks: for each linked feature with controls (LinkedFeature::controls, which the drawing checks draw too),
 //     where the skin's look of it comes from, noted: its own, inherited (from a base skin, imlui_skin's BASE), or the
@@ -47,7 +48,6 @@ import std;
 
 import lua;
 import imgui;
-import imlui.calendar;
 import imlui.color;
 import imlui.controls;
 import imlui.features.linked;
@@ -403,7 +403,7 @@ Outset outsetOf(const Skin& s, const Control& c) { return c.outset ? c.outset() 
 
 /// The kind of the control named `name` (controls()' names: "<kind> <variant>").
 ControlKind kindOf(std::string_view name) {
-    static constexpr std::array<std::pair<std::string_view, ControlKind>, 25> kinds{{
+    static constexpr std::array<std::pair<std::string_view, ControlKind>, 23> kinds{{
         {"button", ControlKind::Button},
         {"iconButton", ControlKind::IconButton},
         {"checkbox", ControlKind::Checkbox},
@@ -417,8 +417,6 @@ ControlKind kindOf(std::string_view name) {
         {"textField", ControlKind::TextField},
         {"spinBox", ControlKind::SpinBox},
         {"dropdown", ControlKind::Dropdown},
-        {"colorField", ControlKind::ColorField},
-        {"calendar", ControlKind::Calendar},
         {"listItem", ControlKind::ListItem},
         {"expander", ControlKind::Expander},
         {"menuItem", ControlKind::MenuItem},
@@ -438,20 +436,6 @@ ControlKind kindOf(std::string_view name) {
 
 /// The items of a segmented button or a dropdown with `label`.
 std::vector<std::string> itemsFor(const Args& a) { return {std::string{visible(a.label)}, "Two", "Three"}; }
-
-constexpr calendar::Date calendarDay{std::chrono::year{2026}, std::chrono::December, std::chrono::day{18}};
-CalendarOptions calendarOptions(const Args& a) {
-    static const calendar::Locale english;
-    CalendarOptions o;
-    o.selected = calendarDay;
-    o.today = calendar::addDays(calendarDay, -11);
-    o.limits.min = calendar::addDays(calendarDay, -20);
-    o.locale = &english;
-    o.width = a.width;
-    o.large = a.on;
-    o.clearable = a.on;
-    return o;
-}
 
 TextFieldOptions textFieldOptions(const Args& a, bool multiline, bool password) {
     TextFieldOptions o;
@@ -607,42 +591,21 @@ std::vector<Control> controls() {
                                                  : std::vector<std::string>(3, std::string{a.icon}));
                    },
                    [](const Skin& s, const Args& a) { return s.dropdownSize(dropdownOptions(a)); }});
-    out.push_back({"colorField",
-                   [](const Skin& s, Args& a) {
-                       s.colorField("##color", &a.v.color, visible(a.label), a.on, a.width,
-                                    {.required = a.on, .horizontal = a.on});
-                   },
-                   [](const Skin& s, const Args& a) {
-                       return s.colorFieldSize(a.v.color, visible(a.label), a.width,
-                                               {.required = a.on, .horizontal = a.on});
-                   }});
-    // A picker's field: the text typed in, or the whole field a button.
+    // A picker's field (the calendar feature's DatePicker, TimePicker): the text typed in, or the whole field a button.
     for (const auto& [opener, name] :
          {std::pair{FieldOpener::Typed, "typed"}, std::pair{FieldOpener::Button, "button"}})
         out.push_back({std::format("textField opener {}", name),
                        [opener](const Skin& s, Args& a) {
                            TextFieldOptions o = textFieldOptions(a, false, false);
-                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           o.trailingIcon = a.icon;
                            o.opener = opener;
                            s.textField("##tf", a.v.text, o);
                        },
                        [](const Skin& s, const Args& a) {
                            TextFieldOptions o = textFieldOptions(a, false, false);
-                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           o.trailingIcon = a.icon;
                            return s.textFieldSize(o);
                        }});
-    for (const CalendarView view : {CalendarView::Days, CalendarView::Months, CalendarView::Years})
-        out.push_back({std::format("calendar {}", static_cast<int>(view)),
-                       [view](const Skin& s, Args& a) {
-                           CalendarState st;
-                           st.month = calendar::monthOf(calendarDay);
-                           st.focus = calendarDay;
-                           st.selected = calendarDay;
-                           st.view = view;
-                           st.firstYear = 2020;
-                           s.calendar("##calendar", st, calendarOptions(a));
-                       },
-                       [](const Skin& s, const Args& a) { return s.calendarSize(calendarOptions(a)); }});
     out.push_back({"listItem", [](const Skin& s, Args& a) { s.listItem("##li", listItemOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.listItemSize(listItemOptions(a)); }});
     out.push_back(
@@ -1357,8 +1320,7 @@ void Fixture::menusIn(bool /*dark*/) {
 }
 
 // The overlays and the chrome that draws without items: snackbars (an action hovered and pressed), tooltips (shown:
-// their button hovered past ImGui's delay), table cells, a broken image, dock tabs and a floating dock frame, in every
-// state they take.
+// their button hovered past ImGui's delay) and a broken image, in every state they take.
 void Fixture::overlays() {
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
@@ -1397,49 +1359,10 @@ void Fixture::overlaysIn(bool /*dark*/) {
         tipButton = itemCenter();
         for (const std::string_view tip : {std::string_view{"Tip"}, std::string_view{labels[2]}})
             balanced("tooltip", [&] { s.tooltip(tip, appearance); });
-        const Skin::TableChrome table = s.tableChrome();
-        if (ImGui::BeginTable("##table", 2)) {
-            ImGui::TableNextRow(0, table.headerHeight);
-            for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
-                ImGui::TableNextColumn();
-                balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
-                balanced("sorted table header cell",
-                         [&] { s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true}); });
-            }
-            ImGui::TableNextRow(0, 52.0f);
-            ImGui::TableNextColumn();
-            balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt, 0.5f); });
-            ImGui::TableNextColumn();
-            balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText, 1.0f); });
-            ImGui::EndTable();
-        }
         const ImVec2 p = ImGui::GetCursorScreenPos();
         balanced("broken image", [&] { s.brokenImage(p, {p.x + 120.0f, p.y + 80.0f}, 8.0f); });
         balanced("broken image, tiny", [&] { s.brokenImage(p, {p.x + 2.0f, p.y + 2.0f}, 0.0f); });
         ImGui::Dummy({120.0f, 80.0f});
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        for (int state = 0; state < 32; ++state) {
-            const ImVec2 at{p.x + 200.0f, p.y + static_cast<float>(state) * 36.0f};
-            Skin::DockTab tab;
-            tab.id = ImGui::GetID(state);
-            tab.min = at;
-            tab.max = {at.x + 140.0f, at.y + 32.0f};
-            tab.label = state % 5 == 4 ? std::string_view{labels[2]} : std::string_view{"Tab"};
-            tab.labelMin = at.x + 8.0f;
-            tab.labelMax = at.x + 112.0f;
-            tab.selected = (state & 1) != 0;
-            tab.hovered = (state & 2) != 0;
-            tab.pressed = (state & 4) != 0;
-            tab.focused = (state & 8) != 0;
-            tab.closeButton = (state & 16) != 0;
-            tab.closeHovered = tab.closeButton && tab.hovered;
-            tab.closePressed = tab.closeButton && tab.pressed;
-            tab.closeMin = {at.x + 116.0f, at.y + 8.0f};
-            tab.closeMax = {at.x + 132.0f, at.y + 24.0f};
-            balanced("dock tab", [&] { s.dockTab(dl, tab); });
-        }
-        balanced("dock floating frame",
-                 [&] { s.dockFloatingFrame(dl, {p.x, p.y + 100.0f}, {p.x + 160.0f, p.y + 220.0f}, 8.0f); });
     };
     render(body, 3);
     mouse(tipButton);
@@ -1541,13 +1464,6 @@ void Fixture::chromeQueries() {
                     color("top app bar scrolledBackground", bar.scrolledBackground);
                     color("top app bar title", bar.title);
                 }
-                const Skin::TableChrome table = s.tableChrome();
-                color("table border", table.border);
-                color("table header", table.header);
-                color("table selectedText", table.selectedText);
-                size("table cellPaddingX", table.cellPaddingX);
-                positive("table headerHeight", table.headerHeight);
-                size("table rowHeight", table.rowHeight);
                 color("separatorTextColor", s.separatorTextColor());
                 if (const auto link = s.linkColor()) color("linkColor", *link);
                 const Skin::SnackbarTiming timing = s.snackbarTiming();
@@ -1565,18 +1481,6 @@ void Fixture::chromeQueries() {
                 size("title bar button height", title.button.y);
                 size("title bar buttonGap", title.buttonGap);
                 size("title bar buttonInset", title.buttonInset);
-                const Skin::DockChrome dock = s.dockChrome();
-                color("dock pane", dock.pane);
-                color("dock background", dock.background);
-                if (dock.dockSpace) color("dock dockSpace", *dock.dockSpace);
-                color("dock divider", dock.divider);
-                color("dock indicator", dock.indicator);
-                color("dock handle", dock.handle);
-                color("dock handleActive", dock.handleActive);
-                for (const float v :
-                     {dock.paneRounding, dock.dividerSize, dock.indicatorSize, dock.indicatorInset,
-                      dock.indicatorRounding, dock.handleSize, dock.handleLength, dock.handleActiveLength})
-                    size("a dock size", v);
                 for (int k = 0; k <= static_cast<int>(ControlKind::Card); ++k) {
                     const Outset o = s.drawOutset(static_cast<ControlKind>(k));
                     for (const float v : {o.left, o.top, o.right, o.bottom})
@@ -1707,8 +1611,8 @@ void Fixture::textStyles() {
 // Text the skin draws meets WCAG 2's contrast: imlui.testing.contrast finds every glyph of a frame with the color
 // under it. Owners are the controls (labels on their fills, field text, placeholders, supporting text) and body text
 // on the skin's surfaces (the window, the three cards, a dialog), each in its rect; each fails at most once, with its
-// worst glyph. Icons (an icon pack's font) aren't text. The calendar is left out: its days outside the limits are
-// disabled text inside an enabled control, which the check can't tell apart.
+// worst glyph. Icons (an icon pack's font) aren't text. The calendar feature's calendar is left out: its days outside
+// the limits are disabled text inside an enabled control, which the check can't tell apart.
 void Fixture::textContrast() {
     struct Owner {
         std::string what;
@@ -1721,7 +1625,7 @@ void Fixture::textContrast() {
     for (const std::string& name : iconPackNames())
         if (const ImFont* f = iconPackFont(name)) iconFonts.insert(f);
     std::vector<Control> all = controls();
-    std::erase_if(all, [](const Control& c) { return c.kind == ControlKind::Calendar; });
+    std::erase_if(all, [](const Control& c) { return c.name.starts_with("calendar view "); });
     std::array<Values, 256> values{};
     const std::size_t entries = all.size() * 4; // each control off and on, enabled and disabled
     // The lowest contrast of enabled and of disabled text, light and dark: notes, the numbers a skin is at.
@@ -2050,7 +1954,8 @@ KitFrames Fixture::recordScenario(bool dark, const std::string& tokens,
 // Every token the design takes (designTokenDefaults()) changes what it draws: set to
 // another value (perturbedTokens()) alone, in light, else in dark, the scenario (overlays, menus, dialogs, every
 // control's states) draws something differently, or ImGui's style differs. A token whose spec says why it's unchecked
-// is listed as skipped; it's still tried, and one that does change the drawing is noted (its reason may be stale).
+// is listed as skipped; it's still tried, and one that does change the drawing is noted (its reason may be stale). One
+// only a feature's look draws (TokenSpec::feature) is checked where the program links that feature, else skipped.
 void Fixture::declaredTokens() {
     static_cast<void>(recordScenario(false, "")); // the first run after the fixture's start draws some things apart
     std::array<KitFrames, 2> base, again;
@@ -2069,6 +1974,12 @@ void Fixture::declaredTokens() {
     int checked = 0, skipped = 0;
     for (std::size_t k = 0; k < defaults[0].size(); ++k) {
         const TokenSpec& spec = *defaults[0][k].spec;
+        if (!spec.feature.empty() && linkedFeature(spec.feature) == nullptr) {
+            ++skipped;
+            note(std::format("skipped '{}': drawn only by the {} feature's look, which this program doesn't link",
+                             spec.name, spec.feature));
+            continue;
+        }
         bool changed = false;
         std::string tried;
         for (const bool dark : {false, true}) {
@@ -2150,9 +2061,7 @@ constexpr std::string_view switchPage = R"(
                   RadioGroup { id = "k_RadioGroup", model = { "a", "b" } }, RadioButton { id = "k_RadioButton", text = "r" },
                   Chip { id = "k_Chip", text = "Chip" }, SegmentedButton { id = "k_SegmentedButton", model = { "x", "y" } } },
             Row { Slider { id = "k_Slider", value = bind(s, "value") }, SpinBox { id = "k_SpinBox", value = 3 },
-                  ComboBox { id = "k_ComboBox", model = { "one", "two" } }, ColorPicker { id = "k_ColorPicker", color = "#336699" } },
-            Row { DatePicker { id = "k_DatePicker", label = "Date", date = "2026-12-18" },
-                  TimePicker { id = "k_TimePicker", time = "09:30" }, Calendar { id = "k_Calendar", date = "2026-12-18" } },
+                  ComboBox { id = "k_ComboBox", model = { "one", "two" } } },
             Row { TextField { id = "k_TextField", text = bind(s, "text"), label = "Field" },
                   TextArea { id = "k_TextArea", label = "Area", height = 60 } },
             Row { ProgressBar { id = "k_ProgressBar", value = 0.3 }, CircularProgress { id = "k_CircularProgress", value = 0.6 },
@@ -2167,7 +2076,6 @@ constexpr std::string_view switchPage = R"(
                      Tab { id = "k_Tab", title = "One", Text { "first" } }, Tab { title = "Two", Text { "second" } } },
             Section { id = "k_Section", title = "Section", expanded = true, Text { "inside" } },
             Expander { id = "k_Expander", title = "Expander", Text { "folded" } },
-            TreeNode { id = "k_TreeNode", text = "Tree", Text { "leaf" } },
             Repeater { id = "k_Repeater", model = { 1, 2 }, delegate = function(n) return Text { "repeated " .. n } end },
             If { id = "k_If", condition = function() return s.on end, Text { "shown" } },
             Loader { id = "k_Loader", item = function() return Text { "loaded" } end },
@@ -2181,11 +2089,9 @@ constexpr std::string_view switchPage = R"(
                                           NavigationItem { text = "a", icon = "home" },
                                           NavigationItem { text = "b", icon = "add" } } } },
             @features@
-            Table { id = "k_Table", columns = { "A", "B" }, rows = { { "a", 1 }, { "b", 2 } }, height = 100 },
             Canvas { id = "k_Canvas", width = 100, height = 40,
                      onPaint = function(_, p) p:line(0, 0, 100, 40, "primary", 1) end },
             Image { id = "k_Image", source = "imlui:/icon/icon.png", width = 32, height = 32 },
-            DockSpace { id = "k_DockSpace", name = "kitDock", height = 120 },
         },
         Window { id = "k_Window", title = "Window", Text { "in a window" } },
         Dialog { id = "k_Dialog", title = "Dialog", open = bind(s, "dialog"), Text { "in a dialog" } },
@@ -2255,7 +2161,9 @@ void skinSwitch(std::string_view skinName) {
                                            .rootWindow = false,
                                            .overlays = true}};
     catchImGuiErrors();
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // Docking on when the program links the feature (as ApplicationWindow { docking = true } turns it on), for its
+    // DockSpace sample.
+    if (linkedFeature("docking")) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     h.start();
     {
         const std::string error = runDesignScripts(h);
@@ -2365,7 +2273,7 @@ constexpr std::array<SkinTest, 17> kitTests{{
     {"Cards", "a card is cardSize() around its content, balanced", &fixtureCheck<&Fixture::cards>},
     {"Dialogs", "dialogs and modal drawers open, close, balance", &fixtureCheck<&Fixture::dialogs>},
     {"Menus", "menus, submenus, split and anchored menus open, close, balance", &fixtureCheck<&Fixture::menus>},
-    {"Overlays", "snackbars, tooltips, table cells, dock chrome draw balanced", &fixtureCheck<&Fixture::overlays>},
+    {"Overlays", "snackbars, tooltips, a broken image draw balanced", &fixtureCheck<&Fixture::overlays>},
     {"ChromeQueries", "every chrome query and token is finite and in range", &fixtureCheck<&Fixture::chromeQueries>},
     {"Icons", "the icons the skin lists are in its pack, and it draws no other", &fixtureCheck<&Fixture::iconsResolve>},
     {"TextStyles", "the design's faces load and every text style draws", &fixtureCheck<&Fixture::textStyles>},

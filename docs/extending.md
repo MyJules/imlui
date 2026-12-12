@@ -2254,10 +2254,11 @@ What goes through the skin and what stays a direct call into the core is listed 
 [Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too (when it
 derives from `MaterialSkin`): override `iconButton` and the spin box's steppers and the snackbar's close button follow
 it; `menuItem` and `beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex
-box, `button` the date and time popups' actions. Override the composite itself (`snackbar`, `spinBox`, `dropdown`,
-`colorField`, `calendar` with `calendarSize`, `datePopup`, `timePopup`) when its own frame should change too. A date or
-time field is your `textField()` with `TextFieldOptions::opener` set (`widgets::textFieldInput` does its part) and
-`pickerChrome()`'s icon.
+box, `button` the date and time popups' actions (the `colorpicker` and `calendar` features' Material looks nest the
+active skin's controls the same way). Override the composite itself (`snackbar`, `spinBox`, `dropdown`) when its own
+frame should change too; the color field, the calendar and the pickers' popups are the features' looks ([Feature
+looks](#feature-looks)). A date or time field is your `textField()` with `TextFieldOptions::opener` set
+(`widgets::textFieldInput` does its part) and the calendar look's `pickerChrome()` icon.
 
 **Run your skin through the skin test kit.** imlui ships the checks every skin passes, its own included, in
 `imlui::testing` ([The skin test kit](development.md#the-skin-test-kit)), and one CMake call runs them on yours, from
@@ -2511,14 +2512,10 @@ them too; the Material defaults are what those elements always drew:
 | `navigationRailColor()` | `NavigationRail` without `color`, a `NavigationSuite`'s rail and drawer layouts | `surface` |
 | `topAppBarChrome(variant)` (`Skin::TopAppBarChrome`: `rowHeight`, `height`, `background`, `scrolledBackground`, `title`) | `TopAppBar` | 64dp row; 64, 112 or 152dp; the current surface; `surfaceContainer` while content scrolls under it; `onSurface` |
 | `titleBarChrome()` (`Skin::TitleBarChrome`: `height`, `padding`, `button`: a caption button's size, a height of 0 for the bar's, `buttonGap`, `buttonInset`) and `captionButton(id, kind, size, active)` (draws one caption button, a `CaptionButton`, at the cursor; returns whether it was clicked; `active`: the window has the focus) | `TitleBar` | 48dp, 16dp, standard icon buttons (48dp) 4dp from the end; Fluent: 32dp, 46dp x the bar's height, Windows 11's glyphs |
-| `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 | `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
 | `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`, `divider`, `dividerSize`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions; the dividers across the dialog between content that scrolls and the title (while scrolled down) and the actions (while there is more below), `dividerSize` thick (0: none) | 24dp and 8dp, 1dp `outlineVariant` dividers (Fluent: 8dp and 8dp, v9's DIALOG_GAP; no dividers) |
-| `dockChrome()` (`Skin::DockChrome`: `pane`, `paneRounding`, `background`, `dockSpace` (a DockSpace's background; unset: what is under it shows), `divider`, `dividerSize`, `indicator`, `indicatorSize`, `indicatorInset`, `indicatorRounding`, `handle`, `handleActive`, `handleSize`, `handleLength`, `handleActiveLength`) | the dock areas (a `DockSpace`'s, a floating group's), drawn at the end of the frame (`imlui.ui.dock_chrome`) | `windowChrome().background`, `shape.medium`, the app background, no `dockSpace`, `outlineVariant` 1dp, `primary` 2dp under the whole tab, `primary` (60 % hovered) 4 x 40dp (48dp dragged) |
-| `dockTab(dl, tab)` (`Skin::DockTab`: the tab's rect, label and its room, `selected`, `hovered`, `pressed`, `focused`, the close button's rect and state) | a dock tab, over ImGui's transparent one | a secondary tab: Title Small, the state layer, the close glyph, the focus ring |
-| `dockFloatingFrame(dl, a, b, radius)` | a floating group of docked windows, over its panes | `windowChrome()`'s outline (Fluent: `shadow28`) |
 
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per
@@ -2803,7 +2800,7 @@ imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notificat
 ```
 
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
-links), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
+links; a feature with no `*.cpp` and no files, like `markdown`, has the second alone, holding the modules), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
 `imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
 `imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS])` declares one
 built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
@@ -2848,7 +2845,22 @@ inline constexpr imlui::LinkedFeature linkedFeature{
 of every frame, e.g. to deliver events) and `dsl.callbackLists` (handler lists, which a reload clears). Its editor
 definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which `--lua-defs` writes as
 `feature_<name>.lua`. Its `NAMES` give programs of the same build without the feature the "isn't linked" error for
-those functions, an app's features as imlui's.
+those functions, an app's features as imlui's. A feature that is C++ alone (imlui's `markdown`) has no
+`resources.lua` and leaves `packages` and `mount` null: no Lua part runs for it.
+
+**A core hook.** A feature that changes what a core element does instead of adding one (imlui's `markdown`: a
+`Text`'s `format = "markdown"`) sets a hook the core declares, from its `registerTypes`; the core checks the hook and,
+without it, reports that the feature isn't linked. A hook is a function pointer in a core module, so the core still
+imports no feature.
+
+**The web.** A feature's JavaScript (an Emscripten `addToLibrary` file) is linked only with the feature: on the web its
+`CMakeLists.txt` adds it to the `_core` target's interface (`filedialogs`' `web/filedialogs.lib.js`):
+
+```cmake
+if(EMSCRIPTEN)
+    target_link_options(imlui_feature_sensors_core INTERFACE "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/sensors.lib.js\"")
+endif()
+```
 
 **Android.** The Java side (`imlui_feature_android`) is compiled into the APK of an app that links the feature, and
 `ImluiActivity` makes one `CLASS` (an `org.imlui.ImluiActivity.Feature`: `name()`, and optionally `onCreate(activity,
@@ -2925,7 +2937,26 @@ values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tok
 `Skin` functions it replaces; move Material's and Fluent's implementations into `looks/<skin>.cppm` as subclasses;
 write the neutral look from `skin()`'s controls and the shared tokens; move the element into the feature
 (`registerTypes`), its Lua name into the feature's Lua part and its `NAMES`, and its kit control into `controls()`;
-delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`.
+delete the functions from `Skin`, `NullSkin`, `MaterialSkin` and `FluentSkin`. When the skins' drawing is large, a look
+can stay a thin adapter instead (the `calendar` and `colorpicker` features): the `md::` and `fluent::` functions stay
+in the skin's modules, called only by the look, so a program without the feature drops them at link time. A skin's
+token only that look draws names the feature (`TokenSpec::feature`), and the kit checks it where the feature is
+linked. The table (`TableLook`:
+`chrome`, `headerCell`, `cell`) and the docking (`DockLook`: `chrome`, `tab`, `floatingFrame`) followed it too: what
+was `Skin::tableChrome`, `tableHeaderCell`, `tableCell`, `dockChrome`, `dockTab` and `dockFloatingFrame` is now each
+feature's look, so a skin that overrode them derives from `MaterialTableLook` / `MaterialDockLook` (or Fluent's) and
+registers the look instead. A core element that needs a feature (`Window` docking) reaches it through a hook the core
+declares and the feature fills when it registers its types (`imlui.ui.window_docking`).
+
+The feature looks imlui ships:
+
+| Feature | Look | Draws |
+|---|---|---|
+| `charts` | `charts::ChartLook` | `Plot` |
+| `calendar` | `calendar::CalendarLook` (`calendar`, `calendarSize`, `datePopup`, `timePopup`, `pickerChrome`) | `Calendar`; `DatePicker`'s and `TimePicker`'s popups and icons |
+| `colorpicker` | `colorpicker::ColorFieldLook` (`colorField`, `colorFieldSize`) | `ColorPicker` |
+| `table` | `table::TableLook` (`chrome`, `headerCell`, `cell`) | `Table`, `TreeNode` |
+| `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`) | `DockSpace` and docked `Window`s |
 
 ## The built-ins as examples
 

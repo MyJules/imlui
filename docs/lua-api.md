@@ -195,11 +195,13 @@ The registered element type names, sorted: every built-in (`Button`, `Column`, .
 `Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
-`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
+`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
-`SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ColorPicker`, `DatePicker`, `Calendar`, `TimePicker`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
-`Table`, `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
+`SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
+`Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
+`FEATURES calendar`; `ColorPicker`: `FEATURES colorpicker`; `Table` and `TreeNode`: `FEATURES table`; `DockSpace`:
+`FEATURES docking`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
 ### Property values
@@ -980,8 +982,13 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there are
-two: `notifications` ([Notifications](#notifications)) and `audio` ([Audio](#audio)).
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today:
+`notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio)),
+`filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)), `markdown` (a `Text`'s [`format =
+"markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
+[`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
+([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`) and `docking` (`DockSpace`, and
+`ApplicationWindow { docking = true }`).
 
 | Function | Description |
 |---|---|
@@ -1136,6 +1143,9 @@ clipboard of their own, empty at the start of each test ([`native.injectClipboar
 
 ## File dialogs and the user's files
 
+An [optional feature](getting-started.md#optional-features): a program has these functions when its build names
+`FEATURES filedialogs`; elsewhere each raises "the filedialogs feature isn't linked".
+
 The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
 [future](#async) of what the user chose, and `nil` when they cancelled:
 
@@ -1258,7 +1268,8 @@ The amount (`t`, `a`) is a number: a missing one, or any other value, raises an 
 ### `dateLocale(t) -> locale`
 
 How the app writes dates and times, in the [`DatePicker`](elements.md#datepicker), [`Calendar`](elements.md#calendar)
-and [`TimePicker`](elements.md#timepicker); an element's `locale` takes the same fields for itself. What `t` leaves out
+and [`TimePicker`](elements.md#timepicker) (`FEATURES calendar`); an element's `locale` takes the same fields for itself.
+`dateLocale` itself is the core's: a program without the calendar feature sets it too (what it reads is the same). What `t` leaves out
 is what the user set in the OS (the first day of the week, a numeric date's order, the 12 or 24-hour clock), else
 English. A call replaces the one before (`dateLocale {}` takes everything back), and shows on the next frame, in an open
 popup too. Without `t` it changes nothing and returns the locale in effect, every field set.

@@ -81,7 +81,6 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.lifecycle;
-import imlui.app.file_dialogs;
 import imlui.features.linked;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
@@ -788,12 +787,11 @@ void Engine::endSetupWork() {
 
 void Engine::shutdown() {
     setPostWakeHandler({}); // before the window goes: waits for a worker inside the handler
-    // The linked features close what they opened (the notifications: the platform's connection and Linux's listening
-    // thread, shown ones stay; a tap from now on isn't heard, a second run() initializes it again on its first
-    // notify()).
+    // The linked features close what they opened, while the state lives (the notifications: the platform's connection
+    // and Linux's listening thread, shown ones stay; a tap from now on isn't heard, a second run() initializes it again
+    // on its first notify(). The file dialogs: one still open has its future cancelled; its answer, if it still comes,
+    // is dropped).
     featuresShutdown();
-    // A file dialog still open: its future is cancelled, while the state lives; its answer, if it still comes, is dropped.
-    file_dialogs::shutdown();
     // Still waiting: dropped, like the posts (a capture may post). Before the state closes: a dropped delay cancels
     // itself, which may resume a coroutine in it.
     clearMainTimers();
@@ -1265,6 +1263,13 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
     m_window.setViewports(viewports);
+    // Docking is the docking feature's (DockSpace, the dock look, Windows docking where a layout puts them): without
+    // it ImGui's docking stays off, so no window docks with ImGui's own look.
+    if (docking && !linkedFeature("docking")) {
+        luaui::reportError("ApplicationWindow: `docking` needs the docking feature: add it to the program's FEATURES "
+                           "(imlui_add_app(<target> ... FEATURES docking))");
+        docking = false;
+    }
     m_window.setDocking(docking);
     // Read before the window opens (openWindow), which is when it counts: switching renderers takes a new window.
     const std::optional<platform::GraphicsApi> api =

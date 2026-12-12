@@ -1,6 +1,7 @@
 // Fluent element chrome: the looks elements draw themselves around the controls (Skin's chrome hooks), Fluent's.
 // The backgrounds at an app's root (the ApplicationWindow, a Window, a ScrollView's corners), the NavigationBar and
-// NavigationRail containers, the TopAppBar, the Table, the Separator's label and the Link.
+// NavigationRail containers, the TopAppBar, the Separator's label and the Link (the Table's is the table feature's
+// Fluent look).
 export module imlui.skin.fluent.chrome;
 
 import std;
@@ -41,13 +42,6 @@ void windowShadow(const Look& look);
 /// WinUI's title/command bar: a 48dp top row (Small, Center); Medium and Large put the title below it in a
 /// bar of 104dp and 128dp. The current surface's color, the title in the primary text color.
 [[nodiscard]] Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant);
-/// Fluent 2's Table / DataGrid (size medium): neutralStroke2 rules, the selected row in subtleBackgroundSelected with
-/// primary text, 8dp cell padding (spacingHorizontalS), a 32dp header (its cells' minHeight; controlHeight) and 44dp
-/// rows (TableCell's medium height; controlHeight + 12dp) unless the Table sets `rowHeight`.
-[[nodiscard]] Skin::TableChrome tableChrome(const Look& look);
-/// A table cell's horizontal padding, dp (spacingHorizontalS), and a row's height over controlHeight (44dp in all).
-inline constexpr float tableCellPadding = 8.0f;
-inline constexpr float tableRowExtra = 12.0f;
 /// The secondary text color.
 [[nodiscard]] Color separatorTextColor(const Look& look);
 /// Fluent 2's Link: brandForegroundLink.
@@ -96,18 +90,6 @@ Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant
             .background = widgets::surfaceColor(),
             .scrolledBackground = widgets::surfaceColor(), // Fluent's bar stays as it is
             .title = look.colors.neutralForeground1};
-}
-
-Skin::TableChrome tableChrome(const Look& look) {
-    const Colors& c = look.colors;
-    return {.border = c.neutralStroke2,
-            .header = c.subtleBackgroundSelected,
-            .selectedText = c.neutralForeground1,
-            .cellPaddingX = dp(tableCellPadding),
-            .headerHeight = controlHeight(look),
-            .headerHovered = c.subtleBackgroundHover,
-            .headerPressed = c.subtleBackgroundPressed,
-            .rowHeight = controlHeight(look) + dp(tableRowExtra * look.tokens.density)};
 }
 
 Color separatorTextColor(const Look& look) { return look.colors.neutralForeground2; }

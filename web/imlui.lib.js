@@ -1,7 +1,7 @@
 // The JavaScript side of the modules that need the browser's own API: linked into every web build (--js-library,
-// src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, file_dialogs.cppm,
-// user_file.cppm, drop_events.cppm, web_keyboard.cppm, text_input.cppm, web_page.cppm and
-// host_loop.cppm.
+// src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, drop_events.cppm,
+// web_keyboard.cppm, text_input.cppm, web_page.cppm and host_loop.cppm. A feature's own side is in its folder (the
+// filedialogs feature's: src/imlui/features/filedialogs/web/filedialogs.lib.js, which uses $imluiFiles below).
 addToLibrary({
     // ------------------------------------------------------------ storage (imlui.platform.pref_path)
     // The file system is in memory. A file of ui.storage is also a record of the IndexedDB database "imlui", its path
@@ -143,76 +143,6 @@ addToLibrary({
         },
     },
     $imluiFiles__deps: ['$FS'],
-
-    // ------------------------------------------------------------ file dialogs (imlui.platform.file_dialogs)
-    // The number of the folder in /files for a file to save.
-    imlui_web_new_folder__deps: ['$imluiFiles'],
-    imlui_web_new_folder: () => imluiFiles.newFolder(),
-
-    // Shows the browser's file picker and copies the files chosen. False when the browser refuses: a picker needs a
-    // click or a key just before. Else imlui_web_files_picked() follows, once.
-    imlui_web_pick_files__deps: ['$UTF8ToString', '$stringToNewUTF8', 'free', '$imluiFiles'],
-    imlui_web_pick_files: (dialog, accept, many) => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = UTF8ToString(accept);
-        input.multiple = many;
-        input.hidden = true;
-        const answer = (paths, error) => {
-            input.remove();
-            const texts = [stringToNewUTF8(paths.join('\n')), stringToNewUTF8(error)];
-            _imlui_web_files_picked(dialog, ...texts);
-            texts.forEach((text) => _free(text));
-        };
-        input.oncancel = () => answer([], '');
-        input.onchange = async () => {
-            let paths = [];
-            let error = '';
-            try {
-                paths = await imluiFiles.copy([...input.files]);
-            } catch (e) {
-                console.warn('imlui: the files chosen:', e);
-                error = "the files chosen couldn't be copied to the app";
-            }
-            answer(paths, error);
-        };
-        document.body.append(input); // Safari forgets one that is nowhere
-        try {
-            input.showPicker(); // not click(): where that is refused (Safari, outside the click's own event) nothing says so
-            return true;
-        } catch (error) {
-            console.warn('imlui: no file picker:', error);
-            input.remove();
-            return false;
-        }
-    },
-
-    // ------------------------------------------------------------ the user's files (imlui.platform.user_file)
-    // Writes the file at `path`, in memory, so the app can read it again, and downloads it under its name. 0, or an
-    // errno.
-    imlui_web_save_file__deps: ['$FS', '$UTF8ToString'],
-    imlui_web_save_file: (pathText, data, size) => {
-        try {
-            const path = UTF8ToString(pathText);
-            const slash = path.lastIndexOf('/');
-            const bytes = HEAPU8.slice(data, data + size);
-            FS.mkdirTree(path.slice(0, slash)); // not made yet, or freed (imluiFiles)
-            if (FS.analyzePath(path).exists) FS.unlink(path); // may be one that can't be opened (imluiFiles)
-            FS.writeFile(path, bytes, { canOwn: true });
-
-            const link = document.createElement('a');
-            // No type of its own: a browser may add that type's extension to the name.
-            link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-            link.download = path.slice(slash + 1);
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 60000); // the download starts after click() returned
-            return 0;
-        } catch (error) {
-            if (error instanceof FS.ErrnoError) return error.errno;
-            console.warn('imlui: a file to download:', error);
-            return error instanceof RangeError ? {{{ cDefs.ENOMEM }}} : {{{ cDefs.EIO }}};
-        }
-    },
 
     // ------------------------------------------------------------ drops (imlui.platform.drop_events)
     // Whether the app takes drops. SDL's listeners on the canvas do the rest, but for dropped files: SDL ends the drop

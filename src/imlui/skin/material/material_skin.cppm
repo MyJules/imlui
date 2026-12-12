@@ -16,9 +16,7 @@ import imlui.controls;
 import imlui.skin.base;
 import imlui.skin.material.bottom_sheet;
 import imlui.skin.material.button;
-import imlui.skin.material.calendar;
 import imlui.skin.material.card;
-import imlui.skin.material.color_field;
 import imlui.skin.material.common;
 import imlui.skin.material.design;
 import imlui.skin.material.dialog;
@@ -34,10 +32,8 @@ import imlui.skin.material.selection;
 import imlui.skin.material.slider;
 import imlui.skin.material.snackbar;
 import imlui.skin.material.spin_box;
-import imlui.skin.material.table;
 import imlui.skin.material.tabs;
 import imlui.skin.material.text_field;
-import imlui.skin.material.time_popup;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
@@ -94,16 +90,6 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                    const FieldOptions& field) const override;
-    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width,
-                                        const FieldOptions& field) const override;
-    CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const override;
-    [[nodiscard]] ImVec2 calendarSize(const CalendarOptions& o) const override;
-    DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                              const CalendarOptions& o) const override;
-    TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                              const TimePopupOptions& o) const override;
     bool listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
@@ -144,8 +130,6 @@ public:
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
     void verticalDivider(float insetTop, float insetBottom, float height) const override;
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
-    void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
-    void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -155,17 +139,12 @@ public:
     [[nodiscard]] Color navigationBarColor() const override;
     [[nodiscard]] Color navigationRailColor() const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
-    [[nodiscard]] TableChrome tableChrome() const override;
-    [[nodiscard]] PickerChrome pickerChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
     [[nodiscard]] SnackbarTiming snackbarTiming() const override;
     [[nodiscard]] DialogActionsChrome dialogActionsChrome() const override;
     [[nodiscard]] TitleBarChrome titleBarChrome() const override;
     bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const override;
-    [[nodiscard]] DockChrome dockChrome() const override;
-    void dockTab(ImDrawList* dl, const DockTab& tab) const override;
-    void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
 
     /// Material's own tokens the md:: widgets draw with, pushed with tokens() (md::look()): the theme's
     /// (material::themeLook(): its design's and its own `tokens` over Material 3's). A subclass overriding it restyles
@@ -271,8 +250,7 @@ Outset MaterialSkin::drawOutset(ControlKind kind) const {
     // An outlined field's floating label sits on its top edge, centered on it (md::field).
     case ControlKind::TextField:
     case ControlKind::SpinBox:
-    case ControlKind::Dropdown:
-    case ControlKind::ColorField: out.top = std::max(out.top, fontPixels(TextStyle::BodySmall) * 0.5f); break;
+    case ControlKind::Dropdown: out.top = std::max(out.top, fontPixels(TextStyle::BodySmall) * 0.5f); break;
     default: break;
     }
     return out;
@@ -423,41 +401,6 @@ ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::dropdownSize(o);
 }
-bool MaterialSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                              const FieldOptions& field) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::colorField(id, c, label, alpha, width, field);
-}
-ImVec2 MaterialSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
-    const TokenScope scope{tokens(), look()};
-    return md::colorFieldSize(c, label, width, field);
-}
-
-CalendarResult MaterialSkin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    return md::calendar(id, st, o);
-}
-ImVec2 MaterialSkin::calendarSize(const CalendarOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    return md::calendarSize(o);
-}
-DatePopupResult MaterialSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                        const CalendarOptions& o) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::datePopup(popupId, a, b, st, o);
-}
-TimePopupResult MaterialSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                        const TimePopupOptions& o) const {
-    const NestedScope nested{*this};
-    const TokenScope scope{tokens(), look()};
-    return md::timePopup(popupId, a, b, st, o);
-}
-MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const {
-    return {.dateIcon = "calendar_today", .timeIcon = "schedule"};
-}
-
 bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::listItem(id, o);
@@ -605,14 +548,6 @@ ImVec2 MaterialSkin::verticalDividerSize(float height) const {
     const TokenScope scope{tokens(), look()};
     return md::verticalDividerSize(height);
 }
-void MaterialSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    md::tableHeaderCell(text, rowH, o);
-}
-void MaterialSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
-    const TokenScope scope{tokens(), look()};
-    md::tableCell(text, rowH, color, align);
-}
 void MaterialSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
     const Scheme& s = widgets::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -655,18 +590,6 @@ MaterialSkin::TopAppBarChrome MaterialSkin::topAppBarChrome(TopAppBarVariant var
             .title = widgets::scheme().onSurface};
 }
 
-MaterialSkin::TableChrome MaterialSkin::tableChrome() const {
-    const TokenScope scope{tokens(), look()};
-    const Scheme& s = widgets::scheme();
-    return {.border = s.outlineVariant,
-            .header = s.secondaryContainer,
-            .selectedText = s.onSecondaryContainer,
-            .cellPaddingX = md::controlPadding(16),
-            .headerHeight = md::controlHeight(16),
-            .headerHovered = s.onSurface.withAlpha(md::look().hoverOpacity),
-            .headerPressed = s.onSurface.withAlpha(md::look().pressedOpacity)};
-}
-
 MaterialSkin::TitleBarChrome MaterialSkin::titleBarChrome() const {
     const TokenScope scope{tokens(), look()};
     return {.height = dp(48), .padding = dp(16), .button = md::iconButtonSize(), .buttonGap = 0, .buttonInset = dp(4)};
@@ -686,56 +609,5 @@ bool MaterialSkin::captionButton(const char* id, CaptionButton kind, ImVec2 /*si
 
 Color MaterialSkin::separatorTextColor() const { return widgets::scheme().onSurfaceVariant; }
 std::optional<Color> MaterialSkin::linkColor() const { return std::nullopt; }
-
-MaterialSkin::DockChrome MaterialSkin::dockChrome() const {
-    const Scheme& s = widgets::scheme();
-    const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
-    return {.pane = windowChrome().background,
-            .paneRounding = dp(widgets::shape().medium),
-            .background = applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
-            .dockSpace = std::nullopt, // the app's background shows
-            .divider = s.outlineVariant,
-            .dividerSize = std::max(1.0f, std::round(dp(1))),
-            .indicator = s.primary,
-            .indicatorSize = std::max(1.0f, std::round(dp(2))),
-            .indicatorInset = 0.0f,
-            .indicatorRounding = 0.0f,
-            .handle = s.primary.withAlpha(0.6f),
-            .handleActive = s.primary,
-            .handleSize = dp(4),
-            .handleLength = dp(40),
-            .handleActiveLength = dp(48)};
-}
-
-void MaterialSkin::dockTab(ImDrawList* dl, const DockTab& tab) const {
-    const TokenScope scope{tokens(), look()};
-    const Scheme& s = widgets::scheme();
-    const float layer = md::stateLayer(tab.id, tab.hovered, tab.pressed);
-    if (layer > 0)
-        draw::fillRoundRect(dl, tab.min, tab.max, 0.0f, (tab.selected ? s.primary : s.onSurface).withAlpha(layer));
-    const Color fg = tab.selected ? s.onSurface : s.onSurfaceVariant;
-    constexpr TextStyle style = TextStyle::TitleSmall;
-    // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
-    const float room = tab.labelMax - tab.labelMin, w = draw::measure(style, tab.label).x;
-    const float x = w < room ? std::round(tab.labelMin + (room - w) * 0.5f) : tab.labelMin;
-    draw::drawTextFit(dl, style, {x, draw::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, fg, tab.label);
-    if (tab.closeButton) {
-        const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
-        const float side = tab.closeMax.x - tab.closeMin.x;
-        if (tab.closeHovered || tab.closePressed)
-            draw::fillCircle(dl, c, side * 0.5f + dp(2), s.onSurface.withAlpha(tab.closePressed ? md::look().pressedOpacity : md::look().hoverOpacity));
-        draw::drawIcon(dl, "close", c, side / dp(1.0f), fg);
-    }
-    if (tab.focused) {
-        // Inside the tab: its tab bar clips what lies outside.
-        const float in = md::focusRingWidth() + md::focusRingOffset();
-        md::focusRing(dl, {tab.min.x + in, tab.min.y + in}, {tab.max.x - in, tab.max.y - in}, 0.0f);
-    }
-}
-
-void MaterialSkin::dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
-    const WindowChrome w = windowChrome();
-    if (w.borderSize > 0) draw::strokeRoundRect(dl, a, b, radius, w.border, std::max(1.0f, std::round(w.borderSize)));
-}
 
 } // namespace imlui

@@ -1,7 +1,7 @@
-// The Fluent containers, messages, tables, charts and chrome (group C2 of the Fluent controls): a Card keeps
+// The Fluent containers, messages, charts and chrome (group C2 of the Fluent controls): a Card keeps
 // Material's sizes and card stack with Fluent's colors, also when an error cuts its content short; a Dialog opens,
 // closes on Escape and leaves its stacks balanced; the snackbar's action and close button work; the tooltip, divider,
-// table, chart and the chrome hooks give Fluent's values; nothing reports a Lua error.
+// chart and the chrome hooks (the table's: tests/features/table) give Fluent's values; nothing reports a Lua error.
 #include <gtest/gtest.h>
 
 import std;
@@ -576,13 +576,6 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     const FluentSkin& f = fluentSkin();
     const fluent::Look look = f.look();
     const fluent::Colors& c = look.colors;
-    const Skin::TableChrome table = f.tableChrome();
-    EXPECT_EQ(table.border, c.neutralStroke2);
-    EXPECT_EQ(table.header, c.subtleBackgroundSelected);
-    EXPECT_EQ(table.selectedText, c.neutralForeground1);
-    EXPECT_FLOAT_EQ(table.cellPaddingX, dp(8));  // v9's spacingHorizontalS
-    EXPECT_FLOAT_EQ(table.headerHeight, dp(32)); // a header cell's minHeight
-    EXPECT_FLOAT_EQ(table.rowHeight, dp(44));    // TableCell's medium height
     for (const auto& [name, variant, height] :
          {std::tuple{"small", TopAppBarVariant::Small, 48.0f}, std::tuple{"center", TopAppBarVariant::Center, 48.0f},
           std::tuple{"medium", TopAppBarVariant::Medium, 104.0f},
@@ -595,23 +588,5 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     EXPECT_EQ(f.separatorTextColor(), c.neutralForeground2);
     EXPECT_EQ(f.linkColor(), std::optional<Color>{c.brandForeground1});
     EXPECT_FLOAT_EQ(laidOut(R"(TopAppBar { title = "T", width = 300 })").y, dp(48));
-
-    // A Table without its own rowHeight takes the skin's.
-    run(R"(
-        a, b, c, d = Spot {}, Spot {}, Spot {}, Spot {}
-        root = Column { spacing = 0, a, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false }, b,
-                        c, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false, rowHeight = 30 }, d })");
-    m_h.renderFrames("root", 3);
-    const auto height = [&](const char* from, const char* to) {
-        return spot(to)->pos().y - spot(from)->pos().y - 1.0f;
-    };
-    EXPECT_NEAR(height("a", "b"), dp(32) + 2.0f * dp(44), 2.0f);
-    EXPECT_NEAR(height("c", "d"), dp(32) + 2.0f * dp(30), 2.0f);
-
-    // The tokens reach the table: the header and row heights.
-    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, paddingX = 20, density = 1.5 } })");
-    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().cellPaddingX, dp(8));
-    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().headerHeight, dp(60));
-    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().rowHeight, dp(60 + 18));
     EXPECT_TRUE(luaui::errors().empty());
 }

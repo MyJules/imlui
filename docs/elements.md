@@ -567,7 +567,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem) at the top. |
 | `icon` | string \| `false` | imlui's icon | *Raw, read by the engine* when the script loads (and on every reload, also when the file changes). The native window's icon (title bar, task bar, Alt+Tab): a PNG or JPEG resource name, `"app:/icon.png"` or relative to the folder of the entry script. A square image with a transparent background, 256 x 256 pixels, scales best; the OS scales it to each size it shows. Unset: imlui's own, `imlui:/icon/icon.png`. `false`: imlui sets none (the OS default; on Windows the executable's icon). The executable's own icon, which Explorer and a pinned task bar button show, is a build setting: [`imlui_set_app_icon`](getting-started.md#1-adding-imlui-to-your-project). An icon already set stays when a reload asks for none. Android has no window icon (the launcher shows the app's, [`imlui_add_app`](getting-started.md#android)'s): the prop sets only the notifications' icon there. A missing or undecodable file is reported like a script error. |
 | `viewports` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: a [`Window`](#window) dragged out of the app window becomes an OS window of its own (ImGui's multi-viewports) and merges back when dropped inside it; its menus and popups stay on its monitor. Windows, macOS and Linux on X11 only: elsewhere (Wayland, the web) it does nothing and windows stay inside the app window. |
-| `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. |
+| `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. Needs the `docking` [feature](getting-started.md#optional-features) (`FEATURES docking`): without it `true` is an error naming the feature, and docking stays off. |
 | `maximized` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it maximized, from its `width` x `height` (what a restore returns to). A reload doesn't apply it again (the user may have changed the window since). To reopen the window as the user left it, save `windowMaximized()` and [`windowNormalSize()`](lua-api.md#window-controls) in [`onQuit`](lua-api.md#onquitfn---stop) and pass them back here and to `width`/`height`. |
 | `fullscreen` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it fullscreen (filling its monitor, no mode change; leaving fullscreen returns to `maximized` or `width` x `height`). A reload doesn't apply it again. [`setFullscreen()`](lua-api.md#window-controls) changes it while the app runs. |
 | `titleBar` | bool | `true` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). `false`: the OS window has no system title bar or frame, and the app draws its own: a [`TitleBar`](#titlebar), or any elements with [`windowDrag = true`](#common-props). The window still moves from those drag areas, maximizes or restores on a double click there, snaps (Aero snap: dragged to a screen edge or corner, Win+arrows), minimizes and maximizes from the task bar, and resizes from a 6dp band along its edges (not while maximized); on Windows 11 it keeps the frame's shadow and rounded corners. The caption buttons are the `TitleBar`'s, or the script's own through [`minimizeWindow()`, `toggleMaximizeWindow()`, `closeWindow()`](lua-api.md#window-controls). Both renderers. Windows only is tested; on macOS and Linux SDL makes the window borderless with the same hit test, untested. |
@@ -647,7 +647,7 @@ when the title changes.
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
-| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. |
+| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. Needs the `docking` [feature](getting-started.md#optional-features): without it `dock` is warned about once and the window floats. |
 | `layoutName` | string | — | What a [saved dock layout](#saving-the-arrangement) names the window by: a stable identity, kept when the `title` changes (a document name, a dirty marker, a translation), which also tells apart windows with the same title. Unset: the `title`. App-wide: a second window shown with the same `layoutName` is reported. A closed window keeps its place in saved layouts until another one shows with its `layoutName`. |
 | `dockable` | bool | `true` | The user can dock the window (needs the root's `docking = true`). |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem). |
@@ -665,6 +665,12 @@ An area that [`Window`](#window)s dock into: dragged onto it by the title bar, a
 another, splitting the area; the splitters between areas move. `Window { dock = ... }` docks one from the start. Needs
 `ApplicationWindow { docking = true }` (without it, it's reported and takes its size empty). Visual: it fills the
 available width and the remaining height, so in an `ApplicationWindow { padding = 0 }` it's the whole window.
+
+Part of the `docking` [feature](getting-started.md#optional-features): a program has it when its build names
+`FEATURES docking`; elsewhere `DockSpace` raises "the docking feature isn't linked", `ApplicationWindow { docking =
+true }` is an error naming the feature (docking stays off) and a `Window`'s `dock` is warned about once. Each skin draws
+the dock areas with its dock look (Material's, Fluent's, or the neutral one for a skin without; [Feature
+looks](extending.md#feature-looks)). ImGui's own docking code is in every program; the feature is imlui's part.
 
 ```lua
 return ApplicationWindow {
@@ -784,7 +790,7 @@ numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLa
   them; they come back with it.
 - The arrangement isn't saved between runs by itself (imlui keeps no `imgui.ini`): each start builds `layout`, unless
   the DockSpace has `persist` or the app [saves it](#saving-the-arrangement) and loads it again.
-- Look: the skin's ([Theming](theming.md#docking), `Skin::dockChrome`). Under Material each area is a rounded pane
+- Look: the skin's dock look ([Theming](theming.md#docking), `docking::DockLook`). Under Material each area is a rounded pane
   (`surfaceContainerLow`, a window's color, 12dp corners) on the app's background, the panes `spacing` (8dp) apart
   with nothing in the gaps; a hovered or dragged splitter shows a short `primary` pill in its gap. An area's tab bar
   lies at the top of its pane: Material 3 secondary tabs (labels in Title Small, `onSurface` selected and
@@ -1417,7 +1423,9 @@ cut with an ellipsis when longer.
 
 ### TreeNode
 
-An ImGui tree node (`bodyLarge`) whose children render inside it (not stacked: no `spacing` / `align`).
+An ImGui tree node (`bodyLarge`) whose children render inside it (not stacked: no `spacing` / `align`). Part of the
+`table` [feature](getting-started.md#optional-features) (`FEATURES table`); elsewhere `TreeNode` raises "the table
+feature isn't linked".
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1832,7 +1840,9 @@ target that isn't yours: `if link:match("^https?://") then ui.openUrl(link) end`
 
 #### Markdown
 
-`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans:
+`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans. It is an
+[optional feature](getting-started.md#optional-features): a program reads it when its build names `FEATURES markdown`;
+elsewhere setting it reports "the markdown feature isn't linked" (once) and the text shows as typed:
 
 ```lua
 Text { "**Saved.** See `~/notes.txt` or [undo](undo).", format = "markdown",
@@ -2296,7 +2306,11 @@ A Material exposed dropdown menu: a text-field look, with the menu anchored belo
 
 ### ColorPicker
 
-A swatch with the hex value. Clicking it opens a picker popup with a hue bar and a hex field.
+A swatch with the hex value. Clicking it opens a picker popup with a hue bar and a hex field. Part of the
+`colorpicker` [feature](getting-started.md#optional-features): a program has it when its build names
+`FEATURES colorpicker`; elsewhere `ColorPicker` raises "the colorpicker feature isn't linked". Each skin draws it with
+its color field look (Material's, Fluent's, or for a skin without one the neutral look: the skin's own text field
+showing the hex value with the swatch at its end; [Feature looks](extending.md#feature-looks)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2315,7 +2329,13 @@ may be left out there (the field holds hex digits only), unlike in a color spec.
 
 ### DatePicker
 
-A text field for a date that opens a calendar: Material's docked date picker, or Fluent's `DatePicker`.
+A text field for a date that opens a calendar: Material's docked date picker, or Fluent's `DatePicker`. Part of the
+`calendar` [feature](getting-started.md#optional-features) with `Calendar` and `TimePicker`: a program has them when
+its build names `FEATURES calendar`; elsewhere each raises "the calendar feature isn't linked" (`dateLocale()` is the
+core's and works without it). Each skin draws the calendar and the popups with its calendar look (Material's,
+Fluent's, or for a skin without one the neutral look: the calendar drawn in the theme's colors with the skin's radius
+and focus ring, a day taken at once, the time list the skin's own menu; [Feature looks](extending.md#feature-looks)).
+Under the neutral look the field has no icon and isn't typed in: the whole field opens the popup.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2370,12 +2390,13 @@ Fluent's days are 44dp instead of 28dp. The looks are in [Theming](theming.md#th
 **In UI tests** its parts have names for [`rectOf`](lua-api.md#element-ids) and [`part`](ui-tests.md#finding-elements): `"open"` (the field's icon);
 each day as its date (`"2026-12-24"`), month (`"2026-12"`) and year (`"2026"`); `"previous"`, `"next"`,
 `"previousYear"`, `"nextYear"`; the headings `"month"` and `"year"` (Material), `"title"` and `"year"` (Fluent); `"ok"`,
-`"cancel"` (Material), `"today"` (Fluent) and `"clear"`.
+`"cancel"` (Material), `"today"` (Fluent) and `"clear"`. The neutral look has `"previous"`, `"title"`, `"next"` and
+`"clear"` (a time list's rows as their time, `"14:30"`, under every look that lists them).
 
 ### Calendar
 
-A month's days in the layout, to pick a date: what a `DatePicker` shows in its popup, with its keys and parts. A click
-picks in both designs. It shows the date's month, else today's. It draws no background: put it in a `Card` for one.
+A month's days in the layout, to pick a date: what a `DatePicker` shows in its popup, with its keys and parts
+(`FEATURES calendar`, as [`DatePicker`](#datepicker)). A click picks in both designs. It shows the date's month, else today's. It draws no background: put it in a `Card` for one.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2397,8 +2418,8 @@ Card { Calendar { date = bind(s, "day"), locale = { firstDayOfWeek = "monday" },
 
 ### TimePicker
 
-A text field for a time of day. It opens Material's time input (a box for the hour and one for the minute, AM and PM) or
-Fluent's list of times (v9's `TimePicker`).
+A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepicker)). It opens Material's time input
+(a box for the hour and one for the minute, AM and PM) or Fluent's list of times (v9's `TimePicker`).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2482,7 +2503,11 @@ the neutral one for a skin without; [Feature looks](extending.md#feature-looks))
 ### Table
 
 A data table: a header and selectable rows, inside an outlined card. It can sort its rows, let the user resize its
-columns, select several rows, show elements in its cells, and scroll under its header.
+columns, select several rows, show elements in its cells, and scroll under its header. Part of the `table`
+[feature](getting-started.md#optional-features): a program has it when its build names `FEATURES table`; elsewhere
+`Table` raises "the table feature isn't linked". Each skin draws it with its table look (Material's, Fluent's, or the
+neutral one for a skin without, whose rows are as tall as the skin's list rows; [Feature
+looks](extending.md#feature-looks)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

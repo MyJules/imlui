@@ -6,7 +6,9 @@
 
 import std;
 
+import imgui;
 import imlui;
+import imlui.ui.window_docking;
 import imlui.testing;
 
 using namespace imlui;
@@ -18,9 +20,56 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_TRUE(linkedFeaturePackages().empty());
     EXPECT_FALSE(featuresBlockPermission("notifications"));
     EXPECT_EQ(linkedFeature("charts"), nullptr);
+    EXPECT_EQ(linkedFeature("calendar"), nullptr);
+    EXPECT_EQ(linkedFeature("colorpicker"), nullptr);
     // No feature's look either: a skin's look of a feature is linked only with the feature.
     EXPECT_TRUE(linkedLooks().empty());
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
+    EXPECT_EQ(linkedFeature("table"), nullptr);
+    EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);
+}
+
+// Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,
+// not an error), with no docking of its own even while ImGui's docking is on.
+TEST(CoreOnlyTest, DockingIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(linkedFeature("docking"), nullptr);
+    EXPECT_EQ(resolveLook("docking", "material").source, LookSource::Neutral);
+    EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{"DockSpace"}));
+    EXPECT_EQ(window_docking::make(&h), nullptr);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(function() return DockSpace { name = "editor" } end)
+        assert(not ok, "DockSpace didn't raise")
+        assert(err:find("DockSpace: the docking feature isn't linked in this program", 1, true), err)
+        assert(err:find("FEATURES docking", 1, true), err)
+        root = Column { Window { id = "w", title = "W", dock = "editor", Text { "x" } } }
+    )"),
+              "");
+    h.renderFrames("root", 3);
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Nor the table's Table and TreeNode: each name in a script is an error naming the feature.
+TEST(CoreOnlyTest, TheTableIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    for (const char* type : {"Table", "TreeNode"}) {
+        EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
+    }
+    EXPECT_EQ(h.run(R"(
+        for _, name in ipairs({ "Table", "TreeNode" }) do
+            local ok, err = pcall(function() return ui[name] { } end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the table feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES table", 1, true), err)
+        end
+    )"),
+              "");
+    EXPECT_FALSE(h.resources().exists("imlui:/imlui/_features/table.lua"));
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // The charts' Plot isn't a type, and `Plot` in a script is an error naming the feature; a theme that sets one of its
@@ -43,6 +92,27 @@ TEST(CoreOnlyTest, ChartsAreNotLinked) {
     };
     EXPECT_TRUE(named("controlRadius"));
     EXPECT_FALSE(named("charts.lineWidth"));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The pickers aren't types, and each name is an error naming its feature; dateLocale() and the date model it sets are
+// the core's, so a script that sets the app's date format works without them.
+TEST(CoreOnlyTest, PickersAreNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    for (const char* type : {"DatePicker", "Calendar", "TimePicker", "ColorPicker"})
+        EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
+    EXPECT_EQ(h.run(R"(
+        for name, feature in pairs { DatePicker = "calendar", Calendar = "calendar", TimePicker = "calendar",
+                                     ColorPicker = "colorpicker" } do
+            local ok, err = pcall(function() return _ENV[name] {} end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the " .. feature .. " feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES " .. feature, 1, true), err)
+        end
+        dateLocale { firstDayOfWeek = "monday" }
+    )"),
+              "");
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -125,4 +195,37 @@ TEST(CoreOnlyTest, AnUnlinkedFeaturesPermissionNamesTheFeature) {
     )"),
               "");
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The file dialogs' and the user files' functions are the filedialogs feature's: calling one is the error naming it.
+TEST(CoreOnlyTest, FileDialogsAreNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    EXPECT_EQ(linkedFeature("filedialogs"), nullptr);
+    EXPECT_EQ(h.run(R"(
+        for _, name in ipairs { "pickFile", "pickFiles", "pickSaveFile", "pickFolder", "readFile", "writeFile" } do
+            local ok, err = pcall(function() return ui[name]("x") end)
+            assert(not ok, name .. " didn't raise")
+            assert(err:find(name .. ": the filedialogs feature isn't linked in this program", 1, true), err)
+            assert(err:find("FEATURES filedialogs", 1, true), err)
+        end
+        assert(ui.native.injectFileDialogs == nil)
+    )"),
+              "");
+}
+
+// Without the markdown feature a Text's `format = "markdown"` is reported once, naming the feature, and the text is
+// drawn as typed.
+TEST(CoreOnlyTest, MarkdownIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_EQ(linkedFeature("markdown"), nullptr);
+    ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**a**", format = "markdown", selectable = true } })"), "");
+    h.renderFrame("root");
+    h.renderFrame("root");
+    ASSERT_EQ(h.run(R"(ids.t:selectAll(); assert(ids.t:selectedText() == "**a**", ids.t:selectedText()))"), "");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors().front().find("the markdown feature isn't linked in this program"), std::string::npos)
+        << luaui::errors().front();
+    EXPECT_NE(luaui::errors().front().find("FEATURES markdown"), std::string::npos);
+    luaui::clearErrors();
 }

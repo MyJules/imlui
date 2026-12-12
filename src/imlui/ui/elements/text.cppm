@@ -10,6 +10,7 @@ import imgui;
 import lua;
 import imlui.color;
 import imlui.controls;
+import imlui.lua.errors;
 import imlui.skin;
 import imlui.theme.dpi;
 import imlui.theme.font_face_scope;
@@ -84,7 +85,8 @@ public:
     /// Parts in their own fonts, sizes and colors, links among them, in place of text(); empty: text().
     [[nodiscard]] const std::vector<text::TextSpan>& spans() const;
     void setSpans(std::vector<text::TextSpan> spans);
-    /// Markdown: text() is inline Markdown (text::markdownSpans()).
+    /// Markdown: text() is inline Markdown, read by the markdown feature's parser (text::markdownParser()); a
+    /// program without the feature reports text::markdownNotLinked() once and shows the text as it is.
     [[nodiscard]] TextFormat format() const;
     void setFormat(TextFormat format);
     /// The user can select the text and copy it.
@@ -172,7 +174,8 @@ void Text::declare(TypeBuilder<Text>& type) {
             "paragraph. Empty (default): `text`.")
         .property("format", &Text::format, &Text::setFormat)
         .doc("`\"markdown\"`: `text` is inline Markdown (`**bold**`, `` `code` ``, `[link](target)`, "
-             "`~~struck~~`). `\"plain\"` (default): as it is. `spans` is used as it is either way.")
+             "`~~struck~~`); needs the markdown feature (`FEATURES markdown`). `\"plain\"` (default): as it is. "
+             "`spans` is used as it is either way.")
         .property("selectable", &Text::selectable, &Text::setSelectable)
         .doc("The user can select the text (a drag, a double or triple click, Shift and the arrow keys, a long press "
              "under a finger) and copy it (Ctrl+C, the context menu).")
@@ -266,8 +269,8 @@ text::RichText& Text::richText() {
     if (!std::exchange(r.stale, false)) return r.text;
     if (!r.spans.empty()) {
         r.text.set(r.spans);
-    } else if (r.format == TextFormat::Markdown) {
-        r.text.set(text::markdownSpans(m_text));
+    } else if (const text::MarkdownParser parse = text::markdownParser(); r.format == TextFormat::Markdown && parse) {
+        r.text.set(parse(m_text));
     } else {
         std::vector<text::TextSpan> whole(1);
         whole[0].text = m_text;
@@ -387,6 +390,9 @@ void Text::setSpans(std::vector<text::TextSpan> spans) {
 }
 TextFormat Text::format() const { return m_rich ? m_rich->format : TextFormat::Plain; }
 void Text::setFormat(TextFormat format) {
+    // Without the markdown feature: kept (so the sync doesn't set it again every frame), reported once, shown plain.
+    if (format == TextFormat::Markdown && format != this->format() && !text::markdownParser())
+        luaui::reportError("Text." + text::markdownNotLinked());
     rich().format = format;
     richChanged();
 }

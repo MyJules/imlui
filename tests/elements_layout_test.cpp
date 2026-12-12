@@ -25,7 +25,7 @@ import imlui.ui.elements.section;
 import imlui.ui.elements.stack_props;
 import imlui.ui.elements.tab;
 import imlui.ui.elements.tab_bar;
-import imlui.ui.elements.tree_node;
+import imlui.features.table.tree_node;
 import imlui.test.headless_frame;
 import imlui.testing.headless_frame;
 import imlui.test.last_item_probe;
