@@ -34,6 +34,7 @@ built-in and your own.
 - [Progress, data and drawing](#progress-data-and-drawing): [ProgressBar](#progressbar),
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
+- [Media](#media): [AudioPlayer](#audioplayer)
 - [Non-visual](#non-visual): [Timer](#timer)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
@@ -2852,6 +2853,57 @@ end }
 
 ---
 
+## Media
+
+### AudioPlayer
+
+A sound file played as an element: its state is in props that bindings follow and set, so a seek bar is a `Slider`
+bound to it. Part of the `audio` [feature](getting-started.md#optional-features): a program has it when its build names
+`FEATURES audio`; elsewhere `AudioPlayer` raises "the audio feature isn't linked". For sounds fired and forgotten
+(clicks, alerts) [`playSound`](lua-api.md#audio) is simpler.
+
+Headless by default: it takes no space and draws nothing, and plays wherever it is in the tree. With
+`controls = true` it draws a transport: a play / pause button, the time played, a position slider and the length.
+The transport is made of the skin's own icon button and slider and the theme's text, so it looks like the rest of the
+app under any skin, an app's own included; the feature has no look of its own. Its play and pause glyphs are drawn
+(no skin lists those icons).
+
+Like a [`Timer`](#timer) it ticks whether or not it is rendered. While it plays, it reads its position about 15 times a
+second and asks for frames at that rate. Paused, stopped or ended, it asks for none. It stops when it is collected:
+dropped by its container (a `Repeater` delegate, a `Loader` page), on the next frame when nothing else holds it. A
+reload stops it too. An `AudioPlayer` that nothing references (not in the tree, no variable) is collected and stops.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `source` | string | `""` | A sound resource (WAV, Ogg Vorbis, MP3, FLAC): full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player. The positional value. A change stops the old sound and loads the new one; it is loaded once per Lua state and shared with `playSound`. A missing file or one that isn't a sound is reported once (a script error), and the player has no sound. |
+| `stream` | bool | unset | `true` decodes as it plays (long music), `false` all at load; unset: by its length (over 20 s streams), like `playSound`. |
+| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
+| `loop` | bool | `false` | Starts over at the end. A looping player never ends, so it never sends `onEnded`. |
+| `autoplay` | bool | `false` | Plays as soon as its sound is loaded, and again after each `source` change. |
+| `controls` | bool | `false` | Draws the transport. Natural width 320dp; `width` sets it. |
+| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), and when there is no output device. Under a function binding, which the player can't write, an ended player stays stopped until the function has returned `false` and then `true` again. |
+| `position` | number | `0` | **two-way.** Seconds played, read about 15 times a second while it plays. Setting it seeks, now or when it next plays; it is clamped to the sound and written back. Back to `0` at the end. |
+| `duration` | number | `0` | *Read-only.* The sound's length in seconds; `0` without a sound. |
+
+**Methods:** `play()` (`playing = true`), `pause()` (`playing = false`, the position kept), `stop()` (`playing = false`
+and `position = 0`, no `onEnded`).
+**Signals:** `onEnded(self)` when it played to the end (not after `stop()`, a pause or a `source` change), and
+`on<Prop>Changed(self, value)` for `playing`, `position` and `duration`.
+**Two-way:** `playing`, `position`.
+
+```lua
+local player = AudioPlayer { "music/theme.ogg", loop = true }
+Column {
+    player,
+    Row {
+        IconButton { icon = function() return player.playing and "pause" or "play_arrow" end,
+                     onClicked = function() player.playing = not player.playing end },
+        Slider { value = bind(player, "position"), to = bind(player, "duration"), width = -1 },
+    },
+}
+AudioPlayer { "podcast/episode.mp3", controls = true, width = -1 }  -- the transport, from the skin's controls
+```
+
 ## Non-visual
 
 `ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer` and `BottomSheet` are
@@ -2911,6 +2963,7 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 | `TimePicker` | `time` |
 | `Table` | `currentRow`, `selectedRows`, `sortColumn`, `sortDescending` |
 | `Timer` | `running` |
+| `AudioPlayer` | `playing`, `position` |
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |
 
@@ -2944,6 +2997,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
+| `AudioPlayer` | `onEnded(self)` |
 
 ### Non-visual elements
 

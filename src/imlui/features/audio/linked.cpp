@@ -6,12 +6,41 @@ module imlui.features.audio.linked;
 
 import std;
 
+import imgui;
+import imlui.controls;
 import imlui.embedded.imlui_feature_audio;
+import imlui.features.audio.player;
 import imlui.features.audio.service;
+import imlui.features.audio.transport;
+import imlui.features.linked;
+import imlui.runtime.placement;
 import imlui.resources;
 import imlui.resources.package;
+import imlui.types.registry;
 
 namespace imlui::audio {
+
+namespace {
+
+/// The kit's transport: paused a third of the way through a 3:05 track; `on`: playing. Its width as the kit asks
+/// (0: natural).
+TransportState kitTransport(const FeatureControlArgs& a) {
+    return {.playing = a.on, .position = 61.0, .duration = 185.0, .enabled = true};
+}
+float kitWidth(const FeatureControlArgs& a) { return layout::itemWidth(a.width, transportNaturalWidth()); }
+
+constexpr std::array<FeatureControl, 1> kitControls{{
+    {.name = "transport",
+     .draw = [](const FeatureControlArgs& a) { (void)transport("##transport", kitTransport(a), kitWidth(a)); },
+     .size = [](const FeatureControlArgs& a) { return transportSize(kitWidth(a)); },
+     .outset = [] { return transportOutset(); }},
+}};
+
+} // namespace
+
+void registerTypes(TypeRegistry& types) { types.registerType<AudioPlayer>("AudioPlayer"); }
+
+std::span<const FeatureControl> controls() { return kitControls; }
 
 void newStateHook() { newState(); }
 

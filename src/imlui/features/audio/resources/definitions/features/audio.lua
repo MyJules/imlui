@@ -1,7 +1,8 @@
 ---@meta imlui_feature_audio
 -- The audio feature's editor definitions (imlui_add_app's FEATURES audio): written next to imlui.lua as
 -- feature_audio.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files
--- as imlui:/definitions/features/audio.lua.
+-- as imlui:/definitions/features/audio.lua. The AudioPlayer element's own fields and props are in types.lua, generated
+-- from the program's registered types (AudioPlayer among them when the feature is linked).
 
 ---How `playSound` plays a sound.
 ---@class PlaySoundOptions
@@ -90,6 +91,7 @@ ui.audio = audio
 ---@field audioSetOutput fun(id: integer?): boolean?, string?
 ---@field audioDevicesChanged fun(): boolean Whether output devices came or went since the last call. Internal.
 ---@field audioWatchDevices fun(on: boolean) Reads the device list every two seconds while on. Internal.
+---@field audioPlayerLoader fun(load: fun(base: string, name: string, stream: boolean?): integer?, string?) The loader AudioPlayer loads its source with. Internal: the feature's Lua part sets it.
 ---@field audioNullBackend fun(on: boolean) Tests: miniaudio's null backend (a device that consumes in real time, silent).
 ---@field audioOffline fun(on: boolean) Tests: no output device; audioRenderOffline mixes instead.
 ---@field audioRenderOffline fun(frames: integer): number, number Tests: mixes `frames` frames (48 kHz) offline; the peaks of the left and right channels.

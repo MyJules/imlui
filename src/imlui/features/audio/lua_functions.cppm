@@ -9,14 +9,15 @@ import std;
 
 import lua;
 import imlui.features.audio.mixer;
+import imlui.features.audio.player;
 import imlui.features.audio.service;
 import imlui.features.linked;
 
 export namespace imlui::audio {
 
 /// audioLoad, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo, audioTakeEnded, audioMasterGain,
-/// audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices, and for tests audioOffline,
-/// audioRenderOffline, audioNullBackend.
+/// audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices, audioPlayerLoader, and for tests
+/// audioOffline, audioRenderOffline, audioNullBackend.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::audio
@@ -223,6 +224,15 @@ int watchDevicesFn(lua::State* state) {
     return 0;
 }
 
+// audioPlayerLoader(fn): the Lua part's sound loader, fn(base, name, stream) -> sound id | nil, message, which
+// AudioPlayer calls (kept in the registry under playerLoaderKey, so it goes with the Lua state).
+int playerLoaderFn(lua::State* state) {
+    if (lua::type(state, 1) != lua::Type::Function) lua::error(state, "audioPlayerLoader: a function expected");
+    lua::pushvalue(state, 1);
+    lua::setfield(state, lua::registryIndex, playerLoaderKey);
+    return 0;
+}
+
 // audioNullBackend(on): tests: miniaudio's null backend (a device that consumes in real time, nothing heard).
 int nullBackendFn(lua::State* state) {
     useNullBackend(lua::toboolean(state, 1));
@@ -265,6 +275,7 @@ constexpr std::array functions{
     FeatureFunction{.name = "audioSetOutput", .fn = &setOutputFn},
     FeatureFunction{.name = "audioDevicesChanged", .fn = &devicesChangedFn},
     FeatureFunction{.name = "audioWatchDevices", .fn = &watchDevicesFn},
+    FeatureFunction{.name = "audioPlayerLoader", .fn = &playerLoaderFn},
     FeatureFunction{.name = "audioNullBackend", .fn = &nullBackendFn},
     FeatureFunction{.name = "audioOffline", .fn = &offlineFn},
     FeatureFunction{.name = "audioRenderOffline", .fn = &renderOfflineFn},
