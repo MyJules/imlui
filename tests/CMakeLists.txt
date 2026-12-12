@@ -41,7 +41,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
-imlui_set_features(imlui_tests notifications charts)
+imlui_set_features(imlui_tests notifications charts audio)
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
@@ -257,6 +257,11 @@ imlui_add_feature_tests(imlui_feature_notifications_tests FEATURE notifications 
 # the feature's tokens in its own program.
 imlui_add_feature_tests(imlui_feature_charts_tests FEATURE charts SKINS material fluent REQUIRE_OWN
                         SOURCES features/charts/charts_test.cpp LINKS imlui_test_support)
+imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material fluent
+                        SOURCES features/audio/audio_test.cpp LINKS imlui_test_support)
+# The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
+target_compile_definitions(imlui_feature_audio_tests PRIVATE
+                           IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -297,9 +302,13 @@ if(NOT EMSCRIPTEN)
     endif()
     set(feature_patterns_notifications "@notifications@" "13notifications" "notifications::")
     set(feature_patterns_charts "@charts@" "6charts" "charts::")
+    # Audio's also miniaudio (C names), and SDL's audio, which must stay out of every program (SDL_AUDIO is off:
+    # SDL's own init and event pump would reach it, external/CMakeLists.txt).
+    set(feature_patterns_audio "@audio@imlui@@" "5imlui5audio" "imlui::audio::" "ma_context_init" "SDL_audio.c"
+                               "SDL_InitAudio")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
-    foreach(feature notifications charts)
+    foreach(feature notifications charts audio)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -329,7 +338,7 @@ imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
-                   imlui_feature_charts_tests
+                   imlui_feature_charts_tests imlui_feature_audio_tests
                    imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an

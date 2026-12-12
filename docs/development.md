@@ -604,14 +604,15 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   tested too ([Optional features](architecture.md#optional-features)):
   - **Each feature alone.** `imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [SKINS ...] [LINKS ...]
     [REQUIRE_OWN])` (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing
-    else optional (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`) and
+    else optional (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`),
     `imlui_feature_charts_tests` (`tests/features/charts/`: Plot, the looks found per skin, along a base chain, the
-    neutral one, an app's registered look, the charts' tokens). A feature declared with `CONTROLS` also gets
-    `<target>_skins`, the skin test kit with the feature, so its controls run under every linked skin ([The skin test
-    kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
-    (the charts' Material and Fluent). `tests/CMakeLists.txt` fails the configure when one of
-    imlui's features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the
-    other tests see a full program).
+    neutral one, an app's registered look, the charts' tokens) and `imlui_feature_audio_tests` (`tests/features/audio/`:
+    decoder round trips on tiny files in `data/`, the mixer on an offline device, a real device on miniaudio's null
+    backend, and the Lua functions). A feature declared with `CONTROLS` also gets `<target>_skins`, the skin test kit
+    with the feature, so its controls run under every linked skin ([The skin test kit](#the-skin-test-kit));
+    `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own (the charts' Material and
+    Fluent). `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test program or is missing
+    from `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
     files, no `Plot` type, each known feature's Lua name raising the "isn't linked in this program" error at the
@@ -622,7 +623,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
-    `charts`) fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own
+    `charts`, `audio`; for audio also miniaudio and SDL's audio) fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own
     test program's map (so the check can't pass by matching nothing).
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a

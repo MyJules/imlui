@@ -137,15 +137,21 @@ for _, name in ipairs(linkedFeatures) do runModule("imlui._features." .. name) e
 function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, {}) end
 
 -- The Lua names of every feature the build declared (imlui_feature's NAMES, imlui's and the app's: native.featureNames(),
--- absent from a stand-in `imlui.native`: none), so a script that calls one its program doesn't link gets an error
+-- absent from a stand-in `imlui.native`: none), so a script that uses one its program doesn't link gets an error
 -- naming the feature, rather than "attempt to call a nil value". A linked feature's part has set its own names already.
 local featureOf = native.featureNames and native.featureNames() or {}
+local function notLinked(name, feature, level)
+    error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
+        .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
+end
+-- A stub stands for a function (`notify`) or a table (`audio`): calling it, or reading or setting a field of it, raises.
 for name, feature in pairs(featureOf) do
     if ui[name] == nil then
-        ui[name] = function()
-            error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
-                .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), 2)
-        end
+        ui[name] = setmetatable({}, {
+            __call = function() notLinked(name, feature, 2) end,
+            __index = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
+            __newindex = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
+        })
     end
 end
 

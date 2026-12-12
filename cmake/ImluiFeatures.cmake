@@ -36,8 +36,9 @@
 #     DEPENDS: the features it builds on (declared before it): its modules link theirs, and a program that names it
 #     links them too. A feature that imports another one's modules without declaring it fails to compile, so the rule
 #     "a feature depends on the core and on what it declares" is the build's.
-#     NAMES: the Lua functions its part adds (`notify`, ...). Every program of the build knows them, linked or not: in a
-#     program without the feature each is a function that raises an error naming the feature and its FEATURES line
+#     NAMES: the Lua functions and tables its part adds (`notify`, `audio`, ...). Every program of the build knows them,
+#     linked or not: in a program without the feature each is a stub (callable, with fields) that raises an error naming
+#     the feature and its FEATURES line
 #     (declaredFeatureNames(), imlui.features.linked; the unit that defines it is written once at the end of the
 #     configure, the same for every program, so a feature declared after a program still counts).
 #     CONTROLS: the feature has elements a skin draws, so imlui_add_feature_tests runs the skin test kit on them too.

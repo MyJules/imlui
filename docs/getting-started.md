@@ -240,8 +240,8 @@ asks for anyway is an error that says "this program was built with SKINS none", 
 Some of imlui's larger parts are **features**, which an app links only when it names them: `FEATURES notifications`
 in `imlui_add_app` (or `imlui_set_features(my_app notifications)` after `add_executable`). Without a `FEATURES` line
 an app has the core alone, which is not an error: the app then carries none of the feature's code, platform libraries
-or Lua files. Today there are two, `notifications` ([Notifications](lua-api.md#notifications)) and `charts` (the
-[`Plot`](elements.md#plot) element); more are planned
+or Lua files. Today there are three, `notifications` ([Notifications](lua-api.md#notifications)), `charts` (the
+[`Plot`](elements.md#plot) element) and `audio` (sound files: [Audio](lua-api.md#audio)); more are planned
 ([Roadmap](roadmap.md)). A script can list the features its program has with
 [`features()`](lua-api.md#optional-features), and a call into a feature the program doesn't link is an error that
 names the feature and the line to add:

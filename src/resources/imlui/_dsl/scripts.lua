@@ -253,6 +253,9 @@ local function callerScript(name)
     end
     return script or ui.__script or "app:/"
 end
+-- For the optional features' parts, whose functions take resource names like ui.resource's (the audio feature's
+-- playSound): called directly by such a function, the script its caller is in.
+dsl.callerScript = callerScript
 
 -- The ui.resource functions, resolving relative names against scriptFor(name). They call it directly, so its stack
 -- level 2 is the function and 3 its caller, and keep their results in locals: a tail call would hide the caller.
