@@ -2301,7 +2301,8 @@ Two virtuals tell the kit what your skin does on purpose, so it holds you to the
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
-`iconSize`, `density` ([Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
+`iconSize`, `density`, and the selection and hover fills the features' neutral looks draw with (`selectedFill`,
+`selectedContent`, `hoverFill`; [Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
 `MaterialSkin` keeps, returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin
 registered without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's
 `tokens` overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its forwards makes
@@ -2318,9 +2319,9 @@ public:
         // Pill controls; the theme's overrides still apply on top. Made again when the theme changes.
         if (m_generation != imlui::themeGeneration()) {
             m_generation = imlui::themeGeneration();
-            imlui::SkinTokens base = imlui::fluent::tokens();
+            imlui::SkinTokens base = imlui::fluent::tokensUnder(imlui::theme());
             base.controlRadius = 16.0f;
-            m_tokens = imlui::applyTokenOverrides(base, imlui::theme().tokens);
+            m_tokens = imlui::applyTokenOverrides(base, imlui::theme().tokens, imlui::theme().scheme);
         }
         return m_tokens;
     }
@@ -2941,6 +2942,10 @@ with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the
 **Tokens.** A look's tokens are the feature's (`LinkedFeature::tokens`), declared with `TokenField`s over the
 feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
 values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
+A neutral look takes no tokens of its own: it reads the shared ones (`designTokens(theme())` or `skin().tokens()`),
+including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with `pressedFill(hoverFill)`
+for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
+its colors.
 
 **Moving a feature's controls out of `Skin`** (the recipe the charts followed): define the look interface with the
 `Skin` functions it replaces; move Material's and Fluent's implementations into `looks/<skin>.cppm` as subclasses;

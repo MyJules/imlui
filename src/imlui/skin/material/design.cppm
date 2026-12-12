@@ -145,11 +145,12 @@ const TokenSchema materialTokenSchema{
 };
 
 /// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
-/// `shape.extraLarge`.
+/// `shape.extraLarge` and the selection and hover fills of its scheme (a list's: secondaryContainer, its content
+/// onSecondaryContainer, an onSurface state layer at 8%).
 SkinTokens underTheme(const Theme& t) {
     SkinTokens base = tokens();
     base.overlayRadius = t.shape.extraLarge;
-    return base;
+    return schemeTokenColors(base, t.scheme);
 }
 
 } // namespace
@@ -173,7 +174,7 @@ SkinTokens tokens() {
     return t;
 }
 
-SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t), t.tokens); }
+SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t), t.tokens, t.scheme); }
 
 const TokenSchema& tokenSchema() { return materialTokenSchema; }
 std::span<const TokenField<MaterialLook>> lookTokenFields() { return materialLookFields; }

@@ -480,7 +480,7 @@ TEST_F(ThemeTableTest, TokenOverrides) {
     Theme t = parse(R"(return { tokens = { controlHeight = 40, inputUnderline = false, buttonFill = "outline" } })");
     EXPECT_TRUE(luaui::errors().empty());
     ASSERT_EQ(t.tokens.size(), 3u);
-    const SkinTokens k = applyTokenOverrides(fluent::tokens(), t.tokens);
+    const SkinTokens k = applyTokenOverrides(fluent::tokensUnder(t), t.tokens, t.scheme);
     EXPECT_FLOAT_EQ(k.controlHeight, 40.0f);
     EXPECT_FALSE(k.inputUnderline);
     EXPECT_EQ(k.buttonFill, ButtonFill::Outline);

@@ -586,8 +586,8 @@ SkinTokens designTokens(const Theme& t) {
     const Design& design = designFor(t.design);
     SkinTokens tokens = design.tokens ? design.tokens(t) : SkinTokens{};
     for (const DesignSection* section : {&design.both, t.dark ? &design.dark : &design.light})
-        tokens = applyTokenOverrides(tokens, section->tokens);
-    return applyTokenOverrides(tokens, t.tokens);
+        tokens = applyTokenOverrides(tokens, section->tokens, t.scheme);
+    return applyTokenOverrides(tokens, t.tokens, t.scheme);
 }
 
 namespace {

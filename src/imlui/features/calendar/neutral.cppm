@@ -2,9 +2,9 @@
 // neutral look is what a skin with no calendar look of its own and no base that has one draws with (a skin written from
 // scratch, `imlui_skin(<name> ...)` without BASE): it draws only through the active skin and the theme, never in a
 // design of its own. No colors of its own either: the theme's roles, as every skin has them (the selected day filled
-// with `primary`, today outlined in it, the other months' days in `onSurfaceVariant`, hover and press an `onSurface`
-// overlay), the corners the skin's control radius, the focus the skin's focusRing(). A date field's popup is a surface
-// in `surfaceContainerHigh` with the skin's overlay radius; a time field's is the skin's own anchored menu, a row per
+// with `primary`, today outlined in it, the other months' days in `onSurfaceVariant`, hover and press the shared
+// `hoverFill` layer, by default `onSurface` at 8%), the corners the skin's control radius, the focus the skin's
+// focusRing(). A date field's popup is a surface in `surfaceContainerHigh` with the skin's overlay radius; a time field's is the skin's own anchored menu, a row per
 // time (Skin::menuItem). It has no icons of its own (it can't know the skin's pack): the header's arrows are drawn, and
 // a field has no trailing icon (pickerChrome() is empty), so it opens as a button.
 export module imlui.features.calendar.neutral;
@@ -96,10 +96,11 @@ struct ItemState {
 };
 ItemState lastItem() { return {ImGui::IsItemHovered(), ImGui::IsItemActive(), widgets::itemDisabled()}; }
 
-/// Hover and press: an onSurface overlay, as every skin's state.
+/// Hover and press: the shared hoverFill layer (pressedFill() when held).
 void overlay(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, const ItemState& s) {
     if (s.disabled || !(s.hovered || s.held)) return;
-    draw::fillRoundRect(dl, a, b, r, widgets::scheme().onSurface.withAlpha(s.held ? 0.12f : 0.08f));
+    const Color hover = skin().tokens().hoverFill;
+    draw::fillRoundRect(dl, a, b, r, s.held ? pressedFill(hover) : hover);
 }
 
 void drawCentered(ImDrawList* dl, std::string_view text, ImVec2 c, Color color) {

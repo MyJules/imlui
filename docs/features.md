@@ -78,7 +78,9 @@ feature to add. That file's first lines list those features with what each one g
 
 A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`) asks the skin for its
 **look**: the skin's own, else its base skin's (`imlui_skin(<name> BASE material)`), else a neutral look the feature
-ships, drawn with the skin's own controls, colors and corner radius. Material and Fluent have their own looks for each,
+ships, drawn with the skin's own controls, colors and corner radius, and a selection and a hover in the shared
+`selectedFill`, `selectedContent` and `hoverFill` tokens (the scheme's colors unless the design sets them:
+[Tokens](theming.md#tokens)). Material and Fluent have their own looks for each,
 so a skin of your own, with or without a base, needs no code for a feature to fit in; it can still restyle one by
 deriving from a look ([Feature looks](extending.md#feature-looks)). A feature's look is linked only into a program that
 has both the feature and the skin. `audio`'s `AudioPlayer { controls = true }` is drawn with the skin's own icon button

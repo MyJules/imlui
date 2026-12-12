@@ -1083,8 +1083,9 @@ TEST(LuaDefinitions, ThemeTokensCoverEveryToken) {
     EXPECT_EQ(fields, sharedTokenSpecs().size());
     for (const TokenSpec& info : sharedTokenSpecs()) {
         const std::string_view type = info.kind == TokenKind::Number ? "number"
-                                      : info.kind == TokenKind::Bool ? "boolean"
-                                                                     : R"("filled"|"outline")";
+                                      : info.kind == TokenKind::Bool  ? "boolean"
+                                      : info.kind == TokenKind::Color ? "Color"
+                                                                      : R"("filled"|"outline")";
         EXPECT_NE(cls.find(std::format("---@field {}? {} ", info.name, type)), std::string_view::npos) << info.name;
     }
 }

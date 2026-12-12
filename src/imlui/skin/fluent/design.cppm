@@ -33,6 +33,9 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.tt
 /// tokens() with `t.tokens` applied: what FluentSkin draws with under the design "fluent" itself (it draws with
 /// designTokens(t), so a design built on Fluent's draws with that design's tokens).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
+/// tokens() with the selection and hover fills of `t`'s colors (colorsFor(t): subtleBackgroundSelected,
+/// neutralForeground1, subtleBackgroundHover): the design's Design::tokens.
+[[nodiscard]] SkinTokens tokensUnder(const Theme& t);
 /// The colors FluentSkin draws with under `t`: Fluent 2's alias colors over the brand ramp of keyColor(t)
 /// (colorsFor(keyColor(t), t.dark)), with the design's and the theme's color tokens over them (resolveSkinTokens(t):
 /// the theme in effect's, made when it was applied, skinTokenValues()).
@@ -289,7 +292,15 @@ const TokenSchema fluentTokenSchema{
 } // namespace
 
 SkinTokens tokens() { return SkinTokens{}; }
-SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokens(), t.tokens); }
+SkinTokens tokensUnder(const Theme& t) {
+    SkinTokens k = tokens();
+    const Colors c = colorsFor(t);
+    k.selectedFill = c.subtleBackgroundSelected;
+    k.selectedContent = c.neutralForeground1;
+    k.hoverFill = c.subtleBackgroundHover;
+    return k;
+}
+SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokensUnder(t), t.tokens, t.scheme); }
 
 Colors colorsFor(const Theme& t) {
     Colors c = colorsFor(keyColor(t), t.dark);
@@ -395,7 +406,7 @@ Design design() {
     Design d;
     d.label = "Fluent";
     d.both.seed = toHex(webBrandKey);
-    d.tokens = [](const Theme&) { return tokens(); };
+    d.tokens = tokensUnder;
     d.skinTokens = &fluentTokenSchema;
     d.typeScale = typeScale();
     d.fonts.regular = regularFont;
