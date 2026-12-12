@@ -9,7 +9,7 @@ export import imlui.widgets.common;
 export import imlui.widgets.surface;
 export import imlui.text.text;
 export import imlui.text.text_span;
-export import imlui.text.markdown;
+export import imlui.text.markdown_format;
 export import imlui.text.rich_text;
 export import imlui.widgets.slider;
 export import imlui.widgets.field;

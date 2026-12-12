@@ -1,5 +1,5 @@
 // Module wrapper around SDL's file dialogs (SDL_ShowFileDialogWithProperties): the system's own dialogs to open, save
-// and choose a folder, modal to the app's main window. Used by imlui.app.file_dialogs only.
+// and choose a folder, modal to the app's main window. Used by imlui.features.filedialogs.dialogs only.
 //
 // SDL calls back from where the platform answers: another thread (Windows, zenity on Linux, Android's UI thread), the
 // main thread while it pumps events (macOS, the Linux portal), or at once, inside the call (a failure). It may do so
@@ -8,10 +8,10 @@
 // strings SDL points into until it calls back; abandonFileDialogs() drops their handlers, and a late answer then
 // reaches nobody.
 //
-// SDL has no dialogs in a browser, so there this module shows the browser's own (web/imlui.lib.js). A page gets files,
+// SDL has no dialogs in a browser, so there this module shows the browser's own (web/filedialogs.lib.js). A page gets files,
 // not paths: those chosen are copied into the file system, which is in memory.
 // Not every browser has a dialog to name a file to write: SaveFile answers at once with a path that ends in the name
-// suggested, and writing that file downloads it (imlui.platform.user_file).
+// suggested, and writing that file downloads it (imlui.features.filedialogs.user_file).
 module;
 
 #include <SDL3/SDL.h>
@@ -22,14 +22,14 @@ module;
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
-// web/imlui.lib.js
+// web/filedialogs.lib.js
 extern "C" {
 int imlui_web_new_folder();
 bool imlui_web_pick_files(int dialog, const char* accept, bool many);
 }
 #endif
 
-export module imlui.platform.file_dialogs;
+export module imlui.features.filedialogs.platform;
 
 import std;
 
@@ -273,7 +273,7 @@ void abandonFileDialogs() {
 } // namespace imlui::platform
 
 #if defined(__EMSCRIPTEN__)
-/// Called by web/imlui.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a line
+/// Called by web/filedialogs.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a line
 /// break there), "" for a cancel. `error`: "", or what went wrong.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_files_picked(int dialog, const char* paths, const char* error) {
     imlui::platform::FileDialogResult result;

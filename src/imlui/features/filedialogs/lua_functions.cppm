@@ -1,16 +1,18 @@
-// The functions of `imlui.native` (imlui.lua.native) for the user's files: the file dialogs (imlui.app.file_dialogs) and
-// reading and writing a file by its path (imlui.platform.user_file).
-export module imlui.lua.file_functions;
+// The filedialogs feature's functions in `imlui.native` (luaFunctions(): imlui.features.linked adds them to every Lua
+// state's table) for the user's files: the file dialogs (imlui.features.filedialogs.dialogs) and reading and writing a
+// file by its path (imlui.features.filedialogs.user_file).
+export module imlui.features.filedialogs.lua_functions;
 
 import std;
 
 import lua;
-import imlui.app.file_dialogs;
-import imlui.platform.user_file;
+import imlui.features.linked;
+import imlui.features.filedialogs.dialogs;
+import imlui.features.filedialogs.user_file;
 import imlui.types.future;
 import imlui.types.lua_convert;
 
-export namespace imlui::luaui {
+export namespace imlui::filedialogs {
 
 /// pickFile(options?) -> future | nil, message: the dialog to open a file. The future's value is the path (UTF-8), nil
 /// when the user cancelled. nil and the message for a bad argument, which the prelude raises at its caller's line.
@@ -39,11 +41,14 @@ int openFileDialog(lua::State* state);
 /// nil and the message of a failure. False when none is open.
 int answerFileDialog(lua::State* state);
 
-} // namespace imlui::luaui
+/// The functions above, by their names in `imlui.native`.
+[[nodiscard]] std::span<const FeatureFunction> luaFunctions();
+
+} // namespace imlui::filedialogs
 
 module :private;
 
-namespace imlui::luaui {
+namespace imlui::filedialogs {
 
 namespace {
 
@@ -264,4 +269,22 @@ int answerFileDialog(lua::State* state) {
     return 1;
 }
 
-} // namespace imlui::luaui
+namespace {
+
+constexpr std::array fileDialogFunctions{
+    FeatureFunction{.name = "pickFile", .fn = &pickFile},
+    FeatureFunction{.name = "pickFiles", .fn = &pickFiles},
+    FeatureFunction{.name = "pickSaveFile", .fn = &pickSaveFile},
+    FeatureFunction{.name = "pickFolder", .fn = &pickFolder},
+    FeatureFunction{.name = "readFile", .fn = &readFile},
+    FeatureFunction{.name = "writeFile", .fn = &writeFile},
+    FeatureFunction{.name = "injectFileDialogs", .fn = &injectFileDialogs},
+    FeatureFunction{.name = "openFileDialog", .fn = &openFileDialog},
+    FeatureFunction{.name = "answerFileDialog", .fn = &answerFileDialog},
+};
+
+} // namespace
+
+std::span<const FeatureFunction> luaFunctions() { return fileDialogFunctions; }
+
+} // namespace imlui::filedialogs

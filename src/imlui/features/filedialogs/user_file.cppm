@@ -4,7 +4,7 @@
 // storage's (imlui.storage).
 //
 // In a browser the paths are in a file system in memory, where the file dialogs put the files chosen
-// (imlui.platform.file_dialogs). A file written is also downloaded (web/imlui.lib.js), whatever its path: in memory
+// (imlui.features.filedialogs.platform). A file written is also downloaded (web/filedialogs.lib.js), whatever its path: in memory
 // alone the user would never get it.
 module;
 
@@ -16,10 +16,10 @@ module;
 
 #if defined(__EMSCRIPTEN__)
 #include <stddef.h> // size_t, before `import std`
-extern "C" int imlui_web_save_file(const char* path, const char* data, size_t size); // web/imlui.lib.js
+extern "C" int imlui_web_save_file(const char* path, const char* data, size_t size); // web/filedialogs.lib.js
 #endif
 
-export module imlui.platform.user_file;
+export module imlui.features.filedialogs.user_file;
 
 import std;
 

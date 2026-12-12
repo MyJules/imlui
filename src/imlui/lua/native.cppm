@@ -36,10 +36,8 @@ import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
 import imlui.skin.registry;
-import imlui.app.file_dialogs;
 import imlui.app.permissions;
 import imlui.features.linked;
-import imlui.lua.file_functions;
 import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.future;
@@ -871,17 +869,6 @@ constexpr NativeFn nativeFns[] = {
          platform::injectClipboard(lua::toboolean(state, 1));
          return 0;
      }},
-    // The file dialogs and the user's files, and what the UI tests answer the dialogs with (imlui.lua.file_functions
-    // says what each takes and returns).
-    {"pickFile", &pickFile},
-    {"pickFiles", &pickFiles},
-    {"pickSaveFile", &pickSaveFile},
-    {"pickFolder", &pickFolder},
-    {"readFile", &readFile},
-    {"writeFile", &writeFile},
-    {"injectFileDialogs", &injectFileDialogs},
-    {"openFileDialog", &openFileDialog},
-    {"answerFileDialog", &answerFileDialog},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
     {"sizeClass",
      [](lua::State* state) -> int {
@@ -1454,8 +1441,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     calendar::injectPreferences(std::nullopt);
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
-    featuresNewState();             // nor what the linked features set up for it (injected notifications, ...)
-    file_dialogs::clearInjected();  // nor its injected file dialogs
+    featuresNewState();             // nor what the linked features set up for it (injected notifications, dialogs, ...)
     platform::injectClipboard(false); // nor its injected clipboard
     keyboard::inject(std::nullopt); // nor its injected keyboard
     drop::unwantDrops(); // until an element that takes them renders

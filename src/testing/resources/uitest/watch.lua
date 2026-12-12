@@ -40,7 +40,7 @@ session:begin()
 -- the file dialogs answered by the test, a clipboard of the test's own, and the wall clock pinned, moving with the real clock here
 -- (imlui:/uitest/clock.lua).
 native.injectOpenAppSettings(true)
-native.injectFileDialogs(true)
+if native.injectFileDialogs then native.injectFileDialogs(true) end -- the filedialogs feature, when linked
 native.injectClipboard(true)
 require("uitest.clock").install()
 
