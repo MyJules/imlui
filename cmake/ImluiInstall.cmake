@@ -62,7 +62,7 @@ endif()
 
 # ------------------------------------------------------------------ vendored libraries and their headers
 install(TARGETS imlui_ext_lua imlui_ext_imgui SDL3-static SDL3_Headers imlui_ext_spdlog imlui_ext_stb_image
-                imlui_ext_zstd imlui_ext_stb_image_write
+                imlui_ext_zstd imlui_ext_stb_image_write imlui_ext_audio_decoders
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui
 )
@@ -95,6 +95,9 @@ install(FILES $<TARGET_PROPERTY:SDL3-static,BINARY_DIR>/include-revision/SDL3/SD
 install(DIRECTORY ${_imlui_ext}/spdlog/include/spdlog DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/spdlog)
 install(FILES ${_imlui_ext}/stb/stb_image.h ${_imlui_ext}/stb/stb_image_write.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
+install(FILES ${_imlui_ext}/stb/stb_vorbis.c DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
+install(FILES ${_imlui_ext}/dr_libs/dr_wav.h ${_imlui_ext}/dr_libs/dr_mp3.h ${_imlui_ext}/dr_libs/dr_flac.h
+        DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/dr_libs)
 install(FILES ${_imlui_ext}/zstd/lib/zstd.h ${_imlui_ext}/zstd/lib/zstd_errors.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
 
@@ -108,6 +111,7 @@ install(FILES ${_imlui_ext}/SDL/LICENSE.txt DESTINATION ${_imlui_licenses} RENAM
 install(FILES ${_imlui_ext}/spdlog/LICENSE DESTINATION ${_imlui_licenses} RENAME spdlog.txt)
 install(FILES ${_imlui_ext}/stb/LICENSE DESTINATION ${_imlui_licenses} RENAME stb.txt)
 install(FILES ${_imlui_ext}/zstd/LICENSE DESTINATION ${_imlui_licenses} RENAME zstd.txt)
+install(FILES ${_imlui_ext}/dr_libs/LICENSE DESTINATION ${_imlui_licenses} RENAME dr_libs.txt)
 install(FILES ${_imlui_ext}/fonts/LICENSE-Roboto.txt ${_imlui_ext}/fonts/LICENSE-MaterialIcons.txt
               ${_imlui_ext}/fonts/LICENSE-Selawik.txt ${_imlui_ext}/fonts/LICENSE-FluentSystemIcons.txt
         DESTINATION ${_imlui_licenses})

@@ -976,8 +976,8 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there is
-one: `notifications` ([Notifications](#notifications)).
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there are
+two: `notifications` ([Notifications](#notifications)) and `audio` ([Audio](#audio)).
 
 | Function | Description |
 |---|---|
@@ -1052,6 +1052,57 @@ every minute.
 
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
 what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.
+
+## Audio
+
+Plays sound files: WAV, Ogg Vorbis, MP3 and FLAC. Needs the `audio` feature (`FEATURES audio` in `imlui_add_app`,
+see [Optional features](#optional-features)). Sounds are resources named like `ui.resource`'s: relative to the
+calling script (`"sounds/click.ogg"`) or full (`"app:/sounds/click.ogg"`); the format is told by the file's first
+bytes. A sound is loaded at its first use and kept for the Lua state (a reload forgets it, and stops what plays).
+
+```lua
+local click = function() playSound("sounds/click.wav", { volume = 0.6 }) end
+
+local music = playSound("music/theme.ogg", { loop = true, fadeIn = 2 })
+local shown = state { at = 0 }
+setInterval(function() shown.at = music.position end, 100) -- frames are drawn on demand: refresh the position
+Slider { value = bind(shown, "at"), to = music.duration or 1 }
+Button { "Quiet", onClick = function() music:fade(0.2, 1) end }
+Button { "Stop", onClick = function() music:stop(0.5) end }
+
+audio.volume = 0.8                      -- everything
+for _, o in ipairs(audio.outputs()) do print(o.id, o.name) end
+audio.output = "Headphones"             -- an output, its id or name; nil: the system's default
+onAudioDevicesChanged(function() refreshOutputs() end)
+```
+
+| Function | Description |
+|---|---|
+| `playSound(name, options?) -> Sound \| nil` | Plays the sound file `name`. nil when there is no output device (logged once, not an error). Raises at the caller's line for a bad argument, a missing file or one that isn't a sound. `options`: `volume` (0 and up, 1 by default), `pan` (-1 left to 1 right), `loop`, `paused` (starts paused), `fadeIn` (seconds from silence), `stream` (decode as it plays instead of once at load; by default sounds longer than 20 seconds stream), `onEnded(sound)`. |
+| `preloadSound(name, { stream }?)` | Loads it now, so its first `playSound` doesn't wait for the decoding. |
+| `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed; when the chosen output went, the default took over. Scoped like `onFrame`. |
+| `audio.outputs() -> { { id, name }, ... }` | The output devices there are now. |
+| `audio.output` | The output chosen (`{ id, name }`), nil for the system's default. Set it to one of `outputs()`, an id, a name, or nil; an unknown one raises. What plays moves along. |
+| `audio.volume` | The master gain, 0 and up (1 by default). |
+
+A **`Sound`** (what `playSound` returns) is one playing of a sound. Its fields are read live: `playing` (until it
+ends or is stopped; paused counts as playing), `paused`, `position` and `duration` (seconds; `duration` nil when the
+file doesn't tell), `volume` (its gain now, partway during a fade); `volume`, `pan` and `loop` can be set, and
+`onEnded`. Methods: `stop(seconds?)` (at once, or after a fade-out), `pause()`, `resume()`, `fade(volume, seconds)`,
+`seek(seconds)`. Once it ended, `playing` is false, `position` its duration, and the methods do nothing. `onEnded`
+runs on the main thread at the next frame (the loop wakes for it); it runs for a stop too, and for a sound played and
+forgotten.
+
+Notes:
+
+- Mixing is in stereo at 48 kHz, in 32-bit floats; SDL converts to the device's format. A short sound is decoded once
+  and shared by its playings; a streamed one keeps its file in memory, encoded, and each playing decodes it as it goes
+  (on the audio thread).
+- In a browser, sound waits for the user's first click, tap or key press (the page may not play before: the autoplay
+  rule). Sounds started before then wait, and start then.
+- On Android, sound pauses while the app is in the background.
+- Tests: `native.audioOffline(true)` opens no device; `native.audioRenderOffline(frames)` mixes that many frames
+  (48 kHz) on the spot and returns the left and right peaks.
 
 ## Clipboard
 

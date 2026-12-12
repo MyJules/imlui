@@ -604,7 +604,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   tested too ([Optional features](architecture.md#optional-features)):
   - **Each feature alone.** `imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [SKINS ...] [LINKS ...])`
     (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing else optional
-    (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`). A feature declared
+    (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`) and
+    `imlui_feature_audio_tests` (`tests/features/audio/`: decoder round trips on tiny files in `data/`, the mixer on
+    an offline device, a real device on SDL's `dummy` driver, and the Lua functions). A feature declared
     with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under every
     linked skin ([The skin test kit](#the-skin-test-kit)). `tests/CMakeLists.txt` fails the configure when one of
     imlui's features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the
@@ -617,7 +619,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     `src/` and fails when a file outside `src/imlui/features/<name>/` imports `imlui.features.<name>...`
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
-    the build folder), and `feature_isolation.link_map` (`tests/link_map_check.cmake`) fails when a feature's
+    the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`) fails when a feature's
     namespace appears in the core-only map, and when it doesn't appear in the feature tests' map (so the check can't
     pass by matching nothing).
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make

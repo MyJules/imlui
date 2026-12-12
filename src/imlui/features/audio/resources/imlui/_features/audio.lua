@@ -1,0 +1,215 @@
+-- imlui._features.audio: the audio feature's part of the DSL, internal (not a module for scripts).
+-- src/resources/imlui.lua runs it once per Lua state, after the core's parts, when the program links the feature
+-- (imlui_add_app's FEATURES audio), with `ui` and `dsl` (what the parts share: see "The parts" and "The optional
+-- features" there). Its native functions are the feature's (src/imlui/features/audio/lua_functions.cppm).
+--
+-- Sounds are resources, named like ui.resource's (relative to the calling script, or full), loaded once per Lua state
+-- and kept; playSound returns a handle to one playing of it. A bad argument or a file that isn't a sound raises at the
+-- caller's line; no output device is not an error: playSound returns nil (the log says why, once).
+local ui, dsl = ...
+if type(dsl) ~= "table" then
+    error("imlui._features.audio is a part of the DSL, not a module: require \"imlui\"", 2)
+end
+local native = dsl.native
+local newRecord, addRecord, dropRecord, removeFrom = dsl.newRecord, dsl.addRecord, dsl.dropRecord, dsl.removeFrom
+local liveFns, callReporting, callerScript = dsl.liveFns, dsl.callReporting, dsl.callerScript
+
+local resourceOk, resource = pcall(require, "imlui.resource")
+if not resourceOk then resource = nil end
+
+local sounds = {} -- "<full name>|<stream>" -> sound id, for this Lua state (the C++ side forgets them with it)
+local live = {}   -- voice id -> handle, while it plays: a sound played and forgotten still gets its onEnded
+
+local optionKeys = { volume = true, pan = true, loop = true, paused = true, fadeIn = true, stream = true,
+                     onEnded = true }
+
+-- The sound `name` (resolved against `script`), loaded on first use. Raises at `level`.
+local function soundFor(name, stream, script, level)
+    if type(name) ~= "string" then error("a sound's resource name expected, got " .. type(name), level + 1) end
+    if resource == nil then error("audio: no resource system (the library runs without an engine)", level + 1) end
+    local full, err = resource.resolve(script, name)
+    if not full then error(err, level + 1) end
+    local key = full .. "|" .. tostring(stream)
+    local id = sounds[key]
+    if id then return id, full end
+    local bytes, readErr = resource.read(full)
+    if not bytes then error(readErr, level + 1) end
+    local loaded, loadErr = native.audioLoad(bytes, full, stream)
+    if not loaded then error(loadErr, level + 1) end
+    sounds[key] = loaded
+    return loaded, full
+end
+
+local function checkOptions(opts, fn)
+    if opts == nil then return {} end
+    if type(opts) ~= "table" then error(fn .. ": options must be a table, got " .. type(opts), 3) end
+    for k in pairs(opts) do
+        if not optionKeys[k] then
+            error(("%s: unknown option '%s' (volume, pan, loop, paused, fadeIn, stream, onEnded)"):format(fn,
+                tostring(k)), 3)
+        end
+    end
+    if opts.stream ~= nil and type(opts.stream) ~= "boolean" then error(fn .. ": `stream` must be a boolean", 3) end
+    if opts.onEnded ~= nil and type(opts.onEnded) ~= "function" then
+        error(fn .. ": `onEnded` must be a function", 3)
+    end
+    return opts
+end
+
+-- A handle: methods, and fields read live from the voice (playing, paused, position, duration, volume) until it
+-- ends; then playing is false and position its duration.
+local methods = {}
+
+function methods.stop(h, seconds)
+    if seconds ~= nil and type(seconds) ~= "number" then error("stop: seconds must be a number", 2) end
+    if not rawget(h, "__ended") then native.audioVoice(h.__voice, "stop", seconds) end
+end
+function methods.pause(h) if not rawget(h, "__ended") then native.audioVoice(h.__voice, "pause") end end
+function methods.resume(h) if not rawget(h, "__ended") then native.audioVoice(h.__voice, "resume") end end
+function methods.fade(h, to, seconds)
+    if type(to) ~= "number" then error("fade: a volume expected", 2) end
+    if seconds ~= nil and type(seconds) ~= "number" then error("fade: seconds must be a number", 2) end
+    if not rawget(h, "__ended") then native.audioVoice(h.__voice, "fade", to, seconds or 0) end
+end
+function methods.seek(h, seconds)
+    if type(seconds) ~= "number" then error("seek: seconds expected", 2) end
+    if not rawget(h, "__ended") then native.audioVoice(h.__voice, "seek", seconds) end
+end
+
+local Handle = {}
+
+function Handle.__index(h, k)
+    local m = methods[k]
+    if m then return m end
+    if k == "loop" or k == "pan" then return rawget(h, "__" .. k) end
+    if k == "duration" then return rawget(h, "__duration") end
+    local playing, paused, position, duration, volume
+    if not rawget(h, "__ended") then playing, paused, position, duration, volume = native.audioVoiceInfo(h.__voice) end
+    if playing == nil then -- ended (or forgotten with its Lua state)
+        playing, paused, position, volume = false, false, rawget(h, "__duration") or 0, 0
+    end
+    if k == "playing" then return playing end
+    if k == "paused" then return paused end
+    if k == "position" then return position end
+    if k == "volume" then return volume end
+    return nil
+end
+
+function Handle.__newindex(h, k, v)
+    if k == "onEnded" then
+        if v ~= nil and type(v) ~= "function" then error("onEnded must be a function", 2) end
+        rawset(h, "__onEnded", v)
+    elseif k == "volume" then
+        if type(v) ~= "number" then error("volume must be a number", 2) end
+        if not rawget(h, "__ended") then native.audioVoice(h.__voice, "fade", v, 0) end
+    elseif k == "pan" then
+        if type(v) ~= "number" then error("pan must be a number", 2) end
+        if not rawget(h, "__ended") then native.audioVoice(h.__voice, "pan", v) end
+        rawset(h, "__pan", v)
+    elseif k == "loop" then
+        if not rawget(h, "__ended") then native.audioVoice(h.__voice, "loop", v and true or false) end
+        rawset(h, "__loop", v and true or false)
+    else
+        error(("a sound handle has no field '%s' (volume, pan, loop, onEnded)"):format(tostring(k)), 2)
+    end
+end
+
+function Handle.__tostring(h) return ("Sound(%s)"):format(h.__name) end
+
+--- playSound(name, { volume, pan, loop, paused, fadeIn, stream, onEnded }?) -> handle | nil: plays the sound file
+--- `name` (WAV, Ogg Vorbis, MP3 or FLAC). nil when there is no output device.
+function ui.playSound(name, opts)
+    opts = checkOptions(opts, "playSound")
+    local sound, full = soundFor(name, opts.stream, callerScript(name), 2)
+    local voice, err = native.audioPlay(sound, opts.volume, opts.pan, opts.loop, opts.paused, opts.fadeIn)
+    if not voice then
+        if err == "no audio output device" then return nil end
+        error("playSound: " .. err, 2)
+    end
+    local duration = native.audioSoundInfo(sound)
+    local h = setmetatable({ __voice = voice, __name = full, __duration = duration, __loop = opts.loop and true or false,
+                             __pan = opts.pan or 0, __onEnded = opts.onEnded }, Handle)
+    live[voice] = h
+    return h
+end
+
+--- preloadSound(name, { stream }?): loads the sound now, so its first playSound doesn't wait for the decoding.
+function ui.preloadSound(name, opts)
+    if opts ~= nil and type(opts) ~= "table" then error("preloadSound: options must be a table", 2) end
+    local stream = opts and opts.stream
+    if stream ~= nil and type(stream) ~= "boolean" then error("preloadSound: `stream` must be a boolean", 2) end
+    soundFor(name, stream, callerScript(name), 2)
+end
+
+-- ui.audio: the master volume, the output devices.
+local audio = {}
+
+--- audio.outputs() -> { { id, name }, ... }: the output devices there are now.
+function audio.outputs() return native.audioOutputs() end
+
+ui.audio = setmetatable(audio, {
+    __index = function(_, k)
+        if k == "volume" then return native.audioMasterGain() end
+        if k == "output" then return native.audioOutput() end
+        return nil
+    end,
+    __newindex = function(_, k, v)
+        if k == "volume" then
+            if type(v) ~= "number" then error("audio.volume must be a number, got " .. type(v), 2) end
+            native.audioMasterGain(v)
+        elseif k == "output" then
+            local id = v
+            if type(v) == "table" then id = v.id end
+            if type(v) == "string" then
+                id = nil
+                for _, o in ipairs(native.audioOutputs()) do
+                    if o.name == v then id = o.id break end
+                end
+                if id == nil then error(("audio.output: no output device named '%s'"):format(v), 2) end
+            end
+            if id ~= nil and math.type(id) ~= "integer" then
+                error("audio.output: an output (from audio.outputs()), its id or name, or nil expected", 2)
+            end
+            local ok, err = native.audioSetOutput(id)
+            if not ok then error("audio.output: " .. err, 2) end
+        else
+            error(("audio has no field '%s' (volume, output, outputs)"):format(tostring(k)), 2)
+        end
+    end,
+})
+
+local deviceCallbacks = {} -- records (see newRecord in the elements part)
+dsl.callbackLists[#dsl.callbackLists + 1] = deviceCallbacks
+
+--- Calls fn() when output devices are plugged in or removed (audio.outputs() then lists the new ones; when the chosen
+--- output went, the default took over). Scoped like onFrame. Returns a function that removes it.
+function ui.onAudioDevicesChanged(fn)
+    if type(fn) ~= "function" then error("onAudioDevicesChanged: a function expected, got " .. type(fn), 2) end
+    local rec = newRecord(fn)
+    addRecord(deviceCallbacks, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(deviceCallbacks, rec)
+    end
+end
+
+-- Each frame: the voices that ended (their handles' onEnded), and whether the devices changed.
+dsl.tickHooks[#dsl.tickHooks + 1] = function()
+    local ended = native.audioTakeEnded()
+    if ended ~= nil then
+        for i = 1, #ended do
+            local h = live[ended[i]]
+            if h then
+                live[ended[i]] = nil
+                rawset(h, "__ended", true)
+                local fn = rawget(h, "__onEnded")
+                if fn then callReporting(fn, h) end
+            end
+        end
+    end
+    if native.audioDevicesChanged() then
+        local fns = {}
+        local n = liveFns(deviceCallbacks, fns)
+        for j = 1, n do callReporting(fns[j]) end
+    end
+end

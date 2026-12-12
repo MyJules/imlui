@@ -140,13 +140,25 @@ function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, 
 -- feature, rather than "attempt to call a nil value". Only these: a feature adds its own names when linked.
 local featureOf = {
     notify = "notifications", cancelNotification = "notifications", onNotification = "notifications",
+    playSound = "audio", preloadSound = "audio", onAudioDevicesChanged = "audio",
 }
+-- The tables among them (`audio`): reading or setting any field raises the same error.
+local featureTableOf = { audio = "audio" }
+local function notLinked(name, feature, level)
+    error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
+        .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
+end
 for name, feature in pairs(featureOf) do
     if ui[name] == nil then
-        ui[name] = function()
-            error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
-                .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), 2)
-        end
+        ui[name] = function() notLinked(name, feature, 2) end
+    end
+end
+for name, feature in pairs(featureTableOf) do
+    if ui[name] == nil then
+        ui[name] = setmetatable({}, {
+            __index = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
+            __newindex = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
+        })
     end
 end
 

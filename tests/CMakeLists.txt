@@ -41,7 +41,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
-imlui_set_features(imlui_tests notifications)
+imlui_set_features(imlui_tests notifications audio)
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
@@ -249,6 +249,11 @@ gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST)
 # (checked below). The tests' files are in features/<name>/.
 imlui_add_feature_tests(imlui_feature_notifications_tests FEATURE notifications SKINS material fluent
                         SOURCES features/notifications/notifications_test.cpp LINKS imlui_test_support)
+imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material fluent
+                        SOURCES features/audio/audio_test.cpp LINKS imlui_test_support)
+# The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
+target_compile_definitions(imlui_feature_audio_tests PRIVATE
+                           IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
 get_property(declared_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
 foreach(feature IN LISTS declared_features)
     get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_feature_${feature})
@@ -283,16 +288,19 @@ if(NOT EMSCRIPTEN)
         set(map_option "-Map=")
     endif()
     set(feature_patterns_notifications "@notifications@" "13notifications" "notifications::")
-    foreach(program imlui_core_only_tests imlui_feature_notifications_tests)
+    set(feature_patterns_audio "@audio@imlui@@" "5imlui5audio" "imlui::audio::")
+    foreach(program imlui_core_only_tests imlui_feature_notifications_tests imlui_feature_audio_tests)
         set(${program}_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${${program}_map}")
     endforeach()
-    list(JOIN feature_patterns_notifications "," patterns)
-    add_test(NAME feature_isolation.link_map
-             COMMAND ${CMAKE_COMMAND} -DABSENT=${imlui_core_only_tests_map}
-                     -DPRESENT=${imlui_feature_notifications_tests_map} "-DPATTERNS=${patterns}"
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
-    set_tests_properties(feature_isolation.link_map PROPERTIES LABELS feature)
+    foreach(feature notifications audio)
+        list(JOIN feature_patterns_${feature} "," patterns)
+        add_test(NAME feature_isolation.link_map.${feature}
+                 COMMAND ${CMAKE_COMMAND} -DABSENT=${imlui_core_only_tests_map}
+                         -DPRESENT=${imlui_feature_${feature}_tests_map} "-DPATTERNS=${patterns}"
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+        set_tests_properties(feature_isolation.link_map.${feature} PROPERTIES LABELS feature)
+    endforeach()
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
 endif()
 

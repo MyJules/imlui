@@ -71,8 +71,11 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # Windowing, input and events (src/wrap/window.cppm), and the GPU API of the SDL_GPU renderer
 # (src/wrap/gpu_backend.cppm). Trimmed to what its CMake build needs: no test/, examples/, docs/, build-scripts/ or IDE
 # projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events, GPU
-# (Direct3D 12, Vulkan and Metal, as the platform has them) and the file dialogs (src/wrap/file_dialogs.cppm). The other
-# subsystems (audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off; their
+# (Direct3D 12, Vulkan and Metal, as the platform has them), the file dialogs (src/wrap/file_dialogs.cppm) and audio
+# (used by the audio feature only; but SDL_InitSubSystem, SDL_QuitSubSystem and SDL_PumpEvents reach SDL_InitAudio,
+# SDL_QuitAudio and SDL_UpdateAudio, so every program links SDL's audio core and drivers: about 116 KB on Windows,
+# ship). The other
+# subsystems (the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off; their
 # functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none). Built without its dynamic API
 # (below) and with a section per function (cmake/ImluiSections.cmake), so a program links only the SDL code it
 # reaches: about 1.1 MB instead of 1.7.
@@ -88,13 +91,15 @@ if(TARGET SDL3::SDL3)
 else()
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     foreach(option SDL_SHARED SDL_TEST_LIBRARY SDL_TESTS SDL_EXAMPLES SDL_INSTALL SDL_UNINSTALL SDL_INSTALL_DOCS
-                   SDL_AUDIO SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER SDL_SENSOR
-                   SDL_XINPUT)
+                   SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER SDL_SENSOR SDL_XINPUT
+                   SDL_DISKAUDIO)
         set(${option} OFF CACHE BOOL "" FORCE)
     endforeach()
-    # SDL_GPU and the Vulkan loader support its Vulkan driver needs (SDL loads vulkan-1 at run time: nothing to link), and
-    # the file dialogs. Set, not left to SDL's defaults: a build folder may have them off from an earlier version.
-    foreach(option SDL_GPU SDL_VULKAN SDL_DIALOG)
+    # SDL_GPU and the Vulkan loader support its Vulkan driver needs (SDL loads vulkan-1 at run time: nothing to link),
+    # the file dialogs, and audio for the audio feature (src/imlui/features/audio; its disk driver, which writes the
+    # output to a file, is off, its dummy driver stays for the tests). Set, not left to SDL's defaults: a build folder
+    # may have them off from an earlier version.
+    foreach(option SDL_GPU SDL_VULKAN SDL_DIALOG SDL_AUDIO)
         set(${option} ON CACHE BOOL "" FORCE)
     endforeach()
     if(ANDROID) # an option that exists only there: set elsewhere it would leave an unused cache entry
@@ -281,6 +286,22 @@ target_compile_definitions(imlui_ext_stb_image_write PUBLIC STBI_WRITE_NO_STDIO)
 set_target_properties(imlui_ext_stb_image_write PROPERTIES LINKER_LANGUAGE C SYSTEM ON
                                                            EXPORT_NAME ext_stb_image_write)
 add_library(ext::stb_image_write ALIAS imlui_ext_stb_image_write)
+# ---------------------------------------------------------------- audio decoders (C)
+# For the audio feature (src/imlui/features/audio), the only target that links them, so a program without the feature
+# carries none: stb_vorbis 1.25 (Ogg Vorbis; external/stb/stb_vorbis.c, nothings/stb at 21866938) and dr_libs'
+# dr_wav 0.14.7, dr_mp3 0.7.5 and dr_flac 0.13.5 (WAV, MP3, FLAC; external/dr_libs/, mackron/dr_libs at dfbebc36), each
+# public domain or MIT, stock. Compiled in one C file (external/imlui_audio_decoders.c); decoding from memory only (no
+# stdio), the configuration PUBLIC so the wrapper module (src/imlui/features/audio/decoders.cppm) sees the same
+# declarations.
+add_library(imlui_ext_audio_decoders STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_audio_decoders.c)
+target_include_directories(imlui_ext_audio_decoders PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stb> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dr_libs>
+    $<INSTALL_INTERFACE:${ext_include}/stb> $<INSTALL_INTERFACE:${ext_include}/dr_libs>)
+target_compile_definitions(imlui_ext_audio_decoders PUBLIC
+    STB_VORBIS_NO_STDIO STB_VORBIS_NO_PUSHDATA_API DR_WAV_NO_STDIO DR_MP3_NO_STDIO DR_FLAC_NO_STDIO DR_FLAC_NO_OGG
+    DR_WAV_NO_WCHAR)
+set_target_properties(imlui_ext_audio_decoders PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_audio_decoders)
+add_library(ext::audio_decoders ALIAS imlui_ext_audio_decoders)
 # ---------------------------------------------------------------- zstd 1.5.7
 # Only lib/common, lib/compress and lib/decompress are vendored (no legacy formats, dictionary builder, programs
 # or tests). The runtime (imlui) links only the decompressor; the build-time resource tools (tools/) also link the
