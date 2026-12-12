@@ -101,6 +101,7 @@ ctest --preset clang-debug
 | [Getting started](docs/getting-started.md) | adding imlui to an app, hot reload, dev and ship builds |
 | [Lua API](docs/lua-api.md) | everything a script can call |
 | [Elements](docs/elements.md) | every built-in element and its props |
+| [Optional features](docs/features.md) | what an app adds with `FEATURES`: notifications, charts, audio, file dialogs, tables and more |
 | [Theming](docs/theming.md) | designs, colors, tokens, fonts |
 | [Registering C++ types](docs/extending.md) | your own elements and singletons |
 | [UI tests](docs/ui-tests.md) | testing an app's UI from Lua |

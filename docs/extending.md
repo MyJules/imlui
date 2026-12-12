@@ -1375,8 +1375,15 @@ opening a window, after `main()` registered its types. So it works from CI and f
 writes no paths. A relative `<dir>` is relative to the current folder; it is created when missing. A file whose
 content didn't change isn't written again. The C++ side, for tests and hosts of their own:
 `engine.writeLuaDefinitions(dir)`, or from module `imlui.types.lua_definitions`, `luaTypeDefinitions(registry)` (the
-text of `types.lua`), `luaSkinTokenDefinitions(schemas)` (the text of `skin_tokens.lua`) and
+text of `types.lua`), `luaSkinTokenDefinitions(schemas)` (the text of `skin_tokens.lua`),
+`luaUnlinkedFeatureDefinitions(registry)` (the text of `unlinked_features.lua`) and
 `writeLuaDefinitions(registry, dir, prelude)`.
+
+The [optional features](features.md) show there too: a linked feature's names come with its own file
+(`feature_<name>.lua`) and say which `FEATURES` line they need, and `unlinked_features.lua` lists the features the
+program doesn't link, with what each gives, and declares their names deprecated (struck through in completion, a
+warning where a script uses one), each with a hover that names the feature and the line to add. A name the app
+registers itself (a singleton `audio` of its own) is the app's, not declared there.
 
 As a build step, with `cmake/ImluiLuaDefinitions.cmake` (included with imlui, like `ImluiResources.cmake`):
 
@@ -2786,9 +2793,11 @@ add-on folder like a skin's, with one line of CMake:
 
 ```cmake
 # features/sensors/CMakeLists.txt: every *.cppm here is a module of the feature, every *.cpp a unit of the program's
-# side (linked.cpp), resources.lua its files. DEPENDS: features it imports (linked with it); NAMES: its Lua functions
-# (the "isn't linked" errors elsewhere); CONTROLS: it has elements.
-imlui_feature(sensors DEPENDS notifications NAMES readSensor onSensor)
+# side (linked.cpp), resources.lua its files. DESCRIPTION: what it gives, one line (the configure's list of features,
+# the "no feature" error, the editor); DEPENDS: features it imports (linked with it); NAMES: its Lua functions (the
+# "isn't linked" errors and the editor's hints elsewhere); CONTROLS: it has elements.
+imlui_feature(sensors DESCRIPTION "readSensor, onSensor: the device's sensors" DEPENDS notifications
+              NAMES readSensor onSensor)
 target_sources(imlui_feature_sensors_core PRIVATE platform/${platform}.cpp) # platform code, if any
 target_link_libraries(imlui_feature_sensors_core PRIVATE some_os_library)
 # A runtime permission of its own (the manifest lines PERMISSIONS sensors adds; FEATURES sensors is then required),

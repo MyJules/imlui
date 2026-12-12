@@ -83,6 +83,7 @@ function(imlui_add_skin_tests target)
         target_compile_definitions(${target} PRIVATE "IMLUI_SKIN_TEST_REQUIRE_OWN=\"${joined}\"")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing ${gtest})
+    set(_IMLUI_FEATURES_QUIET ON) # a test program: its features in a VERBOSE line only
     imlui_set_features(${target} ${arg_FEATURES})
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         imlui_set_skins(${target} ${arg_SKINS} ICONS ${arg_ICONS})

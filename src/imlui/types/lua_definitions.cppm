@@ -1,5 +1,5 @@
 // Lua language-server definitions: LuaLS (sumneko) `---@meta` files for the scripts' editor, so they get completion
-// and type checks for everything registered from C++. Three files, and a plugin:
+// and type checks for everything registered from C++. Four files, and a plugin:
 //
 //  * `imlui.lua`: the DSL prelude (state, bind, watch, component, Repeater, If, theme, timers, async/await, ui.*,
 //    the `Element`, `ElementProps`, `Binding`, `Color` and `Future<T>` classes). Hand-written, shipped with the
@@ -15,6 +15,12 @@
 //    more `ThemeTokens` fields, one per token a skin declares (its skin, kind, range or choices and doc), so a
 //    theme's and a design's `tokens` complete Fluent's alias colors and Material's opacities too. LuaLS merges the
 //    class with the shared tokens' in imlui.lua.
+//  * `unlinked_features.lua`: generated from the features the build declares and the program doesn't link
+//    (luaUnlinkedFeatureDefinitions, declaredFeatures()): each one's description, and each of its Lua names declared,
+//    deprecated (struck through in completion), with a doc that names the feature and its FEATURES line, so the editor
+//    shows what an app could add and calling one (an "isn't linked" error at run time) is flagged. A linked feature's
+//    own names are in its feature_<name>.lua (Engine::writeLuaDefinitions), and its element types' docs in types.lua
+//    say which feature they need.
 //  * `plugin.lua`: a LuaLS plugin (`"runtime.plugin"`) that declares each app-level element id of a script
 //    (`Text { id = "title" }`) as a global of the element's type, for the editor only. Hand-written, shipped as
 //    imlui:/definitions/plugin.lua (luaIdPlugin) and copied as it is.
@@ -28,6 +34,7 @@ export module imlui.types.lua_definitions;
 
 import std;
 
+import imlui.features.linked;
 import imlui.lua.listeners;
 import imlui.resources.path_text;
 import imlui.theme.skin_tokens;
@@ -52,8 +59,15 @@ inline constexpr std::string_view luaIdPlugin = "imlui:/definitions/plugin.lua";
 /// shared ones are in imlui.lua), in their order, each documented with its skin, range or choices and doc.
 [[nodiscard]] std::string luaSkinTokenDefinitions(std::span<const TokenSchema* const> schemas);
 
+/// The text of `unlinked_features.lua`: every feature the build declares (declaredFeatures()) that this program doesn't
+/// link, with its description, and each of its Lua names (declaredFeatureNames()) declared deprecated, its doc naming
+/// the feature and the FEATURES line that adds it. A name `registry` has as an element type or a singleton is the app's
+/// own (types.lua declares it), not declared here. With every feature linked, the header alone.
+[[nodiscard]] std::string luaUnlinkedFeatureDefinitions(const TypeRegistry& registry);
+
 /// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions), `types.lua` (luaTypeDefinitions),
-/// `skin_tokens.lua` (luaSkinTokenDefinitions of tokenSchemas(): the linked skins') and, unless
+/// `skin_tokens.lua` (luaSkinTokenDefinitions of tokenSchemas(): the linked skins'), `unlinked_features.lua`
+/// (luaUnlinkedFeatureDefinitions) and, unless
 /// `plugin` is empty, `plugin.lua` (`plugin`: the text of luaIdPlugin) into `dir`, creating it. A file that already
 /// has that content isn't written again (its time stays, for build steps). Returns "" on success, else what failed.
 [[nodiscard]] std::string writeLuaDefinitions(const TypeRegistry& registry, const std::filesystem::path& dir,
@@ -234,7 +248,10 @@ std::string elementDefinitions(const std::string& name, const TypeInfo& info, Lu
         addConnectables(name, alias, signals, aliases, connectables);
     }
 
-    const std::string doc = LuaTypes::docLines(info.doc());
+    std::string doc = LuaTypes::docLines(info.doc());
+    // A feature's element: which FEATURES line it needs, for the app's developer reading the hover.
+    if (const std::string_view feature = declaredFeatureOf(FeatureName::Kind::Lua, name); !feature.empty())
+        doc += std::format("---\n---Needs `FEATURES {}` (the {} feature: docs/features.md).\n", feature, feature);
     out += doc;
     // ElementProps<Self> and Element<Self>: the `self` of the common props' bindings and handlers is this type.
     out += "---@class " + name + "Props: ElementProps<" + name + ">\n";
@@ -423,6 +440,45 @@ std::string luaSkinTokenDefinitions(std::span<const TokenSchema* const> schemas)
     return out;
 }
 
+std::string luaUnlinkedFeatureDefinitions(const TypeRegistry& registry) {
+    std::set<std::string, std::less<>> own;
+    for (auto& [name, info] : registry.singletonTypes())
+        own.insert(std::move(name));
+    std::string out = "---@meta _\n"
+                      "-- LuaLS definitions of the optional features this program doesn't link (docs/features.md): "
+                      "their names are\n"
+                      "-- here so the editor shows them, deprecated, as calling one raises \"isn't linked\". Add the "
+                      "feature to the\n"
+                      "-- program's FEATURES (imlui_add_app(<target> ... FEATURES <name>)) to use it. Generated: don't "
+                      "edit it.\n";
+    std::string list;
+    std::string names;
+    for (const DeclaredFeature& feature : declaredFeatures()) {
+        if (linkedFeature(feature.name)) continue;
+        const std::string about =
+            feature.description.empty() ? std::string{} : std::format(": {}", feature.description);
+        list += std::format("--   {}{}\n", feature.name, about);
+        for (const FeatureName& n : declaredFeatureNames()) {
+            if (n.kind != FeatureName::Kind::Lua || n.feature != feature.name || !LuaTypes::isIdentifier(n.name) ||
+                own.contains(n.name) || registry.find(n.name))
+                continue;
+            // The global and ui's field each declared (`ui.X = X` would read the deprecated global: a warning).
+            const std::string doc =
+                std::format("---**Needs `FEATURES {0}`**, which this program doesn't link: calling it raises an error.\n"
+                            "---The {0} feature{1}.\n"
+                            "---Add `{0}` to the program's FEATURES (`imlui_add_app(<target> ... FEATURES {0})`) to use "
+                            "it (docs/features.md).\n"
+                            "---@deprecated\n"
+                            "---@type any\n",
+                            feature.name, about);
+            names += std::format("{0}{1} = nil\n{0}ui.{1} = nil\n\n", doc, n.name);
+        }
+    }
+    if (!list.empty()) out += "--\n-- The features this program doesn't link:\n" + list;
+    if (!names.empty()) out += "\n" + names;
+    return out;
+}
+
 std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& dir, std::string_view prelude,
                                 std::string_view plugin) {
     std::error_code ec;
@@ -431,6 +487,8 @@ std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& di
     if (std::string error = writeFile(dir / "imlui.lua", prelude); !error.empty()) return error;
     if (std::string error = writeFile(dir / "types.lua", luaTypeDefinitions(registry)); !error.empty()) return error;
     if (std::string error = writeFile(dir / "skin_tokens.lua", luaSkinTokenDefinitions(tokenSchemas())); !error.empty())
+        return error;
+    if (std::string error = writeFile(dir / "unlinked_features.lua", luaUnlinkedFeatureDefinitions(registry)); !error.empty())
         return error;
     return plugin.empty() ? std::string{} : writeFile(dir / "plugin.lua", plugin);
 }

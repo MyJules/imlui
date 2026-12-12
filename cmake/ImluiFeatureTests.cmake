@@ -41,6 +41,7 @@ function(imlui_add_feature_tests target)
     endif()
     add_executable(${target} ${arg_SOURCES})
     target_link_libraries(${target} PRIVATE imlui::imlui ${arg_LINKS} ${gtest})
+    set(_IMLUI_FEATURES_QUIET ON) # a test program: its features in a VERBOSE line only
     imlui_set_features(${target} ${arg_FEATURE})
     imlui_set_skins(${target} ${skins})
     imlui_set_warnings(${target})

@@ -982,7 +982,7 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today:
+`imlui_add_app`; [Optional features](features.md) lists them with what each gives). Today:
 `notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio)),
 `filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)), `markdown` (a `Text`'s [`format =
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
@@ -1012,7 +1012,9 @@ for _, name in ipairs(features()) do hasNotifications = hasNotifications or name
 ```
 
 A feature's editor definitions are its own file: `--lua-defs <dir>` writes `feature_<name>.lua` for each linked
-feature (and removes one of a feature no longer linked).
+feature (and removes one of a feature no longer linked), and `unlinked_features.lua` declares the names of those the
+program doesn't link, deprecated, each with the `FEATURES` line that adds it ([Editor
+support](extending.md#editor-support-lua-definitions)).
 
 ## Notifications
 

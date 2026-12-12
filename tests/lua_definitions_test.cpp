@@ -1116,6 +1116,24 @@ TEST(LuaDefinitions, SkinTokensAreThemeTokensFields) {
             EXPECT_NE(linked.find(std::format("---@field {}? ", spec.name)), std::string::npos) << spec.name;
 }
 
+// A feature's element says which FEATURES line it needs, in the hover of its constructor and its classes; a core
+// element says nothing of features.
+TEST(LuaDefinitions, AFeaturesElementNamesItsFeature) {
+    TypeRegistry registry;
+    registerLinkedFeatureTypes(registry);
+    registry.registerType<Gauge>("Gauge");
+    const std::string text = luaTypeDefinitions(registry);
+    EXPECT_NE(text.find("---Needs `FEATURES charts` (the charts feature: docs/features.md).\n---@class PlotProps"),
+              std::string::npos);
+    EXPECT_NE(text.find("---Needs `FEATURES calendar` (the calendar feature: docs/features.md).\n---@param props?"),
+              std::string::npos);
+    const std::size_t gauge = text.find("-- Gauge\n");
+    ASSERT_NE(gauge, std::string::npos);
+    const std::size_t end = text.find("\nfunction Gauge(props) end", gauge);
+    ASSERT_NE(end, std::string::npos);
+    EXPECT_EQ(text.substr(gauge, end - gauge).find("FEATURES"), std::string::npos);
+}
+
 TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     test::TempDir dir;
     TypeRegistry registry;
@@ -1125,6 +1143,7 @@ TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     EXPECT_EQ(readSource(out / "imlui.lua"), "---@meta imlui\n");
     EXPECT_EQ(readSource(out / "types.lua"), luaTypeDefinitions(registry));
     EXPECT_EQ(readSource(out / "skin_tokens.lua"), luaSkinTokenDefinitions(tokenSchemas()));
+    EXPECT_EQ(readSource(out / "unlinked_features.lua"), luaUnlinkedFeatureDefinitions(registry));
 
     // Same content: not written again (its time stays, so a build step doesn't touch what depends on it).
     const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours{1};

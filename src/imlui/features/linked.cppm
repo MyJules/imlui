@@ -102,6 +102,13 @@ struct FeatureName {
     std::string_view feature;
 };
 
+/// A feature the build declared, linked in this program or not: its name (what FEATURES takes) and imlui_feature's
+/// DESCRIPTION, one line (empty when it has none).
+struct DeclaredFeature {
+    std::string_view name;
+    std::string_view description;
+};
+
 /// One feature, as its module describes it to the programs that link it (notifications': notifications::linkedFeature).
 /// Every hook may be null: the feature has nothing to do then.
 struct LinkedFeature {
@@ -160,6 +167,10 @@ void registerLinkedFeatureTypes(TypeRegistry& types);
 /// linked in this program or not: what the "isn't linked" errors are made from. Defined by a unit the build generates
 /// at the end of its configure, the same for every program of the build (cmake/ImluiFeatures.cmake).
 [[nodiscard]] std::span<const FeatureName> declaredFeatureNames();
+/// Every feature the build declared, linked or not, in the order it declared them (a feature after those it depends on),
+/// with its description: what the editor definitions of a program tell of the features it could add. Generated with
+/// declaredFeatureNames().
+[[nodiscard]] std::span<const DeclaredFeature> declaredFeatures();
 /// The feature that declared `name` of `kind` (declaredFeatureNames()), or empty.
 [[nodiscard]] std::string_view declaredFeatureOf(FeatureName::Kind kind, std::string_view name);
 

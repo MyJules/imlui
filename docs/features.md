@@ -1,0 +1,216 @@
+# Optional features
+
+Some of imlui's larger parts are **features**: an app links one only when its build names it, so an app that doesn't
+use a feature carries none of its code, its platform libraries or its Lua files. This page lists them, what each
+gives, and what it adds to a program. Without a `FEATURES` line an app has the core alone, which is not an error:
+everything not listed here (the layout, the controls, text, images, the Canvas, animations, storage, permissions,
+the in-app `Dialog`s and menus) is always there.
+
+## The features
+
+| Feature | What you get | Adds | Platforms | Depends on |
+|---|---|---|---|---|
+| [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
+| [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
+| [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB | all | — |
+| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the system's file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
+| [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
+| [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
+| [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
+| [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
+| [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 160 KB | all | — |
+
+*Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
+Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
+share some of the core's code, so several together add a little less than their sum: the eight other than `audio`
+together add 971 KB. A program with the core alone and those skins is 7.35 MB.
+
+*Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
+
+*Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
+`nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
+platform.
+
+## Using a feature
+
+Name it in the app's `FEATURES` ([Getting started](getting-started.md#optional-features)):
+
+```cmake
+imlui_add_app(my_app main.cpp SKINS material FEATURES charts calendar)
+```
+
+The configure says what the app links, and the first time what else there is:
+
+```
+-- imlui: my_app links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
+  notifications  notify, onNotification: the system's notifications (Windows, Linux, Android)
+  audio          playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices
+  ...
+```
+
+A name that isn't a feature stops the configure with the list and the name it is likely a typo of:
+
+```
+CMake Error at ...:
+  imlui_add_app(my_app): no feature 'chart'.  Did you mean 'charts'? The
+  features this build has (docs/features.md):
+
+    notifications  notify, onNotification: the system's notifications (Windows, Linux, Android)
+    charts         the Plot element: line and bar charts with a hover readout
+    ...
+```
+
+In the scripts, [`features()`](lua-api.md#optional-features) lists the ones the program links. A feature's names exist
+in every program, so a script reads the same everywhere: where the feature isn't linked, calling one raises an error
+that names the feature and the line to add:
+
+```
+main.lua:12: Plot: the charts feature isn't linked in this program: add it to the program's FEATURES
+(imlui_add_app(<target> ... FEATURES charts))
+```
+
+The editor knows them too. The Lua definitions (`--lua-defs`, [Editor support](extending.md#editor-support-lua-definitions))
+document a linked feature's names with the `FEATURES` line they need, and declare the names of every feature the
+program doesn't link in `unlinked_features.lua`: they complete, struck through as deprecated, and their hover says which
+feature to add. That file's first lines list those features with what each one gives.
+
+## Features and skins
+
+A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`) asks the skin for its
+**look**: the skin's own, else its base skin's (`imlui_skin(<name> BASE material)`), else a neutral look the feature
+ships, drawn with the skin's own controls, colors and corner radius. Material and Fluent have their own looks for each,
+so a skin of your own, with or without a base, needs no code for a feature to fit in; it can still restyle one by
+deriving from a look ([Feature looks](extending.md#feature-looks)). A feature's look is linked only into a program that
+has both the feature and the skin. `audio`'s `AudioPlayer { controls = true }` is drawn with the skin's own icon button
+and slider, so it needs no look.
+
+## notifications
+
+The system's notifications: a title, a text, an id that replaces an earlier one, and a payload the app gets back when
+the user taps it. On Android it needs the `notifications` permission (Android 13 and later ask the user).
+
+```lua
+local id = notify { title = "Export finished", text = "report.pdf is ready", payload = "open:report.pdf" }
+onNotification(function(payload) if payload then open(payload:sub(6)) end end)
+```
+
+```cmake
+imlui_add_app(my_app main.cpp SKINS material FEATURES notifications PERMISSIONS notifications)
+```
+
+Reference: [Notifications](lua-api.md#notifications), [Permissions](lua-api.md#permissions).
+
+## charts
+
+`Plot`, a line or bar chart with a grid, a gradient area under the line and a hover readout. Its look's tokens
+(`charts.lineWidth`, `charts.areaOpacity`, `charts.barRadius`) are set in a theme or a design
+([A feature's tokens](theming.md#a-features-tokens)).
+
+```lua
+local s = state { temps = { 3, 5, 4, 8, 11, 9 } }
+Plot { title = "Temperature", values = function() return s.temps end, height = 200 }
+Plot { kind = "bars", values = { 12, 30, 18 }, min = 0 }
+```
+
+`FEATURES charts`. Reference: [Plot](elements.md#plot).
+
+## audio
+
+Sound files: `playSound` for effects and music played and forgotten, and the `AudioPlayer` element for one sound the
+UI controls, with `playing` and `position` that a slider binds to. The output devices (`audio.outputs()`,
+`audio.output`, `audio.volume`) and `onAudioDevicesChanged`. Built on miniaudio, with its own mixer; in a browser,
+sound waits for the user's first click.
+
+```lua
+playSound("sounds/click.wav")
+local player = AudioPlayer { "music/theme.ogg", loop = true, controls = true }
+Slider { value = bind(player, "position"), to = bind(player, "duration") }
+```
+
+`FEATURES audio`. Reference: [Audio](lua-api.md#audio), [AudioPlayer](elements.md#audioplayer).
+
+## filedialogs
+
+The system's dialogs to open and save files, modal to the app's window, each a [future](lua-api.md#async) of the
+user's choice, and `readFile` / `writeFile` for the files they chose. In a browser, the page's file picker and a
+download for a file written.
+
+```lua
+local open = async(function()
+    local path = await(pickFile { title = "Open a picture", filters = { { name = "Images", extensions = { "png", "jpg" } } } })
+    if path then s.bytes = readFile(path) end
+end)
+```
+
+`FEATURES filedialogs`. Reference: [File dialogs and the user's files](lua-api.md#file-dialogs-and-the-users-files).
+
+## markdown
+
+A `Text` with `format = "markdown"` reads its text as inline Markdown (bold, italic, code, links) and shows it as
+spans. Without the feature such a text shows as typed, and the first one reports that the feature isn't linked.
+
+```lua
+Text { "**Saved.** See `~/notes.txt` or [undo](undo).", format = "markdown",
+       onLinkClicked = function(self, link) if link == "undo" then undo() end end }
+```
+
+`FEATURES markdown`. Reference: [Markdown](elements.md#markdown).
+
+## calendar
+
+Picking dates and times: a `DatePicker` field with its calendar popup, a `Calendar` shown inline, and a `TimePicker`.
+How dates are written (`dateLocale`) is the core's, so a program without the feature can still set it.
+
+```lua
+local trip = state { from = "2026-12-18", at = "09:30" }
+DatePicker { label = "From", date = bind(trip, "from"), min = os.date("%Y-%m-%d") }
+TimePicker { label = "Leaving at", time = bind(trip, "at"), minuteStep = 15 }
+```
+
+`FEATURES calendar`. Reference: [DatePicker](elements.md#datepicker), [Calendar](elements.md#calendar),
+[TimePicker](elements.md#timepicker).
+
+## colorpicker
+
+A swatch with the hex value; clicking it opens a picker with a hue bar, a hex field and, with `alpha = true`, an alpha
+bar.
+
+```lua
+local s = state { accent = "#006A6A" }
+ColorPicker { label = "Accent", color = bind(s, "accent") }
+```
+
+`FEATURES colorpicker`. Reference: [ColorPicker](elements.md#colorpicker).
+
+## table
+
+`Table`: rows of columns, sortable and resizable, with one or several selected rows and cells of any element.
+`TreeNode`: a node that opens to show its children.
+
+```lua
+Table { columns = { "Name", "Size" }, rows = function() return files end, currentRow = bind(s, "file"),
+        sortable = true, onRowClicked = function(_, row) open(files[row]) end }
+TreeNode { "src", TreeNode { "main.lua" } }
+```
+
+`FEATURES table`. Reference: [Table](elements.md#table), [TreeNode](elements.md#treenode).
+
+## docking
+
+`DockSpace`, an area that `Window`s dock into as tabs or beside each other, with movable splitters, a layout given in
+Lua and the user's layout saved. Needs `ApplicationWindow { docking = true }`. Dear ImGui's own docking code is always
+linked; the feature is imlui's part.
+
+```lua
+return ApplicationWindow { docking = true, padding = 0,
+    DockSpace { name = "editor" },
+    Window { title = "Scene", dock = "editor" }, Window { title = "Console", dock = "editor" },
+}
+```
+
+`FEATURES docking`. Reference: [DockSpace](elements.md#dockspace).
+
+## Your own features
+
+An app (or a library for apps) declares a feature the same way imlui does, with its own `DESCRIPTION`, and it shows in
+the configure's list and the editor like these: [Adding a feature](extending.md#adding-a-feature).

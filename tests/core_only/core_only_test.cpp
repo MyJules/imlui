@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui;
+import imlui.types.lua_definitions;
 import imlui.ui.window_docking;
 import imlui.testing;
 
@@ -249,4 +250,39 @@ TEST(CoreOnlyTest, AnAppsOwnGlobalKeepsAFeaturesName) {
     )"),
               "");
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The editor definitions show what the program could add: every declared feature with its description, and each of
+// its Lua names declared, deprecated, with the FEATURES line (unlinked_features.lua). A name the app registers itself
+// (imlui-audio's `audio` singleton) is the app's, declared by types.lua, not here.
+TEST(CoreOnlyTest, TheEditorDefinitionsListTheFeaturesToAdd) {
+    const std::array<std::string_view, 9> own{"notifications", "charts", "audio",       "filedialogs", "markdown",
+                                              "calendar",      "table",  "colorpicker", "docking"};
+    for (const std::string_view name : own) {
+        const auto f = std::ranges::find(declaredFeatures(), name, &DeclaredFeature::name);
+        ASSERT_NE(f, declaredFeatures().end()) << name;
+        EXPECT_FALSE(f->description.empty()) << name << ": imlui's own features each have a DESCRIPTION";
+    }
+    TypeRegistry registry;
+    const std::string text = luaUnlinkedFeatureDefinitions(registry);
+    for (const DeclaredFeature& f : declaredFeatures())
+        EXPECT_NE(text.find(f.description.empty() ? std::format("--   {}\n", f.name)
+                                                  : std::format("--   {}: {}\n", f.name, f.description)),
+                  std::string::npos)
+            << f.name << "\n"
+            << text;
+    EXPECT_NE(text.find("---**Needs `FEATURES charts`**, which this program doesn't link"), std::string::npos) << text;
+    EXPECT_NE(text.find("---@deprecated\n---@type any\nPlot = nil\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("---@deprecated\n---@type any\nui.Plot = nil\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("(`imlui_add_app(<target> ... FEATURES audio)`)"), std::string::npos) << text;
+    EXPECT_NE(text.find("\naudio = nil\n"), std::string::npos) << text;
+
+    class Mixer final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Mixer>&) {}
+    } mixer;
+    registry.registerSingleton("audio", mixer);
+    const std::string withApps = luaUnlinkedFeatureDefinitions(registry);
+    EXPECT_EQ(withApps.find("\naudio = nil\n"), std::string::npos) << withApps;
+    EXPECT_NE(withApps.find("\nplaySound = nil\n"), std::string::npos) << withApps;
 }

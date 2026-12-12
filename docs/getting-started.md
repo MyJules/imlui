@@ -242,19 +242,23 @@ asks for anyway is an error that says "this program was built with SKINS none", 
 
 #### Optional features
 
-Some of imlui's larger parts are **features**, which an app links only when it names them: `FEATURES notifications`
-in `imlui_add_app` (or `imlui_set_features(my_app notifications)` after `add_executable`). Without a `FEATURES` line
-an app has the core alone, which is not an error: the app then carries none of the feature's code, platform libraries
-or Lua files. Today there are `notifications` ([Notifications](lua-api.md#notifications)), `charts` (the
-[`Plot`](elements.md#plot) element), `audio` (sound files: [Audio](lua-api.md#audio)), `filedialogs` ([File
-dialogs](lua-api.md#file-dialogs-and-the-users-files): `pickFile`, `readFile` and the others), `markdown` (a
-`Text`'s [`format = "markdown"`](elements.md#markdown)), `calendar` (the [`DatePicker`](elements.md#datepicker),
-[`Calendar`](elements.md#calendar) and [`TimePicker`](elements.md#timepicker) elements), `colorpicker` (the
-[`ColorPicker`](elements.md#colorpicker) element), `table` ([`Table`](elements.md#table) and
-[`TreeNode`](elements.md#treenode)) and `docking` ([`DockSpace`](elements.md#dockspace), docking `Window`s); more are
-planned ([Roadmap](roadmap.md)). A script can list the features its program has with
-[`features()`](lua-api.md#optional-features), and a call into a feature the program doesn't link is an error that
-names the feature and the line to add:
+Some of imlui's larger parts are **features**, which an app links only when it names them: `FEATURES charts calendar`
+in `imlui_add_app` (or `imlui_set_features(my_app charts calendar)` after `add_executable`). Without a `FEATURES` line
+an app has the core alone, which is not an error: the app then carries none of the features' code, platform libraries
+or Lua files. **[Optional features](features.md)** lists them (notifications, charts, audio, file dialogs, Markdown,
+the calendar, the color picker, tables and docking) with what each gives and adds to a program. The configure says
+which ones the app links and what else there is:
+
+```
+-- imlui: my_app links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
+  notifications  notify, onNotification: the system's notifications (Windows, Linux, Android)
+  audio          playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices
+  ...
+```
+
+A script can list the features its program has with [`features()`](lua-api.md#optional-features), and a call into a
+feature the program doesn't link is an error that names the feature and the line to add (the editor shows those names
+struck through, with the same hint):
 
 ```
 main.lua:12: notify: the notifications feature isn't linked in this program: add it to the program's FEATURES

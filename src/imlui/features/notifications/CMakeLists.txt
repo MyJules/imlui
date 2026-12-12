@@ -2,7 +2,8 @@
 # its files (resources.lua: its Lua part and editor definitions) and linked.cpp, linked by a program that names
 # `notifications` in its FEATURES. NAMES: its part's Lua functions, which a program without it turns into errors that
 # name the feature.
-imlui_feature(notifications NAMES notify cancelNotification onNotification)
+imlui_feature(notifications DESCRIPTION "notify, onNotification: the system's notifications (Windows, Linux, Android)"
+              NAMES notify cancelNotification onNotification)
 # Its runtime permission (described at run time by linked.cppm's `permissions`): PERMISSIONS notifications needs
 # FEATURES notifications.
 imlui_feature_permission(notifications notifications

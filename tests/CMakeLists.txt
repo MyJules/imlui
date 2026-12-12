@@ -158,7 +158,8 @@ endforeach()
 # The skin choices at configure time (cmake_skins/: imlui's helpers on stand-in targets, a configure each, a few
 # seconds): imlui_add_ui_tests' APP (an app chosen before, or made later in another directory with imlui_add_app),
 # SKINS none, and their errors. One CTest per case, `cmake_skins.<case>`; a case with an expected error must fail the
-# configure with it (cmake_skins/run.cmake). Not when cross-compiling: the stand-in project takes the compiler alone.
+# configure with it (cmake_skins/run.cmake), one with `ok:<text>[|<absent>]` must succeed and print <text> (and not
+# <absent>). Not when cross-compiling: the stand-in project takes the compiler alone.
 set(cmake_skins_cases
     "ui_tests_app|"
     "ui_tests_app_later|"
@@ -177,7 +178,11 @@ set(cmake_skins_cases
     "error_none_app|imlui_add_app(app): SKINS none is only for a program that draws no UI"
     "error_none_ui_tests|imlui_add_ui_tests(app_tests): SKINS none is only for a program that draws no UI"
     "error_skin_named_none|imlui_add_skin(none): the name must be"
-    "error_feature_permission|PERMISSIONS beeps is the delta feature's: add it to FEATURES (FEATURES delta)")
+    "error_feature_permission|PERMISSIONS beeps is the delta feature's: add it to FEATURES (FEATURES delta)"
+    "features_listed|ok:imlui: app links the features: charts. Also available (FEATURES <name>, docs/features.md): \
+calendar picking dates|imlui: app_tests"
+    "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
+charts the Plot element calendar picking dates")
 if(CMAKE_CROSSCOMPILING)
     set(cmake_skins_cases "")
 endif()
@@ -187,7 +192,12 @@ foreach(entry IN LISTS cmake_skins_cases)
     math(EXPR bar "${bar} + 1")
     string(SUBSTRING "${entry}" ${bar} -1 expect)
     set(expect_arg "")
-    if(expect)
+    if(expect MATCHES "^ok:([^|]*)\\|?(.*)$")
+        set(expect_arg "-DEXPECT_OUTPUT=${CMAKE_MATCH_1}")
+        if(CMAKE_MATCH_2)
+            list(APPEND expect_arg "-DEXPECT_ABSENT=${CMAKE_MATCH_2}")
+        endif()
+    elseif(expect)
         set(expect_arg "-DEXPECT=${expect}")
     endif()
     add_test(NAME cmake_skins.${case}
