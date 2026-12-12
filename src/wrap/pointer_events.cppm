@@ -64,8 +64,6 @@ void touchMousePressed(const SDL_Event& event);
 /// Injected input moved ImGui's mouse (native.injectMouse, injectTouch, injectPen): it owns the mouse until the next
 /// real pointer event (see the top of this file).
 void pointerInjected();
-/// Whether injected input owns ImGui's mouse.
-[[nodiscard]] bool pointerIsInjected();
 /// Call after ImGui_ImplSDL3_NewFrame(), with imguiQueuedEvents() from before it: while injected input owns the mouse,
 /// drops the mouse positions and the hovered viewport the backend queued from the OS pointer, and lets ImGui find the
 /// hovered viewport from the injected position (clears ImGuiBackendFlags_HasMouseHoveredViewport for this frame; the
@@ -141,8 +139,6 @@ int imguiQueuedEvents() {
 }
 
 void pointerInjected() { injected = true; }
-
-bool pointerIsInjected() { return injected; }
 
 void dropOsPointerReadings(int queuedBefore) {
     ImGuiContext* g = ImGui::GetCurrentContext();

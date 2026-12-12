@@ -34,7 +34,6 @@ public:
     std::vector<std::string> check(const MemoryStats& stats, double now);
     /// Every warning logged so far.
     [[nodiscard]] const std::vector<std::string>& warnings() const { return m_warnings; }
-    [[nodiscard]] const MemoryThresholds& thresholds() const { return m_thresholds; }
 
 private:
     /// Warns about `name` at `value` unless it warned at more than half of it already.

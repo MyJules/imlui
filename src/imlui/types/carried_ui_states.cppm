@@ -50,8 +50,6 @@ public:
     /// The states pending now (given and not taken yet).
     [[nodiscard]] static std::size_t pendingCount();
 
-    [[nodiscard]] std::size_t size() const { return m_entries.size(); }
-
 private:
     struct Entry {
         std::string type;

@@ -89,8 +89,6 @@ void hiddenBySystem();
 /// A keyboard `dp` high (times dpiScale() at each frame), shown, in place of the platform's, until called with
 /// nullopt: UI tests and previews.
 void inject(std::optional<float> dp);
-/// What inject() set, in dp; nullopt while the platform's keyboard applies.
-[[nodiscard]] std::optional<float> injected();
 
 /// Call right after ImGui::NewFrame(), before the safe area (applySafeArea): fixes this frame's inset(), stops the
 /// text input being edited after hiddenBySystem(), and ends a focusNext() no text input took.
@@ -176,7 +174,6 @@ void setPlatformShown(bool shown) { shownByPlatform = shown; }
 bool platformShown() { return shownByPlatform; }
 void hiddenBySystem() { systemHid = true; }
 void inject(std::optional<float> dp) { injectedDp = dp ? std::optional{std::max(0.0f, *dp)} : std::nullopt; }
-std::optional<float> injected() { return injectedDp; }
 
 void beginFrame() {
     frameInset = injectedDp ? *injectedDp * dpiScale() : platformInset;

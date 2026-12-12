@@ -15,6 +15,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.registry;
 import imlui.test.headless_frame;
+import imlui.theme.theme;
 
 using namespace imlui;
 
@@ -186,6 +187,53 @@ private:
     int m_rows = 3;
 };
 
+/// A visual leaf that knows its size before rendering, and counts its renders.
+class Counter final : public Element {
+public:
+    static void declare(TypeBuilder<Counter>&) {}
+    void render(Frame&) override {
+        ++renders;
+        ImGui::Dummy({12.0f, 8.0f});
+    }
+    std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{12.0f, 8.0f}; }
+    int renders = 0;
+};
+
+/// A plain container ("Page", "Pane"): its children, top to bottom.
+class Holder final : public Element {
+public:
+    static void declare(TypeBuilder<Holder>&) {}
+    void render(Frame& frame) override { frame.renderChildren(); }
+};
+
+/// A container that renders its children's own children, as a TabBar renders the current Tab's content (the element
+/// author's API in docs/extending.md): a Page's as a stack in the Page's ID scope (pushId, stackSize(node, maxWidth),
+/// renderStack(node)), a Pane's with renderChildren(node), any other child in a layout box 40 wide (render(right)).
+class Host final : public Element {
+public:
+    static void declare(TypeBuilder<Host>&) {}
+    void render(Frame& frame) override {
+        dark = frame.theme().dark;
+        frame.forEachChild([&](Frame::Child& child) {
+            if (child.type() == "Page") {
+                pageSize = frame.stackSize(child.node(), 100.0f);
+                child.pushId();
+                frame.renderStack(child.node());
+                ImGui::PopID();
+            } else if (child.type() == "Pane") {
+                child.pushId();
+                frame.renderChildren(child.node());
+                ImGui::PopID();
+            } else {
+                boxed = child.render(ImGui::GetCursorScreenPos().x + 40.0f);
+            }
+        });
+    }
+    bool dark = false;
+    bool boxed = false;
+    std::optional<ImVec2> pageSize;
+};
+
 class FrameTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -201,6 +249,10 @@ protected:
         m_h.registerType<Filler>("Filler");
         m_h.registerType<Expect>("Expect");
         m_h.registerType<TwoPass>("TwoPass");
+        m_h.registerType<Counter>("Counter");
+        m_h.registerType<Holder>("Page");
+        m_h.registerType<Holder>("Pane");
+        m_h.registerType<Host>("Host");
     }
 
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
@@ -297,7 +349,7 @@ TEST_F(FrameTest, AliasesAreSeparateNamesForOneClass) {
         a = Leaf { w = 3 }
         b = Block { w = 4 }
         names = table.concat(ui.types(), ",")
-        assert(names == "Area,Block,Expect,Field,Filler,Leaf,Row,Sized,Tick,TwoPass", names))");
+        assert(names == "Area,Block,Counter,Expect,Field,Filler,Host,Leaf,Page,Pane,Row,Sized,Tick,TwoPass", names))");
     Leaf* a = instance<Leaf>("a");
     Leaf* b = instance<Leaf>("b");
     ASSERT_NE(a, nullptr);
@@ -403,4 +455,28 @@ TEST_F(FrameTest, ATypeThatFillsByDefaultSeesAnUnsetWidthAsAFill) {
     ASSERT_NE(f, nullptr);
     EXPECT_EQ(f->size, 40.0f);
     EXPECT_EQ(f->resolved, 40.0f);
+}
+
+TEST_F(FrameTest, AContainerRendersAnotherElementsChildren) {
+    run(R"(
+        a = Counter { }
+        b = Counter { }
+        c = Counter { }
+        f = Filler { }
+        root = Host { Page { a, b }, Pane { c }, f })");
+    renderFrame("root");
+    Host* host = instance<Host>("root");
+    ASSERT_NE(host, nullptr);
+    EXPECT_EQ(host->dark, imlui::theme().dark);
+    // The Page's children as a stack: both measured (12 x 8 each, a gap between) and rendered.
+    ASSERT_TRUE(host->pageSize.has_value());
+    EXPECT_EQ(host->pageSize->x, 12.0f);
+    EXPECT_GE(host->pageSize->y, 16.0f);
+    EXPECT_EQ(instance<Counter>("a")->renders, 1);
+    EXPECT_EQ(instance<Counter>("b")->renders, 1);
+    EXPECT_EQ(instance<Counter>("c")->renders, 1);
+    // render(right): the Filler had the box's 40 to fill, not the Host's width.
+    EXPECT_TRUE(host->boxed);
+    EXPECT_EQ(instance<Filler>("f")->available, 40.0f);
+    EXPECT_TRUE(luaui::errors().empty());
 }

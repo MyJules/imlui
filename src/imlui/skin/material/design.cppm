@@ -55,8 +55,6 @@ struct MaterialLook {
 /// Material's TokenSchema (Design::skinTokens of the Material design and of every design built on it): MaterialLook's
 /// fields by name.
 [[nodiscard]] const TokenSchema& tokenSchema();
-/// Its fields, in its order.
-[[nodiscard]] std::span<const TokenField<MaterialLook>> lookTokenFields();
 /// The MaterialLook of `t`: Material's, with the design's and the theme's tokens over it (resolveSkinTokens(t)).
 [[nodiscard]] MaterialLook lookFor(const Theme& t);
 /// lookFor(theme()), made again when the theme changed (themeGeneration()): MaterialSkin::look()'s default.
@@ -177,7 +175,6 @@ SkinTokens tokens() {
 SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t), t.tokens, t.scheme); }
 
 const TokenSchema& tokenSchema() { return materialTokenSchema; }
-std::span<const TokenField<MaterialLook>> lookTokenFields() { return materialLookFields; }
 
 MaterialLook lookFor(const Theme& t) {
     MaterialLook look;

@@ -241,9 +241,6 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at 1.5 times its alpha.
 [[nodiscard]] constexpr Color pressedFill(Color hover) { return hover.withAlpha(std::min(1.0f, hover.a * 1.5f)); }
 
-/// The ButtonFill named `name`, or nullopt.
-[[nodiscard]] std::optional<ButtonFill> buttonFillFromName(std::string_view name);
-
 } // namespace imlui
 
 module :private;
@@ -436,12 +433,6 @@ SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> o
         if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, scheme)) it->set(base, *v);
     }
     return base;
-}
-
-std::optional<ButtonFill> buttonFillFromName(std::string_view name) {
-    if (name == buttonFillNames[0]) return ButtonFill::Filled;
-    if (name == buttonFillNames[1]) return ButtonFill::Outline;
-    return std::nullopt;
 }
 
 } // namespace imlui

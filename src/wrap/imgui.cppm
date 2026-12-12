@@ -760,8 +760,6 @@ ImGuiID currentIdSeed();
 int discardWindows(ImGuiID* ids, int* count);
 /// The current context's windows (ImGui's g.Windows): what discardWindows() shrinks.
 int windowCount();
-/// The current context's tables (alive in ImGui's g.Tables pool).
-int tableCount();
 /// Drops the entries ImGui's table and tab bar pools keep for removed ones (ImPool::Remove leaves the ID in its map, at
 /// -1, for good: 16 bytes for every table ID it ever held, so a Grid or Table in a delegate rebuilt with new keys grew
 /// it without end; found by the randomized leak suite). Between frames; discardWindows() does it too.
@@ -961,11 +959,6 @@ void compactPoolMaps() {
             if ((*data)[i].val_i != -1) (*data)[out++] = (*data)[i];
         data->resize(out);
     }
-}
-
-int tableCount() {
-    const ImGuiContext* ctx = ImGui::GetCurrentContext();
-    return ctx ? ctx->Tables.GetAliveCount() : 0;
 }
 
 int bakedFontCount() {

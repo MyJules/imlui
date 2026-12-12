@@ -60,9 +60,6 @@ struct Interaction {
 /// is seen on the frame it starts).
 void drawStateLayer(ImDrawList* dl, const LayerShape& shape, Color color, const Interaction& in);
 
-/// Whether the item `id` shows a ripple now (spreading, held or fading out).
-[[nodiscard]] bool rippling(ImGuiID id);
-
 } // namespace imlui::md
 
 module :private;
@@ -170,7 +167,5 @@ void drawStateLayer(ImDrawList* dl, const LayerShape& shape, Color color, const 
     if (layer > 0.0f) draw::fillRoundRect(dl, shape.a, shape.b, shape.radius, color.withAlpha(layer), shape.corners);
     if (l.ripple) drawRipple(dl, shape, color, in);
 }
-
-bool rippling(ImGuiID id) { return motion::hasValue(rippleId(id, Progress)); }
 
 } // namespace imlui::md

@@ -64,8 +64,6 @@ public:
 
     /// The text: its parts. A selection stays when the text up to its end does (a log that grows), else it is gone.
     void set(std::vector<TextSpan> spans);
-    /// Every part's text, one after the other, as it is copied: valid UTF-8, with U+FFFD for what isn't, and for a NUL.
-    [[nodiscard]] const std::string& text() const { return m_text; }
 
     /// The size draw() takes.
     [[nodiscard]] ImVec2 size(const Options& o);
@@ -143,7 +141,7 @@ private:
     std::vector<Range> m_parts;    ///< each span's text, in m_text
     std::vector<int> m_linkOf;     ///< each span's link, -1: none
     std::vector<Link> m_links;
-    std::string m_text;
+    std::string m_text; ///< every part's text, one after the other, as it is copied: valid UTF-8, U+FFFD for what isn't
     std::uint64_t m_content = 0; ///< counts the texts
     std::array<Laid, 2> m_laid;  ///< two: a parent may measure at another width than it renders at
     std::size_t m_lastLaid = 0;

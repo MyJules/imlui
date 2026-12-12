@@ -116,9 +116,6 @@ struct FieldBox {
 };
 /// The field box of a field `w` pixels wide with `label` and `field`'s orientation.
 [[nodiscard]] FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field);
-/// A field's width for `width` (resolved by layout::itemWidth) whose control's natural width is `natural`: horizontal,
-/// the label column comes on top of the natural width.
-[[nodiscard]] float fieldWidth(float width, float natural, const FieldOptions& field);
 /// The height of a hint or validation message below a control: 2dp and a caption line (at least 16dp); 0 without one.
 [[nodiscard]] float descriptionHeight(std::string_view text);
 /// A spin box's button column width in pixels: three quarters of controlHeight (v9's 24dp).
@@ -135,6 +132,10 @@ float underlineProgress(ImGuiID id, bool focused);
 module :private;
 
 namespace imlui::fluent {
+
+/// A field's width for `width` (resolved by layout::itemWidth) whose control's natural width is `natural`: horizontal,
+/// the label column comes on top of the natural width.
+[[nodiscard]] float fieldWidth(float width, float natural, const FieldOptions& field);
 
 namespace {
 

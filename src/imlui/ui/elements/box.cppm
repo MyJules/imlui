@@ -51,9 +51,6 @@ struct BoxPlacement {
     float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f; ///< pixels
 };
 
-/// The anchor named `name` ("topLeft", "center", ...), or nullopt.
-[[nodiscard]] std::optional<Anchor> anchorNamed(std::string_view name);
-
 /// Children layered over each other, each placed by its `anchor` and margins.
 ///
 /// Props:   (none of its own)
@@ -79,6 +76,9 @@ private:
 module :private;
 
 namespace imlui {
+
+/// The anchor named `name` ("topLeft", "center", ...), or nullopt.
+[[nodiscard]] std::optional<Anchor> anchorNamed(std::string_view name);
 
 namespace {
 

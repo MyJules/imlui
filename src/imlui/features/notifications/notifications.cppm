@@ -47,8 +47,6 @@ struct Backend {
 
 /// The OS's backend.
 [[nodiscard]] Backend platformBackend();
-/// An in-memory backend: always available, shows nothing anywhere (UI tests, setInjected).
-[[nodiscard]] Backend memoryBackend();
 /// Replaces the backend (nullopt: the OS's again). The current one is shut down, and what it showed forgotten.
 /// For tests.
 void setBackend(std::optional<Backend> backend);
@@ -87,8 +85,6 @@ inline constexpr std::size_t maxTaps = 64;
 [[nodiscard]] AppIdentity identity(std::string_view org, std::string_view app, std::filesystem::path dataDir);
 /// The window's icon as a PNG, empty when it has none or it isn't a PNG (the Engine sets it with the window's icon).
 void setIconPng(std::vector<std::byte> png);
-/// The bytes setIconPng() was given last.
-[[nodiscard]] const std::vector<std::byte>& iconPng();
 
 /// Shows a notification (see the module comment): its id, nullopt when nothing is shown, or the permission's error.
 [[nodiscard]] std::expected<std::optional<std::string>, std::string> notify(const AppIdentity& app, Options options);
@@ -99,8 +95,6 @@ void cancel(std::string_view id);
 /// The user tapped the notification `id`: its payload queued for takeTaps(), a frame requested, the notification
 /// forgotten. False (nothing done) for an id this run didn't show or forgot. Main thread.
 bool tapped(std::string_view id);
-/// The same from any thread (the platform's TapHandler): posted to the main thread (imlui::post).
-void postTapped(std::string id);
 /// The payloads of the taps since the last call, in order (nullopt: a notification without one), and empties the
 /// queue.
 [[nodiscard]] std::vector<std::optional<std::string>> takeTaps();
@@ -120,6 +114,11 @@ void reset();
 module :private;
 
 namespace imlui::notifications {
+
+/// An in-memory backend: always available, shows nothing anywhere (UI tests, setInjected).
+[[nodiscard]] Backend memoryBackend();
+/// tapped() from any thread (the platform's TapHandler): posted to the main thread (imlui::post).
+void postTapped(std::string id);
 
 namespace {
 
@@ -287,8 +286,6 @@ AppIdentity identity(std::string_view org, std::string_view app, std::filesystem
 }
 
 void setIconPng(std::vector<std::byte> png) { service().icon = std::move(png); }
-
-const std::vector<std::byte>& iconPng() { return service().icon; }
 
 std::expected<std::optional<std::string>, std::string> notify(const AppIdentity& app, Options options) {
     const auto permission = permissions::status("notifications");

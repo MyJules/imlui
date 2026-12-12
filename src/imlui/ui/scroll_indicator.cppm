@@ -25,8 +25,6 @@ import imlui.ui.view_overlay;
 
 export namespace imlui {
 
-/// What a view without `scrollbars` shows (Bars until an ApplicationWindow sets another).
-[[nodiscard]] Scrollbars defaultScrollbars();
 /// Sets it: the ApplicationWindow, each frame before its content (its own `scrollbars`, unset: Bars).
 void setDefaultScrollbars(Scrollbars mode);
 
@@ -45,6 +43,9 @@ void drawScrollIndicator(std::optional<Scrollbars> mode, float top = 0.0f);
 module :private;
 
 namespace imlui {
+
+/// What a view without `scrollbars` shows (Bars until an ApplicationWindow sets another).
+[[nodiscard]] Scrollbars defaultScrollbars();
 
 namespace {
 

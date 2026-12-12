@@ -250,8 +250,6 @@ public:
     /// (in a browser from the page). All 0 on a desktop and before open(). Kept up to date from
     /// SDL_EVENT_WINDOW_SAFE_AREA_CHANGED and every resize (rotation); a change wakes the frame loop.
     [[nodiscard]] Insets safeArea() const;
-    /// safeArea() in dp at 100 % (divided by the content scale, as scaledSize()).
-    [[nodiscard]] Insets scaledSafeArea() const;
 
     /// The refresh rate in Hz of the monitor the window overlaps most (the primary one when it overlaps none); 0 when
     /// it isn't known. Looked up again only after the window moved or was resized, or the monitors changed.
@@ -1083,11 +1081,6 @@ bool Window::updateSafeArea() {
 }
 
 Window::Insets Window::safeArea() const { return m_safeArea; }
-
-Window::Insets Window::scaledSafeArea() const {
-    const float s = m_scale > 0.0f ? m_scale : 1.0f;
-    return {m_safeArea.top / s, m_safeArea.right / s, m_safeArea.bottom / s, m_safeArea.left / s};
-}
 
 void Window::onContentScale(float scale) {
     m_hadEvents = true;

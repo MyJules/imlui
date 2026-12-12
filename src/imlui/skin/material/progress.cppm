@@ -22,10 +22,6 @@ void circularProgress(float fraction, float diameter = 0.0f, float thickness = 4
 /// The size of circularProgress() with `diameter` (0 or less: 48dp).
 [[nodiscard]] ImVec2 circularProgressSize(float diameter = 0.0f);
 
-/// The indeterminate arc of circularProgress(), on `dl` around `c` (radius `r`, stroke `th`, pixels), in `color`;
-/// asks for the next frame.
-void spinnerArc(ImDrawList* dl, ImVec2 c, float r, float th, Color color);
-
 /// Material 3's pull-to-refresh indicator (Compose's PullToRefreshDefaults.Indicator), centered at `center`: a
 /// refreshIndicatorSize() surfaceContainerHigh disc at elevation 2 with a primary arc, 2.5dp wide on a 5.5dp radius
 /// (as Compose's, scaled to the disc). While pulled (`spinning` false) the arc grows with `progress` (the pull's
@@ -40,6 +36,10 @@ void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinni
 module :private;
 
 namespace imlui::md {
+
+/// The indeterminate arc of circularProgress(), on `dl` around `c` (radius `r`, stroke `th`, pixels), in `color`;
+/// asks for the next frame.
+void spinnerArc(ImDrawList* dl, ImVec2 c, float r, float th, Color color);
 
 ImVec2 progressSize(float width) { return {layout::itemWidth(width, dp(240)), dp(4) + dp(8)}; }
 
