@@ -3243,7 +3243,10 @@ kept the whole file and everything it calls. Outside Debug the linker drops what
 code: with lld-link `/OPT:REF` and `/OPT:SAFEICF`, on Linux `--gc-sections`. Nothing is added on Android, whose
 toolchains pass all three flags already, or under Emscripten, whose wasm-ld keeps only what it reaches by itself. The link options are a usage
 requirement of Dear ImGui's target, which every program links, so an app's executable gets them too, from an
-installed package as well. The app's own sources are compiled as the app's project says.
+installed package as well. The compile flags are a usage requirement too (of `imlui_lua`, like `-ftrapv` and the
+sanitizer flags), so every target that links imlui, the app's own included, is compiled with them: a module imported
+with other flags than it was built with is built again for the importer (CMake's `<target>@synth` BMIs), and the two
+`import std` BMIs that then meet in one program collide ("Disagreement of the location of the 'std' module").
 
 `SAFEICF`, not lld-link's default `ICF`: full folding merges any two identical functions and, once each variable has
 a section of its own, any two identical constants, even where the program compares their addresses (a constant used

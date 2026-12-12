@@ -85,8 +85,12 @@ _imlui_add_testing_files(imlui_testing ${IMLUI_EMBED_RESOURCES} ${IMLUI_DEV_PATH
 target_link_libraries(imlui_testing PUBLIC imlui_testing_core imlui)
 # The back edge: imlui_testing_core calls mountTestingFiles(), which imlui_testing defines, so a link line must name
 # imlui_testing again after the core (a single-pass linker, GNU ld, would leave it undefined). CMake resolves the
-# cycle by repeating them. An install has the same edge to imlui::testing_files (below).
-target_link_libraries(imlui_testing_core INTERFACE $<BUILD_INTERFACE:imlui_testing>)
+# cycle by repeating them. An install has the same edge to imlui::testing_files (below). Not for
+# imlui_testing_files_install, which links the core itself: it is the other copy of imlui.embedded.imlui_testing, and
+# seeing both, CMake reports two locations for that module.
+set(not_files_install $<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,imlui_testing_files_install>>)
+target_link_libraries(imlui_testing_core INTERFACE $<BUILD_INTERFACE:$<${not_files_install}:imlui_testing>>)
+unset(not_files_install)
 add_library(imlui::testing ALIAS imlui_testing)
 if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
     set_target_properties(imlui_testing PROPERTIES EXCLUDE_FROM_ALL ON)

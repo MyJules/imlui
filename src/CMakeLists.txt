@@ -55,6 +55,13 @@ if(IMLUI_SANITIZER_COMPILE_OPTIONS)
     target_compile_options(imlui_lua INTERFACE ${IMLUI_SANITIZER_COMPILE_OPTIONS})
     target_link_options(imlui_lua INTERFACE ${IMLUI_SANITIZER_LINK_OPTIONS})
 endif()
+# And for the section per function (cmake/ImluiSections.cmake, added to imlui's own targets by directory): an importer
+# compiled without them would make CMake build imlui's modules over again with the importer's flags (`<target>@synth`
+# BMIs, beside the library's own, and two of `import std` that collide). The app's own code gets the sections too, so
+# its unreached functions are dropped as imlui's are.
+if(IMLUI_SECTION_COMPILE_OPTIONS)
+    target_compile_options(imlui_lua INTERFACE ${IMLUI_SECTION_COMPILE_OPTIONS})
+endif()
 # And for link-time optimization (IMLUI_LTO, cmake/ImluiLto.cmake), so calls between an app and imlui are inlined too.
 if(IMLUI_LTO)
     target_compile_options(imlui_lua INTERFACE ${IMLUI_LTO_COMPILE_OPTIONS})
