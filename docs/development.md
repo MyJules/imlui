@@ -1378,6 +1378,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_DEV_PATHS=0` | Ignore the source folders compiled into a dev build's embedded packages (`ResourcePackage::sourceDir`): run from the embedded data and the files next to the executable, like a release build. Packages that aren't embedded (`IMLUI_EMBED_RESOURCES=OFF`) still mount their folder, their only copy. |
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
+| `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_LEAK_CYCLES=n` | Leak suite only (`tests/leak_churn_test.cpp`): run `n` cycles per scenario (the long mode). See [The leak suite](#the-leak-suite). |
@@ -1520,6 +1521,70 @@ the first in more than `-MaxDifferingPixels` pixels (200, by more than 2 in a ch
 `-MaxBrightnessDelta` (0.5) in mean brightness; 0 otherwise. On Windows 11 the expected result is about 20 differing
 pixels, all in the window's rounded corners (the compositor's), and the same mean brightness: Direct3D 12 and Vulkan
 draw what OpenGL does. It isn't a ctest: it needs the screen to itself for a few seconds.
+
+### Startup timeline
+
+How long a program takes to show its window, and what it holds then, phase by phase: run it with
+`IMLUI_STARTUP_TIMES=1` (any build; nothing is measured without it). `imlui.platform.startup` keeps a mark at the end
+of each phase (`startup::mark("fonts")`: the milliseconds since the process was created, from the OS's creation
+time on Windows, so the loader counts too, and the private bytes then), and the engine logs them once the first frame
+is on screen, then the memory once more 3 s after the window opened. Lines from a release build of the imlui-vs-QML
+comparison app (December 2026, an RTX 5070 Ti, the machine quiet, started from a shell):
+
+```text
+startup timeline (ms since the process started; the phase's own time; private bytes after it):
+      39.7    +39.7     1.7 MB  the OS's loader (DLLs), until the static initializers
+      39.9     +0.3     1.8 MB  until defaultConfig (the loader, static initializers)
+      40.4     +0.4     1.8 MB  defaultConfig (resources mounted)
+      40.4     +0.0     1.8 MB  until Engine
+      41.0     +0.6     2.3 MB  element types registered
+      41.0     +0.0     2.3 MB  main until Engine::run (config, types)
+      41.2     +0.2     2.3 MB  until Window::create
+      58.2    +17.0     3.2 MB  SDL_Init (video)
+      59.3     +1.0     3.8 MB  system colors, locale, content scale
+      64.3     +5.1     5.0 MB  fonts
+      70.4     +6.0     8.1 MB  icons
+      70.4     +0.0     8.1 MB  default theme
+      70.7     +0.2     8.2 MB  Lua state, libraries, natives
+      74.8     +4.1     8.9 MB  imlui.lua (the DSL)
+      76.7     +1.9     9.9 MB  script loaded
+      77.1     +0.4     9.9 MB  memory counted (the timeline's own cost)
+      88.0    +11.0    10.0 MB  SDL_CreateWindow
+     272.7   +184.6    96.2 MB  GPU device (made on its own thread from 59.0 to 272.6 ms)
+     277.6     +5.0    98.4 MB  swapchain (SDL_ClaimWindowForGPUDevice)
+     277.7     +0.0    98.4 MB  ImGui's SDL_GPU backend
+     279.5     +1.8    99.9 MB  window set up (size, theme, title bar)
+     281.0     +1.6    99.9 MB  window shown
+     293.6    +12.6   106.8 MB  first frame built (layout, render)
+     296.2     +2.6   107.3 MB  first frame presented
+memory before the window (no graphics driver yet) (77.1 ms): private 9.9 MB, private working set 6.5 MB, heaps 5.5 MB
+memory at rest (3290.9 ms): private 111.4 MB, private working set 53.9 MB, heaps 18.1 MB; of them the font atlas
+0.2 MB, the Lua heap 0.6 MB, 0 images 0.0 MB, 1 ImGui textures
+```
+
+Read it as: imlui's own work, from `main` to the script loaded, is about 35 ms and 8 MB; the
+graphics driver's is most of the rest. Creating the Direct3D 12 device takes 210 to 280 ms and adds about 86 MB of
+private bytes (the driver's, committed but mostly never touched: the private working set at rest is 54 MB), which is
+why it is made on a thread of its own while the program loads ([Renderers](architecture.md#renderers)); the swapchain
+and the first frame (the backend's pipelines, buffers and the font texture) add 11 MB more. Of the 18 MB in the heaps at rest, 5.5 MB were
+there before the window; the driver and the first frames took the rest from the same heaps.
+
+The first line, the time until the program's first static initializer, is the OS's and grows with the executable's
+size: on this machine (Windows 11, Defender on) a C program reaches `main` in 11 ms with imlui's system DLLs, and in 36
+ms with 8 MB of initialized data added (the same 8 MB uninitialized: 10 ms), at every start, not only the first. The OS
+reads the whole file each time, about 3 ms per MB, which is 25 ms of the 8.6 MB app's 40: one more reason for the
+[size budget](#size-budget). What a phase costs in
+memory is the allocator's commits as much as the data (the icons' two fonts are 0.5 MB together).
+
+Measure the median of 5 to 9 runs on a quiet machine: another build or a game on the GPU doubles every number, and
+the device's time varies by 50 ms between runs. Start the program directly (a shell's `timeout 5 app.exe 2> log`),
+not through PowerShell's `Start-Process`, whose own start adds 100 to 300 ms before the process exists.
+`SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps the windows of repeated runs from taking the focus. `SDL_GPU_DRIVER=direct3d12`
+(an SDL hint) makes the same device without the background thread: an A/B of it on the same build.
+
+A phase worth a mark of its own gets one where it ends (`import imlui.platform.startup;`); a mark is a no-op when the
+timeline is off, and the marks stop once the timeline was logged. Marks come from the main thread only: work on
+another thread reports its own start and end through `startup::now()`, as the background device does.
 
 ### The headless frame harness
 

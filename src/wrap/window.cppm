@@ -30,6 +30,7 @@ export module imlui.platform.window;
 import std;
 
 import imlui.log;
+import imlui.platform.startup;
 import imlui.platform.gpu_backend;
 export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
@@ -69,6 +70,11 @@ public:
     /// no OpenGL 3.3), the window falls back to the other one (OpenGL for SDL_GPU, SDL_GPU for OpenGL) and logs a
     /// warning. Returns false (and logs why) when neither starts. Once per create().
     bool open(GraphicsApi requested);
+    /// Starts making the graphics device open() will most likely ask for (`requested`, as open() takes it) on another
+    /// thread, while the program loads its UI: open() takes it when it asks for that renderer and throws it away
+    /// otherwise. Only where that's safe (GpuBackend::createInBackground: Direct3D 12); nothing otherwise. After
+    /// create(), before open().
+    void prepareRenderer(GraphicsApi requested);
     void destroy();
     /// The renderer in use and its device, as logged (`SDL_GPU direct3d12 (NVIDIA ...)`); empty before open().
     [[nodiscard]] std::string rendererDescription() const;
@@ -288,10 +294,16 @@ private:
     bool updateSafeArea();
     /// The event is about the app's own window (not a secondary viewport's, and not about no window at all).
     [[nodiscard]] bool isMainWindowEvent(const SDL_Event& event) const;
-    /// Creates the OS window for `backend` and attaches it. False (the window gone again) when it can't.
-    bool openWith(RenderBackend& backend);
+    /// Makes the renderer for `api` (into `backend`), creates the OS window for it and attaches it. False (the window
+    /// gone again, `backend` null when it couldn't be made) when it can't.
+    bool openWith(GraphicsApi api, std::unique_ptr<RenderBackend>& backend);
     /// A renderer for `api` (OpenGL, or an SDL_GPU device: null when SDL can't make one).
-    [[nodiscard]] static std::unique_ptr<RenderBackend> makeBackend(GraphicsApi api);
+    [[nodiscard]] std::unique_ptr<RenderBackend> makeBackend(GraphicsApi api);
+    /// The device prepareRenderer() started, for the API it resolved to (or invalid).
+    std::future<GpuBackend::Background> m_prepared;
+    GraphicsApi m_preparedFor = GraphicsApi::Auto;
+    /// Waits for the device prepareRenderer() started: for `api` it is returned, else thrown away (null).
+    std::unique_ptr<GpuBackend> takePrepared(GraphicsApi api);
 
     std::function<void()> m_refresh;
     bool m_viewports = false;
@@ -565,10 +577,12 @@ bool Window::create(const Config& cfg) {
     // first and turn the second into a quit event).
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    startup::mark("until Window::create");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         logSdlError("SDL_Init");
         return false;
     }
+    startup::mark("SDL_Init (video)");
     m_sdlInitialized = true;
     m_shouldClose = false;
 
@@ -605,13 +619,38 @@ bool Window::create(const Config& cfg) {
     return true;
 }
 
+void Window::prepareRenderer(GraphicsApi requested) {
+    if (!m_sdlInitialized || m_window || m_prepared.valid()) return;
+    m_preparedFor = requested == GraphicsApi::Auto ? defaultGraphicsApi() : requested;
+    m_prepared = GpuBackend::createInBackground(m_preparedFor);
+}
+
+std::unique_ptr<GpuBackend> Window::takePrepared(GraphicsApi api) {
+    if (!m_prepared.valid()) return nullptr;
+    GpuBackend::Background made = m_prepared.get(); // the thread's exceptions too
+    if (api != m_preparedFor) return nullptr;      // the device goes, on this thread
+    startup::mark(std::format("GPU device (made on its own thread from {:.1f} to {:.1f} ms)", made.startedMs,
+                              made.finishedMs));
+    return std::move(made.backend);
+}
+
 std::unique_ptr<RenderBackend> Window::makeBackend(GraphicsApi api) {
-    if (isGpuApi(api)) return GpuBackend::create(api);
+    if (isGpuApi(api)) {
+        // The device made in the background, else one now (also when that one failed: the same warning, once more).
+        if (std::unique_ptr<GpuBackend> prepared = takePrepared(api)) return prepared;
+        return GpuBackend::create(api);
+    }
+    (void)takePrepared(api); // not needed: thrown away
     return std::make_unique<OpenGLBackend>();
 }
 
-bool Window::openWith(RenderBackend& backend) {
-    SDL_WindowFlags flags = backend.prepareWindow() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+bool Window::openWith(GraphicsApi api, std::unique_ptr<RenderBackend>& backend) {
+    // An SDL_GPU window takes no flags of the device's (GpuBackend::prepareWindow): it's created first, while the device
+    // prepareRenderer() started may still be in the making. OpenGL's window takes its flags (SDL_WINDOW_OPENGL).
+    const bool deviceLater = isGpuApi(api);
+    if (!deviceLater && !(backend = makeBackend(api))) return false;
+    SDL_WindowFlags flags = (deviceLater ? SDL_WindowFlags{0} : backend->prepareWindow()) | SDL_WINDOW_RESIZABLE |
+                            SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
 #if defined(__EMSCRIPTEN__)
     flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas is the page, whatever size the script asks for
@@ -620,11 +659,13 @@ bool Window::openWith(RenderBackend& backend) {
     if (!m_titleBar) flags |= SDL_WINDOW_BORDERLESS;
     followWantedDrops(); // the window takes drops once something in the app does
     m_window = SDL_CreateWindow(m_title.c_str(), m_size.first, m_size.second, flags);
+    startup::mark("SDL_CreateWindow");
     if (!m_window) {
         logSdlError("SDL_CreateWindow");
         return false;
     }
-    if (backend.attach(m_window, m_vsync)) {
+    if (deviceLater) backend = makeBackend(api);
+    if (backend && backend->attach(m_window, m_vsync)) {
         m_openedTitleBar = m_titleBar;
         if (!m_titleBar) {
             styleBorderless(m_window);
@@ -642,8 +683,8 @@ bool Window::open(GraphicsApi requested) {
     const GraphicsApi first = requested == GraphicsApi::Auto ? defaultGraphicsApi() : requested;
     const GraphicsApi fallback = isGpuApi(first) ? GraphicsApi::OpenGL : GraphicsApi::Gpu;
     for (const GraphicsApi api : {first, fallback}) {
-        std::unique_ptr<RenderBackend> backend = makeBackend(api);
-        if (!backend || !openWith(*backend)) {
+        std::unique_ptr<RenderBackend> backend;
+        if (!openWith(api, backend)) {
             log::warn("renderer {} didn't start", graphicsApiName(api));
             continue;
         }
@@ -698,6 +739,7 @@ std::optional<RendererInfo> Window::rendererInfo() const {
 }
 
 void Window::destroy() {
+    (void)takePrepared(GraphicsApi::Auto); // a device still being made (the window never opened): before SDL_Quit
     if (m_watching) {
         SDL_RemoveEventWatch(watchEvent, this);
         m_watching = false;

@@ -605,6 +605,23 @@ stages; ImGui's shaders have none), with which SDL skips the first one there. Fr
 frame shown, imlui-bench's `idle` scene, medians of 12 runs: 427 → 288 ms, and 236 ms with OpenGL. Windows 10 still
 creates both.
 
+**The device is made while the program loads.** The renderer is the script's choice, so the window can only open
+after the script loaded; but the device is most of the time to open (210 to 280 ms of Direct3D 12's driver, against
+about 35 ms of imlui's own work from `main` to the script loaded). `Engine::openWindow` therefore asks
+`Window::prepareRenderer` for the renderer the script will most likely ask for (`IMLUI_RENDERER`, else `"auto"`) right
+after `SDL_Init`, and `GpuBackend::createInBackground` makes that device on a thread of its own (`std::async`) while the
+fonts, the icons and the script load. `Window::open` creates the SDL_GPU window meanwhile (it takes no flag of the
+device's), then takes the device when the script asked for that renderer, and destroys it otherwise (a script with
+`renderer = "opengl"` pays for a device it doesn't use; nothing else changes). Only Direct3D 12 is made this way: its
+creation touches nothing of SDL's video state, where Vulkan's loads its library into it (`SDL_Vulkan_LoadLibrary`),
+and an `SDL_GPU_DRIVER` hint (which could name Vulkan) turns it off. The imlui-vs-QML comparison app, release build,
+15 runs of each interleaved: first frame 312 → 296 ms (from `SDL_Init`: 254 → 234 ms), memory unchanged. The
+[startup timeline](development.md#startup-timeline) shows the device's own start and end.
+
+What the same app holds 3 s after its start (same machine, medians of 5 to 15 runs): OpenGL first frame 256 ms, 95 MB
+private, 53 MB private working set; Direct3D 12 296 ms, 111 MB, 54 MB; Vulkan 490 ms, 193 MB, 91 MB. Before the
+window opens it holds 10 MB private (5.5 MB in its heaps): the rest is the graphics driver's.
+
 So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-steam) and 0.05 s more to open (0.2 s on
 Windows 10), for memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
 twice as much. An app that wants the smallest start asks for `renderer = "opengl"`. macOS is the next platform where
@@ -2881,6 +2898,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.web_page` | The page of a web app, for `imlui.platform.window`: `watchPageInsets(window)` and `pageInsets()` (what the screen covers, CSS's `env(safe-area-inset-*)`; a change is an `SDL_EVENT_WINDOW_SAFE_AREA_CHANGED`), `setPageColor(rgb)` (the bars around the page), `watchPageGraphics(window)` (the canvas's WebGL context lost or restored, as `SDL_EVENT_RENDER_DEVICE_LOST` / `_RESET`). Nothing elsewhere |
 | `imlui.platform.leak_report` | The debug CRT's heap tracking (the library's only file with `crtdbg.h`): `heapCheckpoint()` / `leaksSince()` (the blocks allocated after a checkpoint and still live), the exit-time leak report (`enableExitLeakReport`: the Engine, the test executable), `LeakIgnoreScope` and `newUntilExit<T>()` (a never-deleted singleton left out of the report, emptied right before it). No-ops outside debug builds on Windows. See [Development](development.md#the-exit-time-leak-report) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; on Linux `RssAnon + VmSwap` of `/proc/self/status`, as Linux commits lazily; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop`; `privateWorkingSet()` (its part in physical memory, Task Manager's number: `PROCESS_MEMORY_COUNTERS_EX2`; Linux: `RssAnon`) and `heapBytes()` (the bytes allocated in every heap of the process: `HeapSummary` over `GetProcessHeaps`; with glibc, malloc's own count, `mallinfo2`), for the memory stats |
+| `imlui.platform.startup` | The [startup timeline](development.md#startup-timeline): `enabled()` (the environment's `IMLUI_STARTUP_TIMES`), `mark(name)` at the end of a phase (ms since the process was created, private bytes), `now()` (the same clock, from any thread), `report()` (once, after the first frame presented), `reportMemory(label, detail)`. A static initializer of the first priority marks the loader's end. |
 | `imlui.platform.app_assets` | `listAppAssets(folder)`, `openAppAsset(name)` (`AppAsset`: the bytes in place and their owner), `hasAppAssets`: the files an app's package carries, on Android the APK's assets (`AAssetManager`, from the application's `getAssets()` through JNI, kept for the process; `AAsset_getBuffer`, which maps an asset stored uncompressed); nothing elsewhere. For `PakMount::openAppAsset` and `mountAssetPaks` |
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |

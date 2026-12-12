@@ -27,9 +27,11 @@ import imgui;
 import lua.stack_guard;
 import imlui.controls;
 import imlui.diag.memory_overlay;
+import imlui.diag.memory_stats;
 import imlui.color;
 import imlui.log;
 import imlui.platform.memory;
+import imlui.platform.startup;
 import imlui.platform.window;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -307,6 +309,9 @@ private:
     std::int64_t m_nextScreenshot = 1;
     /// EngineConfig::screenshot: when the window opened, whether it was asked for, and whether it failed (exit code 1).
     std::chrono::steady_clock::time_point m_openedAt;
+    /// The startup timeline (imlui.platform.startup): whether the first frame was presented, and the memory at rest logged.
+    bool m_firstFramePresented = false;
+    bool m_restReported = false;
     bool m_screenshotTaken = false;
     bool m_screenshotFailed = false;
 };
@@ -424,8 +429,10 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     // Debug builds on Windows: what the app leaves allocated is printed when the process exits (IMLUI_LEAK_REPORT=0
     // turns it off). See imlui.platform.leak_report.
     platform::enableExitLeakReport({.who = "imlui app", .failExitCode = 0});
+    startup::mark("until Engine");
     registerBuiltinTypes(m_types);
     registerLinkedFeatureTypes(m_types); // the elements of the features the program links
+    startup::mark("element types registered");
     m_renderer.setImages(&m_images);
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };
@@ -545,6 +552,7 @@ bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
 }
 
 int Engine::run() {
+    startup::mark("main until Engine::run (config, types)");
     // A build step or CI job asked for the editor definitions: nothing to show.
     if (!m_config.luaDefinitions.empty()) {
         const bool written = writeLuaDefinitions(m_config.luaDefinitions);
@@ -600,6 +608,9 @@ int Engine::run() {
 }
 
 bool Engine::openWindow() {
+    // The graphics device is most of the window's opening time: made meanwhile for the renderer the script most likely
+    // asks for (EngineConfig::renderer, else the default), and thrown away if it asks for another.
+    m_window.prepareRenderer(m_config.renderer.value_or(platform::GraphicsApi::Auto));
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     m_screenshotTaken = m_screenshotFailed = false;
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
@@ -633,11 +644,15 @@ bool Engine::openWindow() {
     setContentScale(m_window.contentScale());
     for (const auto& line : m_config.resources.describe())
         log::info("mount {}", line);
+    startup::mark("system colors, locale, content scale");
     loadFonts(m_config.resources);
+    startup::mark("fonts");
     setMissingIconWarnings(m_config.missingIconWarnings);
     loadIcons(m_config.resources);
+    startup::mark("icons");
     setTheme(Theme{});
     applyPendingTheme();
+    startup::mark("default theme");
     m_themeScale = dpiScale();
 
     // Embedded files and .pak archives never change: with nothing else mounted, there is nothing to poll for. The first
@@ -647,6 +662,12 @@ bool Engine::openWindow() {
     m_watching = hasThreads && m_config.hotReload && m_config.resources.mayChange(); // the scan has a thread
     if (m_watching) takeSnapshot();
     reloadNow();
+    startup::mark("script loaded");
+    if (startup::enabled()) {
+        // The program's own memory, before the graphics driver's (the device and the window are most of it).
+        startup::reportMemory("before the window (no graphics driver yet)");
+        startup::mark("memory counted (the timeline's own cost)");
+    }
     // The renderer is the script's choice, so the OS window opens only now (hidden): what the load set on it (title,
     // size, icon) was kept for it.
     const platform::GraphicsApi renderer = m_config.renderer.value_or(m_requestedRenderer);
@@ -674,7 +695,9 @@ bool Engine::openWindow() {
     // The script's theme now, so the title bar has its colors before the window first shows.
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
+    startup::mark("window set up (size, theme, title bar)");
     if (m_config.window.visible) m_window.show(); // else the host shows it
+    startup::mark("window shown");
     // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to. Noted
     // now: no frame sees the window at that size before it maximizes.
     m_normalSize = m_window.scaledSize();
@@ -762,6 +785,17 @@ bool Engine::step() {
     }
     capFrameRate();
     if (!background) checkScreenshotOption();
+    // The startup timeline's memory at rest: 3 s after the window opened (an animated page never idles).
+    if (startup::enabled() && !m_restReported && m_firstFramePresented &&
+        std::chrono::steady_clock::now() - m_openedAt >= std::chrono::seconds{3}) {
+        m_restReported = true;
+        const MemoryStats stats = memoryStats(m_state);
+        const auto mb = [](std::size_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+        startup::reportMemory("at rest", std::format("of them the font atlas {:.1f} MB, the Lua heap {:.1f} MB, "
+                                                     "{} images {:.1f} MB, {} ImGui textures",
+                                                     mb(stats.fontAtlasBytes), mb(stats.luaHeapBytes),
+                                                     stats.imageEntries, mb(stats.imageBytes), stats.imguiTextures));
+    }
     double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
     if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
     if (!m_config.screenshot.empty() && !m_screenshotTaken) // woken for the screenshot's time
@@ -771,6 +805,9 @@ bool Engine::step() {
                               std::chrono::duration<double>(std::chrono::steady_clock::now() - m_openedAt).count()));
     // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
     wait = std::min(wait, m_images.secondsUntilIdleSweep());
+    if (startup::enabled() && !m_restReported) // woken for the timeline's memory at rest
+        wait = std::min(wait, std::max(0.05, 3.0 - std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                                                                 m_openedAt).count()));
     if (background) wait = std::numeric_limits<double>::infinity();
     wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
     // Again: what ran above (a post, a timer, a reload) may have asked to quit, and nothing would wake the loop for it.
@@ -961,7 +998,13 @@ void Engine::renderFrame() {
         const bool changed = size != m_presentedSize || dpiScale() != m_presentedScale;
         if (!changed || pass >= resizePasses || layout::staleCount() == stale) break;
     }
+    if (!m_firstFramePresented) startup::mark("first frame built (layout, render)");
     m_window.present();
+    if (!m_firstFramePresented) {
+        m_firstFramePresented = true;
+        startup::mark("first frame presented");
+        startup::report();
+    }
     m_presentedSize = size;
     m_presentedScale = dpiScale();
     m_images.collect(); // textures the backend destroyed while drawing this frame
@@ -1266,6 +1309,10 @@ void Engine::reloadNow() {
             // Lua comes from the resources: `require "imlui"` is imlui:/imlui.lua, components are found next to the
             // entry script.
             luaui::registerResources(state, m_config.resources, loadedNames.get());
+            startup::mark("Lua state, libraries, natives");
+            if (startup::enabled() && lua::loadbuffer(state, "require('imlui')", "=imlui.startup") == lua::ok &&
+                luaui::safeCall(state, 0, 0))
+                startup::mark("imlui.lua (the DSL)");
 
             constexpr std::string_view boot =
                 R"(local ui = require("imlui"); return ui.__load(...), ui.__tick, ui.__overlays)";

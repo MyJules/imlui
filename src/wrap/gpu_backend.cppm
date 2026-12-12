@@ -15,6 +15,7 @@ export module imlui.platform.gpu_backend;
 import std;
 
 import imlui.log;
+import imlui.platform.startup;
 import imlui.platform.gpu_texture_uploads;
 import imlui.platform.graphics_api;
 import imlui.platform.render_backend;
@@ -26,6 +27,15 @@ public:
     /// A device for `requested` (GraphicsApi::Gpu: the driver SDL picks, Direct3D 12 first on Windows), or null (and
     /// a warning logged) when SDL has no such driver or the GPU can't run it.
     [[nodiscard]] static std::unique_ptr<GpuBackend> create(GraphicsApi requested);
+    /// create(requested), started on another thread for the window to open with once the program has loaded, which it
+    /// does meanwhile: the device is most of a window's opening time (about 0.25 s on Direct3D 12). Direct3D 12 only,
+    /// whose creation touches nothing of SDL's video state (Vulkan's loads its library into it); for another API, or
+    /// on another platform, the future is invalid (nothing started). SDL's video must be initialized.
+    struct Background {
+        std::unique_ptr<GpuBackend> backend; ///< null: no device (logged)
+        double startedMs = 0, finishedMs = 0; ///< on the startup timeline (imlui.platform.startup)
+    };
+    [[nodiscard]] static std::future<Background> createInBackground(GraphicsApi requested);
 
     ~GpuBackend() override;
     GpuBackend(const GpuBackend&) = delete;
@@ -195,6 +205,7 @@ int vulkanMaxTextureSize(std::string_view name) {
 
 std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
     SDL_GPUDevice* device = createDevice(requested);
+    startup::mark("GPU device");
     return device ? std::unique_ptr<GpuBackend>{new GpuBackend{device}} : nullptr;
 }
 
@@ -247,6 +258,28 @@ SDL_GPUDevice* GpuBackend::createDevice(GraphicsApi requested, bool again) {
     return device;
 }
 
+std::future<GpuBackend::Background> GpuBackend::createInBackground(GraphicsApi requested) {
+#if defined(_WIN32)
+    // A driver named in SDL_HINT_GPU_DRIVER wins over the one asked for: it could be Vulkan.
+    if (requested != GraphicsApi::Direct3D12 || SDL_GetHint(SDL_HINT_GPU_DRIVER)) return {};
+    return std::async(std::launch::async, [] {
+        Background made;
+        made.startedMs = startup::now();
+        // Not create(): the startup timeline is the main thread's (the window marks this when it takes the device).
+        if (SDL_GPUDevice* device = createDevice(GraphicsApi::Direct3D12))
+            made.backend = std::unique_ptr<GpuBackend>{new GpuBackend{device}};
+        made.finishedMs = startup::now();
+        // What SDL keeps for this thread (its error message: "Failed loading WinPixEventRuntime.dll"): SDL frees it only
+        // for the threads it made itself.
+        SDL_CleanupTLS();
+        return made;
+    });
+#else
+    (void)requested;
+    return {};
+#endif
+}
+
 GpuBackend::GpuBackend(SDL_GPUDevice* device) : m_device{device} { readInfo(); }
 
 GpuBackend::~GpuBackend() {
@@ -280,7 +313,9 @@ SDL_WindowFlags GpuBackend::prepareWindow() {
 }
 
 bool GpuBackend::attach(SDL_Window* window, bool vsync) {
-    if (!SDL_ClaimWindowForGPUDevice(m_device, window)) {
+    const bool claimed = SDL_ClaimWindowForGPUDevice(m_device, window);
+    startup::mark("swapchain (SDL_ClaimWindowForGPUDevice)");
+    if (!claimed) {
         log::write(log::Level::Warn, std::format("SDL_ClaimWindowForGPUDevice: {}", SDL_GetError()), "sdl");
         return false;
     }
@@ -300,6 +335,7 @@ bool GpuBackend::attach(SDL_Window* window, bool vsync) {
     info.PresentMode = presentMode(false);
     m_platformReady = ImGui_ImplSDL3_InitForSDLGPU(window);
     m_rendererReady = m_platformReady && ImGui_ImplSDLGPU3_Init(&info);
+    startup::mark("ImGui's SDL_GPU backend");
     if (!m_rendererReady) {
         log::warn("the ImGui SDL_GPU backends didn't start");
         detach();
