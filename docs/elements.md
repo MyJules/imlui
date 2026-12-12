@@ -2296,7 +2296,11 @@ A Material exposed dropdown menu: a text-field look, with the menu anchored belo
 
 ### ColorPicker
 
-A swatch with the hex value. Clicking it opens a picker popup with a hue bar and a hex field.
+A swatch with the hex value. Clicking it opens a picker popup with a hue bar and a hex field. Part of the
+`colorpicker` [feature](getting-started.md#optional-features): a program has it when its build names
+`FEATURES colorpicker`; elsewhere `ColorPicker` raises "the colorpicker feature isn't linked". Each skin draws it with
+its color field look (Material's, Fluent's, or for a skin without one the neutral look: the skin's own text field
+showing the hex value with the swatch at its end; [Feature looks](extending.md#feature-looks)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2315,7 +2319,13 @@ may be left out there (the field holds hex digits only), unlike in a color spec.
 
 ### DatePicker
 
-A text field for a date that opens a calendar: Material's docked date picker, or Fluent's `DatePicker`.
+A text field for a date that opens a calendar: Material's docked date picker, or Fluent's `DatePicker`. Part of the
+`calendar` [feature](getting-started.md#optional-features) with `Calendar` and `TimePicker`: a program has them when
+its build names `FEATURES calendar`; elsewhere each raises "the calendar feature isn't linked" (`dateLocale()` is the
+core's and works without it). Each skin draws the calendar and the popups with its calendar look (Material's,
+Fluent's, or for a skin without one the neutral look: the calendar drawn in the theme's colors with the skin's radius
+and focus ring, a day taken at once, the time list the skin's own menu; [Feature looks](extending.md#feature-looks)).
+Under the neutral look the field has no icon and isn't typed in: the whole field opens the popup.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2370,12 +2380,13 @@ Fluent's days are 44dp instead of 28dp. The looks are in [Theming](theming.md#th
 **In UI tests** its parts have names for [`rectOf`](lua-api.md#element-ids) and [`part`](ui-tests.md#finding-elements): `"open"` (the field's icon);
 each day as its date (`"2026-12-24"`), month (`"2026-12"`) and year (`"2026"`); `"previous"`, `"next"`,
 `"previousYear"`, `"nextYear"`; the headings `"month"` and `"year"` (Material), `"title"` and `"year"` (Fluent); `"ok"`,
-`"cancel"` (Material), `"today"` (Fluent) and `"clear"`.
+`"cancel"` (Material), `"today"` (Fluent) and `"clear"`. The neutral look has `"previous"`, `"title"`, `"next"` and
+`"clear"` (a time list's rows as their time, `"14:30"`, under every look that lists them).
 
 ### Calendar
 
-A month's days in the layout, to pick a date: what a `DatePicker` shows in its popup, with its keys and parts. A click
-picks in both designs. It shows the date's month, else today's. It draws no background: put it in a `Card` for one.
+A month's days in the layout, to pick a date: what a `DatePicker` shows in its popup, with its keys and parts
+(`FEATURES calendar`, as [`DatePicker`](#datepicker)). A click picks in both designs. It shows the date's month, else today's. It draws no background: put it in a `Card` for one.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2397,8 +2408,8 @@ Card { Calendar { date = bind(s, "day"), locale = { firstDayOfWeek = "monday" },
 
 ### TimePicker
 
-A text field for a time of day. It opens Material's time input (a box for the hour and one for the minute, AM and PM) or
-Fluent's list of times (v9's `TimePicker`).
+A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepicker)). It opens Material's time input
+(a box for the hour and one for the minute, AM and PM) or Fluent's list of times (v9's `TimePicker`).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

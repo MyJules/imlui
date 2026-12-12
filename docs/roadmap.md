@@ -277,12 +277,19 @@ Three findings, in the order the work goes:
    "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Feature looks are done, with the charts as the pilot (`Plot` and its
    Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
    feature tokens, the kit's FeatureLooks check and `REQUIRE_OWN`; [Feature looks](extending.md#feature-looks)).
-   Next: the other features of the first round, after step 1, each moved as the charts were (the recipe in
-   [Feature looks](extending.md#feature-looks)). Open: the shared *selected* and *hover* fills the decision lists for
-   neutral looks are not tokens yet (the charts' neutral look needs neither): they come with the first neutral look
-   that does (a calendar's day cells, a table's rows), as color tokens resolved against the theme's scheme, which the
-   shared tokens can't be today (`designTokens()` has no scheme), and under names that don't clash with Material's
-   own `hoverOpacity`.
+   The calendar (`Calendar`, `DatePicker`, `TimePicker`: `FEATURES calendar`) and the color picker (`ColorPicker`:
+   `FEATURES colorpicker`) followed, their Material and Fluent looks thin adapters over the skins' drawing functions
+   (which stay in the skins, unreferenced without the feature); the date model and `dateLocale()` stay in the core.
+   Their neutral looks take no new tokens: the selected day is `primary`, hover and press an `onSurface` overlay (the
+   scheme's roles, which every design has), the corners `controlRadius`. They don't draw a day as the skin's button,
+   as the decision above has it: a day is an item of the shared calendar logic (`widgets::dayButton`, one tab stop for
+   the grid, the arrows moving a focused day), which a skin's button, a tab stop of its own, would break; the header,
+   the popups and the fields are the skin's (`focusRing`, `beginAnchoredMenu`/`menuItem` for the time list,
+   `textField` for the color field). Next: the other features of the first round, after step 1, each moved as the
+   charts were (the recipe in [Feature looks](extending.md#feature-looks)). Open: the shared *selected* and *hover*
+   fills as tokens, if a neutral look needs more than the scheme's roles (a table's rows), as color tokens resolved
+   against the theme's scheme, which the shared tokens can't be today (`designTokens()` has no scheme), and under
+   names that don't clash with Material's own `hoverOpacity`.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
    Android and the web.
 

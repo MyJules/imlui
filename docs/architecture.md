@@ -2005,7 +2005,7 @@ Elements don't draw their controls themselves. They call the **active skin**: `s
 | Buttons | `button`/`buttonSize`, `iconButton`/`iconButtonSize` |
 | Selection | `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize` |
 | Ranges | `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize`, `refreshIndicator`/`refreshIndicatorSize` (a ScrollView's pull to refresh) |
-| Inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize`, `calendar`/`calendarSize`, `datePopup`, `timePopup` (a date or time field is a `textField` with an `opener` and `pickerChrome()`'s icon) |
+| Inputs | `textField`/`textFieldSize` (with an `opener`: a date or time field, whose calendar and time list are the `calendar` feature's look), `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize` (the color field is the `colorpicker` feature's look) |
 | Lists and menus | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem` (`MenuItemOptions`), `beginMenu`/`endMenu` (menu-bar menus and submenus), `beginSplitMenu` (a `split` submenu's row, `SplitMenuResult`; `endMenu` after it), `beginAnchoredMenu`/`endAnchoredMenu` (a `menu` prop's dropdown) |
 | Navigation | `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `navigationBarSize` (the NavigationBar's container), `beginModalDrawer`/`endModalDrawer` |
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
@@ -2053,7 +2053,8 @@ behind it for the call (a `NestedScope` in its private part, calling its virtual
 tokens. So a skin that overrides `iconButton` restyles the spin box's steppers too, with the same IDs (`##dec`,
 `##inc`, `##snack_close`, `##it`, `##hex`), and under Material nothing changes. An `md::` composite called outside a
 skin's forward nests Material's controls. A skin can still override a composite whole: `FluentSkin` draws its own
-`snackbar`, `spinBox`, `dropdown` and `colorField`, which call its controls directly.
+`snackbar`, `spinBox` and `dropdown`, which call its controls directly. The features' Material looks push the same
+scopes for the `md::` composites they call (a date popup's actions, a color field's hex box), with the active skin.
 
 **Modules.** `imlui.skin.base` holds the class, `imlui.skin.registry` the active skin and the registry (it registers the
 add-on skins the program links), `imlui.skin.linked` the list of those add-ons; `imlui.skin` exports the three. The
@@ -2472,7 +2473,7 @@ cleanly:
 | Group | Skin functions |
 |---|---|
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize`, `refreshIndicator`/`refreshIndicatorSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
-| (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize` (the module `inputs`), `calendar`/`calendarSize`, `datePopup`, `timePopup` (the module `calendar`) |
+| (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize` (the module `inputs`; its `fluent::colorField` and the module `calendar` are drawn by the `colorpicker` and `calendar` features' Fluent looks) |
 | (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`, `tableHeaderCell`, `tableCell`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
 | (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
 
@@ -2507,7 +2508,7 @@ cleanly:
      switch knob), never ImDrawList's own shapes.
    - Return what the `Skin` function returns (clicked, changed).
    - Keep per-control state in ImGui (keyed by the item ID), not in statics.
-4. **Composites** (`spinBox`, `dropdown`, `colorField`, `snackbar`, menus with their items, a dialog's buttons) are
+4. **Composites** (`spinBox`, `dropdown`, `snackbar`, menus with their items, a dialog's buttons) are
    drawn whole by the Fluent function.
    - Call the other Fluent functions (`fluent::button(look, ...)`, `fluent::iconButton`, `fluent::textField`),
      importing their family modules (`imlui.skin.fluent.button`, `imlui.skin.fluent.icon_button`). Not another
@@ -2561,8 +2562,8 @@ cleanly:
 A **feature** is one of imlui's larger parts that a program links only when it names it: `FEATURES notifications` in
 `imlui_add_app`, or `imlui_set_features(<target> notifications)`. Features are explicit: a program with no
 `FEATURES` has the core alone, which is not an error. It is the add-on pattern of the skins and icon packs ([Add-on
-skins](#add-on-skins)), with Lua functions on top. imlui has two, `notifications` and `charts` (the `Plot` element and its looks); the
-[roadmap](roadmap.md) lists the next.
+skins](#add-on-skins)), with Lua functions on top. imlui has four, `notifications`, `charts` (the `Plot` element and its looks), `calendar` (`Calendar`, `DatePicker`,
+`TimePicker` and their looks) and `colorpicker` (`ColorPicker` and its looks); the [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -2628,7 +2629,8 @@ See [Development](development.md#testing).
 each program's types after the built-ins (`registerLinkedFeatureTypes`, called by the Engine and the headless
 harness), so the generated LuaLS `types.lua` lists them only for a program that links the feature; its Lua part
 defines the DSL names (`ui.Plot = ui.element("Plot")`), and its `NAMES` (`imlui_feature(charts ... NAMES Plot)`) make each a "not linked"
-stub elsewhere. `charts` is the first: `Plot` moved out of the built-ins into `src/imlui/features/charts/`.
+stub elsewhere. `charts` is the first: `Plot` moved out of the built-ins into `src/imlui/features/charts/`; the
+`calendar` and `colorpicker` features followed (`src/imlui/features/calendar/`, `src/imlui/features/colorpicker/`).
 
 **Looks.** A feature with controls draws them through a skin interface of its own, a *look* (a `FeatureLook`
 subclass: `charts::ChartLook` with `chart`, `chartSize`, `drawOutset` and `tokenDefaults`), never through `Skin`, so
@@ -2658,6 +2660,27 @@ A look's **tokens** are the feature's (`LinkedFeature::tokens`: `charts.lineWidt
 design's `tokens` take them, `tokensOf()` lists them, and a look resolves them over its own `tokenDefaults(theme)`
 (`resolveFeatureTokens`, cached per theme generation). A token named `<feature>.<name>` of a feature the program
 doesn't link is ignored with a one-time warning (a design shared with a program that has it).
+
+**The calendar and the color picker.** `calendar::CalendarLook` has `calendar`/`calendarSize`, `datePopup`, `timePopup`,
+`pickerChrome` (a field's icons) and `drawOutset`; `colorpicker::ColorFieldLook` has `colorField`/`colorFieldSize` and
+`drawOutset`. Their Material and Fluent looks are adapters: the drawing stays in the skins (`md::calendar`,
+`md::datePopup`, `md::timePopup`, `md::colorField`; `fluent::calendar`, ..., `fluent::colorField`) as plain functions
+nothing else calls, so a release program without the feature drops them with the rest of its unreferenced code. What a
+calendar does under every look stays in the core too: the date model (`imlui.calendar`, which Lua's `dateLocale()`
+and the OS's date preferences use), the calendar's state, options and results (`imlui.controls`), and the shared logic
+(`imlui.widgets.calendar_view`, `imlui.widgets.color_field`). Their neutral looks add no theme tokens: they draw
+with the scheme's roles (`primary` for the selected day, `onSurface` overlays for hover and press), the skin's
+`controlRadius`, `overlayRadius` and `strokeWidth`, and the skin's own `textField`, `beginAnchoredMenu`, `menuItem`
+and `focusRing`. A skin token only a feature's look draws (Fluent's `brandBackgroundInverted*`, the calendar's) names
+the feature (`TokenSpec::feature`), so the skin test kit checks it where the feature is linked.
+
+The calendar's modules (namespace `imlui::calendar`, the date model's): `imlui.features.calendar.look` (`CalendarLook`,
+`PickerChrome`), `.neutral` (`NeutralCalendarLook`, `calendarLook()`), the elements `.calendar_element` (`Calendar`),
+`.date_picker`, `.time_picker` and what they share, `.picker_field` (`PickerField`: the typed text until it is taken or
+rejected, the popup, the focus after it), `.date_props` (`date`, `min`, `max`, `dateEnabled`) and `.picker_locale`
+(their `locale` over the app's), `.looks.material`, `.looks.fluent`, `.linked`. The color picker's (namespace
+`imlui::colorpicker`): `imlui.features.colorpicker.look` (`ColorFieldLook`), `.neutral` (`NeutralColorFieldLook`,
+`colorFieldLook()`), `.color_picker` (`ColorPicker`), `.looks.material`, `.looks.fluent`, `.linked`.
 
 The skin test kit draws each linked feature's controls (`LinkedFeature::controls`, each with its look's outset) in
 every drawing check, puts a sample of its elements (`LinkedFeature::sampleElements`) on the SkinSwitch page, and its
@@ -2942,9 +2965,9 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.nested_controls` | `NestedControls`: the controls an `md::` composite draws inside (`iconButton`/`iconButtonSize`, `textField`, `menuItem`, `beginAnchoredMenu`/`endAnchoredMenu`; the bodies are the `md::` widgets), `current()` (the innermost `push()`'s, else Material's), `push`/`pop`: `MaterialSkin` pushes itself around its forwards to the composites ([Skins](#skins)) |
 | `imlui.skin.material.dropdown` | `dropdown`, `dropdownSize` |
 | `imlui.skin.material.spin_box` | `spinBox`, `spinBoxSize` |
-| `imlui.skin.material.color_field` | `colorField`, `colorFieldSize` (swatch and picker popup) |
-| `imlui.skin.material.calendar` | `calendar`, `calendarSize`, `datePopup`: Material's docked date picker; `beginPickerPopup`/`endPickerPopup` and `pickerActions` (Clear, Cancel, OK), shared with `time_popup` |
-| `imlui.skin.material.time_popup` | `timePopup`: Material's time input |
+| `imlui.skin.material.color_field` | The colorpicker feature's Material look draws with it: `colorField`, `colorFieldSize` (swatch and picker popup) |
+| `imlui.skin.material.calendar` | The calendar feature's Material look draws with it: `calendar`, `calendarSize`, `datePopup`: Material's docked date picker; `beginPickerPopup`/`endPickerPopup` and `pickerActions` (Clear, Cancel, OK), shared with `time_popup` |
+| `imlui.skin.material.time_popup` | `timePopup`: Material's time input (the calendar feature's Material look) |
 | `imlui.skin.material.tabs` | `tabs`, `tabsSize` |
 | `imlui.skin.material.navigation` | Navigation destinations: `navigationItem` (drawer), `navigationBarItem`, `navigationRailItem`; `navigationBarSize` (the bar's 80dp) |
 | `imlui.skin.material.bottom_sheet` | `beginBottomSheet` (the sheet's look over `widgets::beginBottomSheetWindow`) |
@@ -2992,7 +3015,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.fluent.caption_buttons` | Fluent's TitleBar (group C): `fluent::titleBarChrome` (a 32dp bar), `captionButton` (Windows 11's caption buttons, the glyphs drawn as lines), `captionButtonWidth`, `captionGlyph`, `captionCloseRed` |
 | `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
 | `imlui.skin.fluent.inputs` | Fluent's inputs (group B, v9's Field with an Input, Textarea, SpinButton or Dropdown): `fluent::textField`, `spinBox`, `dropdown`, `colorField` and their sizes; `headerHeight`, `descriptionHeight`, `flyoutRowHeight`, `spinButtonWidth`, the focus underline (`underlineProgress`, `underlineSpan`, `underlineGrowSeconds`, `underlineShrinkSeconds`) and the Fluent constants without a token (`innerButtonMargin`, `flyoutGap`, `listboxPadding`, `listboxRowGap`, `swatchInset`, `pickerPadding`, `pickerWidth`). The combo box and the color field open `common`'s flyout; privately, the listbox rows (`listboxRow`: v9's Option) and the spin buttons |
-| `imlui.skin.fluent.calendar` | `fluent::calendar`, `calendarSize`, `datePopup` (v9's Calendar and DatePicker), `timePopup` (v9's TimePicker), `defaultTimeStep` |
+| `imlui.skin.fluent.calendar` | The calendar feature's Fluent look draws with it: `fluent::calendar`, `calendarSize`, `datePopup` (v9's Calendar and DatePicker), `timePopup` (v9's TimePicker), `defaultTimeStep` |
 | `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (Fluent 2's AccordionHeader) |
 | `imlui.skin.fluent.menu` | `fluent::menuItem`, `beginMenu`/`endMenu` (a submenu's row drawn over ImGui's invisible BeginMenu item), `beginSplitMenu` (v9's MenuSplitGroup), `beginAnchoredMenu`/`endAnchoredMenu` (Fluent 2's Menu), `menuRowHeight`, `menuRowColors` (+ `MenuRowColors`), `menuRowGap`, `menuRowInsetX`, `menuPaddingY`, `menuMinWidth`, `menuCheckSize`, `menuCheckGap`, `menuSplitTriggerWidth`, `menuRowHeightWithSubText` |
 | `imlui.skin.fluent.tabs` | `fluent::tabs`, `tabsSize`: Fluent 2's TabList, primary its `transparent` appearance, secondary its `subtle` one; `tabColors` (+ `TabColors`), `tabSelectedStyle`, `tabIndicatorThickness`, `tabIndicatorInset`, `tabPaddingX` |
@@ -3065,7 +3088,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.sort_key` | `SortKey` (a row's value, made comparable) and `compareKeys`: the order a `Table` sorts by |
 | `imlui.ui.drag_drop` | `DragDrop`: the common drag and drop props (`dragValue`, `onDropped`, ...), see [How the common props work](#how-the-common-props-work): `beginFrame`, `track`, `finishFrame`, its distances and times (`startDp`, `touchHoldSeconds`, `scrollEdgeDp`, `scrollSpeedDp`) |
 | `imlui.ui.tracked_states` | `TrackedStates`: writes an opt-in two-way bool the renderer keeps (`hovered`, `pressed`, `dropHovered`, `dragging`) when it changes, also for function bindings |
-| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `date_picker`, `calendar`, `time_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; `picker_field` (`PickerField`: what `DatePicker` and `TimePicker` extend, the typed text until it is taken or rejected, the popup, the focus after it), `date_props` (`date`, `min`, `max`, `dateEnabled` of `DatePicker` and `Calendar`), `picker_locale` (their `locale` over the app's); and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
+| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
 
