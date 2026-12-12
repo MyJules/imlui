@@ -28,6 +28,8 @@ void drawKitTabs(const FeatureControlArgs& a) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const DockLook& look = dockLook();
+    ImGui::PushID(a.label); // the tabs' animation keys: the kit's own, not another control's
+    ImGui::PushID("dockTabs");
     for (int state = 0; state < 32; ++state) {
         const ImVec2 at{p.x + static_cast<float>(state % 4) * (w + gap),
                         p.y + static_cast<float>(state / 4) * (h + gap)};
@@ -49,6 +51,8 @@ void drawKitTabs(const FeatureControlArgs& a) {
         tab.closeMax = {at.x + 132.0f, at.y + 24.0f};
         look.tab(dl, tab);
     }
+    ImGui::PopID();
+    ImGui::PopID();
     ImGui::Dummy({4.0f * (w + gap), 8.0f * (h + gap)});
 }
 

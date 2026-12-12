@@ -21,36 +21,23 @@ namespace imlui::table {
 
 namespace {
 
-/// The kit's table: two columns `width` wide (the available width when 0), a header (the second column sorted, its
-/// arrow down when `on`) and two rows, the second in the selected row's colours.
+/// The kit's table cells, as a column of one group: a header cell and a sorted one (its arrow down when `on`), a body
+/// cell, centered, and one in the selected row's text color at the end of the room. Outside an ImGui table, as the
+/// looks draw them (a table's state would carry over from one kit run to the next); the group spans the room, which
+/// the cells' text is placed across.
 void drawKitTable(const FeatureControlArgs& a) {
     const TableLook& look = tableLook();
     const TableChrome chrome = look.chrome();
     const float rowH = chrome.rowHeight > 0.0f ? chrome.rowHeight : chrome.headerHeight;
-    const ImVec2 size{a.width, (chrome.headerHeight + 2.0f * rowH) + 4.0f};
+    const float room = std::max(1.0f, ImGui::GetContentRegionAvail().x); // what the cells place their text across
     ImGui::PushID(a.label);
-    if (ImGui::BeginTable("##kitTable", 2, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchSame, size)) {
-        ImGui::TableSetupColumn("Name");
-        ImGui::TableSetupColumn("Size");
-        ImGui::TableNextRow(ImGuiTableRowFlags_Headers, chrome.headerHeight);
-        ImGui::TableNextColumn();
-        look.headerCell("Name", chrome.headerHeight, {});
-        ImGui::TableNextColumn();
-        look.headerCell("Size", chrome.headerHeight, {.align = 1.0f, .descending = a.on});
-        for (int row = 0; row < 2; ++row) {
-            const bool selected = row == 1;
-            ImGui::TableNextRow(ImGuiTableRowFlags_None, rowH);
-            if (selected) {
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::ColorConvertFloat4ToU32(chrome.header.vec4()));
-            }
-            const std::optional<Color> color = selected ? std::optional{chrome.selectedText} : std::nullopt;
-            ImGui::TableNextColumn();
-            look.cell(selected ? "beta" : "alpha", rowH, color, 0.0f);
-            ImGui::TableNextColumn();
-            look.cell(selected ? "2" : "1", rowH, color, 1.0f);
-        }
-        ImGui::EndTable();
-    }
+    ImGui::BeginGroup();
+    look.headerCell("Name", chrome.headerHeight, {});
+    look.headerCell("Size", chrome.headerHeight, {.align = 1.0f, .descending = a.on});
+    look.cell("alpha", rowH, std::nullopt, 0.5f);
+    look.cell("2", rowH, chrome.selectedText, 1.0f);
+    ImGui::Dummy({room, 0.0f});
+    ImGui::EndGroup();
     ImGui::PopID();
 }
 
