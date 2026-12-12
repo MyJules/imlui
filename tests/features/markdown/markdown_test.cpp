@@ -85,7 +85,7 @@ TEST(MarkdownTest, LeavesTheRestAsTyped) {
                              "[a\n\nb](c)"})
         EXPECT_EQ(show(text), text);
     EXPECT_EQ(show("[a [b](c) d](e)"), "[a {l=c:b} d](e)"); // no link in a link
-    EXPECT_EQ(show(std::string{"[a]("} + std::string(text::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
+    EXPECT_EQ(show(std::string{"[a]("} + std::string(markdown::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
 }
 
 TEST(MarkdownTest, MergesPartsThatLookTheSame) {
@@ -133,9 +133,9 @@ TEST(MarkdownTest, RandomMarkupNeverLosesText) {
 
 // Linked, the feature is the core's parser: a Text's `format = "markdown"` draws the spans, the markup gone.
 TEST(MarkdownTest, ATextReadsItOnceLinked) {
-    EXPECT_NE(text::markdownParser(), nullptr);
     luaui::clearErrors();
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    EXPECT_NE(text::markdownParser(), nullptr);
     ASSERT_EQ(h.run(R"(root = Column { Text { id = "t", "**bold** and `code`", format = "markdown", selectable = true } })"),
               "");
     h.renderFrame("root");

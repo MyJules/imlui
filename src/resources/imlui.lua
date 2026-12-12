@@ -127,11 +127,15 @@ runPart("scripts")
 -------------------------------------------------------------------------------
 
 -- The features the program links (imlui_add_app's FEATURES; native.features(), absent from a stand-in `imlui.native`:
--- none), each with its part, imlui:/imlui/_features/<name>.lua in the feature's own files, run like the core's parts
--- (with ui and dsl, after them, in the build's order) to add its functions to ui. What the parts share for them:
--- dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and the record functions.
-local linkedFeatures = native.features and native.features() or {}
-for _, name in ipairs(linkedFeatures) do runModule("imlui._features." .. name) end
+-- none), each with files with its part, imlui:/imlui/_features/<name>.lua, run like the core's parts (with ui and dsl,
+-- after them, in the build's order) to add its functions to ui; a feature without files (C++ alone) has none. What the
+-- parts share for them: dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and the
+-- record functions.
+local linkedFeatures, featureParts = {}, {}
+if native.features then linkedFeatures, featureParts = native.features() end
+for _, name in ipairs(linkedFeatures) do
+    if featureParts[name] then runModule("imlui._features." .. name) end
+end
 
 --- features() -> { name, ... }: the optional features this program links, in its build's order (a new table each call).
 function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, {}) end

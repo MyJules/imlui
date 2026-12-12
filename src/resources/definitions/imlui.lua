@@ -1172,7 +1172,7 @@ function culling() end
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
 ---@field reportError fun(message: string)
 ---@field memoryStats fun(): imlui.MemoryStats Tooling: what the app holds now (process memory, ImGui, elements, Lua, images, every registered cache). Walks a few tables: a few calls a second, not per element.
----@field features fun(): string[] Backs `features()`: the linked features' names.
+---@field features fun(): string[], table<string, true> Backs `features()`: the linked features' names (and those with a Lua part).
 ---@field featureNames fun(): table<string, string> Every feature declared in the build (imlui_feature's NAMES, linked or not): its Lua names, each to its feature's name. The prelude's stubs for the unlinked ones.
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).

@@ -27,7 +27,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             at = input.find(c, at);
             check(at++ != std::string_view::npos);
         }
-        check(s.link.size() <= imlui::text::maxLinkTarget && input.contains(s.link));
+        check(s.link.size() <= imlui::markdown::maxLinkTarget && input.contains(s.link));
     }
     for (imlui::text::TextSpan& s : spans)
         s.text.clear();
