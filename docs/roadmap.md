@@ -288,7 +288,11 @@ Three findings, in the order the work goes:
    Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
    feature tokens, the kit's FeatureLooks check and `REQUIRE_OWN`; [Feature looks](extending.md#feature-looks)).
    Audio's engine is done too, on miniaudio: the decoders, the mixer, `playSound` and the output devices ([Audio
-   feature](architecture.md#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)).
+   feature](architecture.md#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)), and the `AudioPlayer`
+   element ([AudioPlayer](elements.md#audioplayer)): `playing` and `position` two-way (a write seeks), `duration`,
+   `onEnded`, frames asked for only while it plays, and with `controls = true` a transport composed of the skin's icon
+   button and slider, so the feature needs no look (its play and pause glyphs are drawn: a skin draws only the icons
+   it lists).
    The file dialogs and inline Markdown moved too, neither with controls: `filedialogs` (`pickFile` and the others,
    `readFile`, `writeFile`, their browser JavaScript; 96 KB of `imlui_smoke_host`, `clang-ship`, SDL's dialog code
    with it, which a program without the feature drops by itself, so `SDL_DIALOG` stays on) and `markdown` (the parser
@@ -301,8 +305,7 @@ Three findings, in the order the work goes:
    as the decision above has it: a day is an item of the shared calendar logic (`widgets::dayButton`, one tab stop for
    the grid, the arrows moving a focused day), which a skin's button, a tab stop of its own, would break; the header,
    the popups and the fields are the skin's (`focusRing`, `beginAnchoredMenu`/`menuItem` for the time list,
-   `textField` for the color field). Then `Table`/`TreeNode` and docking (above). Next: the `AudioPlayer` element,
-   input devices and capture; each moved as the charts were (the recipe in [Feature looks](extending.md#feature-looks)). Open:
+   `textField` for the color field). Then `Table`/`TreeNode` and docking (above). Next: input devices and capture; each moved as the charts were (the recipe in [Feature looks](extending.md#feature-looks)). Open:
    the shared *selected* and *hover* fills as tokens, if a neutral look needs more than the scheme's roles (a table's
    rows), as color tokens resolved against the theme's scheme, which the shared tokens can't be today (`designTokens()`
    has no scheme), and under names that don't clash with Material's own `hoverOpacity`. 4. **Later, maybe.** A small

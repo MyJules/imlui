@@ -141,6 +141,26 @@ function ui.preloadSound(name, opts)
     soundFor(name, stream, callerScript(name), 2)
 end
 
+--- AudioPlayer { source = "music/track.ogg", ... }: a sound as an element (src/imlui/features/audio/player.cppm).
+--- `source` is a resource name; a relative one resolves (in C++, when it changes, so bindings work too) against the
+--- folder of the script that created the player, stored as `__base`, through the loader below.
+local player = ui.element("AudioPlayer")
+local function playerIn(props, script)
+    if type(props) ~= "table" then props = { props } end
+    props.__base = script
+    return player(props)
+end
+function ui.AudioPlayer(props) return playerIn(props, callerScript(nil)) end
+-- In a script loaded as a resource, bound to it (tail calls included: `return AudioPlayer { ... }` in a component).
+dsl.scriptBound.AudioPlayer = function(script) return function(props) return playerIn(props, script) end end
+
+-- What AudioPlayer loads its source with: the sound id, shared with playSound's, or nil and why.
+native.audioPlayerLoader(function(base, name, stream)
+    local ok, id = pcall(soundFor, name, stream, base, -1)
+    if ok then return id end
+    return nil, id
+end)
+
 -- ui.audio: the master volume, the output devices.
 local audio = {}
 

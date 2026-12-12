@@ -1,20 +1,28 @@
 // The audio feature, alone (imlui_add_feature_tests: the core and this feature, no other): the decoders on tiny files
 // (data/, a quarter second of a 440 Hz tone at 22050 Hz, mono, in each format), the mixer on synthetic sources
 // (gain, pan, sums and the clamp, fades, stop with a fade, loop, pause, seek, the hold, the end reports),
-// the service offline, the Lua functions (playSound and its handles, preloadSound, ui.audio) in the headless harness,
-// and a real device on miniaudio's null backend.
+// the service offline, the Lua functions (playSound and its handles, preloadSound, ui.audio) and the AudioPlayer element
+// in the headless harness, and a real device on miniaudio's null backend.
 #include <gtest/gtest.h>
 
 import std;
 
+import imgui;
 import imlui.features.audio.decoders;
 import imlui.features.audio.mixer;
+import imlui.features.audio.player;
 import imlui.features.audio.service;
+import imlui.features.audio.transport;
+import imlui.features.linked;
 import imlui.lua.errors;
 import imlui.resources;
 import imlui.resources.directory_mount;
+import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
+import imlui.skin;
 import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
+import imlui.ui.elements.slider;
 
 using namespace imlui;
 using namespace imlui::audio;
@@ -455,6 +463,7 @@ namespace {
 
 class LuaAudioTest : public ServiceTest {
 protected:
+    LuaAudioTest() { m_h.registerType<test::LastItemProbe>("Last"); }
     void SetUp() override {
         ServiceTest::SetUp();
         luaui::clearErrors();
@@ -469,6 +478,7 @@ protected:
     void check(std::string_view condition) {
         EXPECT_EQ(m_h.run(std::format("assert({0}, [[failed: {0}]])", condition)), "") << condition;
     }
+    void frames(int n) { m_h.renderFrames("root", n); }
     /// The error `code` raises ("" when none).
     std::string error(std::string_view code) { return m_h.run(code); }
 
@@ -567,4 +577,238 @@ TEST_F(LuaAudioTest, DeviceChangesCallTheHandlers) {
            stop = onAudioDevicesChanged(function() n = n + 1 end))");
     m_h.renderFrame("root");
     check("n == 0");
+}
+
+// ----------------------------------------------------------------------------------------------------------- AudioPlayer
+
+TEST_F(LuaAudioTest, ThePlayersPropertiesFollowItsVoice) {
+    run(R"(p = AudioPlayer { "tone.wav" }
+           root = Column { p })");
+    frames(1);
+    check("p.playing == false and p.position == 0 and math.abs(p.duration - 0.25) < 0.01");
+    run("l = native.audioRenderOffline(480)");
+    check("l == 0"); // not playing yet
+    run("p.playing = true");
+    frames(1);
+    run("l1 = native.audioRenderOffline(4800)");
+    check("l1 > 0.02");
+    frames(6); // the position is read about 15 times a second
+    check("math.abs(p.position - 0.1) < 0.002");
+    run("p.volume = 0.5");
+    frames(1);
+    run("l2 = native.audioRenderOffline(480)");
+    check("math.abs(l2 / l1 - 0.5) < 0.05");
+    run("p:pause()");
+    frames(1);
+    check("p.playing == false");
+    run("l = native.audioRenderOffline(480)");
+    frames(6);
+    check("l == 0 and math.abs(p.position - 0.11) < 0.002"); // paused where it was
+    run("p.playing = true");
+    frames(1);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0");
+    run("p:stop()");
+    frames(1);
+    check("p.playing == false and p.position == 0");
+    run("l = native.audioRenderOffline(480)");
+    check("l == 0");
+}
+
+TEST_F(LuaAudioTest, SettingThePositionSeeks) {
+    run(R"(p = AudioPlayer { "tone.wav", stream = true }
+           root = Column { p })");
+    frames(1);
+    run("p.position = 0.2; p:play()"); // sought before it plays: it starts there
+    frames(1);
+    run("native.audioRenderOffline(480)");
+    frames(6);
+    check("math.abs(p.position - 0.21) < 0.002");
+    run("p.position = 0.05");
+    frames(6);
+    check("p.position == 0.05"); // the mixer hasn't applied it yet: the position asked for stays
+    run("native.audioRenderOffline(480)");
+    frames(6);
+    check("math.abs(p.position - 0.06) < 0.002");
+    run("p:pause(); p.position = 5");
+    frames(1);
+    check("p.position == p.duration"); // clamped, and written back
+    run("p.position = -1");
+    frames(1);
+    check("p.position == 0");
+}
+
+TEST_F(LuaAudioTest, ASliderBoundToThePlayerIsASeekBar) {
+    run(R"(p = AudioPlayer { "tone.wav" }
+           s = Slider { id = "s", value = bind(p, "position"), to = bind(p, "duration") }
+           root = Column { p, Last { id = "last", s } })");
+    const auto slider = [&] { return m_h.instance<Slider>("s"); };
+    frames(2);
+    ASSERT_NE(slider(), nullptr);
+    EXPECT_NEAR(slider()->to(), 0.25, 0.01);
+    EXPECT_EQ(slider()->value(), 0.0);
+    run("p:play()");
+    frames(1);
+    run("native.audioRenderOffline(4800)");
+    frames(6);
+    EXPECT_NEAR(slider()->value(), 0.1, 0.002);
+    // A click at 80% of the slider writes the player's position (two-way), which seeks there (about 0.2 s).
+    const test::LastItemProbe* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    m_h.click("root", last->min().x + last->size().x * 0.8f, last->center().y, 2);
+    run("native.audioRenderOffline(480)");
+    frames(6);
+    check("p.position > 0.17 and p.position < 0.24");
+    EXPECT_GT(slider()->value(), 0.17);
+}
+
+TEST_F(LuaAudioTest, ThePlayersPropertiesBindToState) {
+    run(R"(st = state { pos = 0, on = false }
+           p = AudioPlayer { "tone.wav", position = bind(st, "pos"), playing = bind(st, "on") }
+           root = Column { p })");
+    frames(2);
+    run("st.on = true");
+    frames(1);
+    run("native.audioRenderOffline(4800)");
+    frames(6);
+    check("math.abs(st.pos - 0.1) < 0.002");
+    run("st.pos = 0.2"); // the state seeks the player
+    frames(1);
+    run("native.audioRenderOffline(480)");
+    frames(6);
+    check("math.abs(st.pos - 0.21) < 0.002");
+    run("native.audioRenderOffline(48000)");
+    frames(6);
+    check("st.on == false and st.pos == 0"); // ended: written back through the bindings
+}
+
+TEST_F(LuaAudioTest, OnEndedAndAutoplay) {
+    run(R"(n = 0
+           p = AudioPlayer { "tone.ogg", autoplay = true, onEnded = function(self) n = n + 1; who = self end }
+           root = Column { p })");
+    frames(1);
+    check("p.playing == true");
+    run("native.audioRenderOffline(48000)");
+    frames(6);
+    check("n == 1 and who == p and p.playing == false and p.position == 0");
+    // Played again from the start; a looping one never ends.
+    run("p.loop = true; p:play()");
+    frames(1);
+    run("native.audioRenderOffline(48000)");
+    frames(6);
+    check("n == 1 and p.playing == true");
+    run("p.source = 'tone.wav'"); // a new source: the old sound stops, autoplay starts the new one, no onEnded
+    frames(1);
+    check("n == 1 and p.playing == true and math.abs(p.duration - 0.25) < 0.01");
+    run("p:stop()");
+    frames(1);
+    check("n == 1");
+}
+
+TEST_F(LuaAudioTest, AFunctionBoundPlayingStaysStoppedAfterTheEnd) {
+    run(R"(want = true
+           p = AudioPlayer { "tone.wav", playing = function() return want end }
+           root = Column { p })");
+    frames(1);
+    run("native.audioRenderOffline(48000)");
+    frames(6);
+    run("l = native.audioRenderOffline(480)"); // ended; the function still returns true, it doesn't start over
+    check("l == 0");
+    run("want = false");
+    frames(1);
+    run("want = true");
+    frames(1);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0");
+}
+
+TEST_F(LuaAudioTest, APlayerRemovedMidPlayStops) {
+    run(R"(s = state { count = 2 }
+           root = Column { Repeater { model = function() return s.count end, delegate = function(i)
+               return AudioPlayer { "tone.wav", loop = true, autoplay = i == 2 } end } })");
+    frames(3);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0");
+    run("s.count = 1");
+    frames(2); // dropped, then collected before the ticks
+    run("native.audioRenderOffline(480); l = native.audioRenderOffline(480)");
+    check("l == 0");
+}
+
+TEST_F(LuaAudioTest, AReloadStopsThePlayer) {
+    run(R"(p = AudioPlayer { "tone.wav", loop = true, autoplay = true }
+           root = Column { p })");
+    frames(1);
+    ASSERT_EQ(m_h.reload("native.audioOffline(true); p = AudioPlayer { 'tone.wav' }; root = Column { p }"), "");
+    run("l = native.audioRenderOffline(480)");
+    check("l == 0");
+    frames(1);
+    check("p.playing == false and math.abs(p.duration - 0.25) < 0.01");
+    run("p:play()");
+    frames(1);
+    run("l = native.audioRenderOffline(480)");
+    check("l > 0");
+}
+
+TEST_F(LuaAudioTest, APlayerAsksForFramesOnlyWhilePlaying) {
+    run(R"(p = AudioPlayer { "tone.wav", loop = true }
+           root = Column { p })");
+    frames(4);
+    EXPECT_TRUE(std::isinf(secondsUntilFrame())) << secondsUntilFrame();
+    run("p:play()");
+    frames(4);
+    EXPECT_LE(secondsUntilFrame(), 1.0 / 15.0 + 1e-6);
+    run("p:pause()");
+    frames(4);
+    EXPECT_TRUE(std::isinf(secondsUntilFrame())) << secondsUntilFrame();
+}
+
+TEST_F(LuaAudioTest, ABadSourceIsReportedOnce) {
+    run(R"(p = AudioPlayer { "missing.wav" }
+           root = Column { p })");
+    frames(3);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_TRUE(luaui::errors().front().contains("AudioPlayer") && luaui::errors().front().contains("missing.wav"))
+        << luaui::errors().front();
+    luaui::clearErrors();
+    check("p.duration == 0");
+    run("p.source = 'tone.wav'");
+    frames(1);
+    check("math.abs(p.duration - 0.25) < 0.01");
+}
+
+TEST_F(LuaAudioTest, TheTransportPlaysAndPauses) {
+    run(R"(p = AudioPlayer { "tone.wav", controls = true, loop = true }
+           root = Column { Last { id = "last", p } })");
+    frames(2);
+    const test::LastItemProbe* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    EXPECT_FLOAT_EQ(last->size().x, 320.0f); // its natural width, at scale 1
+    EXPECT_GE(last->size().y, 32.0f);
+    const float buttonX = last->min().x + 18.0f; // inside the play button, whatever the skin's size
+    m_h.click("root", buttonX, last->center().y, 2);
+    check("p.playing == true");
+    m_h.click("root", buttonX, last->center().y, 2);
+    check("p.playing == false");
+    // Headless: no space.
+    run("p.controls = false");
+    frames(2);
+    EXPECT_FLOAT_EQ(last->size().x, 0.0f);
+}
+
+TEST(AudioPlayerTransport, TimeLabels) {
+    EXPECT_EQ(timeLabel(0, 0), "0:00");
+    EXPECT_EQ(timeLabel(61.9, 185), "1:01");
+    EXPECT_EQ(timeLabel(5, 3600), "0:00:05");
+    EXPECT_EQ(timeLabel(3725, 3725), "1:02:05");
+    EXPECT_EQ(timeLabel(-3, 10), "0:00");
+}
+
+TEST(AudioPlayerTransport, TheFeatureListsItForTheKit) {
+    const auto it = std::ranges::find(linkedFeatures(), std::string_view{"audio"}, &LinkedFeature::name);
+    ASSERT_NE(it, linkedFeatures().end());
+    ASSERT_NE(it->registerTypes, nullptr);
+    ASSERT_NE(it->controls, nullptr);
+    EXPECT_EQ(it->controls().size(), 1u);
+    EXPECT_TRUE(it->sampleElements.contains("AudioPlayer { id = \"k_AudioPlayer\""));
 }

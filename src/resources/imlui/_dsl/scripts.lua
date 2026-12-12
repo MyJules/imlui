@@ -421,8 +421,13 @@ end
 -- Script loading
 -------------------------------------------------------------------------------
 
+-- The optional features' functions that resolve relative names like Image (the audio feature's AudioPlayer): name ->
+-- function(script) returning the function bound to `script`, which scriptUi adds to a script's `ui` with the core's.
+local scriptBound = {}
+dsl.scriptBound = scriptBound
+
 -- What a script loaded as a resource sees as `ui`: the ui table, with the functions that resolve relative names
--- (ui.resource.*, Image, theme, themeState) bound to `script`, so they work wherever its code runs, tail calls
+-- (ui.resource.*, Image, theme, themeState, and dsl.scriptBound's) bound to `script`, so they work wherever its code runs, tail calls
 -- included. Everything else reads and writes the ui table itself. Reads are a chain of tables (the empty proxy, then
 -- `own`, then ui): no function runs for them. Returns the proxy and `own` (read it raw: its __index is ui).
 local function scriptUi(script)
@@ -436,6 +441,7 @@ local function scriptUi(script)
             return themeStateFor(name, init, script)
         end,
     }, { __index = ui })
+    for name, bind in pairs(scriptBound) do rawset(own, name, bind(script)) end
     return setmetatable({}, { __index = own, __newindex = ui }), own
 end
 
