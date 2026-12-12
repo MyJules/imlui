@@ -608,6 +608,9 @@ int Engine::run() {
 }
 
 bool Engine::openWindow() {
+    // The graphics device is most of the window's opening time: made meanwhile for the renderer the script most likely
+    // asks for (EngineConfig::renderer, else the default), and thrown away if it asks for another.
+    m_window.prepareRenderer(m_config.renderer.value_or(platform::GraphicsApi::Auto));
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     m_screenshotTaken = m_screenshotFailed = false;
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback

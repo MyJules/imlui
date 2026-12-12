@@ -27,6 +27,15 @@ public:
     /// A device for `requested` (GraphicsApi::Gpu: the driver SDL picks, Direct3D 12 first on Windows), or null (and
     /// a warning logged) when SDL has no such driver or the GPU can't run it.
     [[nodiscard]] static std::unique_ptr<GpuBackend> create(GraphicsApi requested);
+    /// create(requested), started on another thread for the window to open with once the program has loaded, which it
+    /// does meanwhile: the device is most of a window's opening time (about 0.25 s on Direct3D 12). Direct3D 12 only,
+    /// whose creation touches nothing of SDL's video state (Vulkan's loads its library into it); for another API, or
+    /// on another platform, the future is invalid (nothing started). SDL's video must be initialized.
+    struct Background {
+        std::unique_ptr<GpuBackend> backend; ///< null: no device (logged)
+        double startedMs = 0, finishedMs = 0; ///< on the startup timeline (imlui.platform.startup)
+    };
+    [[nodiscard]] static std::future<Background> createInBackground(GraphicsApi requested);
 
     ~GpuBackend() override;
     GpuBackend(const GpuBackend&) = delete;
@@ -247,6 +256,28 @@ SDL_GPUDevice* GpuBackend::createDevice(GraphicsApi requested, bool again) {
                    std::format("SDL_GPU ({}): no device: {}", driver ? driver : "any driver", SDL_GetError()), "sdl");
     }
     return device;
+}
+
+std::future<GpuBackend::Background> GpuBackend::createInBackground(GraphicsApi requested) {
+#if defined(_WIN32)
+    // A driver named in SDL_HINT_GPU_DRIVER wins over the one asked for: it could be Vulkan.
+    if (requested != GraphicsApi::Direct3D12 || SDL_GetHint(SDL_HINT_GPU_DRIVER)) return {};
+    return std::async(std::launch::async, [] {
+        Background made;
+        made.startedMs = startup::now();
+        // Not create(): the startup timeline is the main thread's (the window marks this when it takes the device).
+        if (SDL_GPUDevice* device = createDevice(GraphicsApi::Direct3D12))
+            made.backend = std::unique_ptr<GpuBackend>{new GpuBackend{device}};
+        made.finishedMs = startup::now();
+        // What SDL keeps for this thread (its error message: "Failed loading WinPixEventRuntime.dll"): SDL frees it only
+        // for the threads it made itself.
+        SDL_CleanupTLS();
+        return made;
+    });
+#else
+    (void)requested;
+    return {};
+#endif
 }
 
 GpuBackend::GpuBackend(SDL_GPUDevice* device) : m_device{device} { readInfo(); }
