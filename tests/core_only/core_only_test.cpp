@@ -229,3 +229,23 @@ TEST(CoreOnlyTest, MarkdownIsNotLinked) {
     EXPECT_NE(luaui::errors().front().find("FEATURES markdown"), std::string::npos);
     luaui::clearErrors();
 }
+
+// An app's own global keeps a name an unlinked feature declares: imlui-audio registers a C++ singleton `audio`, and the
+// audio feature's stub must not stand in front of it.
+TEST(CoreOnlyTest, AnAppsOwnGlobalKeepsAFeaturesName) {
+    class Mixer final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Mixer>& type) { type.method("level", &Mixer::level); }
+        [[nodiscard]] int level() const { return 7; }
+    } mixer;
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    h.types().registerSingleton("audio", mixer);
+    EXPECT_EQ(h.run(R"(
+        assert(audio:level() == 7, "the app's audio isn't reached")
+        local ok, err = pcall(function() return playSound("click") end)
+        assert(not ok and err:find("the audio feature isn't linked", 1, true), err)
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
