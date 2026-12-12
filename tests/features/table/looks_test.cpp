@@ -207,13 +207,14 @@ TEST_F(TableLooksTest, FluentsChromeFollowsTheTokens) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The neutral look draws through the active skin's scheme and the shared tokens: complete chrome, header and cells
-// under each skin, its heights following the tokens.
+// The neutral look draws through the active skin (its list rows' height), its scheme and the shared tokens: complete
+// chrome, header and cells under each skin, its heights following the tokens.
 TEST_F(TableLooksTest, TheNeutralLookDrawsUnderEachSkin) {
     for (const std::string_view design : {"material", "fluent"}) {
         applyTheme(std::format(R"(theme {{ design = "{}" }})", design));
         const table::NeutralTableLook& look = table::neutralTableLook();
-        const table::TableChrome c = look.chrome();
+        table::TableChrome c;
+        (void)drawn([&] { c = look.chrome(); }); // its rows measure the skin's list rows: in a frame
         expectComplete(c, design);
         EXPECT_GT(c.rowHeight, c.headerHeight) << design;
         const Scheme& s = widgets::scheme();
@@ -223,6 +224,8 @@ TEST_F(TableLooksTest, TheNeutralLookDrawsUnderEachSkin) {
         EXPECT_TRUE(has(cell, c.selectedText)) << design;
     }
     applyTheme(R"(theme { design = "material", tokens = { controlHeight = 40, density = 1.5 } })");
-    EXPECT_FLOAT_EQ(table::neutralTableLook().chrome().headerHeight, dp(60));
+    float header = 0.0f;
+    (void)drawn([&] { header = table::neutralTableLook().chrome().headerHeight; });
+    EXPECT_FLOAT_EQ(header, dp(60));
     EXPECT_TRUE(luaui::errors().empty());
 }

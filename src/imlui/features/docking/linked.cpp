@@ -51,11 +51,14 @@ void drawKitTabs(const FeatureControlArgs& a) {
     ImGui::Dummy({4.0f * (w + gap), 8.0f * (h + gap)});
 }
 
-/// The kit's floating group frame (its outline or shadow) around a 160 x 120 rect, one item.
+/// The kit's floating group frame (its outline or shadow) around a 160 x 120 rect, one item with room for a shadow
+/// around it (a floating group's lies outside its rect, on what is under it).
 void drawKitFrame(const FeatureControlArgs&) {
+    constexpr float room = 64.0f;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    dockLook().floatingFrame(ImGui::GetWindowDrawList(), p, {p.x + 160.0f, p.y + 120.0f}, 8.0f);
-    ImGui::Dummy({160.0f, 120.0f});
+    dockLook().floatingFrame(ImGui::GetWindowDrawList(), {p.x + room, p.y + room},
+                             {p.x + room + 160.0f, p.y + room + 120.0f}, 8.0f);
+    ImGui::Dummy({160.0f + 2.0f * room, 120.0f + 2.0f * room});
 }
 
 constexpr std::array<FeatureControl, 2> dockKitControls{{

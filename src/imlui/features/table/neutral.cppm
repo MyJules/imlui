@@ -53,6 +53,14 @@ namespace {
 /// The disabled text of the neutral look: onSurface at 38% (the disabled content of every control).
 Color disabledText(const Scheme& s) { return s.onSurface.withAlpha(0.38f); }
 
+/// The height of the skin's one-line list rows.
+float rowHeight() {
+    ListItemOptions row;
+    row.headline = "Ag";
+    row.width = dp(200);
+    return skin().listItemSize(row).y;
+}
+
 } // namespace
 
 TableChrome NeutralTableLook::chrome() const {
@@ -66,7 +74,7 @@ TableChrome NeutralTableLook::chrome() const {
             .headerHeight = dp(tk.controlHeight * density),
             .headerHovered = s.onSurface.withAlpha(0.08f),
             .headerPressed = s.onSurface.withAlpha(0.12f),
-            .rowHeight = skin().listItemSize({.headline = "Ag", .width = dp(200)}).y};
+            .rowHeight = rowHeight()};
 }
 
 void NeutralTableLook::headerCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {

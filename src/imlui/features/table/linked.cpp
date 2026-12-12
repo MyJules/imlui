@@ -41,7 +41,7 @@ void drawKitTable(const FeatureControlArgs& a) {
             const bool selected = row == 1;
             ImGui::TableNextRow(ImGuiTableRowFlags_None, rowH);
             if (selected) {
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::ColorConvertFloat4ToU32(chrome.header));
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::ColorConvertFloat4ToU32(chrome.header.vec4()));
             }
             const std::optional<Color> color = selected ? std::optional{chrome.selectedText} : std::nullopt;
             ImGui::TableNextColumn();
