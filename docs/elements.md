@@ -2868,10 +2868,14 @@ The transport is made of the skin's own icon button and slider and the theme's t
 app under any skin, an app's own included; the feature has no look of its own. Its play and pause glyphs are drawn
 (no skin lists those icons).
 
-Like a [`Timer`](#timer) it ticks whether or not it is rendered. While it plays, it reads its position about 15 times a
-second and asks for frames at that rate. Paused, stopped or ended, it asks for none. It stops when it is collected:
-dropped by its container (a `Repeater` delegate, a `Loader` page), on the next frame when nothing else holds it. A
-reload stops it too. An `AudioPlayer` that nothing references (not in the tree, no variable) is collected and stops.
+Like a [`Timer`](#timer) it ticks whether or not it is rendered (it keeps playing on a hidden page). While it plays, it
+reads its position about 15 times a second and asks for frames at that rate. Paused, stopped or ended, it asks for
+none. It stops when it leaves the tree: when its container drops it (a `Repeater` delegate whose row went away, a
+`Loader` page it left), at the next frame, also when a variable still holds it. `playing` turns `false` and
+`position` stays where it was, so `player:play()` goes on from there. Unlike a `Timer`, which a variable keeps firing
+until it's collected. A reload stops it too. A player a script makes and never puts in the tree is never dropped: it
+plays until it's stopped, or collected once nothing references it. To keep music going across pages, make the
+player outside the pages (in the script's top level or a state) rather than in a `Loader` page.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

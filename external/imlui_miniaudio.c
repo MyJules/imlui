@@ -10,3 +10,11 @@
 
 #undef STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
+
+/* Each format's decoding backend, for the audio feature's formats (src/imlui/features/audio/formats.cppm): the
+   feature decodes through these, never through ma_decoder (whose init calls every format's), so a program that names
+   only some formats (AUDIO_FORMATS) keeps only their decoders: the linker drops the rest. */
+const ma_decoding_backend_vtable* imlui_miniaudio_wav(void) { return &g_ma_decoding_backend_vtable_wav; }
+const ma_decoding_backend_vtable* imlui_miniaudio_vorbis(void) { return &g_ma_decoding_backend_vtable_stbvorbis; }
+const ma_decoding_backend_vtable* imlui_miniaudio_mp3(void) { return &g_ma_decoding_backend_vtable_mp3; }
+const ma_decoding_backend_vtable* imlui_miniaudio_flac(void) { return &g_ma_decoding_backend_vtable_flac; }

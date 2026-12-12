@@ -246,7 +246,7 @@ Some of imlui's larger parts are **features**, which an app links only when it n
 in `imlui_add_app` (or `imlui_set_features(my_app notifications)` after `add_executable`). Without a `FEATURES` line
 an app has the core alone, which is not an error: the app then carries none of the feature's code, platform libraries
 or Lua files. Today there are `notifications` ([Notifications](lua-api.md#notifications)), `charts` (the
-[`Plot`](elements.md#plot) element), `audio` (sound files: [Audio](lua-api.md#audio)), `filedialogs` ([File
+[`Plot`](elements.md#plot) element), `audio` (sound files: [Audio](lua-api.md#audio); `AUDIO_FORMATS wav ogg` links only those formats' decoders), `filedialogs` ([File
 dialogs](lua-api.md#file-dialogs-and-the-users-files): `pickFile`, `readFile` and the others), `markdown` (a
 `Text`'s [`format = "markdown"`](elements.md#markdown)), `calendar` (the [`DatePicker`](elements.md#datepicker),
 [`Calendar`](elements.md#calendar) and [`TimePicker`](elements.md#timepicker) elements), `colorpicker` (the

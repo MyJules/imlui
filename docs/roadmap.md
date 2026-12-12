@@ -292,7 +292,8 @@ Three findings, in the order the work goes:
    element ([AudioPlayer](elements.md#audioplayer)): `playing` and `position` two-way (a write seeks), `duration`,
    `onEnded`, frames asked for only while it plays, and with `controls = true` a transport composed of the skin's icon
    button and slider, so the feature needs no look (its play and pause glyphs are drawn: a skin draws only the icons
-   it lists).
+   it lists). Then: a player its container drops stops, also when a variable holds it (`Element::dropped()`), and an
+   app chooses its formats (`AUDIO_FORMATS wav ogg`), linking only those decoders.
    The file dialogs and inline Markdown moved too, neither with controls: `filedialogs` (`pickFile` and the others,
    `readFile`, `writeFile`, their browser JavaScript; 96 KB of `imlui_smoke_host`, `clang-ship`, SDL's dialog code
    with it, which a program without the feature drops by itself, so `SDL_DIALOG` stays on) and `markdown` (the parser

@@ -115,6 +115,7 @@ public:
     virtual void componentComplete();      // once: right after the first property sync (before the first render)
     virtual void destroyed();              // right before the instance is destroyed (no Lua access any more)
     virtual void tick(double now);         // every frame while ticking, rendered or not (see Ticking elements)
+    virtual void dropped();                // while ticking: its container dropped it (see Ticking elements)
 
 protected:
     void setTicking(bool on);              // turns tick() on or off
@@ -2144,6 +2145,12 @@ and stops right away. An element dropped some other way (a table you edit yourse
 element's function refers to (not a child in its tree), stops at the next garbage collection. An `id`
 doesn't keep a dropped element alive ([ids are weak](lua-api.md#element-ids)). Give the element a `running`
 property (like the built-in `Timer`) when scripts need to stop it. `timer.cppm` is the complete example.
+
+A ticking element that something else still references (a script's variable) lives on after the drop. It is told:
+`dropped()` runs for each ticking element found among the dropped children or inside one, at that frame's start,
+before the collection and before `tick()`. The default does nothing (a `Timer` keeps firing until it's collected);
+the audio feature's `AudioPlayer` stops its sound there, as leaving the tree means for a player. An element that a
+script makes and never puts in a tree is never dropped.
 
 ## Skins
 
