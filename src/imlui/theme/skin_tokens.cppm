@@ -238,8 +238,12 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// `tokens` with each color still schemeTokenColor set to the scheme's: selectedFill `secondaryContainer`,
 /// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%.
 [[nodiscard]] SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme);
-/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at 1.5 times its alpha.
-[[nodiscard]] constexpr Color pressedFill(Color hover) { return hover.withAlpha(std::min(1.0f, hover.a * 1.5f)); }
+/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at 1.5 times its alpha, the alpha as drawn (8
+/// bits), so the default (`onSurface` at 8%) and the same written as "#RRGGBB14" press alike.
+[[nodiscard]] constexpr Color pressedFill(Color hover) {
+    const float drawn = static_cast<float>(static_cast<int>(hover.a * 255.0f + 0.5f)) / 255.0f;
+    return hover.withAlpha(std::min(1.0f, drawn * 1.5f));
+}
 
 } // namespace imlui
 

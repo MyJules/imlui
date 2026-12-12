@@ -27,8 +27,12 @@ bool applyHexInput(Color* c, std::string_view text, bool final, bool alpha);
 using HexField = std::function<TextFieldResult(std::string& value, const TextFieldOptions& o)>;
 /// A color field's flyout content, shared by the skins: ImGui's color picker `width` wide and, under it, the hex box
 /// (`hexField`, editing by applyHexInput()). `hex` is toHex(*c) on the way in, and is kept so when the picker
-/// changes the color. Call it inside the open popup. Returns whether `*c` changed.
-bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField);
+/// changes the color. A text that isn't a color when the edit ends (Enter, the box lost focus) stays in the box with
+/// the skin's error state (TextFieldOptions::error) until it is edited, the box keeping the keyboard after Enter to
+/// mend it; Escape puts back the color from before the edit. With `focusHex` the hex box takes the keyboard (as a
+/// popup opens: typing a color straight away). Call it inside the open popup. Returns whether `*c` changed.
+bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField,
+                     bool focusHex = false);
 
 } // namespace imlui::widgets
 
@@ -39,10 +43,14 @@ namespace imlui::widgets {
 namespace {
 
 /// The hex box being edited, and its text. The box's buffer is made from the color each frame, so a short form
-/// typed but not applied yet ("#123") is kept here until the edit ends. One box at a time has the keyboard.
+/// typed but not applied yet ("#123") is kept here until the edit ends, and a text refused when it ended until it is
+/// edited again (`rejected`). One box at a time has the keyboard.
 struct HexEdit {
     ImGuiID id = 0;
     std::string text;
+    Color before; ///< the color when the edit began: what Escape puts back
+    bool rejected = false;
+    bool refocus = false; ///< refused by Enter: the box takes the keyboard back, to mend it
 };
 HexEdit hexEdit;
 
@@ -60,7 +68,7 @@ bool applyHexInput(Color* c, std::string_view text, bool final, bool alpha) {
     return true;
 }
 
-bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField) {
+bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField, bool focusHex) {
     const Color before = *c;
     // The popup takes its content's width: a fill in it doesn't read the popup's width.
     layout::pushBox(layout::shrinkToFitBox(width, width));
@@ -73,9 +81,11 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
         fl |= ImGuiColorEditFlags_AlphaBar;
     else
         fl |= ImGuiColorEditFlags_NoAlpha;
+    const ImGuiID id = ImGui::GetID("##hex");
     if (ImGui::ColorPicker4("##pick", v, fl)) {
         *c = {v[0], v[1], v[2], alpha ? v[3] : 1.0f};
         hex = toHex(*c);
+        if (hexEdit.id == id) hexEdit = {}; // the picker's color replaces a refused text
     }
     ImGui::Dummy({0, dp(4)});
     TextFieldOptions o;
@@ -83,18 +93,34 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
     o.outlined = true;
     o.width = width;
     o.leadingIcon = "tag";
-    const ImGuiID id = ImGui::GetID("##hex");
-    std::string buf = hex; // fits the small-string buffer
+    const bool rejected = hexEdit.id == id && hexEdit.rejected;
+    o.error = rejected;
+    std::string buf = rejected ? hexEdit.text : hex; // fits the small-string buffer
+    if (focusHex || (rejected && std::exchange(hexEdit.refocus, false))) ImGui::SetKeyboardFocusHere();
     const TextFieldResult r = hexField(buf, o);
     if (r.changed) {
-        hexEdit.id = id;
+        if (hexEdit.id != id) hexEdit = {.id = id, .text = {}, .before = *c, .rejected = false, .refocus = false};
         hexEdit.text = buf;
+        hexEdit.rejected = false;
         applyHexInput(c, buf, false, alpha);
     }
-    if (r.accepted || r.committed) {
+    if (r.canceled && hexEdit.id == id) {
+        *c = hexEdit.before;
+        hex = toHex(*c);
+        hexEdit = {};
+    } else if ((r.accepted || r.committed) && !(hexEdit.id == id && hexEdit.rejected)) {
         // The box's buffer holds what it was given this frame; the text typed is the last edit's.
-        applyHexInput(c, hexEdit.id == id ? std::string_view{hexEdit.text} : std::string_view{buf}, true, alpha);
-        hexEdit.id = 0;
+        const std::string text = hexEdit.id == id ? hexEdit.text : buf;
+        if (applyHexInput(c, text, true, alpha) || text.empty()) {
+            hex = toHex(*c);
+            hexEdit = {};
+        } else {
+            hexEdit = {.id = id,
+                       .text = text,
+                       .before = hexEdit.id == id ? hexEdit.before : *c,
+                       .rejected = true,
+                       .refocus = r.accepted};
+        }
     }
     layout::popBox();
     return *c != before;

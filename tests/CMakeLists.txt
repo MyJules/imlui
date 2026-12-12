@@ -31,12 +31,18 @@ imlui_set_hardening(imlui_test_support)
 # the skin test kit reports its charts look as inherited from material). It can use nothing an app can't. imlui_tests
 # links it without choosing it (example_skin_test registers it itself); imlui_skin_tests chooses it.
 imlui_skin(flat DIR example_skin MODULE example.flat_skin ENTRY ::example::linkedSkin ICONS material BASE material)
+# The "plain" skin (plain_skin/, module example.plain_skin): a skin written from scratch as far as the features know,
+# declared without BASE, so every feature draws it its neutral look. Its controls are Material's (it links
+# imlui::skin_material without building on it). imlui_tests links it without choosing it (neutral_pickers_test
+# registers it itself); imlui_skin_tests chooses it, so the kit checks the neutral looks as it checks a skin's own.
+imlui_skin(plain DIR plain_skin MODULE example.plain_skin ENTRY ::example::linkedPlainSkin ICONS material
+           LINKS imlui::skin_material)
 
 # Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
 file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui imlui_testing imlui_pack_lib
+target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui_skin_plain imlui imlui_testing imlui_pack_lib
                                           ext::lua ext::imgui ext::spdlog ext::gtest_main)
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
@@ -232,9 +238,10 @@ endif()
 # denser type ramp, which fills the font atlas's first texture) and one on Fluent made with its alias color tokens,
 # checked as the skins are.
 # FEATURES: every feature with controls, so the kit draws them under each skin and FeatureLooks reports where each
-# skin's look comes from (flat's charts: inherited from material).
-imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat DESIGNS designs/ocean.lua designs/high_contrast.lua
-                     designs/fluent_high_contrast.lua designs/compact_type.lua
+# skin's look comes from (flat's charts: inherited from material; every look of plain's: neutral).
+imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat plain
+                     DESIGNS designs/ocean.lua designs/high_contrast.lua designs/fluent_high_contrast.lua
+                     designs/compact_type.lua
                      FEATURES charts calendar colorpicker table docking)
 get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
 get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
@@ -421,7 +428,7 @@ endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_tests imlui_material_only_tests imlui_fluent_only_tests
+imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests

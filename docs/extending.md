@@ -2977,6 +2977,19 @@ including the selection and hover fills (`selectedFill`, `selectedContent`, `hov
 for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
 its colors.
 
+**A button's face without its item.** A neutral look whose cells must look like the skin's buttons but aren't each an
+item (the calendar's days: one Tab stop, moved through with the arrow keys) draws them with
+`Skin::buttonFace(drawList, a, b, {variant, hovered, pressed, focused, disabled, radius})`, which paints a button of
+that variant in that state, hover and press layer and focus ring included, and returns its content color; the caller
+keeps the item (`InvisibleButton`, a grid's keys). The default draws it from the scheme and the shared tokens (Filled
+in `primary`, Tonal in `selectedFill`, Outlined in a `primary` stroke, Text bare, hover `hoverFill`, the skin's
+`focusRing()`): a skin whose buttons look otherwise overrides it, and every neutral look follows. A neutral look takes
+icons only by name from the skin's list (`iconNames()`), never a pack's: the calendar's fields use the first of a few
+well-known names the pack has (`calendar_today`, `event`, `calendar_ltr`, ...; `schedule`, `clock`, ...; else a
+chevron) and are typed in, and with none of them open as a button. imlui's `plain` test skin (`tests/plain_skin/`:
+Material's controls, no `BASE`) is what the neutral looks are checked under: the skin test kit, golden images
+(`neutral_pickers_test`) and keyboard tests.
+
 **Moving a feature's controls out of `Skin`** (the recipe the charts followed): define the look interface with the
 `Skin` functions it replaces; move Material's and Fluent's implementations into `looks/<skin>.cppm` as subclasses;
 write the neutral look from `skin()`'s controls and the shared tokens; move the element into the feature

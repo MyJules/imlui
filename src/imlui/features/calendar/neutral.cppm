@@ -1,12 +1,13 @@
 // The calendar feature's neutral look, and the look the calendar and the pickers draw with (calendarLook()). The
 // neutral look is what a skin with no calendar look of its own and no base that has one draws with (a skin written from
 // scratch, `imlui_skin(<name> ...)` without BASE): it draws only through the active skin and the theme, never in a
-// design of its own. No colors of its own either: the theme's roles, as every skin has them (the selected day filled
-// with `primary`, today outlined in it, the other months' days in `onSurfaceVariant`, hover and press the shared
-// `hoverFill` layer, by default `onSurface` at 8%), the corners the skin's control radius, the focus the skin's
-// focusRing(). A date field's popup is a surface in `surfaceContainerHigh` with the skin's overlay radius; a time field's is the skin's own anchored menu, a row per
-// time (Skin::menuItem). It has no icons of its own (it can't know the skin's pack): the header's arrows are drawn, and
-// a field has no trailing icon (pickerChrome() is empty), so it opens as a button.
+// design of its own. Each day, month and year, the header's arrows and its title are the skin's buttons
+// (Skin::buttonFace(): the selected one filled, today outlined, the others text buttons, with the skin's hover, press
+// and focus ring), while the days stay one tab stop moved through with the arrow keys (widgets::dayGrid). A date
+// field's popup is a surface in `surfaceContainerHigh` with the skin's overlay radius; a time field's is the skin's own
+// anchored menu, a row per time (Skin::menuItem), `minuteStep` apart (15 minutes by default), scrolled to the selected
+// one. The fields take typing in the locale's format (PickerField): their trailing icon is the first of a few
+// well-known names the skin's pack has (pickerChrome()); the header's arrows are drawn, as no pack is known.
 export module imlui.features.calendar.neutral;
 
 import std;
@@ -42,9 +43,12 @@ public:
     /// The calendar in a popup; a day clicked is taken at once (no OK), Clear under it when the field is clearable.
     DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
                               const CalendarOptions& o) const override;
-    /// The skin's anchored menu, a row per time `minuteStep` apart (30 minutes when 0), Clear first when clearable.
+    /// The skin's anchored menu, a row per time `minuteStep` apart (15 minutes when 0), Clear first when clearable.
     TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
                               const TimePopupOptions& o) const override;
+    /// The fields' trailing icons: the first name of a few well-known ones the active skin's pack has (a calendar, a
+    /// clock, else a chevron for both); none (the field opens as a button, not typed in) when it has none of them.
+    [[nodiscard]] PickerChrome pickerChrome() const override;
 };
 
 /// The neutral look, one for the program.
@@ -66,7 +70,7 @@ namespace {
 
 constexpr int yearsShown = 12, viewColumns = 3; // the years from their decade's first: the shown one among them
 constexpr float popupMargin = 8.0f;             ///< dp, between a popup and the window's edges
-constexpr int defaultMinuteStep = 30;           ///< the time list's step when the field has none
+constexpr int defaultMinuteStep = 15;           ///< the time list's step when the field has none
 constexpr TextStyle textStyle = TextStyle::BodyMedium;
 
 struct Layout {
@@ -96,11 +100,22 @@ struct ItemState {
 };
 ItemState lastItem() { return {ImGui::IsItemHovered(), ImGui::IsItemActive(), widgets::itemDisabled()}; }
 
-/// Hover and press: the shared hoverFill layer (pressedFill() when held).
-void overlay(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, const ItemState& s) {
-    if (s.disabled || !(s.hovered || s.held)) return;
-    const Color hover = skin().tokens().hoverFill;
-    draw::fillRoundRect(dl, a, b, r, s.held ? pressedFill(hover) : hover);
+/// The skin's button face for the last item's `state` over [a, b]; its content color.
+Color face(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ButtonVariant variant, const ItemState& state, bool focused,
+           bool disabled) {
+    Skin::ButtonFace f;
+    f.variant = variant;
+    f.hovered = state.hovered;
+    f.pressed = state.held;
+    f.focused = focused;
+    f.disabled = disabled || state.disabled;
+    f.radius = r;
+    return skin().buttonFace(dl, a, b, f);
+}
+
+/// A cell's variant: the selected one filled, today outlined, the others text buttons.
+ButtonVariant cellVariant(bool selected, bool today) {
+    return selected ? ButtonVariant::Filled : today ? ButtonVariant::Outlined : ButtonVariant::Text;
 }
 
 void drawCentered(ImDrawList* dl, std::string_view text, ImVec2 c, Color color) {
@@ -124,10 +139,9 @@ bool arrow(const char* id, ImVec2 at, float w, float h, bool left, bool enabled)
     if (!enabled) ImGui::EndDisabled();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 b{at.x + w, at.y + h};
-    overlay(dl, at, b, radius(), s);
+    const Color content = face(dl, at, b, radius(), ButtonVariant::Text, s, focused, false);
     chevron(dl, {std::round(at.x + w * 0.5f), std::round(at.y + h * 0.5f)}, std::min(h, dp(20)) * 0.5f, left,
-            s.disabled ? widgets::disabledContent() : widgets::scheme().onSurfaceVariant);
-    if (focused) skin().focusRing(dl, at, b, radius());
+            s.disabled ? content : widgets::scheme().onSurfaceVariant);
     return clicked;
 }
 
@@ -168,12 +182,11 @@ void header(CalendarState& st, const CalendarOptions& o, const Layout& l, ImVec2
     widgets::notePart(parts, "title");
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 tb{ta.x + titleW, ta.y + l.headerH};
-    overlay(dl, ta, tb, radius(), s);
+    const Color content = face(dl, ta, tb, radius(), ButtonVariant::Text, s, focused, false);
     const std::string shown = draw::fitText(TextStyle::LabelLarge, title, titleW - dp(8));
     draw::drawTextV(
         dl, TextStyle::LabelLarge, std::round(ta.x + (titleW - draw::measure(TextStyle::LabelLarge, shown).x) * 0.5f),
-        ta.y + l.headerH * 0.5f, s.disabled ? widgets::disabledContent() : widgets::scheme().onSurface, shown);
-    if (focused) skin().focusRing(dl, ta, tb, radius());
+        ta.y + l.headerH * 0.5f, s.disabled ? content : widgets::scheme().onSurface, shown);
 
     if (arrow("##next", {p.x + l.w - arrowW, p.y}, arrowW, l.headerH, false, canOn)) move(1);
     widgets::notePart(parts, "next");
@@ -214,22 +227,10 @@ void days(CalendarState& st, const CalendarOptions& o, const Layout& l, ImVec2 p
         const ImVec2 c{std::round(at.x + l.cellW * 0.5f), std::round(at.y + l.rowH * 0.5f)};
         const ImVec2 a{c.x - side * 0.5f, c.y - side * 0.5f}, b{c.x + side * 0.5f, c.y + side * 0.5f};
         const bool off = dis || !day->allowed;
-        Color fg = s.onSurface;
-        if (off)
-            fg = widgets::disabledContent();
-        else if (day->selected)
-            fg = s.onPrimary;
-        else if (day->today)
-            fg = s.primary;
-        else if (day->outside)
-            fg = s.onSurfaceVariant;
-        if (day->selected)
-            draw::fillRoundRect(dl, a, b, r, off ? widgets::disabledContainer() : s.primary);
-        else if (day->today)
-            draw::strokeRoundRect(dl, a, b, r, off ? widgets::disabledContent() : s.primary, std::max(1.0f, dp(1)));
-        if (!off) overlay(dl, a, b, r, state);
+        const ButtonVariant variant = cellVariant(day->selected, day->today);
+        Color fg = face(dl, a, b, r, variant, state, day->focused, off);
+        if (!off && variant == ButtonVariant::Text) fg = day->outside ? s.onSurfaceVariant : s.onSurface;
         drawCentered(dl, std::format("{}", static_cast<unsigned>(day->date.day())), c, fg);
-        if (day->focused) skin().focusRing(dl, a, b, r);
     }
 }
 
@@ -270,21 +271,11 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const Layout& l,
         const ImVec2 a{std::round(at.x + inset), std::round(at.y + inset)},
             b{std::round(at.x + cellW - inset), std::round(at.y + cellH - inset)};
         const float r = std::min(radius(), (b.y - a.y) * 0.5f);
-        Color fg = s.onSurface;
-        if (off)
-            fg = widgets::disabledContent();
-        else if (selected)
-            fg = s.onPrimary;
-        else if (today)
-            fg = s.primary;
-        if (selected)
-            draw::fillRoundRect(dl, a, b, r, off ? widgets::disabledContainer() : s.primary);
-        else if (today)
-            draw::strokeRoundRect(dl, a, b, r, off ? widgets::disabledContent() : s.primary, std::max(1.0f, dp(1)));
-        if (!off) overlay(dl, a, b, r, state);
+        const ButtonVariant variant = cellVariant(selected, today);
+        Color fg = face(dl, a, b, r, variant, state, focused, off);
+        if (!off && variant == ButtonVariant::Text) fg = s.onSurface;
         drawCentered(dl, draw::fitText(textStyle, label, b.x - a.x - dp(4)),
                      {std::round((a.x + b.x) * 0.5f), std::round((a.y + b.y) * 0.5f)}, fg);
-        if (focused) skin().focusRing(dl, a, b, r);
         if (clicked) widgets::showMonth(st, o, m);
     }
 }
@@ -322,6 +313,23 @@ void endPopup() {
 }
 
 } // namespace
+
+PickerChrome NeutralCalendarLook::pickerChrome() const {
+    static constexpr std::array<std::string_view, 6> dates{"calendar_today", "calendar_month", "event",
+                                                           "calendar",       "calendar_ltr",   "date_range"};
+    static constexpr std::array<std::string_view, 4> times{"schedule", "access_time", "clock", "time"};
+    static constexpr std::array<std::string_view, 5> chevrons{"expand_more", "arrow_drop_down", "chevron_down",
+                                                              "keyboard_arrow_down", "chevron_down_small"};
+    const std::span<const std::string_view> names = skin().iconNames();
+    const auto first = [&](std::span<const std::string_view> wanted) -> std::string_view {
+        for (const std::string_view w : wanted)
+            if (std::ranges::find(names, w) != names.end()) return w;
+        return {};
+    };
+    const std::string_view chevron = first(chevrons);
+    const std::string_view date = first(dates), time = first(times);
+    return {date.empty() ? chevron : date, time.empty() ? chevron : time};
+}
 
 ImVec2 NeutralCalendarLook::calendarSize(const CalendarOptions& o) const { return layoutOf(o).size; }
 

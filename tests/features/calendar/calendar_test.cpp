@@ -129,8 +129,9 @@ TEST_F(CalendarFeatureTest, MaterialAndFluentHaveTheirOwnLooks) {
     EXPECT_EQ(calendar::calendarLook().pickerChrome().timeIcon, "schedule");
 }
 
-// A skin built on Material draws with Material's look; one with no base draws the neutral look, whose fields have no
-// icon.
+// A skin built on Material draws with Material's look; one with no base draws the neutral look, whose fields take the
+// first of a few well-known icon names the active skin's pack has (Material's calendar and clock, Fluent's calendar and
+// chevron).
 TEST_F(CalendarFeatureTest, LooksFallBackAlongTheBaseChainThenToNeutral) {
     registerSkinBase("calendar_test_child", "material");
     EXPECT_EQ(resolveLook("calendar", "calendar_test_child").source, LookSource::Inherited);
@@ -138,8 +139,12 @@ TEST_F(CalendarFeatureTest, LooksFallBackAlongTheBaseChainThenToNeutral) {
               nullptr);
     EXPECT_EQ(resolveLook("calendar", "calendar_test_unrelated").source, LookSource::Neutral);
     EXPECT_EQ(&calendar::calendarLookOf("calendar_test_unrelated"), &calendar::neutralCalendarLook());
-    EXPECT_TRUE(calendar::neutralCalendarLook().pickerChrome().dateIcon.empty());
-    EXPECT_TRUE(calendar::neutralCalendarLook().pickerChrome().timeIcon.empty());
+    applyTheme(R"(theme { design = "material" })");
+    EXPECT_EQ(calendar::neutralCalendarLook().pickerChrome().dateIcon, "calendar_today");
+    EXPECT_EQ(calendar::neutralCalendarLook().pickerChrome().timeIcon, "schedule");
+    applyTheme(R"(theme { design = "fluent" })");
+    EXPECT_EQ(calendar::neutralCalendarLook().pickerChrome().dateIcon, "calendar_ltr");
+    EXPECT_FALSE(calendar::neutralCalendarLook().pickerChrome().timeIcon.empty());
 }
 
 // The neutral look draws through the active skin and the theme: each view, its item exactly its size, with a part per
@@ -181,7 +186,8 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsTheCalendarUnderEachSkin) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// Its date popup holds the calendar (and Clear); its time popup is the skin's menu, a row per step.
+// Its date popup holds the calendar (and Clear); its time popup is the skin's menu, a row per step (15 minutes when
+// the field has none).
 TEST_F(CalendarFeatureTest, TheNeutralLookDrawsThePopupsUnderEachSkin) {
     const calendar::NeutralCalendarLook& look = calendar::neutralCalendarLook();
     for (const std::string_view design : {"material", "fluent"}) {
@@ -216,6 +222,16 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsThePopupsUnderEachSkin) {
         EXPECT_TRUE(hasPart(timeRes.parts, "09:30")) << design;
         EXPECT_TRUE(hasPart(timeRes.parts, "09:45")) << design;
         EXPECT_FALSE(hasPart(timeRes.parts, "clear")) << design;
+
+        TimePopupState byDefault;
+        t.minuteStep = 0;
+        (void)drawn(
+            [&] {
+                if (!ImGui::IsPopupOpen("##quarters")) ImGui::OpenPopup("##quarters");
+                timeRes = look.timePopup("##quarters", {10, 10}, {200, 40}, byDefault, t);
+            },
+            2);
+        EXPECT_EQ(timeRes.parts.size(), 24u * 4u) << design;
     }
     EXPECT_TRUE(luaui::errors().empty());
 }
