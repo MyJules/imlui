@@ -20,7 +20,7 @@
 #                                GoogleTest (imlui::gtest, imlui::gtest_main) for the test programs
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiSkins.cmake,
-#                                ImluiFeatures.cmake, ImluiFeatureTests.cmake,
+#                                ImluiFeatures.cmake, ImluiFeatureCheck.cmake, ImluiFeatureTests.cmake,
 #                                ImluiWarnings.cmake, ImluiLuaDefinitions.cmake, ImluiUiTests.cmake,
 #                                ImluiUiTestsDiscover.cmake and uitest.lua (the UI test files' definitions),
 #                                ImluiSkinTests.cmake and skin_tests_main.cpp (a skin test program's main()),
@@ -133,7 +133,8 @@ write_basic_package_version_file(${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake 
 install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake
               ${PROJECT_BINARY_DIR}/imluiAddons.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiSkins.cmake
-              ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatures.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatureTests.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatures.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatureCheck.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiFeatureTests.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake

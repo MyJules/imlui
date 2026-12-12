@@ -27,14 +27,11 @@
 #   imlui_set_features(<target> [<feature>...])
 #       Program <target>'s features (their DEPENDS before them); the configure prints the list, and the others with
 #       their DESCRIPTION the first time. A name not declared is an error listing those that are.
-#   imlui_set_own_names(<target> <lua name>...)
-#       Lua names the program makes its own in C++ that are also a feature's: not taken for the feature's by the check
-#       of its scripts. One of a feature it links is allowed: the bare name is the app's,
-#       `ui.<name>` the feature's.
 #
-# The check of an app's scripts: for each resource manifest an app's program adds, a build step (imlui_rc
-# --check-features) warns at the first use in a script of a name of a feature the program doesn't link; with
-# IMLUI_FEATURES_STRICT (the option, or the program's property, which wins) it fails the build.
+# The check of an app's scripts: for each resource manifest an app's program adds, a build step after the program is
+# linked (ImluiFeatureCheck.cmake) warns at the first use in a script of a name of a feature the program doesn't link,
+# less the names the program registers itself (it asks the program); with IMLUI_FEATURES_STRICT (the option, or the
+# program's property, which wins) it fails the build. Not when cross-compiling: the program can't run here.
 include_guard(GLOBAL)
 
 option(IMLUI_FEATURES_STRICT "A use of a feature the program doesn't link, in an app's scripts, fails the build" OFF)
@@ -567,46 +564,31 @@ function(_imlui_write_feature_names_source file)
     _imlui_write_unit(${file} "${comment}" imlui.features.linked imlui "" "${functions}")
 endfunction()
 
-# ============================================================================================ an app's own names
+# ================================================================================== the check of an app's scripts
 
-function(imlui_set_own_names target)
-    if(NOT TARGET ${target})
-        message(FATAL_ERROR "imlui_set_own_names(${target}): no such target")
-    endif()
-    foreach(name IN LISTS ARGN)
-        if(NOT name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
-            message(FATAL_ERROR "imlui_set_own_names(${target}): '${name}' isn't a Lua name")
-        endif()
-    endforeach()
-    set_property(TARGET ${target} APPEND PROPERTY IMLUI_OWN_NAMES ${ARGN})
-endfunction()
+set(_IMLUI_FEATURE_CHECK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiFeatureCheck.cmake)
 
 # imlui_add_resources' call for each manifest <manifest> it adds to <target> (its generated files in <dir>, under
 # <name>), at the end of <target>'s directory: for an app's program (imlui's own build's scripts use every feature),
-# the build step that reads the manifest's scripts for the names of the features <target> doesn't link, as a source of
-# <target>. Once per manifest and set of names: its UI tests, which add the same manifest, don't warn twice.
+# the build step, run once <target> is linked (target <target>_check_<name>, in `all`), that asks <target> its own
+# names and reads the manifest's scripts for the names of the features <target> doesn't link. Not for its UI tests
+# (they add the app's manifest: the app checks it), and not when cross-compiling (the program can't run here: the
+# native build of the same app checks the same scripts).
 function(_imlui_feature_check target manifest name dir)
     get_target_property(type ${target} TYPE)
     get_target_property(folder ${target} _IMLUI_APP_FOLDER)
-    if(NOT type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$" OR NOT folder)
+    get_target_property(app ${target} _IMLUI_FEATURES_APP)
+    if(NOT type STREQUAL "EXECUTABLE" OR NOT folder OR app OR CMAKE_CROSSCOMPILING)
         return()
     endif()
     get_target_property(features ${target} IMLUI_FEATURES)
-    get_target_property(own ${target} IMLUI_OWN_NAMES)
-    get_target_property(app ${target} _IMLUI_FEATURES_APP)
-    if(app)
-        get_target_property(app_own ${app} IMLUI_OWN_NAMES)
-        list(APPEND own ${app_own})
-    endif()
     get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
     set(text "")
     foreach(feature IN LISTS declared)
         if(NOT feature IN_LIST features)
             get_property(names GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${feature})
             foreach(lua_name IN LISTS names)
-                if(NOT lua_name IN_LIST own)
-                    string(APPEND text "${lua_name} ${feature}\n")
-                endif()
+                string(APPEND text "${lua_name} ${feature}\n")
             endforeach()
         endif()
     endforeach()
@@ -623,19 +605,25 @@ function(_imlui_feature_check target manifest name dir)
     if(strict STREQUAL "strict-NOTFOUND")
         set(strict ${IMLUI_FEATURES_STRICT})
     endif()
-    set(flags "")
-    if(strict)
-        set(flags --strict)
+    if(NOT strict)
+        set(strict OFF)
+    endif()
+    set(rc imlui_rc) # the tool's target, or (a configure without it: cmake_skins) its name
+    if(TARGET imlui::imlui_rc)
+        set(rc $<TARGET_FILE:imlui::imlui_rc>)
     endif()
     add_custom_command(
         OUTPUT ${stamp}
-        COMMAND imlui::imlui_rc --check-features ${flags} ${manifest} ${names_file} ${stamp}
-        DEPENDS imlui::imlui_rc ${manifest} ${names_file}
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${target}> -DDEFS=${dir}/${name}.own -DRC=${rc}
+                -DMANIFEST=${manifest} -DNAMES=${names_file} -DSTAMP=${stamp}
+                -DSTRICT=${strict} -P ${_IMLUI_FEATURE_CHECK_SCRIPT}
+        DEPENDS ${target} imlui::imlui_rc ${manifest} ${names_file} ${_IMLUI_FEATURE_CHECK_SCRIPT}
         DEPFILE ${stamp}.d
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         COMMENT "Checking the scripts of ${manifest} for features ${target} doesn't link"
         VERBATIM
     )
-    target_sources(${target} PRIVATE ${stamp})
+    add_custom_target(${target}_check_${name} ALL DEPENDS ${stamp})
 endfunction()
 
 # ======================================================================================= permissions, Android, package

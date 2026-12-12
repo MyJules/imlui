@@ -5,8 +5,8 @@
 // `audio = ...`, a `for` variable, `function audio()`) uses its own, not the feature's: no use is reported for that
 // name anywhere in the file. A use is the bare name (`DatePicker { }`, `audio:play()`) or a field of `ui`
 // (`ui.DatePicker`); another table's field of the same name (`settings.audio`) is the script's own data. A miss is
-// better than a wrong warning: the check knows no scope and no C++ (a program's own singleton of a feature's name is
-// declared to the build with OWN_NAMES).
+// better than a wrong warning: the check knows no scope. Nor C++: a program's own singleton or element type of a
+// feature's name comes from the program itself, which the build runs for it (its own_names.txt).
 export module imlui.tools.feature_scan;
 
 import std;

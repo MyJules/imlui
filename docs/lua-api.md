@@ -65,8 +65,8 @@ The name of a feature the program doesn't link isn't reported: there the app's i
 without `FEATURES audio`). Element types are different: an element table is built by its type's name, so there is
 one type per name. An app's `registerType` under a linked feature's element name (`Plot` with `FEATURES charts`)
 throws; under a built-in's, it replaces the built-in for every script, as it always has. The build's check of the
-scripts ([features](features.md#the-build-checks-the-scripts)) needs the app's names that are also a feature's
-(`OWN_NAMES`), since it doesn't see C++.
+scripts ([features](features.md#the-build-checks-the-scripts)) asks the program for the app's names that are also a
+feature's, since it doesn't see C++.
 
 `ui` as a script sees it holds no internals: the members whose names start with two underscores (`ui.__load`,
 `ui.__tick`, ...) are the engine's and the testing kit's, which get the whole DSL table from `require("imlui")`.

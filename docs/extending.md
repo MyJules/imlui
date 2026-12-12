@@ -108,8 +108,8 @@ element constructor. An element name of an optional feature the program links (`
 feature's: `registerType` throws `std::invalid_argument` naming it (one type per name). A singleton may take a linked
 feature's name, or a built-in's: scripts' bare name is then the app's, `ui.<name>` stays imlui's, and a dev build logs
 it once ([Names](lua-api.md#names)). A name of a feature the program doesn't link is the app's to take, singleton or
-type; declare it to the build with `OWN_NAMES`, so the check of the app's scripts doesn't take a use of it for the
-feature's ([An app's name and a feature's](features.md#an-apps-name-and-a-features)).
+type: the build's check of the app's scripts asks the program for those names, so it doesn't take a use of one for
+the feature's ([An app's name and a feature's](features.md#an-apps-name-and-a-features)).
 
 ```cpp
 class Element : public ScriptObject {

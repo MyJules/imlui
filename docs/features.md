@@ -85,20 +85,24 @@ src/resources/views/booking.lua:40: warning: DatePicker is the calendar feature'
 calendar to its FEATURES (imlui_add_app(my_app ... FEATURES calendar)) (2 more uses in this file)
 ```
 
-It runs again when a script changes, and is quick (it reads tokens; it doesn't run the scripts). It is careful not to
-warn wrongly, so it misses some uses rather than report one that isn't:
+It runs once the program is linked, and again when a script or the program changes; it is quick (it reads tokens;
+it doesn't run the scripts). It is careful not to warn wrongly, so it misses some uses rather than report one that
+isn't:
 
 - a name in a comment or a string isn't a use;
 - a name the script makes its own isn't one anywhere in that script: a `local`, a parameter, a `for` variable,
   `name = ...`, `function name()`, a table's key (`{ audio = true }`);
 - another table's field of the same name isn't one (`settings.audio`, `obj:notify()`); `ui.DatePicker` is;
-- a name the app makes its own in C++ (a singleton, an element type) is declared to the build with `OWN_NAMES`, since
-  the build can't see the C++ registrations: `imlui_add_app(my_app ... OWN_NAMES audio)` for an app with its own `audio`
-  object (or `imlui_set_own_names(my_app audio)`).
+- a name the app makes its own in C++ (a singleton, an element type: imlui-audio's own `audio` object) isn't one.
+  The build asks the program: it runs it as the Lua definitions step does (`--lua-defs`, no window), and the program
+  writes the features' names it registered itself (`own_names.txt`). Nothing to declare. A program that can't say (it
+  fails, or takes more than a minute before `Engine::run()`) is reported once, and its scripts go unchecked.
 
 To make a use an error that fails the build, set the option `IMLUI_FEATURES_STRICT=ON` (`-DIMLUI_FEATURES_STRICT=ON`;
 CI, a ship build) or a program's property (`set_target_properties(my_app PROPERTIES IMLUI_FEATURES_STRICT ON)`, which
-wins over the option either way). imlui's own build doesn't check its tests' scripts, which use every feature.
+wins over the option either way). imlui's own build doesn't check its tests' scripts, which use every feature, and a
+program's UI tests don't check the app's scripts again. A cross-compiling build (Android, the web) skips the check,
+since the program can't run on the build machine: the desktop build of the same app checks the same scripts.
 
 ### An app's name and a feature's
 
@@ -113,9 +117,9 @@ audio (the app's) hides imlui's audio (the audio feature): scripts reach imlui's
 
 An element type can't share a linked feature's name: there is one type per name, so `registerType("Plot")` in a
 program with `FEATURES charts` throws, naming the feature. A name of a feature the program doesn't link is the app's
-to take, singleton or type: its scripts reach the app's, and `ui.<name>` the "isn't linked" error. `OWN_NAMES` tells
-the build's check of the scripts which names are the app's. Two features can't declare the same name (`NAMES`), so
-each name belongs to one feature.
+to take, singleton or type: its scripts reach the app's, and `ui.<name>` the "isn't linked" error; the build's check
+of the scripts learns those names from the program. Two features can't declare the same name (`NAMES`), so each name
+belongs to one feature.
 
 ## Features and skins
 
