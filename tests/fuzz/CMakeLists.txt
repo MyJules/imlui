@@ -79,9 +79,11 @@ imlui_add_fuzz_target(image LIBRARIES imlui_core)
 # element types and actions on it, run in the headless harness (tests/support/headless_frame.cppm), both from the
 # test support library the tests link (imlui_test_support, ../CMakeLists.txt). Seeds: corpus/churn/ (random bytes).
 imlui_add_fuzz_target(churn LIBRARIES imlui_test_support)
-# It links imlui (through imlui_test_support), so it names its skins, as every test program: both of imlui's.
+# It links imlui (through imlui_test_support), so it names its skins, as every test program: both of imlui's; and the
+# features whose elements its scripts build (Table, TreeNode, DockSpace).
 foreach(target imlui_fuzz_replay_churn imlui_fuzz_churn)
     if(TARGET ${target})
         imlui_set_skins(${target} material fluent)
+        imlui_set_features(${target} charts table docking)
     endif()
 endforeach()
