@@ -679,7 +679,7 @@ function(_imlui_take_app_skins target)
         message(FATAL_ERROR "${caller}: ${app} chose SKINS none, a program that draws no UI: its UI tests would have no "
                             "skin to draw with")
     endif()
-    set_target_properties(${target} PROPERTIES _IMLUI_FEATURES_APP ${app}) # its OWN_NAMES are the UI tests' too
+    set_target_properties(${target} PROPERTIES _IMLUI_FEATURES_APP ${app}) # the app checks its scripts, not its UI tests
     set_property(TARGET ${app} APPEND PROPERTY _IMLUI_FOLLOWERS ${target})
     _imlui_copy_choice(${target} ${app})
     # The app's packs, in its order: its skins' packs come first in both, so the order and the list are the same.

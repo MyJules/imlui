@@ -13,9 +13,10 @@
 //         `mount()` mounts that archive
 //     imlui_rc --list <manifest> <listing file>
 //         writes the manifest's file list (manifestListing()), only when it changed
-//     imlui_rc --check-features [--strict] <manifest> <names file> <stamp>
+//     imlui_rc --check-features [--strict] [--own <file>] <manifest> <names file> <stamp>
 //         reads the manifest's Lua scripts for the names of features the program doesn't link (the names file, which
-//         cmake/ImluiFeatures.cmake writes: a line `program <name>`, then `<lua name> <feature>` per name), prints a
+//         cmake/ImluiFeatures.cmake writes: a line `program <name>`, then `<lua name> <feature>` per name; less the
+//         names of --own's file, the program's own, which it wrote with its Lua definitions: own_names.txt), prints a
 //         warning for each name's first use in a script (imlui.tools.feature_scan), and writes <stamp> and its
 //         dependency file <stamp>.d (the manifest, its files, its scanned folders). --strict: the uses are errors and
 //         the run fails, writing no stamp
@@ -412,7 +413,17 @@ std::optional<std::vector<std::byte>> pngIco(std::span<const std::byte> png, std
 int checkFeatures(std::vector<std::string> args) {
     const bool strict = !args.empty() && args.front() == "--strict";
     if (strict) args.erase(args.begin());
-    if (args.size() != 3) return fail("usage: imlui_rc --check-features [--strict] <manifest> <names file> <stamp>");
+    std::set<std::string, std::less<>> own;
+    if (args.size() >= 2 && args.front() == "--own") {
+        const auto ownText = readFile(pathFromUtf8(args[1]));
+        if (!ownText) return fail("can't read '" + args[1] + "'");
+        std::istringstream in{std::string{reinterpret_cast<const char*>(ownText->data()), ownText->size()}};
+        for (std::string name; in >> name;)
+            own.insert(std::move(name));
+        args.erase(args.begin(), args.begin() + 2);
+    }
+    if (args.size() != 3)
+        return fail("usage: imlui_rc --check-features [--strict] [--own <file>] <manifest> <names file> <stamp>");
     std::string error;
     const auto manifest = loadManifest(pathFromUtf8(args[0]), error);
     if (!manifest) return fail(error);
@@ -428,7 +439,7 @@ int checkFeatures(std::vector<std::string> args) {
         while (in >> first >> second) {
             if (first == "program") {
                 program = second;
-            } else {
+            } else if (!own.contains(first)) {
                 names.insert(first);
                 featureOf.insert_or_assign(first, second);
             }
@@ -500,7 +511,7 @@ int runRc(std::vector<std::string> args) {
     if (args.size() != 3)
         return fail("usage: imlui_rc [--dev-paths | --source-dirs | --packed] <manifest> <name> <output folder>\n"
                     "       imlui_rc --list <manifest> <listing file>\n"
-                    "       imlui_rc --check-features [--strict] <manifest> <names file> <stamp>\n"
+                    "       imlui_rc --check-features [--strict] [--own <file>] <manifest> <names file> <stamp>\n"
                     "       imlui_rc --png-ico <png> <ico>");
     const std::string name{args[1]};
     if (!isResourceIdentifier(name)) return fail("invalid name '" + name + "'");

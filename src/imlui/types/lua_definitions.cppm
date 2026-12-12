@@ -21,6 +21,9 @@
 //    shows what an app could add and calling one (an "isn't linked" error at run time) is flagged. A linked feature's
 //    own names are in its feature_<name>.lua (Engine::writeLuaDefinitions), and its element types' docs in types.lua
 //    say which feature they need.
+//  * `own_names.txt`, not for the editor: the Lua names of the features the program doesn't link that it registered
+//    itself (a singleton or an element type: luaOwnFeatureNames), one per line, which the build's check of the app's
+//    scripts (cmake/ImluiFeatures.cmake) doesn't take for the feature's.
 //  * `plugin.lua`: a LuaLS plugin (`"runtime.plugin"`) that declares each app-level element id of a script
 //    (`Text { id = "title" }`) as a global of the element's type, for the editor only. Hand-written, shipped as
 //    imlui:/definitions/plugin.lua (luaIdPlugin) and copied as it is.
@@ -65,9 +68,14 @@ inline constexpr std::string_view luaIdPlugin = "imlui:/definitions/plugin.lua";
 /// own (types.lua declares it), not declared here. With every feature linked, the header alone.
 [[nodiscard]] std::string luaUnlinkedFeatureDefinitions(const TypeRegistry& registry);
 
+/// The Lua names of the features the build declares and this program doesn't link that `registry` has as an element
+/// type or a singleton: the app's own, which its scripts reach under that name (docs/lua-api.md, "Names"). Sorted, one
+/// per line; empty when there are none.
+[[nodiscard]] std::string luaOwnFeatureNames(const TypeRegistry& registry);
+
 /// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions), `types.lua` (luaTypeDefinitions),
 /// `skin_tokens.lua` (luaSkinTokenDefinitions of tokenSchemas(): the linked skins'), `unlinked_features.lua`
-/// (luaUnlinkedFeatureDefinitions) and, unless
+/// (luaUnlinkedFeatureDefinitions), `own_names.txt` (luaOwnFeatureNames) and, unless
 /// `plugin` is empty, `plugin.lua` (`plugin`: the text of luaIdPlugin) into `dir`, creating it. A file that already
 /// has that content isn't written again (its time stays, for build steps). Returns "" on success, else what failed.
 [[nodiscard]] std::string writeLuaDefinitions(const TypeRegistry& registry, const std::filesystem::path& dir,
@@ -479,6 +487,21 @@ std::string luaUnlinkedFeatureDefinitions(const TypeRegistry& registry) {
     return out;
 }
 
+std::string luaOwnFeatureNames(const TypeRegistry& registry) {
+    std::set<std::string, std::less<>> singletons;
+    for (auto& [name, info] : registry.singletonTypes())
+        singletons.insert(std::move(name));
+    std::set<std::string, std::less<>> own;
+    for (const FeatureName& n : declaredFeatureNames()) {
+        if (n.kind != FeatureName::Kind::Lua || linkedFeature(n.feature)) continue;
+        if (singletons.contains(n.name) || registry.find(n.name)) own.emplace(n.name);
+    }
+    std::string out;
+    for (const std::string& name : own)
+        out += name + "\n";
+    return out;
+}
+
 std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& dir, std::string_view prelude,
                                 std::string_view plugin) {
     std::error_code ec;
@@ -489,6 +512,8 @@ std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& di
     if (std::string error = writeFile(dir / "skin_tokens.lua", luaSkinTokenDefinitions(tokenSchemas())); !error.empty())
         return error;
     if (std::string error = writeFile(dir / "unlinked_features.lua", luaUnlinkedFeatureDefinitions(registry)); !error.empty())
+        return error;
+    if (std::string error = writeFile(dir / "own_names.txt", luaOwnFeatureNames(registry)); !error.empty())
         return error;
     return plugin.empty() ? std::string{} : writeFile(dir / "plugin.lua", plugin);
 }

@@ -342,3 +342,32 @@ TEST(CoreOnlyTest, TheEditorDefinitionsListTheFeaturesToAdd) {
     EXPECT_EQ(withApps.find("\naudio = nil\n"), std::string::npos) << withApps;
     EXPECT_NE(withApps.find("\nplaySound = nil\n"), std::string::npos) << withApps;
 }
+
+// What the program tells the build's check of its scripts (own_names.txt, written with its Lua definitions): the names
+// of features it doesn't link that it registered itself, a singleton or an element type, and nothing else, so the
+// check takes a use of imlui-audio's `audio` for the app's, and still reports `playSound`.
+TEST(CoreOnlyTest, TheProgramNamesTheFeatureNamesItMadeItsOwn) {
+    class Mixer final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Mixer>&) {}
+    } mixer, gauge;
+    class AppPicker final : public Element {
+    public:
+        static void declare(TypeBuilder<AppPicker>&) {}
+        void render(Frame&) override {}
+    };
+    TypeRegistry registry;
+    EXPECT_EQ(luaOwnFeatureNames(registry), "");
+    registry.registerSingleton("audio", mixer);
+    registry.registerSingleton("gauge", gauge); // the app's, but no feature's name: not the check's business
+    registry.registerType<AppPicker>("DatePicker");
+    EXPECT_EQ(luaOwnFeatureNames(registry), "DatePicker\naudio\n");
+
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "imlui_core_only_own_names";
+    ASSERT_EQ(writeLuaDefinitions(registry, dir, "---@meta imlui\n"), "");
+    std::string text;
+    if (std::ifstream in{dir / "own_names.txt", std::ios::binary}; in) text.assign(std::istreambuf_iterator<char>{in}, {});
+    std::error_code ignored;
+    std::filesystem::remove_all(dir, ignored);
+    EXPECT_EQ(text, "DatePicker\naudio\n");
+}

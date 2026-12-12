@@ -32,9 +32,9 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #                         time; its UI tests (APP) say nothing at the default level
 #   error_feature_typo    FEATURES with a name that isn't declared: the error lists those that are and the near one
 #   feature_check         the build step that checks an app's scripts for features it doesn't link: the names it
-#                         looks for (none of a linked feature's, none of OWN_NAMES), the step a source of the app, and
-#                         not again for its UI tests, which add the same manifest
-#   own_name_linked       OWN_NAMES with a name of a feature the app links: allowed (the bare name is the app's)
+#                         looks for (every unlinked feature's: the app's own come from the program when it runs), its
+#                         target, built after the app, and none for its UI tests, which add the same manifest
+#   feature_check_cross   no such step when cross-compiling (the program can't run on this machine)
 #   error_feature_name_taken  two features with the same name in NAMES
 #   feature_option        a feature option (AUDIO_FORMATS): the app's generated unit has its choices, and its UI tests,
 #                         made before it, take the same
@@ -219,7 +219,7 @@ elseif(case STREQUAL "error_feature_permission")
     imlui_add_feature(delta TARGET feature_delta MODULE delta.feature ENTRY ::delta::linkedFeature NAMES beep)
     imlui_feature_permission(delta beeps MANIFEST [[<uses-permission android:name="delta.BEEPS" />]])
     imlui_add_app(app ${main} SKINS alpha PERMISSIONS beeps)
-elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
+elseif(case STREQUAL "feature_check" OR case STREQUAL "feature_check_cross"
        OR case STREQUAL "error_feature_name_taken" OR case STREQUAL "feature_option"
        OR case STREQUAL "error_option_without_feature")
     foreach(feature IN ITEMS charts calendar audio)
@@ -251,7 +251,7 @@ elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
         imlui_add_app(app ${main} SKINS alpha FEATURES charts)
         imlui_set_audio_formats(app wav)
     elseif(case STREQUAL "feature_check")
-        imlui_add_app(app ${main} SKINS alpha FEATURES charts OWN_NAMES audio)
+        imlui_add_app(app ${main} SKINS alpha FEATURES charts)
         imlui_add_resources(app scripts/resources.lua)
         add_executable(app_tests ${main})
         imlui_add_ui_tests(app_tests APP app LUA_DEFINITIONS NONE)
@@ -260,28 +260,32 @@ elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
         function(check_feature_check)
             set(dir ${CMAKE_BINARY_DIR}/imlui_resources)
             file(READ ${dir}/app/scripts.features names)
-            set(expected "program app\nDatePicker calendar\nCalendar calendar\nplaySound audio\n")
+            set(expected "program app\nDatePicker calendar\nCalendar calendar\naudio audio\nplaySound audio\n")
             if(NOT names STREQUAL expected)
                 message(FATAL_ERROR "cmake_skins ${case}: app's names are\n${names}\nexpected\n${expected}")
             endif()
             get_target_property(sources app SOURCES)
-            if(NOT "${dir}/app/scripts.features.stamp" IN_LIST sources)
-                message(FATAL_ERROR "cmake_skins ${case}: the check isn't a source of app: ${sources}")
+            if(NOT TARGET app_check_scripts OR "${dir}/app/scripts.features.stamp" IN_LIST sources)
+                message(FATAL_ERROR "cmake_skins ${case}: no app_check_scripts, or the check is a source of app")
             endif()
-            get_target_property(sources app_tests SOURCES)
-            if(EXISTS ${dir}/app_tests/scripts.features OR "${dir}/app_tests/scripts.features.stamp" IN_LIST sources)
+            if(EXISTS ${dir}/app_tests/scripts.features OR TARGET app_tests_check_scripts)
                 message(FATAL_ERROR "cmake_skins ${case}: app_tests checks the app's scripts again")
             endif()
             message(STATUS "cmake_skins ${case}: ok")
         endfunction()
         cmake_language(DEFER CALL check_feature_check)
-    elseif(case STREQUAL "own_name_linked")
-        imlui_add_app(app ${main} SKINS alpha FEATURES audio OWN_NAMES audio)
-        get_target_property(own app IMLUI_OWN_NAMES)
-        if(NOT own STREQUAL "audio")
-            message(FATAL_ERROR "cmake_skins ${case}: app's OWN_NAMES are '${own}'")
-        endif()
-        message(STATUS "cmake_skins ${case}: ok")
+    elseif(case STREQUAL "feature_check_cross")
+        imlui_add_app(app ${main} SKINS alpha FEATURES charts)
+        imlui_add_resources(app scripts/resources.lua)
+        # As a cross-compiling build: only the check reads it, at the end of the directory (imlui_add_resources).
+        set(CMAKE_CROSSCOMPILING ON)
+        function(check_feature_check_cross)
+            if(TARGET app_check_scripts OR EXISTS ${CMAKE_BINARY_DIR}/imlui_resources/app/scripts.features)
+                message(FATAL_ERROR "cmake_skins ${case}: the scripts are checked when cross-compiling")
+            endif()
+            message(STATUS "cmake_skins ${case}: ok")
+        endfunction()
+        cmake_language(DEFER CALL check_feature_check_cross)
     else()
         add_library(feature_more INTERFACE)
         imlui_add_feature(more TARGET feature_more MODULE more.feature ENTRY ::more::linkedFeature NAMES Plot)

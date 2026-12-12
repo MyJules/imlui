@@ -4,7 +4,7 @@
 #
 #   imlui_add_app(<target> <source>...
 #                 SKINS <skin>... [ICONS <pack>...] [FEATURES <feature>...] [AUDIO_FORMATS <format>...]
-#                 [OWN_NAMES <lua name>...] [PERMISSIONS <name>...]
+#                 [PERMISSIONS <name>...]
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
@@ -39,7 +39,7 @@ function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
     cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}"
-                          "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS;OWN_NAMES")
+                          "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -122,9 +122,6 @@ function(imlui_add_app target)
     endif()
     imlui_set_features(${target} ${features})
     imlui_set_skins(${target} ${skins} ICONS ${icons})
-    if(arg_OWN_NAMES)
-        imlui_set_own_names(${target} ${arg_OWN_NAMES})
-    endif()
     _imlui_app_declare_permissions(${target} "${permissions}")
 
     if(NOT ANDROID)
