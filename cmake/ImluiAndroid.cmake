@@ -1,126 +1,23 @@
-# An imlui app's target, for the desktop and for Android from the same CMakeLists.txt (imlui_add_app), and its APK.
-# imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake. See
-# docs/getting-started.md, "Your first Android app".
+# An imlui app's target, for the desktop, the web and Android from the same CMakeLists.txt, and its APK. imlui's
+# CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake. The options, the tools it
+# finds and the targets it adds are documented in docs/getting-started.md ("src/CMakeLists.txt", "Android", "Web"):
 #
 #   imlui_add_app(<target> <source>...
+#                 SKINS <skin>... [ICONS <pack>...] [FEATURES <feature>...] [AUDIO_FORMATS <format>...]
+#                 [OWN_NAMES <lua name>...] [PERMISSIONS <name>...]
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-#                 SKINS <skin>... [FEATURES <feature>...] [PERMISSIONS <name>...] [ICONS <pack>...] [PWA]
-#                 [BACKGROUND <#rrggbb>]
+#                 [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
-#     Creates <target> from <source>... and links imlui::imlui, the skins SKINS names, the icon packs of those skins
-#     and of ICONS, and the features FEATURES names (below): an executable
-#     on the desktop; on Android (the toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main`
-#     (libmain.so, which ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad
-#     (android/libmain.map), plus the target <target>_apk, which packages it into
-#     <runtime output dir>/<target>-<ABI>.apk (the runtime output dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current
-#     binary dir): SDL's Java side (vendored with SDL, external/SDL/android-project), ImluiActivity (android/java), the
-#     Java sides of the features it links (imlui_feature_android) and JAVA_SOURCES through javac and d8, a manifest and resources through aapt2, libmain.so stripped, stored
-#     uncompressed and 16 KB-aligned (zipalign -P 16), signed with apksigner. Not built by `all`: `cmake --build <dir>
-#     --target <target>_apk` (<target>_run also installs and starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below)
-#     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
-#     (warnings, imlui_add_resources) the app adds as for any target. In a packed build (IMLUI_PACK_RESOURCES=ON) the
-#     .pak archives of <target>, of the library and of the skins, packs and features it chose (their IMLUI_PAKS,
-#     ImluiResources.cmake) go
-#     into the APK's assets/, stored uncompressed, where defaultConfig() mounts them in place (imlui_add_resources may
-#     come after this call).
-#     In a web build (cmake/toolchains/emscripten.cmake) <target> is the folder to publish, with LABEL as the page's
-#     title and ICON as its icon, and <target>_run opens it in the browser (cmake/ImluiWeb.cmake).
-#       PWA           only for a web build: the app can be installed (its own icon and window) and starts without a
-#                     network. Needs a square ICON of 192 x 192 or more
-#       BACKGROUND    only for a web build: the color shown until the app draws, the page's and an installed app's
-#                     start screen's: the theme's background, #rrggbb (default: the browser's)
-#       SKINS         required, on every platform: the skins the app registers, with their code, their files and their
-#                     icon packs (imlui_set_skins, cmake/ImluiSkins.cmake): names declared with imlui_add_skin
-#                     (`material`, `fluent`, the app's own), the first being the app's default design (a theme with
-#                     no `design`). `SKINS fluent` registers Fluent alone. Without it, the cache variable IMLUI_SKINS
-#                     (default empty); no skin at all is a configure error, and so is `none` (imlui_set_skins' choice
-#                     for a program that draws no UI: an app draws). In a packed Android build the chosen skins'
-#                     archives go into the APK's assets with the library's
-#       FEATURES      on every platform: the optional features the app uses (imlui_set_features,
-#                     cmake/ImluiFeatures.cmake): names declared with imlui_feature (imlui's `notifications`, an app's
-#                     own), with what they depend on. Without it the app links the core alone: a feature's Lua functions
-#                     then raise an error that names the feature (docs/lua-api.md, "Optional features")
-#       AUDIO_FORMATS on every platform, with FEATURES audio: the audio formats the app decodes, of wav, ogg, mp3 and
-#                     flac (imlui_set_audio_formats, cmake/ImluiFeatures.cmake); the others' decoders aren't linked,
-#                     and a file of theirs is an error naming this line. Default: all four
-#       OWN_NAMES     on every platform: the Lua names the app makes its own in C++ that are also an optional
-#                     feature's (imlui_set_own_names, cmake/ImluiFeatures.cmake): `OWN_NAMES audio` for an app's own
-#                     `audio` singleton without FEATURES audio. The build's check of its scripts then doesn't take
-#                     them for the feature's; a name of a feature it links is an error
-#       ICONS         on every platform: the icon packs the app links besides those of its skins (imlui_set_skins'
-#                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` adds Material Icons, for app
-#                     icons named the Material way. Default: the cache variable IMLUI_ICONS (default: none)
-#     The options other than these, LABEL, ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
-#       PACKAGE       the application id, e.g. org.example.app (required on Android)
-#       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
-#                     which RES_DIR may translate (values-fr/strings.xml)
-#       ICON          the app's icon, a PNG (default: imlui's): on Android the launcher icon
-#                     (mipmap-xxxhdpi/ic_launcher.png), on Windows the executable's icon (Explorer, a pinned task bar
-#                     button), the PNG wrapped into an .ico as it is (imlui_rc --png-ico; 256 x 256 is the largest size
-#                     an .ico states; imlui_set_app_icon after this call replaces it, e.g. by a multi-size .ico). The
-#                     window's own icon is the root's `icon` prop, at run time, as for any app; macOS and Linux keep
-#                     an app's icon outside the executable
-#       NOTIFICATION_ICON  the notifications' small icon (the status bar's), white on transparent (Android draws it
-#                     from the alpha alone): a vector drawable (.xml, any density) or a PNG (.png, xxxhdpi: 96 x 96).
-#                     Default: imlui's, android/res/drawable/imlui_notification.xml. The drawable imlui_notification
-#                     (ImluiActivity.NOTIFICATION_ICON)
-#       VERSION_CODE  default 1; VERSION_NAME default 1.0
-#       MIN_SDK       default: the toolchain's ANDROID_PLATFORM (29), which libmain.so is built for; not lower
-#       TARGET_SDK    default: the newest platform installed in the SDK, whose android.jar the Java is compiled with
-#       ACTIVITY      the activity's class (default: org.imlui.ImluiActivity): a subclass of it, from JAVA_SOURCES;
-#                     `.Name` means <PACKAGE>.Name
-#       JAVA_SOURCES  the app's own .java files
-#       RES_DIR       the app's own Android resources (res/ layout), over imlui's: a file of the same name and
-#                     configuration replaces imlui's (the theme ImluiTheme, the icon, the label)
-#       MANIFEST      the app's AndroidManifest.xml instead of imlui's (android/AndroidManifest.xml.in), configured
-#                     the same way (@IMLUI_APK_PACKAGE@, @IMLUI_APK_ACTIVITY@, @IMLUI_APK_PERMISSIONS@)
-#       PERMISSIONS   the permissions the app may ask for at run time (the Lua side's permission(),
-#                     requestPermission()): camera microphone location photos contacts bluetooth internet, a
-#                     feature's own (imlui_feature_permission: notifications, with FEATURES notifications), or a
-#                     permission's full name (android.permission.VIBRATE), passed through. On Android
-#                     their <uses-permission> and <uses-feature android:required="false"> lines, each once, at
-#                     @IMLUI_APK_PERMISSIONS@ in the manifest (a MANIFEST without it is an error). On every platform a
-#                     generated source of <target> (imlui_app/<target>/imlui_permissions.cpp in the current binary dir)
-#                     calls imlui::declarePermissions with the names as written (each once), before main
-#       KEYSTORE      the keystore to sign with (default: the debug keystore ~/.android/debug.keystore, created with
-#                     keytool on first use, password `android`, alias androiddebugkey: for sideloading, not a store)
-#       KEY_ALIAS, KEYSTORE_PASS, KEY_PASS  for KEYSTORE: the key's alias (default: its only key), and the passwords in
-#                     apksigner's forms: pass:<text>, env:<variable>, file:<file> (default: apksigner asks)
-#
-# The tools come from the Android SDK and a JDK (17 or later), found at configure time:
-#   ANDROID_HOME               the SDK: build-tools and platforms/android-<TARGET_SDK>/android.jar. -D, else the
-#                              environment's ANDROID_HOME or ANDROID_SDK_ROOT, else <IMLUI_ANDROID_ROOT>/sdk (the
-#                              toolchain file caches IMLUI_ANDROID_ROOT; build-toolchain.sh SDK=1 installs it), else
-#                              Android Studio's: %LOCALAPPDATA%/Android/Sdk, ~/Library/Android/sdk, ~/Android/Sdk
-#   IMLUI_ANDROID_BUILD_TOOLS  the build-tools version (default: the newest installed)
-#   JAVA_HOME                  the JDK: javac, jar, keytool, and the java that d8 and apksigner run. -D, else the
-#                              environment's, else <IMLUI_ANDROID_ROOT>/jdk, else javac on PATH, else Android Studio's
-#                              bundled JBR (Windows %ProgramFiles%/Android/Android Studio/jbr, macOS
-#                              /Applications/Android Studio.app/Contents/jbr/Contents/Home, Linux
-#                              /opt/android-studio/jbr or ~/android-studio/jbr)
-# Both cached, so a re-configure needs no environment. When one is missing, <target>_apk fails and says what is
-# missing; libmain.so still builds.
-#
-# One APK, several ABIs: IMLUI_ANDROID_ABI_BUILDS (-D or a preset's cacheVariables) lists the build folders of the same
-# app for other ABIs (relative: to this build's folder), each configured (cmake --preset) for the same ANDROID_PLATFORM.
-# It adds <target>_multi_apk, which builds <target> in each of them (cmake --build, after this build's library) and
-# packages every libmain.so, one lib/<ABI>/libmain.so each, into <runtime output dir>/<target>.apk, as Gradle's APKs
-# hold several ABIs. <target>_apk is unchanged.
-#
-# On a device or the emulator, with adb (ANDROID_HOME's platform-tools/adb, else adb on PATH, found at configure time;
-# without it these targets fail and say so):
-#   <target>_run          builds <target>_apk, installs it (adb install -r), stops the app (am force-stop) and starts
-#                         ACTIVITY (am start -W), so every run starts the new build afresh; fails when there is no
-#                         device or the app doesn't run after the start. With <target>_multi_apk also
-#                         <target>_multi_run, the same with that APK
-#   <target>_logcat       streams the app's log: its process's lines (logcat --pid, from its start) while it runs, else
-#                         the lines tagged imlui, SDL, AndroidRuntime and DEBUG (a native crash's backtrace); Ctrl+C
-#                         stops it
-#   IMLUI_ANDROID_SERIAL  the device both use (adb -s), for when there are several; empty: the environment's
-#                         ANDROID_SERIAL at build time (adb reads it), else the only one
+#     <target> links imlui::imlui and chooses its skins, packs, features and their options (cmake/ImluiSkins.cmake,
+#     cmake/ImluiFeatures.cmake): an executable on the desktop; on Android libmain.so (exporting `main` and SDL's
+#     JNI_OnLoad only, android/libmain.map) and the targets <target>_apk, <target>_run, <target>_logcat (and with
+#     IMLUI_ANDROID_ABI_BUILDS <target>_multi_apk, <target>_multi_run); on the web the folder to publish
+#     (cmake/ImluiWeb.cmake). Every option is checked on every platform. The SDK and the JDK (ANDROID_HOME, JAVA_HOME,
+#     IMLUI_ANDROID_BUILD_TOOLS) are found at configure time and cached; a missing one fails <target>_apk, not the
+#     configure.
 include_guard(GLOBAL)
 
 # imlui's Android files: next to this file in an installed package (ImluiInstall.cmake), else imlui's source tree.

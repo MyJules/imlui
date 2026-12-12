@@ -1,68 +1,20 @@
 # Packing resource files into an executable (imlui_add_resources) or a .pak archive (imlui_add_pak), as a resource
-# manifest lists them. The tools that do the work are imlui::imlui_rc and imlui::imlui_pack: built from tools/ when
-# imlui is a subproject (add_subdirectory, FetchContent; aliases of imlui_rc and imlui_pack), imported executables of
-# an installed package (find_package), or imported executables from IMLUI_HOST_TOOLS_DIR (below), which a
-# cross-compiling build needs. See docs/architecture.md, "Resource manifests" and "Embedding and archives".
-# imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake, so an app calls
-# these functions after add_subdirectory / FetchContent_MakeAvailable / find_package, on its own targets and manifests
-# (relative paths are relative to the calling CMakeLists.txt). The options below are defined here for the same reason:
-# they exist in the app's build in every mode.
+# manifest lists them, with imlui::imlui_rc and imlui::imlui_pack: built from tools/ when imlui is a subproject,
+# imported from an installed package, or from IMLUI_HOST_TOOLS_DIR when cross-compiling. imlui's CMakeLists.txt and
+# the installed imluiConfig.cmake include this file, so the options below exist in an app's build in every mode.
+# Documented in docs/architecture.md ("Resource manifests", "Embedding and archives") and docs/getting-started.md:
 #
-#   imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON|OFF] [DEV_PATHS ON|OFF] [PACK ON|OFF]
-#                       [PRIVATE])
-#
-#     Embeds the files of <manifest> (a Lua file, by convention resources.lua; a relative path is relative to the
-#     current source dir) into <target>. Generates the module `imlui.embedded.<name>` (into the build tree) and adds
-#     it to <target>; it exports `imlui::embedded::<name>::packages()`, the std::vector<imlui::ResourcePackage> to
-#     pass to defaultConfig(): one per group of the manifest, with its files, its mount point and, when
-#     IMLUI_DEV_PATHS is ON, the group's absolute base folder, which defaultConfig() mounts over the embedded copy
-#     (hot reload; "" with IMLUI_DEV_PATHS=OFF). Also `mount(imlui::Resources&)`, which mounts them all.
-#       NAME   the module and namespace name: lowercase letters, digits, `_` (default: the manifest's folder name,
-#              made so)
-#       EMBED  whether to embed the files (default: the option IMLUI_EMBED_RESOURCES, which is OFF in dev builds).
-#              OFF generates the same module without the files: each package has only its mount point and its
-#              source folder (`files` is null), defaultConfig() mounts the source folder, and `mount()` mounts the
-#              source folders. The module then depends on the manifest only, so editing, adding or removing a
-#              resource file needs no build. OFF needs DEV_PATHS ON.
-#       DEV_PATHS  whether the embedded packages name their source folders (default: the option IMLUI_DEV_PATHS).
-#              imlui's install embeds its own files with DEV_PATHS OFF (src/CMakeLists.txt).
-#       PACK   when not embedding, whether to write the files to the archive <name>.pak next to the executables, as
-#              imlui_add_pak does (default: the option IMLUI_PACK_RESOURCES). With DEV_PATHS OFF the module then has
-#              only the mount points (`files` null, no source folder): defaultConfig() mounts the archive with the
-#              other *.pak there, and reports a package no archive provides; `mount()` mounts the archive. Several
-#              targets may pack one manifest under one name. The archive is added to <target>'s property IMLUI_PAKS:
-#              an Android app's (imlui_add_app) go into its APK's assets/, with the library's, where defaultConfig()
-#              and `mount()` look for them there.
-#       PRIVATE    for a library <target>: the module is private to it (a PRIVATE file set: not importable by what
-#              links <target>, not installed). An executable's always is.
-#     The generated files go to <current binary dir>/imlui_resources/<target>/, so two targets may each generate a
-#     module of the same name (the library's own imlui.embedded.imlui has a dev and an install variant).
-#     When embedding, imlui_rc writes a dependency file listing the manifest, every embedded file and every folder it
-#     scanned for the manifest's patterns, and the target imlui_resources_<target>_<name>_list compares the manifest's
-#     file list on every build, so editing the manifest or a file, or adding or removing a file in a scanned folder,
-#     re-embeds; nothing is globbed at configure time. Each file is stored zstd-compressed when that saves at least
-#     10 % (text, fonts), as is otherwise (PNG, JPEG, small files), unless the manifest's `compress` says otherwise,
-#     and decompressed on first read.
-#     On Windows, an executable <target> also gets its file icon (Explorer, a pinned task bar button): imlui's own,
-#     unless imlui_add_app's ICON or imlui_set_app_icon says otherwise. The window's icon is the root's `icon` prop, at
-#     run time.
-#
+#   imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON|OFF] [DEV_PATHS ON|OFF] [PACK ON|OFF] [PRIVATE])
+#       Generates the module imlui.embedded.<name> (packages(), mount()) into
+#       <current binary dir>/imlui_resources/<target>/ and adds it to <target>: the files embedded (EMBED), or only
+#       their source folders (DEV_PATHS), or packed into <name>.pak next to the executables (PACK; added to the
+#       target's IMLUI_PAKS, which an Android APK carries). imlui_rc's dependency file and a file-list target re-embed
+#       on any change; nothing is globbed at configure time. On Windows an executable also gets its file icon.
 #   imlui_set_app_icon(<target> <file.ico>|NONE)
-#
-#     The icon compiled into executable <target> on Windows (an .ico; a relative path is relative to the current
-#     source dir) instead of imlui's own; NONE compiles none in (for an app whose own .rc has an icon). Called before
-#     or after imlui_add_resources. Elsewhere it does nothing: macOS bundles and Linux .desktop files carry their
-#     icon outside the executable.
-#
+#       The icon compiled into executable <target> on Windows instead of imlui's; elsewhere nothing.
 #   imlui_add_pak(<name> <manifest> [OUTPUT <file>])
-#
-#     Adds the target <name> (built by `all`) that writes a .pak archive with the files of <manifest>, encoded the
-#     same way and tracked the same way (dependency file, file list target <name>_list). The groups of the manifest
-#     must share a prefix: the archive is mounted at the deepest folder holding all their mount points. OUTPUT
-#     defaults to <name>.pak in the runtime output folder (CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary
-#     dir; with a multi-config generator its <config> subfolder, where the executables go), where defaultConfig()
-#     mounts every *.pak it finds next to the executable, at the mount point stored in the archive. OUTPUT may use
-#     generator expressions ($<CONFIG>).
+#       The target <name> (built by `all`) writing the archive of <manifest>, by default <name>.pak in the runtime
+#       output folder, where defaultConfig() mounts every *.pak it finds.
 include_guard(GLOBAL)
 
 # The executable icon imlui_add_resources compiles in by default: next to this file in an installed package
