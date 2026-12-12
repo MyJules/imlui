@@ -72,7 +72,19 @@ end
 local typesOk, types = pcall(require, "imlui.types")
 if not typesOk then types = nil end
 
-local ui = {}
+-- Two tables. `publicUi` is imlui's namespace, the `ui` scripts see (docs/lua-api.md, "Names"): a plain table, so a
+-- script's `ui.Text` is a read of tables only, as is a free name's lookup. `ui` here, which the parts get and
+-- require("imlui") returns, holds the DSL's internals (the members named `__...`: ui.__load, ui.__tick, ...) and
+-- reads everything else from publicUi (__index, a table). Writing a member that isn't an internal goes to publicUi
+-- (__newindex: a function, run for writes only, never for reads); writing an internal stays here, out of scripts'
+-- sight. The engine and the testing kit read the internals from require("imlui").
+local publicUi = {}
+local ui = setmetatable({}, {
+    __index = publicUi,
+    __newindex = function(t, k, v)
+        if type(k) == "string" and k:sub(1, 2) == "__" then rawset(t, k, v) else publicUi[k] = v end
+    end,
+})
 ui.native = native
 
 -------------------------------------------------------------------------------
@@ -100,7 +112,7 @@ ui.native = native
 -- imlui:/imlui/_dsl/elements.lua, and loading one marks it for hot reload like this file), but not loaded through
 -- require: package.loaded holds none of them, so a script can't reach the DSL's internals with require, and each Lua
 -- state (a hot reload makes a new one) runs them anew.
-local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex }
+local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex, publicUi = publicUi }
 
 local function runModule(module)
     local tried = {}

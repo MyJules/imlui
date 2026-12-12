@@ -16,6 +16,9 @@ local timers, frameCallbacks, inherited = dsl.timers, dsl.frameCallbacks, dsl.in
 local lifecycleCallbacks, callbackLists = dsl.lifecycleCallbacks, dsl.callbackLists
 local unhandledList, tasks, coScopes = dsl.unhandledList, dsl.tasks, dsl.coScopes
 local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
+-- imlui's namespace, what scripts see as `ui` and their free names read: `ui` without the DSL's internals, a plain
+-- table (imlui.lua).
+local publicUi = dsl.publicUi
 
 -------------------------------------------------------------------------------
 -- Theme (decided entirely on the Lua side)
@@ -222,7 +225,7 @@ local shadowChecked = {}
 -- An app's name hides imlui's of the same name for the bare name, not for `ui.<name>`: said once, in a dev build.
 local function noteShadow(k)
     shadowChecked[k] = true
-    if not reportShadows or stubs[k] or rawget(ui, k) == nil then return end
+    if not reportShadows or stubs[k] or rawget(publicUi, k) == nil then return end
     local feature = featureOfName[k]
     local whose = feature and ("imlui's %s (the %s feature)"):format(k, feature) or ("imlui's ui.%s"):format(k)
     native.log("warn", ("%s (the app's) hides %s: scripts reach imlui's as ui.%s"):format(k, whose, k))
@@ -251,7 +254,7 @@ ui.env = setmetatable({}, {
         if k == "ui" then return ui end
         local v = appName(k)
         if v ~= nil then return v end
-        v = ui[k]
+        v = rawget(publicUi, k)
         if v ~= nil then return v end
         v = _G[k]
         if v ~= nil then return v end
@@ -473,23 +476,12 @@ end
 local scriptBound = {}
 dsl.scriptBound = scriptBound
 
--- What scripts see of ui: imlui's namespace (docs/lua-api.md, "Names"), everything but the DSL's internals, the
--- members named `__...` (ui.__load, ui.__tick, ...), which the engine, the testing kit and imlui's own Lua reach through
--- require("imlui"), the whole table. One function for a member that isn't the script's own (bare names don't come
--- this way: chunkEnv reads ui itself).
-local publicUi = setmetatable({}, {
-    __index = function(_, k)
-        if type(k) == "string" and k:sub(1, 2) == "__" then return nil end
-        return ui[k]
-    end,
-    __newindex = ui,
-})
-dsl.publicUi = publicUi
-
--- What a script loaded as a resource sees as `ui`: publicUi, with the functions that resolve relative names
--- (ui.resource.*, Image, theme, themeState, and dsl.scriptBound's) bound to `script`, so they work wherever its code
--- runs, tail calls included. Everything else reads publicUi and writes the ui table itself. Returns the proxy and
--- `own` (read it raw: its __index is publicUi).
+-- What a script loaded as a resource sees as `ui`: publicUi (imlui's namespace: no `__...` internals), with the
+-- functions that resolve relative names (ui.resource.*, Image, theme, themeState, and dsl.scriptBound's) bound to
+-- `script`, so they work wherever its code runs, tail calls included. Everything else reads publicUi and writes ui
+-- (which puts an internal's name aside, anything else in publicUi). Reads are a chain of tables (the empty proxy,
+-- then `own`, then publicUi): no function runs for them. Returns the proxy and `own` (read it raw: its __index is
+-- publicUi).
 local function scriptUi(script)
     local own = setmetatable({
         resource = resourceApi(function() return script end),
@@ -539,7 +531,7 @@ local function chunkEnv(script)
                 rawset(cache, k, v)
                 return v
             end
-            v = ui[k]
+            v = rawget(publicUi, k)
             if v ~= nil then return v end
             v = _G[k]
             if v ~= nil then return v end

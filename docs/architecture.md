@@ -1663,8 +1663,10 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   to its `chunkEnv`.
 - **Script environments.** Every UI script loaded as a resource runs in its own environment (`chunkEnv`), a proxy
   over `ui.env`. Its `ui` and the free names `Image`, `theme`, `themeState` and `resource` are bound to the script's
-  name. Its `ui` is imlui's namespace without the DSL's internals (`publicUi`: no member named `__...`, which the
-  engine and the testing kit read from `require("imlui")`, the whole table). Free names look at the app's names (the
+  name. Its `ui` is imlui's namespace without the DSL's internals: `publicUi`, a plain table. The members named `__...`
+  are in the table the parts and `require("imlui")` have, which reads the others from `publicUi` (its `__index`, a
+  table) and puts a write of anything but an internal there (its `__newindex`), so scripts' reads of `ui.x` stay
+  table reads; the engine and the testing kit read the internals from `require("imlui")`. Free names look at the app's names (the
   globals that aren't Lua's own, and `dsl.appTypes`) before `ui` ([Names](lua-api.md#names)). So relative names (`ui.resource.*`, `Image { source }`, theme fonts) resolve against the folder of the script
   whose code makes the call, also in tail calls. Everything else reads and writes the shared `ui.env` and `ui`. Code
   using the plain `ui` table finds the calling script from the stack, falls back to the main script, and raises a
