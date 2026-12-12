@@ -1,0 +1,15 @@
+---@meta imlui_feature_table
+-- The table feature's editor definitions (imlui_add_app's FEATURES table): written next to imlui.lua as
+-- feature_table.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files
+-- as imlui:/definitions/features/table.lua. The Table and TreeNode elements' own fields and props are in types.lua,
+-- generated from the program's registered types (they are among them when the feature is linked).
+
+---A column of a `Table` (a plain string is a column with only a title).
+---@class TableColumn
+---@field title? string The header's label.
+---@field key? string The field of a row it shows (`row[key]`); unset: the row's value at the column's place.
+---@field width? number Its width (dp); unset or 0: it shares what the others leave.
+---@field align? "start"|"center"|"end" Where the header and the cells go across the column (`"start"`).
+---@field format? fun(value: any, row: any): any The text shown for a value; sorting uses the value itself.
+---@field cell? fun(row: any, index: integer, ids: table<string, any>): Element? Builds the element shown instead of text, like a ListView's delegate: kept while the row is.
+---@field sortable? boolean `false`: a click on its header doesn't sort a `sortable` table.

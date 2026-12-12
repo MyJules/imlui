@@ -1,5 +1,5 @@
 // TreeNode: a collapsible ImGui tree node, as a typed element.
-export module imlui.ui.elements.tree_node;
+export module imlui.features.table.tree_node;
 
 import std;
 

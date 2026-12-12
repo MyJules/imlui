@@ -16,7 +16,7 @@
 // scrolls by touch as a ScrollView does (imlui.ui.scroll_region), without the overscroll effect: it would pull the
 // header along. The scrollbar is the table's own (beginScrollbar): ImGui's is as tall as that window, beside the header
 // too, and would cut the header short.
-export module imlui.ui.elements.table;
+export module imlui.features.table.table;
 
 import std;
 
@@ -41,7 +41,9 @@ import imlui.ui.culling;
 import imlui.ui.delegates;
 import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_region;
-import imlui.ui.sort_key;
+import imlui.features.table.look;
+import imlui.features.table.neutral;
+import imlui.features.table.sort_key;
 
 export namespace imlui {
 
@@ -139,8 +141,8 @@ private:
     /// frame), draws the scrollbar in it, below the header, and scrolls by it.
     static void beginScrollbar(Frame& frame, float width, float headerHeight, bool interact);
     /// `rounding`: the radius (pixels) of the corners the header is in, its card's.
-    void renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input);
-    void renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowHeight, const Skin::TableChrome& chrome,
+    void renderHeader(const Frame& frame, const table::TableChrome& chrome, float rounding, Input& input);
+    void renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowHeight, const table::TableChrome& chrome,
                     Input& input);
     /// The text of column `c` (0-based) of the row at stack index `row`.
     void renderText(lua::State* state, std::size_t c, int row, int columnsIndex, float rowHeight,
@@ -309,7 +311,7 @@ void Table::render(Frame& frame) {
     updateOrder(frame.node(), rows);
 
     const int columnCount = static_cast<int>(m_columns.size());
-    const Skin::TableChrome chrome = skin().tableChrome();
+    const table::TableChrome chrome = table::tableLook().chrome();
     // A skin's own row height (Fluent's DataGrid rows) unless the script set one.
     const float rowH = chrome.rowHeight > 0 && !frame.node().has("rowHeight")
                            ? chrome.rowHeight
@@ -578,7 +580,7 @@ void Table::beginScrollbar(Frame& frame, float width, float headerHeight, bool i
     frame.requestFrame();
 }
 
-void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input) {
+void Table::renderHeader(const Frame& frame, const table::TableChrome& chrome, float rounding, Input& input) {
     ImGuiTable* table = ImGui::GetCurrentContext()->CurrentTable;
     for (std::size_t c = 0; c < m_columns.size(); ++c) {
         Column& column = m_columns[c];
@@ -627,11 +629,11 @@ void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, fl
         }
         std::optional<bool> descending;
         if (m_sortedColumn == number) descending = m_sortedDescending;
-        skin().tableHeaderCell(column.title, headH, {.align = column.align, .descending = descending});
+        table::tableLook().headerCell(column.title, headH, {.align = column.align, .descending = descending});
     }
 }
 
-void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowH, const Skin::TableChrome& chrome,
+void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowH, const table::TableChrome& chrome,
                        Input& input) {
     const luaui::Node& n = frame.node();
     lua::State* state = n.state();
@@ -726,7 +728,7 @@ void Table::renderText(lua::State* state, std::size_t c, int row, int columnsInd
         }
         if (!lua::isnil(state, -1)) text = lua::pushToString(state, -1);
     }
-    skin().tableCell(text, rowH, color, m_columns[c].align);
+    table::tableLook().cell(text, rowH, color, m_columns[c].align);
     lua::settop(state, top);
 }
 

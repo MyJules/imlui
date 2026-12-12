@@ -1,7 +1,7 @@
 // What a Table sorts its rows by: one value of a row, made comparable. Numbers (and booleans, false first) come before
 // text; text is compared without its case, code point by code point; a row without a value comes last, in both
 // directions.
-export module imlui.ui.sort_key;
+export module imlui.features.table.sort_key;
 
 import std;
 

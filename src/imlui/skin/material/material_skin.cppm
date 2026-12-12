@@ -34,7 +34,6 @@ import imlui.skin.material.selection;
 import imlui.skin.material.slider;
 import imlui.skin.material.snackbar;
 import imlui.skin.material.spin_box;
-import imlui.skin.material.table;
 import imlui.skin.material.tabs;
 import imlui.skin.material.text_field;
 import imlui.skin.material.time_popup;
@@ -144,8 +143,6 @@ public:
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
     void verticalDivider(float insetTop, float insetBottom, float height) const override;
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
-    void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
-    void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -155,7 +152,6 @@ public:
     [[nodiscard]] Color navigationBarColor() const override;
     [[nodiscard]] Color navigationRailColor() const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
-    [[nodiscard]] TableChrome tableChrome() const override;
     [[nodiscard]] PickerChrome pickerChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
@@ -605,14 +601,6 @@ ImVec2 MaterialSkin::verticalDividerSize(float height) const {
     const TokenScope scope{tokens(), look()};
     return md::verticalDividerSize(height);
 }
-void MaterialSkin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
-    const TokenScope scope{tokens(), look()};
-    md::tableHeaderCell(text, rowH, o);
-}
-void MaterialSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
-    const TokenScope scope{tokens(), look()};
-    md::tableCell(text, rowH, color, align);
-}
 void MaterialSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
     const Scheme& s = widgets::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -653,18 +641,6 @@ MaterialSkin::TopAppBarChrome MaterialSkin::topAppBarChrome(TopAppBarVariant var
             // Material 3's on-scroll container (what elevation level 2 tints a surface to).
             .scrolledBackground = widgets::scheme().surfaceContainer,
             .title = widgets::scheme().onSurface};
-}
-
-MaterialSkin::TableChrome MaterialSkin::tableChrome() const {
-    const TokenScope scope{tokens(), look()};
-    const Scheme& s = widgets::scheme();
-    return {.border = s.outlineVariant,
-            .header = s.secondaryContainer,
-            .selectedText = s.onSecondaryContainer,
-            .cellPaddingX = md::controlPadding(16),
-            .headerHeight = md::controlHeight(16),
-            .headerHovered = s.onSurface.withAlpha(md::look().hoverOpacity),
-            .headerPressed = s.onSurface.withAlpha(md::look().pressedOpacity)};
 }
 
 MaterialSkin::TitleBarChrome MaterialSkin::titleBarChrome() const {

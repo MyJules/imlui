@@ -24,4 +24,3 @@ export import imlui.widgets.bottom_sheet;
 export import imlui.widgets.card;
 export import imlui.widgets.dialog;
 export import imlui.widgets.snackbar;
-export import imlui.widgets.table;

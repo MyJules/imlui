@@ -182,15 +182,12 @@ public:
     virtual SnackbarResult snackbar(const SnackbarContent& content, float t) const = 0;
     virtual void tooltip(std::string_view s, TooltipAppearance appearance) const = 0;
 
-    // Dividers and tables
+    // Dividers
     virtual void divider(float insetStart, float insetEnd, float width) const = 0;
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const = 0;
     /// A vertical divider `height` high (the Divider element's `vertical`), inset from the top and the bottom (dp).
     virtual void verticalDivider(float insetTop, float insetBottom, float height) const = 0;
     [[nodiscard]] virtual ImVec2 verticalDividerSize(float height) const = 0;
-    virtual void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const = 0;
-    /// `align`: the text's place across the cell (0 start, 0.5 center, 1 end).
-    virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const = 0;
     /// The placeholder of an Image whose file is missing or can't be decoded, filling [a, b] (pixels) with corner
     /// radius `radius` (pixels): a container with a broken-image icon of at most 24dp. The size is the element's.
     virtual void brokenImage(ImVec2 a, ImVec2 b, float radius) const = 0;
@@ -222,17 +219,6 @@ public:
         Color scrolledBackground;
         Color title;
     };
-    /// A Table's look.
-    struct TableChrome {
-        Color border;           ///< the rules between rows (TableBorderLight and TableBorderStrong)
-        Color header;           ///< ImGuiCol_Header: the selected row's background
-        Color selectedText;     ///< the selected row's text
-        float cellPaddingX = 0; ///< pixels
-        float headerHeight = 0; ///< pixels
-        Color headerHovered;    ///< the background of a header cell that sorts, under the mouse
-        Color headerPressed;    ///< ... and pressed
-        float rowHeight = 0;    ///< the rows' height when the Table sets no `rowHeight`, pixels; 0: its 52dp
-    };
 
     /// The ApplicationWindow's background when it has no `color`; nullopt: the ImGui style's WindowBg (what the
     /// preset and the `imgui` overrides made it).
@@ -253,7 +239,6 @@ public:
     /// MaterialSkin (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under
     /// it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const = 0;
-    [[nodiscard]] virtual TableChrome tableChrome() const = 0;
     /// The trailing icons of a date field and of a time field (icon names).
     struct PickerChrome {
         std::string_view dateIcon;

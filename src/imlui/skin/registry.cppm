@@ -204,8 +204,6 @@ public:
     ImVec2 dividerSize(float) const override { return {}; }
     void verticalDivider(float, float, float) const override {}
     ImVec2 verticalDividerSize(float) const override { return {}; }
-    void tableHeaderCell(std::string_view, float, const TableHeaderOptions&) const override {}
-    void tableCell(std::string_view, float, std::optional<Color>, float) const override {}
     void brokenImage(ImVec2, ImVec2, float) const override {}
     std::optional<Color> applicationBackground() const override { return {}; }
     WindowChrome windowChrome() const override { return {}; }
@@ -215,7 +213,6 @@ public:
     Color navigationBarColor() const override { return {}; }
     Color navigationRailColor() const override { return {}; }
     TopAppBarChrome topAppBarChrome(TopAppBarVariant) const override { return {}; }
-    TableChrome tableChrome() const override { return {}; }
     PickerChrome pickerChrome() const override { return {}; }
     Color separatorTextColor() const override { return {}; }
     std::optional<Color> linkColor() const override { return {}; }

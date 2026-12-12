@@ -1397,22 +1397,6 @@ void Fixture::overlaysIn(bool /*dark*/) {
         tipButton = itemCenter();
         for (const std::string_view tip : {std::string_view{"Tip"}, std::string_view{labels[2]}})
             balanced("tooltip", [&] { s.tooltip(tip, appearance); });
-        const Skin::TableChrome table = s.tableChrome();
-        if (ImGui::BeginTable("##table", 2)) {
-            ImGui::TableNextRow(0, table.headerHeight);
-            for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
-                ImGui::TableNextColumn();
-                balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
-                balanced("sorted table header cell",
-                         [&] { s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true}); });
-            }
-            ImGui::TableNextRow(0, 52.0f);
-            ImGui::TableNextColumn();
-            balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt, 0.5f); });
-            ImGui::TableNextColumn();
-            balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText, 1.0f); });
-            ImGui::EndTable();
-        }
         const ImVec2 p = ImGui::GetCursorScreenPos();
         balanced("broken image", [&] { s.brokenImage(p, {p.x + 120.0f, p.y + 80.0f}, 8.0f); });
         balanced("broken image, tiny", [&] { s.brokenImage(p, {p.x + 2.0f, p.y + 2.0f}, 0.0f); });
@@ -1541,13 +1525,6 @@ void Fixture::chromeQueries() {
                     color("top app bar scrolledBackground", bar.scrolledBackground);
                     color("top app bar title", bar.title);
                 }
-                const Skin::TableChrome table = s.tableChrome();
-                color("table border", table.border);
-                color("table header", table.header);
-                color("table selectedText", table.selectedText);
-                size("table cellPaddingX", table.cellPaddingX);
-                positive("table headerHeight", table.headerHeight);
-                size("table rowHeight", table.rowHeight);
                 color("separatorTextColor", s.separatorTextColor());
                 if (const auto link = s.linkColor()) color("linkColor", *link);
                 const Skin::SnackbarTiming timing = s.snackbarTiming();
