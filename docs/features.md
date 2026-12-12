@@ -102,18 +102,20 @@ wins over the option either way). imlui's own build doesn't check its tests' scr
 
 ### An app's name and a feature's
 
-A feature's names are its own while the program links it. An app that registers a singleton or an element type of
-one of them (`registerSingleton("audio", ...)` in a program with `FEATURES audio`) gets an exception naming the
-feature, rather than one silently hiding the other:
+`ui` is imlui's namespace and a feature's names are there while the program links it; a script's bare names look at
+the app's own first ([Names](lua-api.md#names)). An app that registers a singleton under a feature's name
+(`registerSingleton("audio", mixer)` in a program with `FEATURES audio`) gets the bare name, and the feature stays
+`ui.audio`; a dev build says so once:
 
 ```
-registerSingleton("audio"): audio is the audio feature's, which this program links (FEATURES audio): give yours
-another name, or leave audio out of the program's FEATURES
+audio (the app's) hides imlui's audio (the audio feature): scripts reach imlui's as ui.audio
 ```
 
-`OWN_NAMES` with a name of a linked feature stops the configure the same way. A name of a feature the program doesn't
-link is the app's to take: its scripts reach the app's singleton or type, not the "isn't linked" stub. Two features
-can't declare the same name (`NAMES`), so each name belongs to one feature.
+An element type can't share a linked feature's name: there is one type per name, so `registerType("Plot")` in a
+program with `FEATURES charts` throws, naming the feature. A name of a feature the program doesn't link is the app's
+to take, singleton or type: its scripts reach the app's, and `ui.<name>` the "isn't linked" error. `OWN_NAMES` tells
+the build's check of the scripts which names are the app's. Two features can't declare the same name (`NAMES`), so
+each name belongs to one feature.
 
 ## Features and skins
 

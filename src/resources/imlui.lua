@@ -149,16 +149,22 @@ local function notLinked(name, feature, level)
         .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
 end
 -- A stub stands for a function (`notify`) or a table (`audio`): calling it, or reading or setting a field of it, raises.
--- None for a name the app has made its own: a global set before this file runs (its C++ singletons are, by
--- registerSingleton) or an element type it registered (registerType), which scripts would otherwise find behind the
--- stub (ui comes first in their lookup). A linked feature's names can't be the app's: the registry refuses them.
+-- Every unlinked name has one in ui, imlui's namespace, so `ui.DatePicker` says what to add. A name the app has made its
+-- own still reaches the app's, by the scripts' lookup order (the app's names before ui: dsl.appTypes' comment): a
+-- global (its C++ singletons, by registerSingleton) by itself, an element type it registered (registerType), which
+-- isn't a global, through dsl.appTypes. A linked feature's element type names can't be the app's: the registry refuses
+-- them; a linked feature's other names can, and the app's then hides it for the bare name (said once in a dev build).
+local appTypes, stubs, featureOfName = dsl.appTypes, dsl.stubs, dsl.featureOfName
 for name, feature in pairs(featureOf) do
-    if ui[name] == nil and rawget(_G, name) == nil and not (types ~= nil and types.isType(name)) then
+    featureOfName[name] = feature
+    if ui[name] == nil then
+        stubs[name] = true
         ui[name] = setmetatable({}, {
             __call = function() notLinked(name, feature, 2) end,
             __index = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
             __newindex = function(_, k) notLinked(name .. "." .. tostring(k), feature, 2) end,
         })
+        if types ~= nil and types.isType(name) then appTypes[name] = true end
     end
 end
 

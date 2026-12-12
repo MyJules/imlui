@@ -34,7 +34,7 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #   feature_check         the build step that checks an app's scripts for features it doesn't link: the names it
 #                         looks for (none of a linked feature's, none of OWN_NAMES), the step a source of the app, and
 #                         not again for its UI tests, which add the same manifest
-#   error_own_name_linked OWN_NAMES with a name of a feature the app links
+#   own_name_linked       OWN_NAMES with a name of a feature the app links: allowed (the bare name is the app's)
 #   error_feature_name_taken  two features with the same name in NAMES
 set(CMAKE_CXX_STANDARD 23)
 set(IMLUI_CMAKE_SKINS_CASE "" CACHE STRING "The case to configure")
@@ -216,7 +216,7 @@ elseif(case STREQUAL "error_feature_permission")
     imlui_add_feature(delta TARGET feature_delta MODULE delta.feature ENTRY ::delta::linkedFeature NAMES beep)
     imlui_feature_permission(delta beeps MANIFEST [[<uses-permission android:name="delta.BEEPS" />]])
     imlui_add_app(app ${main} SKINS alpha PERMISSIONS beeps)
-elseif(case STREQUAL "feature_check" OR case STREQUAL "error_own_name_linked"
+elseif(case STREQUAL "feature_check" OR case STREQUAL "own_name_linked"
        OR case STREQUAL "error_feature_name_taken")
     foreach(feature IN ITEMS charts calendar audio)
         add_library(feature_${feature} INTERFACE)
@@ -251,8 +251,13 @@ elseif(case STREQUAL "feature_check" OR case STREQUAL "error_own_name_linked"
             message(STATUS "cmake_skins ${case}: ok")
         endfunction()
         cmake_language(DEFER CALL check_feature_check)
-    elseif(case STREQUAL "error_own_name_linked")
+    elseif(case STREQUAL "own_name_linked")
         imlui_add_app(app ${main} SKINS alpha FEATURES audio OWN_NAMES audio)
+        get_target_property(own app IMLUI_OWN_NAMES)
+        if(NOT own STREQUAL "audio")
+            message(FATAL_ERROR "cmake_skins ${case}: app's OWN_NAMES are '${own}'")
+        endif()
+        message(STATUS "cmake_skins ${case}: ok")
     else()
         add_library(feature_more INTERFACE)
         imlui_add_feature(more TARGET feature_more MODULE more.feature ENTRY ::more::linkedFeature NAMES Plot)

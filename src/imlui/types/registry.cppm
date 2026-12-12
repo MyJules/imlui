@@ -110,7 +110,6 @@ public:
     template <class T>
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, T& object) {
-        refuseReserved("registerSingleton", name);
         auto info = std::make_unique<TypeInfo>(name);
         declareType<T>(*info);
         // Before the call: its arguments are evaluated in no set order, and one of them moves `info` away.
@@ -125,7 +124,6 @@ public:
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, std::shared_ptr<T> object) {
         if (!object) throw std::invalid_argument{"registerSingleton(\"" + name + "\"): null object"};
-        refuseReserved("registerSingleton", name);
         auto info = std::make_unique<TypeInfo>(name);
         declareType<T>(*info);
         ScriptObject& ref = *object;
@@ -135,9 +133,11 @@ public:
     }
 
     /// Reserves the Lua name `name` for the linked feature `feature` (registerLinkedFeatureTypes(), after the features
-    /// registered their types): registerType and registerSingleton then throw std::invalid_argument for it, naming the
-    /// feature, since the feature's would hide the app's or the app's replace the feature's. A name of a feature the
-    /// program doesn't link is the app's to take.
+    /// registered their types): registerType then throws std::invalid_argument for it, naming the feature. Element
+    /// types are one set of names (an element table is built by its type's name), so an app's type would replace the
+    /// feature's for every script, the feature's own code included. A singleton of the name is allowed: it is a global,
+    /// which scripts' bare name finds before the feature's, and `ui.<name>` stays the feature's (docs/lua-api.md,
+    /// "Names"). A name of a feature the program doesn't link is the app's to take.
     void reserveName(std::string name, std::string feature);
     /// Forgets every reserved name (before the features register their types again).
     void releaseNames();
@@ -591,8 +591,8 @@ void TypeRegistry::refuseReserved(std::string_view call, std::string_view name) 
     const auto it = m_reserved.find(name);
     if (it == m_reserved.end()) return;
     throw std::invalid_argument{std::format(
-        "{}(\"{}\"): {} is the {} feature's, which this program links (FEATURES {}): give yours another name, or "
-        "leave {} out of the program's FEATURES",
+        "{}(\"{}\"): {} is the {} feature's, which this program links (FEATURES {}): element types share one set of "
+        "names, so give yours another name, or leave {} out of the program's FEATURES",
         call, name, name, it->second, it->second, it->second)};
 }
 

@@ -784,6 +784,10 @@ protected:
                      tailUiImage = function() return ui.Image { "pic.png" } end })");
         m_dir.write("pages/data.txt", "page data");
         m_dir.write("Broken.lua", "local x = = 1");
+        // What a script sees of ui: imlui's namespace, without the DSL's internals.
+        m_dir.write("names.lua", R"(
+            return { tick = ui.__tick, load = ui.__load, overlays = ui.__overlays, full = require("imlui").__tick,
+                     text = ui.Text, bareText = Text, platforms = ui.PLATFORMS, state = ui.state })");
         m_dir.write("pkg/init.lua", "return { name = 'pkg' }");
         // A page built at the script's top level: whether the collector ran while each of its elements was built.
         m_dir.write("bulk.lua", R"(
@@ -821,6 +825,16 @@ TEST_F(LuaResourcesTest, ImluiIsLoadedThroughTheResourceSearcher) {
     // Each part is watched for hot reload, like imlui.lua.
     for (const char* part : {"elements", "state", "presence", "containers", "async", "frame", "scripts"})
         EXPECT_TRUE(m_frame.loadedResources().contains(std::string{"imlui:/imlui/_dsl/"} + part + ".lua")) << part;
+}
+
+TEST_F(LuaResourcesTest, AScriptsUiIsImluisNamespaceWithoutTheInternals) {
+    run(R"(
+        local seen = ui.__load("app:/names.lua")
+        assert(seen.tick == nil and seen.load == nil and seen.overlays == nil, "the DSL's internals are in a script's ui")
+        assert(seen.full == ui.__tick and ui.__tick ~= nil, "require('imlui') isn't the whole DSL")
+        assert(seen.text == ui.Text and seen.bareText == ui.Text, "ui.Text and Text differ")
+        assert(seen.platforms == ui.PLATFORMS and seen.state == ui.state)
+    )");
 }
 
 TEST_F(LuaResourcesTest, LoadRunsTheEntryScriptAndRequiresComponentsNextToIt) {

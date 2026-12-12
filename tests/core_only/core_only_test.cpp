@@ -247,8 +247,41 @@ TEST(CoreOnlyTest, AnAppsOwnGlobalKeepsAFeaturesName) {
         assert(audio:level() == 7, "the app's audio isn't reached")
         local ok, err = pcall(function() return playSound("click") end)
         assert(not ok and err:find("the audio feature isn't linked", 1, true), err)
+        ok, err = pcall(function() return ui.audio.volume end) -- ui is imlui's: there, the feature's stub
+        assert(not ok and err:find("audio.volume: the audio feature isn't linked", 1, true), err)
     )"),
               "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// An app's name before imlui's (docs/lua-api.md, "Names"): a singleton named like a core member is the bare name, also
+// in a resource script and after a hot reload, `ui.<name>` stays imlui's, and a dev build says so once. A name of an
+// unlinked feature hides only its stub: nothing to say.
+TEST(CoreOnlyTest, AnAppsNameHidesImluisOnlyForTheBareName) {
+    class Theme final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Theme>& type) { type.method("level", &Theme::level); }
+        [[nodiscard]] int level() const { return 3; }
+    } theme, notifier;
+    imlui::testing::HeadlessFrame h{{.builtins = true, .fullDebug = true}};
+    luaui::clearErrors();
+    h.types().registerSingleton("theme", theme);
+    h.types().registerSingleton("notify", notifier); // one object takes one name
+    const std::string_view check = R"(
+        local native = require("imlui").native
+        local logged, log = {}, native.log
+        native.log = function(level, msg) logged[#logged + 1] = level .. ": " .. msg end
+        local seen = theme:level() + theme:level() + notify:level()
+        native.log = log
+        assert(seen == 9, "the bare names aren't the app's")
+        assert(type(ui.theme) == "function", "ui.theme isn't imlui's")
+        assert(#logged == 1, "warned " .. #logged .. " times: " .. tostring(logged[2]))
+        assert(logged[1] == "warn: theme (the app's) hides imlui's ui.theme: scripts reach imlui's as ui.theme",
+            logged[1])
+    )";
+    EXPECT_EQ(h.run(check), "");
+    EXPECT_EQ(h.reload(), "");
+    EXPECT_EQ(h.run(check), "") << "a new state says it again, once";
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -268,6 +301,8 @@ TEST(CoreOnlyTest, AnAppsOwnTypeKeepsAFeaturesName) {
         assert(d.__type == "DatePicker", "the app's DatePicker isn't reached")
         local ok, err = pcall(function() return Calendar { } end)
         assert(not ok and err:find("the calendar feature isn't linked", 1, true), err)
+        ok, err = pcall(function() return ui.DatePicker { } end) -- ui is imlui's: there, the feature's stub
+        assert(not ok and err:find("DatePicker: the calendar feature isn't linked", 1, true), err)
     )"),
               "");
     EXPECT_TRUE(luaui::errors().empty());

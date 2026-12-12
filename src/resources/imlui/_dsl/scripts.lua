@@ -171,11 +171,13 @@ ui.color = {
 -- Script environment & loading
 -------------------------------------------------------------------------------
 
--- Lookup order for free names inside UI scripts: ui.*, Lua globals (C++
--- singletons are globals), app-level element ids (QML style: `nameField.text`;
--- ids in a component or delegate scope are in its `ids` table instead), then any
--- Capitalized name becomes an element constructor (so elements registered
--- from C++ just work; registered types get typed constructors).
+-- Lookup order for free names inside UI scripts (docs/lua-api.md, "Names"): the globals scripts assigned, the app's
+-- names (appName below: its C++ singletons and other globals, its element types named like an unlinked feature's
+-- name), ui.* (everything imlui ships: the core, the linked features, the "isn't linked" stubs), Lua's own globals,
+-- app-level element ids (QML style: `nameField.text`; ids in a component or delegate scope are in its `ids` table
+-- instead), then any Capitalized name becomes an element constructor (so elements registered from C++ just work;
+-- registered types get typed constructors). `ui` stays imlui's whatever the app names: `ui.audio` is the feature's
+-- when the app has an `audio` of its own.
 --
 -- Those constructors are cached in a table of their own, read after the ids, never in `ui`: `ui` is read first, so a
 -- constructor cached there would shadow an app id of the same name for good. An id read before its element registers
@@ -196,6 +198,49 @@ local function implicitCtor(k)
     return nil
 end
 
+-- Lua's own globals (5.5's base library and its libraries): in _G, but not the app's, so they come after ui (whose
+-- `print` is the log's). Every other global is the app's: the engine sets none but the app's singletons
+-- (registerSingleton), so a singleton registered in a running state is the app's too, with no list to keep.
+local LUA_GLOBALS = {}
+for name in ([[_G _VERSION assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs pcall print
+    rawequal rawget rawlen rawset require select setmetatable tonumber tostring type warn xpcall coroutine debug io
+    math os package string table utf8]]):gmatch("%S+") do
+    LUA_GLOBALS[name] = true
+end
+
+-- The app's element types that imlui.lua found under an unlinked feature's name (DatePicker without the calendar):
+-- types aren't globals, so their names are listed here to come before the feature's stub in ui. imlui.lua fills it,
+-- with `stubs` (the names whose ui member is an "isn't linked" stub) and `featureOfName` (name -> its feature, for
+-- the warning below).
+local appTypes, stubs, featureOfName = {}, {}, {}
+dsl.appTypes, dsl.stubs, dsl.featureOfName = appTypes, stubs, featureOfName
+
+-- Whether the app hiding an imlui name is reported (a dev build: the whole debug library) and the names it was, once.
+local reportShadows = native.fullDebug ~= false
+local shadowChecked = {}
+
+-- An app's name hides imlui's of the same name for the bare name, not for `ui.<name>`: said once, in a dev build.
+local function noteShadow(k)
+    shadowChecked[k] = true
+    if not reportShadows or stubs[k] or rawget(ui, k) == nil then return end
+    local feature = featureOfName[k]
+    local whose = feature and ("imlui's %s (the %s feature)"):format(k, feature) or ("imlui's ui.%s"):format(k)
+    native.log("warn", ("%s (the app's) hides %s: scripts reach imlui's as ui.%s"):format(k, whose, k))
+end
+
+-- The app's value for free name `k`, or nil: a global that isn't Lua's own, or the constructor of an app type that
+-- an unlinked feature's stub would hide.
+local function appName(k)
+    local v = rawget(_G, k)
+    if v ~= nil then
+        if LUA_GLOBALS[k] then return nil end
+        if not shadowChecked[k] then noteShadow(k) end
+        return v
+    end
+    if appTypes[k] then return implicitCtor(k) end
+    return nil
+end
+
 -- The caches of the chunk environments (see chunkEnv), weak: a global a script assigns (a new key of ui.env) is
 -- removed from them, so it takes precedence there as it does in ui.env.
 local envCaches = setmetatable({}, { __mode = "k" })
@@ -204,7 +249,9 @@ local envCaches = setmetatable({}, { __mode = "k" })
 ui.env = setmetatable({}, {
     __index = function(_, k)
         if k == "ui" then return ui end
-        local v = ui[k]
+        local v = appName(k)
+        if v ~= nil then return v end
+        v = ui[k]
         if v ~= nil then return v end
         v = _G[k]
         if v ~= nil then return v end
@@ -426,10 +473,23 @@ end
 local scriptBound = {}
 dsl.scriptBound = scriptBound
 
--- What a script loaded as a resource sees as `ui`: the ui table, with the functions that resolve relative names
--- (ui.resource.*, Image, theme, themeState, and dsl.scriptBound's) bound to `script`, so they work wherever its code runs, tail calls
--- included. Everything else reads and writes the ui table itself. Reads are a chain of tables (the empty proxy, then
--- `own`, then ui): no function runs for them. Returns the proxy and `own` (read it raw: its __index is ui).
+-- What scripts see of ui: imlui's namespace (docs/lua-api.md, "Names"), everything but the DSL's internals, the
+-- members named `__...` (ui.__load, ui.__tick, ...), which the engine, the testing kit and imlui's own Lua reach through
+-- require("imlui"), the whole table. One function for a member that isn't the script's own (bare names don't come
+-- this way: chunkEnv reads ui itself).
+local publicUi = setmetatable({}, {
+    __index = function(_, k)
+        if type(k) == "string" and k:sub(1, 2) == "__" then return nil end
+        return ui[k]
+    end,
+    __newindex = ui,
+})
+dsl.publicUi = publicUi
+
+-- What a script loaded as a resource sees as `ui`: publicUi, with the functions that resolve relative names
+-- (ui.resource.*, Image, theme, themeState, and dsl.scriptBound's) bound to `script`, so they work wherever its code
+-- runs, tail calls included. Everything else reads publicUi and writes the ui table itself. Returns the proxy and
+-- `own` (read it raw: its __index is publicUi).
 local function scriptUi(script)
     local own = setmetatable({
         resource = resourceApi(function() return script end),
@@ -440,7 +500,7 @@ local function scriptUi(script)
             local name, init = stateArgs("themeState", a, b)
             return themeStateFor(name, init, script)
         end,
-    }, { __index = ui })
+    }, { __index = publicUi })
     for name, bind in pairs(scriptBound) do rawset(own, name, bind(script)) end
     return setmetatable({}, { __index = own, __newindex = ui }), own
 end
@@ -451,11 +511,13 @@ end
 --
 -- Free names are looked up every frame (bindings), so the lookup is short: the environment stays empty (every
 -- assignment reaches ui.env) and reads go to a cache table, then to one function that does the whole lookup in
--- order: a global a script assigned (raw in ui.env), `ui` and the bound functions (scriptUi), ui, the Lua globals,
--- the app-level ids, an implicit constructor. The cache holds only what can't change behind it: `ui` and the bound
--- functions, which only a global of the same name could shadow, and assigning one removes them from every cache
--- (ui.env's __newindex). Everything else is looked up again each time, so ids, ui members and globals that change
--- are seen as before.
+-- order: a global a script assigned (raw in ui.env), `ui`, the app's names (appName), the bound functions (scriptUi),
+-- ui, the Lua globals, the app-level ids, an implicit constructor. The cache holds only what can't change behind it:
+-- `ui` and the bound functions, which only a global of the same name could shadow, and assigning one removes them
+-- from every cache (ui.env's __newindex). A bound function is cached only once no app name hid it; an app that
+-- registers a singleton named like one later (in a running state) is seen by the scripts loaded after. Everything
+-- else is looked up again each time, so ids, ui members and globals that change are seen as before. The app's names
+-- cost a lookup one raw read of _G (a miss for ui's names), the only step the order added.
 local function chunkEnv(script)
     local scoped, own = scriptUi(script)
     local env = ui.env
@@ -466,7 +528,13 @@ local function chunkEnv(script)
                 if k == "ui" and v == ui then return scoped end
                 return v
             end
-            if k == "ui" then v = scoped else v = rawget(own, k) end
+            if k == "ui" then
+                rawset(cache, k, scoped)
+                return scoped
+            end
+            v = appName(k) -- before the bound functions, which are ui's
+            if v ~= nil then return v end
+            v = rawget(own, k)
             if v ~= nil then
                 rawset(cache, k, v)
                 return v

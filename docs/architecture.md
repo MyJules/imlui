@@ -1663,12 +1663,15 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   to its `chunkEnv`.
 - **Script environments.** Every UI script loaded as a resource runs in its own environment (`chunkEnv`), a proxy
   over `ui.env`. Its `ui` and the free names `Image`, `theme`, `themeState` and `resource` are bound to the script's
-  name. So relative names (`ui.resource.*`, `Image { source }`, theme fonts) resolve against the folder of the script
+  name. Its `ui` is imlui's namespace without the DSL's internals (`publicUi`: no member named `__...`, which the
+  engine and the testing kit read from `require("imlui")`, the whole table). Free names look at the app's names (the
+  globals that aren't Lua's own, and `dsl.appTypes`) before `ui` ([Names](lua-api.md#names)). So relative names (`ui.resource.*`, `Image { source }`, theme fonts) resolve against the folder of the script
   whose code makes the call, also in tail calls. Everything else reads and writes the shared `ui.env` and `ui`. Code
   using the plain `ui` table finds the calling script from the stack, falls back to the main script, and raises a
   clear error for a relative `ui.resource` name in a tail call.
 - **Free-name lookup cost.** Bindings look free names up every frame, so the lookup is kept short with a per-script
   cache. The precedence is the same as without it (details: `chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`).
+  The app's names cost one raw read of `_G` per lookup that isn't cached (a miss for `ui`'s names).
 - **`ui.resource.read`, `exists`, `url` and `ui.theme { fonts = ... }`** resolve relative names as above (fonts in
   C++, `readFonts(state, idx, fonts, script)`, the script passed as `native.setTheme`'s second argument).
 
@@ -2617,10 +2620,13 @@ to `imlui.lua`, which, for each name whose feature this program doesn't link, se
 check is `features()`, the linked names). A stub is a callable table: calling it, or reading or setting a field of it,
 raises, so a feature's table (`audio`, for `audio.volume`) gets the same error as its functions. `permission()` and `requestPermission()` with a
 name of an unlinked feature raise "permission '`<name>`' is the `<feature>` feature's, which isn't linked ...".
-No stub stands for a name the app made its own (a global set before `imlui.lua` runs, as its singletons are, or a
-registered element type). A linked feature's names can't be the app's: `registerLinkedFeatureTypes` registers the
-features' types, then reserves their names in the `TypeRegistry` (`reserveName`), whose `registerType` and
-`registerSingleton` then throw for them, naming the feature. The build checks an app's scripts the same way before they
+Every unlinked name has its stub in `ui`, imlui's namespace; a name the app made its own (a global, as its singletons
+are, or an element type it registered under an unlinked feature's name: `dsl.appTypes`) is found before `ui` by the
+scripts' free names ([Names](lua-api.md#names)), so the stub stands only for `ui.<name>`. A linked feature's element
+names can't be the app's types: `registerLinkedFeatureTypes` registers the features' types, then reserves their names
+in the `TypeRegistry` (`reserveName`), whose `registerType` then throws for them, naming the feature (one type per
+name). A singleton may take a linked feature's name: the bare name is the app's, `ui.<name>` the feature's, and a
+dev build logs the shadowing once (`noteShadow` in `scripts.lua`). The build checks an app's scripts the same way before they
 run: `imlui_add_resources` schedules, for a program of an app, `imlui_rc --check-features` on each manifest, with the
 names of the features the program doesn't link (less its `OWN_NAMES`), written at the end of its directory to
 `<name>.features` next to the generated module; its stamp is a source of the program and its dependency file lists the

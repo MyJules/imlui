@@ -182,8 +182,7 @@ set(cmake_skins_cases
     "features_listed|ok:imlui: app links the features: charts. Also available (FEATURES <name>, docs/features.md): \
 calendar picking dates|imlui: app_tests"
     "feature_check|"
-    "error_own_name_linked|app: OWN_NAMES audio is the audio feature's, which app links: give yours another name, or \
-leave audio out of its FEATURES"
+    "own_name_linked|"
     "error_feature_name_taken|imlui_add_feature(more): NAMES Plot is the charts feature's already"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
