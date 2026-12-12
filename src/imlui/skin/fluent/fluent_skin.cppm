@@ -26,7 +26,6 @@ import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
 import imlui.widgets.bottom_sheet;
 import imlui.widgets.card;
-import imlui.widgets.chart;
 import imlui.widgets.text_field;
 import imlui.controls;
 // ---- (A) buttons, toggles and ranges: imports
@@ -51,9 +50,8 @@ import imlui.skin.fluent.menu;
 import imlui.skin.fluent.navigation;
 import imlui.skin.fluent.navigation_drawer;
 import imlui.skin.fluent.tabs;
-// -- (C2) containers, messages, tables, charts, chrome
+// -- (C2) containers, messages, tables, chrome
 import imlui.skin.fluent.card;
-import imlui.skin.fluent.chart;
 import imlui.skin.fluent.bottom_sheet;
 import imlui.skin.fluent.dialog;
 import imlui.skin.fluent.divider;
@@ -146,7 +144,7 @@ public:
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
     // listItem, expander, menuItem, beginMenu/beginSplitMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs,
     // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer,
-    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell, chart;
+    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell;
     // the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -187,7 +185,7 @@ public:
     void endModalDrawer() const override;
     [[nodiscard]] Color navigationBarColor() const override;
     [[nodiscard]] Color navigationRailColor() const override;
-    // -- (C2) containers, messages, tables, charts, chrome
+    // -- (C2) containers, messages, tables, chrome
     bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
                    std::optional<Color> color, float rounding) const override;
     void endCard() const override;
@@ -204,8 +202,6 @@ public:
     [[nodiscard]] ImVec2 verticalDividerSize(float height) const override;
     void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const override;
     void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const override;
-    void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const override;
-    [[nodiscard]] ImVec2 chartSize(const ChartOptions& o) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
     [[nodiscard]] TitleBarChrome titleBarChrome() const override;
@@ -403,7 +399,7 @@ bool FluentSkin::beginModalDrawer(const char* id, bool* open, float width) const
 void FluentSkin::endModalDrawer() const { fluent::endModalDrawer(); }
 Color FluentSkin::navigationBarColor() const { return fluent::navigationBarColor(look()); }
 Color FluentSkin::navigationRailColor() const { return fluent::navigationRailColor(look()); }
-// -- (C2) containers, messages, tables, charts, chrome
+// -- (C2) containers, messages, tables, chrome
 bool FluentSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
                            std::optional<Color> color, float rounding) const {
     return fluent::beginCard(look(), id, variant, width, padding, height, color, rounding);
@@ -440,10 +436,6 @@ void FluentSkin::tableHeaderCell(std::string_view text, float rowH, const TableH
 void FluentSkin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
     fluent::tableCell(look(), text, rowH, color, align);
 }
-void FluentSkin::chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const {
-    fluent::chart(look(), id, values, o);
-}
-ImVec2 FluentSkin::chartSize(const ChartOptions& o) const { return fluent::chartSize(look(), o); }
 void FluentSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const { fluent::brokenImage(look(), a, b, radius); }
 Skin::TitleBarChrome FluentSkin::titleBarChrome() const { return fluent::titleBarChrome(look()); }
 bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const {

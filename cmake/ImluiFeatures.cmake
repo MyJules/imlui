@@ -16,10 +16,11 @@
 # imlui_set_features writes it again when it comes after the skins: whichever comes last, the list is the program's.
 #
 # Where a program's skins and features meet: _imlui_link_program_addons, called when either is chosen, does what needs
-# both. Today it writes linkedFeatures() and links the features' targets; it is also where a feature's targets for one
-# skin (its look for that skin, when a program has both the feature and the skin) are linked: a target declared under
-# the global property _IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin> is linked into each program that chose both (none is
-# declared yet: the first feature with controls declares them).
+# both. It writes linkedFeatures() and links the features' targets, and links a feature's look for each of the
+# program's skins and the skins they build on (imlui_skin's BASE): the target declared under the global property
+# _IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin> (imlui_feature_look) is linked into each program that has the feature
+# and the skin, or a skin built on it, and listed in its linkedLooks(); linkedSkinBases() lists its skins' BASE chains,
+# which the looks registry (imlui.features.looks) falls back along.
 #
 #   imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [NAMES <lua name>...] [TARGET <target>] [MODULE <module>]
 #                 [ENTRY <expression>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...] [CONTROLS])
@@ -46,6 +47,23 @@
 #
 #     The declaration imlui_feature makes once its targets exist, for a feature built some other way. <name>: what
 #     FEATURES takes, lowercase letters, digits and _. A declaration replaces an earlier one of the same name.
+#
+#   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
+#                      [BASE_DIR <dir>] [LINKS <target>...])
+#
+#     Builds and declares the look of the feature <feature> (declared, with CONTROLS) for the skin <skin>: the module
+#     <file> (default looks/<skin>.cppm in the current folder), which defines a class deriving from the feature's look
+#     interface (charts: imlui::charts::ChartLook) and an imlui::LinkedLook entry {feature, skin, make}. Defaults:
+#     TARGET imlui_feature_<feature>_look_<skin>; MODULE imlui.features.<feature>.looks.<skin> and ENTRY
+#     imlui::<feature>::looks::<skin>::linkedLook for imlui's own, <feature>.looks.<skin> and
+#     ::<feature>::looks::<skin>::linkedLook for an app's (an app skin's look for one of imlui's features:
+#     `imlui_feature_look(charts brutal SOURCE src/brutal/chart_look.cppm)`). Its target links the feature's modules and
+#     the skin's. A skin that isn't declared (a skin this build leaves out) is skipped.
+#     A program links it when it has the feature and the skin, or a skin built on it.
+#
+#   imlui_add_feature_look(<feature> <skin> TARGET <target> MODULE <module> ENTRY <expression>)
+#
+#     The declaration imlui_feature_look makes once its target exists.
 #
 #   imlui_feature_permission(<feature> <name> [MANIFEST <line>...])
 #
@@ -144,6 +162,125 @@ function(imlui_feature name)
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY}
                       DEPENDS ${feature_DEPENDS} NAMES ${feature_NAMES} ${controls})
+endfunction()
+
+function(imlui_add_feature_look feature skin)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "TARGET;MODULE;ENTRY" "")
+    set(caller "imlui_add_feature_look(${feature} ${skin})")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    foreach(key TARGET MODULE ENTRY)
+        if(NOT arg_${key})
+            message(FATAL_ERROR "${caller}: ${key} is required")
+        endif()
+    endforeach()
+    if(NOT TARGET ${arg_TARGET})
+        message(FATAL_ERROR "${caller}: ${arg_TARGET} isn't a target")
+    endif()
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    if(NOT feature IN_LIST declared)
+        message(FATAL_ERROR "${caller}: no feature '${feature}' declared (yet)")
+    endif()
+    get_property(controls GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${feature})
+    if(NOT controls)
+        message(FATAL_ERROR "${caller}: ${feature} has no CONTROLS, so no look to give")
+    endif()
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_SKIN_TARGET_${feature}_${skin} ${arg_TARGET})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_MODULE_${feature}_${skin} ${arg_MODULE})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_ENTRY_${feature}_${skin} "${arg_ENTRY}")
+    set_property(GLOBAL APPEND PROPERTY _IMLUI_FEATURE_LOOKS_${feature} ${skin})
+    get_property(looks GLOBAL PROPERTY _IMLUI_FEATURE_LOOKS_${feature})
+    list(REMOVE_DUPLICATES looks)
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_LOOKS_${feature} ${looks})
+endfunction()
+
+function(imlui_feature_look feature skin)
+    set(caller "imlui_feature_look(${feature} ${skin})")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "SOURCE;TARGET;MODULE;ENTRY;BASE_DIR" "LINKS")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    get_property(skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+    if(NOT skin IN_LIST skins)
+        return() # a skin this build leaves out: no program can choose it
+    endif()
+    get_property(feature_target GLOBAL PROPERTY _IMLUI_FEATURE_TARGET_${feature})
+    if(NOT feature_target)
+        message(FATAL_ERROR "${caller}: no feature '${feature}' declared (yet)")
+    endif()
+    _imlui_addon_is_own(own)
+    if(NOT arg_SOURCE)
+        set(arg_SOURCE looks/${skin}.cppm)
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_SOURCE BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+    if(NOT EXISTS ${arg_SOURCE})
+        message(FATAL_ERROR "${caller}: no ${arg_SOURCE}")
+    endif()
+    if(NOT arg_TARGET)
+        set(arg_TARGET imlui_feature_${feature}_look_${skin})
+    endif()
+    if(NOT arg_MODULE)
+        if(own)
+            set(arg_MODULE imlui.features.${feature}.looks.${skin})
+        else()
+            set(arg_MODULE ${feature}.looks.${skin})
+        endif()
+    endif()
+    if(NOT arg_ENTRY)
+        if(own)
+            set(arg_ENTRY imlui::${feature}::looks::${skin}::linkedLook)
+        else()
+            set(arg_ENTRY ::${feature}::looks::${skin}::linkedLook)
+        endif()
+    endif()
+    if(NOT arg_BASE_DIR)
+        if(own)
+            set(arg_BASE_DIR ${_IMLUI_LIBRARY_SOURCE_DIR})
+        else()
+            cmake_path(GET arg_SOURCE PARENT_PATH arg_BASE_DIR)
+        endif()
+    endif()
+    # The modules it builds on: the feature's and the skin's (their _core targets when they have one: what an
+    # installed package exports).
+    set(links ${arg_LINKS})
+    get_property(skin_target GLOBAL PROPERTY _IMLUI_SKIN_TARGET_${skin})
+    foreach(t IN ITEMS ${feature_target} ${skin_target})
+        get_target_property(aliased ${t} ALIASED_TARGET)
+        if(aliased)
+            set(t ${aliased})
+        endif()
+        if(TARGET ${t}_core)
+            list(APPEND links ${t}_core)
+        else()
+            list(APPEND links ${t})
+        endif()
+    endforeach()
+    add_library(${arg_TARGET} STATIC)
+    target_sources(${arg_TARGET} PUBLIC FILE_SET CXX_MODULES BASE_DIRS ${arg_BASE_DIR} FILES ${arg_SOURCE})
+    target_link_libraries(${arg_TARGET} PUBLIC ${links})
+    if(TARGET ext::imgui)
+        target_link_libraries(${arg_TARGET} PRIVATE ext::imgui)
+    endif()
+    target_compile_features(${arg_TARGET} PUBLIC cxx_std_23)
+    imlui_set_warnings(${arg_TARGET})
+    imlui_set_hardening(${arg_TARGET})
+    if(NOT (own AND IMLUI_INSTALL))
+        set_target_properties(${arg_TARGET} PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
+    if(own)
+        set(export feature_${feature}_look_${skin})
+        add_library(imlui::${export} ALIAS ${arg_TARGET})
+        set_property(GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_look_${feature}_${skin} imlui::${export})
+        if(IMLUI_INSTALL)
+            set_target_properties(${arg_TARGET} PROPERTIES EXPORT_NAME ${export})
+            install(TARGETS ${arg_TARGET} EXPORT imluiTargets
+                ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                FILE_SET CXX_MODULES DESTINATION ${IMLUI_INSTALL_MODULEDIR}
+            )
+        endif()
+    endif()
+    imlui_add_feature_look(${feature} ${skin} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY})
 endfunction()
 
 # The declared features <names> with their dependencies (each once, a dependency before what depends on it), in <out>.
@@ -247,16 +384,33 @@ function(_imlui_link_program_addons target)
     if(NOT skins OR skins STREQUAL "none")
         set(skins "")
     endif()
-    _imlui_write_features_source(targets ${folder}/imlui_features.cpp ${target} "${features}")
-    # A feature's targets for one skin (its look for it): linked when the program has both.
-    foreach(feature IN LISTS features)
-        foreach(skin IN LISTS skins)
-            get_property(pair GLOBAL PROPERTY _IMLUI_FEATURE_SKIN_TARGET_${feature}_${skin})
-            if(pair)
-                list(APPEND targets ${pair})
+    # The skins and the skins they build on (BASE), each once, and each one's base.
+    set(chains "")
+    set(bases "")
+    foreach(skin IN LISTS skins)
+        _imlui_skin_chain(chain ${skin})
+        foreach(link IN LISTS chain)
+            if(link IN_LIST chains)
+                continue()
+            endif()
+            list(APPEND chains ${link})
+            get_property(base GLOBAL PROPERTY _IMLUI_SKIN_BASE_${link})
+            if(base)
+                list(APPEND bases "${link}=${base}")
             endif()
         endforeach()
     endforeach()
+    # A feature's look for one of those skins: linked when the program has both.
+    set(looks "")
+    foreach(feature IN LISTS features)
+        foreach(skin IN LISTS chains)
+            get_property(pair GLOBAL PROPERTY _IMLUI_FEATURE_SKIN_TARGET_${feature}_${skin})
+            if(pair)
+                list(APPEND looks "${feature}=${skin}")
+            endif()
+        endforeach()
+    endforeach()
+    _imlui_write_features_source(targets ${folder}/imlui_features.cpp ${target} "${features}" "${looks}" "${bases}")
     get_target_property(linked ${target} _IMLUI_FEATURE_TARGETS)
     if(NOT linked)
         set(linked "")
@@ -278,9 +432,10 @@ function(_imlui_link_program_addons target)
     set_target_properties(${target} PROPERTIES _IMLUI_FEATURE_TARGETS "${linked}")
 endfunction()
 
-# Writes <file>, the definition of linkedFeatures() for the declared features <names>, and sets <out> to their targets.
+# Writes <file>, the definitions of linkedFeatures() for the declared features <names>, linkedLooks() for <looks>
+# (feature=skin pairs) and linkedSkinBases() for <bases> (skin=base pairs), and sets <out> to their targets.
 # file(CONFIGURE) writes only when the text changed, so a re-configure doesn't rebuild the program.
-function(_imlui_write_features_source out file label names)
+function(_imlui_write_features_source out file label names looks bases)
     set(imports "")
     set(entries "")
     set(targets "")
@@ -292,6 +447,29 @@ function(_imlui_write_features_source out file label names)
         list(APPEND entries "${entry}")
         list(APPEND targets ${target})
     endforeach()
+    set(look_entries "")
+    foreach(pair IN LISTS looks)
+        string(REPLACE "=" ";" pair ${pair})
+        list(GET pair 0 feature)
+        list(GET pair 1 skin)
+        get_property(target GLOBAL PROPERTY _IMLUI_FEATURE_SKIN_TARGET_${feature}_${skin})
+        get_property(module GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_MODULE_${feature}_${skin})
+        get_property(entry GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_ENTRY_${feature}_${skin})
+        string(APPEND imports "import ${module};\n")
+        list(APPEND look_entries "${entry}")
+        list(APPEND targets ${target})
+    endforeach()
+    set(base_entries "")
+    foreach(pair IN LISTS bases)
+        string(REPLACE "=" ";" pair ${pair})
+        list(GET pair 0 skin)
+        list(GET pair 1 base)
+        list(APPEND base_entries "LinkedSkinBase{\"${skin}\", \"${base}\"}")
+    endforeach()
+    list(LENGTH look_entries look_count)
+    list(LENGTH base_entries base_count)
+    list(JOIN look_entries ", " look_entries)
+    list(JOIN base_entries ", " base_entries)
     list(LENGTH names count)
     list(JOIN entries ", " entries)
     list(JOIN names ", " listed)
@@ -311,6 +489,16 @@ namespace imlui {
 std::span<const LinkedFeature> linkedFeatures() {
     static const std::array<LinkedFeature, @count@> features{@entries@};
     return features;
+}
+
+std::span<const LinkedLook> linkedLooks() {
+    static const std::array<LinkedLook, @look_count@> looks{@look_entries@};
+    return looks;
+}
+
+std::span<const LinkedSkinBase> linkedSkinBases() {
+    static const std::array<LinkedSkinBase, @base_count@> bases{@base_entries@};
+    return bases;
 }
 
 } // namespace imlui
@@ -427,6 +615,20 @@ function(_imlui_append_feature_declarations text_var)
             endif()
             string(APPEND text "imlui_feature_android(${name}${android})\n")
         endif()
+    endforeach()
+    # Then the features' looks, after the skins and features they join.
+    foreach(name IN LISTS features)
+        get_property(looks GLOBAL PROPERTY _IMLUI_FEATURE_LOOKS_${name})
+        foreach(skin IN LISTS looks)
+            get_property(target GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_look_${name}_${skin})
+            if(NOT target)
+                continue()
+            endif()
+            get_property(module GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_MODULE_${name}_${skin})
+            get_property(entry GLOBAL PROPERTY _IMLUI_FEATURE_LOOK_ENTRY_${name}_${skin})
+            string(APPEND text "imlui_add_feature_look(${name} ${skin} TARGET ${target} MODULE ${module} "
+                               "ENTRY ${entry})\n")
+        endforeach()
     endforeach()
     set(${text_var} "${text}" PARENT_SCOPE)
 endfunction()

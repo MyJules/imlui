@@ -602,24 +602,28 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   there), `SKINS none`, and each of their configure errors, matched by text.
 - **Optional features in the tests.** Each feature is tested alone and its absence is
   tested too ([Optional features](architecture.md#optional-features)):
-  - **Each feature alone.** `imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [SKINS ...] [LINKS ...])`
-    (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing else optional
-    (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`). A feature declared
-    with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under every
-    linked skin ([The skin test kit](#the-skin-test-kit)). `tests/CMakeLists.txt` fails the configure when one of
+  - **Each feature alone.** `imlui_add_feature_tests(<target> FEATURE <name> SOURCES ... [SKINS ...] [LINKS ...]
+    [REQUIRE_OWN])` (`cmake/ImluiFeatureTests.cmake`) makes a GoogleTest program that links the feature and nothing
+    else optional (label `feature`): `imlui_feature_notifications_tests` (`tests/features/notifications/`) and
+    `imlui_feature_charts_tests` (`tests/features/charts/`: Plot, the looks found per skin, along a base chain, the
+    neutral one, an app's registered look, the charts' tokens). A feature declared with `CONTROLS` also gets
+    `<target>_skins`, the skin test kit with the feature, so its controls run under every linked skin ([The skin test
+    kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
+    (the charts' Material and Fluent). `tests/CMakeLists.txt` fails the configure when one of
     imlui's features has no test program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the
     other tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
-    `linkedFeatures()`, `features()` empty, no feature functions in `imlui.native` and no feature files, and each
-    known feature's Lua function raising the "isn't linked in this program" error at the caller's line, naming the
-    feature and the `FEATURES` line to add.
+    `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
+    files, no `Plot` type, each known feature's Lua name raising the "isn't linked in this program" error at the
+    caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
+    with that token ignored.
   - **Imports.** `FeatureIsolation` (in `imlui_tests`, `tests/feature_isolation_test.cpp`) reads every source under
     `src/` and fails when a file outside `src/imlui/features/<name>/` imports `imlui.features.<name>...`
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
-    the build folder), and `feature_isolation.link_map` (`tests/link_map_check.cmake`) fails when a feature's
-    namespace appears in the core-only map, and when it doesn't appear in the feature tests' map (so the check can't
-    pass by matching nothing).
+    the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
+    `charts`) fails when the feature's namespace appears in the core-only map, and when it doesn't appear in its own
+    test program's map (so the check can't pass by matching nothing).
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -826,7 +830,7 @@ imlui_add_skin_tests(my_skin_tests SKINS mine material)   # cmake/ImluiSkinTests
 ```
 
 `imlui_add_skin_tests(<target> SKINS <skin>... [DESIGNS <lua-file>...] [ICONS <pack>...] [LABELS <label>...]
-[SOURCES <file>...])` adds the
+[SOURCES <file>...] [FEATURES <feature>...] [REQUIRE_OWN <feature>...])` adds the
 executable `<target>`, which links the skins named (`imlui_set_skins`), `imlui::testing` and GoogleTest (imlui's
 `imlui::gtest`, else the project's `GTest::gtest`), and registers a CTest per check and skin,
 `SkinTest.<Check>/<skin>`, labeled `skin` (and LABELS); its `main()` is `src/testing/skin_tests_main.cpp`, installed
@@ -837,7 +841,9 @@ its start (`loadDesignScripts()`, the n-th with its folder mounted at `app:/desi
 there and two scripts of one file name stay apart) and
 tests every design they register like a skin, `SkinTest.<Check>/<design>`; every check runs them again in its own Lua
 state first, TextStyles checks the design's fonts, Icons that each of its icon aliases draws, and SkinSwitch
-switches between the designs and the skins too (their bases must be among `SKINS`). imlui's own run is
+switches between the designs and the skins too (their bases must be among `SKINS`). `FEATURES` links optional features, whose
+controls the checks draw too, under the look each skin gets ([Feature looks](extending.md#feature-looks)), noted by
+FeatureLooks; `REQUIRE_OWN` names those each skin must have a look of its own for. imlui's own run is
 `imlui_skin_tests` (`tests/CMakeLists.txt`: `material fluent flat`, the test skin `"flat"` of `tests/example_skin/`
 included, and the designs of `tests/designs/`: `"ocean"` and `"highContrast"` built on Material, `"fluentHighContrast"`
 on Fluent with its alias color tokens, and `"compactType"` on Material with only a denser type ramp (`compact_type.lua`,
@@ -853,7 +859,8 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
 - **Footprints** (`Footprints`, `DisabledFootprints`, `Cards`): every control that has a size function (buttons of each
   variant, icon buttons, checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields,
   spin box, dropdown, color field, a picker's field, the calendar's views, list item, expander, tabs, the navigation
-  items, divider, chart, caption buttons; cards around their content) draws an ImGui item rect exactly the size
+  items, divider, caption buttons, and each linked feature's controls (`LinkedFeature::controls`: the charts'
+  chart, drawn by the look for the skin); cards around their content) draws an ImGui item rect exactly the size
   function's for the same arguments, where the cursor was (placed at whole pixels, as the layouts place). Each is drawn
   with three labels (a word, none, one longer than the window), three icons (none, `<pack>:home` from the skin's own
   pack, or `app_icon:home` when the pack has no `home`, and a name no font has), off and on (checked, selected,
@@ -917,6 +924,12 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   '<name>': <why>", and it is tried anyway: one that does change the drawing says so, its reason stale.
 - **TokenDefaults**: every token set at once to the default `tokensOf()` lists for the mode (`default.light`,
   `default.dark`) draws the same as no tokens. On a difference, the tokens that make one alone are named.
+- **FeatureLooks**: for each linked feature with controls, a note of where the skin's look comes from, `<skin>
+  <feature>: own`, `inherited (from <base>)` or `neutral` (a Lua design's is its skin's: `ocean (skin material)
+  charts: own`), and the feature's controls drawn balanced with it. `imlui_add_skin_tests(... REQUIRE_OWN
+  <feature>...)` makes any but `own` a failure. The SkinSwitch page also holds a sample of each linked feature's
+  elements (`LinkedFeature::sampleElements`), so a feature's element types are switched between skins like the
+  built-ins.
 
 The hash follows what is drawn, not the font atlas's history, which the same frame drawn twice doesn't share: it
 leaves out texture coordinates (where a glyph lies in the atlas: the order the glyphs were first baked in) and where a

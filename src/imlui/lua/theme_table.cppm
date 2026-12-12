@@ -72,8 +72,8 @@ std::optional<std::string> colorSpecAt(lua::State* state, int i, std::string& pr
 void pushScheme(lua::State* state, const Scheme& s);
 
 /// Pushes the tokens design `design` (a registered one) takes, as `tokensOf(design)` gives them: the shared ones, then
-/// its skin's (Design::skinTokens), each `{ name, kind = "number" | "boolean" | "enum" | "color", skin = <the skin's
-/// name, nil for a shared one>, min, max (a number's), choices (an enum's), doc, default = { light = v, dark = v },
+/// its skin's (Design::skinTokens), then the linked features' (registerFeatureTokens()), each `{ name, kind = "number"
+/// | "boolean" | "enum" | "color", skin = <the skin's name, nil for a shared one>, feature = <a feature token's>, min, max (a number's), choices (an enum's), doc, default = { light = v, dark = v },
 /// value = v }`: `default` what a theme with the design and no `tokens` of its own has in each mode (themeFor()),
 /// `value` the theme in effect's when its design is `design` (else nil). Colors as "#RRGGBBAA", an enum as its choice's
 /// name.
@@ -314,6 +314,14 @@ void readTokens(lua::State* state, int idx, std::string_view where, const Design
                 std::string_view skinName, std::vector<TokenOverride>& tokens) {
     forEachEntry(state, idx, "tokens", where, "token names", [&](const std::string& name) {
         const TokenSpec* spec = findToken(design, name);
+        if (!spec && isUnlinkedFeatureToken(name)) {
+            // A feature this program doesn't link (a design shared with a program that does): ignored, said once.
+            static std::set<std::string, std::less<>> warned;
+            if (warned.insert(name).second)
+                log::warn("{}.tokens: '{}' is a token of the feature '{}', which this program doesn't link: ignored",
+                          where, name, name.substr(0, name.find('.')));
+            return;
+        }
         if (!spec) {
             // Another skin's token: say whose, rather than list this design's.
             for (const TokenSchema* schema : tokenSchemas())
@@ -328,6 +336,9 @@ void readTokens(lua::State* state, int idx, std::string_view where, const Design
                 known += (known.empty() ? "" : ", ") + std::string{s.name};
             if (design.skinTokens)
                 for (const TokenSpec& s : design.skinTokens->specs)
+                    known += ", " + std::string{s.name};
+            for (const FeatureTokens& f : featureTokens())
+                for (const TokenSpec& s : f.specs)
                     known += ", " + std::string{s.name};
             reportError(std::format("{}.tokens: unknown token '{}' (known: {})", where, name, known));
             return;
@@ -500,8 +511,17 @@ void pushScheme(lua::State* state, const Scheme& s) {
 
 namespace {
 
+/// The linked features' tokens with values (registerFeatureTokens()'s `values`), as pushTokenList() lists them.
+std::vector<const FeatureTokens*> listedFeatures() {
+    std::vector<const FeatureTokens*> out;
+    for (const FeatureTokens& f : featureTokens())
+        if (f.values) out.push_back(&f);
+    return out;
+}
+
 /// The values of every token of `t`'s design, in pushTokenList()'s order: the shared ones (designTokens()), then its
-/// skin's (resolveSkinTokens()).
+/// skin's (resolveSkinTokens()), then the linked features' (each feature's look under `t`; a feature whose values
+/// don't match its specs ends the list).
 std::vector<TokenValue> listedTokenValues(const Theme& t, const TokenSchema* schema) {
     std::vector<TokenValue> out;
     const SkinTokens shared = designTokens(t);
@@ -511,6 +531,13 @@ std::vector<TokenValue> listedTokenValues(const Theme& t, const TokenSchema* sch
         const std::vector<TokenResolved> values = resolveSkinTokens(t);
         for (std::size_t i = 0; i < schema->specs.size() && i < values.size(); ++i)
             out.push_back(tokenValueOf(schema->specs[i], values[i]));
+        if (values.size() != schema->specs.size()) return out;
+    }
+    for (const FeatureTokens* f : listedFeatures()) {
+        const std::vector<TokenResolved> values = f->values(t);
+        if (values.size() != f->specs.size()) break;
+        for (std::size_t i = 0; i < values.size(); ++i)
+            out.push_back(tokenValueOf(f->specs[i], values[i]));
     }
     return out;
 }
@@ -545,6 +572,10 @@ void pushTokenList(lua::State* state, std::string_view design) {
     if (schema)
         for (const TokenSpec& spec : schema->specs)
             specs.emplace_back(&spec, schema->skin);
+    const std::size_t skinEnd = specs.size(); // the features' after: `feature` names their feature
+    for (const FeatureTokens* f : listedFeatures())
+        for (const TokenSpec& spec : f->specs)
+            specs.emplace_back(&spec, f->feature);
     const std::vector<TokenValue> light = listedTokenValues(themeFor(design, false), schema);
     const std::vector<TokenValue> dark = listedTokenValues(themeFor(design, true), schema);
     const bool current = theme().design == design;
@@ -567,7 +598,7 @@ void pushTokenList(lua::State* state, std::string_view design) {
         lua::setfield(state, -2, "kind");
         if (!skin.empty()) {
             lua::pushstring(state, skin);
-            lua::setfield(state, -2, "skin");
+            lua::setfield(state, -2, i < skinEnd ? "skin" : "feature");
         }
         if (spec->kind == TokenKind::Number) {
             lua::pushnumber(state, static_cast<double>(spec->min));

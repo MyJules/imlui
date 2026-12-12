@@ -409,6 +409,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     // turns it off). See imlui.platform.leak_report.
     platform::enableExitLeakReport({.who = "imlui app", .failExitCode = 0});
     registerBuiltinTypes(m_types);
+    registerLinkedFeatureTypes(m_types); // the elements of the features the program links
     m_renderer.setImages(&m_images);
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };

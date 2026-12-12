@@ -182,7 +182,7 @@ public:
     virtual SnackbarResult snackbar(const SnackbarContent& content, float t) const = 0;
     virtual void tooltip(std::string_view s, TooltipAppearance appearance) const = 0;
 
-    // Dividers, tables and charts
+    // Dividers and tables
     virtual void divider(float insetStart, float insetEnd, float width) const = 0;
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const = 0;
     /// A vertical divider `height` high (the Divider element's `vertical`), inset from the top and the bottom (dp).
@@ -191,8 +191,6 @@ public:
     virtual void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const = 0;
     /// `align`: the text's place across the cell (0 start, 0.5 center, 1 end).
     virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const = 0;
-    virtual void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const = 0;
-    [[nodiscard]] virtual ImVec2 chartSize(const ChartOptions& o) const = 0;
     /// The placeholder of an Image whose file is missing or can't be decoded, filling [a, b] (pixels) with corner
     /// radius `radius` (pixels): a container with a broken-image icon of at most 24dp. The size is the element's.
     virtual void brokenImage(ImVec2 a, ImVec2 b, float radius) const = 0;

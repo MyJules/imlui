@@ -7,6 +7,9 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.features.charts.draw;
+import imlui.features.charts.look;
+import imlui.features.charts.looks.material;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
 import imlui.skin.fluent.snackbar;
@@ -295,9 +298,9 @@ TEST_F(WidgetsTest, ChartSkipsNonFiniteValues) {
             ImGui::GetIO().AddMousePosEvent(x, 60.0f);
             std::vector<Vertex> drawn;
             frame([&] {
-                ChartOptions options;
+                charts::ChartOptions options;
                 options.bars = bars;
-                drawn = verticesOf([&] { md::chart("##chart", values, options); });
+                drawn = verticesOf([&] { charts::MaterialChartLook{}.chart("##chart", values, options); });
             });
             ASSERT_FALSE(drawn.empty());
             for (const Vertex& v : drawn)
@@ -309,17 +312,17 @@ TEST_F(WidgetsTest, ChartSkipsNonFiniteValues) {
 // Bars stand on 0 with an automatic range: all-negative bars hang from 0 (the range only reached down to 0, so the
 // axis stopped at the highest bar and bars were measured from it).
 TEST_F(WidgetsTest, ChartAxisOfBarsIncludesZero) {
-    ChartOptions o;
+    charts::ChartOptions o;
     o.bars = true;
     o.autoRange = true;
-    const widgets::ChartAxis negative = widgets::chartAxis({-5.0f, -3.0f}, o);
+    const charts::ChartAxis negative = charts::chartAxis({-5.0f, -3.0f}, o);
     EXPECT_LE(negative.min, -5.0f);
     EXPECT_GE(negative.max, 0.0f);
-    const widgets::ChartAxis positive = widgets::chartAxis({3.0f, 5.0f}, o);
+    const charts::ChartAxis positive = charts::chartAxis({3.0f, 5.0f}, o);
     EXPECT_LE(positive.min, 0.0f);
     EXPECT_GE(positive.max, 5.0f);
     o.bars = false; // a line keeps a range around its values
-    EXPECT_LT(widgets::chartAxis({-5.0f, -3.0f}, o).max, 0.0f);
+    EXPECT_LT(charts::chartAxis({-5.0f, -3.0f}, o).max, 0.0f);
 }
 
 // A line chart's filled area indexes its vertices with the draw list's own index type (they were cast to unsigned
@@ -347,9 +350,9 @@ TEST_F(WidgetsTest, ChartAreaIndicesReachTheirVertices) {
                 EXPECT_EQ(dl->VtxBuffer[static_cast<int>(vertex)].pos.y, expected[i].y) << padding << ", corner " << i;
             }
             // And a whole filled chart past the boundary: every index reaches a vertex of its command.
-            ChartOptions o;
+            charts::ChartOptions o;
             o.fill = true;
-            md::chart("##chart", {1.0f, 4.0f, 2.0f, 5.0f, 3.0f}, o);
+            charts::MaterialChartLook{}.chart("##chart", {1.0f, 4.0f, 2.0f, 5.0f, 3.0f}, o);
             for (const auto& c : dl->CmdBuffer)
                 for (unsigned i = 0; i < c.ElemCount; ++i)
                     ASSERT_LT(c.VtxOffset + dl->IdxBuffer[static_cast<int>(c.IdxOffset + i)],
@@ -886,11 +889,11 @@ TEST_F(WidgetsTest, ChartHoverFindsTheNearestFinitePoint) {
         std::vector<Vertex> drawn;
         frame([&] {
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            ChartOptions o;
+            charts::ChartOptions o;
             o.width = 400.0f;
             x0 = p.x + dp(40);
             x1 = p.x + 400.0f - dp(8);
-            drawn = verticesOf([&] { md::chart("##chart", values, o); });
+            drawn = verticesOf([&] { charts::MaterialChartLook{}.chart("##chart", values, o); });
         });
         const auto px = [&](int i) { return x0 + (x1 - x0) * static_cast<float>(i) / static_cast<float>(n - 1); };
         int expected = -1;
@@ -919,10 +922,10 @@ TEST_F(WidgetsTest, ChartDecimatesLinesWiderThanItsPixels) {
     many[1234] = std::numeric_limits<float>::quiet_NaN(); // a gap
     std::vector<Vertex> drawn, few;
     frame([&] {
-        ChartOptions o;
+        charts::ChartOptions o;
         o.width = 400.0f;
-        drawn = verticesOf([&] { md::chart("##many", many, o); });
-        few = verticesOf([&] { md::chart("##few", std::vector<float>(many.begin(), many.begin() + 700), o); });
+        drawn = verticesOf([&] { charts::MaterialChartLook{}.chart("##many", many, o); });
+        few = verticesOf([&] { charts::MaterialChartLook{}.chart("##few", std::vector<float>(many.begin(), many.begin() + 700), o); });
     });
     ASSERT_FALSE(drawn.empty());
     EXPECT_LT(drawn.size(), few.size() * 2);
@@ -1192,12 +1195,12 @@ std::vector<CulledWidget> culledWidgets() {
         {"progress", [] { md::progress(0.4f, dp(200)); }},
         {"icon", [] { text::icon("star"); }},
         {"divider", [] { md::divider(0.0f, 0.0f, dp(200)); }},
-        {"lineChart", [] { md::chart("##lines", series, {}); }},
+        {"lineChart", [] { charts::MaterialChartLook{}.chart("##lines", series, {}); }},
         {"barChart",
          [] {
-             ChartOptions o;
+             charts::ChartOptions o;
              o.bars = true;
-             md::chart("##bars", series, o);
+             charts::MaterialChartLook{}.chart("##bars", series, o);
          }},
     };
 }

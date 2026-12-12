@@ -1,7 +1,7 @@
 // A program with the core alone: no FEATURES (tests/CMakeLists.txt, imlui_core_only_tests). Its generated
 // linkedFeatures() is empty, none of a feature's files or Lua functions is there, and a script that calls a feature's
 // function gets an error naming the feature and the FEATURES line, at its own line. (That none of a feature's code is
-// in it is the link-map check's, feature_isolation.link_map.)
+// in it is the link-map checks', feature_isolation.link_map.<feature>.)
 #include <gtest/gtest.h>
 
 import std;
@@ -16,6 +16,33 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_EQ(linkedFeature("notifications"), nullptr);
     EXPECT_TRUE(linkedFeaturePackages().empty());
     EXPECT_FALSE(featuresBlockPermission("notifications"));
+    EXPECT_EQ(linkedFeature("charts"), nullptr);
+    // No feature's look either: a skin's look of a feature is linked only with the feature.
+    EXPECT_TRUE(linkedLooks().empty());
+    EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
+}
+
+// The charts' Plot isn't a type, and `Plot` in a script is an error naming the feature; a theme that sets one of its
+// tokens (a design written for a program that has the charts) is still applied, the token ignored with a warning.
+TEST(CoreOnlyTest, ChartsAreNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    luaui::clearErrors();
+    EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{"Plot"}));
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(function() return Plot { values = { 1, 2 } } end)
+        assert(not ok, "Plot didn't raise")
+        assert(err:find("Plot: the charts feature isn't linked in this program", 1, true), err)
+        assert(err:find("FEATURES charts", 1, true), err)
+        theme { design = "material", tokens = { ["charts.lineWidth"] = 5, controlRadius = 3 } }
+    )"),
+              "");
+    EXPECT_TRUE(applyPendingTheme());
+    const auto named = [](std::string_view name) {
+        return std::ranges::any_of(theme().tokens, [&](const TokenOverride& t) { return t.name == name; });
+    };
+    EXPECT_TRUE(named("controlRadius"));
+    EXPECT_FALSE(named("charts.lineWidth"));
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 TEST(CoreOnlyTest, ScriptsSeeNoFeature) {

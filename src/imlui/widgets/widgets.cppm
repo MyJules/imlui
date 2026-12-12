@@ -1,8 +1,8 @@
 // Umbrella module: the skin-neutral toolkit the skins build their controls on (namespace imlui::widgets), with the
 // drawing (imlui.draw.*) and text (imlui.text.*) modules: the behaviour every skin shares (a text field's input, a
-// slider's value handling, a calendar's days, the modal, sheet and drawer machinery, a card's window, a menu's box,
-// a chart's geometry) and no look. A skin draws its controls around it: Material's are the add-on
-// imlui_skin_material (imlui.skin.material, namespace md), Fluent's imlui_skin_fluent.
+// slider's value handling, a calendar's days, the modal, sheet and drawer machinery, a card's window, a menu's box)
+// and no look. A skin draws its controls around it: Material's are the add-on imlui_skin_material
+// (imlui.skin.material, namespace md), Fluent's imlui_skin_fluent.
 export module imlui.widgets;
 
 export import imlui.widgets.common;
@@ -24,5 +24,4 @@ export import imlui.widgets.bottom_sheet;
 export import imlui.widgets.card;
 export import imlui.widgets.dialog;
 export import imlui.widgets.snackbar;
-export import imlui.widgets.chart;
 export import imlui.widgets.table;

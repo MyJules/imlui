@@ -274,8 +274,15 @@ Three findings, in the order the work goes:
    features](architecture.md#optional-features)), and the follow-ups the user decided: a feature's Android Java is
    the feature's (`imlui_feature_android`; notifications' `ImluiNotifications`), a feature declares its own
    permissions (`imlui_feature_permission`, `LinkedFeature::permissions`: `notifications` left the core), and the
-   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Next: the other features
-   of the first round, after step 1.
+   "isn't linked" errors come from every feature the build declares, an app's too (`NAMES`). Feature looks are done, with the charts as the pilot (`Plot` and its
+   Material, Fluent and neutral looks in `features/charts/`, `imlui_skin(... BASE ...)`, `imlui_feature_look`,
+   feature tokens, the kit's FeatureLooks check and `REQUIRE_OWN`; [Feature looks](extending.md#feature-looks)).
+   Next: the other features of the first round, after step 1, each moved as the charts were (the recipe in
+   [Feature looks](extending.md#feature-looks)). Open: the shared *selected* and *hover* fills the decision lists for
+   neutral looks are not tokens yet (the charts' neutral look needs neither): they come with the first neutral look
+   that does (a calendar's day cells, a table's rows), as color tokens resolved against the theme's scheme, which the
+   shared tokens can't be today (`designTokens()` has no scheme), and under names that don't clash with Material's
+   own `hoverOpacity`.
 4. **Later, maybe.** A small logger on `std::format` in place of spdlog (-0.3 MB); the same measurements on
    Android and the web.
 

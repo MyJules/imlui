@@ -125,8 +125,9 @@ target_compile_definitions(consumer_fluent PRIVATE CONSUMER_FLUENT_ONLY=1)
 imlui_set_skins(consumer_fluent fluent)
 
 # The app's own skin, in its own folder: one line (the module plain.skin and the entry ::plain::linkedSkin are inferred
-# from the name), linking the Material skin it derives from, drawing with Material's icon pack.
-imlui_skin(plain DIR src/skin ICONS material LINKS imlui::skin_material)
+# from the name), built on the Material skin it derives from (BASE: linked, and its feature looks inherited), drawing
+# with Material's icon pack.
+imlui_skin(plain DIR src/skin ICONS material BASE material)
 add_executable(consumer_plain skins_check.cpp)
 target_link_libraries(consumer_plain PRIVATE imlui::imlui)
 target_compile_definitions(consumer_plain PRIVATE CONSUMER_PLAIN_ONLY=1)
@@ -139,8 +140,9 @@ target_compile_definitions(consumer_no_skins PRIVATE CONSUMER_NO_SKINS=1)
 imlui_set_skins(consumer_no_skins none)
 
 # imlui's skin test kit on the app's skin: every check, as a GoogleTest program (imlui::testing, imlui's GoogleTest),
-# whichever way imlui was added. run.cmake runs it.
-imlui_add_skin_tests(consumer_plain_skin_tests SKINS plain)
+# whichever way imlui was added. run.cmake runs it. With the charts, whose look the skin inherits from Material (the
+# feature's look target for material linked through BASE, from an installed imlui too).
+imlui_add_skin_tests(consumer_plain_skin_tests SKINS plain FEATURES charts)
 
 # A program that chooses no skin: a configure error (the check at the end of the configure, cmake/ImluiSkins.cmake).
 if(IMLUI_CONSUMER_UNCHOSEN)

@@ -26,7 +26,6 @@ export import imlui.skin.material.list;
 export import imlui.skin.material.card;
 export import imlui.skin.material.dialog;
 export import imlui.skin.material.snackbar;
-export import imlui.skin.material.chart;
 export import imlui.skin.material.table;
 export import imlui.skin.material.divider;
 export import imlui.skin.material.nested_controls;

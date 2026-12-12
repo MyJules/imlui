@@ -7,6 +7,8 @@ import std;
 
 import imlui.resources;
 import imlui.resources.package;
+import imlui.theme.theme;
+import imlui.types.registry;
 
 namespace imlui {
 
@@ -63,6 +65,24 @@ bool featuresBlockPermission(std::string_view name) {
     return std::ranges::any_of(
         linkedFeatures(), [&](const LinkedFeature& f) { return f.permissionBlocked && f.permissionBlocked(name); });
 }
+
+void registerLinkedFeatureTypes(TypeRegistry& types) {
+    for (const LinkedFeature& f : linkedFeatures())
+        if (f.registerTypes) f.registerTypes(types);
+}
+
+namespace {
+
+/// The linked features' tokens, known to the theme layer before main() (a theme read from Lua checks its `tokens`
+/// against them): at static initialization, as the skin registry registers the linked skins. linkedFeatures() is a
+/// function-local constant of generated code, so it is there whatever the order of initialization.
+[[maybe_unused]] const bool featureTokensRegistered = [] {
+    for (const LinkedFeature& f : linkedFeatures())
+        if (f.tokens) registerFeatureTokens(f.name, f.tokens(), f.tokenValues);
+    return true;
+}();
+
+} // namespace
 
 std::string featureDefinitionsResource(std::string_view name) {
     return std::format("imlui:/definitions/features/{}.lua", name);

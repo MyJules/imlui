@@ -15,8 +15,13 @@ export module imlui.features.linked;
 import std;
 
 import lua;
+import imgui;
+import imlui.controls;
 import imlui.resources;
 import imlui.resources.package;
+import imlui.theme.skin_tokens;
+import imlui.theme.theme;
+import imlui.types.registry;
 
 export namespace imlui {
 
@@ -25,6 +30,52 @@ export namespace imlui {
 struct FeatureFunction {
     const char* name = nullptr;
     lua::CFunction fn = nullptr;
+};
+
+/// How a feature's control is drawn by the skin test kit (FeatureControl): a label (with "##"), an icon name, its second
+/// look (`on`: bars rather than lines, selected, ...) and a width in the md:: convention (0 natural, > 0 fixed, -1 fill).
+struct FeatureControlArgs {
+    const char* label = "";
+    std::string_view icon;
+    bool on = false;
+    float width = 0.0f;
+};
+
+/// A control a feature draws through its look (a Chart, a Calendar): what the skin test kit draws under every skin the
+/// program links, as it draws the skins' own controls (footprints, states, bounds, contrast). Drawn with the active
+/// skin's look for the feature (imlui.features.looks).
+struct FeatureControl {
+    std::string_view name; ///< "chart", "chart bars": the kit's name for it, "<kind> <variant>"
+    void (*draw)(const FeatureControlArgs&) = nullptr;
+    /// Its size for the same arguments: the ImGui item draw() makes must be exactly this.
+    ImVec2 (*size)(const FeatureControlArgs&) = nullptr;
+    /// How far the active look may draw past the item rect (Skin::drawOutset()'s, for the feature's control); null:
+    /// none.
+    Outset (*outset)() = nullptr;
+};
+
+/// What a feature's look derives from (docs/extending.md, "Feature looks"): a skin interface the feature defines for
+/// its controls (the charts' ChartLook), implemented once per skin (features/<name>/looks/<skin>.cppm, linked when a
+/// program has both the feature and that skin), and once neutral, by the feature itself, drawn only through the active
+/// skin's core controls and the shared tokens. imlui.features.looks finds the one for the active skin.
+class FeatureLook {
+public:
+    virtual ~FeatureLook() = default;
+};
+
+/// A feature's look for one skin, as the build links it (imlui_feature_look, cmake/ImluiFeatures.cmake): the generated
+/// list of a program (linkedLooks()) names the pairs of its features and skins (and their bases) that have one.
+struct LinkedLook {
+    std::string_view feature; ///< the feature's name ("charts")
+    std::string_view skin;    ///< the skin it draws for ("material")
+    std::unique_ptr<FeatureLook> (*make)() = nullptr;
+};
+
+/// A skin built on another (imlui_skin(<name> BASE <base>)): its looks for the features it has none for are its base's,
+/// then the base's base's, before the feature's neutral one.
+struct LinkedSkinBase {
+    std::string_view skin;
+    std::string_view base;
 };
 
 /// A runtime permission a feature owns (permission(), requestPermission(): imlui.runtime.permissions), as the core's
@@ -75,11 +126,35 @@ struct LinkedFeature {
     std::vector<ResourcePackage> (*packages)() = nullptr;
     /// Mounts its packages' files (a test harness, which mounts without defaultConfig()).
     void (*mount)(Resources&) = nullptr;
+    /// Registers its element types (the charts' Plot) with a program's registry, after the built-in ones
+    /// (registerLinkedFeatureTypes()).
+    void (*registerTypes)(TypeRegistry&) = nullptr;
+    /// The tokens its looks draw with ("chart.lineWidth": named `<feature>.<name>`), which a theme's and a design's
+    /// `tokens` take while the feature is linked (imlui.theme.theme, registerFeatureTokens()).
+    std::span<const TokenSpec> (*tokens)() = nullptr;
+    /// The values of those tokens under a theme, in their order: the look of the theme's design's skin (or the neutral
+    /// one), its defaults with the design's and the theme's overrides (tokensOf() lists them).
+    std::vector<TokenResolved> (*tokenValues)(const Theme&) = nullptr;
+    /// Its controls, for the skin test kit (a feature declared with CONTROLS has some).
+    std::span<const FeatureControl> (*controls)() = nullptr;
+    /// Lua: a sample of each of its element types, each followed by a comma and with the id `k_<Type>`
+    /// (`Plot { id = "k_Plot", values = { 3, 1, 4 } },`), for the skin test kit's page of every registered type
+    /// (SkinSwitch). Empty for a feature without elements.
+    std::string_view sampleElements{};
 };
 
 /// The features this program links, in the order its build listed them (a feature after those it depends on). Defined
 /// by the unit the build generates for the program (see above), not by imlui_core.
 [[nodiscard]] std::span<const LinkedFeature> linkedFeatures();
+
+/// The looks of this program's features for its skins and their bases, and the bases of its skins (imlui_skin's BASE):
+/// generated with linkedFeatures(). imlui.features.looks registers them before any lookup.
+[[nodiscard]] std::span<const LinkedLook> linkedLooks();
+[[nodiscard]] std::span<const LinkedSkinBase> linkedSkinBases();
+
+/// Registers every linked feature's element types (LinkedFeature::registerTypes) with `types`: where a program's
+/// registry gets the built-in ones (the engine, the test harnesses), after them.
+void registerLinkedFeatureTypes(TypeRegistry& types);
 
 /// The Lua names and permissions of every feature the build declared (imlui_feature's NAMES, imlui_feature_permission),
 /// linked in this program or not: what the "isn't linked" errors are made from. Defined by a unit the build generates

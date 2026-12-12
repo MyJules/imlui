@@ -2009,7 +2009,7 @@ Elements don't draw their controls themselves. They call the **active skin**: `s
 | Lists and menus | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem` (`MenuItemOptions`), `beginMenu`/`endMenu` (menu-bar menus and submenus), `beginSplitMenu` (a `split` submenu's row, `SplitMenuResult`; `endMenu` after it), `beginAnchoredMenu`/`endAnchoredMenu` (a `menu` prop's dropdown) |
 | Navigation | `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `navigationBarSize` (the NavigationBar's container), `beginModalDrawer`/`endModalDrawer` |
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
-| Others | `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize` (a `Divider` with `vertical`), `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
+| Others | `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize` (a `Divider` with `vertical`), `tableHeaderCell`, `tableCell`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); `MaterialSkin`'s forwards make them the `md::` widgets' tokens for the call |
 | Focus | `focusRing(dl, a, b, radius)`: the focus indicator the renderer draws around an element with a pointer prop (Material's ring, Fluent's `drawFocusRect`) |
 | Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming`, `dialogActionsChrome` ([Element chrome](extending.md#element-chrome)) |
@@ -2041,7 +2041,7 @@ part in a namespace of its own:
 The vocabulary types (`ButtonVariant`, `TextFieldOptions`, `BottomSheetOptions`, ...) are the skin functions'
 parameter types. They belong to no skin: `imlui.controls` declares them in namespace `imlui`, below the widgets and
 the skins, which both import it. Types that come with a shared behaviour (`widgets::SliderRange`,
-`widgets::ChartPalette`, `widgets::HexField`, `widgets::AnchoredPopup`, `widgets::ModalDrawerFrame`) stay with their
+`widgets::HexField`, `widgets::AnchoredPopup`, `widgets::ModalDrawerFrame`) stay with their
 functions in `widgets::`.
 
 **Controls inside a composite are the skin's too.** A Material composite draws other controls inside: the
@@ -2473,7 +2473,7 @@ cleanly:
 |---|---|
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize`, `refreshIndicator`/`refreshIndicatorSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
 | (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize` (the module `inputs`), `calendar`/`calendarSize`, `datePopup`, `timePopup` (the module `calendar`) |
-| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
+| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`beginSplitMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `beginBottomSheet`/`endBottomSheet`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `verticalDivider`/`verticalDividerSize`, `tableHeaderCell`, `tableCell`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `bottom_sheet`, `snackbar`, `tooltip`, `divider`, `table`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
 | (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
 
 **Steps for one control family** (say the checkbox and radio, in group A):
@@ -2561,8 +2561,8 @@ cleanly:
 A **feature** is one of imlui's larger parts that a program links only when it names it: `FEATURES notifications` in
 `imlui_add_app`, or `imlui_set_features(<target> notifications)`. Features are explicit: a program with no
 `FEATURES` has the core alone, which is not an error. It is the add-on pattern of the skins and icon packs ([Add-on
-skins](#add-on-skins)), with Lua functions on top. imlui has one, `notifications`; the [roadmap](roadmap.md) lists
-the next.
+skins](#add-on-skins)), with Lua functions on top. imlui has two, `notifications` and `charts` (the `Plot` element and its looks); the
+[roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -2591,7 +2591,7 @@ lists that a reload clears). Its editor definitions, `imlui:/definitions/feature
 `feature_<name>.lua` by `--lua-defs`, and a stale one of an unlinked feature is removed.
 
 **An unlinked feature.** A feature declares its Lua functions (`imlui_feature(... NAMES notify cancelNotification
-onNotification)`) and its permissions (`imlui_feature_permission`). At the end of the configure the build writes
+onNotification)`, the charts' `NAMES Plot`) and its permissions (`imlui_feature_permission`). At the end of the configure the build writes
 `imlui_app/imlui_feature_names.cpp` in the top build folder, one unit for every program of the build:
 `declaredFeatureNames()` (`imlui.features.linked`), every declared feature's names, linked or not, imlui's and the
 app's (an installed package declares imlui's through `imluiAddons.cmake`). `native.featureNames()` hands the Lua ones
@@ -2620,14 +2620,49 @@ to `android/features/<feature>/java<i>` in the package.
 
 **Isolation.** The core never imports a feature, and a feature imports another only when it `DEPENDS` on it: the test
 `FeatureIsolation` checks every source's imports. A core-only program (`imlui_core_only_tests`) is linked with a map,
-and `feature_isolation.link_map` checks that no feature symbol is in it (and that the feature tests' map has them).
+and `feature_isolation.link_map.<feature>` checks that none of that feature's symbols is in it (and that the
+feature's own test program's map has them).
 See [Development](development.md#testing).
 
-**Looks (to come).** A feature with controls will define its own skin interface (a "look") outside `Skin`, with the
-Material and Fluent looks in `features/<name>/looks/<skin>.cppm`, each linked only when a program has both. The
-linking leaves room for it: `_imlui_link_program_addons` already links a pair target, the GLOBAL property
-`_IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin>`, for every (feature, skin) pair a program has, and a skin's `BASE` can
-be followed there when it comes.
+**Elements.** A feature may bring element types: `LinkedFeature::registerTypes(TypeRegistry&)` registers them with
+each program's types after the built-ins (`registerLinkedFeatureTypes`, called by the Engine and the headless
+harness), so the generated LuaLS `types.lua` lists them only for a program that links the feature; its Lua part
+defines the DSL names (`ui.Plot = ui.element("Plot")`), and its `NAMES` (`imlui_feature(charts ... NAMES Plot)`) make each a "not linked"
+stub elsewhere. `charts` is the first: `Plot` moved out of the built-ins into `src/imlui/features/charts/`.
+
+**Looks.** A feature with controls draws them through a skin interface of its own, a *look* (a `FeatureLook`
+subclass: `charts::ChartLook` with `chart`, `chartSize`, `drawOutset` and `tokenDefaults`), never through `Skin`, so
+the `Skin` base class knows no feature. `imlui.features.looks` keeps the looks per (feature, skin name) and the
+skins' bases, and finds the look a control draws with for the active skin (`activeSkinName()`: an alias's or a Lua
+design's skin) in order: the skin's own look, its base's (`imlui_skin(<name> BASE <base>)`), the base's base's, then
+the feature's *neutral* look, which draws only through the active skin's core controls (`skin()`) and the shared
+tokens, so a skin written from scratch still draws the feature in its own style.
+
+| Piece | Where |
+|---|---|
+| a skin's look | `features/<feature>/looks/<skin>.cppm`, module `imlui.features.<feature>.looks.<skin>`, declaring a `LinkedLook{feature, skin, make}` |
+| its target | `imlui_feature_<feature>_look_<skin>` (alias `imlui::feature_<feature>_look_<skin>`), made by `imlui_feature_look(<feature> <skin>)`, linking the feature's and the skin's modules; the GLOBAL property `_IMLUI_FEATURE_SKIN_TARGET_<feature>_<skin>` names it |
+| linking | `_imlui_link_program_addons` walks each of the program's skins' BASE chains and, for each linked feature, links every pair target found along them |
+| the lists | the generated `imlui_features.cpp` also defines `linkedLooks()` (the linked pairs' entries) and `linkedSkinBases()` (the chains' `{skin, base}`), read by the registry on first use |
+| an app's | `registerLook(feature, skin, factory)` (replaces a linked one) and `registerSkinBase(skin, base)` for a skin registered from C++ only |
+| the neutral look | in the feature (`charts::NeutralChartLook`), the fallback `lookOf<L>(feature, neutral)` returns |
+
+The charts' modules: `imlui.features.charts.look` (`ChartOptions`, `ChartTokens` and their token specs, `chartSize`,
+`ChartLook`), `.draw` (`drawChart` with a `ChartPalette`: a look's colors, line width, bar radius and readout;
+`chartAxis`, `chartLabel`), `.neutral` (`NeutralChartLook`, `chartLook()`: the active skin's look), `.plot` (the
+`Plot` element), `.looks.material` (`MaterialChartLook`) and `.looks.fluent` (`FluentChartLook`), `.linked` (the
+entry).
+
+A look's **tokens** are the feature's (`LinkedFeature::tokens`: `charts.lineWidth`, `charts.areaOpacity`,
+`charts.barRadius`), registered with the theme while the feature is linked (`registerFeatureTokens`): a theme's and a
+design's `tokens` take them, `tokensOf()` lists them, and a look resolves them over its own `tokenDefaults(theme)`
+(`resolveFeatureTokens`, cached per theme generation). A token named `<feature>.<name>` of a feature the program
+doesn't link is ignored with a one-time warning (a design shared with a program that has it).
+
+The skin test kit draws each linked feature's controls (`LinkedFeature::controls`, each with its look's outset) in
+every drawing check, puts a sample of its elements (`LinkedFeature::sampleElements`) on the SkinSwitch page, and its
+`FeatureLooks` check notes per skin and feature where the look comes from (own, inherited from X, neutral);
+`imlui_add_skin_tests(... REQUIRE_OWN <feature>...)` makes any but own fail.
 
 ## Repository layout
 
@@ -2831,7 +2866,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 
 | Module | Purpose |
 |---|---|
-| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `Scrollbars` (a ScrollView's or the ApplicationWindow's `scrollbars`: bars, overlay or none; unset is the ApplicationWindow's, `imlui.ui.scroll_indicator`), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `ToastIntent` (a Snackbar's `intent`), `TooltipAppearance` (the common `tooltipAppearance`, `Skin::tooltip`), `SnackbarContent` / `SnackbarResult` (`Skin::snackbar`'s content and what was clicked), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `MenuItemOptions` (a menu row: its texts, icon slot, check mark, `closeOnClick`), `SplitMenuResult` (`open`, `triggered`), `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
+| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `Scrollbars` (a ScrollView's or the ApplicationWindow's `scrollbars`: bars, overlay or none; unset is the ApplicationWindow's, `imlui.ui.scroll_indicator`), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `ToastIntent` (a Snackbar's `intent`), `TooltipAppearance` (the common `tooltipAppearance`, `Skin::tooltip`), `SnackbarContent` / `SnackbarResult` (`Skin::snackbar`'s content and what was clicked), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `MenuItemOptions` (a menu row: its texts, icon slot, check mark, `closeOnClick`), `SplitMenuResult` (`open`, `triggered`). Their Lua names are in `imlui.ui.enum_names` |
 
 ### Drawing (`src/imlui/draw/`, namespace `imlui::draw`)
 
@@ -2881,7 +2916,6 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 | `imlui.widgets.card` | `beginCard(id, CardStyle, width, padding, height)` (the card's window in a skin's fill, corner radius and border; asks for the frame an auto-height card fits its content on), `endCard`, `cardSize`, `lastCardHeight`, `cardDepth`/`restoreCardDepth` |
 | `imlui.widgets.dialog` | What every skin's dialog shares: `beginModal` (open, center, size limits; the modal never scrolls itself: no scrollbar, no wheel, its scroll held at 0), `modalMaxHeight` (90% of the work area), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first), `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles), `endDialog` |
 | `imlui.widgets.snackbar` | `snackbarWidth`, `snackbarLines` |
-| `imlui.widgets.chart` | `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis), `chartLabel` (a grid line's label); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
 | `imlui.widgets.table` | `tableText` (`TableCellText`: the text's place, its ellipsis, the sort arrow), what every skin's table cells draw with |
 | `imlui.widgets` | Umbrella: `export import` of the core's widget modules above (and `imlui.text.text`, `text_span`, `markdown`, `rich_text`) |
 
@@ -2919,7 +2953,6 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.card` | `beginCard(id, CardVariant, ...)`: the variant's fill, border and elevation shadow over `widgets::beginCard` |
 | `imlui.skin.material.dialog` | `beginDialog` |
 | `imlui.skin.material.snackbar` | `snackbar` |
-| `imlui.skin.material.chart` | `chart` |
 | `imlui.skin.material.table` | `tableHeaderCell`, `tableCell` |
 | `imlui.skin.material.divider` | `tooltip`, `divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` |
 
@@ -2972,7 +3005,6 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.fluent.tooltip` | `fluent::tooltip`, `tooltipColors` (+ `TooltipColors`) (Fluent 2's Tooltip, `normal` and `inverted`) |
 | `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize`, `verticalDivider`, `verticalDividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
 | `imlui.skin.fluent.table` | `fluent::tableHeaderCell`, `tableCell` |
-| `imlui.skin.fluent.chart` | `fluent::chart`, `chartSize` |
 
 ### Runtime (`src/imlui/runtime/`)
 

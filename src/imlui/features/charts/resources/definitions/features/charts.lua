@@ -1,0 +1,10 @@
+---@meta imlui_feature_charts
+-- The charts feature's editor definitions (imlui_add_app's FEATURES charts): written next to imlui.lua as
+-- feature_charts.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files
+-- as imlui:/definitions/features/charts.lua. The Plot element's own fields and props are in types.lua, generated from
+-- the program's registered types (Plot among them when the feature is linked).
+--
+-- The tokens its looks take, in a theme's or a design's `tokens` (by name: tokens = { ["charts.lineWidth"] = 3 }):
+--   charts.lineWidth    number  a line chart's line width (dp), 0.5..8
+--   charts.areaOpacity  number  the opacity of the area under a line, at its top (0 none), 0..1
+--   charts.barRadius    number  the corner radius of a bar at its far end (dp), 0..32

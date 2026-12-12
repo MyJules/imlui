@@ -35,6 +35,10 @@ using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 /// which resolves the name (and makes the skin when the name or its registration changed).
 [[nodiscard]] const Skin& skin();
 
+/// The name the active skin is registered under (skin()'s: an alias resolved to its skin's, "material" for a Lua design
+/// built on Material); empty when no skin is. What a feature's look is looked up by (imlui.features.looks).
+[[nodiscard]] std::string_view activeSkinName();
+
 /// Registers `factory` under `name`, replacing a skin of that name (a linked one included). It takes effect from the
 /// next ImGui frame (or the next skin() call, when no ImGui context exists), never in the middle of a frame: replacing
 /// the active design's skin makes it again from the new factory. A factory that is empty or returns null draws with
@@ -202,8 +206,6 @@ public:
     ImVec2 verticalDividerSize(float) const override { return {}; }
     void tableHeaderCell(std::string_view, float, const TableHeaderOptions&) const override {}
     void tableCell(std::string_view, float, std::optional<Color>, float) const override {}
-    void chart(const char*, const std::vector<float>&, const ChartOptions&) const override {}
-    ImVec2 chartSize(const ChartOptions&) const override { return {}; }
     void brokenImage(ImVec2, ImVec2, float) const override {}
     std::optional<Color> applicationBackground() const override { return {}; }
     WindowChrome windowChrome() const override { return {}; }
@@ -352,6 +354,11 @@ const Skin& skin() {
         if (!reg.frame || !ImGui::GetCurrentContext() || ImGui::GetFrameCount() != *reg.frame) resolve();
     }
     return *active.skin;
+}
+
+std::string_view activeSkinName() {
+    (void)skin();
+    return active.design;
 }
 
 void registerSkin(std::string name, SkinFactory factory) {

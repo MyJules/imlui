@@ -598,7 +598,7 @@ local BUILTIN = {
     "Slider", "SpinBox", "TextField", "TextArea", "ComboBox", "ColorPicker",
     "DatePicker", "Calendar", "TimePicker",
     -- data & feedback
-    "ProgressBar", "CircularProgress", "BusyIndicator", "Plot", "Table", "Canvas",
+    "ProgressBar", "CircularProgress", "BusyIndicator", "Table", "Canvas",
     -- non-visual / debugging
     "Timer", "ImGuiDemo",
 }

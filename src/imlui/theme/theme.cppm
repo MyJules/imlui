@@ -238,12 +238,39 @@ struct SkinTokenValues {
 /// Valid until the next theme applies.
 [[nodiscard]] SkinTokenValues skinTokenValues();
 
-/// The token `name` of `design`: a shared one, else its skin's (Design::skinTokens); nullptr when it has none.
+/// The token `name` of `design`: a shared one, a linked feature's (findFeatureToken()), else its skin's
+/// (Design::skinTokens); nullptr when it has none.
 [[nodiscard]] const TokenSpec* findToken(const Design& design, std::string_view name);
 /// Why `value` can't set token `name` under `design` ("" when it can): "unknown token", or tokenValueProblem().
 [[nodiscard]] std::string tokenProblem(const Design& design, std::string_view name, const TokenValue& value);
 /// The schemas of the registered designs' skins, each once, in the order of the designs' names.
 [[nodiscard]] std::vector<const TokenSchema*> tokenSchemas();
+
+/// The tokens of a linked feature's looks (LinkedFeature::tokens: imlui.features.linked registers them at static
+/// initialization), named `<feature>.<name>` ("charts.lineWidth"): every design takes them, under its skin's look for
+/// the feature (resolveFeatureTokens()). Registering a feature again replaces its specs. Main thread only.
+/// `values`: the values the feature draws with under a theme (its look's for the theme's design, resolved), in the order
+/// of `specs`, for tokensOf(); null: not listed with values.
+void registerFeatureTokens(std::string_view feature, std::span<const TokenSpec> specs,
+                           std::vector<TokenResolved> (*values)(const Theme&) = nullptr);
+/// A linked feature's token named `name`, or nullptr.
+[[nodiscard]] const TokenSpec* findFeatureToken(std::string_view name);
+/// Whether `name` is a feature's token (`<feature>.<name>`) of a feature this program doesn't link: a design or theme
+/// shared with a program that links it sets one. It is ignored (setTheme() drops it, as any token it doesn't take), and
+/// imlui.lua.theme_table says so once per name instead of reporting an unknown token.
+[[nodiscard]] bool isUnlinkedFeatureToken(std::string_view name);
+/// The linked features that declare tokens, and their specs, in the order they were registered.
+struct FeatureTokens {
+    std::string feature;
+    std::span<const TokenSpec> specs;
+    std::vector<TokenResolved> (*values)(const Theme&) = nullptr; ///< registerFeatureTokens()'s
+};
+[[nodiscard]] std::span<const FeatureTokens> featureTokens();
+/// The values a feature's look draws with under `t`: `defaults` (the look's, in the order of `specs`), then the token
+/// overrides of `t`'s design for both modes, its mode section's and `t.tokens`, as resolveSkinTokens() does a skin's.
+/// `defaults` of another count than `specs`: returned as they are.
+[[nodiscard]] std::vector<TokenResolved> resolveFeatureTokens(std::span<const TokenSpec> specs,
+                                                             std::vector<TokenResolved> defaults, const Theme& t);
 /// The key color of `t`, what a design that makes its own palette builds it from (Fluent's brand ramp): the scheme's
 /// `primary` when the theme overrides it (`colors = { primary = ... }`), else the seed (with dynamic color on
 /// Android 12+, the system's primary).
@@ -562,30 +589,82 @@ SkinTokens designTokens(const Theme& t) {
     return applyTokenOverrides(tokens, t.tokens);
 }
 
+namespace {
+
+/// The registered feature tokens (registerFeatureTokens()): function-local, as they are registered at static
+/// initialization.
+std::vector<FeatureTokens>& featureTokenTable() {
+    static std::vector<FeatureTokens> table;
+    return table;
+}
+
+/// Applies the overrides among `overrides` that name one of `specs` to `values` (in the specs' order), each resolved
+/// against `scheme`; a shared token, another's or one whose value doesn't resolve sets nothing. A color that is, at 8
+/// bits a channel, the one it replaces keeps it: tokensOf() lists "#RRGGBBAA", and a default it lists, written back, is
+/// the default exactly (a shadow's alpha of 0.12 isn't 0x1F's).
+void applyDeclaredOverrides(std::span<const TokenSpec> specs, std::vector<TokenResolved>& values,
+                            std::span<const TokenOverride> overrides, const Scheme& scheme) {
+    for (const TokenOverride& o : overrides) {
+        if (findToken(o.name)) continue;
+        const auto it = std::ranges::find(specs, o.name, &TokenSpec::name);
+        if (it == specs.end()) continue;
+        const std::optional<TokenResolved> v = resolveToken(*it, o.value, scheme);
+        if (!v) continue;
+        TokenResolved& value = values[static_cast<std::size_t>(it - specs.begin())];
+        if (it->kind != TokenKind::Color || tokenValueOf(*it, *v) != tokenValueOf(*it, value)) value = *v;
+    }
+}
+
+} // namespace
+
+void registerFeatureTokens(std::string_view feature, std::span<const TokenSpec> specs,
+                           std::vector<TokenResolved> (*values)(const Theme&)) {
+    std::vector<FeatureTokens>& table = featureTokenTable();
+    const auto it = std::ranges::find(table, feature, &FeatureTokens::feature);
+    if (it != table.end()) {
+        it->specs = specs;
+        it->values = values;
+    } else {
+        table.push_back({std::string{feature}, specs, values});
+    }
+}
+
+const TokenSpec* findFeatureToken(std::string_view name) {
+    const std::size_t dot = name.find('.');
+    if (dot == std::string_view::npos) return nullptr;
+    for (const FeatureTokens& f : featureTokenTable())
+        if (f.feature == name.substr(0, dot)) return findToken(f.specs, name);
+    return nullptr;
+}
+
+bool isUnlinkedFeatureToken(std::string_view name) {
+    const std::size_t dot = name.find('.');
+    if (dot == 0 || dot == std::string_view::npos || dot + 1 == name.size()) return false;
+    return !std::ranges::contains(featureTokenTable(), name.substr(0, dot), &FeatureTokens::feature);
+}
+
+std::span<const FeatureTokens> featureTokens() { return featureTokenTable(); }
+
+std::vector<TokenResolved> resolveFeatureTokens(std::span<const TokenSpec> specs, std::vector<TokenResolved> defaults,
+                                                const Theme& t) {
+    if (defaults.size() != specs.size()) return defaults;
+    const Design& design = designFor(t.design);
+    applyDeclaredOverrides(specs, defaults, design.both.tokens, t.scheme);
+    applyDeclaredOverrides(specs, defaults, t.dark ? design.dark.tokens : design.light.tokens, t.scheme);
+    applyDeclaredOverrides(specs, defaults, t.tokens, t.scheme);
+    return defaults;
+}
+
 std::vector<TokenResolved> resolveSkinTokens(const Theme& t) {
     const Design& design = designFor(t.design);
     const TokenSchema* schema = design.skinTokens;
     if (!schema) return {};
     std::vector<TokenResolved> values = schema->defaults ? schema->defaults(t) : std::vector<TokenResolved>{};
     if (values.size() != schema->specs.size()) return {};
-    const auto apply = [&](std::span<const TokenOverride> overrides) {
-        for (const TokenOverride& o : overrides) {
-            // A shared token is designTokens()'s; one of another skin, or one whose value doesn't resolve, sets
-            // nothing.
-            if (findToken(o.name)) continue;
-            const auto it = std::ranges::find(schema->specs, o.name, &TokenSpec::name);
-            if (it == schema->specs.end()) continue;
-            const std::optional<TokenResolved> v = resolveToken(*it, o.value, t.scheme);
-            if (!v) continue;
-            // A color that is, at 8 bits a channel, the one it replaces keeps it: tokensOf() lists "#RRGGBBAA", and a
-            // default it lists, written back, is the default exactly (a shadow's alpha of 0.12 isn't 0x1F's).
-            TokenResolved& value = values[static_cast<std::size_t>(it - schema->specs.begin())];
-            if (it->kind != TokenKind::Color || tokenValueOf(*it, *v) != tokenValueOf(*it, value)) value = *v;
-        }
-    };
-    apply(design.both.tokens);
-    apply(t.dark ? design.dark.tokens : design.light.tokens);
-    apply(t.tokens);
+    // A shared token is designTokens()'s; one of another skin, or one whose value doesn't resolve, sets nothing.
+    applyDeclaredOverrides(schema->specs, values, design.both.tokens, t.scheme);
+    applyDeclaredOverrides(schema->specs, values, t.dark ? design.dark.tokens : design.light.tokens, t.scheme);
+    applyDeclaredOverrides(schema->specs, values, t.tokens, t.scheme);
     return values;
 }
 
@@ -595,6 +674,7 @@ SkinTokenValues skinTokenValues() {
 
 const TokenSpec* findToken(const Design& design, std::string_view name) {
     if (const TokenSpec* shared = findToken(name)) return shared;
+    if (const TokenSpec* feature = findFeatureToken(name)) return feature;
     return design.skinTokens ? findToken(design.skinTokens->specs, name) : nullptr;
 }
 

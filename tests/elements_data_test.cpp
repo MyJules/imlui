@@ -14,7 +14,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.circular_progress;
 import imlui.ui.elements.busy_indicator;
-import imlui.ui.elements.plot;
+import imlui.features.charts.plot;
 import imlui.ui.elements.table;
 import imlui.ui.elements.canvas;
 import imlui.runtime.frame_request;
@@ -22,7 +22,8 @@ import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.theme.theme;
 import imlui.controls;
-import imlui.widgets.chart;
+import imlui.features.charts.draw;
+import imlui.features.charts.look;
 
 using namespace imlui;
 
@@ -284,13 +285,13 @@ TEST_F(DataTest, PlotOfLargeOrConstantValuesDraws) {
 // The axis labels follow its step: small values read "0" at every line, and a large value's small steps all alike.
 TEST_F(DataTest, PlotLabelsTellTheGridLinesApart) {
     const auto labels = [](const std::vector<float>& values, std::optional<std::pair<float, float>> range = {}) {
-        ChartOptions o;
+        charts::ChartOptions o;
         o.autoRange = !range;
         if (range) std::tie(o.min, o.max) = *range;
-        const widgets::ChartAxis axis = widgets::chartAxis(values, o);
+        const charts::ChartAxis axis = charts::chartAxis(values, o);
         std::string out;
         for (int i = 0; i <= axis.divisions; ++i)
-            out += widgets::chartLabel(axis, i) + (i < axis.divisions ? " " : "");
+            out += charts::chartLabel(axis, i) + (i < axis.divisions ? " " : "");
         return out;
     };
     EXPECT_EQ(labels({}, std::pair{0.0001f, 0.0002f}), "0.0001 0.000125 0.00015 0.000175 0.0002");

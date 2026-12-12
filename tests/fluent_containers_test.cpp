@@ -25,7 +25,8 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.widgets.card;
-import imlui.widgets.chart;
+import imlui.features.charts.look;
+import imlui.features.charts.looks.fluent;
 import imlui.widgets.common;
 import imlui.widgets.snackbar;
 import imlui.widgets.surface;
@@ -529,10 +530,10 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
     EXPECT_FLOAT_EQ(laidOut("Divider { width = 120 }").y, dp(1));
     inFrame([&] {
         EXPECT_FLOAT_EQ(fluentSkin().dividerSize(120.0f).y, md::dividerSize(120.0f).y);
-        ChartOptions o;
+        charts::ChartOptions o;
         o.width = 0.0f;
-        EXPECT_FLOAT_EQ(fluentSkin().chartSize(o).x, dp(320));
-        EXPECT_FLOAT_EQ(fluentSkin().chartSize(o).y, dp(160));
+        EXPECT_FLOAT_EQ(charts::FluentChartLook{}.chartSize(o).x, dp(320));
+        EXPECT_FLOAT_EQ(charts::FluentChartLook{}.chartSize(o).y, dp(160));
     });
     // Everything renders under Fluent, hovered too (the chart's readout).
     run(R"(
