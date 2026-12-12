@@ -980,8 +980,9 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there is
-one: `notifications` ([Notifications](#notifications)).
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today:
+`notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `filedialogs` ([File
+dialogs](#file-dialogs-and-the-users-files)) and `markdown` (a `Text`'s [`format = "markdown"`](elements.md#markdown)).
 
 | Function | Description |
 |---|---|
