@@ -116,11 +116,12 @@ bool NeutralColorFieldLook::colorField(const char* id, Color* c, std::string_vie
     if (open) {
         widgets::pushSurface(s.surfaceContainerHigh);
         // The hex box is the skin's text field, without the icon a look of its own gives it (the skin's pack's).
-        changed = widgets::colorPickerBody(c, hex, alpha, dp(pickerWidth), [](std::string& value, const TextFieldOptions& h) {
-            TextFieldOptions plain = h;
-            plain.leadingIcon = {};
-            return skin().textField("##hex", value, plain);
-        });
+        changed =
+            widgets::colorPickerBody(c, hex, alpha, dp(pickerWidth), [](std::string& value, const TextFieldOptions& h) {
+                TextFieldOptions plain = h;
+                plain.leadingIcon = {};
+                return skin().textField("##hex", value, plain);
+            });
         widgets::popSurface();
         ImGui::EndPopup();
     }

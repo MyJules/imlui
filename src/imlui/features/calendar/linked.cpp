@@ -60,7 +60,10 @@ constexpr std::array<FeatureControl, 3> calendarKitControls{{
      .draw = &drawKitCalendar<CalendarView::Months>,
      .size = &kitCalendarSize,
      .outset = &kitOutset},
-    {.name = "view years", .draw = &drawKitCalendar<CalendarView::Years>, .size = &kitCalendarSize, .outset = &kitOutset},
+    {.name = "view years",
+     .draw = &drawKitCalendar<CalendarView::Years>,
+     .size = &kitCalendarSize,
+     .outset = &kitOutset},
 }};
 
 } // namespace

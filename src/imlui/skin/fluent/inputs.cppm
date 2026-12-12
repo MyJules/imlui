@@ -1,6 +1,7 @@
 // Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for Skin::textField,
-// Skin::spinBox, Skin::dropdown and ColorFieldLook::colorField (the colorpicker feature's Fluent look). Same items, IDs, editing, callbacks and return values as the
-// Material skin's (the core's shared input behaviour, imlui.widgets); only the look and the metrics are Fluent's:
+// Skin::spinBox, Skin::dropdown and ColorFieldLook::colorField (the colorpicker feature's Fluent look). Same items,
+// IDs, editing, callbacks and return values as the Material skin's (the core's shared input behaviour, imlui.widgets);
+// only the look and the metrics are Fluent's:
 //
 //   the field  -> v9's Field (vertical): the label (body1, neutralForeground1) above the control, 2dp above and 4dp
 //                 below its 20dp line; the hint below it (caption1, neutralForeground3, 2dp above its 16dp line); with

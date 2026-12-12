@@ -65,8 +65,8 @@ namespace imlui::calendar {
 namespace {
 
 constexpr int yearsShown = 12, viewColumns = 3; // the years from their decade's first: the shown one among them
-constexpr float popupMargin = 8.0f;         ///< dp, between a popup and the window's edges
-constexpr int defaultMinuteStep = 30;       ///< the time list's step when the field has none
+constexpr float popupMargin = 8.0f;             ///< dp, between a popup and the window's edges
+constexpr int defaultMinuteStep = 30;           ///< the time list's step when the field has none
 constexpr TextStyle textStyle = TextStyle::BodyMedium;
 
 struct Layout {
@@ -169,10 +169,9 @@ void header(CalendarState& st, const CalendarOptions& o, const Layout& l, ImVec2
     const ImVec2 tb{ta.x + titleW, ta.y + l.headerH};
     overlay(dl, ta, tb, radius(), s);
     const std::string shown = draw::fitText(TextStyle::LabelLarge, title, titleW - dp(8));
-    draw::drawTextV(dl, TextStyle::LabelLarge,
-                    std::round(ta.x + (titleW - draw::measure(TextStyle::LabelLarge, shown).x) * 0.5f),
-                    ta.y + l.headerH * 0.5f, s.disabled ? widgets::disabledContent() : widgets::scheme().onSurface,
-                    shown);
+    draw::drawTextV(
+        dl, TextStyle::LabelLarge, std::round(ta.x + (titleW - draw::measure(TextStyle::LabelLarge, shown).x) * 0.5f),
+        ta.y + l.headerH * 0.5f, s.disabled ? widgets::disabledContent() : widgets::scheme().onSurface, shown);
     if (focused) skin().focusRing(dl, ta, tb, radius());
 
     if (arrow("##next", {p.x + l.w - arrowW, p.y}, arrowW, l.headerH, false, canOn)) move(1);

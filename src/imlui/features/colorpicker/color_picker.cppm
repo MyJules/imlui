@@ -96,7 +96,8 @@ bool ColorPicker::horizontal() const { return m_field.horizontal; }
 void ColorPicker::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 
 std::optional<ImVec2> ColorPicker::intrinsicSize(const Frame& frame, float maxWidth) {
-    return colorpicker::colorFieldLook().colorFieldSize(m_color.value_or(Color{1, 1, 1, 1}), m_label, frame.widthIn(maxWidth), m_field);
+    return colorpicker::colorFieldLook().colorFieldSize(m_color.value_or(Color{1, 1, 1, 1}), m_label,
+                                                        frame.widthIn(maxWidth), m_field);
 }
 
 } // namespace imlui

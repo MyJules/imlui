@@ -170,7 +170,8 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsTheCalendarUnderEachSkin) {
                 EXPECT_GT(size.x, 0.0f);
                 EXPECT_FLOAT_EQ(item.x, size.x) << design << " view " << static_cast<int>(view);
                 EXPECT_FLOAT_EQ(item.y, size.y) << design << " view " << static_cast<int>(view);
-                EXPECT_TRUE(hasPart(res.parts, "previous") && hasPart(res.parts, "title") && hasPart(res.parts, "next"));
+                EXPECT_TRUE(hasPart(res.parts, "previous") && hasPart(res.parts, "title") &&
+                            hasPart(res.parts, "next"));
                 const std::string_view part = view == CalendarView::Days     ? "2026-12-18"
                                               : view == CalendarView::Months ? "2026-12"
                                                                              : "2026";

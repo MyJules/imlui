@@ -58,8 +58,8 @@ constexpr bool libraryPacked = false;
 #endif
 
 /// The mounts defaultConfig() makes for the library's files and the linked skins', icon packs' and features' (the
-/// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications, charts, calendar and
-/// colorpicker): the library's two packages, Fluent's one, a package per pack and per feature, or the archives
+/// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications, charts, calendar
+/// and colorpicker): the library's two packages, Fluent's one, a package per pack and per feature, or the archives
 /// imlui.pak, imlui_skin_fluent.pak, imlui_icons_material.pak, imlui_icons_fluent.pak, imlui_feature_notifications.pak,
 /// imlui_feature_charts.pak, imlui_feature_calendar.pak and imlui_feature_colorpicker.pak.
 constexpr std::size_t libraryMounts = libraryPacked ? 8 : 9;
@@ -73,9 +73,8 @@ void shipLibraryTo(const std::filesystem::path& folder) {
     const std::optional<std::filesystem::path> self = platform::executablePath();
     ASSERT_TRUE(self);
     std::filesystem::create_directories(folder);
-    for (const std::string_view pak :
-         {"imlui.pak", "imlui_skin_fluent.pak", "imlui_icons_material.pak", "imlui_icons_fluent.pak",
-          "imlui_feature_notifications.pak"})
+    for (const std::string_view pak : {"imlui.pak", "imlui_skin_fluent.pak", "imlui_icons_material.pak",
+                                       "imlui_icons_fluent.pak", "imlui_feature_notifications.pak"})
         std::filesystem::copy_file(self->parent_path() / pak, folder / pak,
                                    std::filesystem::copy_options::overwrite_existing);
 }

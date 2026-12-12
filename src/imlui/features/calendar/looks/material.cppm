@@ -117,7 +117,9 @@ TimePopupResult MaterialCalendarLook::timePopup(const char* popupId, ImVec2 a, I
     const TokenScope scope;
     return md::timePopup(popupId, a, b, st, o);
 }
-PickerChrome MaterialCalendarLook::pickerChrome() const { return {.dateIcon = "calendar_today", .timeIcon = "schedule"}; }
+PickerChrome MaterialCalendarLook::pickerChrome() const {
+    return {.dateIcon = "calendar_today", .timeIcon = "schedule"};
+}
 
 } // namespace imlui::calendar
 

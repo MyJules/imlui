@@ -198,9 +198,9 @@ constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
     calendarColorTokenField<&Colors::brandBackgroundInvertedHover>(
         "brandBackgroundInvertedHover", "Light in both themes (a calendar's day). Light / dark: b160 / b160."),
     calendarColorTokenField<&Colors::brandBackgroundInvertedPressed>("brandBackgroundInvertedPressed",
-                                                             "Light / dark: b140 / b140."),
+                                                                     "Light / dark: b140 / b140."),
     calendarColorTokenField<&Colors::brandBackgroundInvertedSelected>("brandBackgroundInvertedSelected",
-                                                              "Light / dark: b150 / b150."),
+                                                                      "Light / dark: b150 / b150."),
     colorTokenField<&Colors::neutralStrokeAccessible>(
         "neutralStrokeAccessible", "An input's bottom edge, an unchecked checkbox's outline. Light / dark: g38 / g68."),
     colorTokenField<&Colors::neutralStrokeAccessibleHover>("neutralStrokeAccessibleHover", "Light / dark: g34 / g74."),

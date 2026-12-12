@@ -70,7 +70,9 @@ TimePopupResult FluentCalendarLook::timePopup(const char* popupId, ImVec2 a, ImV
                                               const TimePopupOptions& o) const {
     return imlui::fluent::timePopup(activeFluentLook(), popupId, a, b, st, o);
 }
-PickerChrome FluentCalendarLook::pickerChrome() const { return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"}; }
+PickerChrome FluentCalendarLook::pickerChrome() const {
+    return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"};
+}
 
 } // namespace imlui::calendar
 

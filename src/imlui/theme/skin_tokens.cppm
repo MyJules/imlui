@@ -67,7 +67,7 @@ struct TokenSpec {
     std::string_view name{};
     TokenKind kind = TokenKind::Number;
     std::string_view doc{};
-    float min = 0.0f, max = 0.0f;              ///< a Number's accepted range
+    float min = 0.0f, max = 0.0f;                ///< a Number's accepted range
     std::span<const std::string_view> choices{}; ///< an Enum's names, by value (the first is value 0)
     /// Non-empty: why the skin test kit's DeclaredTokens check doesn't ask that changing it changes what the skin draws
     /// (it lists the token as skipped, with this reason): a token no control draws with yet, or one drawn only in a

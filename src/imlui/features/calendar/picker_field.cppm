@@ -197,7 +197,8 @@ void PickerField::render(Frame& frame) {
     o.reload = reload ? FieldReload::SelectAll : FieldReload::None;
     // Typed in, unless it can't be or is touched; a look without the field's icon (the neutral one) has nothing to
     // click that opens it then, so the whole field is the button.
-    o.opener = m_editable && (m_editing || !touch) && !o.trailingIcon.empty() ? FieldOpener::Typed : FieldOpener::Button;
+    o.opener =
+        m_editable && (m_editing || !touch) && !o.trailingIcon.empty() ? FieldOpener::Typed : FieldOpener::Button;
     const TextFieldResult res = skin().textField("##field", m_text, o);
     if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     m_editing = res.active;
