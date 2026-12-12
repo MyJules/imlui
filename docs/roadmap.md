@@ -248,6 +248,9 @@ Three findings, in the order the work goes:
    Measured on `imlui_smoke_host` (clang-ship, with notifications and charts): table 90 KB, docking 154 KB, both
    242 KB (8.30 → 8.05 MB). Next: the neutral table and dock looks take the shared selected and hover fill tokens once
    they are in the core token set.
+   All of them together, on `imlui_smoke_host` (`clang-ship`, Windows): with its eight features (all but audio)
+   8.35 MB, relinked with none 7.35 MB, so the eight cost 971 KB, and a program that names no feature pays none of
+   it. With steps 1 and 2, a core-only program is 34% smaller than the 11.07 MB the work started from.
 
    **Features and skins** (*decided*). A feature with controls defines its own skin interface (a *look*, e.g.
    `CalendarLook`: `calendar`, `calendarSize`, `datePopup`, `pickerChrome`); those functions leave the `Skin` base

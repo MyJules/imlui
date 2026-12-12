@@ -3348,7 +3348,8 @@ as a Lua registry key, two C functions that Lua tells apart); safe folding merge
 address-significant. Measured on `imlui_smoke_host` (`clang-ship`, Windows), from 8.72 MB with one section per file:
 8.23 MB with `SAFEICF` (Dear ImGui -233 KB, imlui's core -136 KB, spdlog -81 KB, zstd -20 KB, Lua -15 KB), 8.08 MB
 with full `ICF`, 8.73 MB with no folding. The audio feature adds 440 KB to a program that links it, none to one that
-doesn't ([Audio feature](#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)).
+doesn't ([Audio feature](#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)). The other eight
+features together add 971 KB (`imlui_smoke_host` with them 8.35 MB, relinked with none 7.35 MB).
 
 How to measure: relink a program with `-Xlinker /LLDMAP:<file>` (the size of every input section) and
 `-Xlinker /MAP:<file>` (the library each public symbol came from), and join the two by address. A build folder can
