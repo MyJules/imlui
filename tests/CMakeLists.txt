@@ -185,6 +185,8 @@ calendar picking dates|imlui: app_tests"
     "error_own_name_linked|app: OWN_NAMES audio is the audio feature's, which app links: give yours another name, or \
 leave audio out of its FEATURES"
     "error_feature_name_taken|imlui_add_feature(more): NAMES Plot is the charts feature's already"
+    "feature_option|"
+    "error_option_without_feature|app: audio formats wav without the audio feature: add audio to its FEATURES"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
 if(CMAKE_CROSSCOMPILING)
