@@ -575,3 +575,7 @@ add_subdirectory(package)
 if(PROJECT_IS_TOP_LEVEL)
     add_subdirectory(bench)
 endif()
+
+# The size budget (size/CMakeLists.txt): the core and each optional feature weighed in a shipped program against
+# size/budget.cmake, label `size`. Ship builds only.
+add_subdirectory(size)

@@ -1226,6 +1226,7 @@ pwsh tools/check.ps1 -Quick    # no leak-long stage: the leak suite once, at its
 pwsh tools/check.ps1 -Long     # 4000 cycles
 pwsh tools/check.ps1 -Release  # also build clang-release
 pwsh tools/check.ps1 -Tidy     # also clang-tidy (-TidyCrashLimit <n>: files it may crash on, 20 by default)
+pwsh tools/check.ps1 -NoSize   # no size stage
 ```
 
 | Stage | What | Time (16 threads; incremental / first build) |
@@ -1234,6 +1235,7 @@ pwsh tools/check.ps1 -Tidy     # also clang-tidy (-TidyCrashLimit <n>: files it 
 | `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
 | `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
+| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 11 links) |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
@@ -1246,9 +1248,32 @@ ones, run by other tests or by hand), each with its stage. It exits with 0 or 1,
 count by default). The window tests (`gl`) and the package tests aren't part of it: run `ctest --preset
 clang-debug` for those on a desktop.
 
+### Size budget
+
+The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
+check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
+its icons) eleven times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all nine (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
+
+- It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at
+  least 16 KB), 5% of a feature's own weight (at least 8 KB). So a feature that grows, or a core change that starts
+  pulling in a feature's code (the core grows, the feature's weight shrinks: the
+  [link-map check](#testing) names it), shows up.
+- Lighter by more than the margin passes with a note: lower the budget to keep the saving.
+- The probes are built only in a ship build (`Release`, `IMLUI_DEV_PATHS=OFF`, embedded files, no sanitizers: the
+  `clang-ship` preset); elsewhere the sizes mean nothing and there is no probe.
+- A budget belongs to a toolchain (the system, the compiler and its version, the MSVC version it targets): another one
+  gives other sizes, so a build whose toolchain has no entry skips the test (it prints the entry to add).
+
+The budget changes only by hand. `ctest --preset clang-ship -L size -V` prints the measured values as a
+`budget.cmake` entry; when a change is meant to make the program heavier (a new element in the core, a feature's new
+control), replace the toolchain's entry with it in the same commit and say why in the commit message. To find what
+grew, see [how to measure](architecture.md#binary-size).
+
 ### Continuous integration
 
-`.github/workflows/check.yml` runs `pwsh tools/check.ps1 -Tidy` on a GitHub-hosted Windows runner (`windows-2025`)
+`.github/workflows/check.yml` runs `pwsh tools/check.ps1 -Tidy -NoSize` on a GitHub-hosted Windows runner (`windows-2025`)
 on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). One run per branch at
 a time: on `master` a newer push waits for the running check to finish (only the newest of several waiting pushes
 runs), while a newer push to a pull request cancels its run still going. The job installs the toolchain imlui is developed with, pinned at the top of
@@ -1256,7 +1281,9 @@ the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
 [Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
 the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
 
-It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
+It runs every stage but `release` and `size` (`-NoSize`: the runner's Visual Studio isn't pinned, and the
+[size budget](#size-budget) is kept per toolchain, so with another MSVC standard library the stage would build the
+library for clang-ship only to skip). The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
 consumer builds (`package`) aren't run (`package.install` and `package.licenses`, label `install`, are), and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
 cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
 so GitHub-hosted runs cost nothing.

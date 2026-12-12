@@ -73,7 +73,9 @@ jobs:
           cmake --version
           ninja --version
           lua-language-server --version
-          pwsh tools/check.ps1 -Tidy
+          # -NoSize: the size budget (tests/size/budget.cmake) is kept per toolchain, and the runner's Visual Studio isn't
+          # pinned: with another MSVC standard library than the budget's, the stage would build clang-ship only to skip.
+          pwsh tools/check.ps1 -Tidy -NoSize
 
       - name: Upload the stage logs
         if: always()

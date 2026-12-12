@@ -3371,6 +3371,10 @@ How to measure: relink a program with `-Xlinker /LLDMAP:<file>` (the size of eve
 `-Xlinker /MAP:<file>` (the library each public symbol came from), and join the two by address. A build folder can
 hold object files of sources that no longer exist; take the current ones from `build.ninja`.
 
+The sizes are checked, so they can't grow unseen: the [size budget](development.md#size-budget) weighs the smallest
+app in a ship build with no feature (6.30 MB with Material), with each feature alone and with all nine (7.67 MB), and
+fails when the core or a feature is heavier than `tests/size/budget.cmake` allows.
+
 ## Third-party code
 
 Vendored code in `external/` is built as ordinary static libraries, with module scanning turned off. Project code
