@@ -195,11 +195,12 @@ The registered element type names, sorted: every built-in (`Button`, `Column`, .
 `Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
-`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
+`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ColorPicker`, `DatePicker`, `Calendar`, `TimePicker`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
-`Table`, `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
+`Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `Table` and `TreeNode`: `FEATURES
+table`; `DockSpace`: `FEATURES docking`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
 ### Property values
@@ -980,8 +981,9 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
-`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there is
-one: `notifications` ([Notifications](#notifications)).
+`imlui_add_app`, see [Optional features](getting-started.md#optional-features) in Getting started). Today there are
+four: `notifications` ([Notifications](#notifications)), `charts` (`Plot`), `table` (`Table`, `TreeNode`) and `docking`
+(`DockSpace`, and `ApplicationWindow { docking = true }`).
 
 | Function | Description |
 |---|---|
