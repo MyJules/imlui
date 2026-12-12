@@ -1,8 +1,8 @@
 // The docking feature as an add-on (imlui.features.linked): what a program that links it (the CMake target
 // imlui_feature_docking, named by imlui_add_app's FEATURES or imlui_set_features: `docking`) lists in its generated
 // linkedFeatures(): the DockSpace element registered with the program's types, the Windows' docking
-// (imlui.ui.window_docking's factory, set with it), the DSL's `DockSpace` (its Lua part), its editor definitions (the
-// layout form) and its controls for the skin test kit. Its looks for the skins (looks/<skin>.cppm) are targets of their
+// (imlui.ui.window_docking's factory, set with it), the DSL's `DockSpace` (its Lua part), its editor definitions and
+// its controls for the skin test kit. Its looks for the skins (looks/<skin>.cppm) are targets of their
 // own, linked when a program has both (imlui_feature_look). ImGui's own docking stays in the ImGui build (imgui.cpp);
 // ApplicationWindow { docking = true } turns it on only with the feature.
 // Declarations only: linked.cpp defines them in the target that holds the feature's files, as a skin's linked.cpp does.

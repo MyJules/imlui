@@ -4,6 +4,6 @@
 -- to this file's folder.
 return {
     -- Its part of the DSL, imlui:/imlui/_features/docking.lua, which src/resources/imlui.lua runs when the feature is
-    -- linked, and its editor definitions, imlui:/definitions/features/docking.lua (DockSpace's layout form).
+    -- linked, and its editor definitions, imlui:/definitions/features/docking.lua.
     { prefix = "imlui", base = "resources", include = "**" },
 }

@@ -3227,7 +3227,7 @@ every program (`imgui.cpp`).
 | `imlui.features.docking.window_dock` | `makeWindowDock`: a Window's `WindowDock` (`imlui.ui.window_docking`), its docking state and the order checks |
 | `imlui.features.docking.looks.fluent` | Fluent's dock look (`FluentDockLook`, target `imlui_feature_docking_look_fluent`): `chrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `tab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `floatingFrame` (`shadow28`), `fluentDockHandleLength`, `fluentDockHandleActiveLength` |
 | `imlui.features.docking.looks.material` | `MaterialDockLook` (target `imlui_feature_docking_look_material`): Material 3's pane layout |
-| `imlui.features.docking.linked` | The entry, `imlui::docking::linkedFeature`: `DockSpace` and the Windows' factory, the kit's dock tabs and floating frame, the files (its Lua part; its definitions, `DockLayout`) |
+| `imlui.features.docking.linked` | The entry, `imlui::docking::linkedFeature`: `DockSpace` and the Windows' factory, the kit's dock tabs and floating frame, the files (its Lua part, its definitions file) |
 
 ### Generated and tool modules
 
