@@ -2578,7 +2578,9 @@ A design with only a `Design` and no overrides already looks different: every Ma
   `TextStyle` (`d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)]`).
 - `regularFont`, `mediumFont`: resource names of the faces; the example uses Selawik (`imlui:/fonts/...`), which the
   Fluent skin carries, so it is there only in a program that links Fluent (the tests link every skin); a design of
-  your own names files it carries itself (`app:/fonts/...`, or its own manifest, step 5).
+  your own names files it carries itself (`app:/fonts/...`, or its own manifest, step 5). A face that covers few
+  languages can have a companion, a font of the letters it lacks at the same weight: `setFaceCompanion(face, companion)`
+  (`imlui.theme.font_library`) where the skin is registered, as the Fluent skin does for Selawik.
 - `iconPack`: `"material"`: the controls "flat" doesn't draw are Material's, which draw Material Icons' names. A plain
   icon name is looked up in it first, then in the program's other packs. A skin whose controls draw another pack's
   names names that pack (one imlui ships or its own, [Adding an icon pack](#adding-an-icon-pack)) and lists the names

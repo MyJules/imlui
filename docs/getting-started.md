@@ -27,7 +27,7 @@ bump them there and here together).
 
 You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image
 2.34 and zstd 1.5.7 are vendored in imlui's `external/` and built as plain static libraries. The fonts (Roboto
-Regular/Medium, Material Icons Round, Selawik, Fluent UI System Icons) are in `external/fonts/`; each skin and icon pack
+Regular/Medium, Material Icons Round, Selawik, Noto Sans, Fluent UI System Icons) are in `external/fonts/`; each skin and icon pack
 embeds its own, so an app carries only those of the skins it chooses.
 
 ## Using imlui in your app

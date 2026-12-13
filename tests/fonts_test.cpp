@@ -232,6 +232,29 @@ TEST_F(FontsTest, FallbacksAreMergedIntoTheTextFonts) {
     EXPECT_FALSE(regularFace()->IsGlyphInFont(home));
 }
 
+// A skin's companion of a face: for the letters the face lacks, wherever the face is loaded; one that can't be loaded is
+// left out, without an error of the theme's.
+TEST_F(FontsTest, AFacesCompanionDrawsWhatItLacks) {
+    const std::string selawik = fileOf(m_h, "imlui:/fonts/Selawik-Regular.ttf");
+    m_dir.write("Alone.ttf", selawik);
+    m_dir.write("Paired.ttf", selawik);
+    m_dir.write("Widowed.ttf", selawik);
+    setFaceCompanion("app:/Paired.ttf", "imlui:/fonts/Roboto-Regular.ttf");
+    setFaceCompanion("app:/Widowed.ttf", "app:/absent.ttf");
+    const auto face = [&](std::string_view name) {
+        apply(std::format(R"(theme {{ fonts = {{ regular = "app:/{}" }} }})", name));
+        EXPECT_TRUE(luaui::errors().empty()) << name;
+        return regularFace();
+    };
+    constexpr ImWchar latin = 'a', cyrillic = 0x0416;
+    EXPECT_FALSE(face("Alone.ttf")->IsGlyphInFont(cyrillic));
+    EXPECT_TRUE(face("Paired.ttf")->IsGlyphInFont(cyrillic));
+    ImFont* widowed = face("Widowed.ttf");
+    EXPECT_NE(widowed, m_builtinRegular);
+    EXPECT_TRUE(widowed->IsGlyphInFont(latin));
+    EXPECT_FALSE(widowed->IsGlyphInFont(cyrillic));
+}
+
 TEST_F(FontsTest, MissingOrBrokenFontsAreReportedAndFallBackToRoboto) {
     m_dir.write("broken.ttf", "this is not a font file at all");
     apply(R"(ui.theme { fonts = { regular = "app:/fonts/Missing.ttf", medium = "app:/broken.ttf",

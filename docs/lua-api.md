@@ -1456,9 +1456,9 @@ manifest must include them (`"**/*.lua"` does).
 
   A translation that is `""` counts as missing. It reads the texts from the scripts, so `tr(title)` can't be checked:
   write the text inside `tr()`.
-- **Fonts.** A letter the font lacks shows as `?`. Material's Roboto has Latin, Greek, Cyrillic and Vietnamese; Fluent's
-  Selawik has Latin alone, so a Fluent app in Ukrainian or Greek names [fonts](theming.md#fonts) that have them
-  (`regular` and `medium`, or a `fallback`). Right-to-left and joined scripts (Arabic, Hebrew, Hindi) aren't drawn
+- **Fonts.** A letter the font lacks shows as `?`. The fonts of both designs have Latin, Greek, Cyrillic and
+  Vietnamese. For another script (Chinese, Japanese, Korean) the app brings a font, as a
+  [`fallback`](theming.md#fonts). Right-to-left and joined scripts (Arabic, Hebrew, Hindi) aren't drawn
   correctly yet.
 - **A wrong file** is reported like a script error, and its texts show in English.
 

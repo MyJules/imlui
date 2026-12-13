@@ -58,6 +58,8 @@ TEST(LinkedSkinsTest, ItsFilesAreMountedWithTheLibrarys) {
     EXPECT_TRUE(res.exists("imlui:/fonts/Roboto-Medium.ttf"));
     EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Regular.ttf"));
     EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Semibold.ttf"));
+    EXPECT_TRUE(res.exists("imlui:/fonts/NotoSans-Regular.ttf")); // the letters Selawik lacks
+    EXPECT_TRUE(res.exists("imlui:/fonts/NotoSans-Semibold.ttf"));
     EXPECT_FALSE(res.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf")); // its icon pack's (icon_packs_test.cpp)
 
     test::HeadlessFrame h{test::HeadlessFrame::Options{.embedded = true}};

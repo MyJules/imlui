@@ -585,7 +585,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `imlui_skin_tests`, names `material fluent flat` ([The skin test kit](#the-skin-test-kit)).
   `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
-  Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik or Fluent
+  Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik, Noto Sans or Fluent
   icons in its files, every control icon from the pack `material`. A third, `imlui_fluent_only_tests`
   (`tests/fluent_only/fluent_only_test.cpp`, `imlui_set_skins(... fluent)`), checks a program that links Fluent's skin
   and pack only: Fluent the one design and the default (a theme with no `design` draws Fluent), `"material"` an
@@ -1431,6 +1431,20 @@ libraries, on demand). `-DIMLUI_HOST_TOOLS_DIR=<folder>` takes copies built else
 `build/clang-release/bin` after `cmake --build build/clang-release --target imlui_rc imlui_pack`, or a native
 install's `bin/`); a cross-compiled install, which has no source to build them from, needs it. It works in a native
 build too (one set of tools for several build trees).
+
+#### Fonts made for Fluent
+
+**Selawik's companions.** `external/fonts/NotoSans-Regular.ttf` and `NotoSans-Semibold.ttf`, the letters the Fluent
+faces lack, are made by `tools/fonts/subset_noto_sans.py` from the variable Noto Sans of
+[google/fonts](https://github.com/google/fonts) (`ofl/notosans/`, version 2.015). It finds the weight and the scale that
+match each Selawik face and prints them. For another range of characters, add it to `RANGES` there, download the font
+into an empty folder of its own and run
+
+```sh
+python tools/fonts/subset_noto_sans.py "<download>/NotoSans[wdth,wght].ttf" external/fonts
+```
+
+`FluentFontsTest.FluentDrawsOtherLanguages` checks the result.
 
 **The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
 downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time

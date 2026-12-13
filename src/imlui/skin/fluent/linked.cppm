@@ -16,8 +16,8 @@ export namespace imlui::fluent {
 
 /// Registers FluentSkin with design() under "fluent", through registerSkin(name, design, factory).
 void addSkin();
-/// Fluent's files, at imlui:/fonts/ (the names its design uses): Selawik Regular and Semibold, Fluent UI System Icons
-/// and its codepoints, and their licenses (src/imlui/skin/fluent/resources.lua).
+/// Fluent's files, at imlui:/fonts/ (the names its design uses): Selawik Regular and Semibold and their companions
+/// (Noto Sans), and their licenses (src/imlui/skin/fluent/resources.lua).
 [[nodiscard]] std::vector<ResourcePackage> packages();
 /// Mounts those files (their source folder in a dev build, the embedded copy or the archive otherwise).
 void mount(Resources& resources);

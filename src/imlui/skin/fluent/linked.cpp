@@ -13,10 +13,13 @@ import imlui.skin.base;
 import imlui.skin.fluent.design;
 import imlui.skin.fluent.fluent_skin;
 import imlui.skin.registry;
+import imlui.theme.font_library;
 
 namespace imlui::fluent {
 
 void addSkin() {
+    setFaceCompanion(std::string{regularFont}, std::string{regularCompanion});
+    setFaceCompanion(std::string{mediumFont}, std::string{mediumCompanion});
     registerSkin(std::string{designName}, design(), [] { return std::make_unique<FluentSkin>(); });
 }
 

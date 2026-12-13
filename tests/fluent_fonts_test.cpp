@@ -2,7 +2,8 @@
 // and Fluent 2's type ramp, and the icons with its pack, Fluent UI System Icons, by Fluent's own names (the nearest
 // of its 16, 20 and 24px designs), the other names drawing with the next linked pack (Material Icons: the tests link
 // every pack). A theme's own faces win, and Material never
-// uses them. Plus the system font names (`system:/fonts/...`) a theme may still use.
+// uses them. Selawik's companions (Noto Sans) draw the languages it lacks.
+// Plus the system font names (`system:/fonts/...`) a theme may still use.
 #include <gtest/gtest.h>
 
 import std;
@@ -119,6 +120,38 @@ TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
     EXPECT_EQ(typeScale(), material::typeScale());
     EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 22.0f);
     EXPECT_EQ(activeIconPack(), "material");
+}
+
+// Selawik has Latin alone: its companions, merged into each weight, draw the other languages.
+TEST_F(FluentFontsTest, FluentDrawsOtherLanguages) {
+    const auto width = [](ImFont* face, const char* text) {
+        return face->CalcTextSizeA(100.0f, 3.4e38f, 0.0f, text, text + std::string_view{text}.size()).x;
+    };
+    applyTheme(R"(theme { design = "fluent" })");
+    ImFont* regular = regularFace();
+    ImFont* medium = mediumFace();
+    ASSERT_NE(regular, nullptr);
+    ASSERT_NE(medium, nullptr);
+    // Ukrainian, Russian, Serbian, Kazakh, Greek, Vietnamese, Romanian, African Latin, and the hryvnia, ruble and
+    // numero signs; the letter apostrophes of Ukrainian and Uzbek.
+    for (const char32_t c : std::u32string_view{U"ІіЇїЄєҐґʼʻЩщЁёЫыЂђЉљӘәҚқΑαΩωΆάςẠạẾếỰựȘșȚțƁɓ₴₽№"}) {
+        EXPECT_TRUE(regular->IsGlyphInFont(static_cast<ImWchar>(c))) << std::hex << static_cast<std::uint32_t>(c);
+        EXPECT_TRUE(medium->IsGlyphInFont(static_cast<ImWchar>(c))) << std::hex << static_cast<std::uint32_t>(c);
+    }
+    // Each weight from a companion of its own weight.
+    const float companionWidth = width(regular, "Привіт");
+    EXPECT_GT(width(medium, "Привіт"), companionWidth + 1.0f);
+
+    // A theme's own fallback goes before the companion, which still draws what the fallback lacks.
+    applyTheme(R"(theme { design = "fluent", fonts = { fallback = "imlui:/fonts/Roboto-Regular.ttf" } })");
+    ImFont* withFallback = regularFace();
+    ASSERT_NE(withFallback, nullptr);
+    const float latin = width(withFallback, "WWWWmmmm"), cyrillic = width(withFallback, "Привіт");
+    EXPECT_TRUE(luaui::errors().empty());
+    applyTheme("theme {}");
+    EXPECT_NEAR(width(regularFace(), "Привіт"), cyrillic, 0.5f);
+    EXPECT_GT(std::abs(width(regularFace(), "WWWWmmmm") - latin), 0.5f);
+    EXPECT_GT(std::abs(companionWidth - cyrillic), 0.5f);
 }
 
 TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {

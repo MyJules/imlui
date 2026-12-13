@@ -292,7 +292,8 @@ styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus 
 **Fonts and icons.** Fluent draws text with **Selawik** Regular and Semibold (the Medium weight: titles, labels),
 Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System Icons**
 Regular (MIT, its icon pack `fluent`), bundled with the Fluent skin and its pack (`imlui:/fonts/`). A face the theme
-sets in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
+sets in `fonts` wins over Selawik, each face on its own. Selawik has Latin alone: Cyrillic, Greek, Vietnamese and the
+rest of Latin come from **Noto Sans** (SIL OFL 1.1), bundled too, matched to each weight. Under Fluent, a name its pack has (Fluent's own names: `home`,
 `settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
 any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
 gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
@@ -1063,7 +1064,7 @@ theme {
 - **System fonts.** A font installed with the OS is named `system:/fonts/<file>` (`"system:/fonts/segoeui.ttf"`,
   `"system:/fonts/consola.ttf"`): a file in the OS's font folder (on Windows the one the shell reports,
   `C:\Windows\Fonts`), spelled as on disk. There is none on other systems, where such a name is reported as not
-  found. Neither design reads system fonts: the Fluent design's Selawik is bundled (see
+  found. Neither design reads system fonts: the Fluent design's Selawik and Noto Sans are bundled (see
   [The Fluent design](#the-fluent-design)).
 - **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
   once.
