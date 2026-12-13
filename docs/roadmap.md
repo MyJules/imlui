@@ -334,7 +334,8 @@ Follow-ups not scheduled yet:
 
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
-  report it upstream with a reduced repro, and re-check with the next LLVM release.
+  report it upstream (the reduced repro and the text are in `tools/repro/clang-tidy-identifier-naming/`), and re-check with
+  the next LLVM release.
 - clang 22.1.7 (and 23.1.7) emits a module's anonymous-namespace entities in each file that imports it through a full BMI
   (`--precompile`, what CMake runs for an installed package's modules), mangled with the importer's anonymous
   namespace: two modules that each have `namespace { struct Entry {}; }` in a `std::vector` fail to compile in a file

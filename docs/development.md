@@ -310,7 +310,8 @@ doesn't depend on `Engine`.
   single file: `clang-tidy -p build/clang-debug src/imlui/theme/scheme.cppm`.
 - **Known crash: clang-tidy 22.1.7 segfaults on some modules** (an access violation in
   `readability-identifier-naming`, the stack dump ending in `ASTMatcher: Processing 'readability-identifier-naming'
-  against: TranslationUnitDecl`). It is a clang-tidy bug with no workaround in our code; what is known:
+  against: TranslationUnitDecl`). It is a clang-tidy bug with no workaround in our code, reduced to six small modules and a
+  two-line file in `tools/repro/clang-tidy-identifier-naming/` (its `REPORT.md` is the text to file); what is known:
   - **Deterministic for a given set of BMIs, but which files crash depends on the build.** With fresh BMIs from one
     `clang-debug` build, 41 of 205 files crashed every time, alone or in parallel (most of `skin/fluent/*`,
     `skin/registry`, `skin/material/material_skin`, `widgets/{card,chart,dialog,dropdown,menu,navigation_drawer,
