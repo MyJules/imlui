@@ -12,3 +12,6 @@ target_link_libraries(imlui_terminal_demo PRIVATE imlui_terminal)
 imlui_set_skins(imlui_terminal_demo terminal material)
 imlui_set_warnings(imlui_terminal_demo)
 target_compile_definitions(imlui_terminal_demo PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+
+# cell_font is an ImFontLoader, which is in ImGui's internal header.
+target_link_libraries(imlui_terminal PRIVATE ext::imgui)
