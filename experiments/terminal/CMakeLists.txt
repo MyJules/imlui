@@ -1,0 +1,14 @@
+# imlui in a terminal, a proof of concept (README.md). Only with IMLUI_TERMINAL_POC.
+imlui_skin(terminal DIR skin ICONS material BASE material)
+
+add_library(imlui_terminal STATIC)
+target_sources(imlui_terminal PUBLIC FILE_SET CXX_MODULES FILES
+               cells.cppm cell_font.cppm cell_renderer.cppm screen.cppm input.cppm host.cppm)
+target_link_libraries(imlui_terminal PUBLIC imlui_testing)
+imlui_set_warnings(imlui_terminal)
+
+add_executable(imlui_terminal_demo main.cpp)
+target_link_libraries(imlui_terminal_demo PRIVATE imlui_terminal)
+imlui_set_skins(imlui_terminal_demo terminal material)
+imlui_set_warnings(imlui_terminal_demo)
+target_compile_definitions(imlui_terminal_demo PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
