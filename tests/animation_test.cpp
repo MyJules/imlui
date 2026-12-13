@@ -7,6 +7,8 @@ import std;
 import imgui;
 import imlui.runtime.frame_request;
 import imlui.runtime.animation;
+import imlui.theme.system_colors;
+import imlui.theme.theme;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -217,6 +219,38 @@ TEST_F(AnimationTest, AnimateColorMovesEachChannel) {
     EXPECT_NEAR(c.y, 1.0f - 14.0f / 60.0f, 1e-5f);
     EXPECT_EQ(c.z, 0.5f);
     EXPECT_NEAR(c.w, 1.0f - 14.0f / 60.0f, 1e-5f);
+}
+
+// Reduced motion, the theme's or the OS's: every kind is at its target in the frame that asks, at rest, and a value
+// under way stops there. Once it ends, the next target animates as ever.
+TEST_F(AnimationTest, ReducedMotionJumpsToTheTarget) {
+    constexpr float dt = 1.0f / 60.0f;
+    const Theme before = theme();
+    const auto all = [](float target) {
+        return std::array{motion::animate(1, target), motion::tween(2, target, 0.5f, motion::Easing::OutCubic),
+                          motion::spring(3, target), motion::animateColor(4, {target, 0, 0, 1}).x};
+    };
+    frame(dt, [&] { all(0.0f); });
+    EXPECT_TRUE(frame(dt, [&] { for (const float v : all(1.0f)) EXPECT_LT(v, 1.0f); }));
+
+    setSystemColors({.reducedMotion = true});
+    EXPECT_TRUE(motion::reduced());
+    EXPECT_FALSE(frame(dt, [&] { for (const float v : all(1.0f)) EXPECT_EQ(v, 1.0f); })) << "at rest";
+    EXPECT_FALSE(frame(dt, [&] { for (const float v : all(0.25f)) EXPECT_EQ(v, 0.25f); }));
+
+    Theme t = before;
+    t.reducedMotion = false; // the theme's word goes first
+    setTheme(t);
+    applyPendingTheme();
+    EXPECT_FALSE(motion::reduced());
+    EXPECT_TRUE(frame(dt, [&] { for (const float v : all(1.0f)) EXPECT_LT(v, 1.0f); }));
+    setSystemColors({});
+    t.reducedMotion = true;
+    setTheme(t);
+    applyPendingTheme();
+    EXPECT_FALSE(frame(dt, [&] { for (const float v : all(1.0f)) EXPECT_EQ(v, 1.0f); }));
+    setTheme(before);
+    applyPendingTheme();
 }
 
 // An id asked for by another kind starts over where it is, at rest: no jump, no velocity or tween carried over.

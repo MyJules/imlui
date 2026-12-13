@@ -19,8 +19,8 @@
 //     of its type ramp draws, at its size, with every glyph of a sample in the face.
 //   - TextContrast: text drawn by the controls (labels on their fills, field text, placeholders, supporting text) and
 //     body text on the skin's surfaces (the window, cards, a dialog) meets WCAG 2's 4.5:1 (3:1 for large text), in
-//     light and dark; disabled text, which WCAG exempts, at least disabledTextContrast. Measured with
-//     imlui.testing.contrast.
+//     light and dark, and in both with theme { highContrast = true }; disabled text, which WCAG exempts, at least
+//     disabledTextContrast. Measured with imlui.testing.contrast.
 //   - VisibleFocus: for every control Tab gives the keyboard focus to, what's drawn changes.
 //   - Bounds: nothing a control draws into its window lies outside its item rect, past what the skin declares it may
 //     (Skin::drawOutset(): a shadow, a focus ring), in its normal, hovered and focused states.
@@ -712,6 +712,7 @@ struct Look {
     const Preset* preset = &presets[1];
     float scale = 1.0f; ///< the monitor's (setContentScale)
     float zoom = 1.0f;  ///< the user's (setZoom)
+    bool highContrast = false;
 
     [[nodiscard]] std::string name() const {
         return std::format("{} {} scale {} zoom {}", dark ? "dark" : "light", preset->name, scale, zoom);
@@ -984,7 +985,8 @@ void Fixture::apply(const Look& look) {
     setContentScale(look.scale);
     setZoom(look.zoom);
     const std::string error =
-        m_h.run(std::format(R"(theme {{ design = "{}", dark = {}, tokens = {} }})", m_skin, look.dark,
+        m_h.run(std::format(R"(theme {{ design = "{}", dark = {}, highContrast = {}, tokens = {} }})", m_skin,
+                            look.dark, look.highContrast,
                             m_tokens.empty() ? std::string_view{look.preset->tokens} : std::string_view{m_tokens}));
     require(error.empty(), std::format("the theme didn't apply: {}", error));
     require(applyPendingTheme(), "the theme didn't change");
@@ -1630,16 +1632,19 @@ void Fixture::textContrast() {
     std::erase_if(all, [](const Control& c) { return c.name.starts_with("calendar view "); });
     std::array<Values, 256> values{};
     const std::size_t entries = all.size() * 4; // each control off and on, enabled and disabled
-    // The lowest contrast of enabled and of disabled text, light and dark: notes, the numbers a skin is at.
-    std::array<float, 2> lowest{21.0f, 21.0f}, lowestDisabled{21.0f, 21.0f};
+    constexpr std::array<std::string_view, 4> modes{"light", "dark", "light high contrast", "dark high contrast"};
+    // The lowest contrast of enabled and of disabled text, in each mode: notes, the numbers a skin is at.
+    std::array<float, 4> lowest{21.0f, 21.0f, 21.0f, 21.0f}, lowestDisabled = lowest;
     std::size_t glyphs = 0, texts = 0; // glyphs measured, items held to text
-    for (const bool dark : {false, true})
+    for (const auto& [dark, highContrast] :
+         {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}, std::pair{true, true}})
         for (std::size_t first = 0, next = 0, page = 0; first <= entries; first = next, ++page) {
             // Pages of controls in a column, as many as fit, the text on the window and in cards on the first; then a
             // dialog alone (its scrim dims what is under it, and its own text would land on the controls' rects).
             const bool dialogPage = first == entries;
-            apply({.dark = dark});
-            const std::string mode = dark ? "dark" : "light";
+            apply({.dark = dark, .highContrast = highContrast});
+            const std::size_t look = (dark ? 1 : 0) + (highContrast ? 2 : 0);
+            const std::string mode{modes[look]};
             std::vector<Owner> owners;
             std::vector<TextSample> samples;
             bool capture = false;
@@ -1752,7 +1757,7 @@ void Fixture::textContrast() {
                 const bool large = t.pixels / dpiScale() >= 24.0f;
                 const float needed = owners[*owner].disabled ? disabledTextContrast : large ? 3.0f : 4.5f;
                 const float ratio = t.contrast();
-                float& low = (owners[*owner].disabled ? lowestDisabled : lowest)[dark ? 1 : 0];
+                float& low = (owners[*owner].disabled ? lowestDisabled : lowest)[look];
                 low = std::min(low, ratio);
                 if (ratio >= needed) continue;
                 Worst& w = worst[*owner];
@@ -1774,9 +1779,9 @@ void Fixture::textContrast() {
                        << " on " << toHex(w.sample->background) << " is " << std::format("{:.2f}", w.sample->contrast())
                        << ":1, needs " << std::format("{:.1f}", w.needed) << ":1";
         }
-    for (const bool dark : {false, true})
+    for (std::size_t i = 0; i < modes.size(); ++i)
         note(std::format("{} {}: the lowest contrast of enabled text {:.2f}:1, of disabled text {:.2f}:1", m_skin,
-                         dark ? "dark" : "light", lowest[dark ? 1 : 0], lowestDisabled[dark ? 1 : 0]));
+                         modes[i], lowest[i], lowestDisabled[i]));
     note(std::format("{}: {} glyphs measured; {} items held to text, each with one at least", m_skin, glyphs, texts));
     if (glyphs == 0) fail() << "no glyph was measured: nothing was checked";
 }

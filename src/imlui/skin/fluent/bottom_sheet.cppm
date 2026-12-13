@@ -48,6 +48,8 @@ bool beginBottomSheet(const Look& look, const char* id, bool* open, const Bottom
     const float radius = overlayRadius(look);
     drawShadow(dl, f->sheetMin, f->sheetMax, radius, c.shadow64);
     draw::fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, c.neutralBackground1, ImDrawFlags_RoundTop);
+    draw::strokeRoundRect(dl, f->sheetMin, f->sheetMax, radius, c.transparentStroke, surfaceOutline(look),
+                          ImDrawFlags_RoundTop);
     if (o.dragHandle)
         draw::fillRoundRect(dl, {f->handleCenter.x - dp(16), f->handleCenter.y - dp(2)},
                             {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2), c.neutralStroke1);

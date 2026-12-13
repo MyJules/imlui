@@ -31,6 +31,8 @@ local publicUi = dsl.publicUi
       preset    = "design",     -- or "imgui-dark" | "imgui-light" | "imgui-classic"
       seed      = "#6750A4",    -- Material 3 scheme is generated from this color
       dark      = true,         -- or "system": the OS's light or dark mode, followed when it changes
+      highContrast = "system",  -- the default: high contrast when the OS has it on; or true, false
+      reducedMotion = "system", -- the default: no animations when the OS has them off; or true, false
       dynamicColor = true,      -- Android 12+: the scheme from the system's (wallpaper) colors; elsewhere the seed's
       spacing   = 8,            -- base spacing unit (dp)
       fontScale = 1.0,
@@ -70,19 +72,27 @@ local function applyTheme(t, script)
     return native.setTheme(t, script)
 end
 
---- Called by the engine when the system colors changed (the OS's light or dark mode, Android's dynamic colors): the
---- theme in effect is made again from its table when it follows them (dark = "system", dynamicColor = true).
+--- Called by the engine when the system colors changed (the OS's light or dark mode or high contrast, Android's dynamic
+--- colors): the theme in effect is made again from its table when it follows them (dark = "system", dynamicColor = true,
+--- highContrast = "system" or not given).
 function ui.__systemColors()
+    -- High contrast now, at the last change (a theme made for it may not be in effect yet) or in the theme in effect.
+    local contrast = native.systemColors().highContrast
+    local contrasted = contrast or ui.__systemContrast or native.isHighContrast()
+    ui.__systemContrast = contrast
     local t = ui.__theme
-    if type(t) ~= "table" then return end
+    if type(t) ~= "table" then return native.refreshDefaultTheme() end
     -- No `dark` of its own: the design's default mode, which may be the OS's (a Lua design's dark = "system").
     local follows = t.dark == "system" or t.dynamicColor == true
         or (t.dark == nil and native.designFollowsSystem(type(t.design) == "string" and t.design or nil))
+        or (contrasted and (t.highContrast == nil or t.highContrast == "system"))
     if follows then applyTheme(t, ui.__themeScript) end
 end
 
---- What the OS says about the app's colors: { dark = bool or nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] =
---- ..., [1000] = ... }, accent2, accent3, neutral1, neutral2 } or nil } (palettes: Android 12 and later).
+--- What the OS says about the app's look: { dark = bool or nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] =
+--- ..., [1000] = ... }, accent2, accent3, neutral1, neutral2 } or nil (Android 12 and later), highContrast = bool or nil,
+--- contrast = { window = "#RRGGBB", text, highlight, highlightText, link, disabledText } or nil (a Windows contrast
+--- theme's), reducedMotion = bool or nil }.
 function ui.systemColors() return native.systemColors() end
 
 function ui.theme(t)

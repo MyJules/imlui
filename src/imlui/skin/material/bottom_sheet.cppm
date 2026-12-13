@@ -42,6 +42,8 @@ bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) {
     const float radius = dp(widgets::shape().extraLarge);
     draw::drawShadow(dl, f->sheetMin, f->sheetMax, radius, 1.0f);
     draw::fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundTop);
+    if (const float outline = surfaceOutline(); outline > 0.0f)
+        draw::strokeRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.outline, outline, ImDrawFlags_RoundTop);
     if (o.dragHandle)
         draw::fillRoundRect(dl, {f->handleCenter.x - dp(16), f->handleCenter.y - dp(2)},
                             {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2),

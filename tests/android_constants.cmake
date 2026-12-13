@@ -5,6 +5,8 @@
 #  * the dynamic color palettes: platform::androidSystemPalettesMethod and androidSystemPalettesCount
 #    (src/wrap/system_appearance.cppm) and ImluiActivity.getSystemPalettes(), its SYSTEM_PALETTES in the order the
 #    C++ side reads them (accent1, accent2, accent3, neutral1, neutral2; stops 0, 10, 50, 100, ..., 1000);
+#  * the motion and contrast settings: platform::androidSystemAccessibilityMethod and its result's bits (the same
+#    file) and ImluiActivity.getSystemAccessibility();
 #  * the text input's two messages: platform::androidImeOptionsCommand and androidRestartInputCommand
 #    (src/wrap/text_input.cppm), ImluiActivity.COMMAND_IME_OPTIONS and COMMAND_RESTART_INPUT;
 #  * the permissions: platform::androidPermissionsRequestCode and the four methods' names (src/wrap/permissions.cppm),
@@ -75,6 +77,17 @@ if(NOT found STREQUAL expected)
     message(FATAL_ERROR "ImluiActivity.SYSTEM_PALETTES isn't in the order the C++ side reads: ${found}")
 endif()
 message("dynamic color palettes: ${method}() with ${count} colors in both")
+
+# The motion and contrast settings.
+check_number("${cpp_colors}" src/wrap/system_appearance.cppm accessibilityReducedMotion ACCESSIBILITY_REDUCED_MOTION bit)
+check_number("${cpp_colors}" src/wrap/system_appearance.cppm accessibilityHighContrast ACCESSIBILITY_HIGH_CONTRAST bit)
+if(NOT cpp_colors MATCHES "androidSystemAccessibilityMethod = \"([A-Za-z_0-9]+)\";")
+    message(FATAL_ERROR "no androidSystemAccessibilityMethod in src/wrap/system_appearance.cppm")
+endif()
+set(method ${CMAKE_MATCH_1})
+if(NOT java MATCHES "public int ${method}\\(\\)")
+    message(FATAL_ERROR "ImluiActivity has no `public int ${method}()`, which the C++ side calls")
+endif()
 
 # The text input's messages.
 check_number("${text_input}" src/wrap/text_input.cppm androidImeOptionsCommand COMMAND_IME_OPTIONS message)

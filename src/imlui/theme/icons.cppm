@@ -129,6 +129,13 @@ struct NameHash {
 using CodeTable = std::unordered_map<std::string, unsigned, NameHash, std::equal_to<>>;
 using NameTable = std::unordered_map<std::string, std::string, NameHash, std::equal_to<>>;
 
+/// An icon's code point at one of its pack's design sizes.
+struct SizedCode {
+    int size;
+    unsigned code;
+};
+using SizedTable = std::unordered_map<std::string, std::vector<SizedCode>, NameHash, std::equal_to<>>;
+
 /// A pack and what loadIcons() made of it. Not `Entry` or `Pack`: an anonymous-namespace type of the same name in
 /// another module's map clashes under the Itanium ABI (see imlui.skin.registry's SkinEntry).
 struct IconPackEntry {
@@ -136,6 +143,7 @@ struct IconPackEntry {
     ImFont* font = nullptr;  ///< null before loadIcons(), or when the font couldn't be loaded
     ResourceData bytes;      ///< the font's data, which the atlas points into without a copy
     CodeTable codes;         ///< "<name>[_<size>]" -> code point
+    SizedTable sized;        ///< "<name>" -> its code points by design size, in the pack's order of sizes
 };
 
 /// The highest code point a glyph can have: ImWchar is 16-bit (imgui built without IMGUI_USE_WCHAR32).
@@ -242,10 +250,24 @@ void readCodepoints(const Resources& resources, std::string_view pack, std::stri
                   pack, beyond, name, first);
 }
 
+/// Fills `e.sized` from `e.codes`: an icon is looked up every frame it is drawn, so its sizes are gathered here once
+/// and ownCode() builds no "<name>_<size>" key.
+void gatherSizes(IconPackEntry& e) {
+    e.sized.clear();
+    for (const int size : e.pack.sizes) {
+        const std::string suffix = std::format("_{}", size);
+        for (const auto& [name, code] : e.codes) {
+            if (name.size() <= suffix.size() || !name.ends_with(suffix)) continue;
+            e.sized[name.substr(0, name.size() - suffix.size())].push_back({size, code});
+        }
+    }
+}
+
 /// Loads `e`'s font and codepoints from `resources`.
 void loadPack(IconPackEntry& e, const Resources& resources) {
     e.font = addIconFont(resources, e.pack.font, e.bytes);
     readCodepoints(resources, e.pack.name, e.pack.codepoints, e.codes);
+    gatherSizes(e);
 }
 
 IconPackEntry* findEntry(IconState& s, std::string_view name) {
@@ -280,22 +302,13 @@ IconState& packs() {
     return s;
 }
 
-/// The code `e` draws its own name `own` with at `pixels`: at the design size nearest `pixels` it has (the sizes
-/// nearest first, a tie keeping the listed order), else `own` as it is.
+/// The code `e` draws its own name `own` with at `pixels`: at the design size nearest `pixels` it has (a tie: the one
+/// listed first), else `own` as it is.
 unsigned ownCode(const IconPackEntry& e, std::string_view own, float pixels) {
-    if (!e.pack.sizes.empty()) {
-        std::vector<int> order = e.pack.sizes;
-        std::ranges::stable_sort(order, {},
-                                 [pixels](int size) { return std::abs(static_cast<float>(size) - pixels); });
-        std::string key{own};
-        key += '_';
-        const std::size_t base = key.size();
-        for (const int size : order) {
-            key.resize(base);
-            key += std::to_string(size);
-            if (const auto it = e.codes.find(key); it != e.codes.end()) return it->second;
-        }
-    }
+    if (const auto sizes = e.sized.find(own); sizes != e.sized.end())
+        return std::ranges::min_element(sizes->second, {}, [pixels](const SizedCode& c) {
+                   return std::abs(static_cast<float>(c.size) - pixels);
+               })->code;
     const auto it = e.codes.find(own);
     return it != e.codes.end() ? it->second : 0;
 }

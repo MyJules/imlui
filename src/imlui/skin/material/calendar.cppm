@@ -338,7 +338,7 @@ bool beginPickerPopup(const char* popupId, ImVec2 a, ImVec2 b, float width, floa
     ImGui::PushStyleColor(ImGuiCol_PopupBg, s.surfaceContainerHigh.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padding, padding});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, radius);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline());
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
     if (open) windows::note(); // the popup's window, the element's
     ImGui::PopStyleVar(3);

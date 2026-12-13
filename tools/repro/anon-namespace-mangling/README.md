@@ -1,6 +1,6 @@
 # clang: an importer emits the anonymous namespaces of a full BMI under its own name
 
-A reduced repro of a clang bug to report upstream (not filed yet; see [the roadmap](../../../docs/roadmap.md#next)).
+A reduced repro of a clang bug to report upstream (not filed yet, the text is in [REPORT.md](REPORT.md); see [the roadmap](../../../docs/roadmap.md#next)).
 It is why imlui's [code style](../../../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)
 asks for names in anonymous namespaces that are unique across its modules.
 
@@ -37,7 +37,7 @@ pwsh -File tools/repro/anon-namespace-mangling/run.ps1 [-Out <folder>]
 ```
 
 It builds each case with `--precompile` and with `-fmodule-output`, using `clang++` from `PATH`, and prints each
-step's exit code and errors. With clang 22.1.7 (`x86_64-pc-windows-msvc`, MSVC STL) on Windows:
+step's exit code and errors. With clang 22.1.7 and 23.1.7 (`x86_64-pc-windows-msvc`, MSVC STL) on Windows:
 
 | Case | `--precompile` (full BMI) | `-fmodule-output` (reduced BMI) |
 |---|---|---|

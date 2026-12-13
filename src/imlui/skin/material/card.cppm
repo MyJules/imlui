@@ -54,7 +54,7 @@ bool beginCard(const char* id, CardVariant v, float width, float padding, float 
                               {.fill = bg,
                                .rounding = rnd,
                                .border = s.outlineVariant,
-                               .borderSize = v == CardVariant::Outlined ? strokeWidth() : 0.0f},
+                               .borderSize = v == CardVariant::Outlined ? strokeWidth() : surfaceOutline()},
                               width, padding, height);
 }
 

@@ -70,8 +70,8 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, backdrop.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, overlayRadius(look));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(dialogPadding), dp(dialogPadding)});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, surfaceOutline(look));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline(look));
     const float minW = width > 0 ? width : dp(dialogMinWidth), maxW = width > 0 ? width : dp(dialogMaxWidth);
     // md's modal: opening, placing, and closing on `*open` or Escape (the top-most popup only).
     const bool shown = widgets::beginModal(title, open, minW, maxW);

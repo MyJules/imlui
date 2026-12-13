@@ -54,6 +54,9 @@ void restoreTokenDepth(std::size_t depth);
 [[nodiscard]] float controlIconSize();
 /// strokeWidth: the outline of outlined controls (0: none).
 [[nodiscard]] float strokeWidth();
+/// The outline, in pixels, of a surface Material tells from what is under it by its tone (a card, a dialog, a menu, a
+/// sheet): 0, but in high contrast, whose surfaces are all nearly one color.
+[[nodiscard]] float surfaceOutline();
 /// The corner radius of a control `height` pixels high: controlRadius, or a full (pill) corner, half the height, when
 /// controlRadius is at least half of controlHeight (Material's 20dp of 40dp), so a taller or shorter control stays a
 /// pill.
@@ -140,6 +143,8 @@ float controlIconSize() { return tokens().iconSize; }
 
 float strokeWidth() { return dp(tokens().strokeWidth); }
 
+float surfaceOutline() { return theme().contrast ? std::max(1.0f, dp(1)) : 0.0f; }
+
 float controlRounding(float height) {
     const SkinTokens& t = tokens();
     if (t.controlRadius * 2.0f >= t.controlHeight * t.density) return height * 0.5f;
@@ -160,7 +165,10 @@ float focusedIndicatorWidth(float rest) {
     return t.inputUnderline ? dp(t.inputUnderlineWidth) : rest;
 }
 
-Color disabledContent() { return theme().scheme.onSurface.withAlpha(look().disabledContentOpacity); }
+Color disabledContent() {
+    if (const auto& contrast = theme().contrast) return contrast->disabledText;
+    return theme().scheme.onSurface.withAlpha(look().disabledContentOpacity);
+}
 Color disabledContainer() { return theme().scheme.onSurface.withAlpha(look().disabledContainerOpacity); }
 
 } // namespace imlui::md

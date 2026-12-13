@@ -39,6 +39,7 @@ import imlui.theme.font_library;
 import imlui.theme.typography;
 import imlui.theme.icons;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.widgets;
 import imlui.skin;
 import imlui.lua.carried_states;
@@ -658,7 +659,7 @@ bool Engine::openWindow() {
     setMissingIconWarnings(m_config.missingIconWarnings);
     loadIcons(m_config.resources);
     startup::mark("icons");
-    setTheme(Theme{});
+    setTheme(defaultTheme());
     applyPendingTheme();
     startup::mark("default theme");
     m_themeScale = dpiScale();
@@ -870,9 +871,22 @@ void Engine::refreshSystemColors() {
     }
     static_assert(platform::androidSystemPalettesCount == systemPaletteColors);
     const platform::SystemAppearance appearance = platform::readSystemAppearance();
-    if (!setSystemColors({.dark = appearance.dark, .palettes = systemPalettesFrom(appearance.palettes)})) return;
+    SystemColors read{.dark = appearance.dark,
+                      .palettes = systemPalettesFrom(appearance.palettes),
+                      .highContrast = appearance.highContrast,
+                      .reducedMotion = appearance.reducedMotion};
+    if (const auto& c = appearance.contrastColors)
+        read.contrast = ContrastColors{.window = colorFromRgb(c->window),
+                                       .text = colorFromRgb(c->text),
+                                       .highlight = colorFromRgb(c->highlight),
+                                       .highlightText = colorFromRgb(c->highlightText),
+                                       .link = colorFromRgb(c->link),
+                                       .disabledText = colorFromRgb(c->disabledText)};
+    if (!setSystemColors(std::move(read))) return;
     const SystemColors& colors = systemColors();
-    log::info("system colors: {}, {}", colors.dark ? (*colors.dark ? "dark" : "light") : "light or dark unknown",
+    log::info("system colors: {}{}{}, {}", colors.dark ? (*colors.dark ? "dark" : "light") : "light or dark unknown",
+              colors.highContrast == true ? ", high contrast" : "",
+              colors.reducedMotion == true ? ", reduced motion" : "",
               colors.palettes ? "dynamic color palettes (accent1 600: " + toHex(colors.palettes->accent1.stops[8]) + ")"
                               : std::string{"no dynamic color"});
     requestFramesFor(settleSeconds);

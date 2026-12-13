@@ -19,6 +19,7 @@ import std;
 import imgui;
 import imlui.controls;
 import imlui.theme.dpi;
+import imlui.runtime.animation;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.ui.view_overlay;
@@ -105,7 +106,7 @@ void drawScrollIndicator(std::optional<Scrollbars> mode, float top) {
     const double movedAt = static_cast<double>(st.GetFloat(hiKey, -1e9f)) + static_cast<double>(st.GetFloat(loKey));
 
     const double since = now - movedAt;
-    if (since >= holdSeconds + fadeSeconds || (max.x <= 0.0f && max.y <= 0.0f)) return;
+    if (since >= holdSeconds + (motion::reduced() ? 0.0 : fadeSeconds) || (max.x <= 0.0f && max.y <= 0.0f)) return;
     if (since < holdSeconds)
         requestFrameAfter(holdSeconds - since);
     else

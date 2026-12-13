@@ -1,6 +1,6 @@
-// System colors: what the OS says about the app's colors, for a theme that follows it (theme { dark = "system",
-// dynamicColor = true }): its light or dark mode, and Android 12's dynamic color (Material You), the five tonal
-// palettes the system derives from the wallpaper.
+// System colors: what the OS says about the app's look, for a theme that follows it: its light or dark mode (theme {
+// dark = "system" }), Android 12's dynamic color (Material You, `dynamicColor = true`: the five tonal palettes the system
+// derives from the wallpaper), high contrast and reduced motion (followed unless the theme says otherwise).
 //
 // The platform reads them (imlui.platform.system_appearance) and the Engine sets them here when the app starts, when
 // SDL reports a change of the system theme, and when the app comes back to the foreground; a test sets them itself
@@ -45,13 +45,31 @@ inline constexpr std::size_t systemPaletteColors = 65;
 /// palette's stops in stopNames' order (what ImluiActivity.getSystemPalettes() returns). Nothing for another count.
 [[nodiscard]] std::optional<SystemPalettes> systemPalettesFrom(std::span<const std::uint32_t> argb);
 
-/// What the OS says about the app's colors.
+/// The few colors a high-contrast theme is made of (schemeFromContrast(), imlui.theme.scheme): a Windows contrast
+/// theme's, or contrastColors()'s.
+struct ContrastColors {
+    Color window, text;             ///< the background of everything, and what is on it
+    Color highlight, highlightText; ///< what is selected, focused or the main action, and text on it
+    Color link, disabledText;
+    friend bool operator==(const ContrastColors&, const ContrastColors&) = default;
+};
+
+/// imlui's own contrast colors, where the OS has none: Windows 11's "Night sky" in dark mode, "Desert" in light.
+[[nodiscard]] ContrastColors contrastColors(bool dark);
+
+/// What the OS says about the app's look.
 struct SystemColors {
     /// The OS is in dark mode (Android's dark theme, Windows' app mode, macOS's appearance); nothing when it doesn't
     /// say (SDL_SYSTEM_THEME_UNKNOWN).
-    std::optional<bool> dark;
+    std::optional<bool> dark{};
     /// Android 12 (API 31) and later: the dynamic color palettes. Nothing elsewhere.
-    std::optional<SystemPalettes> palettes;
+    std::optional<SystemPalettes> palettes{};
+    /// The user wants high contrast; nothing when the OS doesn't say (macOS and Linux: not read yet).
+    std::optional<bool> highContrast{};
+    /// With highContrast, the OS's contrast theme's colors, where it has them (Windows).
+    std::optional<ContrastColors> contrast{};
+    /// The user turned animations off; nothing when the OS doesn't say.
+    std::optional<bool> reducedMotion{};
     friend bool operator==(const SystemColors&, const SystemColors&) = default;
 };
 
@@ -113,6 +131,14 @@ std::optional<SystemPalettes> systemPalettesFrom(std::span<const std::uint32_t> 
             stop = {channel(16), channel(8), channel(0), 1.0f};
         }
     return p;
+}
+
+ContrastColors contrastColors(bool dark) {
+    if (dark)
+        return {.window = colorFromRgb(0x000000), .text = colorFromRgb(0xFFFFFF), .highlight = colorFromRgb(0x8EE3F0),
+                .highlightText = colorFromRgb(0x263B50), .link = colorFromRgb(0x75E9FC), .disabledText = colorFromRgb(0xA6A6A6)};
+    return {.window = colorFromRgb(0xFFFAEF), .text = colorFromRgb(0x202020), .highlight = colorFromRgb(0x903909),
+            .highlightText = colorFromRgb(0xFFF5E3), .link = colorFromRgb(0x00009F), .disabledText = colorFromRgb(0x676767)};
 }
 
 const SystemColors& systemColors() { return currentColors; }

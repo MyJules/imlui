@@ -13,9 +13,12 @@ import imlui.color.oklch;
 import imlui.color.tonal_palette;
 import imlui.lua.errors;
 import imlui.lua.theme_table;
+import imlui.runtime.frame_request;
 import imlui.theme.scheme;
 import imlui.theme.system_colors;
+import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -371,7 +374,122 @@ TEST_F(SystemColorsLuaTest, AThemeThatDoesntFollowTheSystemStaysAndThemeStateFol
     check(std::format("ui.scheme().primary == '{}'", toHex(generateScheme(*parseHex("#8A2BE2"), true).primary)));
 }
 
+TEST_F(SystemColorsTest, AContrastSchemeIsReadable) {
+    // imlui's own colors and those of Windows' contrast themes, one whose highlight can't be told from its window.
+    const auto theme = [](std::uint32_t window, std::uint32_t text, std::uint32_t highlight, std::uint32_t onHighlight) {
+        return ContrastColors{.window = colorFromRgb(window), .text = colorFromRgb(text),
+                              .highlight = colorFromRgb(highlight), .highlightText = colorFromRgb(onHighlight),
+                              .link = colorFromRgb(text), .disabledText = colorFromRgb(text)};
+    };
+    for (const ContrastColors& c : {contrastColors(false), contrastColors(true), theme(0x2D3236, 0xFFFFFF, 0xA1BFDE, 0x212D3B),
+                                    theme(0x000000, 0xFFFF00, 0x1AEBFF, 0x000000), theme(0xFFFFFF, 0x000000, 0xFFFFE0, 0x000000)}) {
+        const Scheme s = schemeFromContrast(c);
+        const std::string at = toHex(c.window) + " / " + toHex(c.highlight);
+        for (const auto& [on, under] : {std::pair{s.onSurface, s.surface}, std::pair{s.onSurfaceVariant, s.surfaceContainerHighest},
+                                        std::pair{s.onSurface, s.secondaryContainer}, std::pair{s.onSecondaryContainer, s.secondaryContainer},
+                                        std::pair{s.inverseOnSurface, s.inverseSurface}, std::pair{s.onErrorContainer, s.errorContainer}})
+            EXPECT_GE(contrastRatio(on, under), 7.0f) << at << ": " << toHex(on) << " on " << toHex(under);
+        EXPECT_GE(contrastRatio(s.primary, s.surface), 3.0f) << at;
+        EXPECT_GE(contrastRatio(s.error, s.surface), 7.0f) << at;
+        EXPECT_NE(toHex(s.secondaryContainer), toHex(s.surface)) << at;
+    }
+}
+
+TEST_F(SystemThemeTableTest, HighContrastTakesTheOsColorsAndLeavesTheThemes) {
+    const ContrastColors windows = contrastColors(false);
+    const std::string_view app = R"(return { design = "fluent", dark = true, seed = "#006A6A", colors = { primary = "#123456" },
+        imgui = { WindowBg = "#FF0000" }, tokens = { neutralBackground1 = "#FF0000", controlHeight = 40 } })";
+    Theme t = parse(app);
+    EXPECT_FALSE(t.contrast); // the OS doesn't say
+    setSystemColors({.highContrast = true, .contrast = windows});
+    t = parse(app);
+    ASSERT_TRUE(t.contrast);
+    EXPECT_TRUE(t.systemContrast);
+    EXPECT_FALSE(t.dark); // the contrast theme's, whatever the app's
+    EXPECT_EQ(t.scheme.surface, windows.window);
+    EXPECT_EQ(t.scheme.primary, windows.highlight);
+    EXPECT_TRUE(t.imguiColors.empty());
+    EXPECT_EQ(designTokens(t).controlHeight, 40.0f); // metrics stay the app's
+    for (const auto& [i, spec] : std::views::enumerate(designFor("fluent").skinTokens->specs))
+        if (spec.name == "neutralBackground1")
+            EXPECT_EQ(tokenValueOf(spec, resolveSkinTokens(t)[static_cast<std::size_t>(i)]), TokenValue{toHex(windows.window) + "FF"});
+    // Off, or on where the OS has no colors.
+    EXPECT_FALSE(parse("return { highContrast = false }").contrast);
+    setSystemColors({});
+    EXPECT_EQ(parse("return { highContrast = true, dark = true }").contrast, contrastColors(true));
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_FALSE(parse("return { highContrast = 1 }").contrast);
+    EXPECT_TRUE(hasError("theme.highContrast: expected a boolean or \"system\", got '1'"));
+}
+
+TEST_F(SystemColorsLuaTest, AnyThemeFollowsHighContrastUnlessItSaysNot) {
+    run(R"(root = Text { text = "x" }
+           ui.theme { dark = true, seed = "#006A6A" })");
+    frame();
+    run("native.injectSystemColors { highContrast = true }");
+    frame();
+    check("ui.isHighContrast() and ui.systemColors().highContrast");
+    check(std::format("ui.scheme().surface == '{}'", toHex(contrastColors(true).window)));
+    run("native.injectSystemColors { highContrast = false }");
+    frame();
+    check("not ui.isHighContrast()");
+    check(std::format("ui.scheme().primary == '{}'", toHex(generateScheme(*parseHex("#006A6A"), true).primary)));
+    // On and off again before a frame: the theme made for it never shows.
+    run("native.injectSystemColors { highContrast = true } native.injectSystemColors { highContrast = false }");
+    frame();
+    check("not ui.isHighContrast()");
+    run("ui.theme { highContrast = false } native.injectSystemColors { highContrast = true }");
+    frame();
+    check("not ui.isHighContrast()");
+}
+
+TEST_F(SystemColorsLuaTest, AScriptWithoutAThemeFollowsHighContrastToo) {
+    setTheme(defaultTheme());
+    run(R"(root = Text { text = "x" })");
+    frame();
+    run("native.injectSystemColors { highContrast = true, contrast = { window = '#101010', text = '#FFFF00', highlight = "
+        "'#00FFFF', highlightText = '#000000', link = '#FFFFFF', disabledText = '#00FF00' } }");
+    frame();
+    check("ui.isHighContrast() and ui.scheme().onSurface == '#FFFF00'");
+    run("native.injectSystemColors {}");
+    frame();
+    check("not ui.isHighContrast()");
+}
+
+TEST_F(SystemColorsLuaTest, ReducedMotionFollowsTheOsUnlessTheThemeSays) {
+    run("root = Text { text = 'x' } ui.theme {}");
+    frame();
+    check("not ui.isReducedMotion()");
+    run("native.injectSystemColors { reducedMotion = true }");
+    frame();
+    check("ui.isReducedMotion() and ui.systemColors().reducedMotion");
+    run("ui.theme { reducedMotion = false }");
+    frame();
+    check("not ui.isReducedMotion()");
+    run("native.injectSystemColors {} ui.theme { reducedMotion = true }");
+    frame();
+    check("ui.isReducedMotion()");
+}
+
+// Transitions end at once, and so does an exit: what waits for it (the element leaving the tree) doesn't hang.
+TEST_F(SystemColorsLuaTest, ReducedMotionEndsTransitionsAtOnce) {
+    run(R"(s = state { w = 100, shown = true }
+           root = Column { Box { id = "box", width = function() return s.w end, height = 10, transition = { width = 1000 } },
+                           If { condition = function() return s.shown end, Text { text = "x", exit = { opacity = 0 },
+                                transition = { opacity = 1000 } } } }
+           ui.theme { reducedMotion = true })");
+    for (int i = 0; i < 3; ++i) frame();
+    run("s.w = 200; s.shown = false");
+    for (int i = 0; i < 3; ++i) frame();
+    clearFrameRequests();
+    frame();
+    EXPECT_NE(secondsUntilFrame(), 0.0) << "nothing moves";
+}
+
 TEST_F(SystemColorsLuaTest, InjectRejectsWhatIsntSystemColors) {
+    EXPECT_NE(m_h.run("native.injectSystemColors { highContrast = 1 }").find("highContrast must be a boolean"), std::string::npos);
+    EXPECT_NE(m_h.run("native.injectSystemColors { contrast = {} }").find("contrast.window must be a hex color"),
+              std::string::npos);
     EXPECT_NE(m_h.run("native.injectSystemColors(1)").find("injectSystemColors expects a table"), std::string::npos);
     EXPECT_NE(m_h.run("native.injectSystemColors { dark = 'yes' }").find("dark must be a boolean"), std::string::npos);
     EXPECT_NE(m_h.run("native.injectSystemColors { palettes = { accent1 = {} } }").find("palettes.accent1[0] must be"),

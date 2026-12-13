@@ -5,7 +5,8 @@
 //
 // Names are plain file names inside that folder: no folders, nothing that leaves it, nothing a file system on one of
 // the target OSes refuses or reads differently (see nameProblem). Writes replace a file atomically
-// (imlui.platform.atomic_file), so a crash leaves the old contents or the new ones. Bytes go in and out unchanged.
+// (imlui.platform.atomic_file), so a crash leaves the old contents or the new ones, and the temporary file it was
+// writing, which a later run deletes once it is abandonedAfter old. Bytes go in and out unchanged.
 // Main thread only (one Lua state's).
 export module imlui.storage;
 
@@ -21,6 +22,9 @@ class Storage {
 public:
     /// The suffix of the temporary files writes go through: not a valid name, and left out of list().
     static constexpr std::string_view tempSuffix = ".imlui-tmp";
+    /// How old a temporary file is when it can only be one a crash left: a write takes far less, so another instance of
+    /// the app that is writing now keeps its own. folder() deletes those when it resolves the folder.
+    static constexpr std::chrono::hours abandonedAfter{1};
     /// The longest name, in bytes (UTF-8): far below every file system's limit for one name, with room for the
     /// temporary name's suffix.
     static constexpr std::size_t maxNameBytes = 200;
@@ -149,6 +153,23 @@ std::string tempName(std::string_view name) {
     return std::format("{}.{:016x}{}", name, random(), Storage::tempSuffix);
 }
 
+/// Deletes the temporary files in `folder` that a crash left (Storage::abandonedAfter). One that can't be deleted, or
+/// whose age isn't known, stays: it takes disk space and nothing else.
+void removeAbandoned(const fs::path& folder) {
+    const fs::path suffix = storagePathFromUtf8(Storage::tempSuffix); // the part after the last dot: an extension
+    const auto oldest = fs::file_time_type::clock::now() - Storage::abandonedAfter;
+    std::vector<fs::path> abandoned; // deleted after the walk: a folder that changes under an iterator is unspecified
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc;
+        if (it->path().extension() != suffix || !it->is_regular_file(entryEc) || entryEc) continue;
+        const fs::file_time_type written = it->last_write_time(entryEc);
+        if (!entryEc && written < oldest) abandoned.push_back(it->path());
+    }
+    for (const fs::path& file : abandoned)
+        fs::remove(file, ec);
+}
+
 } // namespace
 
 Storage::Storage(fs::path folder) : m_override{std::move(folder)} {}
@@ -199,7 +220,10 @@ std::optional<fs::path> Storage::folder(std::string* error) {
     } else {
         why = "the OS gives no storage folder: " + why;
     }
-    if (!m_folder && error) *error = std::move(why);
+    if (m_folder)
+        removeAbandoned(*m_folder);
+    else if (error)
+        *error = std::move(why);
     return m_folder;
 }
 

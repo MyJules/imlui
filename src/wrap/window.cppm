@@ -31,6 +31,7 @@ import std;
 
 import imlui.log;
 import imlui.platform.startup;
+import imlui.platform.system_appearance;
 import imlui.platform.gpu_backend;
 export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
@@ -664,6 +665,7 @@ bool Window::openWith(GraphicsApi api, std::unique_ptr<RenderBackend>& backend) 
         logSdlError("SDL_CreateWindow");
         return false;
     }
+    watchSystemAppearance(m_window);
     if (deviceLater) backend = makeBackend(api);
     if (backend && backend->attach(m_window, m_vsync)) {
         m_openedTitleBar = m_titleBar;

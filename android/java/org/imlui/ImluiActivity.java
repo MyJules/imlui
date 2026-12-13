@@ -1,5 +1,7 @@
 package org.imlui;
 
+import android.animation.ValueAnimator;
+import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -704,6 +706,33 @@ public class ImluiActivity extends SDLActivity {
             preferences.edit().putBoolean(permission, true).apply();
         }
     }
+
+    // ---- Motion and contrast ----
+
+    /**
+     * The user's motion and contrast settings as bits: 1, animations are off ("Remove animations", or an animator
+     * duration scale of 0); 2, the highest contrast (Android 14 and later).
+     *
+     * <p>imlui's C++ side ({@code platform::readSystemAppearance}, src/wrap/system_appearance.cppm) calls it through
+     * JNI, from SDL's thread, with {@link #getSystemPalettes()}. Its name and the bits are the C++ side's {@code
+     * androidSystemAccessibilityMethod}, {@code accessibilityReducedMotion} and {@code accessibilityHighContrast}.
+     */
+    public int getSystemAccessibility() {
+        int bits = 0;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            bits |= ACCESSIBILITY_REDUCED_MOTION;
+        }
+        if (Build.VERSION.SDK_INT >= 34 /* Android 14 (U) */) {
+            UiModeManager mode = getSystemService(UiModeManager.class);
+            if (mode != null && mode.getContrast() >= 1.0f) {
+                bits |= ACCESSIBILITY_HIGH_CONTRAST;
+            }
+        }
+        return bits;
+    }
+
+    private static final int ACCESSIBILITY_REDUCED_MOTION = 1;
+    private static final int ACCESSIBILITY_HIGH_CONTRAST = 2;
 
     // ---- Dynamic color (Material You) ----
 

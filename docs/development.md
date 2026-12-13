@@ -902,7 +902,7 @@ framework; the GoogleTest driver turns a failure into a test failure and prints 
   type ramp draws at its size with every glyph of a sample in the face.
 - **TextContrast**: WCAG 2's contrast of the text the controls draw (labels on their fills, field text,
   placeholders, supporting text) and of body text on the window, in each card variant and in a dialog, light and
-  dark: 4.5:1, 3:1 for large text (24 CSS px and up, `pixels / dpiScale()`). Disabled text, which WCAG exempts, needs
+  dark, and both with `theme { highContrast = true }`: 4.5:1, 3:1 for large text (24 CSS px and up, `pixels / dpiScale()`). Disabled text, which WCAG exempts, needs
   `disabledTextContrast` (1.5:1): designs dim it below 3:1 on purpose, so this only asks that it shows. How it is
   measured (`imlui.testing.contrast`, whatever drew the text): a glyph is a quad of the font atlas whose texture
   coordinates are a baked glyph's (`imgui::bakedFonts()`), which gives its font and size (icon packs' glyphs are left

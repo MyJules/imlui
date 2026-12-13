@@ -11,6 +11,7 @@ import imlui.color;
 import imlui.theme.color_spec;
 import imlui.theme.scheme;
 import imlui.theme.style_fields;
+import imlui.theme.system_colors;
 import imlui.theme.theme;
 
 export namespace imlui {
@@ -41,6 +42,20 @@ void applyDesignMetrics(Theme& t);
 /// generate, before any override). Specs that aren't colors and unknown names are skipped (a Lua design checked them
 /// when it was registered).
 void applyDesignColors(Theme& t, const Scheme& generated);
+
+/// How a theme chooses high contrast (theme { highContrast = ... }).
+enum class ContrastChoice {
+    System, ///< when the OS has it on
+    On,
+    Off,
+};
+/// Makes `t` a high-contrast theme when `choice` says so, with the OS's contrast colors, else contrastColors(): its
+/// scheme, mode and seed are theirs, and the colors it had (roles, raw ImGui colors, color tokens) don't apply. Called
+/// last, after the theme's own values.
+void applyContrast(Theme& t, ContrastChoice choice);
+
+/// The theme of an app that sets none: Theme{}, in high contrast when the OS has it on.
+[[nodiscard]] Theme defaultTheme();
 
 } // namespace imlui
 
@@ -88,6 +103,26 @@ void applyDesignColors(Theme& t, const Scheme& generated) {
             if (const int index = imguiColorIndex(name); index >= 0)
                 if (const std::optional<Color> c = resolveColor(spec, generated)) t.imguiColors.emplace_back(index, *c);
     }
+}
+
+void applyContrast(Theme& t, ContrastChoice choice) {
+    const SystemColors& system = systemColors();
+    t.systemContrast = choice == ContrastChoice::System;
+    t.contrast.reset();
+    if (choice == ContrastChoice::Off || (choice == ContrastChoice::System && system.highContrast != true)) return;
+    t.contrast = system.contrast.value_or(contrastColors(t.dark));
+    t.dark = isDarkContrast(*t.contrast);
+    t.scheme = schemeFromContrast(*t.contrast);
+    t.seed = t.scheme.primary;
+    t.dynamicPrimary.reset();
+    t.imguiColors.clear();
+    t.preset = ThemePreset::Design; // a stock ImGui style has colors of its own
+}
+
+Theme defaultTheme() {
+    Theme t;
+    applyContrast(t, ContrastChoice::System);
+    return t;
 }
 
 Theme themeFor(std::string_view design, bool dark) {

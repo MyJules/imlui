@@ -51,6 +51,14 @@ Scheme generateScheme(Color seed, bool dark);
 /// the system has none.
 Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark);
 
+/// The scheme of a high-contrast theme: `c.window` behind everything (a container is told from it by a tint of the text
+/// and its outline), `c.text` on it and for every outline, `c.highlight` for every accent and, as a tint, every container (what is
+/// selected). An accent too close to the
+/// window (below 3:1) is the text color instead. The error roles keep a red only where it can be read (7:1).
+Scheme schemeFromContrast(const ContrastColors& c);
+/// Whether `c`'s window is dark, so the scheme is a dark one.
+[[nodiscard]] bool isDarkContrast(const ContrastColors& c);
+
 } // namespace imlui
 
 module :private;
@@ -215,6 +223,48 @@ Scheme assignTones(const Palette& primary, const Palette& secondary, const Palet
 
 Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark) {
     return assignTones(palettes.accent1, palettes.accent2, palettes.accent3, palettes.neutral1, palettes.neutral2, dark);
+}
+
+bool isDarkContrast(const ContrastColors& c) { return relativeLuminance(c.window) < relativeLuminance(c.text); }
+
+Scheme schemeFromContrast(const ContrastColors& c) {
+    const bool highlightShows = contrastRatio(c.highlight, c.window) >= 3.0f;
+    const Color accent = highlightShows ? c.highlight : c.text;
+    const Color onAccent = highlightShows ? c.highlightText : c.window;
+    // The red of generateScheme()'s error palette: light on a dark window, dark on a light one.
+    const bool dark = isDarkContrast(c);
+    const Scheme generated = generateScheme(accent, dark);
+    const Color red = dark ? generated.error : generated.onErrorContainer;
+    const bool redShows = contrastRatio(red, c.window) >= 7.0f;
+    const Color error = redShows ? red : c.text;
+    const auto tint = [&](float share) { return mix(c.window, c.text, share); };
+    // Skins draw a selected row as a container, with the surface's text on it as well as its own, and may lay it on at
+    // part of its opacity: so it is the window tinted as far as the text stays at 7:1 on it, and its text is `c.text`.
+    const auto container = [&](Color color) {
+        float share = 0.35f;
+        while (share > 0.05f && contrastRatio(mix(c.window, color, share), c.text) < 7.0f)
+            share -= 0.05f;
+        return mix(c.window, color, share);
+    };
+    Scheme s;
+    s.primary = s.secondary = s.tertiary = accent;
+    s.onPrimary = s.onSecondary = s.onTertiary = onAccent;
+    s.primaryContainer = s.secondaryContainer = s.tertiaryContainer = container(accent);
+    s.onPrimaryContainer = s.onSecondaryContainer = s.onTertiaryContainer = c.text;
+    s.error = error;
+    s.onError = c.window;
+    s.errorContainer = container(error);
+    s.onErrorContainer = c.text;
+    s.surface = s.surfaceDim = s.surfaceBright = s.surfaceContainerLowest = c.window;
+    s.surfaceContainerLow = tint(0.04f);
+    s.surfaceContainer = tint(0.07f);
+    s.surfaceContainerHigh = tint(0.10f);
+    s.surfaceContainerHighest = s.surfaceVariant = tint(0.13f);
+    s.onSurface = s.onSurfaceVariant = s.outline = s.outlineVariant = c.text;
+    s.inverseSurface = c.text;
+    s.inverseOnSurface = s.inversePrimary = c.window;
+    s.scrim = s.shadow = Color{0, 0, 0, 1};
+    return s;
 }
 
 } // namespace imlui

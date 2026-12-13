@@ -67,7 +67,7 @@ void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padX, top});
     // A tooltip window takes the window rounding, but the popup border size.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, controlRadius(look));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline(look));
     const float wrap = dp(tooltipMaxWidth) - 2.0f * padX;
     {
         // At the element, not the mouse: centered 4dp above it (below without room), Fluent's default positioning

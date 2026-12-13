@@ -18,6 +18,7 @@ import imlui.testing.rasterizer;
 import imlui.testing.snapshots;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
+import imlui.theme.system_colors;
 import imlui.theme.theme;
 import imlui.ui.scroll_link;
 import imlui.widgets.theme_access;
@@ -269,6 +270,29 @@ TEST(MaterialPhoneTest, HeldListRowRipples) {
     EXPECT_FALSE(same(phone.pixel(x, rowY), rest)) << "held past the tap timeout";
     phone.touch("up", x, rowY);
     phone.frames(60);
+}
+
+// With reduced motion the press shows at once, but the wait for the tap timeout stays: a touch that may still scroll
+// the list shows none.
+TEST(MaterialPhoneTest, ReducedMotionKeepsTheTapTimeout) {
+    Phone phone{"reduced motion row"};
+    phone.run(listPage);
+    setSystemColors({.reducedMotion = true});
+    phone.frames(10);
+    const float rowY = 24 + 64 + 72 + 36, x = 300;
+    const Color rest = phone.pixel(x, rowY);
+    phone.touch("down", x, rowY);
+    phone.frames(2); // 33ms
+    EXPECT_TRUE(same(phone.pixel(x, rowY), rest));
+    phone.frames(7); // 150ms
+    const Color pressed = phone.pixel(x, rowY);
+    EXPECT_FALSE(same(pressed, rest));
+    phone.frames(20);
+    EXPECT_TRUE(same(phone.pixel(x, rowY), pressed)) << "it doesn't spread or fade in";
+    phone.touch("up", x, rowY);
+    phone.frames(3);
+    EXPECT_TRUE(same(phone.pixel(x, rowY), rest)) << "nor out";
+    setSystemColors({});
 }
 
 // A checkbox's and a switch's ripples stay in their 40dp state-layer circles; a press on the label spreads from the

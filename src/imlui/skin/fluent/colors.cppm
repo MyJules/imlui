@@ -17,6 +17,8 @@ import std;
 
 import imlui.color;
 import imlui.color.oklch;
+import imlui.theme.scheme;
+import imlui.theme.system_colors;
 
 export namespace imlui::fluent {
 
@@ -179,6 +181,10 @@ struct Colors {
 [[nodiscard]] Colors colorsFor(const BrandRamp& brand, bool dark);
 /// colorsFor(brandRamp(brandKey), dark).
 [[nodiscard]] Colors colorsFor(Color brandKey, bool dark);
+/// Fluent 2's colors in high contrast, as its high-contrast theme assigns them: `contrast`'s window, text and highlight,
+/// every border drawn (transparentStroke too), and `error`, the scheme's, for the danger colors. A hovered row keeps the
+/// text's color over a tint, where v9 turns the whole row to the highlight.
+[[nodiscard]] Colors colorsFor(const ContrastColors& contrast, Color error);
 /// Makes `c`'s shadows (shadow2 .. shadow64) again from its neutralShadowAmbient and neutralShadowKey, after they
 /// changed (a design's tokens).
 void withShadowColors(Colors& c);
@@ -477,6 +483,62 @@ BrandRamp brandRamp(Color key) {
 Colors colorsFor(const BrandRamp& brand, bool dark) { return dark ? darkColors(brand) : lightColors(brand); }
 
 Colors colorsFor(Color brandKey, bool dark) { return colorsFor(brandRamp(brandKey), dark); }
+
+Colors colorsFor(const ContrastColors& contrast, Color error) {
+    const Color canvas = contrast.window, text = contrast.text, gray = contrast.disabledText;
+    // The scheme's accent: the highlight, or the text where that is too close to the window.
+    const Scheme scheme = schemeFromContrast(contrast);
+    const Color accent = scheme.primary, onAccent = scheme.onPrimary;
+    const Color hover = mix(canvas, text, 0.15f);
+    Colors c = colorsFor(accent, isDarkContrast(contrast));
+    for (Color Colors::* m :
+         {&Colors::neutralForeground1, &Colors::neutralForeground2, &Colors::neutralForeground2Hover,
+          &Colors::neutralForeground2Pressed, &Colors::neutralForeground3, &Colors::neutralForeground3Hover,
+          &Colors::neutralForeground3Pressed, &Colors::neutralForeground4, &Colors::neutralBackgroundInverted,
+          &Colors::neutralBackgroundStatic, &Colors::neutralBackground6, // (a progress track)
+          &Colors::neutralStroke1, &Colors::neutralStroke2, &Colors::neutralStroke3,
+          &Colors::neutralStrokeSubtle, &Colors::neutralStrokeAccessible, &Colors::transparentStroke,
+          &Colors::strokeFocus2})
+        c.*m = text;
+    for (Color Colors::* m :
+         {&Colors::neutralForegroundInverted, &Colors::neutralForegroundStaticInverted, &Colors::neutralBackground1,
+          &Colors::neutralBackground2, &Colors::neutralBackground3, &Colors::neutralBackground4,
+          &Colors::neutralBackground5, &Colors::neutralBackgroundDisabled,
+          &Colors::brandBackground2, &Colors::strokeFocus1})
+        c.*m = canvas;
+    for (Color Colors::* m :
+         {&Colors::neutralBackground1Hover, &Colors::neutralBackground1Pressed, &Colors::neutralBackground1Selected,
+          &Colors::neutralBackground2Hover, &Colors::neutralBackground2Pressed, &Colors::neutralBackground2Selected,
+          &Colors::neutralBackground3Hover, &Colors::neutralBackground3Pressed, &Colors::neutralBackground3Selected,
+          &Colors::subtleBackgroundHover, &Colors::subtleBackgroundPressed, &Colors::subtleBackgroundSelected,
+          &Colors::brandBackground2Hover, &Colors::brandBackground2Pressed})
+        c.*m = hover;
+    for (Color Colors::* m :
+         {&Colors::neutralForeground2BrandHover, &Colors::neutralForeground2BrandPressed,
+          &Colors::neutralForeground2BrandSelected, &Colors::brandForeground1, &Colors::brandForeground2,
+          &Colors::compoundBrandForeground1, &Colors::compoundBrandForeground1Hover,
+          &Colors::compoundBrandForeground1Pressed, &Colors::brandBackground, &Colors::brandBackgroundHover,
+          &Colors::brandBackgroundPressed, &Colors::brandBackgroundSelected, &Colors::compoundBrandBackground,
+          &Colors::compoundBrandBackgroundHover, &Colors::compoundBrandBackgroundPressed,
+          &Colors::brandBackgroundInvertedHover, &Colors::brandBackgroundInvertedPressed,
+          &Colors::brandBackgroundInvertedSelected, &Colors::neutralStrokeAccessibleHover,
+          &Colors::neutralStrokeAccessiblePressed, &Colors::neutralStrokeAccessibleSelected,
+          &Colors::neutralStroke1Hover, &Colors::neutralStroke1Pressed, &Colors::neutralStroke1Selected,
+          &Colors::brandStroke1, &Colors::brandStroke2, &Colors::compoundBrandStroke,
+          &Colors::compoundBrandStrokeHover, &Colors::compoundBrandStrokePressed})
+        c.*m = accent;
+    for (Color Colors::* m : {&Colors::neutralForegroundOnBrand, &Colors::neutralForeground1Static,
+                              &Colors::brandForegroundOnLightHover, &Colors::brandForegroundOnLightPressed,
+                              &Colors::neutralStrokeOnBrand, &Colors::neutralStrokeOnBrand2})
+        c.*m = onAccent;
+    c.neutralForegroundDisabled = c.neutralStrokeDisabled = gray;
+    const Color link = contrastRatio(contrast.link, canvas) >= 4.5f ? contrast.link : text;
+    c.brandForegroundLink = c.brandForegroundLinkHover = c.brandForegroundLinkPressed = link;
+    c.statusDanger = {canvas, error, error, error, error, error};
+    c.statusSuccess = c.statusWarning = {canvas, text, text, text, text, text};
+    c.paletteRedForeground3 = error;
+    return c;
+}
 
 void withShadowColors(Colors& c) { setShadows(c, c.neutralShadowAmbient, c.neutralShadowKey); }
 
