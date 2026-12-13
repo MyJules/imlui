@@ -12,6 +12,7 @@ knows about it. Built with `-DIMLUI_TERMINAL_POC=ON`.
 | `screen.cppm` | the terminal: raw mode, size, `Grid` -> escape sequences (what changed only), restored on exit |
 | `input.cppm` | the terminal's bytes -> key, text, mouse, paste events -> ImGui |
 | `skin/` | the `terminal` skin |
+| `tests/io_test.cpp` | `imlui_terminal_io_tests`: the escape sequences, the parser, the events in ImGui; on Windows a real `Screen` and the demo in a pseudo console |
 | `host.cppm`, `main.cpp`, `app/` | the frame loop on `imlui.testing.headless_frame`, and the demo app |
 
 ## Rules
