@@ -35,6 +35,12 @@ struct FontSet {
 /// compiled into ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
 void setBuiltinFaces(std::string regular, std::string medium);
 
+/// Gives the font file `face` a companion, the font file `companion`: wherever the face is loaded, by any design or theme,
+/// the companion is merged in after the theme's fallbacks, for the letters neither has. For a skin whose face covers few
+/// languages and that bundles the rest, one per weight, which a FontSet's `fallback`, shared by every face, can't give.
+/// A companion that can't be loaded is logged and left out. Full resource names; applies to faces loaded from then on.
+void setFaceCompanion(std::string face, std::string companion);
+
 /// Whether `name` is a font file there is: a file (not a folder) of the font library's resources (resetFontLibrary()),
 /// or a system font (`system:/fonts/<file>`, systemFont()). A design checks the fonts it names when it is registered,
 /// and loads them when a theme uses it. False for an invalid name; true for an app font when there are no resources
@@ -249,6 +255,23 @@ Fallbacks readFallbacks(const FontSet& set) {
     return f;
 }
 
+/// setFaceCompanion()'s. Function-local, as builtinFaces().
+std::map<std::string, std::string, std::less<>>& companions() {
+    static std::map<std::string, std::string, std::less<>> byFace;
+    return byFace;
+}
+
+/// The bytes of the companion of face `name`; nullopt when it has none or it can't be loaded (logged once).
+std::optional<ResourceData> readCompanion(std::string_view name) {
+    const auto canonical = normalizeName(name);
+    const auto it = canonical ? companions().find(*canonical) : companions().end();
+    if (it == companions().end()) return std::nullopt;
+    std::string error;
+    auto bytes = readFont(it->second, error);
+    if (!bytes && loggedErrors.insert(error).second) log::warn("the companion of {}: {}", *canonical, error);
+    return bytes;
+}
+
 /// The atlas font for face `name` with `fallback` merged in, loading or reloading it as needed; nullptr when the
 /// face itself can't be loaded, with the reason in `error`. Fallbacks that can't be read are left out (reported
 /// once, in Fallbacks::errors).
@@ -262,6 +285,10 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
     for (const ResourceData& bytes : fallback.bytes) {
         entry.sources.push_back({bytes.data(), bytes.size()});
         entry.data.push_back(bytes);
+    }
+    if (auto companion = readCompanion(name)) {
+        entry.sources.push_back({companion->data(), companion->size()});
+        entry.data.push_back(std::move(*companion));
     }
 
     const std::string key = cacheKey(name, fallback.names);
@@ -321,6 +348,10 @@ ImFont* typeScaleFace(std::string_view role, const std::string& name, const std:
 
 void setBuiltinFaces(std::string regular, std::string medium) {
     builtinFaces() = {std::move(regular), std::move(medium)};
+}
+
+void setFaceCompanion(std::string face, std::string companion) {
+    companions().insert_or_assign(std::move(face), std::move(companion));
 }
 
 bool fontFileExists(std::string_view name) {

@@ -81,6 +81,7 @@ TEST(FluentOnlyTest, ItsFilesHaveNoMaterialFiles) {
     imlui::testing::HeadlessFrame h{{.builtins = true}};
     EXPECT_TRUE(h.resources().exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
     EXPECT_TRUE(h.resources().exists("imlui:/fonts/Selawik-Regular.ttf"));
+    EXPECT_TRUE(h.resources().exists("imlui:/fonts/NotoSans-Regular.ttf"));
     for (const std::string_view file : materialFiles)
         EXPECT_FALSE(h.resources().exists(file)) << file;
 
