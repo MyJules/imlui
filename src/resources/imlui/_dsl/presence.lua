@@ -22,14 +22,18 @@ local EMPTY = {}
 -- stops its sound then.) Content without a ticking element costs no
 -- collection: a full one is proportional to the whole heap, and a Loader whose item function builds a new Text on
 -- every call drops one every frame.
--- What was dropped since the last tick, held until it: a row its Repeater just took out has to outlive a collection
--- in the same call, or presenceList (which holds what it showed weakly) finds it gone and it can't exit. And whether
--- something was dropped that isn't known (droppedAll: everything a failed rebuild built).
-local droppedNodes = {}
+-- What was dropped since the last tick, weak (a dropped element may be collected before it), and whether something
+-- was dropped that isn't known (droppedAll: everything a failed rebuild built).
+local droppedNodes = setmetatable({}, { __mode = "k" })
 local droppedAll = false
-local function dropped(node)
+-- `self`: the container that dropped it and calls presenceList next. If it tracks its children, its presence state holds
+-- `node` until then: what it showed is held weakly there, and one collected in between couldn't exit.
+local function dropped(node, self)
     ui.__dropped = true
-    if type(node) == "table" then droppedNodes[node] = true end
+    if type(node) ~= "table" then return end
+    droppedNodes[node] = true
+    local st = self and rawget(self, "__presence")
+    if st then st.leaving[node] = true end
 end
 
 -- Whether a ticking element was dropped since the last call: it is one of the dropped elements, or inside one (its
@@ -300,13 +304,14 @@ end
 --                another in its place, and [new] = false. The old one is dropped without an exit, the new one gets no
 --                enter: a model that returns new item tables on every call, or a Loader item function that builds a
 --                new element, doesn't make every call an exit and an enter.
+--   leaving      [child] = true for what the container dropped since the last call (dropped), strong
 --   stamp        the container's stamp of its list at the last call (a Repeater's: the list changed when it moves)
 --   transitions  childTransition's cache
 local function newPresence()
     return {
         prev = setmetatable({}, WEAK_VALUES), prevN = 0, buf = setmetatable({}, WEAK_VALUES), bufN = 0,
         at = setmetatable({}, WEAK_KEYS), pos = setmetatable({}, WEAK_KEYS), away = setmetatable({}, WEAK_KEYS),
-        exiting = 0, swap = {},
+        exiting = 0, swap = {}, leaving = {},
     }
 end
 
@@ -424,6 +429,10 @@ local function presenceList(self, list, stamp)
     st.stamp = stamp
     if next(swap) ~= nil then
         for x in pairs(swap) do swap[x] = nil end
+    end
+    local leaving = st.leaving
+    if next(leaving) ~= nil then
+        for x in pairs(leaving) do leaving[x] = nil end
     end
     if exiting == 0 then return list end
     return out

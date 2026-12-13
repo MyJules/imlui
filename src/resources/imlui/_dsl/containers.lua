@@ -225,7 +225,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
         if reused < oldN then
             for j = i, oldN do
                 local c = cache[j]
-                if not took[c] then dropped(c.node) end
+                if not took[c] then dropped(c.node, self) end
             end
         end
         for j = i, n do
@@ -241,7 +241,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             list[j] = c.node
         end
     elseif n < oldN then
-        for j = n + 1, oldN do dropped(cache[j].node) end
+        for j = n + 1, oldN do dropped(cache[j].node, self) end
     else
         return false
     end
@@ -286,7 +286,7 @@ local function repeaterChildren(self)
             local c = cache[i]
             if not c or c.item ~= item or c.key ~= nil then
                 local old = c and c.node
-                if c then dropped(old) end
+                if c then dropped(old, self) end
                 c = buildDelegate(self, item, i, nil)
                 cache[i] = c
                 if old then noteReplaced(self, old, c.node) end
@@ -298,7 +298,7 @@ local function repeaterChildren(self)
             end
         end
         if #list > n then
-            for j = n + 1, #list do dropped(list[j]) end
+            for j = n + 1, #list do dropped(list[j], self) end
             if not changed then self.__stamp = (self.__stamp or 0) + 1 end
         end
         for i = n + 1, #list do list[i] = nil; cache[i] = nil end
@@ -629,7 +629,7 @@ end
 -- one it replaces as dropped.
 local function show(self, box, item)
     if box[1] == item then return end
-    if box[1] ~= nil then dropped(box[1]) end
+    if box[1] ~= nil then dropped(box[1], self) end
     box[1] = item
     setParent(item, holder(self))
 end
