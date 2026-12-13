@@ -5,6 +5,7 @@
 import std;
 
 import imlui.log;
+import imlui.platform.leak_report;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -98,6 +99,17 @@ TEST(Log, FileSinkTakesAnyFileName) {
     log::warn("written to the file sink {}", 42);
     EXPECT_TRUE(fs::exists(file));
     EXPECT_NE(contents(file).find("written to the file sink 42"), std::string::npos);
+}
+
+// The logger is never freed, so what a hold left in it would be in every terminal app's leak report at exit.
+TEST(Log, HoldingTheConsoleLeavesNothingAllocated) {
+    log::info("makes the logger");
+    const platform::HeapCheckpoint since = platform::heapCheckpoint();
+    log::holdConsole(false); // none was held: a terminal app that ends before it opens its screen
+    log::holdConsole(true);
+    log::info("waits");
+    log::holdConsole(false);
+    EXPECT_EQ(platform::leaksSince(since).blocks, 0u);
 }
 
 TEST(Log, FileSinkThatCantBeOpenedIsReported) {

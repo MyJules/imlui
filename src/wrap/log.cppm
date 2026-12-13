@@ -105,8 +105,9 @@ public:
         const std::scoped_lock lock{mutex_};
         m_held = on;
         if (on) return;
-        for (const spdlog::details::log_msg_buffer& msg : std::exchange(m_waiting, {}))
+        for (const spdlog::details::log_msg_buffer& msg : m_waiting)
             m_stderr.log(msg);
+        m_waiting.clear(); // in place: a new queue's allocation would be reported as a leak, the sink is never freed
         m_stderr.flush();
     }
 
