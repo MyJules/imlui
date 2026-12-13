@@ -796,6 +796,20 @@ TEST(ScreenInAConsole, CtrlCIsTheAppsKeyWhereItWantsIt) {
     EXPECT_EQ(console.waitForExit(), 0u);
 }
 
+// Its characters have one size, and the terminal zooms by itself.
+TEST(ScreenInAConsole, TheAppDoesntZoom) {
+    const ScriptFile script{R"(
+        local s = state { shown = "ready" }
+        setZoom(2)
+        shortcut("Ctrl+X", function() s.shown = "ZOOM" .. math.floor(zoom() * 100) .. "%" end)
+        return ApplicationWindow { Text { text = bind(s, "shown") } })"};
+    test::PseudoConsole console{script.command(), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
+    console.type("\x1b[<80;5;5M"); // Ctrl + wheel
+    console.type("\x18");          // Ctrl+X
+    EXPECT_TRUE(console.waitForOutput("ZOOM100%")) << testing::PrintToString(console.output());
+}
+
 TEST(ScreenInAConsole, AnEditedScriptReloads) {
     // Words with no letter in the same place: only the cells that change are sent.
     const ScriptFile script{R"(return ApplicationWindow { Text { "before" } })"};

@@ -55,6 +55,16 @@ protected:
     HostSettings m_settings{m_frame.renderer()};
 };
 
+// What the Engine sets where a character has one size (a terminal): neither the shortcuts nor the script zoom.
+TEST_F(HostSettingsTest, AFixedZoomStaysWhateverIsAsked) {
+    m_settings.fixZoom();
+    EXPECT_FALSE(m_settings.zoomShortcuts());
+    const float before = m_settings.zoom();
+    m_settings.setZoom(2.0f);
+    EXPECT_FLOAT_EQ(m_settings.zoom(), before);
+    EXPECT_EQ(m_settings.takePendingZoom(), std::nullopt);
+}
+
 TEST_F(HostSettingsTest, TopLevelZoomShortcutsOffSurvivesTheLoad) {
     EXPECT_TRUE(m_settings.zoomShortcuts());
     ASSERT_TRUE(load("native.setZoomShortcuts(false)"));

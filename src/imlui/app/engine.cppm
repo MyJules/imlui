@@ -450,6 +450,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     if (m_backend) {
         m_window = m_backend->makeWindow();
         m_hooks.backend = m_backend->name;
+        if (m_backend->characters) m_settings.fixZoom();
     }
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };

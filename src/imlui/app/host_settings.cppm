@@ -41,11 +41,15 @@ public:
     /// shortcuts and pending zoom and window size are put back as they were before. Returns what `attempt` returned.
     bool reload(const std::function<bool()>& attempt);
 
-    /// Whether the built-in zoom shortcuts are on (ui.setZoomShortcuts).
+    /// Keeps the zoom as it is, whatever the shortcuts and the script ask for: for a backend whose characters have one
+    /// size (a terminal, which zooms by itself).
+    void fixZoom();
+    /// Whether the built-in zoom shortcuts are on (ui.setZoomShortcuts), and the zoom can change.
     [[nodiscard]] bool zoomShortcuts() const;
     /// The pending zoom, else the current one.
     [[nodiscard]] float zoom() const;
-    /// Schedules a zoom change for the next frame (clamped to minZoom..maxZoom, NaN: 1) and requests a frame.
+    /// Schedules a zoom change for the next frame (clamped to minZoom..maxZoom, NaN: 1) and requests a frame. Nothing
+    /// after fixZoom().
     void setZoom(float z);
     /// The zoom set since the last call (nullopt: none), cleared.
     std::optional<float> takePendingZoom();
@@ -57,6 +61,7 @@ private:
     std::optional<float> m_pendingZoom;
     std::optional<std::pair<int, int>> m_pendingWindowSize;
     bool m_zoomShortcuts = true;
+    bool m_zoomFixed = false;
 };
 
 } // namespace imlui
@@ -110,11 +115,14 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     return false;
 }
 
-bool HostSettings::zoomShortcuts() const { return m_zoomShortcuts; }
+void HostSettings::fixZoom() { m_zoomFixed = true; }
+
+bool HostSettings::zoomShortcuts() const { return m_zoomShortcuts && !m_zoomFixed; }
 
 float HostSettings::zoom() const { return m_pendingZoom.value_or(imlui::zoom()); }
 
 void HostSettings::setZoom(float z) {
+    if (m_zoomFixed) return;
     m_pendingZoom = std::clamp(std::isnan(z) ? 1.0f : z, minZoom, maxZoom);
     requestFrame();
 }

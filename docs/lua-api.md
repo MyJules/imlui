@@ -1780,6 +1780,7 @@ by the zoom) when the native window size is set. A size that isn't a finite posi
 
 **Built-in shortcuts:** Ctrl + `=` or `+` zooms in, Ctrl + `-` zooms out, Ctrl + `0` resets to 100 %, and
 Ctrl + mouse wheel zooms in and out. The steps are 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %.
+[In a terminal](terminal.md#keys-and-the-mouse) neither these nor `setZoom` do anything: the terminal zooms by itself.
 Over a zoomable [`ScrollView`](elements.md#scrollview) or `ListView`, Ctrl + wheel zooms that view instead (its `zoom`),
 and the app's zoom stays.
 
