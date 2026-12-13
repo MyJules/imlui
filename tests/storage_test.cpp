@@ -95,6 +95,25 @@ TEST(Storage, WritesReplaceAtomicallyAndLeaveNoTemporaryFile) {
     EXPECT_FALSE(s.exists("taken"));
 }
 
+TEST(Storage, DeletesTheTemporaryFilesACrashLeft) {
+    test::TempDir dir;
+    const std::string temp{Storage::tempSuffix};
+    const auto make = [&](const std::string& name, std::chrono::minutes age) {
+        std::ofstream{dir.path() / name} << "x";
+        fs::last_write_time(dir.path() / name, fs::file_time_type::clock::now() - age);
+    };
+    const auto old = std::chrono::minutes{Storage::abandonedAfter} + std::chrono::minutes{1};
+    make("a.lua.0123456789abcdef" + temp, old);
+    make("b.lua.0123456789abcdef" + temp, std::chrono::minutes{0}); // another instance is writing it
+    make("a.lua", old);
+    make("c.tmp", old); // another program's
+    fs::create_directory(dir.path() / ("folder" + temp));
+    Storage s = storageIn(dir.path());
+    EXPECT_EQ(s.read("a.lua"), "x");
+    EXPECT_EQ(entries(dir.path()),
+              (std::vector<std::string>{"a.lua", "b.lua.0123456789abcdef" + temp, "c.tmp", "folder" + temp}));
+}
+
 TEST(Storage, AFailedReplaceKeepsTheOldContents) {
     test::TempDir dir;
     Storage s = storageIn(dir.path());
