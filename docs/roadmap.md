@@ -332,6 +332,9 @@ Three findings, in the order the work goes:
 
 Follow-ups not scheduled yet:
 
+- [The terminal](terminal.md#what-doesnt-show): the optional features' controls (Table, the calendar, the color picker)
+  in its own look, a slider's value label, images (half blocks), a Plot's and a Canvas's lines (braille characters), file
+  dialogs drawn in it, and the UI tests' `--watch` in it.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.
