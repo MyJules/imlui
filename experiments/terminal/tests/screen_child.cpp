@@ -2,6 +2,7 @@
 //   echo              shows the size and what each read() returned, in hexadecimal, until a `q` comes
 //   supervise <way>   runs itself as `<way>` in the same console, and tells whether the console is as before
 //   end | exit | terminate | abort | crash | break    takes the terminal over and ends that way
+//   wake              exits with 0 when wake() ends read() as it says
 //   none              exits with 42 when there is no terminal
 import std;
 import terminal.cells;
@@ -42,6 +43,29 @@ int echo() {
     }
 }
 
+int wakes() {
+    using namespace std::chrono_literals;
+    terminal::Screen screen;
+    const auto seconds = [&](std::chrono::milliseconds timeout) {
+        const auto before = std::chrono::steady_clock::now();
+        if (!screen.read(timeout).empty()) return 1000.0;
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+    };
+    static_cast<void>(screen.read(100ms)); // what the console's start may send
+    {
+        const std::jthread other{[&] {
+            std::this_thread::sleep_for(300ms);
+            screen.wake();
+        }};
+        if (const double s = seconds(std::chrono::milliseconds::max()); s < 0.2 || s > 10) return 1; // under way
+    }
+    screen.wake();
+    screen.wake();
+    if (seconds(std::chrono::milliseconds::max()) > 5) return 2; // the next one
+    if (seconds(300ms) < 0.2) return 3;                          // and only that one
+    return 0;
+}
+
 int endAs(std::string_view way) {
     terminal::test::dieQuietly();
     const auto before = terminal::test::consoleSettings();
@@ -73,6 +97,7 @@ int withoutTerminal() {
 int main(int argc, char** argv) {
     const std::string_view way = argc > 1 ? argv[1] : "";
     if (way == "echo") return echo();
+    if (way == "wake") return wakes();
     if (way == "none") return withoutTerminal();
     if (way != "supervise" || argc < 3) return endAs(way);
     const auto before = terminal::test::consoleSettings();

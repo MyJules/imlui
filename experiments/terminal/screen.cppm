@@ -49,9 +49,12 @@ public:
     /// Forgets what is shown: the next present() sends everything (after a resize).
     void invalidate();
     /// The bytes the user's input made, waiting up to `timeout` for the first. Empty: none came. Returns early when the
-    /// terminal was resized. Throws std::runtime_error when the terminal is gone (its window closed), as nothing will
-    /// ever come again.
+    /// terminal was resized or wake() was called. Any `timeout` will do, milliseconds::max() too. Throws
+    /// std::runtime_error when the terminal is gone (its window closed), as nothing will ever come again.
     [[nodiscard]] std::string read(std::chrono::milliseconds timeout);
+    /// Makes the read() under way, or else the next one, return at once. From any thread, while the Screen lives;
+    /// several before a read() are one.
+    void wake();
 
 private:
     struct State;
@@ -201,6 +204,12 @@ constexpr std::size_t readLimit = 64 * 1024;
 
 using SteadyClock = std::chrono::steady_clock;
 
+/// When a wait of `timeout` from now is over: far away for one that would overflow the clock.
+SteadyClock::time_point deadlineAfter(std::chrono::milliseconds timeout) {
+    constexpr std::chrono::milliseconds longest = std::chrono::hours{24 * 365};
+    return SteadyClock::now() + std::clamp(timeout, std::chrono::milliseconds{0}, longest);
+}
+
 /// Milliseconds until `deadline`, rounded up (else the last fraction would be a busy wait).
 int remainingMs(SteadyClock::time_point deadline) {
     const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - SteadyClock::now()).count();
@@ -230,6 +239,7 @@ void coverExit() {
 
 struct ConsoleState {
     HANDLE input = INVALID_HANDLE_VALUE, output = INVALID_HANDLE_VALUE;
+    HANDLE wake = nullptr; ///< an event that resets itself when a wait sees it
     DWORD inputMode = 0, outputMode = 0;
     UINT inputCodePage = 0, outputCodePage = 0;
     LPTOP_LEVEL_EXCEPTION_FILTER previousFilter = nullptr;
@@ -280,6 +290,7 @@ void __cdecl onAbort(int) { giveBack(); } // and abort() goes on
 void closeHandles() {
     if (console.input != INVALID_HANDLE_VALUE) CloseHandle(console.input);
     if (console.output != INVALID_HANDLE_VALUE) CloseHandle(console.output);
+    if (console.wake) CloseHandle(console.wake);
     console = {};
 }
 
@@ -293,6 +304,11 @@ void takeOver() {
     if (!GetConsoleMode(console.input, &console.inputMode) || !GetConsoleMode(console.output, &console.outputMode)) {
         closeHandles();
         throw std::runtime_error{"no terminal: the process has no console"};
+    }
+    console.wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!console.wake) {
+        closeHandles();
+        throw std::runtime_error{"can't set the terminal up"};
     }
     console.inputCodePage = GetConsoleCP();
     console.outputCodePage = GetConsoleOutputCP();
@@ -375,17 +391,28 @@ bool takeEvents(std::string& out, char32_t& highSurrogate) {
     return resized;
 }
 
+void wakeInput() { SetEvent(console.wake); }
+
 std::string waitForInput(std::chrono::milliseconds timeout, char32_t& highSurrogate) {
-    const auto deadline = SteadyClock::now() + timeout;
+    const auto deadline = deadlineAfter(timeout);
+    const std::array handles{console.wake, console.input};
     std::string out;
-    bool resized = false;
+    bool early = false; // woken or resized
     while (out.size() < readLimit) {
         // Once something came, only what is there already.
-        const DWORD wait = out.empty() && !resized ? static_cast<DWORD>(remainingMs(deadline)) : 0;
-        const DWORD result = WaitForSingleObject(console.input, wait);
-        if (result == WAIT_TIMEOUT) break;
-        if (result != WAIT_OBJECT_0) throw std::runtime_error{"the terminal is gone"};
-        resized |= takeEvents(out, highSurrogate);
+        const int wait = out.empty() && !early ? remainingMs(deadline) : 0;
+        const DWORD result =
+            WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, static_cast<DWORD>(wait));
+        if (result == WAIT_TIMEOUT) {
+            if (wait == 0) break;
+            continue; // the deadline is further away than one wait can be, or just here
+        }
+        if (result == WAIT_OBJECT_0)
+            early = true;
+        else if (result == WAIT_OBJECT_0 + 1)
+            early |= takeEvents(out, highSurrogate);
+        else
+            throw std::runtime_error{"the terminal is gone"};
     }
     return out;
 }
@@ -396,7 +423,7 @@ constexpr std::array fatalSignals = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGABRT, 
 
 struct TtyState {
     int tty = -1;
-    std::array<int, 2> wake = {-1, -1}; ///< a pipe: SIGWINCH's handler writes to it, so poll() can't miss one
+    std::array<int, 2> wake = {-1, -1}; ///< a pipe: wake() and SIGWINCH's handler write to it, so poll() can't miss one
     termios mode{};
     std::array<struct sigaction, fatalSignals.size()> previous{};
     struct sigaction previousResize{};
@@ -430,12 +457,15 @@ void onFatalSignal(int number) {
     errno = savedError;
 }
 
-void onResizeSignal(int) {
+// Also called by the signal handler.
+void wakeInput() {
     const int savedError = errno;
     const char byte = 0;
     [[maybe_unused]] const ssize_t written = ::write(tty.wake[1], &byte, 1); // full: a wake-up is waiting already
     errno = savedError;
 }
+
+void onResizeSignal(int) { wakeInput(); }
 
 void closeDescriptors() {
     for (const int fd : {tty.tty, tty.wake[0], tty.wake[1]})
@@ -501,19 +531,23 @@ std::optional<std::pair<int, int>> queryScreenSize() {
 }
 
 std::string waitForInput(std::chrono::milliseconds timeout, char32_t&) {
-    const auto deadline = SteadyClock::now() + timeout;
+    const auto deadline = deadlineAfter(timeout);
     std::string out;
-    bool resized = false;
+    bool early = false; // woken or resized
     while (out.size() < readLimit) {
         std::array<pollfd, 2> fds{{{tty.tty, POLLIN, 0}, {tty.wake[0], POLLIN, 0}}};
         // Once something came, only what is there already.
-        const int result = ::poll(fds.data(), fds.size(), out.empty() && !resized ? remainingMs(deadline) : 0);
+        const int wait = out.empty() && !early ? remainingMs(deadline) : 0;
+        const int result = ::poll(fds.data(), fds.size(), wait);
         if (result < 0 && errno == EINTR) continue;
         if (result < 0) throw std::runtime_error{"the terminal is gone"};
-        if (result == 0) break;
+        if (result == 0) {
+            if (wait == 0) break;
+            continue; // the deadline is further away than one wait can be, or just here
+        }
         std::array<char, 4096> bytes;
         if (fds[1].revents != 0) {
-            resized = true;
+            early = true;
             while (::read(tty.wake[0], bytes.data(), bytes.size()) > 0) {}
         }
         if (fds[0].revents == 0) continue;
@@ -574,6 +608,8 @@ void Screen::present(const Grid& next) {
     else
         m_state->shown.reset();
 }
+
+void Screen::wake() { wakeInput(); }
 
 void Screen::invalidate() { m_state->shown.reset(); }
 

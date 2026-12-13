@@ -675,6 +675,11 @@ TEST(ScreenInAConsole, ShowsReadsAndResizes) {
     EXPECT_NE(console.output().find("漢"), std::string::npos);
 }
 
+TEST(ScreenInAConsole, WakeEndsARead) {
+    test::PseudoConsole console{child("wake"), 60, 12};
+    EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
+}
+
 TEST(ScreenInAConsole, EndsWithItsWindow) {
     test::PseudoConsole console{child("echo"), 60, 12};
     ASSERT_TRUE(console.waitForOutput("size=60x12;")) << testing::PrintToString(console.output());
