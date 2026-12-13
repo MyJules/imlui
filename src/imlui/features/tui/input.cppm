@@ -52,6 +52,23 @@ private:
     int m_quietFlushes = 0;     ///< flush() calls since the last byte
 };
 
+/// An InputParser on the clock. The terminal's bytes may come in pieces, and only a moment without any tells that no
+/// more follow: a lone ESC is the Escape key then, and until then maybe the start of a mouse report.
+class TimedInput {
+public:
+    using Time = std::chrono::steady_clock::time_point;
+    static constexpr std::chrono::milliseconds quiet{20};
+
+    /// The events of `bytes`, read at `now`; empty: nothing had come.
+    [[nodiscard]] std::vector<Event> take(std::string_view bytes, Time now);
+    /// How long to wait for bytes, at most, before take() is to know that none came: max() while nothing is held back.
+    [[nodiscard]] std::chrono::milliseconds patience(Time now) const;
+
+private:
+    InputParser m_parser;
+    Time m_quietSince; ///< the last byte, or the last flush() since
+};
+
 /// Queues `e` for ImGui: a key as a press and its release, the mouse at its cell's center. ImGui spreads what
 /// contradicts itself (a press and its release) over the next frames, so the app must draw until inputQueued() is
 /// false, and some more to show the result.
@@ -484,6 +501,18 @@ std::vector<Event> InputParser::flush() {
     m_searched = 0;
     m_quietFlushes = 0;
     return events;
+}
+
+std::vector<Event> TimedInput::take(std::string_view bytes, Time now) {
+    if (bytes.empty() && (!m_parser.pending() || now - m_quietSince < quiet)) return {};
+    m_quietSince = now;
+    return bytes.empty() ? m_parser.flush() : m_parser.feed(bytes);
+}
+
+std::chrono::milliseconds TimedInput::patience(Time now) const {
+    if (!m_parser.pending()) return std::chrono::milliseconds::max();
+    return std::max(std::chrono::ceil<std::chrono::milliseconds>(m_quietSince + quiet - now),
+                    std::chrono::milliseconds{0});
 }
 
 void sendToImGui(const Event& e) {

@@ -7,6 +7,7 @@ return ApplicationWindow {
     Column {
         spacing = 16,
         Text { text = bind(demo, "word") },
+        OnTop {},
         TextField { id = "name", label = "Name", width = 160, text = bind(demo, "name") },
         -- Low, where a failure's panel isn't, in the 100 x 40 cells of the test.
         Item { height = 352 },

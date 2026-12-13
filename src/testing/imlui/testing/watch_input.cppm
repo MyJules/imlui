@@ -40,6 +40,26 @@ enum class WatchHotkey {
     Stop, ///< Escape (in the terminal Ctrl+C too): stop the run
 };
 
+/// Tells a press of Space or Enter from the repeats of one held down, when a failure's panel appears: a terminal
+/// doesn't say which is which, and the panel mustn't go before it is seen.
+class NextGuard {
+public:
+    using Time = std::chrono::steady_clock::time_point;
+    /// The panel appeared: presses don't count for a moment, nor after it while they go on as fast as repeats do.
+    void panelAppeared(Time now) { m_until = now + first; }
+    [[nodiscard]] bool counts(Time now) {
+        if (now >= m_until) return true;
+        m_until = std::max(m_until, now + between);
+        return false;
+    }
+    void off() { m_until = Time::min(); }
+
+private:
+    static constexpr std::chrono::milliseconds first{700}; ///< longer than a key is held before it repeats, by default
+    static constexpr std::chrono::milliseconds between{300};
+    Time m_until = Time::min();
+};
+
 /// What the filter keeps from the app.
 enum class WatchInputMode {
     Off,   ///< nothing (not installed, or the run is over)
@@ -61,8 +81,11 @@ void installWatchInput(bool activate);
 void installWatchInput(platform::CharacterWatch& watch);
 /// Removes the filter (the one before it is set again), releases the pointer and forgets the hotkeys.
 void uninstallWatchInput();
+/// Forgets a Next not taken yet: it was meant for what was shown before. In mode Pass, NextGuard says which ones count
+/// from now on.
 void setWatchInputMode(WatchInputMode mode);
-/// The oldest hotkey pressed and not taken yet.
+/// The hotkey pressed and not taken yet: one at most, as more presses of Next ask for nothing more, and Stop replaces
+/// it.
 [[nodiscard]] std::optional<WatchHotkey> takeWatchHotkey();
 /// Keeps the OS pointer at (x, y), window pixels (ImGui's coordinates from the main viewport's corner), while the
 /// window has the focus: confined to the window and moved there when it is elsewhere. Without the focus it is
@@ -84,7 +107,8 @@ bool installed = false;
 SDL_EventFilter previousFilter = nullptr;
 void* previousData = nullptr;
 std::mutex hotkeyMutex;
-std::deque<WatchHotkey> hotkeys; ///< guarded by hotkeyMutex
+std::optional<WatchHotkey> hotkey; ///< guarded by hotkeyMutex
+NextGuard nextGuard;               ///< guarded by hotkeyMutex
 /// The window placeWatchCursor() confined the pointer to (by id: it may be gone by the time it's released), or 0.
 SDL_WindowID grabbedWindow = 0;
 
@@ -97,7 +121,10 @@ SDL_Window* mainWindow() {
 
 void push(WatchHotkey key) {
     const std::scoped_lock lock{hotkeyMutex};
-    if (hotkeys.size() < 16) hotkeys.push_back(key);
+    if (key == WatchHotkey::Stop)
+        hotkey = key;
+    else if (nextGuard.counts(std::chrono::steady_clock::now()) && !hotkey)
+        hotkey = key;
 }
 
 std::optional<WatchHotkey> hotkeyOf(const platform::CharacterInput& input) {
@@ -233,17 +260,23 @@ void uninstallWatchInput() {
         installed = false;
     }
     const std::scoped_lock lock{hotkeyMutex};
-    hotkeys.clear();
+    hotkey.reset();
+    nextGuard.off();
 }
 
-void setWatchInputMode(WatchInputMode m) { mode = m; }
+void setWatchInputMode(WatchInputMode m) {
+    mode = m;
+    const std::scoped_lock lock{hotkeyMutex};
+    if (hotkey == WatchHotkey::Next) hotkey.reset();
+    if (m == WatchInputMode::Pass)
+        nextGuard.panelAppeared(std::chrono::steady_clock::now());
+    else
+        nextGuard.off();
+}
 
 std::optional<WatchHotkey> takeWatchHotkey() {
     const std::scoped_lock lock{hotkeyMutex};
-    if (hotkeys.empty()) return std::nullopt;
-    const WatchHotkey key = hotkeys.front();
-    hotkeys.pop_front();
-    return key;
+    return std::exchange(hotkey, std::nullopt);
 }
 
 void placeWatchCursor(float x, float y) {

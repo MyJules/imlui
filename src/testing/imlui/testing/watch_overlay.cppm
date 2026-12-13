@@ -27,7 +27,8 @@ export namespace imlui::testing {
 ///
 /// Props:   testId, progress ("3/7"), caption (the action), status ("", "passed", "failed"), hint (the hotkeys),
 ///          failure (the message; "" none), pointerVisible, pointerX, pointerY, pressed, targetVisible, targetX,
-///          targetY, targetWidth, targetHeight, cellWidth, cellHeight (a character's size; 0: the window has pixels)
+///          targetY, targetWidth, targetHeight, cellWidth, cellHeight (a character's size; 0: the window has pixels),
+///          shownWidth, shownHeight (in a terminal: how much of the app it shows, from the top left; 0: all)
 /// Signals: onContinue (the failure panel's button)
 class WatchOverlay final : public Element {
 public:
@@ -69,6 +70,10 @@ public:
     void setCellWidth(double v);
     [[nodiscard]] double cellHeight() const { return m_cellHeight; }
     void setCellHeight(double v);
+    [[nodiscard]] double shownWidth() const { return m_shownWidth; }
+    void setShownWidth(double v);
+    [[nodiscard]] double shownHeight() const { return m_shownHeight; }
+    void setShownHeight(double v);
 
 private:
     class Cells; ///< the display as whole character cells
@@ -98,10 +103,16 @@ private:
     double m_targetHeight = 0.0;
     double m_cellWidth = 0.0;
     double m_cellHeight = 0.0;
+    double m_shownWidth = 0.0;
+    double m_shownHeight = 0.0;
     double m_pressedAt = -1.0;   ///< clockTime() of the last press (the ripple), < 0 none
     ImVec2 m_pressPoint{};       ///< where it was
     bool m_panelFocused = false; ///< the failure panel was brought to the front once
 };
+
+/// The part of the foreground draw list's IdxBuffer, first and past its last, that the overlay drew in a terminal in
+/// this ImGui frame; an empty one when it drew nothing.
+[[nodiscard]] std::pair<unsigned, unsigned> overlayIndices();
 
 /// The texts of the caption strip's left side that fit in `width` pixels, `gap` apart, measured by `measure`: each
 /// in order while it fits, the first one that doesn't cut short with "..." (when at least the dots fit), and none after
@@ -140,6 +151,10 @@ constexpr ImU32 panelQuiet = imgui::col32(215, 165, 165);
 constexpr ImU32 buttonText = imgui::col32(30, 0, 0);
 constexpr ImU32 buttonHovered = imgui::col32(255, 150, 150);
 
+/// overlayIndices(), and the ImGui frame they are of.
+std::pair<unsigned, unsigned> drawnIndices{0, 0};
+int drawnFrame = -1;
+
 ImU32 withAlpha(ImU32 color, float alpha) {
     const auto a = static_cast<unsigned>(std::clamp(alpha, 0.0f, 1.0f) * static_cast<float>(color >> imgui::colAlphaShift));
     return (color & ~(0xFFu << imgui::colAlphaShift)) | (a << imgui::colAlphaShift);
@@ -162,10 +177,13 @@ std::string oneLine(std::string s) {
 
 class WatchOverlay::Cells {
 public:
-    Cells(double width, double height)
+    /// Cells of `width` x `height`, as many as the display has, in `shown` of it alone where that isn't 0.
+    Cells(double width, double height, ImVec2 shown)
         : m_dl{ImGui::GetForegroundDrawList()}, m_origin{ImGui::GetMainViewport()->Pos},
           m_size{static_cast<float>(width), static_cast<float>(height)} {
-        const ImVec2 display = ImGui::GetMainViewport()->Size;
+        ImVec2 display = ImGui::GetMainViewport()->Size;
+        if (shown.x > 0.0f) display.x = std::min(display.x, shown.x);
+        if (shown.y > 0.0f) display.y = std::min(display.y, shown.y);
         columns = static_cast<int>(display.x / m_size.x);
         rows = static_cast<int>(display.y / m_size.y);
     }
@@ -257,6 +275,10 @@ void WatchOverlay::declare(TypeBuilder<WatchOverlay>& type) {
         .property("cellWidth", &WatchOverlay::cellWidth, &WatchOverlay::setCellWidth)
         .animatable(false)
         .property("cellHeight", &WatchOverlay::cellHeight, &WatchOverlay::setCellHeight)
+        .animatable(false)
+        .property("shownWidth", &WatchOverlay::shownWidth, &WatchOverlay::setShownWidth)
+        .animatable(false)
+        .property("shownHeight", &WatchOverlay::shownHeight, &WatchOverlay::setShownHeight)
         .animatable(false)
         .signal<>("onContinue")
         .doc("The failure panel's Continue button was clicked.")
@@ -366,8 +388,10 @@ void WatchOverlay::drawFailurePanel(float d) {
 }
 
 void WatchOverlay::renderCells(Frame& frame) {
-    const Cells cells{m_cellWidth, m_cellHeight};
+    const Cells cells{m_cellWidth, m_cellHeight, {static_cast<float>(m_shownWidth), static_cast<float>(m_shownHeight)}};
     if (cells.columns < 1 || cells.rows < 1) return;
+    const auto drawnSoFar = [] { return static_cast<unsigned>(ImGui::GetForegroundDrawList()->IdxBuffer.Size); };
+    const unsigned first = drawnSoFar();
     if (m_targetVisible && m_targetWidth > 0.0 && m_targetHeight > 0.0) drawTargetCells(cells);
     if (m_pointerVisible) drawPointerCell(cells, frame);
     if (!m_failure.empty())
@@ -375,6 +399,8 @@ void WatchOverlay::renderCells(Frame& frame) {
     else
         m_panelFocused = false;
     drawCaptionRow(cells);
+    drawnIndices = {first, drawnSoFar()};
+    drawnFrame = ImGui::GetFrameCount();
 }
 
 void WatchOverlay::drawTargetCells(const Cells& cells) const {
@@ -542,6 +568,12 @@ void WatchOverlay::setTargetWidth(double v) { m_targetWidth = v; }
 void WatchOverlay::setTargetHeight(double v) { m_targetHeight = v; }
 void WatchOverlay::setCellWidth(double v) { m_cellWidth = v; }
 void WatchOverlay::setCellHeight(double v) { m_cellHeight = v; }
+void WatchOverlay::setShownWidth(double v) { m_shownWidth = v; }
+void WatchOverlay::setShownHeight(double v) { m_shownHeight = v; }
+
+std::pair<unsigned, unsigned> overlayIndices() {
+    return drawnFrame == ImGui::GetFrameCount() ? drawnIndices : std::pair{0U, 0U};
+}
 
 std::vector<std::string> fitStrip(const std::vector<std::string>& texts, float width, float gap,
                                   const std::function<float(std::string_view)>& measure) {

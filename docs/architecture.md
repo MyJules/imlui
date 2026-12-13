@@ -2854,7 +2854,8 @@ size of a cell, and a frame's cells as text. With it the runner draws a test's f
 one ([UI tests](ui-tests.md#in-the-terminal)). Through it the tests' watch mode also gets at the real window, whose
 module it can't name: `CharacterScreen::watch` sets a `platform::CharacterWatch`, which `TerminalWindow` asks about each
 input before ImGui gets it (`input`: false keeps it from the app), tells of each frame (`drawn`), and takes the app's
-size from when a test resized it. A watched window doesn't close on Ctrl+C: that is the watch's.
+size from when a test resized it, telling how much of it shows. A watched window doesn't close on Ctrl+C: that is the
+watch's. `CharacterScreen::lastWords` is what the terminal shows if the process dies while its window has it.
 
 `tests/terminal/` checks by link maps that a program with the terminal alone has nothing of SDL, the renderers or
 ImGui's backends for them, and on Windows runs real programs in a pseudo console.
@@ -3451,7 +3452,7 @@ A [backend](#backends) (namespace `imlui::terminal`), on desktops only.
 | `imlui.features.tui.cell_font` | `useCellFonts`: an `ImFontLoader` whose every glyph is one or two cells wide, for every face |
 | `imlui.features.tui.cell_renderer` | `drawCells`: ImGui's draw data into a `Grid` |
 | `imlui.features.tui.screen` | `Screen`: the terminal itself (raw mode, size, reading, `present`, given back however the process ends), `encodeFrame` |
-| `imlui.features.tui.input` | `InputParser` (the terminal's bytes into events), `sendToImGui` |
+| `imlui.features.tui.input` | `InputParser` (the terminal's bytes into events), `TimedInput` (the same on the clock: a lone ESC is the Escape key once 20 ms passed without another byte), `sendToImGui` |
 | `imlui.features.tui.window` | `TerminalWindow`, the Engine's window; `watchTerminal`, who is asked about its input (`CharacterScreen::watch`) |
 | `imlui.features.tui.linked` | The entry, `imlui::terminal::linkedBackend`, with its `characterScreen` for the UI tests |
 

@@ -532,8 +532,11 @@ message cut when the rows are few (the report has all of it).
 
 | Key | |
 |---|---|
-| Space, Enter | With `--step`: performs the next action. After a failure: continues with the next test. |
+| Space, Enter | With `--step`: performs the next action. After a failure: continues with the next test (not in the panel's first moment, nor while the key is still held from before). |
 | Escape | Stops the run: the test in progress is reported `[ STOPPED  ]`, the rest don't run, exit code 1. Closing the window does the same. |
+
+A Lua loop that never yields can't be stopped with Escape or Ctrl+C, as the keys are read between frames: end the
+program (in a terminal on Windows with Ctrl+Break).
 
 **Pacing.** `--slow <ms>` holds each action that long before it runs, its target outlined and the pointer gliding
 there, and leaves a passed test on screen as long. `--slow 0` runs at full speed (a frame per step, as fast as the
@@ -605,14 +608,17 @@ started in. All of the above holds, with these differences:
 - **Input.** The terminal's keys and mouse are kept from the app as a window's are, and given back the same way after a
   failure. Ctrl+C stops the run, as Escape does.
 - **The report comes at the end.** The app's picture is on the terminal while the tests run, so what the runner prints
-  (and the log) waits, and is printed whole once the screen is given back: after the last test, after Escape or Ctrl+C,
-  and when the terminal couldn't be used at all. It waits with the output redirected to a file too. Closing the
-  terminal's window loses it. The exit codes are the same.
+  waits, and is printed whole once the screen is given back: after the last test, after Escape or Ctrl+C, after an
+  exception of the app's C++ code, and when the terminal couldn't be used at all. It waits with the output redirected to
+  a file too. So does the log, of which the last 1000 messages are kept. The exit codes are the same.
+- **A process that dies loses the report** (a crash, `abort()`, `exit()`, Ctrl+Break, its terminal's window closed), and
+  the log that waited: the terminal then shows the name of the test that ran.
 - **The size is the terminal's**, not the 80 x 24 cells of a headless run: `--size` is an error here, and a test that
   counts rows or needs something in view may go differently than headless. Make the terminal 80 x 24 for the same
   picture.
 - **`t:resize`** can't change the terminal's size. The app alone gets the size asked for, until the next test: it is
-  shown from the top left corner, and what doesn't fit in the terminal isn't seen, the caption at its bottom included.
+  shown from the top left corner, and what doesn't fit in the terminal isn't seen. The caption and a failure's panel
+  stay in view.
 - **`t:screen`** reads the app's text, without what the watch mode draws over it. `t:snapshot` is skipped, as in a
   window.
 

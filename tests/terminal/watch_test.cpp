@@ -161,6 +161,20 @@ TEST_F(TerminalWatch, TheCaptionIsTheLastRow) {
     EXPECT_EQ(lines()[23], " [2/9] a form with a long name for ...  type \"a text of two lines...  Esc: stop");
 }
 
+TEST_F(TerminalWatch, TheCaptionAndThePanelStayInThePartOfTheAppThatIsShown) {
+    start(120, 50);
+    const Grid before = app->grid();
+    run("o.shownWidth, o.shownHeight, o.failure = 80 * 8, 24 * 16, 'it failed'");
+    EXPECT_TRUE(lines()[23].starts_with(" [2/9] app_test.lua::the form greets")) << lines()[23];
+    EXPECT_LT(placeOf("Continue (Enter)").second, 23);
+    for (const auto& [x, y] : changedSince(before)) {
+        if (y != 49) EXPECT_TRUE(x < 80 && y < 24) << x << ',' << y;
+    }
+    EXPECT_EQ(lines()[49].find_first_not_of(' '), std::string::npos) << lines()[49]; // it was there
+    run("o.shownWidth, o.shownHeight = 200 * 8, 100 * 16"); // a terminal larger than the app
+    EXPECT_TRUE(lines()[49].starts_with(" [2/9] app_test.lua::the form greets")) << lines()[49];
+}
+
 TEST_F(TerminalWatch, ANarrowCaptionLeavesOutTheHotkeys) {
     start(40, 10);
     EXPECT_EQ(lines()[9], " [2/9] the form greets  click \"Greet\"");

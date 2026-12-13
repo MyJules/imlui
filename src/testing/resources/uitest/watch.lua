@@ -202,6 +202,7 @@ local function show(now)
         overlay.targetWidth, overlay.targetHeight = r.width * s, r.height * s
     end
     overlay.hint = hintFor()
+    overlay.shownWidth, overlay.shownHeight = session.shownWidth, session.shownHeight
     if state == "running" and x then session:placeCursor(x, y) end
 end
 

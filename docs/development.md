@@ -1979,9 +1979,10 @@ instead of `Window::simulateLifecycle`, whose background would stop the frames t
 
 In the terminal `imlui.testing.watch_input` filters through a `platform::CharacterWatch` the session gives the backend
 (`CharacterScreen::watch`) instead of SDL's event filter; a hotkey asks for a frame, as input that is kept makes none.
-The same object hands each frame to a `Snapshots` for `t:screen` (less ImGui's foreground draw list, where the overlay
-is) and holds the size `t:resize` asked for. The runner prints through a `WatchReport`, which keeps the report until the
-Engine, and so the terminal's screen, is gone. `tests/terminal/io_test.cpp` (`WatchedInAConsole`, `WatchedStops`) runs
+The same object hands each frame to a `Snapshots` for `t:screen` (less what the overlay drew in ImGui's foreground draw
+list, `overlayIndices()`) and holds the size `t:resize` asked for and how much of it shows, where the overlay stays.
+The runner prints through a `WatchReport`, which keeps the report until the Engine, and so the terminal's screen, is
+gone. `tests/terminal/io_test.cpp` (`WatchedInAConsole`, `WatchedStops`) runs
 `tests/terminal/watch/` so in a pseudo console.
 
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in

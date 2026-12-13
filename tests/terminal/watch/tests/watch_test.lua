@@ -19,6 +19,8 @@ end)
 
 test("waits", function(t)
     t:frames(1)
+    demo.word = "SLEEP"
+    t:frames(1)
     t:wait(600000)
 end)
 
@@ -34,4 +36,28 @@ test("says its size", function(t)
     expect(rows):eq(40) -- the terminal's
     t:resize(60 * 8, 50 * 16) -- narrower, and taller than it
     expect(select(2, t:screen():gsub("\n", "")) + 1):eq(50)
+end)
+
+test("breaks when larger than the terminal", function(t)
+    t:resize(120 * 8, 50 * 16)
+    expect(demo.clicks):eq(42)
+end)
+
+test("reads what the app draws on top", function(t)
+    t:click("name") -- the overlay's caption says so, in the same draw list
+    local screen = t:screen()
+    expect(screen):contains("on top")
+    expect(screen:find("click", 1, true)):eq(nil)
+    expect(screen:find("1/1", 1, true)):eq(nil)
+end)
+
+test("throws", function(t)
+    t:frames(1)
+    trouble:throwInAFrame()
+    t:frames(10)
+end)
+
+test("dies", function(t)
+    t:frames(1)
+    trouble:abort()
 end)

@@ -32,6 +32,10 @@ export namespace imlui::terminal {
 [[nodiscard]] std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next,
                                       ColorDepth depth = ColorDepth::TrueColor);
 
+/// What is printed when the process dies while a Screen has the terminal (a crash, an exit, its window closed), once
+/// it is given back: copied, 1 KB at most. The Screen's destructor forgets it; empty: nothing. Main thread.
+void setLastWords(std::string_view text);
+
 /// Takes the terminal over: the alternate screen, no echo or line editing, mouse and bracketed paste reports, UTF-8.
 /// The destructor gives it back as it was, and so does an exit by Ctrl+C or a crash, as far as it can be caught.
 /// One at a time.
@@ -226,6 +230,14 @@ int remainingMs(SteadyClock::time_point deadline) {
 std::atomic<bool> taken = false;
 std::terminate_handler previousTerminate = nullptr;
 
+/// setLastWords()'s. Plain memory, as a signal handler reads it, and two of them: it never reads the one being written.
+struct LastWords {
+    std::array<char, 1024> text{};
+    std::size_t size = 0;
+};
+std::array<LastWords, 2> lastWords;
+std::atomic<const LastWords*> currentWords = nullptr;
+
 void giveBack();
 
 [[noreturn]] void onTerminate() {
@@ -267,11 +279,16 @@ bool writeOut(std::string_view bytes) {
     return true;
 }
 
+void writeLastWords() {
+    if (const LastWords* words = currentWords.load()) writeOut({words->text.data(), words->size});
+}
+
 void giveBack() {
     const std::unique_lock lock{consoleMutex,
                                 consoleMutexPatience}; // without it too: better a torn frame than raw mode
     if (!taken.exchange(false)) return;
     writeOut(leaveSequence);                // before the mode, which makes the console read sequences
+    writeLastWords();
     FlushConsoleInputBuffer(console.input); // mouse reports under way would be typed into the shell
     SetConsoleMode(console.output, console.outputMode);
     SetConsoleMode(console.input, console.inputMode);
@@ -450,6 +467,7 @@ void giveBack() {
     if (!taken.exchange(false)) return;
     writeOut(leaveSequence);
     tcsetattr(tty.tty, TCSAFLUSH, &tty.mode); // drops unread input: mouse reports would be typed into the shell
+    if (const LastWords* words = currentWords.load()) writeOut({words->text.data(), words->size});
 }
 
 void onFatalSignal(int number) {
@@ -587,7 +605,19 @@ Screen::Screen() : m_state{std::make_unique<State>()} {
     m_state->size = size();
 }
 
+void setLastWords(std::string_view text) {
+    if (text.empty()) {
+        currentWords = nullptr;
+        return;
+    }
+    LastWords& next = currentWords.load() == lastWords.data() ? lastWords[1] : lastWords[0];
+    next.size = std::min(text.size(), next.text.size());
+    std::ranges::copy(text.substr(0, next.size), next.text.begin());
+    currentWords = &next;
+}
+
 Screen::~Screen() {
+    setLastWords({}); // it ends as it should
     std::set_terminate(previousTerminate);
     releaseTerminal();
 }

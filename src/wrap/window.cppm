@@ -237,6 +237,8 @@ struct CharacterWatch {
     /// The app's size in dp, when it isn't the window's: shown from the top left corner, as much as fits. 0: the
     /// window's.
     int width = 0, height = 0;
+    /// Set by the window before each frame: how much of the app it shows (dp).
+    int shownWidth = 0, shownHeight = 0;
 };
 
 /// What a backend that shows characters has for the UI tests: how it shows a frame drawn without its window, and a way
@@ -251,6 +253,9 @@ struct CharacterScreen {
     std::vector<std::string> (*cells)(int columns, int rows) = nullptr;
     /// Has `watch` watch the window, the open one or the next: until another does, or null. Not owned.
     void (*watch)(CharacterWatch* watch) = nullptr;
+    /// What to print (copied, 1 KB at most) if the process dies while its window has the terminal: a crash, an exit.
+    /// Forgotten when the window closes; empty: nothing.
+    void (*lastWords)(std::string_view text) = nullptr;
 };
 
 /// A backend as its feature gives it to the programs that link it (linkedBackends()).

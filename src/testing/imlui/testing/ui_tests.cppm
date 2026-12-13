@@ -345,7 +345,8 @@ void printSummary(std::ostream& out, std::size_t ran, const std::vector<std::str
 }
 
 /// stdout, for a watched run's report. In the terminal the app's picture is there until the run is over: the report is
-/// kept, and printed when this goes, however the run ended.
+/// kept, and printed when this goes, so after an exception too. A process that dies (a crash) loses it: the terminal's
+/// window then says which test ran (CharacterScreen::lastWords).
 class WatchReport {
 public:
     explicit WatchReport(bool inTerminal) : m_out{inTerminal ? m_kept : std::cout} {}
@@ -371,13 +372,26 @@ TextFrame characterFrame(const platform::CharacterScreen& characters) {
     text.cells = characters.cells(text.columns, text.rows);
     return text;
 }
-/// The same without the watch mode's overlay, which draws in ImGui's foreground list.
-TextFrame characterFrameBelowOverlay(const platform::CharacterScreen& characters) {
-    ImDrawData& data = *ImGui::GetDrawData();
-    const auto all = data.CmdLists;
-    data.CmdLists.find_erase(ImGui::GetForegroundDrawList(ImGui::GetMainViewport()));
+/// The same without what the watch mode's overlay drew in ImGui's foreground list, where the app may draw too.
+TextFrame characterFrameWithoutOverlay(const platform::CharacterScreen& characters) {
+    ImDrawList& list = *ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    const auto [first, last] = overlayIndices();
+    const auto all = list.CmdBuffer;
+    list.CmdBuffer.resize(0);
+    for (const ImDrawCmd& cmd : all) {
+        const auto keep = [&](unsigned from, unsigned to) {
+            if (from >= to) return;
+            ImDrawCmd part = cmd;
+            part.IdxOffset = from;
+            part.ElemCount = to - from;
+            list.CmdBuffer.push_back(part);
+        };
+        const unsigned end = cmd.IdxOffset + cmd.ElemCount;
+        keep(cmd.IdxOffset, std::min(end, first));
+        keep(std::max(cmd.IdxOffset, last), end);
+    }
     TextFrame text = characterFrame(characters);
-    data.CmdLists = all;
+    list.CmdBuffer = all;
     return text;
 }
 
@@ -996,7 +1010,6 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     std::vector<WatchSession::Test> list;
     for (const Test& t : tests)
         list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
-    const platform::CharacterScreen* characters = characterScreen();
     Engine* engine = nullptr; // set while the Engine below runs: the session's `next` sets the next test up on it
     bool warnedLateMount = false; // a later setUp's mount that isn't applied, reported once
     WatchSession session{std::move(list),
@@ -1018,7 +1031,13 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .characters = characters,
                          },
                          {
-                             .started = [&out](const WatchSession::Test& t) { printStarted(out, t.id); },
+                             .started =
+                                 [&out, characters](const WatchSession::Test& t) {
+                                     printStarted(out, t.id);
+                                     if (characters)
+                                         characters->lastWords(std::format(
+                                             "The program ended in the middle of {}: the report is lost.\n", t.id));
+                                 },
                              .finished = [&out](const WatchSession::Test& t, bool passed, const std::string& message,
                                                 int frames) { printFinished(out, t.id, passed, message, frames); },
                              // A new set of the host's singletons for every test, as headless, made as the test's Lua
@@ -1056,10 +1075,11 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .drawn =
                                  [&] {
                                      if (screen && screen->wantsCapture())
-                                         screen->captured(characterFrameBelowOverlay(*characters));
+                                         screen->captured(characterFrameWithoutOverlay(*characters));
                                  },
                          }};
     int windowError = 0;
+    std::string thrown; // by the app's own C++ code, outside a script's call
     if (session.hasTest()) {
         // Listing the tests loaded the app headless; the window's first load starts as a new process's (the driver's
         // reloads clear them for the tests after, HostSettings::reload).
@@ -1099,9 +1119,17 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         window.registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
         window.registerSingleton(std::string{sessionName}, session);
         if (screen) window.registerSingleton(std::string{snapshotsName}, screen);
-        windowError = window.run();
+        try {
+            windowError = window.run();
+        } catch (const std::exception& e) {
+            thrown = e.what();
+            if (thrown.empty()) thrown = "an exception";
+        } catch (...) {
+            thrown = "not a std::exception";
+        }
         engine = nullptr;
     }
+    if (!thrown.empty()) out << "an exception ended the run: " << thrown << '\n';
     if (const WatchSession::Test* t = session.interrupted())
         out << std::format("[ STOPPED  ] {}", t->id) << std::endl;
     const std::vector<std::string>& failed = session.failed();
@@ -1112,6 +1140,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
             << std::endl;
         return 1;
     }
+    if (!thrown.empty()) return 1;
     if (windowError != 0) {
         out << "the window didn't open (see the log)" << std::endl;
         return 1;

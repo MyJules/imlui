@@ -47,10 +47,11 @@ target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
 
 # What the UI tests' --watch draws over the app, in cells.
-imlui_terminal_test(imlui_terminal_watch_tests watch_test.cpp terminal)
-target_link_libraries(imlui_terminal_watch_tests PRIVATE imlui_terminal_harness)
-target_compile_definitions(imlui_terminal_watch_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
-gtest_discover_tests(imlui_terminal_watch_tests DISCOVERY_MODE PRE_TEST)
+imlui_terminal_test(imlui_terminal_watch_overlay_tests watch_test.cpp terminal)
+target_link_libraries(imlui_terminal_watch_overlay_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_watch_overlay_tests
+                           PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+gtest_discover_tests(imlui_terminal_watch_overlay_tests DISCOVERY_MODE PRE_TEST)
 
 # The app's UI tests, as an app has them: the same files in both backends. SNAPSHOTS: also where a build without source
 # folders (clang-ship) runs them.
@@ -64,7 +65,7 @@ imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS tui gui
 
 # UI tests for io_test.cpp to watch (`--watch`) in a pseudo console: not CTests of their own, as some fail on purpose.
 add_executable(imlui_terminal_watch_tests watch/main.cpp)
-target_link_libraries(imlui_terminal_watch_tests PRIVATE imlui_testing)
+target_link_libraries(imlui_terminal_watch_tests PRIVATE imlui_testing ext::imgui)
 imlui_set_skins(imlui_terminal_watch_tests terminal)
 imlui_set_backends(imlui_terminal_watch_tests tui)
 imlui_set_warnings(imlui_terminal_watch_tests)
@@ -86,6 +87,7 @@ if(WIN32) # a Screen for real: a program of its own, which the tests run in a ps
     imlui_set_skins(imlui_terminal_screen_child none)
     imlui_set_warnings(imlui_terminal_screen_child)
     target_link_libraries(imlui_terminal_io_tests PRIVATE imlui_terminal_test_console)
+    target_link_libraries(imlui_terminal_watch_tests PRIVATE imlui_terminal_test_console)
     add_dependencies(imlui_terminal_io_tests imlui_terminal_screen_child imlui_terminal_demo imlui_both_demo
                      imlui_terminal_fluent_demo imlui_terminal_ui_tests imlui_terminal_watch_tests)
     target_compile_definitions(imlui_terminal_io_tests

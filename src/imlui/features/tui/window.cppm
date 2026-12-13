@@ -51,14 +51,12 @@ public:
     void setTitle(const std::string& title) override;
 
 private:
-    /// What nextEvents() waits for when the parser holds back the start of a sequence, which may be the Escape key.
-    static constexpr std::chrono::milliseconds quiet{20};
     /// An animation asks for a frame after every frame, and nothing else paces them (a window's waits for the display).
     static constexpr std::chrono::milliseconds frameInterval{33};
 
     std::mutex m_wakeMutex; ///< wake() against destroy(), which ends the screen
     std::unique_ptr<Screen> m_screen;
-    InputParser m_parser;
+    TimedInput m_input;
     Grid m_grid{80, 24};                 ///< the app's picture
     std::pair<int, int> m_cells{80, 24}; ///< the terminal's size
     std::chrono::steady_clock::time_point m_lastFrame = std::chrono::steady_clock::now();
@@ -250,12 +248,11 @@ bool TerminalWindow::waitEvents(double seconds) {
         wait = milliseconds::max();
     else
         wait = std::max(wait, milliseconds{static_cast<int>(std::max(seconds, 0.0) * 1000.0)});
-    if (m_parser.pending()) wait = std::min(wait, quiet);
+    wait = std::min(wait, m_input.patience(steady_clock::now()));
     bool input = queued;
     try {
         const std::string bytes = m_screen->read(wait);
-        const auto events = bytes.empty() && m_parser.pending() ? m_parser.flush() : m_parser.feed(bytes);
-        for (const Event& event : events) {
+        for (const Event& event : m_input.take(bytes, steady_clock::now())) {
             if (!reachesApp(event)) continue;
             sendToImGui(event);
             input = true;
@@ -281,6 +278,10 @@ void TerminalWindow::beginFrame() {
     ImGuiIO& io = ImGui::GetIO();
     const auto [w, h] = size();
     io.DisplaySize = {static_cast<float>(w), static_cast<float>(h)};
+    if (watched) {
+        watched->shownWidth = std::min(w, m_cells.first * static_cast<int>(cellWidth));
+        watched->shownHeight = std::min(h, m_cells.second * static_cast<int>(cellHeight));
+    }
     const auto now = std::chrono::steady_clock::now();
     io.DeltaTime = std::max(std::chrono::duration<float>(now - std::exchange(m_lastFrame, now)).count(), 1e-4f);
     ImGui::NewFrame();

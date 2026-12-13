@@ -89,6 +89,9 @@ public:
     [[nodiscard]] double height() const { return m_options.height; }
     [[nodiscard]] double cellWidth() const { return m_options.cellWidth; }
     [[nodiscard]] double cellHeight() const { return m_options.cellHeight; }
+    /// How much of the app the terminal shows (dp): less than all of it after resizeTerminal(). 0: all.
+    [[nodiscard]] double shownWidth() const { return static_cast<double>(m_watch.shownWidth); }
+    [[nodiscard]] double shownHeight() const { return static_cast<double>(m_watch.shownHeight); }
     [[nodiscard]] std::string platform() const { return m_options.platform; }
     [[nodiscard]] std::string language() const { return m_options.language; }
 
@@ -108,7 +111,7 @@ public:
     void lateFailure(std::string message);
     /// A new Lua state for the next test is being made (the driver's reload): its setUp runs now (Callbacks::next).
     void scriptReloading() override;
-    /// The oldest hotkey not taken yet: "next", "stop", or "".
+    /// The hotkey not taken yet: "next", "stop", or "".
     std::string takeHotkey();
     /// "block": no real input reaches the app (a test runs); "pass": the mouse does (a failure is shown).
     void setInputMode(std::string mode);
@@ -186,6 +189,8 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .property("height", &WatchSession::height)
         .property("cellWidth", &WatchSession::cellWidth)
         .property("cellHeight", &WatchSession::cellHeight)
+        .property("shownWidth", &WatchSession::shownWidth)
+        .property("shownHeight", &WatchSession::shownHeight)
         .property("platform", &WatchSession::platform)
         .property("language", &WatchSession::language)
         .method("begin", &WatchSession::begin)
@@ -235,6 +240,7 @@ void WatchSession::begin() {
         ImGui::ClearActiveID();
         ImGui::FocusWindow(nullptr);
         ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue(); // a person's click on a failure's app may still wait there
         io.ClearInputKeys();
         io.ClearInputMouse();
         useTestPlatform(); // each test: the window's own opens the browser

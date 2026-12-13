@@ -544,6 +544,35 @@ TEST(InputParser, RandomBytesNeverStick) {
     EXPECT_FALSE(parser.pending());
 }
 
+TEST(TimedInput, AnEscIsTheEscapeKeyOnlyAfterAQuietMoment) {
+    using namespace std::chrono_literals;
+    const TimedInput::Time start{1h};
+    const std::string escapeKey = describe({key(ImGuiKey::ImGuiKey_Escape)});
+
+    // A mouse report cut after its first byte. Asked again at once, as while ImGui has events left: not a key yet.
+    TimedInput input;
+    EXPECT_EQ(input.patience(start), std::chrono::milliseconds::max());
+    EXPECT_TRUE(input.take("\x1b", start).empty());
+    EXPECT_EQ(input.patience(start), 20ms);
+    for (int i = 0; i < 100; ++i)
+        EXPECT_TRUE(input.take("", start + 5ms).empty());
+    EXPECT_EQ(input.patience(start + 5ms), 15ms);
+    EXPECT_EQ(describe(input.take("[<35;1;1M", start + 19ms)), describe({mouse(MouseKind::Move, 0, 0)}));
+    EXPECT_EQ(input.patience(start + 19ms), std::chrono::milliseconds::max());
+
+    // The key: as soon as the moment is over.
+    EXPECT_TRUE(input.take("\x1b", start + 1s).empty());
+    EXPECT_TRUE(input.take("", start + 1s + 19ms).empty());
+    EXPECT_EQ(input.patience(start + 1s + 20ms), 0ms);
+    EXPECT_EQ(describe(input.take("", start + 1s + 20ms)), escapeKey);
+
+    // The end of a paste takes many moments, not many calls.
+    EXPECT_TRUE(input.take("\x1b[200~text", start + 2s).empty());
+    for (int i = 0; i < 1000; ++i)
+        EXPECT_TRUE(input.take("", start + 2s + 25ms).empty());
+    EXPECT_EQ(input.patience(start + 2s + 25ms), 20ms);
+}
+
 // ------------------------------------------------------------------ the events in ImGui
 
 class SendToImGui : public testing::Test {
@@ -877,11 +906,11 @@ std::string watch(std::string_view arguments) {
 
 constexpr std::string_view screenGivenBack = "\x1b[?1049l";
 
-/// What the program printed once it gave the screen back; the console it ran in ended, or will.
-std::string reportOf(test::PseudoConsole& console) {
-    // The console hands on the last lines after the program's end.
-    static_cast<void>(console.waitForOutput(" UI test", std::chrono::seconds{5}));
-    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+/// What the program printed once it gave the screen back, up to a line with `last`: the console hands lines on after
+/// the program's end.
+std::string reportOf(test::PseudoConsole& console, std::string_view last) {
+    EXPECT_TRUE(console.waitForOutput(screenGivenBack));
+    EXPECT_TRUE(console.waitForOutput(last)) << last;
     const std::string output = console.output();
     const std::size_t at = output.find(screenGivenBack);
     return at == std::string::npos ? "no end of the picture in: " + testing::PrintToString(output) : output.substr(at);
@@ -908,10 +937,8 @@ std::optional<unsigned> enterUntilExit(test::PseudoConsole& console) {
 TEST(WatchedInAConsole, ReportsWhenTheScreenIsGivenBack) {
     test::PseudoConsole console{
         std::format("\"{}\" --backend tui --watch --slow 0 --no-pause", IMLUI_TERMINAL_UI_TESTS), 80, 24};
-    ASSERT_TRUE(console.waitForOutput(screenGivenBack, std::chrono::seconds{60}))
-        << testing::PrintToString(console.output());
-    EXPECT_EQ(console.waitForExit(), 0u);
-    const std::string report = reportOf(console);
+    EXPECT_EQ(console.waitForExit(std::chrono::seconds{60}), 0u);
+    const std::string report = reportOf(console, "] 6 tests.");
     const std::string output = console.output();
     EXPECT_EQ(output.substr(0, output.find(screenGivenBack)).find("[ RUN"), std::string::npos);
     std::size_t at = 0;
@@ -930,31 +957,54 @@ TEST(WatchedInAConsole, StepsWhenToldAndTheAppGetsNoneOfThePersonsInput) {
     console.type("xyz\x1b[200~pasted\x1b[201~\t");       // the field has the focus
     console.type("\x1b[<0;5;30M\x1b[<0;5;30m\x1b[<65;5;5M"); // and the mouse
     EXPECT_FALSE(console.waitForExit(std::chrono::milliseconds{500}).has_value());
-    EXPECT_EQ(enterUntilExit(console), 0u) << reportOf(console);
+    EXPECT_EQ(enterUntilExit(console), 0u) << reportOf(console, " ran.");
 }
 
 TEST(WatchedInAConsole, TheTestsOwnInputReachesTheApp) {
     test::PseudoConsole console{watch("--slow 0 --no-pause --filter \"its own\""), 100, 40};
-    EXPECT_EQ(console.waitForExit(), 0u) << reportOf(console);
+    EXPECT_EQ(console.waitForExit(), 0u) << reportOf(console, " ran.");
 }
 
 TEST(WatchedInAConsole, TheTestsRunAtTheTerminalsSize) {
     test::PseudoConsole console{watch("--slow 0 --no-pause --filter \"says its size\""), 100, 40};
-    EXPECT_EQ(console.waitForExit(), 0u) << reportOf(console);
+    EXPECT_EQ(console.waitForExit(), 0u) << reportOf(console, " ran.");
     EXPECT_EQ(test::runWithoutConsole(watch("--size 80x24")), 2u);
+}
+
+TEST(WatchedInAConsole, TheCaptionStaysInViewWhenTheAppIsLarger) {
+    test::PseudoConsole console{watch("--slow 0 --filter \"breaks when larger\""), 80, 24};
+    EXPECT_TRUE(console.waitForOutput("Enter:")) << testing::PrintToString(console.output()); // the caption's keys
+    EXPECT_EQ(enterUntilExit(console), 1u);
+}
+
+TEST(WatchedInAConsole, TheTextIsTheAppsAlone) {
+    test::PseudoConsole console{watch("--slow 0 --no-pause --filter \"on top\""), 100, 40};
+    EXPECT_EQ(console.waitForExit(), 0u) << reportOf(console, " ran.");
+}
+
+TEST(WatchedInAConsole, AnExceptionEndsTheRunWithItsReport) {
+    test::PseudoConsole console{watch("--slow 0 --filter throws"), 100, 40};
+    EXPECT_EQ(console.waitForExit(), 1u);
+    const std::string report = reportOf(console, "didn't run.");
+    EXPECT_NE(report.find("an exception ended the run: thrown on purpose"), std::string::npos) << report;
+    EXPECT_NE(report.find("[ STOPPED  ] watch_test.lua::throws"), std::string::npos) << report;
+}
+
+TEST(WatchedInAConsole, ACrashNamesItsTest) {
+    test::PseudoConsole console{watch("--slow 0 --filter dies"), 100, 40};
+    EXPECT_EQ(console.waitForExit(), 3u);
+    static_cast<void>(reportOf(console, "The program ended in the middle of watch_test.lua::dies"));
 }
 
 class WatchedStops : public testing::TestWithParam<std::pair<const char*, const char*>> {};
 TEST_P(WatchedStops, TheRunAtOnce) {
-    // While the app sleeps: ten minutes, for real.
+    // In a wait of ten minutes, for real.
     test::PseudoConsole console{watch("--slow 0 --max-wait 600000 --filter waits"), 100, 40};
-    ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
-    std::this_thread::sleep_for(std::chrono::milliseconds{300});
+    ASSERT_TRUE(console.waitForOutput("SLEEP")) << testing::PrintToString(console.output());
     console.type(GetParam().second);
     EXPECT_EQ(console.waitForExit(std::chrono::seconds{10}), 1u);
-    const std::string report = reportOf(console);
+    const std::string report = reportOf(console, "Stopped: 1 UI test didn't run.");
     EXPECT_NE(report.find("[ STOPPED  ] watch_test.lua::waits"), std::string::npos) << report;
-    EXPECT_NE(report.find("Stopped: 1 UI test didn't run."), std::string::npos) << report;
 }
 INSTANTIATE_TEST_SUITE_P(Keys, WatchedStops, testing::Values(std::pair{"Escape", "\x1b"}, std::pair{"CtrlC", "\x03"}),
                          [](const auto& key) { return std::string{key.param.first}; });
@@ -965,7 +1015,7 @@ TEST(WatchedInAConsole, AFailureLeavesTheMouseToThePerson) {
     EXPECT_FALSE(console.waitForExit(std::chrono::milliseconds{500}).has_value()); // shown until the person goes on
     EXPECT_TRUE(typeUntil(console, "\x1b[<0;5;30M\x1b[<0;5;30m", "mouse")) << testing::PrintToString(console.output());
     EXPECT_EQ(enterUntilExit(console), 1u);
-    const std::string report = reportOf(console);
+    const std::string report = reportOf(console, "listed below:");
     EXPECT_NE(report.find("expected 42, got 0"), std::string::npos) << report;
     EXPECT_NE(report.find("[  FAILED  ] watch_test.lua::fails"), std::string::npos) << report;
 }

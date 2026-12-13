@@ -11,6 +11,7 @@ import imlui.platform.window;
 import imlui.features.tui.cell_font;
 import imlui.features.tui.cell_renderer;
 import imlui.features.tui.cells;
+import imlui.features.tui.screen;
 import imlui.features.tui.window;
 
 export namespace imlui::terminal {
@@ -20,7 +21,7 @@ export namespace imlui::terminal {
 
 inline constexpr imlui::platform::CharacterScreen characterScreen{
     .cellWidth = cellWidth, .cellHeight = cellHeight, .columns = 80, .rows = 24, .useFonts = &useCellFonts,
-    .cells = &frameCells, .watch = &watchTerminal};
+    .cells = &frameCells, .watch = &watchTerminal, .lastWords = &setLastWords};
 
 inline constexpr imlui::platform::Backend linkedBackend{
     .name = "tui",

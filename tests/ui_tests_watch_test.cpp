@@ -5,11 +5,15 @@
 
 import std;
 
+import imgui;
+import imlui.platform.injected_pointer;
 import imlui.platform.window;
 import imlui.runtime.frame_request;
+import imlui.testing.headless_frame;
 import imlui.testing.ui_tests;
 import imlui.testing.watch_overlay;
 import imlui.testing.watch_input;
+import imlui.testing.watch_session;
 
 using imlui::testing::WatchHotkey;
 
@@ -105,9 +109,11 @@ TEST_F(UiTestsWatchInTerminal, TheHotkeys) {
         imlui::testing::setWatchInputMode(mode);
         EXPECT_EQ(hotkey({.kind = Key, .what = "Escape"}), WatchHotkey::Stop);
         EXPECT_EQ(hotkey({.kind = Key, .what = "C", .ctrl = true}), WatchHotkey::Stop);
-        EXPECT_EQ(hotkey({.kind = Key, .what = "Enter"}), WatchHotkey::Next);
-        EXPECT_EQ(hotkey({.kind = Text, .what = " "}), WatchHotkey::Next);
-        EXPECT_EQ(hotkey({.kind = Text, .what = "   "}), WatchHotkey::Next); // typed in one burst
+        const std::optional<WatchHotkey> next = // not as a failure appears (NextGuard)
+            mode == Mode::Block ? std::optional{WatchHotkey::Next} : std::nullopt;
+        EXPECT_EQ(hotkey({.kind = Key, .what = "Enter"}), next);
+        EXPECT_EQ(hotkey({.kind = Text, .what = " "}), next);
+        EXPECT_EQ(hotkey({.kind = Text, .what = "   "}), next); // typed in one burst
         // The rest of the keyboard is nobody's.
         EXPECT_EQ(hotkey({.kind = Text, .what = "a b"}), std::nullopt);
         EXPECT_EQ(hotkey({.kind = Text, .what = ""}), std::nullopt);
@@ -116,6 +122,57 @@ TEST_F(UiTestsWatchInTerminal, TheHotkeys) {
         EXPECT_EQ(hotkey({.kind = Key, .what = "Enter", .alt = true}), std::nullopt);
         EXPECT_EQ(hotkey({.kind = Key, .what = "F5"}), std::nullopt);
     }
+}
+
+TEST_F(UiTestsWatchInTerminal, StopIsNeverLeftWaiting) {
+    const Input enter{.kind = Input::Kind::Key, .what = "Enter"}, escape{.kind = Input::Kind::Key, .what = "Escape"};
+    for (int i = 0; i < 100; ++i) // Enter held down
+        EXPECT_FALSE(reaches(enter));
+    EXPECT_EQ(imlui::testing::takeWatchHotkey(), WatchHotkey::Next);
+    EXPECT_EQ(imlui::testing::takeWatchHotkey(), std::nullopt); // one, not a hundred
+    for (const Input& input : {enter, enter, escape, enter})
+        EXPECT_FALSE(reaches(input));
+    imlui::testing::setWatchInputMode(Mode::Pass); // nor is it forgotten
+    EXPECT_EQ(imlui::testing::takeWatchHotkey(), WatchHotkey::Stop);
+    EXPECT_EQ(imlui::testing::takeWatchHotkey(), std::nullopt);
+}
+
+TEST_F(UiTestsWatchInTerminal, WhatWasPressedBeforeAFailureOrATestDoesntCountAfter) {
+    for (const Mode mode : {Mode::Pass, Mode::Block}) {
+        EXPECT_FALSE(reaches({.kind = Input::Kind::Key, .what = "Enter"}));
+        imlui::testing::setWatchInputMode(mode);
+        EXPECT_EQ(imlui::testing::takeWatchHotkey(), std::nullopt);
+        imlui::testing::setWatchInputMode(Mode::Block);
+    }
+}
+
+TEST(UiTestsWatch, AHeldKeyDoesntDismissAFailureAsItAppears) {
+    using namespace std::chrono_literals;
+    const imlui::testing::NextGuard::Time start{1h};
+    imlui::testing::NextGuard guard;
+    EXPECT_TRUE(guard.counts(start));
+    guard.panelAppeared(start);
+    EXPECT_FALSE(guard.counts(start + 10ms));
+    for (auto at = 500ms; at < 5s; at += 33ms) // its repeats go on
+        EXPECT_FALSE(guard.counts(start + at));
+    EXPECT_TRUE(guard.counts(start + 5s + 400ms)); // let go, and pressed
+    guard.panelAppeared(start + 10s);
+    EXPECT_TRUE(guard.counts(start + 10s + 800ms));
+}
+
+// The ImGui context stays from test to test, and with it what a person did while a failure was shown.
+TEST(UiTestsWatch, ATestStartsWithoutInputThatStillWaits) {
+    const imlui::testing::HeadlessFrame frame;
+    imlui::platform::CharacterScreen terminal;
+    terminal.watch = [](imlui::platform::CharacterWatch*) {};
+    imlui::testing::WatchSession::Options options;
+    options.characters = &terminal;
+    imlui::testing::WatchSession session{{{.file = "", .id = "a", .name = "a", .loadError = ""}}, options, {}};
+    ImGui::GetIO().AddMousePosEvent(20.0f, 20.0f);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    ASSERT_GT(imlui::platform::imguiQueuedEvents(), 0);
+    session.begin();
+    EXPECT_EQ(imlui::platform::imguiQueuedEvents(), 0);
 }
 
 TEST_F(UiTestsWatchInTerminal, TheMouseReachesTheAppWhileAFailureIsShown) {
