@@ -8,9 +8,9 @@ function(imlui_terminal_demo name)
     imlui_set_hardening(${name})
     imlui_add_resources(${name} app/resources.lua NAME terminal_demo)
 endfunction()
-imlui_terminal_demo(imlui_terminal_demo SKINS terminal FEATURES terminal)
-imlui_terminal_demo(imlui_both_demo SKINS material terminal FEATURES window terminal)
-imlui_terminal_demo(imlui_terminal_fluent_demo SKINS fluent FEATURES terminal) # without the terminal's own skin
+imlui_terminal_demo(imlui_terminal_demo BACKENDS terminal SKINS terminal)
+imlui_terminal_demo(imlui_both_demo BACKENDS window terminal SKINS material terminal)
+imlui_terminal_demo(imlui_terminal_fluent_demo BACKENDS terminal SKINS fluent) # without the terminal's own skin
 
 # ---- the app without a terminal: the pictures and the skin's tests
 add_library(imlui_terminal_harness STATIC)
@@ -21,7 +21,8 @@ imlui_set_warnings(imlui_terminal_harness)
 add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
-imlui_set_features(imlui_terminal_dump terminal table calendar colorpicker)
+imlui_set_backends(imlui_terminal_dump terminal)
+imlui_set_features(imlui_terminal_dump table calendar colorpicker)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
@@ -30,7 +31,8 @@ function(imlui_terminal_test name source skin)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE imlui_feature_terminal imlui_testing ext::imgui ext::gtest_main)
     imlui_set_skins(${name} ${skin})
-    imlui_set_features(${name} terminal ${ARGN})
+    imlui_set_backends(${name} terminal)
+    imlui_set_features(${name} ${ARGN})
     imlui_set_warnings(${name})
 endfunction()
 

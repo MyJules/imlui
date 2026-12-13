@@ -442,7 +442,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_backend = linkedBackend(m_config.backend);
     if (!m_backend && !m_config.backend.empty()) {
         m_backend = linkedBackend();
-        log::warn("backend '{}' isn't linked in this program (FEATURES {})", m_config.backend, m_config.backend);
+        log::warn("backend '{}' isn't linked in this program (BACKENDS {})", m_config.backend, m_config.backend);
     }
     if (m_backend) {
         m_window = m_backend->makeWindow();
@@ -518,7 +518,7 @@ void Engine::requestQuit() { m_quit = true; }
 void Engine::requestReload() { m_reload = true; }
 void Engine::requestFreshReload() { m_reload = m_reloadFresh = true; }
 platform::Window& Engine::window() {
-    if (!m_window) throw std::logic_error{"imlui: this program links no backend (FEATURES window or terminal)"};
+    if (!m_window) throw std::logic_error{"imlui: this program links no backend (BACKENDS window or terminal)"};
     return *m_window;
 }
 

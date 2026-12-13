@@ -462,7 +462,7 @@ with its skin and without a terminal. The actions, the queries and `expect` work
 so the cells don't show in the tests.
 
 ```cmake
-imlui_add_app(my_tool main.cpp SKINS material terminal FEATURES window terminal)
+imlui_add_app(my_tool main.cpp BACKENDS window terminal SKINS material terminal)
 add_executable(my_tool_tests tests/ui/main.cpp)
 imlui_add_resources(my_tool_tests src/resources/resources.lua NAME my_tool)
 imlui_add_resources(my_tool_tests tests/ui/resources.lua NAME my_tool_tests)

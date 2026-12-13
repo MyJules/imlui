@@ -15,12 +15,11 @@ macOS.
 
 ## Making one
 
-The terminal is a [backend](features.md#backends), an optional feature, with a skin of its own. Nothing else in the app
-is different:
+The terminal is a [backend](features.md#backends) with a skin of its own. Nothing else in the app is different:
 
 ```cmake
-imlui_add_app(my_tool main.cpp SKINS terminal FEATURES terminal)                  # the terminal alone
-imlui_add_app(my_app main.cpp SKINS material terminal FEATURES window terminal)   # both
+imlui_add_app(my_tool main.cpp BACKENDS terminal SKINS terminal)                  # the terminal alone
+imlui_add_app(my_app main.cpp BACKENDS window terminal SKINS material terminal)   # both
 ```
 
 An app with both starts in the first one named; `my_app --backend terminal`, `IMLUI_BACKEND=terminal` or

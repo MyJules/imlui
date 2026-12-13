@@ -24,7 +24,7 @@
 #     already chosen, no target <app-target>, an app that chose no skins, one that chose `none`, or APPs in a
 #     cycle.
 #
-#     APP takes the app's features (its IMLUI_FEATURES) too, when it names them (imlui_set_features), before this call
+#     APP takes the app's backends and its features (its IMLUI_BACKENDS, IMLUI_FEATURES) too, when it names them (imlui_set_features), before this call
 #     or after it.
 #
 #     FEATURES <feature>...: the features <target> links (imlui_set_features, cmake/ImluiFeatures.cmake), as
@@ -40,9 +40,9 @@
 #     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
 #     with SKINS, or when the skins aren't chosen yet (an error otherwise, `ICONS` alone included).
 #
-#     BACKENDS <backend>...: what the CTests run the app in, of the backends its FEATURES name: `window`, `terminal` (the
-#     same tests, in the terminal's cells and its skin; docs/ui-tests.md, "In the terminal"). Each test is a CTest in
-#     each, named `<target>/<backend>/<id>` when there are several. Without it, the first one FEATURES name.
+#     BACKENDS <backend>...: what the CTests run the app in, of the backends the app has: `window`, `terminal` (the same
+#     tests, in the terminal's cells and its skin; docs/ui-tests.md, "In the terminal"). Each test is a CTest in each, named
+#     `<target>/<backend>/<id>` when there are several. Without it, the first one the app has. Without APP, they are the backends <target> links too (imlui_set_backends), unless it chose them before.
 #
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
 #     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source
@@ -111,6 +111,10 @@ function(imlui_add_ui_tests target)
                                 "them; give one or the other")
         endif()
         _imlui_skins_from_app(${target} ${arg_APP})
+    endif()
+    get_target_property(backends_chosen ${target} IMLUI_BACKENDS)
+    if(NOT DEFINED arg_APP AND arg_BACKENDS AND NOT backends_chosen)
+        imlui_set_backends(${target} ${arg_BACKENDS})
     endif()
     # Its features: FEATURES (not with APP, which takes the app's), else those chosen before, else none.
     get_target_property(features_chosen ${target} IMLUI_FEATURES_CHOSEN)

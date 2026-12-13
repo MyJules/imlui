@@ -463,7 +463,7 @@ PLATFORMS = {}
 ---@type Platform
 platform = "windows"
 
----Whether the app runs in the terminal it was started in (the program's FEATURES), not in a window. Fixed for the
+---Whether the app runs in the terminal it was started in (the program's BACKENDS), not in a window. Fixed for the
 ---process; a plain field, so a test can set it before building a UI.
 ---@type boolean
 inTerminal = false

@@ -185,12 +185,19 @@ set(cmake_skins_cases
     "error_none_ui_tests|imlui_add_ui_tests(app_tests): SKINS none is only for a program that draws no UI"
     "error_skin_named_none|imlui_add_skin(none): the name must be"
     "error_feature_permission|PERMISSIONS beeps is the delta feature's: add it to FEATURES (FEATURES delta)"
-    "features_listed|ok:imlui: app links the features: charts. Also available (FEATURES <name>, docs/features.md): \
+    "features_listed|ok:imlui: app (window) links the features: charts. Also available (FEATURES <name>, docs/features.md): \
 calendar picking dates|imlui: app_tests"
     "feature_check|"
     "feature_check_cross|"
     "error_feature_name_taken|imlui_add_feature(more): NAMES Plot is the charts feature's already"
     "feature_option|"
+    "backends|ok:imlui: app (window, terminal) links the features: none|without its skin"
+    "backend_skin_missing|ok:imlui_add_app(app): BACKENDS terminal without its skin: the app will look rough there. \
+Add terminal to its SKINS."
+    "error_backends_missing|imlui_add_app(app): no BACKENDS: say what the app is shown in, e.g. BACKENDS window"
+    "error_backend_unknown|imlui_add_app(app): no backend 'browser'."
+    "error_backend_in_features|imlui_add_app(app): 'terminal' is what the app is shown in, not a feature: name it in \
+BACKENDS"
     "error_option_without_feature|app: audio formats wav without the audio feature: add audio to its FEATURES"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")

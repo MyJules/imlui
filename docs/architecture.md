@@ -2820,8 +2820,8 @@ one the program links and knows no other. The core itself has no SDL.
 - **A backend is a feature** declared with `BACKEND` (`imlui_feature(window BACKEND ...)`). Its entry is a
   `platform::Backend` (`linkedBackend` rather than `linkedFeature`): its name, what makes its window, and the design it
   draws with unless the theme names one that is linked (the terminal's: `terminal`).
-- **A program's backends** are its `FEATURES` that are backends, `window` when it names none, in the order named. The
-  build generates them as `linkedBackends()` (`imlui.features.linked`), apart from `linkedFeatures()`: a backend has no
+- **A program's backends** are those `imlui_add_app`'s `BACKENDS` (or `imlui_set_backends`) names, in that order; a
+  target made with `add_executable` that names none has `window`. The build generates them as `linkedBackends()` (`imlui.features.linked`), apart from `linkedFeatures()`: a backend has no
   Lua names, and `features()` doesn't list it. A program with `SKINS none` draws no UI and gets none.
 - **`window`** (`src/imlui/features/window/`) is `platform::SdlWindow` (`imlui.platform.sdl_window`), with the
   renderers, the window's icon and hit test, the drops and the on-screen keyboard. What these sections say about the

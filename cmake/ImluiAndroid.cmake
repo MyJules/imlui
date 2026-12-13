@@ -3,6 +3,7 @@
 # finds and the targets it adds are documented in docs/getting-started.md ("src/CMakeLists.txt", "Android", "Web"):
 #
 #   imlui_add_app(<target> <source>...
+#                 BACKENDS window|terminal...
 #                 SKINS <skin>... [ICONS <pack>...] [FEATURES <feature>...] [AUDIO_FORMATS <format>...]
 #                 [PERMISSIONS <name>...]
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
@@ -11,8 +12,8 @@
 #                 [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
-#     <target> links imlui::imlui and chooses its skins, packs, features and their options (cmake/ImluiSkins.cmake,
-#     cmake/ImluiFeatures.cmake): an executable on the desktop; on Android libmain.so (exporting `main` and SDL's
+#     <target> links imlui::imlui and chooses what it is shown in, its skins, packs, features and their options
+#     (cmake/ImluiSkins.cmake, cmake/ImluiFeatures.cmake): an executable on the desktop; on Android libmain.so (exporting `main` and SDL's
 #     JNI_OnLoad only, android/libmain.map) and the targets <target>_apk, <target>_run, <target>_logcat (and with
 #     IMLUI_ANDROID_ABI_BUILDS <target>_multi_apk, <target>_multi_run); on the web the folder to publish
 #     (cmake/ImluiWeb.cmake). Every option is checked on every platform. The SDK and the JDK (ANDROID_HOME, JAVA_HOME,
@@ -39,7 +40,7 @@ function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
     cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}"
-                          "JAVA_SOURCES;PERMISSIONS;SKINS;ICONS;FEATURES;AUDIO_FORMATS")
+                          "JAVA_SOURCES;PERMISSIONS;BACKENDS;SKINS;ICONS;FEATURES;AUDIO_FORMATS")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -74,6 +75,8 @@ function(imlui_add_app target)
         cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
         list(APPEND java_sources ${file})
     endforeach()
+    # BACKENDS: required, so a CMakeLists.txt says what kind of app it makes. Checked now.
+    _imlui_resolve_backends(backends "${caller}" "${arg_BACKENDS}")
     # SKINS: given, else the build's IMLUI_SKINS; none at all is an error. Checked now.
     if(arg_SKINS)
         set(skins "${arg_SKINS}")
@@ -81,6 +84,7 @@ function(imlui_add_app target)
         set(skins "${IMLUI_SKINS}")
     endif()
     _imlui_resolve_skins(skins "${caller}" ${target} "${skins}")
+    _imlui_check_backend_skins("${caller}" "${backends}" "${skins}")
     # ICONS: given (`ICONS ""` and `ICONS` alone mean none besides the skins'), else the build's IMLUI_ICONS. Checked
     # now.
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
@@ -120,6 +124,7 @@ function(imlui_add_app target)
     if(arg_AUDIO_FORMATS)
         imlui_set_audio_formats(${target} ${arg_AUDIO_FORMATS})
     endif()
+    imlui_set_backends(${target} ${backends})
     imlui_set_features(${target} ${features})
     imlui_set_skins(${target} ${skins} ICONS ${icons})
     _imlui_app_declare_permissions(${target} "${permissions}")
@@ -142,6 +147,15 @@ function(imlui_add_app target)
             endif()
             _imlui_setup_web_app(${target} "${title}" ${icon} ${arg_PWA} "${arg_BACKGROUND}")
         elseif(WIN32)
+            # A window alone needs no console, which Windows opens for a program of the console kind started from Explorer.
+            # A build that reads its files from the source tree keeps it: the log shows there. main() stays a plain
+            # main(), so the entry point is the C runtime's console one.
+            if(backends STREQUAL "window" AND NOT IMLUI_DEV_PATHS)
+                set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE TRUE)
+                if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+                    target_link_options(${target} PRIVATE "LINKER:/ENTRY:mainCRTStartup")
+                endif()
+            endif()
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
             # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.
             if(DEFINED arg_ICON)

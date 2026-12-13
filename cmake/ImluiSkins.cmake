@@ -415,7 +415,7 @@ function(_imlui_skins_hint out target)
     get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
     list(JOIN declared ", " known)
     string(CONCAT hint "Every program that links imlui names the skins it draws with, the first being its default "
-                       "design: imlui_add_app(${target} <sources> ... SKINS material), or after add_executable "
+                       "design: imlui_add_app(${target} <sources> BACKENDS window SKINS material), or after add_executable "
                        "imlui_set_skins(${target} material) (skins declared: ${known}; docs/getting-started.md); "
                        "an app's UI tests take the app's with imlui_add_ui_tests(${target} APP <app>), and a program "
                        "that draws no UI chooses imlui_set_skins(${target} none)")
@@ -694,9 +694,9 @@ function(_imlui_take_app_skins target)
     _imlui_set_skins(${target} "${caller}" ${binary_dir} "${skins}" "${icons}")
 endfunction()
 
-# <target> takes <app>'s features and feature options (their properties: ImluiFeatures.cmake).
+# <target> takes <app>'s backends, features and feature options (their properties: ImluiFeatures.cmake).
 function(_imlui_copy_choice target app)
-    foreach(property IN ITEMS IMLUI_FEATURES_CHOSEN IMLUI_FEATURES _IMLUI_FEATURE_OPTIONS)
+    foreach(property IN ITEMS IMLUI_BACKENDS IMLUI_FEATURES_CHOSEN IMLUI_FEATURES _IMLUI_FEATURE_OPTIONS)
         get_target_property(value ${app} ${property})
         if(value)
             set_target_properties(${target} PROPERTIES ${property} "${value}")

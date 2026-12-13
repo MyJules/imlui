@@ -9,8 +9,8 @@
 #       features it builds on (a program that names it links them too). NAMES: its Lua names, the "isn't linked" stubs
 #       elsewhere. CONTROLS: elements a skin draws (its tests run the skin test kit). DESCRIPTION: one line for the
 #       configure's list and the docs. BACKEND: it is what the app is shown in (window, terminal): its
-#       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends().
-#       A program that names no backend links `window`.
+#       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends(). A program
+#       chooses it with BACKENDS (imlui_set_backends), not FEATURES. One with a skin of its own has that skin's name.
 #   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
@@ -29,6 +29,10 @@
 #   imlui_set_features(<target> [<feature>...])
 #       Program <target>'s features (their DEPENDS before them); the configure prints the list, and the others with
 #       their DESCRIPTION the first time. A name not declared is an error listing those that are.
+#   imlui_set_backends(<target> <backend>...)
+#       What program <target> is shown in, the first one unless it is started with another (`--backend <name>`):
+#       imlui_add_app's BACKENDS, which is required there. A program made with add_executable that doesn't call it has
+#       `window`.
 #
 # The check of an app's scripts: for each resource manifest an app's program adds, a build step after the program is
 # linked (ImluiFeatureCheck.cmake) warns at the first use in a script of a name of a feature the program doesn't link,
@@ -309,11 +313,14 @@ endfunction()
 
 # The declared features <names> with their dependencies (each once, a dependency before what depends on it), in <out>.
 function(_imlui_resolve_features out caller names)
-    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    _imlui_split_backends(backends declared)
     set(resolved "")
     foreach(name IN LISTS names)
         if(name STREQUAL "")
             continue()
+        elseif(name IN_LIST backends OR name MATCHES "^(window|terminal)$")
+            message(FATAL_ERROR "${caller}: '${name}' is what the app is shown in, not a feature: name it in BACKENDS "
+                                "(imlui_add_app(<target> ... BACKENDS ${name}), or imlui_set_backends(<target> ${name}))")
         elseif(NOT name IN_LIST declared)
             _imlui_closest_feature(closest ${name})
             set(hint "")
@@ -327,6 +334,68 @@ function(_imlui_resolve_features out caller names)
         _imlui_feature_with_depends(resolved ${name} "${resolved}")
     endforeach()
     set(${out} ${resolved} PARENT_SCOPE)
+endfunction()
+
+# The declared backends in <backends_out>, the other declared features in <features_out>.
+function(_imlui_split_backends backends_out features_out)
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(backends "")
+    set(features "")
+    foreach(name IN LISTS declared)
+        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${name})
+        if(backend)
+            list(APPEND backends ${name})
+        else()
+            list(APPEND features ${name})
+        endif()
+    endforeach()
+    set(${backends_out} "${backends}" PARENT_SCOPE)
+    set(${features_out} "${features}" PARENT_SCOPE)
+endfunction()
+
+# The backends <names> of a program, each once, in <out>; none at all is an error. `terminal` beside another one is left
+# out where there are no terminals (a phone, a browser), so one CMakeLists.txt serves every platform.
+function(_imlui_resolve_backends out caller names)
+    _imlui_split_backends(declared features)
+    _imlui_feature_list(known "${declared}")
+    set(resolved "")
+    set(unavailable "")
+    foreach(name IN LISTS names)
+        if(name IN_LIST declared)
+            list(APPEND resolved ${name})
+        elseif(name STREQUAL "terminal" AND (ANDROID OR EMSCRIPTEN OR IOS))
+            set(unavailable ${name})
+        elseif(NOT name STREQUAL "")
+            message(FATAL_ERROR "${caller}: no backend '${name}'. BACKENDS is what the app is shown in "
+                                "(docs/features.md):${known}")
+        endif()
+    endforeach()
+    if(NOT resolved AND unavailable)
+        message(FATAL_ERROR "${caller}: BACKENDS ${unavailable}, but there is no terminal on this platform: build it for "
+                            "a desktop, or name window too (BACKENDS window terminal)")
+    elseif(NOT resolved)
+        message(FATAL_ERROR "${caller}: no BACKENDS: say what the app is shown in, e.g. BACKENDS window, or several, the "
+                            "first one the one it starts in (docs/features.md):${known}")
+    endif()
+    list(REMOVE_DUPLICATES resolved)
+    set(${out} ${resolved} PARENT_SCOPE)
+endfunction()
+
+# Warns about a backend of <backends> whose own skin (the one of its name) isn't in <skins>, nor built on by one of them.
+# Not in imlui's own build, which tests that case.
+function(_imlui_check_backend_skins caller backends skins)
+    get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+    set(chains "")
+    foreach(skin IN LISTS skins)
+        _imlui_skin_chain(chain ${skin})
+        list(APPEND chains ${chain})
+    endforeach()
+    foreach(backend IN LISTS backends)
+        if(backend IN_LIST declared AND NOT backend IN_LIST chains AND NOT PROJECT_NAME STREQUAL "imlui")
+            message(WARNING "${caller}: BACKENDS ${backend} without its skin: the app will look rough there. Add "
+                            "${backend} to its SKINS.")
+        endif()
+    endforeach()
 endfunction()
 
 # <list> with <name> appended after its dependencies (declared before it, so there is no cycle), in <out>.
@@ -404,7 +473,12 @@ function(_imlui_report_features target names)
     if(NOT linked)
         set(linked "none (the core alone)")
     endif()
-    get_property(others GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    _imlui_split_backends(backends others)
+    get_target_property(backends ${target} IMLUI_BACKENDS)
+    if(backends)
+        list(JOIN backends ", " backends)
+        string(APPEND target " (${backends})")
+    endif()
     if(names)
         list(REMOVE_ITEM others ${names})
     endif()
@@ -436,36 +510,43 @@ function(imlui_set_features target)
     _imlui_update_program(${target})
 endfunction()
 
-# <features> with the backend a program that names none gets, `window`, before them, in <out>.
-function(_imlui_with_backend out features)
-    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
-    set(needed ON)
-    foreach(feature IN LISTS features)
-        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
-        if(backend)
-            set(needed OFF)
-        endif()
-    endforeach()
-    if(needed AND "window" IN_LIST declared)
-        list(PREPEND features window)
+function(imlui_set_backends target)
+    set(caller "imlui_set_backends(${target})")
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "${caller}: no such target")
     endif()
-    set(${out} ${features} PARENT_SCOPE)
+    _imlui_check_program(${target} "${caller}" "backends")
+    get_target_property(chosen ${target} IMLUI_BACKENDS)
+    if(chosen)
+        message(FATAL_ERROR "${caller}: its backends are already chosen (imlui_add_app's BACKENDS, imlui_add_ui_tests, "
+                            "or an earlier imlui_set_backends)")
+    endif()
+    _imlui_resolve_backends(names "${caller}" "${ARGN}")
+    set_target_properties(${target} PROPERTIES IMLUI_BACKENDS "${names}")
+    _imlui_update_program(${target})
 endfunction()
 
-# The units of program <target>'s features in <folder> (_imlui_update_program): imlui_features.cpp (linkedFeatures();
+# The units of program <target>'s features and backends (`window` when it chose none) in <folder>
+# (_imlui_update_program): imlui_features.cpp (linkedFeatures(); linkedBackends();
 # linkedLooks(), the features' looks for its skins and the skins they build on; linkedSkinBases(), those skins' BASEs),
 # one per option of a feature it links (imlui_<feature>_<option>.cpp), and the build's declared names; their files in
 # <sources_out>, their targets in <targets_out>.
 function(_imlui_feature_units target folder targets_out sources_out)
     get_target_property(features ${target} IMLUI_FEATURES)
     get_target_property(skins ${target} IMLUI_SKINS)
+    get_target_property(backends ${target} IMLUI_BACKENDS)
     if(NOT features)
         set(features "")
     endif()
+    _imlui_split_backends(declared_backends declared_features)
     if(skins STREQUAL "none")
         set(skins "") # a program that draws no UI: no backend to draw it in either
-    else()
-        _imlui_with_backend(features "${features}")
+        set(backends "")
+    elseif(NOT backends)
+        set(backends "")
+        if("window" IN_LIST declared_backends)
+            set(backends window)
+        endif()
     endif()
     set(chains "")
     set(base_entries "")
@@ -484,18 +565,7 @@ function(_imlui_feature_units target folder targets_out sources_out)
     set(imports "")
     set(entries "")
     set(targets "")
-    set(backends "")
-    foreach(feature IN LISTS features)
-        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
-        if(backend)
-            list(APPEND backends ${feature})
-        endif()
-    endforeach()
-    set(extras ${features})
-    if(backends)
-        list(REMOVE_ITEM extras ${backends})
-    endif()
-    _imlui_addon_entries(_IMLUI_FEATURE "${extras}" imports entries targets)
+    _imlui_addon_entries(_IMLUI_FEATURE "${features}" imports entries targets)
     set(backend_entries "")
     _imlui_addon_entries(_IMLUI_FEATURE "${backends}" imports backend_entries targets)
     set(look_entries "")
@@ -517,6 +587,13 @@ function(_imlui_feature_units target folder targets_out sources_out)
     _imlui_span_function(functions linkedLooks LinkedLook looks ${look_entries})
     _imlui_span_function(functions linkedSkinBases LinkedSkinBase bases ${base_entries})
     list(JOIN features ", " listed)
+    if(NOT listed)
+        set(listed "none")
+    endif()
+    list(JOIN backends ", " shown_in)
+    if(shown_in)
+        string(APPEND listed "; shown in ${shown_in}")
+    endif()
     _imlui_write_unit(${folder}/imlui_features.cpp "the features ${target} links (${listed})" imlui.features.linked
                       imlui "${imports}" "${functions}")
     _imlui_feature_names_source(names_source)

@@ -2675,7 +2675,7 @@ inline constexpr imlui::LinkedSkin linkedSkin{.name = "flat", .add = &addSkin, .
 # and its feature looks inherited). ICONS: the icon pack its design names (Design::iconPack), linked with the skin.
 imlui_skin(flat DIR skins/flat ICONS material BASE material)
 
-imlui_add_app(my_app main.cpp SKINS flat fluent) # flat first: the app's default design
+imlui_add_app(my_app main.cpp BACKENDS window SKINS flat fluent) # flat first: the app's default design
 imlui_add_ui_tests(my_app_uitests APP my_app) # its UI tests draw with the same skins
 ```
 
@@ -2786,7 +2786,7 @@ inline constexpr imlui::LinkedIconPack mineIcons{.name = "mine", .pack = &minePa
 # imlui.embedded.imlui_icons_mine) and resources.lua (the font, codepoints, license).
 imlui_icon_pack(mine DIR icons/mine MODULE example.icons.mine.linked ENTRY example::mineIcons)
 
-imlui_add_app(my_app main.cpp SKINS fluent ICONS mine) # Fluent's pack, then this one
+imlui_add_app(my_app main.cpp BACKENDS window SKINS fluent ICONS mine) # Fluent's pack, then this one
 ```
 
 Its defaults are the target `imlui_icons_<name>`, the module `<name>.icons` and the entry `::<name>::linkedIconPack`
@@ -2822,7 +2822,7 @@ target_link_libraries(imlui_feature_sensors_core PRIVATE some_os_library)
 imlui_feature_permission(sensors sensors MANIFEST [[<uses-permission android:name="android.permission.BODY_SENSORS" />]])
 imlui_feature_android(sensors JAVA android/java CLASS org.example.sensors.SensorsFeature)
 
-imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notifications too
+imlui_add_app(my_app main.cpp BACKENDS window SKINS material FEATURES sensors) # links notifications too
 ```
 
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
@@ -2833,7 +2833,8 @@ built some other way. The files are embedded as `imlui.embedded.imlui_feature_<n
 `imlui_feature_<name>.pak`).
 
 A feature declared with `BACKEND` is what an app is shown in: its entry is a `platform::Backend`,
-`::<name>::linkedBackend`, instead ([Backends](architecture.md#backends)).
+`::<name>::linkedBackend`, instead ([Backends](architecture.md#backends)). Programs name it in `BACKENDS`, not in
+`FEATURES`.
 
 **The entry** is an `imlui::LinkedFeature` (module `imlui.features.linked`, in `import imlui;`): what the core calls,
 and only through it. Every member but `name` may be left null or empty (list them all: imlui's warning flags want

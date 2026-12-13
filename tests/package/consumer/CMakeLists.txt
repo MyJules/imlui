@@ -101,7 +101,8 @@ endif()
 # others raise; `notifications` is the notifications feature's, so FEATURES names it (the installed feature, with its
 # permission and Lua names as imluiAddons.cmake declares them). `audio` with AUDIO_FORMATS wav: the program's generated
 # formats unit against the installed feature's module. PWA and BACKGROUND only matter in a web build.
-imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png SKINS material fluent
+imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png
+              BACKENDS window SKINS material fluent
               FEATURES notifications audio AUDIO_FORMATS wav PERMISSIONS camera notifications PWA
               BACKGROUND "#101418")
 if(IMLUI_CONSUMER_OWN_DEPS)
@@ -128,7 +129,7 @@ imlui_set_skins(consumer_fluent fluent)
 
 # The same app for the terminal (on desktops): the backend, with its skin, which is built on one the app doesn't choose.
 if(NOT ANDROID AND NOT EMSCRIPTEN)
-    imlui_add_app(consumer_terminal main.cpp SKINS terminal FEATURES terminal)
+    imlui_add_app(consumer_terminal main.cpp BACKENDS terminal SKINS terminal)
     imlui_add_resources(consumer_terminal src/resources/resources.lua NAME consumer)
 endif()
 
