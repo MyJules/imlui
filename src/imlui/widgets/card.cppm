@@ -103,7 +103,8 @@ bool beginCard(const char* id, const CardStyle& style, float width, float paddin
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.rounding);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, style.borderSize);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(padding), verticalPadding(padding)});
-    ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding;
+    // Flattened: Tab and the arrows go on to what is in the card, which isn't a stop of its own to enter with Enter.
+    ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened;
     if (height <= 0) cf |= ImGuiChildFlags_AutoResizeY;
     if (style.borderSize > 0) cf |= ImGuiChildFlags_Borders;
     // Not a scrolling container: no scrollbar, and the wheel goes to the view the card is in (content taller than a

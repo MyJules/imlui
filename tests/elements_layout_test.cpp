@@ -1636,6 +1636,16 @@ TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// It ends where its container does, not at the window's edge: what a Row has beside it stays in view.
+TEST_F(LayoutTest, TreeNodeKeepsToItsContainer) {
+    run(R"(
+        start = Probe { w = 10, h = 20, intrinsic = true }
+        beside = Probe { w = 50, h = 20, intrinsic = true }
+        root = Row { width = 300, spacing = 0, start, Column { width = -1, TreeNode { "Files" } }, beside })");
+    m_h.renderFrames("root", 4);
+    EXPECT_FLOAT_EQ(probe("beside").pos().x - probe("start").pos().x, 250.0f);
+}
+
 } // namespace
 
 // ------------------------------------------------------------ Sizes

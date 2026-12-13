@@ -21,26 +21,27 @@ imlui_set_warnings(imlui_terminal_harness)
 add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
-imlui_set_features(imlui_terminal_dump terminal)
+imlui_set_features(imlui_terminal_dump terminal table calendar colorpicker)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
-# A test program of the backend's modules: <name> <source> <skin or none>
+# A test program of the backend's modules: <name> <source> <skin or none> [<feature>...]
 function(imlui_terminal_test name source skin)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE imlui_feature_terminal imlui_testing ext::imgui ext::gtest_main)
     imlui_set_skins(${name} ${skin})
-    imlui_set_features(${name} terminal)
+    imlui_set_features(${name} terminal ${ARGN})
     imlui_set_warnings(${name})
 endfunction()
 
 imlui_terminal_test(imlui_terminal_cells_tests cells_test.cpp material)
 gtest_discover_tests(imlui_terminal_cells_tests DISCOVERY_MODE PRE_TEST)
 
-# The skin, through the app's pages.
-imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal)
+# The skin, through the app's pages, and the features' looks for it (data/).
+imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal table calendar colorpicker)
 target_link_libraries(imlui_terminal_skin_tests PRIVATE imlui_terminal_harness)
-target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app"
+                                                             IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
 
 # The app's UI tests, as an app has them: the same files in both backends. SNAPSHOTS: also where a build without source

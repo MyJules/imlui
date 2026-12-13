@@ -11,3 +11,4 @@ imlui_feature(calendar CONTROLS DESCRIPTION "the Calendar, DatePicker and TimePi
 # that skin, or a skin built on it (imlui_skin's BASE).
 imlui_feature_look(calendar material)
 imlui_feature_look(calendar fluent)
+imlui_feature_look(calendar terminal)

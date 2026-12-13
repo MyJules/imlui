@@ -74,11 +74,24 @@ and radio buttons' rings, thinner than a character, don't show, and buttons have
 The `terminal` skin works in a window as well (`theme { design = "terminal" }`), with a monospaced font; lines meet only
 when the font's characters are exactly half as wide as they are high.
 
+## Tables, dates and colors
+
+The optional features' controls have a look of their own here, with the keyboard first:
+
+- A [Table](elements.md#table)'s header and rows are one row of characters each. A `rowHeight` is cut to whole rows (40
+  is two). A table with a `height` is one Tab stop: Enter goes into it, the arrows move over the headers and rows, Space
+  or Enter sorts or selects, Escape leaves.
+- A [TreeNode](elements.md#treenode) is `▾ label`, or `▸ label` while closed, and what it holds lies two columns in.
+- A [Calendar](elements.md#calendar) is eight rows, 28 columns wide unless it has a `width`. Today is in brackets. Down in
+  a [DatePicker](elements.md#datepicker) or a [TimePicker](elements.md#timepicker) opens its calendar or its list of
+  times; typing works too.
+- A [ColorPicker](elements.md#colorpicker) opens a track each for the hue, the saturation and the value (`H`, `S`, `V`;
+  `A` is the opacity), moved with Left and Right, Page Up and Page Down (a tenth), Home and End, and the hex box.
+
 ## What doesn't show
 
 - An image is a flat gray area. A Canvas and a Plot show their fills, not their thin lines.
-- A slider's value label. Some less used controls (the optional features' calendar, color picker and tables among them)
-  look like Material's, drawn in characters.
+- A slider's value label.
 - Icons are drawn with the terminal font's own characters, which not every font has.
 - An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
 - A file dialog has no window to belong to. `audio` and `filedialogs` bring SDL into the program.
@@ -96,12 +109,15 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
 - A cell is 8 x 16 dp at scale 1, zoom 1. Everything the skin lays out starts and ends on cell edges: widths are
   multiples of 8, heights multiples of 16.
 - All text is one size: every text style is 16 px high, weight by style (bold titles).
+- What the skin's controls share is `imlui.skin.terminal.tui`: sizes in cells, characters, and the colors of a focused,
+  hovered, pressed and disabled control (`tui::inkIn`). A feature's terminal look
+  (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can.
 - The skin draws lines, boxes and marks as characters (`┌─┐│└┘`, `[x]`, `▏`, ...) through imlui's text drawing. Thin
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
 
 The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
-`imlui_both_demo`) with its UI tests, and the same app without a terminal:
-`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints its settled
-frame as text after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
+`imlui_both_demo`) with its UI tests, a page of the features' controls (`data/`), and an app without a terminal:
+`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html] [folder]` prints the settled
+frame of `folder`'s `main.lua` (the small app's without one) as text after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
