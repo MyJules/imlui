@@ -72,6 +72,18 @@ struct LinkedLook {
     std::unique_ptr<FeatureLook> (*make)() = nullptr;
 };
 
+/// What a feature does only in one backend, with that backend's libraries (imlui_feature_backend,
+/// cmake/ImluiFeatures.cmake): linked into a program that has both, so a feature alone brings no library of a backend
+/// (the file dialogs' system dialogs are SDL's, and gui's part). The generated list of a program
+/// (linkedBackendParts()) names the pairs it has.
+struct FeatureBackendPart {
+    std::string_view feature; ///< the feature's name ("filedialogs")
+    std::string_view backend; ///< "gui"
+    /// Called when the app's backend is known, before its first Lua state, and when its window is gone: whether the app
+    /// is shown in this one, so whether the feature uses the part.
+    void (*use)(bool on) = nullptr;
+};
+
 /// A skin built on another (imlui_skin(<name> BASE <base>)): its looks for the features it has none for are its base's,
 /// then the base's base's, before the feature's neutral one.
 struct LinkedSkinBase {
@@ -161,6 +173,12 @@ struct LinkedFeature {
 [[nodiscard]] std::span<const platform::Backend> linkedBackends();
 /// The linked backend `name`, else (empty) the first one; null when there is none.
 [[nodiscard]] const platform::Backend* linkedBackend(std::string_view name = {});
+
+/// This program's features' parts for its backends: generated with linkedFeatures().
+[[nodiscard]] std::span<const FeatureBackendPart> linkedBackendParts();
+/// The app is shown in the backend `name` from now on (the Engine), or in none (empty): tells every part
+/// (FeatureBackendPart::use). Without the call (a test harness, which has no window) no part is used.
+void useBackendParts(std::string_view name);
 
 /// The looks of this program's features for its skins and their bases, and the bases of its skins (imlui_skin's BASE):
 /// generated with linkedFeatures(). imlui.features.looks registers them before any lookup.

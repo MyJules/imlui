@@ -1,6 +1,7 @@
 // The filedialogs feature's functions in `imlui.native` (luaFunctions(): imlui.features.linked adds them to every Lua
-// state's table) for the user's files: the file dialogs (imlui.features.filedialogs.dialogs) and reading and writing a
-// file by its path (imlui.features.filedialogs.user_file).
+// state's table) for the user's files: the file dialogs (imlui.features.filedialogs.dialogs), what the picker that the
+// feature's Lua part draws needs (imlui.features.filedialogs.folders), and reading and writing a file by its path
+// (imlui.features.filedialogs.user_file).
 export module imlui.features.filedialogs.lua_functions;
 
 import std;
@@ -8,7 +9,9 @@ import std;
 import lua;
 import imlui.features.linked;
 import imlui.features.filedialogs.dialogs;
+import imlui.features.filedialogs.folders;
 import imlui.features.filedialogs.user_file;
+import imlui.runtime.background;
 import imlui.types.future;
 import imlui.types.lua_convert;
 
@@ -41,12 +44,63 @@ int openFileDialog(lua::State* state);
 /// nil and the message of a failure. False when none is open.
 int answerFileDialog(lua::State* state);
 
+/// shownFileDialog() -> { number, kind, filters, folder?, name?, title? } | nil: the dialog the picker has to show (in an
+/// app whose backend has no system's dialogs), as openFileDialog()'s; `number` is new for each.
+int shownFileDialog(lua::State* state);
+/// closeFileDialog(number, answer) -> bool: the user's answer in the picker: a path, a list of them, nil for a cancel.
+/// False when dialog `number` isn't open any more.
+int closeFileDialog(lua::State* state);
+/// startFolder(folder?) -> path: where the picker opens: `folder` when it is one, the last pick's, the working
+/// directory, or the home folder.
+int startFolder(lua::State* state);
+/// listFolder(path) -> future of { path, parent?, entries = { { name, folder, hidden, size? }, ... } }, read in the
+/// background; it fails with a message for the user. Cancelling it ends the reading.
+int listFolder(lua::State* state);
+/// folderPlaces() -> { { name, path }, ... }: the home folder, then the drives, or "/".
+int folderPlaces(lua::State* state);
+/// resolvePath(folder, typed) -> path, kind | nil, message: what a typed path means; kind is "file", "folder" or nil.
+int resolvePath(lua::State* state);
+
 /// The functions above, by their names in `imlui.native`.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::filedialogs
 
 module :private;
+
+namespace imlui {
+
+/// The value of listFolder()'s future.
+template <>
+struct LuaConvert<filedialogs::FolderListing> {
+    static void push(lua::State* state, const filedialogs::FolderListing& listing) {
+        lua::createtable(state, 0, 3);
+        lua::pushstring(state, listing.path);
+        lua::setfield(state, -2, "path");
+        if (listing.parent) {
+            lua::pushstring(state, *listing.parent);
+            lua::setfield(state, -2, "parent");
+        }
+        lua::createtable(state, static_cast<int>(listing.entries.size()), 0);
+        for (lua::Integer i = 1; const filedialogs::FolderEntry& entry : listing.entries) {
+            lua::createtable(state, 0, entry.size ? 4 : 3);
+            lua::pushstring(state, entry.name);
+            lua::setfield(state, -2, "name");
+            lua::pushboolean(state, entry.folder);
+            lua::setfield(state, -2, "folder");
+            lua::pushboolean(state, entry.hidden);
+            lua::setfield(state, -2, "hidden");
+            if (entry.size) {
+                lua::pushinteger(state, static_cast<lua::Integer>(*entry.size));
+                lua::setfield(state, -2, "size");
+            }
+            lua::rawseti(state, -2, i++);
+        }
+        lua::setfield(state, -2, "entries");
+    }
+};
+
+} // namespace imlui
 
 namespace imlui::filedialogs {
 
@@ -191,6 +245,54 @@ void setFileString(lua::State* state, const char* key, std::string_view value) {
     lua::setfield(state, -2, key);
 }
 
+/// Pushes { kind, filters, folder?, name?, title? }.
+void pushRequest(lua::State* state, const file_dialogs::Request& request) {
+    lua::createtable(state, 0, 6);
+    setFileString(state, "kind",
+                  request.kind == Kind::OpenFile    ? "file"
+                  : request.kind == Kind::OpenFiles ? "files"
+                  : request.kind == Kind::SaveFile  ? "save"
+                                                    : "folder");
+    setFileString(state, "folder", request.folder);
+    setFileString(state, "name", request.name);
+    setFileString(state, "title", request.title);
+    lua::createtable(state, static_cast<int>(request.filters.size()), 0);
+    for (lua::Integer i = 1; const file_dialogs::Filter& f : request.filters) {
+        lua::createtable(state, 0, 2);
+        setFileString(state, "name", f.name);
+        LuaConvert<std::vector<std::string>>::push(state, f.extensions);
+        lua::setfield(state, -2, "extensions");
+        lua::rawseti(state, -2, i++);
+    }
+    lua::setfield(state, -2, "filters");
+}
+
+/// The user's answer at `idx`: a path, a list of them, or nil for a cancel. `function`: whose argument it is.
+std::vector<std::string> answeredPaths(lua::State* state, int idx, std::string_view function) {
+    std::vector<std::string> paths;
+    if (lua::type(state, idx) == lua::Type::String) {
+        paths.emplace_back(lua::tostring(state, idx));
+    } else if (lua::istable(state, idx)) {
+        const lua::Integer count = lua::rawlen(state, idx);
+        for (lua::Integer i = 1; i <= count; ++i) {
+            if (lua::rawgeti(state, idx, i) != lua::Type::String)
+                lua::error(state, std::format("{}: a path or a list of paths expected", function));
+            paths.emplace_back(lua::tostring(state, -1));
+            lua::pop(state);
+        }
+    } else if (!lua::isnoneornil(state, idx)) {
+        lua::error(state, std::format("{}: a path, a list of paths or nil expected", function));
+    }
+    return paths;
+}
+
+/// The string at `idx`; a Lua error for anything else.
+std::string_view stringArgument(lua::State* state, int idx, std::string_view function) {
+    if (lua::type(state, idx) != lua::Type::String)
+        lua::error(state, std::format("{}: a string expected, got {}", function, typeNameAt(state, idx)));
+    return lua::tostring(state, idx);
+}
+
 } // namespace
 
 int pickFile(lua::State* state) { return pick(state, Kind::OpenFile, "pickFile"); }
@@ -227,24 +329,7 @@ int openFileDialog(lua::State* state) {
         lua::pushnil(state);
         return 1;
     }
-    lua::createtable(state, 0, 5);
-    setFileString(state, "kind",
-                  open->kind == Kind::OpenFile    ? "file"
-                  : open->kind == Kind::OpenFiles ? "files"
-                  : open->kind == Kind::SaveFile  ? "save"
-                                                  : "folder");
-    setFileString(state, "folder", open->folder);
-    setFileString(state, "name", open->name);
-    setFileString(state, "title", open->title);
-    lua::createtable(state, static_cast<int>(open->filters.size()), 0);
-    for (lua::Integer i = 1; const file_dialogs::Filter& f : open->filters) {
-        lua::createtable(state, 0, 2);
-        setFileString(state, "name", f.name);
-        LuaConvert<std::vector<std::string>>::push(state, f.extensions);
-        lua::setfield(state, -2, "extensions");
-        lua::rawseti(state, -2, i++);
-    }
-    lua::setfield(state, -2, "filters");
+    pushRequest(state, *open);
     return 1;
 }
 
@@ -252,21 +337,80 @@ int answerFileDialog(lua::State* state) {
     file_dialogs::Result result;
     if (!lua::isnoneornil(state, 2)) {
         result = std::unexpected{lua::toStringAny(state, 2)};
-    } else if (lua::type(state, 1) == lua::Type::String) {
-        result->emplace_back(lua::tostring(state, 1));
-    } else if (lua::istable(state, 1)) {
-        const lua::Integer count = lua::rawlen(state, 1);
-        for (lua::Integer i = 1; i <= count; ++i) {
-            if (lua::rawgeti(state, 1, i) != lua::Type::String)
-                lua::error(state, "answerFileDialog: a path or a list of paths expected");
-            result->emplace_back(lua::tostring(state, -1));
-            lua::pop(state);
-        }
-    } else if (!lua::isnoneornil(state, 1)) {
-        lua::error(state, "answerFileDialog: a path, a list of paths or nil expected");
+    } else {
+        result = answeredPaths(state, 1, "answerFileDialog");
     }
     lua::pushboolean(state, file_dialogs::answer(std::move(result)));
     return 1;
+}
+
+int shownFileDialog(lua::State* state) {
+    const std::optional<file_dialogs::Shown> shown = file_dialogs::shownDialog();
+    if (!shown) {
+        lua::pushnil(state);
+        return 1;
+    }
+    pushRequest(state, *shown->request);
+    lua::pushinteger(state, static_cast<lua::Integer>(shown->number));
+    lua::setfield(state, -2, "number");
+    return 1;
+}
+
+int closeFileDialog(lua::State* state) {
+    if (lua::type(state, 1) != lua::Type::Number) lua::error(state, "closeFileDialog: the dialog's number expected");
+    const auto number = static_cast<std::uint64_t>(lua::tointeger(state, 1));
+    lua::pushboolean(state, file_dialogs::closeShown(number, answeredPaths(state, 2, "closeFileDialog")));
+    return 1;
+}
+
+int startFolder(lua::State* state) {
+    const std::string_view wanted =
+        lua::isnoneornil(state, 1) ? std::string_view{} : stringArgument(state, 1, "startFolder");
+    lua::pushstring(state, startFolder(wanted, file_dialogs::lastFolder()));
+    return 1;
+}
+
+int listFolder(lua::State* state) {
+    auto [promise, future] = makePromise<FolderListing>();
+    std::string path{stringArgument(state, 1, "listFolder")};
+    runInBackground([promise, path = std::move(path)](const std::stop_token& ending) {
+        // Two reasons to stop, the app's end and the script's cancel, and one token for the work.
+        std::stop_source stop;
+        const auto end = [&stop] { stop.request_stop(); };
+        const std::stop_callback ended{ending, end};
+        const std::stop_callback cancelled{promise.stopToken(), end};
+        std::expected<FolderListing, std::string> listing = listFolder(path, stop.get_token());
+        if (listing)
+            promise.resolve(*std::move(listing));
+        else
+            promise.reject(std::move(listing).error());
+    });
+    LuaConvert<Future<FolderListing>>::push(state, future);
+    return 1;
+}
+
+int folderPlaces(lua::State* state) {
+    const std::vector<FolderPlace> places = folderPlaces();
+    lua::createtable(state, static_cast<int>(places.size()), 0);
+    for (lua::Integer i = 1; const FolderPlace& place : places) {
+        lua::createtable(state, 0, 2);
+        setFileString(state, "name", place.name);
+        setFileString(state, "path", place.path);
+        lua::rawseti(state, -2, i++);
+    }
+    return 1;
+}
+
+int resolvePath(lua::State* state) {
+    const std::expected<ResolvedPath, std::string> at =
+        resolvePath(stringArgument(state, 1, "resolvePath"), stringArgument(state, 2, "resolvePath"));
+    if (!at) return failure(state, at.error());
+    lua::pushstring(state, at->path);
+    if (at->kind == ResolvedPath::Kind::Nothing)
+        lua::pushnil(state);
+    else
+        lua::pushstring(state, at->kind == ResolvedPath::Kind::Folder ? "folder" : "file");
+    return 2;
 }
 
 namespace {
@@ -281,6 +425,12 @@ constexpr std::array fileDialogFunctions{
     FeatureFunction{.name = "injectFileDialogs", .fn = &injectFileDialogs},
     FeatureFunction{.name = "openFileDialog", .fn = &openFileDialog},
     FeatureFunction{.name = "answerFileDialog", .fn = &answerFileDialog},
+    FeatureFunction{.name = "shownFileDialog", .fn = &shownFileDialog},
+    FeatureFunction{.name = "closeFileDialog", .fn = &closeFileDialog},
+    FeatureFunction{.name = "startFolder", .fn = &startFolder},
+    FeatureFunction{.name = "listFolder", .fn = &listFolder},
+    FeatureFunction{.name = "folderPlaces", .fn = &folderPlaces},
+    FeatureFunction{.name = "resolvePath", .fn = &resolvePath},
 };
 
 } // namespace

@@ -25,6 +25,13 @@ const platform::Backend* linkedBackend(std::string_view name) {
     return nullptr;
 }
 
+void useBackendParts(std::string_view name) {
+    for (const FeatureBackendPart& p : linkedBackendParts())
+        if (p.backend != name) p.use(false);
+    for (const FeatureBackendPart& p : linkedBackendParts()) // after: a feature with a part for each has the right one
+        if (p.backend == name) p.use(true);
+}
+
 const FeaturePermission* linkedFeaturePermission(std::string_view name) {
     for (const LinkedFeature& f : linkedFeatures())
         for (const FeaturePermission& p : f.permissions)

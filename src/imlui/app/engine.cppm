@@ -599,6 +599,7 @@ int Engine::run() {
         endSetupWork();
         return 1;
     }
+    useBackendParts(m_backend->name); // what the linked features have for this backend (the system's file dialogs)
     {
         // However the loop leaves (an exception too), shutdown() tears down what it set up: the window (and with it the
         // ImGui context and the backend's textures) before ~Engine destroys the image cache, whose textures the
@@ -1012,6 +1013,7 @@ void Engine::shutdown() {
     m_images.clear();
     windows::clear(); // what the closed state's elements released: their windows go with the context
     m_window->destroy();
+    useBackendParts({});
     m_openedWith.reset();
     m_requestedRenderer = platform::GraphicsApi::Auto;
     m_requestedTitleBar = true;

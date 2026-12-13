@@ -29,39 +29,25 @@ bool imlui_web_pick_files(int dialog, const char* accept, bool many);
 }
 #endif
 
-export module imlui.features.filedialogs.platform;
+export module imlui.features.filedialogs.backends.gui;
 
 import std;
 
+import imlui.features.filedialogs.dialogs;
+import imlui.features.linked;
 import imlui.log;
 import imlui.platform.leak_report;
 
-export namespace imlui::platform {
+export namespace imlui::filedialogs::backends::gui {
 
-/// What a dialog asks for.
-enum class FileDialogKind { OpenFile, OpenFiles, SaveFile, OpenFolder };
-
-/// One entry of a dialog's file type list.
-struct FileDialogFilter {
-    std::string name;                    ///< what the user reads ("Images")
-    std::vector<std::string> extensions; ///< without the dot; "*" for every file
-};
-
-struct FileDialogRequest {
-    FileDialogKind kind = FileDialogKind::OpenFile;
-    std::vector<FileDialogFilter> filters; ///< empty: every file. Not for OpenFolder
-    std::string folder;                    ///< where it starts (UTF-8); empty, or no folder there: the system decides
-    std::string name;                      ///< SaveFile: the name suggested
-    std::string title;                     ///< empty: the system's
-};
-
-/// The paths chosen (UTF-8; content:// URIs on Android, copies in memory in a browser), none when the user cancelled;
-/// or why there was no dialog.
-using FileDialogResult = std::expected<std::vector<std::string>, std::string>;
+using file_dialogs::Filter;
+using file_dialogs::Kind;
+using file_dialogs::Request;
+using file_dialogs::Result;
 
 /// Shows the dialog over the main window. `done` is called once, on any thread, maybe before this returns; not at all
 /// after abandonFileDialogs(). Without an SDL window (the test harness) it fails. Main thread.
-void showFileDialog(const FileDialogRequest& request, std::function<void(FileDialogResult)> done);
+void showFileDialog(const Request& request, std::function<void(Result)> done);
 /// Drops the handlers of the dialogs still open: their answers are ignored (the dialogs stay up; nothing closes them).
 /// Once it returns, none is running or will run. Main thread.
 void abandonFileDialogs();
@@ -70,11 +56,16 @@ void abandonFileDialogs();
 /// separators, and a separator after it. A folder that isn't there is left out (Windows would show its old dialog).
 [[nodiscard]] std::string fileDialogLocation(std::string_view folder, std::string_view name);
 
-} // namespace imlui::platform
+/// The app is shown in a window (true): the dialogs are the system's from now on.
+void use(bool on);
+/// The part in a program's generated list (linkedBackendParts()).
+inline constexpr FeatureBackendPart linkedPart{.feature = "filedialogs", .backend = "gui", .use = &use};
+
+} // namespace imlui::filedialogs::backends::gui
 
 module :private;
 
-namespace imlui::platform {
+namespace imlui::filedialogs::backends::gui {
 
 namespace fs = std::filesystem;
 
@@ -82,7 +73,7 @@ namespace {
 
 /// A dialog SDL hasn't called back for.
 struct OpenDialog {
-    std::function<void(FileDialogResult)> done; ///< empty: abandoned
+    std::function<void(Result)> done; ///< empty: abandoned
     /// What SDL reads until it calls back (it copies neither the list nor its strings on every platform).
     std::vector<std::pair<std::string, std::string>> strings;
     std::vector<SDL_DialogFileFilter> filters;
@@ -96,7 +87,7 @@ struct OpenDialogs {
 
 OpenDialogs& openDialogs() {
     // Never deleted: a dialog's thread may answer while the process exits. What an open dialog uses stays.
-    static OpenDialogs* const instance = newUntilExit<OpenDialogs>([](OpenDialogs&) {});
+    static OpenDialogs* const instance = platform::newUntilExit<OpenDialogs>([](OpenDialogs&) {});
     return *instance;
 }
 
@@ -109,7 +100,7 @@ std::uintptr_t addDialog(std::unique_ptr<OpenDialog> dialog) {
 }
 
 /// The dialog `number` closed.
-void finish(std::uintptr_t number, FileDialogResult result) {
+void finish(std::uintptr_t number, Result result) {
     OpenDialogs& open = openDialogs();
     const std::scoped_lock lock{open.mutex};
     const auto it = open.byNumber.find(number);
@@ -122,7 +113,7 @@ void finish(std::uintptr_t number, FileDialogResult result) {
 #if !defined(__EMSCRIPTEN__)
 /// SDL's callback. `userdata`: the dialog's number.
 void SDLCALL dialogDone(void* userdata, const char* const* files, int /*filter*/) {
-    FileDialogResult result;
+    Result result;
     if (files) {
         // zenity's cancel is one empty path, the others' no path.
         for (; *files; ++files)
@@ -153,19 +144,19 @@ std::string utf8(const fs::path& p) {
 
 #if defined(__EMSCRIPTEN__)
 /// The name of a file to save that got none, or no plain one: "untitled", with the first extension there is.
-std::string nameToSave(const FileDialogRequest& request) {
+std::string nameToSave(const Request& request) {
     const std::string name = request.name.substr(request.name.find_last_of('/') + 1); // npos + 1 is 0
     if (!name.empty() && name != "." && name != "..") return name;
-    for (const FileDialogFilter& f : request.filters)
+    for (const Filter& f : request.filters)
         for (const std::string& extension : f.extensions)
             if (extension != "*") return "untitled." + extension;
     return "untitled";
 }
 
 /// The filters as an <input>'s `accept`, "" for every file. A browser has one list, not one to choose from.
-std::string acceptList(const std::vector<FileDialogFilter>& filters) {
+std::string acceptList(const std::vector<Filter>& filters) {
     std::string accept;
-    for (const FileDialogFilter& f : filters)
+    for (const Filter& f : filters)
         for (const std::string& extension : f.extensions) {
             if (extension == "*") return {};
             if (!accept.empty()) accept += ',';
@@ -176,17 +167,17 @@ std::string acceptList(const std::vector<FileDialogFilter>& filters) {
 }
 
 /// showFileDialog() in a browser.
-void showInBrowser(const FileDialogRequest& request, std::uintptr_t number) {
-    if (request.kind == FileDialogKind::OpenFolder) {
+void showInBrowser(const Request& request, std::uintptr_t number) {
+    if (request.kind == Kind::OpenFolder) {
         finish(number, std::unexpected{std::string{"a browser gives an app files, not folders"}});
         return;
     }
-    if (request.kind == FileDialogKind::SaveFile) {
+    if (request.kind == Kind::SaveFile) {
         finish(number, std::vector{std::format("/files/{}/{}", imlui_web_new_folder(), nameToSave(request))});
         return;
     }
     if (!imlui_web_pick_files(static_cast<int>(number), acceptList(request.filters).c_str(),
-                              request.kind == FileDialogKind::OpenFiles))
+                              request.kind == Kind::OpenFiles))
         finish(number, std::unexpected{std::string{"a browser shows one only right after a click or a key"}});
 }
 #endif
@@ -218,7 +209,7 @@ std::string fileDialogLocation(std::string_view folder, std::string_view name) {
     return location + std::string{name};
 }
 
-void showFileDialog(const FileDialogRequest& request, std::function<void(FileDialogResult)> done) {
+void showFileDialog(const Request& request, std::function<void(Result)> done) {
     SDL_Window* window = mainWindow();
     if (!window) {
         done(std::unexpected{std::string{"there is no window to show it over"}});
@@ -230,7 +221,7 @@ void showFileDialog(const FileDialogRequest& request, std::function<void(FileDia
 #if defined(__EMSCRIPTEN__)
     showInBrowser(request, addDialog(std::move(dialog)));
 #else
-    for (const FileDialogFilter& f : request.filters) {
+    for (const Filter& f : request.filters) {
         std::string pattern;
         for (const std::string& extension : f.extensions) {
             if (!pattern.empty()) pattern += ';';
@@ -251,11 +242,11 @@ void showFileDialog(const FileDialogRequest& request, std::function<void(FileDia
         SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, at.c_str());
     if (!request.title.empty())
         SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, request.title.c_str());
-    SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, request.kind == FileDialogKind::OpenFiles);
+    SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, request.kind == Kind::OpenFiles);
 
     const std::uintptr_t number = addDialog(std::move(dialog));
-    const SDL_FileDialogType type = request.kind == FileDialogKind::SaveFile     ? SDL_FILEDIALOG_SAVEFILE
-                                    : request.kind == FileDialogKind::OpenFolder ? SDL_FILEDIALOG_OPENFOLDER
+    const SDL_FileDialogType type = request.kind == Kind::SaveFile     ? SDL_FILEDIALOG_SAVEFILE
+                                    : request.kind == Kind::OpenFolder ? SDL_FILEDIALOG_OPENFOLDER
                                                                                  : SDL_FILEDIALOG_OPENFILE;
     // May call back before it returns: no lock held.
     SDL_ShowFileDialogWithProperties(type, &dialogDone, reinterpret_cast<void*>(number), props);
@@ -270,18 +261,25 @@ void abandonFileDialogs() {
         dialog->done = nullptr;
 }
 
-} // namespace imlui::platform
+void use(bool on) {
+    if (on)
+        file_dialogs::setBackend(file_dialogs::Backend{.show = &showFileDialog, .abandon = &abandonFileDialogs});
+    else
+        file_dialogs::setBackend(std::nullopt);
+}
+
+} // namespace imlui::filedialogs::backends::gui
 
 #if defined(__EMSCRIPTEN__)
 /// Called by web/filedialogs.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a
 /// line break there), "" for a cancel. `error`: "", or what went wrong.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_files_picked(int dialog, const char* paths, const char* error) {
-    imlui::platform::FileDialogResult result;
+    imlui::filedialogs::backends::gui::Result result;
     if (*error)
         result = std::unexpected{std::string{error}};
     else if (*paths)
         for (const auto path : std::views::split(std::string_view{paths}, '\n'))
             result->emplace_back(std::string_view{path});
-    imlui::platform::finish(static_cast<std::uintptr_t>(dialog), std::move(result));
+    imlui::filedialogs::backends::gui::finish(static_cast<std::uintptr_t>(dialog), std::move(result));
 }
 #endif

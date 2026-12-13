@@ -13,7 +13,7 @@ import imlui.resources.package;
 
 export namespace imlui::filedialogs {
 
-/// A new Lua state: its injected dialogs (native.injectFileDialogs) go.
+/// A new Lua state: the last one's injected dialogs (native.injectFileDialogs) and its open picker go.
 void newState();
 /// Engine::run ends: a dialog still open is abandoned and its future cancelled.
 void shutdownFeature();

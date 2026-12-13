@@ -13,7 +13,7 @@ import imlui.resources.package;
 
 namespace imlui::filedialogs {
 
-void newState() { file_dialogs::clearInjected(); }
+void newState() { file_dialogs::newLuaState(); }
 
 void shutdownFeature() { file_dialogs::shutdown(); }
 

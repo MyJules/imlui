@@ -1,10 +1,17 @@
-# The filedialogs feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): the system's file dialogs and the
-# user's files (dialogs.cppm, platform.cppm: SDL's dialogs, the browser's picker; user_file.cppm: reading and writing a
-# file by its path), its Lua functions (lua_functions.cppm), its files (resources.lua: its Lua part and editor
+# The filedialogs feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): the file dialogs and the user's
+# files (dialogs.cppm: the one that is open; folders.cppm: what imlui's own picker shows of the disk, in a terminal;
+# user_file.cppm: reading and writing a file by its path), its Lua functions (lua_functions.cppm), its files (resources.lua: its Lua part and editor
 # definitions) and linked.cpp, linked by a program that names `filedialogs` in its FEATURES. NAMES: its part's Lua
 # functions, which a program without it turns into errors that name the feature.
-imlui_feature(filedialogs DESCRIPTION "pickFile, pickSaveFile, pickFolder (the system's file dialogs), readFile and writeFile"
-              NAMES pickFile pickFiles pickSaveFile pickFolder readFile writeFile LINKS ext::sdl3)
+imlui_feature(filedialogs DESCRIPTION "pickFile, pickSaveFile, pickFolder (the file dialogs), readFile and writeFile"
+              NAMES pickFile pickFiles pickSaveFile pickFolder readFile writeFile)
+# The system's dialogs (backends/gui.cppm: SDL's, the browser's picker), only in a program with both the file dialogs
+# and a window: one for the terminal alone has no SDL. On Android, where an app always has a window, the files too are
+# read through SDL (user_file.cppm).
+imlui_feature_backend(filedialogs gui LINKS ext::sdl3)
+if(ANDROID)
+    target_link_libraries(imlui_feature_filedialogs_core PRIVATE ext::sdl3)
+endif()
 # The browser's side (web/filedialogs.lib.js): its picker and the downloads of the files written, linked into a page
 # whose program links the feature. It uses the core's $imluiFiles (web/imlui.lib.js).
 if(EMSCRIPTEN)

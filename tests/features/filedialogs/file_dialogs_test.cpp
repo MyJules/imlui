@@ -1,15 +1,18 @@
 // The filedialogs feature: the service (imlui.features.filedialogs.dialogs: a cancel, a failure, one dialog at a time,
 // an answer from another thread, after a hot reload or after the app ended) with a backend that plays the system's
 // dialogs, the Lua functions (pickFile(), pickFiles(), pickSaveFile(), pickFolder(), readFile(), writeFile()) and the
-// UI tests' injected dialogs in the headless harness, and reading and writing a file by its path
+// UI tests' injected dialogs in the headless harness, the picker's side (a dialog that Lua shows, and what it shows of
+// the disk: imlui.features.filedialogs.folders), and reading and writing a file by its path
 // (imlui.features.filedialogs.user_file). No test shows a real dialog: without a window the platform's refuses.
 #include <gtest/gtest.h>
 
 import std;
 
 import imlui.features.filedialogs.dialogs;
+import imlui.features.linked;
 import imlui.lua.errors;
-import imlui.features.filedialogs.platform;
+import imlui.features.filedialogs.backends.gui;
+import imlui.features.filedialogs.folders;
 import imlui.features.filedialogs.user_file;
 import imlui.runtime.main_thread;
 import imlui.types.future;
@@ -200,7 +203,7 @@ TEST_F(FileDialogsTest, QuittingWithADialogOpenCancelsItsFuture) {
 }
 
 TEST_F(FileDialogsTest, WithoutAWindowTheSystemsDialogFails) {
-    setBackend(std::nullopt);
+    useBackendParts("gui");
     run("f = pickFile(); f:catch(function() end)");
     runPosted();
     check("f.state == 'failed' and tostring(f.error):find('no window', 1, true)");
@@ -228,20 +231,382 @@ TEST_F(FileDialogsTest, InjectedDialogsWaitForTheTestsAnswer) {
     EXPECT_EQ(m_system.shown.size(), 1u);
 }
 
+// Without the system's dialogs (the app's backend gave none: a terminal) the dialog is the picker's, which Lua shows.
+TEST_F(FileDialogsTest, WithoutTheSystemsDialogsThePickerShowsIt) {
+    setBackend(std::nullopt);
+    check("native.shownFileDialog() == nil and native.closeFileDialog(1, '/x') == false");
+    run("f = pickSaveFile { name = 'a.txt', title = 'Save', filters = { { name = 'Text', extensions = { 'txt' } } } }");
+    run("d = native.shownFileDialog()");
+    check("d.kind == 'save' and d.name == 'a.txt' and d.title == 'Save' and d.folder == nil");
+    check("d.filters[1].extensions[1] == 'txt' and math.type(d.number) == 'integer'");
+    check("native.openFileDialog() == nil and native.answerFileDialog('/x') == false"); // not the UI tests'
+    run("g = pickFile()"); // one at a time here too
+    check("g.state == 'done' and g.value == nil and native.shownFileDialog().number == d.number");
+    check("native.closeFileDialog(d.number + 1, '/x') == false");
+    check("native.closeFileDialog(d.number, '/x/b.txt') == true");
+    check("f.value == '/x/b.txt' and native.shownFileDialog() == nil");
+    check("native.closeFileDialog(d.number, '/x/c.txt') == false and f.value == '/x/b.txt'");
+
+    run("f = pickFiles(); e = native.shownFileDialog()");
+    check("e.kind == 'files' and e.number ~= d.number and #e.filters == 0");
+    run("native.closeFileDialog(e.number, { '/a', '/b' })");
+    check("#f.value == 2 and f.value[2] == '/b'");
+    run("f = pickFolder(); native.closeFileDialog(native.shownFileDialog().number, nil)");
+    check("f.state == 'done' and f.value == nil");
+    EXPECT_NE(raised("native.closeFileDialog(1, 2)").find("a path, a list of paths or nil expected"), std::string::npos);
+
+    // Injected dialogs (UI tests) are never the picker's.
+    run("native.injectFileDialogs(true); f = pickFile()");
+    check("native.shownFileDialog() == nil and native.openFileDialog().kind == 'file'");
+    EXPECT_TRUE(m_system.shown.empty());
+}
+
+// Nothing of the picker stays on the screen, so a dialog nobody waits for any more is gone, unlike a system's.
+TEST_F(FileDialogsTest, ThePickerClosesWithItsFuture) {
+    setBackend(std::nullopt);
+    run("f = pickFile(); n = native.shownFileDialog().number; f:cancel()");
+    check("native.shownFileDialog() == nil and native.closeFileDialog(n, '/x') == false");
+    run("f = pickFile()"); // not "another one is open"
+    check("f.state == 'pending' and native.shownFileDialog().number > n");
+
+    ASSERT_EQ(m_h.reload("root = Column {}"), "");
+    EXPECT_FALSE(isOpen());
+    check("native.shownFileDialog() == nil");
+
+    run("f = pickFile()");
+    shutdown();
+    EXPECT_FALSE(isOpen());
+    check("f.state == 'cancelled' and native.shownFileDialog() == nil");
+
+    run("f = pickFile()");
+    useBackendParts("gui"); // the app's window opens: the system's from now on
+    check("f.state == 'cancelled' and native.shownFileDialog() == nil");
+    useBackendParts({});
+    run("f = pickFile()");
+    check("f.state == 'pending' and native.shownFileDialog() ~= nil");
+}
+
+namespace {
+
+/// `name` in the folder `dir`, as the picker's functions spell it.
+std::string nativePath(const fs::path& dir, std::u8string_view name = {}) {
+    fs::path p = name.empty() ? dir : dir / fs::path{name};
+    const std::u8string s = p.make_preferred().u8string();
+    return std::string{s.begin(), s.end()};
+}
+
+std::vector<std::string> namesOf(const filedialogs::FolderListing& listing) {
+    return listing.entries | std::views::transform(&filedialogs::FolderEntry::name) |
+           std::ranges::to<std::vector<std::string>>();
+}
+
+const filedialogs::FolderEntry* entryOf(const filedialogs::FolderListing& listing, std::string_view name) {
+    const auto it = std::ranges::find(listing.entries, name, &filedialogs::FolderEntry::name);
+    return it == listing.entries.end() ? nullptr : &*it;
+}
+
+std::expected<filedialogs::FolderListing, std::string> list(const fs::path& folder) {
+    return filedialogs::listFolder(nativePath(folder), std::stop_token{});
+}
+
+constexpr std::string_view pathSeparator = fs::path::preferred_separator == '/' ? "/" : "\\";
+
+} // namespace
+
+TEST(FolderListingTest, FoldersFirstThenByNameWithoutCaseAndDigitsByValue) {
+    const test::TempDir dir;
+    for (const std::string_view file : {"a10.txt", "A2.txt", "b.txt", "a02.txt", "B 1.txt"})
+        dir.write(file, "12345");
+    dir.write("z/x", "");
+    dir.write("Y/x", "");
+    const auto listing = list(dir.path());
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(namesOf(*listing),
+              (std::vector<std::string>{"Y", "z", "A2.txt", "a02.txt", "a10.txt", "B 1.txt", "b.txt"}));
+    EXPECT_EQ(listing->path, nativePath(dir.path()));
+    EXPECT_EQ(listing->parent, nativePath(dir.path().parent_path()));
+    EXPECT_TRUE(listing->entries[0].folder);
+    EXPECT_FALSE(listing->entries[0].size);
+    EXPECT_FALSE(listing->entries[2].folder);
+    EXPECT_EQ(listing->entries[2].size, 5u);
+
+    using filedialogs::compareNames;
+    EXPECT_TRUE(compareNames("a2", "a10") < 0);
+    EXPECT_TRUE(compareNames("a10", "A2") > 0);
+    EXPECT_TRUE(compareNames("a", "a1") < 0);
+    EXPECT_TRUE(compareNames("a007b", "a7c") < 0);
+    EXPECT_TRUE(compareNames("99999999999999999999999998", "99999999999999999999999999") < 0); // no number holds it
+    EXPECT_TRUE(compareNames("Ябко", "авто") > 0);
+    EXPECT_TRUE(compareNames("a", "A") != 0); // two names, never equal
+}
+
+TEST(FolderListingTest, OddNames) {
+    const test::TempDir dir;
+    const std::string longName = std::string(150, 'n') + ".txt";
+    const auto write = [&](const fs::path& name) { std::ofstream{dir.path() / name} << "x"; };
+    write(u8"日本 – Übung.txt");
+    write(u8" leading space");
+    write(u8".hidden");
+    write(longName);
+    const auto listing = list(dir.path());
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(namesOf(*listing),
+              (std::vector<std::string>{" leading space", ".hidden", longName, "日本 – Übung.txt"}));
+#if defined(_WIN32)
+    EXPECT_FALSE(listing->entries[1].hidden); // a dot means nothing there
+#else
+    EXPECT_TRUE(listing->entries[1].hidden);
+    EXPECT_FALSE(listing->entries[0].hidden);
+    // A name that isn't UTF-8 (macOS's file system takes none).
+    if (std::ofstream{dir.path() / "bad\xff.txt"} << "x") EXPECT_EQ(list(dir.path())->entries.size(), 4u);
+#endif
+    // A name from the list resolves to itself, whatever it looks like.
+    const auto at = filedialogs::resolvePath(nativePath(dir.path()), " leading space");
+    ASSERT_TRUE(at) << at.error();
+    EXPECT_EQ(at->path, nativePath(dir.path(), u8" leading space"));
+    EXPECT_EQ(at->kind, filedialogs::ResolvedPath::Kind::File);
+}
+
+TEST(FolderListingTest, DeepFolders) {
+    const test::TempDir dir;
+    // Past Windows' MAX_PATH, made from inside: the working directory isn't touched, so by its long form.
+    fs::path deep = dir.path();
+    for (int i = 0; i < 4; ++i)
+        deep /= std::string(90, static_cast<char>('a' + i));
+#if defined(_WIN32)
+    const fs::path made{LR"(\\?\)" + fs::path{deep}.make_preferred().native()};
+#else
+    const fs::path made = deep;
+#endif
+    ASSERT_TRUE(fs::create_directories(made));
+    std::ofstream{made / "x.txt"} << "xyz";
+    const auto listing = list(deep);
+    EXPECT_TRUE(listing) << listing.error();
+    if (listing) {
+        EXPECT_EQ(namesOf(*listing), std::vector<std::string>{"x.txt"});
+        EXPECT_EQ(listing->path, nativePath(deep));
+    }
+    const auto at = filedialogs::resolvePath(nativePath(deep), "x.txt");
+    EXPECT_TRUE(at && at->kind == filedialogs::ResolvedPath::Kind::File);
+#if defined(_WIN32)
+    fs::remove_all(fs::path{LR"(\\?\)" + fs::path{dir.path() / std::string(90, 'a')}.make_preferred().native()});
+#endif
+}
+
+TEST(FolderListingTest, ALinkIsWhatItLeadsTo) {
+    const test::TempDir dir;
+    dir.write("real/a.txt", "x");
+    if (!dir.linkFolder("link", "real")) GTEST_SKIP() << "no links can be made here";
+    ASSERT_TRUE(dir.linkFolder("gone", "real2"));
+    auto listing = list(dir.path());
+    ASSERT_TRUE(listing) << listing.error();
+    ASSERT_EQ(listing->entries.size(), 3u);
+    EXPECT_TRUE(entryOf(*listing, "link")->folder);
+    EXPECT_FALSE(entryOf(*listing, "gone")->folder); // a broken one
+    EXPECT_FALSE(entryOf(*listing, "gone")->size);
+    listing = list(dir.path() / "link");
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(namesOf(*listing), std::vector<std::string>{"a.txt"});
+    EXPECT_EQ(listing->parent, nativePath(dir.path())); // the way back is the way there
+}
+
+TEST(FolderListingTest, WhyAFolderCantBeRead) {
+    const test::TempDir dir;
+    dir.write("file.txt", "x");
+    EXPECT_EQ(list(dir.path() / "none").error(), "There is no such folder");
+    EXPECT_EQ(list(dir.path() / "file.txt").error(), "This is not a folder");
+    EXPECT_FALSE(filedialogs::listFolder("relative", std::stop_token{}));
+    EXPECT_FALSE(filedialogs::listFolder("", std::stop_token{}));
+    EXPECT_FALSE(filedialogs::listFolder("\xff", std::stop_token{}));
+    std::stop_source stopped;
+    stopped.request_stop();
+    EXPECT_FALSE(filedialogs::listFolder(nativePath(dir.path()), stopped.get_token()));
+#if defined(_WIN32)
+    // No user may list it, an administrator neither.
+    if (const fs::path closed{"C:/System Volume Information"}; fs::exists(closed)) {
+        const auto listing = list(closed);
+        if (!listing) EXPECT_EQ(listing.error(), "You have no access to this folder");
+    }
+#else
+    const fs::path closed = dir.path() / "closed";
+    fs::create_directory(closed);
+    fs::permissions(closed, fs::perms::none);
+    const auto listing = list(closed);
+    if (!listing) EXPECT_EQ(listing.error(), "You have no access to this folder"); // root reads it
+    fs::permissions(closed, fs::perms::owner_all);
+#endif
+}
+
+TEST(FolderListingTest, ThousandsOfEntries) {
+    const test::TempDir dir;
+    for (int i = 0; i < 3000; ++i)
+        std::ofstream{dir.path() / std::format("file {}.txt", i)};
+    const auto listing = list(dir.path());
+    ASSERT_TRUE(listing) << listing.error();
+    ASSERT_EQ(listing->entries.size(), 3000u);
+    EXPECT_EQ(listing->entries[0].name, "file 0.txt");
+    EXPECT_EQ(listing->entries[9].name, "file 9.txt");
+    EXPECT_EQ(listing->entries[2999].name, "file 2999.txt");
+}
+
+TEST(FolderListingTest, PlacesAndRoots) {
+    const std::vector<filedialogs::FolderPlace> places = filedialogs::folderPlaces();
+    ASSERT_FALSE(places.empty());
+    for (const filedialogs::FolderPlace& place : places)
+        EXPECT_TRUE(fs::path{place.path}.is_absolute() && !place.name.empty()) << place.path;
+    const std::string root = nativePath(fs::temp_directory_path().root_path());
+    EXPECT_TRUE(std::ranges::contains(places, root, &filedialogs::FolderPlace::path)) << root;
+    const auto listing = filedialogs::listFolder(root, std::stop_token{});
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(listing->path, root);
+    EXPECT_FALSE(listing->parent);
+    const auto up = filedialogs::resolvePath(root, "..");
+    ASSERT_TRUE(up) << up.error();
+    EXPECT_EQ(up->path, root);
+}
+
+TEST(FolderListingTest, WhereThePickerOpens) {
+    const test::TempDir dir;
+    dir.write("file.txt", "x");
+    dir.write("last/x", "");
+    const std::string folder = nativePath(dir.path());
+    const std::string last = nativePath(dir.path(), u8"last");
+    EXPECT_EQ(filedialogs::startFolder(folder, last), folder);
+    EXPECT_EQ(filedialogs::startFolder(utf8(dir.path()) + "/", last), folder); // either separator, one at the end
+    EXPECT_EQ(filedialogs::startFolder("", last), last);
+    EXPECT_EQ(filedialogs::startFolder(folder + "/none", last), last);
+    EXPECT_EQ(filedialogs::startFolder(folder + "/file.txt", last), last);
+    EXPECT_EQ(filedialogs::startFolder("\xff", last), last);
+    EXPECT_EQ(filedialogs::startFolder("", ""), nativePath(fs::current_path()));
+    EXPECT_EQ(filedialogs::startFolder("", last + "/none"), nativePath(fs::current_path()));
+    EXPECT_EQ(filedialogs::startFolder(".", last), nativePath(fs::current_path()));
+}
+
+TEST(FolderListingTest, WhatATypedPathMeans) {
+    using Kind = filedialogs::ResolvedPath::Kind;
+    const test::TempDir dir;
+    dir.write("file.txt", "x");
+    dir.write("sub/deep/x", "");
+    const std::string folder = nativePath(dir.path());
+    const auto means = [&](std::string_view typed, std::u8string_view name, Kind kind) {
+        const auto at = filedialogs::resolvePath(folder, typed);
+        ASSERT_TRUE(at) << typed << ": " << at.error();
+        EXPECT_EQ(at->path, nativePath(dir.path(), name)) << typed;
+        EXPECT_EQ(at->kind, kind) << typed;
+    };
+    means("file.txt", u8"file.txt", Kind::File);
+    means("  file.txt\n", u8"file.txt", Kind::File);
+    means("\"file.txt\"", u8"file.txt", Kind::File);
+    means("'sub'", u8"sub", Kind::Folder);
+    means("sub/", u8"sub", Kind::Folder);
+    means("sub//deep/../../file.txt", u8"file.txt", Kind::File);
+    means("./sub", u8"sub", Kind::Folder);
+    means(".", u8"", Kind::Folder);
+    means("new Übung.txt", u8"new Übung.txt", Kind::Nothing);
+    means("none/x.txt", fs::path{u8"none/x.txt"}.make_preferred().u8string(), Kind::Nothing);
+    means(folder, u8"", Kind::Folder);
+    means(utf8(dir.path()) + "/sub", u8"sub", Kind::Folder);
+    means("\"" + folder + std::string{pathSeparator} + "file.txt\" ", u8"file.txt", Kind::File);
+    const auto up = filedialogs::resolvePath(folder, "..");
+    ASSERT_TRUE(up) << up.error();
+    EXPECT_EQ(up->path, nativePath(dir.path().parent_path()));
+
+    const auto home = filedialogs::resolvePath(folder, "~");
+    ASSERT_TRUE(home) << home.error();
+    EXPECT_EQ(home->path, filedialogs::folderPlaces().front().path);
+    EXPECT_EQ(home->kind, Kind::Folder);
+    const auto inHome = filedialogs::resolvePath(folder, "~/no such file");
+    ASSERT_TRUE(inHome) << inHome.error();
+    EXPECT_EQ(inHome->path, home->path + std::string{pathSeparator} + "no such file");
+    means("~tilde", u8"~tilde", Kind::Nothing);
+    dir.write("~/x", ""); // a folder of that name: a name from the list is the thing itself
+    means("~", u8"~", Kind::Folder);
+
+    for (const std::string_view bad : {std::string_view{""}, std::string_view{"  "}, std::string_view{"\"\""},
+                                       std::string_view{"\xff"}, std::string_view{"a\0b", 3}}) {
+        const auto at = filedialogs::resolvePath(folder, bad);
+        EXPECT_TRUE(!at && !at.error().empty()) << bad;
+    }
+    EXPECT_EQ(filedialogs::resolvePath(folder, std::string(300, 'x')).error(), "The name is too long");
+    EXPECT_FALSE(filedialogs::resolvePath("relative", "x"));
+#if defined(_WIN32)
+    means("sub\\deep", u8"sub\\deep", Kind::Folder);
+    means(R"(\\?\)" + folder, u8"", Kind::Folder);
+    EXPECT_EQ(filedialogs::resolvePath(folder, "c:").value().path, "c:\\");
+    EXPECT_EQ(filedialogs::resolvePath(folder, "c:x").value().path, "c:\\x");
+    EXPECT_EQ(filedialogs::resolvePath("C:\\x", "\\y").value().path, "C:\\y");
+    EXPECT_EQ(filedialogs::resolvePath(folder, "a?b").error(), "A name can't have ? in it");
+    EXPECT_FALSE(filedialogs::resolvePath(folder, "ab:c"));
+    EXPECT_FALSE(filedialogs::resolvePath(folder, "a\nb"));
+    EXPECT_FALSE(filedialogs::resolvePath(folder, "\\\\.\\NUL"));
+#else
+    means("a\\b", u8"a\\b", Kind::Nothing); // a character like any other
+    EXPECT_EQ(filedialogs::resolvePath(folder, "/").value().path, "/");
+#endif
+}
+
+TEST_F(FileDialogsTest, ThePickersLuaFunctions) {
+    const test::TempDir dir;
+    dir.write("sub/x", "");
+    dir.write("a.txt", "12345");
+    setBackend(std::nullopt);
+    run(std::format("folder = [[{}]]", nativePath(dir.path())));
+    const auto settle = [&](std::string_view future) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+        const std::string settled = std::format("assert({}.state ~= 'pending')", future);
+        while (!m_h.run(settled).empty() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            runPosted();
+        }
+    };
+    run("f = native.listFolder(folder)");
+    check("f.state == 'pending'"); // never read on this thread
+    settle("f");
+    check("f.state == 'done' and f.value.path == folder and type(f.value.parent) == 'string'");
+    check("#f.value.entries == 2");
+    run("a, b = f.value.entries[1], f.value.entries[2]");
+    check("a.name == 'sub' and a.folder == true and a.hidden == false and a.size == nil");
+    check("b.name == 'a.txt' and b.folder == false and math.type(b.size) == 'integer' and b.size == 5");
+    run("f = native.listFolder(folder .. '/none'); f:catch(function() end)");
+    settle("f");
+    check("f.state == 'failed' and tostring(f.error):find('There is no such folder', 1, true)");
+    run("f = native.listFolder(folder); f:cancel()");
+    check("f.state == 'cancelled'");
+
+    run("p, kind = native.resolvePath(folder, 'a.txt')");
+    check("p:find('a.txt', 1, true) and kind == 'file'");
+    run("p, kind = native.resolvePath(folder, 'sub')");
+    check("kind == 'folder'");
+    run("p, kind = native.resolvePath(folder, 'new')");
+    check("p ~= nil and kind == nil");
+    run("p, message = native.resolvePath(folder, '')");
+    check("p == nil and type(message) == 'string'");
+    check("native.folderPlaces()[1].path ~= nil and native.folderPlaces()[1].name ~= nil");
+
+    // It opens where the last pick was: a file's folder, or the folder picked.
+    check("native.startFolder(folder) == folder");
+    run("pickFile(); native.closeFileDialog(native.shownFileDialog().number, (native.resolvePath(folder, 'sub/x')))");
+    check("native.startFolder() == (native.resolvePath(folder, 'sub'))");
+    run("pickFile(); native.closeFileDialog(native.shownFileDialog().number, nil)");
+    check("native.startFolder() == (native.resolvePath(folder, 'sub'))");
+    run("pickFolder(); native.closeFileDialog(native.shownFileDialog().number, folder)");
+    check("native.startFolder() == folder");
+}
+
 TEST(FileDialogLocationTest, FolderAndName) {
     const test::TempDir dir;
     const std::string folder = utf8(dir.path());
-    EXPECT_EQ(platform::fileDialogLocation("", ""), "");
-    EXPECT_EQ(platform::fileDialogLocation("", "a.txt"), "a.txt");
-    EXPECT_EQ(platform::fileDialogLocation(folder + "/none", "a.txt"), "a.txt");
-    EXPECT_EQ(platform::fileDialogLocation("\xff", "a.txt"), "a.txt");
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation("", ""), "");
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation("", "a.txt"), "a.txt");
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation(folder + "/none", "a.txt"), "a.txt");
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation("\xff", "a.txt"), "a.txt");
     const auto separator = static_cast<char>(fs::path::preferred_separator);
     std::string preferred = folder;
     std::ranges::replace(preferred, '/', separator);
-    EXPECT_EQ(platform::fileDialogLocation(folder, ""), preferred + separator);
-    EXPECT_EQ(platform::fileDialogLocation(folder + "/", "a.txt"), preferred + separator + "a.txt");
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation(folder, ""), preferred + separator);
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation(folder + "/", "a.txt"), preferred + separator + "a.txt");
 #if defined(_WIN32)
-    EXPECT_EQ(platform::fileDialogLocation("C:/", ""), "C:\\\\"); // SDL cuts at the last one
+    EXPECT_EQ(filedialogs::backends::gui::fileDialogLocation("C:/", ""), "C:\\\\"); // SDL cuts at the last one
 #endif
 }
 
