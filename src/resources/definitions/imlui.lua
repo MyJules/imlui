@@ -861,7 +861,8 @@ function clearTimer(id) end
 function onFrame(fn) end
 
 ---Calls `fn()` when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed, unless a focused window or an
----active item claims it (a text field keeps its Ctrl+A and plain keys while typing). Returns a function that removes it.
+---active item claims it (a text field keeps its Ctrl+A and plain keys while typing). "Ctrl+WheelUp" and
+---"Ctrl+WheelDown" are the mouse wheel, once per notch. Returns a function that removes it.
 ---@param keys string
 ---@param fn fun()
 ---@return fun() stop
@@ -1124,9 +1125,9 @@ function dpiScale() end
 ---@return number
 function contentScale() end
 
----Turns the built-in zoom shortcuts (Ctrl +/-/0/wheel) on or off.
----@param on boolean
-function setZoomShortcuts(on) end
+---Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 %.
+---@param steps integer
+function zoomBy(steps) end
 
 ---Turns culling on or off for every container.
 ---@param on boolean
@@ -1188,7 +1189,7 @@ function culling() end
 ---@field contentScale fun(): number
 ---@field zoom fun(): number
 ---@field setZoom fun(z: number)
----@field setZoomShortcuts fun(on: boolean)
+---@field zoomBy fun(steps: integer)
 ---@field setCulling fun(on: boolean)
 ---@field culling fun(): boolean
 ---@field windowSize fun(): number, number
@@ -1220,7 +1221,8 @@ function culling() end
 ---@field toggleFullscreen fun()
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
----@field keyChord fun(keys: string): integer Backs `shortcut()`: the chord, or an error.
+---@field keyChord fun(keys: string): integer, integer? Backs `shortcut()`: the chord, or an error; for the wheel its modifiers and 1 (up) or -1 (down).
+---@field wheelNotches fun(modifiers: integer): integer Backs `shortcut()`: the notches the wheel turned with `modifiers` held, up positive.
 ---@field shortcutPressed fun(chord: integer): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut; an error for anything but a chord from `keyChord` (or one modifier alone).
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
@@ -1369,7 +1371,7 @@ ui.zoom = zoom
 ui.setZoom = setZoom
 ui.dpiScale = dpiScale
 ui.contentScale = contentScale
-ui.setZoomShortcuts = setZoomShortcuts
+ui.zoomBy = zoomBy
 ui.setCulling = setCulling
 ui.culling = culling
 

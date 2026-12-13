@@ -46,8 +46,8 @@ left that way as well.
 A few combinations never arrive, as a terminal sends the same bytes for both: Ctrl+I is Tab, Ctrl+M is Enter. Others are
 the terminal's own (Ctrl+Shift+C).
 
-imlui's own [zoom](lua-api.md#scaling-and-zoom) is off, as a character has one size: Ctrl + wheel, Ctrl + `+` and
-`setZoom()` do nothing here. The terminal has its zoom, usually Ctrl + `+` and Ctrl + `-`.
+imlui's own [zoom](lua-api.md#scaling-and-zoom) is off, as a character has one size: `setZoom()` and `zoomBy()` do
+nothing here. The terminal has its zoom, usually Ctrl + `+` and Ctrl + `-`.
 
 ## Laying it out
 

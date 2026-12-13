@@ -37,6 +37,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
+import imlui.runtime.touch_scroll;
 import imlui.skin.registry;
 import imlui.app.permissions;
 import imlui.features.linked;
@@ -70,7 +71,6 @@ struct NativeHooks {
     std::function<void(const std::string&)> setTitle;
     std::function<float()> zoom;        ///< current or pending zoom
     std::function<void(float)> setZoom; ///< schedules a zoom change for the next frame
-    std::function<void(bool)> setZoomShortcuts;
     /// Resizes the native window to w x h dp (times the monitor content scale, not the zoom).
     std::function<void(int, int)> setWindowSize;
     /// native.injectLifecycle(event, seconds): simulates the OS's lifecycle event named `event` ("background",
@@ -766,9 +766,17 @@ constexpr NativeFn nativeFns[] = {
              setZoom(z);
          return 0;
      }},
-    {"setZoomShortcuts",
+    // zoomBy(steps): `steps` presets (zoomStep) from the zoom as it will be, up or, when negative, down.
+    {"zoomBy",
      [](lua::State* state) -> int {
-         if (auto& fn = hostHooks(state).setZoomShortcuts) fn(lua::toboolean(state, 1));
+         if (!lua::isinteger(state, 1)) lua::error(state, "zoomBy expects a whole number of steps");
+         const NativeHooks& hooks = hostHooks(state);
+         const auto steps = static_cast<int>(std::clamp<lua::Integer>(lua::tointeger(state, 1), -100, 100));
+         const float z = zoomStep(hooks.zoom ? hooks.zoom() : zoom(), steps);
+         if (hooks.setZoom)
+             hooks.setZoom(z);
+         else
+             setZoom(z);
          return 0;
      }},
     // The Lua-side containers' exits (imlui.types.presence): presenceLeave(el) -> exits (the container took it out of its
@@ -1157,15 +1165,25 @@ constexpr NativeFn nativeFns[] = {
          lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.y * toUnzoomed)));
          return 2;
      }},
-    // keyChord(text) -> chord: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
+    // keyChord(text) -> chord, wheel: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
+    // `wheel` is nil, or for "Ctrl+WheelUp" 1 and "Ctrl+WheelDown" -1, `chord` then the modifiers: for wheelNotches().
     {"keyChord",
      [](lua::State* state) -> int {
          if (lua::type(state, 1) != lua::Type::String)
              lua::error(state, "shortcut: keys must be a string like \"Ctrl+S\"");
          const std::string_view text = lua::tostring(state, 1);
-         const auto chord = tryParseKeyChord(text);
-         if (!chord) lua::error(state, std::format("shortcut: '{}': {}", text, chord.error()));
-         lua::pushinteger(state, *chord);
+         const auto input = tryParseShortcut(text);
+         if (!input) lua::error(state, std::format("shortcut: '{}': {}", text, input.error()));
+         lua::pushinteger(state, input->chord);
+         if (input->wheel == 0) return 1;
+         lua::pushinteger(state, input->wheel);
+         return 2;
+     }},
+    // wheelNotches(modifiers) -> notches: how far the wheel turned with them held, up positive (touch::wheelNotches).
+    {"wheelNotches",
+     [](lua::State* state) -> int {
+         if (!lua::isinteger(state, 1)) lua::error(state, "wheelNotches: the modifiers from keyChord() expected");
+         lua::pushinteger(state, touch::wheelNotches(static_cast<ImGuiKeyChord>(lua::tointeger(state, 1))));
          return 1;
      }},
     // shortcutPressed(chord) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused

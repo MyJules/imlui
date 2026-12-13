@@ -714,9 +714,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `language_test.cpp` covers the translations (`tr()`, the plural rules, which file a language takes, wrong files, a
   change of the language, imlui's own texts), `translation_scan_test.cpp` the check of what they lack.
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
-  through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
-  holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
-  culling, date locale and theme it set.
+  through (the Engine itself needs a window and has no unit tests): a load that
+  fails puts back the title, zoom, window size, culling, date locale and theme it set.
 - `renderer_info_test.cpp` covers `native.renderer()` / `renderer()` over a `NativeHooks::renderer` that stands in
   for the window: desktop OpenGL, OpenGL ES after Vulkan fell back, SDL_GPU by its driver's name (also one imlui has no
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The

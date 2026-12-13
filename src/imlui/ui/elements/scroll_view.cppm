@@ -15,8 +15,8 @@
 // Zoom (`zoomable`): two fingers that landed on the view and pinch (or a trackpad's system pinch over it, unless
 // something inside under the mouse takes it: a Canvas with onGesture, an inner zoomable view) change its two-way
 // `zoom`, and its scroll so that the content under the fingers stays under them. So does Ctrl + the mouse wheel over
-// it, about the mouse (the innermost zoomable view under the mouse takes it; the app's own Ctrl + wheel zoom then
-// doesn't run). The view doesn't scale anything
+// it, about the mouse (the innermost zoomable view under the mouse takes it; the app's shortcut("Ctrl+WheelUp") then
+// doesn't fire). The view doesn't scale anything
 // itself: its content reads `zoom` (a binding) for its sizes, so it lays out and takes clicks at the zoomed size.
 //
 // Content wider than the view shows a horizontal scrollbar, as content taller shows a vertical one. Content that only

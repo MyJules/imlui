@@ -1217,8 +1217,8 @@ and of nested zoomable views the inner one zooms. **Ctrl + mouse wheel** over th
 by 1.2 per notch (wheel up zooms in; a high-resolution wheel's or a touchpad's fraction of a notch zooms by that power
 of 1.2), and the content under the mouse stays under it. The innermost zoomable view under the mouse takes it, and
 while Ctrl is held the wheel scrolls neither it nor the views around it (ImGui never scrolls with Ctrl held); the
-app's own Ctrl + wheel zoom ([`setZoomShortcuts`](lua-api.md#scaling-and-zoom)) doesn't run then. Over a view that
-isn't zoomable Ctrl + wheel is the app's zoom as before; Ctrl + Alt (AltGr) + wheel doesn't zoom a view. The view
+app's own [`shortcut("Ctrl+WheelUp", ...)`](lua-api.md#shortcutkeys-fn---stop) doesn't fire then, only over a view
+that isn't zoomable; Ctrl + Alt (AltGr) + wheel doesn't zoom a view. The view
 doesn't scale its content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
 
 ```lua

@@ -801,6 +801,7 @@ TEST(ScreenInAConsole, TheAppDoesntZoom) {
     const ScriptFile script{R"(
         local s = state { shown = "ready" }
         setZoom(2)
+        shortcut("Ctrl+WheelUp", function() zoomBy(1) end)
         shortcut("Ctrl+X", function() s.shown = "ZOOM" .. math.floor(zoom() * 100) .. "%" end)
         return ApplicationWindow { Text { text = bind(s, "shown") } })"};
     test::PseudoConsole console{script.command(), 80, 24};

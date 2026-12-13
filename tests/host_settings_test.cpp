@@ -55,43 +55,37 @@ protected:
     HostSettings m_settings{m_frame.renderer()};
 };
 
-// What the Engine sets where a character has one size (a terminal): neither the shortcuts nor the script zoom.
+// What the Engine sets where a character has one size (a terminal): the script's setZoom does nothing.
 TEST_F(HostSettingsTest, AFixedZoomStaysWhateverIsAsked) {
     m_settings.fixZoom();
-    EXPECT_FALSE(m_settings.zoomShortcuts());
     const float before = m_settings.zoom();
     m_settings.setZoom(2.0f);
     EXPECT_FLOAT_EQ(m_settings.zoom(), before);
     EXPECT_EQ(m_settings.takePendingZoom(), std::nullopt);
 }
 
-TEST_F(HostSettingsTest, TopLevelZoomShortcutsOffSurvivesTheLoad) {
-    EXPECT_TRUE(m_settings.zoomShortcuts());
-    ASSERT_TRUE(load("native.setZoomShortcuts(false)"));
-    EXPECT_FALSE(m_settings.zoomShortcuts());
-    // Reloading the same script: it turns them off again.
-    ASSERT_TRUE(load("native.setZoomShortcuts(false)"));
-    EXPECT_FALSE(m_settings.zoomShortcuts());
-    // A script that doesn't turn them off gets them back.
-    ASSERT_TRUE(load("local x = 1"));
-    EXPECT_TRUE(m_settings.zoomShortcuts());
+TEST_F(HostSettingsTest, ZoomByStepsFromThePendingZoom) {
+    ASSERT_TRUE(load("native.setZoom(1.5); native.zoomBy(1); native.zoomBy(1)"));
+    EXPECT_FLOAT_EQ(m_settings.zoom(), 2.0f);
+    ASSERT_TRUE(load("native.zoomBy(-1000000)"));
+    EXPECT_FLOAT_EQ(m_settings.zoom(), minZoom);
+    EXPECT_FALSE(load("native.zoomBy('in')"));
 }
 
 TEST_F(HostSettingsTest, FailedLoadLeavesTheSettingsAsTheyWere) {
-    // What the running script set: shortcuts off, a title, culling off, a pending zoom and window size.
-    ASSERT_TRUE(load("native.setZoomShortcuts(false); native.setTitle('Old'); native.setCulling(false)\n"
+    // What the running script set: a title, culling off, a pending zoom and window size.
+    ASSERT_TRUE(load("native.setTitle('Old'); native.setCulling(false)\n"
                      "native.setZoom(1.5); native.setWindowSize(400, 300)"));
     Theme light;
     light.dark = false;
     setTheme(light);
     applyPendingTheme();
 
-    EXPECT_FALSE(load("native.setZoomShortcuts(true); native.setTitle('New'); native.setCulling(true)\n"
+    EXPECT_FALSE(load("native.setTitle('New'); native.setCulling(true)\n"
                       "native.setZoom(2); native.setWindowSize(800, 600)\n"
                       "native.setTheme({ dark = true })\n"
                       "error('boom')"));
     EXPECT_FALSE(luaui::errors().empty());
-    EXPECT_FALSE(m_settings.zoomShortcuts());
     EXPECT_EQ(m_frame.renderer().windowTitle(), "Old");
     EXPECT_FALSE(cull::enabled());
     EXPECT_FLOAT_EQ(m_settings.zoom(), 1.5f);
@@ -104,9 +98,7 @@ TEST_F(HostSettingsTest, FailedLoadLeavesTheSettingsAsTheyWere) {
 TEST_F(HostSettingsTest, FailedLoadLeavesNothingPendingWhenNothingWas) {
     const std::string title = m_frame.renderer().windowTitle(); // the default
     EXPECT_FALSE(load("native.setZoom(2); native.setWindowSize(800, 600); native.setTitle('New')\n"
-                      "native.setZoomShortcuts(false)\n"
                       "error('boom')"));
-    EXPECT_TRUE(m_settings.zoomShortcuts());
     EXPECT_EQ(m_frame.renderer().windowTitle(), title);
     EXPECT_EQ(m_settings.takePendingZoom(), std::nullopt);
     EXPECT_EQ(m_settings.takePendingWindowSize(), std::nullopt);

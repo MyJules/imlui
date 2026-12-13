@@ -1,6 +1,7 @@
 // Key chords written as text, for the dev hotkeys (the memory overlay's "Ctrl+Shift+M", the fresh reload's
 // "Ctrl+Shift+R") and the scripts' shortcut(): modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win), and one
-// ImGui key name, joined by "+" in any case and spacing.
+// ImGui key name, joined by "+" in any case and spacing. A shortcut() may have the mouse wheel in the key's place
+// ("Ctrl+WheelUp").
 export module imlui.input.key_chord;
 
 import std;
@@ -17,6 +18,16 @@ export namespace imlui {
 /// `text` ("Ctrl+Shift+M") as an ImGui key chord; 0 for an empty text, or for one it can't read (logged, naming
 /// `what`: the hotkey's owner, "memory overlay").
 [[nodiscard]] ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what);
+
+/// What a script's shortcut() waits for: a key chord, or the mouse wheel turned with modifiers held.
+struct ShortcutInput {
+    ImGuiKeyChord chord = 0; ///< the key chord; for the wheel its modifiers alone
+    int wheel = 0;           ///< 1: the wheel turned up, -1: down, 0: a key
+};
+
+/// tryParseKeyChord() that reads "WheelUp" and "WheelDown" in the key's place too. They need Ctrl, with which the wheel
+/// scrolls nothing.
+[[nodiscard]] std::expected<ShortcutInput, std::string> tryParseShortcut(std::string_view text);
 
 /// Whether `value` is a chord ImGui::Shortcut takes without asserting: a named key with any modifiers, or one
 /// modifier alone. A script's shortcutPressed() checks the integer it is given with it.
@@ -79,6 +90,19 @@ std::expected<ImGuiKeyChord, std::string> tryParseKeyChord(std::string_view text
     }
     if (key == ImGuiKey_None) return std::unexpected{"names no key, only modifiers"};
     return chord | key;
+}
+
+std::expected<ShortcutInput, std::string> tryParseShortcut(std::string_view text) {
+    const std::size_t plus = text.rfind('+');
+    const std::string_view last = trim(plus == std::string_view::npos ? text : text.substr(plus + 1));
+    const int wheel = equalsIgnoringCase(last, "WheelUp") ? 1 : equalsIgnoringCase(last, "WheelDown") ? -1 : 0;
+    const std::string keys = wheel == 0 ? std::string{text} : std::string{text.substr(0, plus + 1)} + "F1";
+    const auto chord = tryParseKeyChord(keys);
+    if (!chord) return std::unexpected{chord.error()};
+    if (wheel == 0) return ShortcutInput{.chord = *chord};
+    const ImGuiKeyChord modifiers = *chord & ImGuiMod_Mask_;
+    if (!(modifiers & ImGuiMod_Ctrl)) return std::unexpected{"the wheel needs Ctrl: without it the wheel scrolls"};
+    return ShortcutInput{.chord = modifiers, .wheel = wheel};
 }
 
 ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {

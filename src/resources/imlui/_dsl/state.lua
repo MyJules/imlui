@@ -644,12 +644,18 @@ local callbackLists = {}
 
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
---- Ctrl+A, and any plain key while typing). Raises an error at the call for a chord it can't read. Scoped like
+--- Ctrl+A, and any plain key while typing). "Ctrl+WheelUp" and "Ctrl+WheelDown" are the mouse wheel, fn() called once
+--- per notch, unless a zoomable view under the mouse took it. Raises an error at the call for a chord it can't read. Scoped like
 --- onFrame (it is one): inside a component instance or delegate, dropped with it. Returns a function that removes it.
 function ui.shortcut(keys, fn)
     if type(fn) ~= "function" then error("shortcut: a function expected, got " .. type(fn), 2) end
-    local ok, chord = pcall(native.keyChord, keys)
+    local ok, chord, wheel = pcall(native.keyChord, keys)
     if not ok then error(chord, 2) end
+    if wheel then
+        return ui.onFrame(function()
+            for _ = 1, native.wheelNotches(chord) * wheel do fn() end
+        end)
+    end
     return ui.onFrame(function()
         if native.shortcutPressed(chord) then fn() end
     end)

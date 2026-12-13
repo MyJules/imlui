@@ -85,7 +85,63 @@ TEST_F(ShortcutTest, StopRemovesIt) {
     check("n == 1");
 }
 
+// The wheel runs the function once per whole notch, a frame later: first the tree may take the wheel (a zoomable view).
+TEST_F(ShortcutTest, TheWheelFiresOncePerNotch) {
+    run(R"(
+        up, down, shifted = 0, 0, 0
+        shortcut("Ctrl+WheelUp", function() up = up + 1 end)
+        shortcut("ctrl + wheeldown", function() down = down + 1 end)
+        shortcut("Ctrl+Shift+WheelUp", function() shifted = shifted + 1 end)
+        root = Column { Text { "app" } })");
+    m_h.renderFrames("root", 2);
+    ImGuiIO& io = ImGui::GetIO();
+    const auto wheel = [&](float notches) {
+        io.AddMouseWheelEvent(0.0f, notches);
+        m_h.renderFrames("root", 3);
+    };
+    wheel(1.0f);
+    check("up == 0"); // without Ctrl it scrolls
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    wheel(1.0f);
+    check("up == 1 and down == 0");
+    wheel(-2.0f);
+    check("up == 1 and down == 2");
+    wheel(0.5f);
+    check("up == 1"); // a touchpad's fractions add up
+    wheel(0.5f);
+    check("up == 2");
+    wheel(0.5f); // half a notch is dropped when the modifiers change
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    wheel(0.5f);
+    check("up == 2 and shifted == 0");
+    wheel(0.5f);
+    check("up == 2 and shifted == 1 and down == 2");
+    io.AddKeyEvent(ImGuiMod_Shift, false);
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    m_h.renderFrame("root");
+}
+
+// How an app binds its zoom (docs/lua-api.md, "Scaling and zoom").
+TEST_F(ShortcutTest, AnAppBindsItsZoom) {
+    run(R"(
+        shortcut("Ctrl+Equal", function() zoomBy(1) end)
+        shortcut("Ctrl+Minus", function() zoomBy(-1) end)
+        shortcut("Ctrl+0", function() setZoom(1) end)
+        root = Column { Text { "app" } })");
+    m_h.renderFrames("root", 2);
+    press({ImGuiMod_Ctrl, ImGuiKey_Equal});
+    press({ImGuiMod_Ctrl, ImGuiKey_Equal});
+    check("zoom() == 1.25");
+    press({ImGuiMod_Ctrl, ImGuiKey_Minus});
+    check("math.abs(zoom() - 1.1) < 0.001");
+    press({ImGuiMod_Ctrl, ImGuiKey_0});
+    check("zoom() == 1");
+}
+
 TEST_F(ShortcutTest, BadArgumentsRaiseAtTheCall) {
+    EXPECT_NE(m_h.run("shortcut('Shift+WheelUp', function() end)").find("the wheel needs Ctrl"), std::string::npos);
+    EXPECT_NE(m_h.run("shortcut('WheelDown', function() end)").find("the wheel needs Ctrl"), std::string::npos);
+    EXPECT_NE(m_h.run("shortcut('Foo+WheelUp', function() end)").find("unknown key 'Foo'"), std::string::npos);
     EXPECT_NE(m_h.run("shortcut('Ctrl+Nope', function() end)").find("shortcut: 'Ctrl+Nope': unknown key 'Nope'"),
               std::string::npos);
     EXPECT_NE(m_h.run("shortcut('Ctrl+Shift', function() end)").find("names no key"), std::string::npos);

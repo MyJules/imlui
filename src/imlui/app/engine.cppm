@@ -214,8 +214,6 @@ private:
     void syncScale();
     /// Adds the fonts the current theme declares to the resources watched for hot reload.
     void watchThemeFonts();
-    /// Ctrl + =/+, Ctrl + -, Ctrl + 0 and Ctrl + wheel (unless a zoomable view took it). Call after renderTree().
-    void handleZoomShortcuts();
     /// How long the loop may sleep before it has to check for changed files.
     [[nodiscard]] double secondsUntilFileCheck() const;
     void renderTree();
@@ -255,7 +253,7 @@ private:
     TypeRegistry m_types;
     Renderer m_renderer{m_types, stackLayout()};
     ImageCache m_images{m_config.resources}; ///< what Image elements draw; outlives the ImGui context (see ~ImageCache)
-    HostSettings m_settings{m_renderer};     ///< title, zoom, zoom shortcuts, window size: what m_hooks set
+    HostSettings m_settings{m_renderer};     ///< title, zoom, window size: what m_hooks set
     luaui::NativeHooks m_hooks;
     lua::State* m_state = nullptr;
     /// m_state's ui.storage: each load gets its own, so the app it names (ApplicationWindow { app }) is that script's.
@@ -289,7 +287,6 @@ private:
     bool m_openMaximized = false;
     bool m_openFullscreen = false;
     float m_themeScale = 0.0f; ///< dpiScale() the ImGui style was last built for
-    float m_wheelZoom = 0.0f;  ///< Ctrl + wheel notches not yet turned into zoom steps
     std::pair<int, int> m_presentedSize{-1, -1}; ///< framebuffer size of the last presented frame
     float m_presentedScale = 0.0f;               ///< dpiScale() of the last presented frame
     FileSnapshot m_snapshot;
@@ -501,7 +498,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
         m_screenshots.erase(it);
         return result;
     };
-    m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
+    m_settings.install(m_hooks); // title, zoom, window size
     if (m_config.memoryDiagnostics)
         m_memoryOverlay.emplace(
             MemoryOverlayOptions{.hotkey = m_config.memoryOverlayHotkey, .open = m_config.memoryOverlayOpen});
@@ -1035,7 +1032,6 @@ void Engine::shutdown() {
     m_watching = false;
     m_snapshot.clear();
     m_loaded = std::make_unique<std::set<std::string>>();
-    m_wheelZoom = 0.0f;
     m_presentedSize = {-1, -1};
     m_presentedScale = 0.0f;
     m_normalSize = {0, 0};
@@ -1116,7 +1112,6 @@ void Engine::renderPass() {
     }
     // After the tree, outside it: a window of its own, which asks for frames only while open.
     if (m_memoryOverlay) m_memoryOverlay->frame(m_state, clockTime());
-    handleZoomShortcuts(); // after the tree: a zoomable view under the mouse takes Ctrl + wheel first
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);
     // Held buttons: repeat buttons, drags that pause, press animations.
@@ -1199,39 +1194,6 @@ void Engine::watchThemeFonts() {
         watch(name);
     for (const auto& [key, name] : fonts.named)
         watch(name);
-}
-
-void Engine::handleZoomShortcuts() {
-    if (!m_settings.zoomShortcuts()) return;
-    const ImGuiIO& io = ImGui::GetIO();
-    if (!io.KeyCtrl || io.KeyAlt) { // Ctrl + Alt is AltGr on many layouts
-        m_wheelZoom = 0.0f;
-        return;
-    }
-    const float current = m_settings.zoom();
-    int steps = 0;
-    bool reset = false;
-    if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) ++steps;
-    if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) --steps;
-    if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) reset = true;
-    // ImGui doesn't scroll on Ctrl + wheel, so the wheel is free for zooming, unless a zoomable view under the mouse
-    // zoomed with it (touch::claimWheelZoom). Touchpads send fractions of a notch: accumulate them.
-    if (touch::wheelZoomClaimed())
-        m_wheelZoom = 0.0f;
-    else
-        m_wheelZoom += io.MouseWheel;
-    while (m_wheelZoom >= 1.0f) {
-        ++steps;
-        m_wheelZoom -= 1.0f;
-    }
-    while (m_wheelZoom <= -1.0f) {
-        --steps;
-        m_wheelZoom += 1.0f;
-    }
-    if (reset)
-        m_settings.setZoom(1.0f);
-    else if (steps != 0)
-        m_settings.setZoom(zoomStep(current, steps));
 }
 
 double Engine::secondsUntilFileCheck() const {
@@ -1352,7 +1314,7 @@ void Engine::reloadNow() {
     // Its own storage too: the new script names its app when its ApplicationWindow is made. Destroyed after the state
     // when the load fails (the state is closed inside the attempt).
     auto storage = std::make_unique<Storage>(m_config.storageDir);
-    // A transaction over the host settings: the script starts from the default theme and zoom shortcuts, and when
+    // A transaction over the host settings: the script starts from the default theme, and when
     // it fails, what it set while loading (the theme, the title, the zoom, the window size, ...) is undone.
     const bool ok = m_settings.reload([&] {
         state = lua::newstate();

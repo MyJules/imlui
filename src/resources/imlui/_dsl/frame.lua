@@ -183,7 +183,7 @@ ui.zoom = native.zoom                       -- zoom() -> current (or pending) zo
 ui.setZoom = native.setZoom                 -- setZoom(z), clamped to 0.5..3, applied next frame
 ui.dpiScale = native.dpiScale               -- dpiScale() -> effective dp -> pixel factor
 ui.contentScale = native.contentScale       -- contentScale() -> monitor content scale
-ui.setZoomShortcuts = native.setZoomShortcuts -- setZoomShortcuts(false) turns off Ctrl +/-/0/wheel
+ui.zoomBy = native.zoomBy                   -- zoomBy(steps): that many presets up, or down when negative
 
 -- Culling: containers skip the children out of view (only their cached size is laid out). On by default.
 ui.setCulling = native.setCulling           -- setCulling(false) renders every child, for debugging and comparison

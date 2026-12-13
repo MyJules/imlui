@@ -569,7 +569,7 @@ TEST_F(TouchGestureTest, CtrlWheelZoomsAboutTheMouse) {
     const float top = m_h.instance<Probe>("probe")->min().y;
     ctrl(true);
     wheel(100.0f, 100.0f, 1.0f);
-    EXPECT_TRUE(touch::wheelZoomClaimed()); // the app's own Ctrl + wheel zoom leaves it
+    EXPECT_TRUE(touch::wheelZoomClaimed()); // the app's shortcut("Ctrl+WheelUp") leaves it
     check("math.abs(s.zoom - 1.2) < 1e-5 and s.changes == 1");
     frames(5);
     EXPECT_NEAR(view("view").scroll().y, (100.0f - top) * 0.2f, 1.0f); // the point under the mouse stays
@@ -647,6 +647,8 @@ TEST_F(TouchGestureTest, CtrlWheelDoesntScroll) {
 TEST_F(TouchGestureTest, CtrlWheelGoesToTheInnerZoomableView) {
     run(R"(
         s = state { outer = 1, inner = 1 }
+        turned = 0
+        shortcut("Ctrl+WheelUp", function() turned = turned + 1 end)
         root = ScrollView { id = "outer", height = 400, spacing = 0, zoomable = true, zoom = bind(s, "outer"),
             Column { spacing = 0,
                 ScrollView { id = "inner", height = 200, spacing = 0, zoomable = true, zoom = bind(s, "inner"),
@@ -658,19 +660,23 @@ TEST_F(TouchGestureTest, CtrlWheelGoesToTheInnerZoomableView) {
     check("math.abs(s.inner - 1.2) < 1e-5 and s.outer == 1");
     wheel(100.0f, 300.0f, 1.0f); // below the inner view
     check("math.abs(s.inner - 1.2) < 1e-5 and math.abs(s.outer - 1.2) < 1e-5");
+    frames(3);
+    check("turned == 0"); // the views took both
     ctrl(false);
 }
 
-// Over a view that isn't zoomable, Ctrl + wheel is as before: no zoom, no scroll, and nothing takes it (the app's own
-// Ctrl + wheel zoom does).
+// Over a view that isn't zoomable, Ctrl + wheel is as before: no zoom, no scroll, and no view takes it (the app's
+// shortcut does).
 TEST_F(TouchGestureTest, CtrlWheelOverAViewThatIsntZoomable) {
     run(std::string{zoomable});
     run("sv.zoomable = false");
+    run("turned = 0; shortcut('Ctrl+WheelDown', function() turned = turned + 1 end)");
     frames(3);
     ctrl(true);
     wheel(100.0f, 100.0f, -1.0f);
     EXPECT_FALSE(touch::wheelZoomClaimed());
     frames(3);
+    check("turned == 1");
     check("s.zoom == 1 and s.changes == 0");
     EXPECT_NEAR(view("view").scroll().y, 0.0f, 0.5f);
     ctrl(false);

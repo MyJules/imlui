@@ -1508,7 +1508,7 @@ For a timer declared as an element, see the [`Timer` element](elements.md#timer)
 ### `shortcut(keys, fn) -> stop`
 
 Calls `fn()` when the key chord `keys` is pressed: an app-level keyboard shortcut, wherever the focus is. imlui binds
-no app keys of its own (apart from the zoom shortcuts, the dev reload hotkeys and [Back](#onbackfn---stop)); an app
+no app keys of its own (apart from the dev reload hotkeys and [Back](#onbackfn---stop)); an app
 picks its own:
 
 ```lua
@@ -1524,7 +1524,11 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
 - **When it fires**: once per press, on the frame the key goes down, not on key repeat. The modifiers must match
   exactly: `"Ctrl+S"` doesn't fire for Ctrl+Shift+S. Any number of shortcuts may be set, several on one chord too:
   they all fire, in the order they were set.
-- **Who wins**: it is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
+- **The mouse wheel**: `"Ctrl+WheelUp"` and `"Ctrl+WheelDown"` (other modifiers may join Ctrl) call `fn` once per notch;
+  a touchpad's fractions of a notch add up. The wheel needs Ctrl, as without it it scrolls: `"WheelUp"` raises an error.
+  A zoomable [`ScrollView`](elements.md#scrollview) or `ListView` under the mouse takes the wheel first, and the
+  shortcut doesn't fire then.
+- **Who wins**: a key is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
   active item that claims the chord takes it first: a text field keeps its Ctrl+A, Ctrl+C and the like, and a chord
   without a modifier that types a character (`"F"`, `"Shift+F"`) doesn't fire while a text field is being typed in.
   Function keys and chords with Ctrl or Alt still do. Escape ends the editing first: the field's
@@ -1776,13 +1780,24 @@ by the zoom) when the native window size is set. A size that isn't a finite posi
 | `setZoom(z)` | Sets the user zoom, clamped to 0.5..3.0. It takes effect at the start of the next frame. |
 | `dpiScale() -> number` | The effective dp → pixel factor. |
 | `contentScale() -> number` | The monitor content scale. |
-| `setZoomShortcuts(on)` | Turns the built-in zoom shortcuts on or off (on by default, and again after a reload: a call at the top level of the script holds). |
+| `zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
 
-**Built-in shortcuts:** Ctrl + `=` or `+` zooms in, Ctrl + `-` zooms out, Ctrl + `0` resets to 100 %, and
-Ctrl + mouse wheel zooms in and out. The steps are 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %.
-[In a terminal](terminal.md#keys-and-the-mouse) neither these nor `setZoom` do anything: the terminal zooms by itself.
-Over a zoomable [`ScrollView`](elements.md#scrollview) or `ListView`, Ctrl + wheel zooms that view instead (its `zoom`),
-and the app's zoom stays.
+No key zooms an app by itself. An app that wants the usual ones binds them with
+[`shortcut`](#shortcutkeys-fn---stop):
+
+```lua
+shortcut("Ctrl+Equal", function() zoomBy(1) end)      -- the key with + on it
+shortcut("Ctrl+KeypadAdd", function() zoomBy(1) end)
+shortcut("Ctrl+WheelUp", function() zoomBy(1) end)
+shortcut("Ctrl+Minus", function() zoomBy(-1) end)
+shortcut("Ctrl+KeypadSubtract", function() zoomBy(-1) end)
+shortcut("Ctrl+WheelDown", function() zoomBy(-1) end)
+shortcut("Ctrl+0", function() setZoom(1) end)
+```
+
+[In a terminal](terminal.md#keys-and-the-mouse) `setZoom` and `zoomBy` do nothing: the terminal zooms by itself.
+
+A slider works too:
 
 ```lua
 Slider { value = bind(zoom, setZoom), from = 0.5, to = 2, stepSize = 0.1 }
@@ -1818,7 +1833,7 @@ drags sliders, and so does a finger. What differs:
   `zoom` for its sizes, so layout and clicks stay exact (nothing is scaled as pixels). A trackpad's system pinch over
   it zooms about the mouse, unless the innermost element under the mouse takes it: a `Canvas` with `onGesture` gets
   it instead, as with fingers. Ctrl + mouse wheel over it zooms it about the mouse as well (1.2 per notch; the
-  innermost zoomable view under the mouse takes it, instead of the app's own Ctrl + wheel zoom). Without
+  innermost zoomable view under the mouse takes it, and the app's `shortcut("Ctrl+WheelUp", ...)` doesn't fire). Without
   `zoomable`, a two-finger drag on a scroll view scrolls it with the first finger, and pinch and rotation are reported
   only to a `Canvas` (`onGesture`).
 
@@ -1901,7 +1916,7 @@ Script errors are logged at error level automatically.
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
-| `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the date locale, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
+| `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the date locale, the title, the zoom, the window size and culling stay as they were. |
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |
@@ -1968,7 +1983,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.contentScale() -> number` | Backs `contentScale()`. |
 | `native.zoom() -> number` | Backs `zoom()`. |
 | `native.setZoom(z)` | Backs `setZoom()`. |
-| `native.setZoomShortcuts(on)` | Backs `setZoomShortcuts()`. |
+| `native.zoomBy(steps)` | Backs `zoomBy()`. |
 | `native.setCulling(on)` | Backs `setCulling()`. |
 | `native.culling() -> bool` | Backs `culling()`. |
 | `native.windowSize() -> w, h` | Backs `windowSize()`. |
@@ -2012,7 +2027,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowFocused() -> bool` | Backs `windowFocused()`. |
 | `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
-| `native.keyChord(keys) -> chord` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. |
+| `native.keyChord(keys) -> chord, wheel` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. `wheel` is `nil`, or for `"Ctrl+WheelUp"` 1 and `"Ctrl+WheelDown"` -1, with the modifiers alone as `chord`. |
+| `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
 | `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |

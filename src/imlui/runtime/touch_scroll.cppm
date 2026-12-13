@@ -39,8 +39,8 @@
 // down it may take the press (takePress()), which stops a drag and holds the active item like one.
 //
 // Ctrl + the mouse wheel zooms a zoomable view about the mouse (wheelZoom()), the innermost one under it
-// (claimWheelZoom()); the app's own Ctrl + wheel zoom (Engine) runs after the tree rendered and leaves a claimed wheel
-// alone. ImGui itself never scrolls with Ctrl held.
+// (claimWheelZoom()); what is left goes to the app's shortcut("Ctrl+WheelUp") and its like (wheelNotches()). ImGui
+// itself never scrolls with Ctrl held.
 //
 // The plain mouse wheel over a view that scrolls only sideways (a row of cards, chips, hours) scrolls it sideways
 // (routeWheel()): ImGui would hand the wheel to the view around it, and only Shift + the wheel or a touchpad's sideways
@@ -135,10 +135,15 @@ void claimPinch();
 /// Ctrl, or with Alt too (Ctrl + Alt is AltGr on many layouts).
 [[nodiscard]] float wheelZoom();
 /// This frame's Ctrl + wheel zoom is the caller's: the innermost zoomable view under the mouse takes it, the views
-/// around it (which ask after their content rendered) and the app's own zoom leave it.
+/// around it (which ask after their content rendered) and the app's shortcuts (wheelNotches()) leave it.
 void claimWheelZoom();
 /// Whether something took this frame's Ctrl + wheel zoom (claimWheelZoom()).
 [[nodiscard]] bool wheelZoomClaimed();
+/// The whole notches the mouse wheel turned with exactly `modifiers` held (ImGuiMod_ bits), up positive, for the app's
+/// wheel shortcuts. It is the frame before's wheel, as only its whole tree tells whether a view took it
+/// (claimWheelZoom()); a wheel seen on this frame asks for the next one. Fractions of a notch (a touchpad) add up while
+/// the modifiers stay.
+[[nodiscard]] int wheelNotches(ImGuiKeyChord modifiers);
 /// How far one notch of the wheel turned sideways (routeWheel()) moves a row, against ImGui's own sideways notch: as
 /// far as a notch scrolls a page down.
 inline constexpr float sidewaysWheelFactor = 2.5f;
@@ -234,6 +239,19 @@ Overscroll over;
 PullState pulling;
 int pinchClaimFrame = -1; ///< the frame whose system pinch was taken
 int wheelClaimFrame = -1; ///< the frame whose Ctrl + wheel zoom was taken
+
+/// The most notches one frame's wheel gives the app's shortcuts (a broken driver's huge wheel calls no more).
+constexpr float maxWheelNotches = 16.0f;
+/// wheelNotches()' state.
+struct WheelTurn {
+    int frame = -1;                   ///< the frame `wheel` and `modifiers` were read on
+    float wheel = 0.0f;               ///< the wheel of `frame`
+    ImGuiKeyChord modifiers = 0;      ///< the modifiers held on it
+    float rest = 0.0f;                ///< the fraction of a notch not given yet
+    int notches = 0;                  ///< the whole notches given on `frame`
+    ImGuiKeyChord notchModifiers = 0; ///< the modifiers they were turned with
+};
+WheelTurn wheelTurn;
 
 /// The innermost scrollable view under the mouse (wheelOver()).
 struct WheelView {
@@ -664,6 +682,25 @@ void claimWheelZoom() { wheelClaimFrame = update().frame; }
 
 bool wheelZoomClaimed() { return wheelClaimFrame == update().frame; }
 
+int wheelNotches(ImGuiKeyChord modifiers) {
+    if (!ImGui::GetCurrentContext()) return 0;
+    WheelTurn& w = wheelTurn;
+    if (const int frame = ImGui::GetFrameCount(); w.frame != frame) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool left = w.frame == frame - 1 && wheelClaimFrame != w.frame; // no view took the last frame's
+        const float turned = left ? w.rest + w.wheel : 0.0f;
+        w.notches = static_cast<int>(std::trunc(std::clamp(turned, -maxWheelNotches, maxWheelNotches)));
+        w.rest = std::abs(turned) < maxWheelNotches ? turned - static_cast<float>(w.notches) : 0.0f;
+        w.notchModifiers = w.modifiers;
+        w.frame = frame;
+        w.wheel = std::isfinite(io.MouseWheel) ? io.MouseWheel : 0.0f;
+        if (io.KeyMods != w.modifiers) w.rest = 0.0f;
+        w.modifiers = io.KeyMods;
+        if (w.wheel != 0.0f && w.modifiers != 0) requestFrame();
+    }
+    return w.notchModifiers == modifiers ? w.notches : 0;
+}
+
 void wheelOver(ImGuiID window, bool hovered, ImVec2 scroll, ImVec2 scrollMax) {
     if (!hovered) return;
     // Render order: a view inside another reports after it, so the last one of a frame is the innermost.
@@ -714,6 +751,7 @@ void reset() {
     pulling = PullState{};
     pinchClaimFrame = -1;
     wheelClaimFrame = -1;
+    wheelTurn = WheelTurn{};
     wheelView = WheelView{};
 }
 
