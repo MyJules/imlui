@@ -9,6 +9,7 @@ function(imlui_terminal_demo name)
 endfunction()
 imlui_terminal_demo(imlui_terminal_demo SKINS terminal FEATURES terminal)
 imlui_terminal_demo(imlui_both_demo SKINS material terminal FEATURES window terminal)
+imlui_terminal_demo(imlui_terminal_fluent_demo SKINS fluent FEATURES terminal) # without the terminal's own skin
 
 # ---- the app without a terminal: the pictures and the skin's tests
 add_library(imlui_terminal_harness STATIC)
@@ -55,10 +56,12 @@ if(WIN32) # a Screen for real: a program of its own, which the tests run in a ps
     imlui_set_skins(imlui_terminal_screen_child none)
     imlui_set_warnings(imlui_terminal_screen_child)
     target_link_libraries(imlui_terminal_io_tests PRIVATE imlui_terminal_test_console)
-    add_dependencies(imlui_terminal_io_tests imlui_terminal_screen_child imlui_terminal_demo imlui_both_demo)
+    add_dependencies(imlui_terminal_io_tests imlui_terminal_screen_child imlui_terminal_demo imlui_both_demo
+                     imlui_terminal_fluent_demo)
     target_compile_definitions(imlui_terminal_io_tests
         PRIVATE IMLUI_TERMINAL_SCREEN_CHILD="$<TARGET_FILE:imlui_terminal_screen_child>"
-                IMLUI_TERMINAL_DEMO="$<TARGET_FILE:imlui_terminal_demo>" IMLUI_BOTH_DEMO="$<TARGET_FILE:imlui_both_demo>")
+                IMLUI_TERMINAL_DEMO="$<TARGET_FILE:imlui_terminal_demo>" IMLUI_BOTH_DEMO="$<TARGET_FILE:imlui_both_demo>"
+                IMLUI_TERMINAL_FLUENT_DEMO="$<TARGET_FILE:imlui_terminal_fluent_demo>")
 endif()
 gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST)
 

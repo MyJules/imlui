@@ -702,6 +702,13 @@ TEST(ScreenInAConsole, AProgramWithBothBackendsPicksTheTerminal) {
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 
+TEST(ScreenInAConsole, AnotherSkinDrawsWhereTheTerminalsIsntLinked) {
+    test::PseudoConsole console{std::format("\"{}\"", IMLUI_TERMINAL_FLUENT_DEMO), 100, 40};
+    ASSERT_TRUE(console.waitForOutput("Greet")) << testing::PrintToString(console.output());
+    console.type("\x11"); // Ctrl+Q
+    EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
+}
+
 TEST(ScreenInAConsole, AnEditedScriptReloads) {
     // Words with no letter in the same place: only the cells that change are sent.
     namespace fs = std::filesystem;

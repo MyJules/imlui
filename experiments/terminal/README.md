@@ -49,6 +49,12 @@ settled frame as text, after the steps of `--play` (`terminal::play()` lists the
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
 
+## Other skins
+
+Material or Fluent draw in a terminal too, when the theme names them or the program links no `terminal` skin (which
+logs a warning), but roughly: they measure in dp, so their controls start and end inside cells. Outlines, circles and
+radio buttons' rings, thinner than a cell, don't show, and buttons have ragged edges.
+
 ## Limits
 
 - An emoji beyond U+FFFF shows as `�`: ImGui is built with 16-bit characters.

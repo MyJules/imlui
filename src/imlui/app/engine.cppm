@@ -676,7 +676,12 @@ bool Engine::openWindow() {
     setMissingIconWarnings(m_config.missingIconWarnings);
     loadIcons(m_config.resources);
     startup::mark("icons");
-    if (!m_backend->design.empty()) setDefaultDesign(std::string{m_backend->design});
+    if (const std::string design{m_backend->design}; hasDesign(design)) {
+        setDefaultDesign(design);
+    } else if (!design.empty()) {
+        log::warn("the {} backend is drawn for the skin '{}', which this program doesn't link (SKINS): using '{}'",
+                  m_backend->name, design, defaultDesign());
+    }
     setTheme(defaultTheme());
     applyPendingTheme();
     startup::mark("default theme");
