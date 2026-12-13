@@ -816,6 +816,9 @@ TEST(ScreenInAConsole, AnEditedScriptReloads) {
 class ScreenGivesBack : public testing::TestWithParam<std::pair<const char*, const char*>> {};
 TEST_P(ScreenGivesBack, TheConsoleAsItWas) {
     const auto [way, code] = GetParam();
+#if __has_feature(address_sanitizer)
+    if (way == std::string_view{"crash"}) GTEST_SKIP() << "ASan ends a crashing process before its handlers run";
+#endif
     test::PseudoConsole console{child(std::format("supervise {}", way)), 60, 12};
     EXPECT_TRUE(console.waitForOutput(std::format("code={}; settings=same;", code)))
         << testing::PrintToString(console.output());
