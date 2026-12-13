@@ -7,10 +7,10 @@ import imlui.resources;
 import imlui.testing.headless_frame;
 import imlui.theme.theme;
 import imlui.theme.theme_for;
-import imlui.features.terminal.cell_font;
-import imlui.features.terminal.cell_renderer;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.linked;
+import imlui.features.tui.cell_font;
+import imlui.features.tui.cell_renderer;
+import imlui.features.tui.cells;
+import imlui.features.tui.linked;
 
 export namespace imlui::terminal {
 

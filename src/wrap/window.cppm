@@ -1,6 +1,6 @@
 // What the Engine runs an app in: the interface of a backend's window, with no third-party code. A backend is an optional
-// feature (cmake/ImluiFeatures.cmake, imlui_feature's BACKEND): `window`, an OS window with a GPU renderer
-// (imlui.platform.sdl_window), and `terminal`, the terminal the program was started in (imlui.features.terminal.window).
+// feature (cmake/ImluiFeatures.cmake, imlui_feature's BACKEND): `gui`, an OS window with a GPU renderer
+// (imlui.platform.sdl_window), and `tui`, the terminal the program was started in (imlui.features.tui.window).
 // A program links the ones its build names, and the core refers to neither: it gets them from linkedFeatures().
 //
 // The comments describe the OS window, which has every part; the parts a backend may leave out do nothing by default.

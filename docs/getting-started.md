@@ -150,11 +150,11 @@ the install either way.
 | What | Notes |
 |---|---|
 | target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`; no fonts: they are the skins' and icon packs'). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
-| `imlui_add_app(<target> <source>... BACKENDS <backend>... SKINS <skin>... [PACKAGE <id>] [LABEL <text>] [ICONS <pack>...] ...)` | Creates `<target>` and links `imlui::imlui`, the backends `BACKENDS` names (required: `window`, `terminal` or both), the skins `SKINS` names (required) and their icon packs, and the packs `ICONS` adds: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
+| `imlui_add_app(<target> <source>... BACKENDS <backend>... SKINS <skin>... [PACKAGE <id>] [LABEL <text>] [ICONS <pack>...] ...)` | Creates `<target>` and links `imlui::imlui`, the backends `BACKENDS` names (required: `gui`, `tui` or both), the skins `SKINS` names (required) and their icon packs, and the packs `ICONS` adds: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
 | `imlui_set_skins(<target> <skin>... [ICONS <pack>...])` | The skins and icon packs program `<target>` links ([Designs](theming.md#designs), [Icons](theming.md#icons)): one or more of `material`, `fluent` and your own, the first being the default design (a theme with no `design`). Only the skins named are registered: `imlui_set_skins(app fluent)` has no Material design. Each skin brings its icon pack (`material` brings `material`, `fluent` brings `fluent`); `ICONS` adds packs (`material`, `fluent`, `all`). `imlui_add_app` calls it with its `SKINS` and `ICONS`; call it yourself for a target made with `add_executable`. Every program that links `imlui::imlui` must choose: one that doesn't stops the configure with an error naming it. `imlui_set_skins(<target> none)` is the choice of a program that links imlui and draws no UI (a parser's tests, a command-line tool): no skin and no icon pack is linked, registered or packed, and a frame, a theme or `Engine::run()` is an error saying "this program was built with SKINS none"; `none` with a skin or with `ICONS` is a configure error, and `imlui_add_app` and `imlui_add_ui_tests` don't take it (they draw). Once per target. |
 | `imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [BASE <skin>] [LINKS <target>...] ...)` | Builds a skin of your own from its folder (its `*.cppm` modules, `*.cpp` units and `resources.lua`) and declares it, which `SKINS` and `imlui_set_skins` then accept by name: `imlui_skin(myskin DIR src/myskin ICONS material BASE material)` for one deriving from `MaterialSkin` ([Adding a design](extending.md#adding-a-design)); `BASE` links that skin and makes yours inherit its looks of the features ([BASE skins](extending.md#base-skins)): its entry module is `myskin.skin`, declaring `myskin::linkedSkin` (`MODULE` and `ENTRY` name others). `ICONS` names the icon pack it draws with, which a program that chooses the skin links too. imlui's own skins are declared this way: `imlui_skin(material ICONS material)`, `imlui_skin(fluent ICONS fluent)`. |
 | `imlui_set_features(<target> [<feature>...])` | The optional features program `<target>` links ([Optional features](#optional-features), below): `notifications`, `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking` or your own, each with the features it depends on. `imlui_add_app` and `imlui_add_ui_tests` call it with their `FEATURES`; call it yourself for a target made with `add_executable`. No call, or none named, is the core alone, which is not an error. Once per target, before or after `imlui_set_skins`. |
-| `imlui_set_backends(<target> <backend>...)` | What program `<target>` is shown in: `window`, `terminal` or both, the first being the one it starts in ([Backends](features.md#backends)). `imlui_add_app` calls it with its `BACKENDS`; a target made with `add_executable` has `window` without it. |
+| `imlui_set_backends(<target> <backend>...)` | What program `<target>` is shown in: `gui`, `tui` or both, the first being the one it starts in ([Backends](features.md#backends)). `imlui_add_app` calls it with its `BACKENDS`; a target made with `add_executable` has `gui` without it. |
 | `imlui_feature(<name> [DIR <dir>] [DEPENDS <feature>...] [CONTROLS] [LINKS <target>...] ...)` | Builds a feature of your own from its folder (its `*.cppm` modules, `*.cpp` units and `resources.lua`) and declares it, which `FEATURES` and `imlui_set_features` then accept by name ([Adding a feature](extending.md#adding-a-feature)): its entry module is `<name>.feature`, declaring `<name>::linkedFeature` (`MODULE` and `ENTRY` name others). `DEPENDS` names features it needs, linked with it. `CONTROLS` says it has elements, so its tests also run under every skin. imlui's own are declared this way: `imlui_feature(notifications)`. `imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> ...)` is the lower-level declaration. |
 | `imlui_icon_pack(<name> [DIR <dir>] ...)` | The same for an icon pack of your own (entry module `<name>.icons`, declaring `<name>::linkedIconPack`), which `ICONS`, `imlui_set_skins` and a skin's `ICONS` then accept by name ([Adding an icon pack](extending.md#adding-an-icon-pack)). imlui declares `material` and `fluent`. |
 | `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])`, `imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)` | The lower-level declarations `imlui_skin` and `imlui_icon_pack` make: for a skin or pack whose target you build yourself. |
@@ -224,10 +224,10 @@ imlui_set_hardening(my_app)  # -ftrapv in Debug
 imlui_add_resources(my_app resources/resources.lua NAME my_app)  # generates module imlui.embedded.my_app
 ```
 
-`imlui_add_app(my_app main.cpp BACKENDS window SKINS material ...)` may stand for the first, third and fourth lines: the same
+`imlui_add_app(my_app main.cpp BACKENDS gui SKINS material ...)` may stand for the first, third and fourth lines: the same
 executable, and on Android an APK ([Your first Android app](#your-first-android-app)).
 
-**Every app made with `imlui_add_app` says what it is shown in**: `BACKENDS window`, `BACKENDS terminal`
+**Every app made with `imlui_add_app` says what it is shown in**: `BACKENDS gui`, `BACKENDS tui`
 ([In a terminal](terminal.md)), or both, the first being the one it starts in. Without it the configure stops.
 
 **Every app lists its skins.** There is no default: a program that links `imlui::imlui` and names no skin stops the
@@ -256,7 +256,7 @@ the calendar, the color picker, tables and docking) with what each gives and add
 which ones the app links and what else there is:
 
 ```
--- imlui: my_app (window) links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
+-- imlui: my_app (gui) links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
   notifications  notify, onNotification: the system's notifications (Windows, Linux, Android)
   audio          playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices
   ...
@@ -380,7 +380,7 @@ my_app main.lua --screenshot-after 2 --screenshot s.png
 ```
 
 `my_app --backend <name>` (or `IMLUI_BACKEND=<name>`) starts an app that links several [backends](features.md#backends) in
-that one: `--backend terminal`. A terminal's colors are found by themselves; `IMLUI_TERMINAL_COLORS` (`16`, `256`, `true`)
+that one: `--backend tui`. A terminal's colors are found by themselves; `IMLUI_TERMINAL_COLORS` (`16`, `256`, `true`)
 decides instead ([In a terminal](terminal.md#colors)).
 
 `my_app --lua-defs <dir>` (or `IMLUI_LUA_DEFS=<dir>`) writes the editor definitions of the DSL and of every type the
@@ -619,7 +619,7 @@ and the same file builds both:
 
 ```cmake
 # src/CMakeLists.txt
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material PACKAGE org.example.my_app LABEL "My app")
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material PACKAGE org.example.my_app LABEL "My app")
 imlui_set_warnings(my_app)
 imlui_set_hardening(my_app)
 imlui_add_resources(my_app resources/resources.lua NAME my_app)
@@ -726,7 +726,7 @@ imlui_add_app(<target> <source>... BACKENDS <backend>... SKINS <skin>...
 | `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
 | `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`, `@IMLUI_APK_PERMISSIONS@`): for intent filters, other activities, manifest entries `PERMISSIONS` doesn't write. With `PERMISSIONS`, the template must have `@IMLUI_APK_PERMISSIONS@` on a line of its own inside `<manifest>` (the configure stops otherwise). |
 | `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth`, `internet`, a feature's own (`notifications`, which needs `FEATURES notifications`), or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure, and so does a feature's name without the feature. Unlike the other Android options it matters on every platform. |
-| `BACKENDS` | Required: what the app is shown in, `window`, `terminal` or both (`imlui_set_backends`), the first being the one it starts in. `terminal` next to `window` is left out on Android, iOS and the web. On Windows an app for `window` alone opens no console in a build to ship (`IMLUI_DEV_PATHS=OFF`). See [Backends](features.md#backends). |
+| `BACKENDS` | Required: what the app is shown in, `gui`, `tui` or both (`imlui_set_backends`), the first being the one it starts in. `tui` next to `gui` is left out on Android, iOS and the web. On Windows an app for `gui` alone opens no console in a build to ship (`IMLUI_DEV_PATHS=OFF`). See [Backends](features.md#backends). |
 | `SKINS` | Required: the skins the app registers, with their code, their fonts and their icon packs (`imlui_set_skins`): `material`, `fluent` or your own, the first being the default design. Without it, `IMLUI_SKINS` (default empty); no skin at all stops the configure. Like `PERMISSIONS` it matters on every platform; on Android a skin left out keeps `libmain.so` and the APK smaller. See [Designs](theming.md#designs). |
 | `ICONS` | The icon packs the app links besides its skins' packs (`imlui_set_skins`): `material`, `fluent`, `all`, or your own. Default: `IMLUI_ICONS` (none). `SKINS fluent ICONS material` adds Material Icons for the app's own icons named the Material way. On Android a pack left out keeps the APK smaller. See [Icons](theming.md#icons). |
 | `FEATURES` | The optional features the app links (`imlui_set_features`), with those they depend on: `notifications`, `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking` or your own. Default: none, the core alone ([Optional features](#optional-features)). On Android a feature's files go into the APK as its own `.pak` when packed. |
@@ -816,7 +816,7 @@ An app names the permissions it may ask for in `imlui_add_app`'s `PERMISSIONS`, 
 for them at run time from Lua ([Lua API](lua-api.md): `permission`, `requestPermission`, `openAppSettings`):
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material PACKAGE org.example.my_app
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material PACKAGE org.example.my_app
               PERMISSIONS camera photos android.permission.VIBRATE)
 ```
 
@@ -1027,7 +1027,7 @@ web server can host it, with nothing to set up.
 without a network after the first visit.
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material LABEL "My app" ICON icon.png PWA BACKGROUND "#111417")
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material LABEL "My app" ICON icon.png PWA BACKGROUND "#111417")
 ```
 
 - `ICON` is square, 192 x 192 or more. `BACKGROUND`, which works without `PWA` too, is the color of the start screen

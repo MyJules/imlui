@@ -1,10 +1,10 @@
 // The terminal's input: its bytes as events, and the events as ImGui's.
-export module imlui.features.terminal.input;
+export module imlui.features.tui.input;
 
 import std;
 import imgui;
 import imlui.platform.injected_pointer;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
 

@@ -72,7 +72,7 @@ struct UiTestsConfig {
     std::vector<ResourcePackage> tests;  ///< the test scripts (test:/..., their files ending in `_test.lua`)
     std::string entry = "app:/main.lua"; ///< the app's main script, which returns the root element
     /// What the app runs in, of the backends the program links (`--backend <name>`). Empty: the first one, as the app
-    /// starts. In `terminal` a test sees the app as its users do there: in the terminal's cells and its skin, its frames
+    /// starts. In `tui` a test sees the app as its users do there: in the terminal's cells and its skin, its frames
     /// text (t:screen, t:snapshot).
     std::string backend;
     /// The display size (the dp scale is 1), in pixels, or in the terminal's cells. 0: 1280 x 800, or 80 x 24 cells.
@@ -298,7 +298,7 @@ void printUsage(std::ostream& out) {
            "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp;\n"
            "                       in the terminal, in its cells (default 80x24)\n"
            "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
-           "  --backend <name>     run the app in a window or in the terminal (window, terminal; default: the first\n"
+           "  --backend <name>     run the app in a window or in the terminal (gui, tui; default: the first\n"
            "                       the program links)\n"
            "  --platform <name>    load the app as windows, macos, linux, android or ios (ui.platform; default:\n"
            "                       the build's own)\n"
@@ -626,7 +626,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
                             " needs --watch";
     if (const platform::Backend* backend = linkedBackend(config.backend);
         config.usageError.empty() && config.watch && backend && backend->characters)
-        config.usageError = "--watch shows the tests in a window: --backend window, in a program that links it";
+        config.usageError = "--watch shows the tests in a window: --backend gui, in a program that links it";
     return config;
 }
 

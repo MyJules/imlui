@@ -1254,7 +1254,7 @@ function culling() end
 ---@field features fun(): string[], table<string, true> Backs `features()`: the linked features' names (and those with a Lua part).
 ---@field featureNames fun(): table<string, string> Every feature declared in the build (imlui_feature's NAMES, linked or not): its Lua names, each to its feature's name. The prelude's stubs for the unlinked ones.
 ---@field args string[] The program's arguments for scripts (backs `ui.args`).
----@field backend "window"|"terminal" What the app is shown in (backs `ui.inTerminal`).
+---@field backend "gui"|"tui" What the app is shown in (backs `ui.inTerminal`).
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).

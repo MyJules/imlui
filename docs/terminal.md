@@ -18,11 +18,11 @@ macOS.
 The terminal is a [backend](features.md#backends) with a skin of its own. Nothing else in the app is different:
 
 ```cmake
-imlui_add_app(my_tool main.cpp BACKENDS terminal SKINS terminal)                  # the terminal alone
-imlui_add_app(my_app main.cpp BACKENDS window terminal SKINS material terminal)   # both
+imlui_add_app(my_tool main.cpp BACKENDS tui SKINS terminal)                  # the terminal alone
+imlui_add_app(my_app main.cpp BACKENDS gui tui SKINS material terminal)   # both
 ```
 
-An app with both starts in the first one named; `my_app --backend terminal`, `IMLUI_BACKEND=terminal` or
+An app with both starts in the first one named; `my_app --backend tui`, `IMLUI_BACKEND=tui` or
 `EngineConfig::backend` picks the other. A script that names no `design` gets each backend's own look.
 
 Log lines wait until the app quits, as they would break the picture; a file gets them at once (`imlui::log::addFileSink`).
@@ -60,6 +60,14 @@ whole characters; others are rounded to them. The design's own spacing is 16: tw
 - `inTerminal` is `true` here, for what should differ: `padding = inTerminal and 0 or 24`.
 
 ## Colors
+
+The `terminal` skin is dark unless the theme says otherwise: `theme { dark = false }` is light, `"system"` follows the
+OS's light or dark mode. A key can switch it:
+
+```lua
+local look = themeState { dark = true }
+shortcut("F6", function() look.dark = not look.dark end)
+```
 
 The theme's colors show as they are in terminals with all 16 million, which most have. Others get the nearest of their
 256 or 16; a text whose color would come out as its background's is black or white instead.

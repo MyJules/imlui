@@ -1,5 +1,5 @@
 // The terminal's picture: a grid of character cells.
-export module imlui.features.terminal.cells;
+export module imlui.features.tui.cells;
 
 import std;
 

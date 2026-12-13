@@ -155,7 +155,7 @@ struct LinkedFeature {
 /// by the unit the build generates for the program (see above), not by imlui_core.
 [[nodiscard]] std::span<const LinkedFeature> linkedFeatures();
 
-/// The backends this program links (the features declared with BACKEND: `window`, `terminal`), in the order its build
+/// The backends this program links (the features declared with BACKEND: `gui`, `tui`), in the order its build
 /// listed them: what the Engine can show the app in. Apart from linkedFeatures(), whose features are the app's extras.
 /// Generated with it.
 [[nodiscard]] std::span<const platform::Backend> linkedBackends();

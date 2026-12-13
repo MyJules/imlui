@@ -114,10 +114,10 @@ no fonts of its own. Each skin draws with an
 (Fluent UI System Icons).
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material)         # Material only, with Material Icons
-imlui_add_app(my_app main.cpp BACKENDS window SKINS fluent)           # Fluent only, with Fluent's icons: no Material design at all
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material fluent)  # both, each with its icons; Material is the default design
-imlui_add_app(my_app main.cpp BACKENDS window SKINS fluent material)  # both; Fluent is the default design
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material)         # Material only, with Material Icons
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS fluent)           # Fluent only, with Fluent's icons: no Material design at all
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material fluent)  # both, each with its icons; Material is the default design
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS fluent material)  # both; Fluent is the default design
 imlui_set_skins(my_tool material)                                     # the same for a target made with add_executable
 ```
 
@@ -1142,10 +1142,10 @@ an app carries and mounts only the packs it links, so no icon font is part of th
 of the skins it chooses (`SKINS`), and those `ICONS` adds:
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material fluent)       # material and fluent
-imlui_add_app(my_app main.cpp BACKENDS window SKINS fluent)                # fluent alone
-imlui_add_app(my_app main.cpp BACKENDS window SKINS fluent ICONS material) # fluent and material: Material Icons' names too
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material)              # material alone
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material fluent)       # material and fluent
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS fluent)                # fluent alone
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS fluent ICONS material) # fluent and material: Material Icons' names too
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material)              # material alone
 imlui_set_skins(my_tool fluent ICONS material)                             # the same for a target made with add_executable
 ```
 

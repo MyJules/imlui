@@ -19,11 +19,11 @@ module;
 #endif
 #include <signal.h> // SIGABRT and sigaction: `import std` has neither the macros nor POSIX's functions
 
-export module imlui.features.terminal.screen;
+export module imlui.features.tui.screen;
 
 import std;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.colors;
+import imlui.features.tui.cells;
+import imlui.features.tui.colors;
 
 export namespace imlui::terminal {
 

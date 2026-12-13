@@ -3,7 +3,7 @@
 # finds and the targets it adds are documented in docs/getting-started.md ("src/CMakeLists.txt", "Android", "Web"):
 #
 #   imlui_add_app(<target> <source>...
-#                 BACKENDS window|terminal...
+#                 BACKENDS gui|tui...
 #                 SKINS <skin>... [ICONS <pack>...] [FEATURES <feature>...] [AUDIO_FORMATS <format>...]
 #                 [PERMISSIONS <name>...]
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
@@ -150,7 +150,7 @@ function(imlui_add_app target)
             # A window alone needs no console, which Windows opens for a program of the console kind started from Explorer.
             # A build that reads its files from the source tree keeps it: the log shows there. main() stays a plain
             # main(), so the entry point is the C runtime's console one.
-            if(backends STREQUAL "window" AND NOT IMLUI_DEV_PATHS)
+            if(backends STREQUAL "gui" AND NOT IMLUI_DEV_PATHS)
                 set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE TRUE)
                 if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
                     target_link_options(${target} PRIVATE "LINKER:/ENTRY:mainCRTStartup")

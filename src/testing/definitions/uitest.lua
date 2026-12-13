@@ -91,7 +91,7 @@ function T:waitUntil(fn, timeoutMs, message) end
 ---@return uitest.Rect
 function T:rect(target, timeoutMs) end
 
----The screen as text, in the terminal (`--backend terminal`, `inTerminal`): a line per row, without
+---The screen as text, in the terminal (`--backend tui`, `inTerminal`): a line per row, without
 ---trailing spaces, after a frame. With `target`, the rows and columns its rect covers. An error in a window.
 ---@param target? uitest.Target
 ---@param timeoutMs? number

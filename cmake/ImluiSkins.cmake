@@ -415,7 +415,7 @@ function(_imlui_skins_hint out target)
     get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
     list(JOIN declared ", " known)
     string(CONCAT hint "Every program that links imlui names the skins it draws with, the first being its default "
-                       "design: imlui_add_app(${target} <sources> BACKENDS window SKINS material), or after add_executable "
+                       "design: imlui_add_app(${target} <sources> BACKENDS gui SKINS material), or after add_executable "
                        "imlui_set_skins(${target} material) (skins declared: ${known}; docs/getting-started.md); "
                        "an app's UI tests take the app's with imlui_add_ui_tests(${target} APP <app>), and a program "
                        "that draws no UI chooses imlui_set_skins(${target} none)")

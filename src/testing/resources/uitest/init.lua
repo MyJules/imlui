@@ -1112,7 +1112,7 @@ local function frameRect(what, target)
     return r.x * s, r.y * s, r.width * s, r.height * s
 end
 
---- The screen as text in the terminal (`--backend terminal`), a line per row, or the rows and columns `target`'s rect
+--- The screen as text in the terminal (`--backend tui`), a line per row, or the rows and columns `target`'s rect
 --- covers: renders a frame, which the runner reads as cells.
 function T:screen(target, timeoutMs)
     local snapshots = rawget(_G, "__uitest_snapshots")
@@ -1121,7 +1121,7 @@ function T:screen(target, timeoutMs)
     snapshots:capture()
     frames("t:screen", 1)
     local text = snapshots:text(frameRect("t:screen", target))
-    if text == nil then fail("t:screen: the app is drawn in pixels here; its text is for --backend terminal") end
+    if text == nil then fail("t:screen: the app is drawn in pixels here; its text is for --backend tui") end
     return text
 end
 

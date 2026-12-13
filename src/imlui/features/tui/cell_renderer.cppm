@@ -1,15 +1,15 @@
 // ImGui's draw data as cells.
 //
-// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character (imlui.features.terminal.cell_font);
+// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character (imlui.features.tui.cell_font);
 // anything else is triangles, sampled once per cell, at its center. Strokes thinner than half a cell are left out,
 // rather than filling whole cells where one happens to cross centers.
-export module imlui.features.terminal.cell_renderer;
+export module imlui.features.tui.cell_renderer;
 
 import std;
 import imgui;
 import imlui.theme.font_library;
-import imlui.features.terminal.cell_font;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cell_font;
+import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
 

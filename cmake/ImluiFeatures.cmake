@@ -2,15 +2,17 @@
 # by ImluiSkins.cmake, which has the machinery all add-ons share. The API is documented in docs/features.md and
 # docs/extending.md ("Adding a feature", "Feature looks"):
 #
-#   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...] [CONTROLS] [BACKEND]
-#                 [TARGET <t>] [MODULE <m>] [ENTRY <e>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
-#   imlui_add_feature(<name> TARGET <t> MODULE <m> ENTRY <e> [DEPENDS ...] [NAMES ...] [CONTROLS] [BACKEND] [DESCRIPTION <text>])
+#   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...] [CONTROLS]
+#                 [BACKEND [SKIN <skin>]] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
+#   imlui_add_feature(<name> TARGET <t> MODULE <m> ENTRY <e> [DEPENDS ...] [NAMES ...] [CONTROLS]
+#                     [BACKEND [SKIN <skin>]] [DESCRIPTION <text>])
 #       A feature from a folder, as imlui_skin does a skin; the declaration, for one built some other way. DEPENDS: the
 #       features it builds on (a program that names it links them too). NAMES: its Lua names, the "isn't linked" stubs
 #       elsewhere. CONTROLS: elements a skin draws (its tests run the skin test kit). DESCRIPTION: one line for the
-#       configure's list and the docs. BACKEND: it is what the app is shown in (window, terminal): its
+#       configure's list and the docs. BACKEND: it is what the app is shown in (gui, tui): its
 #       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends(). A program
-#       chooses it with BACKENDS (imlui_set_backends), not FEATURES. One with a skin of its own has that skin's name.
+#       chooses it with BACKENDS (imlui_set_backends), not FEATURES. SKIN: the skin made for it, which
+#       the configure asks for.
 #   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
@@ -32,7 +34,7 @@
 #   imlui_set_backends(<target> <backend>...)
 #       What program <target> is shown in, the first one unless it is started with another (`--backend <name>`):
 #       imlui_add_app's BACKENDS, which is required there. A program made with add_executable that doesn't call it has
-#       `window`.
+#       `gui`.
 #
 # The check of an app's scripts: for each resource manifest an app's program adds, a build step after the program is
 # linked (ImluiFeatureCheck.cmake) warns at the first use in a script of a name of a feature the program doesn't link,
@@ -45,7 +47,7 @@ option(IMLUI_FEATURES_STRICT "A use of a feature the program doesn't link, in an
 # ============================================================================================== declaring a feature
 
 function(imlui_add_feature name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS;BACKEND" "TARGET;MODULE;ENTRY;DESCRIPTION" "DEPENDS;NAMES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS;BACKEND" "TARGET;MODULE;ENTRY;DESCRIPTION;SKIN" "DEPENDS;NAMES")
     set(caller "imlui_add_feature(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -82,6 +84,9 @@ function(imlui_add_feature name)
     endif()
     if(arg_BACKEND)
         string(APPEND declaration " BACKEND")
+        if(arg_SKIN)
+            string(APPEND declaration " SKIN ${arg_SKIN}")
+        endif()
     endif()
     if(description)
         string(APPEND declaration " DESCRIPTION [==[${description}]==]")
@@ -94,6 +99,7 @@ function(imlui_add_feature name)
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name} "${arg_DEPENDS}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${name} ${arg_CONTROLS})
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${name} ${arg_BACKEND})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_SKIN_${name} "${arg_SKIN}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name} "${description}")
 endfunction()
@@ -104,10 +110,10 @@ function(imlui_feature name)
     _imlui_addon_is_own(own)
     if(own)
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} imlui.features.${name}.linked
-                           imlui::${name}::linkedFeature "CONTROLS;BACKEND" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
+                           imlui::${name}::linkedFeature "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES" ${ARGN})
     else()
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} ${name}.feature ::${name}::linkedFeature
-                           "CONTROLS;BACKEND" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
+                           "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES" ${ARGN})
     endif()
     if(arg_BACKEND)
         string(REGEX REPLACE "::linkedFeature$" "::linkedBackend" arg_ENTRY "${arg_ENTRY}")
@@ -125,6 +131,9 @@ function(imlui_feature name)
     endif()
     if(arg_BACKEND)
         list(APPEND controls BACKEND)
+        if(arg_SKIN)
+            list(APPEND controls SKIN ${arg_SKIN})
+        endif()
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} DEPENDS ${arg_DEPENDS}
                       NAMES ${arg_NAMES} ${controls} DESCRIPTION "${arg_DESCRIPTION}")
@@ -318,7 +327,7 @@ function(_imlui_resolve_features out caller names)
     foreach(name IN LISTS names)
         if(name STREQUAL "")
             continue()
-        elseif(name IN_LIST backends OR name MATCHES "^(window|terminal)$")
+        elseif(name IN_LIST backends OR name MATCHES "^(gui|tui)$")
             message(FATAL_ERROR "${caller}: '${name}' is what the app is shown in, not a feature: name it in BACKENDS "
                                 "(imlui_add_app(<target> ... BACKENDS ${name}), or imlui_set_backends(<target> ${name}))")
         elseif(NOT name IN_LIST declared)
@@ -353,7 +362,7 @@ function(_imlui_split_backends backends_out features_out)
     set(${features_out} "${features}" PARENT_SCOPE)
 endfunction()
 
-# The backends <names> of a program, each once, in <out>; none at all is an error. `terminal` beside another one is left
+# The backends <names> of a program, each once, in <out>; none at all is an error. `tui` beside another one is left
 # out where there are no terminals (a phone, a browser), so one CMakeLists.txt serves every platform.
 function(_imlui_resolve_backends out caller names)
     _imlui_split_backends(declared features)
@@ -363,7 +372,7 @@ function(_imlui_resolve_backends out caller names)
     foreach(name IN LISTS names)
         if(name IN_LIST declared)
             list(APPEND resolved ${name})
-        elseif(name STREQUAL "terminal" AND (ANDROID OR EMSCRIPTEN OR IOS))
+        elseif(name STREQUAL "tui" AND (ANDROID OR EMSCRIPTEN OR IOS))
             set(unavailable ${name})
         elseif(NOT name STREQUAL "")
             message(FATAL_ERROR "${caller}: no backend '${name}'. BACKENDS is what the app is shown in "
@@ -372,16 +381,16 @@ function(_imlui_resolve_backends out caller names)
     endforeach()
     if(NOT resolved AND unavailable)
         message(FATAL_ERROR "${caller}: BACKENDS ${unavailable}, but there is no terminal on this platform: build it for "
-                            "a desktop, or name window too (BACKENDS window terminal)")
+                            "a desktop, or name gui too (BACKENDS gui tui)")
     elseif(NOT resolved)
-        message(FATAL_ERROR "${caller}: no BACKENDS: say what the app is shown in, e.g. BACKENDS window, or several, the "
+        message(FATAL_ERROR "${caller}: no BACKENDS: say what the app is shown in, e.g. BACKENDS gui, or several, the "
                             "first one the one it starts in (docs/features.md):${known}")
     endif()
     list(REMOVE_DUPLICATES resolved)
     set(${out} ${resolved} PARENT_SCOPE)
 endfunction()
 
-# Warns about a backend of <backends> whose own skin (the one of its name) isn't in <skins>, nor built on by one of them.
+# Warns about a backend of <backends> whose own skin (its SKIN) isn't in <skins>, nor built on by one of them.
 # Not in imlui's own build, which tests that case.
 function(_imlui_check_backend_skins caller backends skins)
     get_property(declared GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
@@ -391,9 +400,10 @@ function(_imlui_check_backend_skins caller backends skins)
         list(APPEND chains ${chain})
     endforeach()
     foreach(backend IN LISTS backends)
-        if(backend IN_LIST declared AND NOT backend IN_LIST chains AND NOT PROJECT_NAME STREQUAL "imlui")
+        get_property(own GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_SKIN_${backend})
+        if(own IN_LIST declared AND NOT own IN_LIST chains AND NOT PROJECT_NAME STREQUAL "imlui")
             message(WARNING "${caller}: BACKENDS ${backend} without its skin: the app will look rough there. Add "
-                            "${backend} to its SKINS.")
+                            "${own} to its SKINS.")
         endif()
     endforeach()
 endfunction()
@@ -526,7 +536,7 @@ function(imlui_set_backends target)
     _imlui_update_program(${target})
 endfunction()
 
-# The units of program <target>'s features and backends (`window` when it chose none) in <folder>
+# The units of program <target>'s features and backends (`gui` when it chose none) in <folder>
 # (_imlui_update_program): imlui_features.cpp (linkedFeatures(); linkedBackends();
 # linkedLooks(), the features' looks for its skins and the skins they build on; linkedSkinBases(), those skins' BASEs),
 # one per option of a feature it links (imlui_<feature>_<option>.cpp), and the build's declared names; their files in
@@ -544,8 +554,8 @@ function(_imlui_feature_units target folder targets_out sources_out)
         set(backends "")
     elseif(NOT backends)
         set(backends "")
-        if("window" IN_LIST declared_backends)
-            set(backends window)
+        if("gui" IN_LIST declared_backends)
+            set(backends gui)
         endif()
     endif()
     set(chains "")

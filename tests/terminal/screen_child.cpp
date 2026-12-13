@@ -5,8 +5,8 @@
 //   wake              exits with 0 when wake() ends read() as it says
 //   none              exits with 42 when there is no terminal
 import std;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.screen;
+import imlui.features.tui.cells;
+import imlui.features.tui.screen;
 import imlui.tests.terminal.pseudo_console;
 
 namespace terminal = imlui::terminal;

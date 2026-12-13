@@ -51,7 +51,7 @@ struct EngineConfig {
     /// once, when the window opens. defaultConfig() reads it from the environment variable IMLUI_RENDERER (a value of
     /// the prop: `opengl`, `gpu`, ...; an unknown one is logged and ignored).
     std::optional<platform::GraphicsApi> renderer;
-    /// The backend the app is shown in, of those the program links (its BACKENDS: `window`, `terminal`); empty: the first
+    /// The backend the app is shown in, of those the program links (its BACKENDS: `gui`, `tui`); empty: the first
     /// one it names. defaultConfig() takes it from `--backend <name>` or the environment variable IMLUI_BACKEND.
     std::string backend;
     /// When set, run() writes the Lua language-server definitions of the registered types into this folder

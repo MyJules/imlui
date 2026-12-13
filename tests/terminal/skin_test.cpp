@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 
 import std;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 import imlui.tests.terminal.dump;
 import imlui.tests.terminal.host;
 

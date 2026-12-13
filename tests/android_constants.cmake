@@ -1,6 +1,6 @@
 # android.constants (tests/CMakeLists.txt): what the C++ side and ImluiActivity's Java agree on, which no compiler
 # checks across the two languages:
-#  * the system bars' message: platform::SdlWindow::androidSystemBarsCommand (src/imlui/features/window/sdl_window.cppm) and
+#  * the system bars' message: platform::SdlWindow::androidSystemBarsCommand (src/imlui/features/gui/sdl_window.cppm) and
 #    ImluiActivity.COMMAND_SYSTEM_BARS;
 #  * the dynamic color palettes: platform::androidSystemPalettesMethod and androidSystemPalettesCount
 #    (src/wrap/system_appearance.cppm) and ImluiActivity.getSystemPalettes(), its SYSTEM_PALETTES in the order the
@@ -8,7 +8,7 @@
 #  * the motion and contrast settings: platform::androidSystemAccessibilityMethod and its result's bits (the same
 #    file) and ImluiActivity.getSystemAccessibility();
 #  * the text input's two messages: platform::androidImeOptionsCommand and androidRestartInputCommand
-#    (src/imlui/features/window/text_input.cppm), ImluiActivity.COMMAND_IME_OPTIONS and COMMAND_RESTART_INPUT;
+#    (src/imlui/features/gui/text_input.cppm), ImluiActivity.COMMAND_IME_OPTIONS and COMMAND_RESTART_INPUT;
 #  * the permissions: platform::androidPermissionsRequestCode and the four methods' names (src/wrap/permissions.cppm),
 #    ImluiActivity.REQUEST_PERMISSIONS and its public permissionStates(String[]), requestPermissions(String[]),
 #    openAppSettings() and permissionRequestInFlight();
@@ -18,9 +18,9 @@
 #    cancelNotification(String), and its native nativeNotificationTapped(String), which the C++ file exports.
 #
 #   cmake -DSOURCE=<imlui source> -P android_constants.cmake
-file(READ ${SOURCE}/src/imlui/features/window/sdl_window.cppm cpp)
+file(READ ${SOURCE}/src/imlui/features/gui/sdl_window.cppm cpp)
 file(READ ${SOURCE}/src/wrap/system_appearance.cppm cpp_colors)
-file(READ ${SOURCE}/src/imlui/features/window/text_input.cppm text_input)
+file(READ ${SOURCE}/src/imlui/features/gui/text_input.cppm text_input)
 file(READ ${SOURCE}/src/wrap/permissions.cppm cpp_permissions)
 file(READ ${SOURCE}/src/imlui/features/notifications/platform/android.cpp cpp_notifications)
 file(READ ${SOURCE}/android/java/org/imlui/ImluiActivity.java java)
@@ -46,7 +46,7 @@ function(check_number cpp_text cpp_file cpp_name java_name what)
     message("${java_name}: ${cpp_value} in both")
 endfunction()
 
-check_number("${cpp}" src/imlui/features/window/sdl_window.cppm androidSystemBarsCommand COMMAND_SYSTEM_BARS message)
+check_number("${cpp}" src/imlui/features/gui/sdl_window.cppm androidSystemBarsCommand COMMAND_SYSTEM_BARS message)
 
 # The dynamic color palettes.
 if(NOT cpp_colors MATCHES "androidSystemPalettesMethod = \"([A-Za-z_0-9]+)\";")
@@ -90,8 +90,8 @@ if(NOT java MATCHES "public int ${method}\\(\\)")
 endif()
 
 # The text input's messages.
-check_number("${text_input}" src/imlui/features/window/text_input.cppm androidImeOptionsCommand COMMAND_IME_OPTIONS message)
-check_number("${text_input}" src/imlui/features/window/text_input.cppm androidRestartInputCommand COMMAND_RESTART_INPUT message)
+check_number("${text_input}" src/imlui/features/gui/text_input.cppm androidImeOptionsCommand COMMAND_IME_OPTIONS message)
+check_number("${text_input}" src/imlui/features/gui/text_input.cppm androidRestartInputCommand COMMAND_RESTART_INPUT message)
 
 # The permissions: the dialog's request code, and the methods the C++ side calls with their signatures.
 check_number("${cpp_permissions}" src/wrap/permissions.cppm androidPermissionsRequestCode REQUEST_PERMISSIONS

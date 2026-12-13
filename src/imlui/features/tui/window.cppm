@@ -1,12 +1,12 @@
 // The terminal the program was started in, as the Engine's window (imlui.platform.window): a frame is drawn by the app's
-// skin as always, read as cells (imlui.features.terminal.cell_renderer) and sent to the terminal (imlui.features.terminal.screen), which sends back the
-// keys and the mouse (imlui.features.terminal.input). One cell is cellWidth x cellHeight dp, so the app's size is the terminal's.
+// skin as always, read as cells (imlui.features.tui.cell_renderer) and sent to the terminal (imlui.features.tui.screen), which sends back the
+// keys and the mouse (imlui.features.tui.input). One cell is cellWidth x cellHeight dp, so the app's size is the terminal's.
 module;
 
 #include "imgui.h"
 #include "imgui_internal.h" // who claimed a shortcut
 
-export module imlui.features.terminal.window;
+export module imlui.features.tui.window;
 
 import std;
 
@@ -14,11 +14,11 @@ import imlui.log;
 import imlui.platform.clipboard;
 import imlui.platform.os_services;
 import imlui.platform.window;
-import imlui.features.terminal.cell_font;
-import imlui.features.terminal.cell_renderer;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.input;
-import imlui.features.terminal.screen;
+import imlui.features.tui.cell_font;
+import imlui.features.tui.cell_renderer;
+import imlui.features.tui.cells;
+import imlui.features.tui.input;
+import imlui.features.tui.screen;
 
 export namespace imlui::terminal {
 

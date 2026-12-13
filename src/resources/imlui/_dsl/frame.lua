@@ -239,7 +239,7 @@ ui.platform = native.platform and native.platform() or "unknown"
 
 -- Whether the app runs in a terminal, not in a window: one made for both lays itself out for the one it is in. A plain
 -- field, like ui.platform.
-ui.inTerminal = native.backend == "terminal"
+ui.inTerminal = native.backend == "tui"
 
 -- The program's arguments, as strings (UTF-8), but imlui's own (the script's path, --lua-defs, --screenshot...); each
 -- one after `--` is the script's. Empty for a shipped app started without any, on a phone and in a browser. A plain

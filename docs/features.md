@@ -36,13 +36,13 @@ platform.
 Name it in the app's `FEATURES` ([Getting started](getting-started.md#optional-features)):
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material FEATURES charts calendar)
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES charts calendar)
 ```
 
 The configure says what the app links, and the first time what else there is:
 
 ```
--- imlui: my_app (window) links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
+-- imlui: my_app (gui) links the features: charts calendar. Also available (FEATURES <name>, docs/features.md):
   notifications  notify, onNotification: the system's notifications (Windows, Linux, Android)
   audio          playSound and the AudioPlayer element: WAV, Ogg, MP3 and FLAC, the output devices
   ...
@@ -148,7 +148,7 @@ onNotification(function(payload) if payload then open(payload:sub(6)) end end)
 ```
 
 ```cmake
-imlui_add_app(my_app main.cpp BACKENDS window SKINS material FEATURES notifications PERMISSIONS notifications)
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES notifications PERMISSIONS notifications)
 ```
 
 Reference: [Notifications](lua-api.md#notifications), [Permissions](lua-api.md#permissions).
@@ -274,22 +274,22 @@ says what kind of app it is.
 
 | `BACKENDS` | The program |
 |---|---|
-| `window` | The app in an OS window, drawn by the GPU: SDL and the [renderers](architecture.md#renderers). |
-| `terminal` | The app in the terminal it was started in, drawn in characters. No SDL and no GPU code in the program. |
-| `window terminal` | Both. It starts in the first one named; `--backend terminal` on the command line, the environment's `IMLUI_BACKEND` or `EngineConfig::backend` picks the other. |
+| `gui` | The app in an OS window, drawn by the GPU: SDL and the [renderers](architecture.md#renderers). |
+| `tui` | The app in the terminal it was started in, drawn in characters. No SDL and no GPU code in the program. |
+| `gui tui` | Both. It starts in the first one named; `--backend tui` on the command line, the environment's `IMLUI_BACKEND` or `EngineConfig::backend` picks the other. |
 
 ```cmake
-imlui_add_app(my_tool main.cpp BACKENDS terminal SKINS terminal)
-imlui_add_app(my_app main.cpp BACKENDS window terminal SKINS material terminal FEATURES charts)
+imlui_add_app(my_tool main.cpp BACKENDS tui SKINS terminal)
+imlui_add_app(my_app main.cpp BACKENDS gui tui SKINS material terminal FEATURES charts)
 ```
 
-A target made with `add_executable` has `window`; `imlui_set_backends(my_tool terminal)` gives it others.
+A target made with `add_executable` has `gui`; `imlui_set_backends(my_tool tui)` gives it others.
 
-On Windows an app for `window` alone opens no console window, in a build to ship (`IMLUI_DEV_PATHS=OFF`). A dev build
-keeps its console, as the log shows there. On Android, iOS and the web, `terminal` next to `window` is left out, so one
+On Windows an app for `gui` alone opens no console window, in a build to ship (`IMLUI_DEV_PATHS=OFF`). A dev build
+keeps its console, as the log shows there. On Android, iOS and the web, `tui` next to `gui` is left out, so one
 line builds everywhere.
 
-`terminal` is for Windows, Linux and macOS, and wants its own skin, `terminal` (the configure warns when `SKINS` lacks
+`tui` is for Windows, Linux and macOS, and wants its own skin, `terminal` (the configure warns when `SKINS` lacks
 it): [In a terminal](terminal.md) says how such an app is made, what it looks like and what doesn't show. Two features bring SDL by themselves, whatever the backend:
 `audio` and `filedialogs`.
 

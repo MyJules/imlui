@@ -114,7 +114,7 @@ executable for its tests (`--list`), so adding a test needs no CMake change. A t
 CMake's list characters `;`, `[` and `]` included. Run them with `ctest -L uitest`, or the
 executable directly. `SNAPSHOTS <dir>` (relative to the current source folder) passes `--snapshots <dir>` to every
 CTest: the folder of the [golden images](#screenshots), for builds that don't know the test files' source folder.
-`BACKENDS terminal window` runs every test in each ([In the terminal](#in-the-terminal)).
+`BACKENDS tui gui` runs every test in each ([In the terminal](#in-the-terminal)).
 `APP <app-target>` makes the test executable link the skins and icon packs the app's target chose, in the same order
 ([Designs](theming.md#designs), [Icons](theming.md#icons)), so the tests draw with the skins, the default design and
 the icons the app ships, and the list is written once, in the app's `imlui_add_app(... SKINS ...)` or
@@ -191,7 +191,7 @@ at run time.
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
 | `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp; in the terminal, in its cells (default 80x24). |
-| `--backend <name>` | Runs the app in a `window` or in the `terminal`, of the backends the program links (default: the first). See [In the terminal](#in-the-terminal). |
+| `--backend <name>` | Runs the app in a window (`gui`) or in the terminal (`tui`), of the backends the program links (default: the first). See [In the terminal](#in-the-terminal). |
 | `--language <tag>` | Loads the app in that language, as `setLanguage(tag)` before its entry script would ([Translations](lua-api.md#translations)); a language the script starts with doesn't replace it. Default: English, whatever the machine's is. |
 | `--platform <name>` | Loads the app as `windows`, `macos`, `linux`, `android`, `ios` or `web`: `ui.platform` is set to it before the app's entry script runs, so the app builds that platform's UI ([Platform](lua-api.md#platform)), and the test sees the same value. `native.platform()` still gives the build's own. Default: the build's own. Headless and with `--watch`. |
 | `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
@@ -456,20 +456,20 @@ How the snapshots are taken: [Inside the UI test runner](development.md#inside-t
 
 ## In the terminal
 
-An app that runs [in a terminal](terminal.md) is tested there with the same files: `--backend terminal` (the default when
+An app that runs [in a terminal](terminal.md) is tested there with the same files: `--backend tui` (the default when
 the program links that backend alone) runs each test in the terminal's cells, 80 x 24 unless `--size` says otherwise,
 with its skin and without a terminal. The actions, the queries and `expect` work as in a window: clicks are by element,
 so the cells don't show in the tests.
 
 ```cmake
-imlui_add_app(my_tool main.cpp BACKENDS window terminal SKINS material terminal)
+imlui_add_app(my_tool main.cpp BACKENDS gui tui SKINS material terminal)
 add_executable(my_tool_tests tests/ui/main.cpp)
 imlui_add_resources(my_tool_tests src/resources/resources.lua NAME my_tool)
 imlui_add_resources(my_tool_tests tests/ui/resources.lua NAME my_tool_tests)
-imlui_add_ui_tests(my_tool_tests APP my_tool BACKENDS window terminal)
+imlui_add_ui_tests(my_tool_tests APP my_tool BACKENDS gui tui)
 ```
 
-`BACKENDS` with several makes a CTest of every test in each: `my_tool_tests/window/<id>`, `my_tool_tests/terminal/<id>`.
+`BACKENDS` with several makes a CTest of every test in each: `my_tool_tests/gui/<id>`, `my_tool_tests/tui/<id>`.
 
 What the terminal shows can be read too:
 

@@ -1,8 +1,8 @@
 // The colors a terminal can show: how many it has, and the nearest of them to the one a cell asks for.
-export module imlui.features.terminal.colors;
+export module imlui.features.tui.colors;
 
 import std;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
 

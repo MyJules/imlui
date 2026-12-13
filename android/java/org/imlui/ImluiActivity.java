@@ -78,7 +78,7 @@ import org.libsdl.app.SDLSurface;
  * key: Done, Next, Search...), which SDL doesn't set; {@link #textEdit()} puts imlui's {@link ImluiTextEdit} in place
  * of SDL's editor view to apply them. A field asking for another keyboard while it is up sends
  * {@link #COMMAND_RESTART_INPUT} with its input type: the input restarts without the keyboard going down
- * (src/imlui/features/window/text_input.cppm).
+ * (src/imlui/features/gui/text_input.cppm).
  *
  * <p><b>Permissions.</b> The app declares its permissions with imlui_add_app's {@code PERMISSIONS} (the manifest's
  * {@code <uses-permission>} lines); imlui's C++ side asks for their states with {@link #permissionStates}, asks the
@@ -105,14 +105,14 @@ import org.libsdl.app.SDLSurface;
 public class ImluiActivity extends SDLActivity {
     /**
      * imlui's message for the system bars' icons, with 1 for a light background (dark icons) and 0 for a dark one:
-     * the C++ side's {@code platform::SdlWindow::androidSystemBarsCommand} (src/imlui/features/window/sdl_window.cppm), which must be the
+     * the C++ side's {@code platform::SdlWindow::androidSystemBarsCommand} (src/imlui/features/gui/sdl_window.cppm), which must be the
      * same number (the test android.constants checks). SDL leaves commands from 0x8000 up to the app.
      */
     public static final int COMMAND_SYSTEM_BARS = 0x8100;
 
     /**
      * imlui's message with the IME options ({@code EditorInfo.imeOptions}: the action, flags) of the next text input:
-     * the C++ side's {@code platform::androidImeOptionsCommand} (src/imlui/features/window/text_input.cppm), the same number (the test
+     * the C++ side's {@code platform::androidImeOptionsCommand} (src/imlui/features/gui/text_input.cppm), the same number (the test
      * android.constants checks).
      */
     public static final int COMMAND_IME_OPTIONS = 0x8101;
@@ -149,7 +149,7 @@ public class ImluiActivity extends SDLActivity {
     /** The keyboard's height last reported to the C++ side, -1 before the first. */
     private static int sKeyboardInset = -1;
 
-    /** The keyboard's height over the window's bottom edge, in pixels (src/imlui/features/window/text_input.cppm). */
+    /** The keyboard's height over the window's bottom edge, in pixels (src/imlui/features/gui/text_input.cppm). */
     private static native void nativeKeyboardInset(int inset);
 
     /** Guards the request's state below and its end ({@link #finishPermissionsRequest()}). */

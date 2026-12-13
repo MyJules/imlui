@@ -1,7 +1,7 @@
 // Module wrapper around SDL3 and the ImGui platform backend, with a renderer behind platform::RenderBackend: OpenGL 3.3
 // (imlui.platform.opengl_backend) or SDL_GPU (imlui.platform.gpu_backend).
 //
-// Exposes the class `imlui::platform::SdlWindow`, the window feature's platform::Window: create a native window
+// Exposes the class `imlui::platform::SdlWindow`, the gui feature's platform::Window: create a native window
 // with an ImGui context, and drive the frame loop. No SDL / GL / GPU types leak
 // out of this module.
 module;

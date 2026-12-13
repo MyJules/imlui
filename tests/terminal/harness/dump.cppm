@@ -3,7 +3,7 @@ export module imlui.tests.terminal.dump;
 
 import std;
 import imgui;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 import imlui.tests.terminal.host;
 
 export namespace imlui::terminal {

@@ -4,10 +4,10 @@
 import std;
 import imgui;
 import imlui.testing.headless_frame;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.colors;
-import imlui.features.terminal.input;
-import imlui.features.terminal.screen;
+import imlui.features.tui.cells;
+import imlui.features.tui.colors;
+import imlui.features.tui.input;
+import imlui.features.tui.screen;
 #ifdef IMLUI_TERMINAL_SCREEN_CHILD
 import imlui.tests.terminal.pseudo_console;
 #endif
@@ -742,8 +742,10 @@ TEST(ScreenInAConsole, TheDemoStartsAndQuits) {
 }
 
 TEST(ScreenInAConsole, AProgramWithBothBackendsPicksTheTerminal) {
-    test::PseudoConsole console{std::format("\"{}\" --backend terminal", IMLUI_BOTH_DEMO), 80, 24};
+    test::PseudoConsole console{std::format("\"{}\" --backend tui", IMLUI_BOTH_DEMO), 80, 24};
     ASSERT_TRUE(console.waitForOutput("imlui in a terminal")) << testing::PrintToString(console.output());
+    // That may be the title alone, sent before the first frame: a shortcut takes keys from the one after it.
+    ASSERT_TRUE(console.waitForOutput("Greet")) << testing::PrintToString(console.output());
     console.type("\x11"); // Ctrl+Q
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }

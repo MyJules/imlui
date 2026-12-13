@@ -40,7 +40,7 @@
 #     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
 #     with SKINS, or when the skins aren't chosen yet (an error otherwise, `ICONS` alone included).
 #
-#     BACKENDS <backend>...: what the CTests run the app in, of the backends the app has: `window`, `terminal` (the same
+#     BACKENDS <backend>...: what the CTests run the app in, of the backends the app has: `gui`, `tui` (the same
 #     tests, in the terminal's cells and its skin; docs/ui-tests.md, "In the terminal"). Each test is a CTest in each, named
 #     `<target>/<backend>/<id>` when there are several. Without it, the first one the app has. Without APP, they are the backends <target> links too (imlui_set_backends), unless it chose them before.
 #

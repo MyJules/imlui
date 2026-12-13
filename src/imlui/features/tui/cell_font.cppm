@@ -5,11 +5,11 @@
 module;
 // ImFontLoader and the atlas packer: no one but a font loader needs them, so imlui's wrapper has none of it.
 #include "imgui_internal.h"
-export module imlui.features.terminal.cell_font;
+export module imlui.features.tui.cell_font;
 
 import std;
 import imgui;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
 

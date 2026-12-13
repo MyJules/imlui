@@ -3,7 +3,7 @@
 // colors into --html's file.
 import std;
 import imlui.tests.terminal.host;
-import imlui.features.terminal.cells;
+import imlui.features.tui.cells;
 import imlui.tests.terminal.dump;
 
 namespace terminal = imlui::terminal;

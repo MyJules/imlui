@@ -1,17 +1,17 @@
-// The terminal feature as the programs that link it see it (linkedBackends(), imlui.features.linked).
+// The tui feature as the programs that link it see it (linkedBackends(), imlui.features.linked).
 module;
 
 #include "imgui.h"
 
-export module imlui.features.terminal.linked;
+export module imlui.features.tui.linked;
 
 import std;
 
 import imlui.platform.window;
-import imlui.features.terminal.cell_font;
-import imlui.features.terminal.cell_renderer;
-import imlui.features.terminal.cells;
-import imlui.features.terminal.window;
+import imlui.features.tui.cell_font;
+import imlui.features.tui.cell_renderer;
+import imlui.features.tui.cells;
+import imlui.features.tui.window;
 
 export namespace imlui::terminal {
 
@@ -23,7 +23,7 @@ inline constexpr imlui::platform::CharacterScreen characterScreen{
     .cells = &frameCells};
 
 inline constexpr imlui::platform::Backend linkedBackend{
-    .name = "terminal",
+    .name = "tui",
     .makeWindow = [] -> std::unique_ptr<imlui::platform::Window> { return std::make_unique<TerminalWindow>(); },
     .design = "terminal",
     .characters = &characterScreen};

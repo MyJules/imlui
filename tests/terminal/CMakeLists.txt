@@ -1,27 +1,27 @@
-# The terminal: its backend (src/imlui/features/terminal/) and its skin (src/imlui/skin/terminal/), docs/terminal.md.
+# The terminal: its backend (src/imlui/features/tui/) and its skin (src/imlui/skin/terminal/), docs/terminal.md.
 include(GoogleTest)
 
-# ---- a small app: in the terminal alone, and with both backends (`--backend window`, `--backend terminal`)
+# ---- a small app: in the terminal alone, and with both backends (`--backend gui`, `--backend tui`)
 function(imlui_terminal_demo name)
     imlui_add_app(${name} app/main.cpp ${ARGN})
     imlui_set_warnings(${name})
     imlui_set_hardening(${name})
     imlui_add_resources(${name} app/resources.lua NAME terminal_demo)
 endfunction()
-imlui_terminal_demo(imlui_terminal_demo BACKENDS terminal SKINS terminal)
-imlui_terminal_demo(imlui_both_demo BACKENDS window terminal SKINS material terminal)
-imlui_terminal_demo(imlui_terminal_fluent_demo BACKENDS terminal SKINS fluent) # without the terminal's own skin
+imlui_terminal_demo(imlui_terminal_demo BACKENDS tui SKINS terminal)
+imlui_terminal_demo(imlui_both_demo BACKENDS gui tui SKINS material terminal)
+imlui_terminal_demo(imlui_terminal_fluent_demo BACKENDS tui SKINS fluent) # without the terminal's own skin
 
 # ---- the app without a terminal: the pictures and the skin's tests
 add_library(imlui_terminal_harness STATIC)
 target_sources(imlui_terminal_harness PUBLIC FILE_SET CXX_MODULES FILES harness/host.cppm harness/dump.cppm)
-target_link_libraries(imlui_terminal_harness PUBLIC imlui_testing imlui_feature_terminal)
+target_link_libraries(imlui_terminal_harness PUBLIC imlui_testing imlui_feature_tui)
 imlui_set_warnings(imlui_terminal_harness)
 
 add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
-imlui_set_backends(imlui_terminal_dump terminal)
+imlui_set_backends(imlui_terminal_dump tui)
 imlui_set_features(imlui_terminal_dump table calendar colorpicker)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
@@ -29,9 +29,9 @@ target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="$
 # A test program of the backend's modules: <name> <source> <skin or none> [<feature>...]
 function(imlui_terminal_test name source skin)
     add_executable(${name} ${source})
-    target_link_libraries(${name} PRIVATE imlui_feature_terminal imlui_testing ext::imgui ext::gtest_main)
+    target_link_libraries(${name} PRIVATE imlui_feature_tui imlui_testing ext::imgui ext::gtest_main)
     imlui_set_skins(${name} ${skin})
-    imlui_set_backends(${name} terminal)
+    imlui_set_backends(${name} tui)
     imlui_set_features(${name} ${ARGN})
     imlui_set_warnings(${name})
 endfunction()
@@ -53,7 +53,7 @@ imlui_set_warnings(imlui_terminal_ui_tests)
 imlui_set_hardening(imlui_terminal_ui_tests)
 imlui_add_resources(imlui_terminal_ui_tests app/resources.lua NAME terminal_demo)
 imlui_add_resources(imlui_terminal_ui_tests ui/tests/resources.lua NAME terminal_ui_tests)
-imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS terminal window
+imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS tui gui
                    SNAPSHOTS ui/tests/__snapshots__ LUA_DEFINITIONS NONE)
 
 # The terminal's input and output.
@@ -66,7 +66,7 @@ if(WIN32) # a Screen for real: a program of its own, which the tests run in a ps
     imlui_set_warnings(imlui_terminal_test_console)
     imlui_set_hardening(imlui_terminal_test_console)
     add_executable(imlui_terminal_screen_child screen_child.cpp)
-    target_link_libraries(imlui_terminal_screen_child PRIVATE imlui_feature_terminal imlui_terminal_test_console)
+    target_link_libraries(imlui_terminal_screen_child PRIVATE imlui_feature_tui imlui_terminal_test_console)
     imlui_set_skins(imlui_terminal_screen_child none)
     imlui_set_warnings(imlui_terminal_screen_child)
     target_link_libraries(imlui_terminal_io_tests PRIVATE imlui_terminal_test_console)

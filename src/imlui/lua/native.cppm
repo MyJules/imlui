@@ -88,8 +88,8 @@ struct NativeHooks {
     bool fullDebug = false;
     /// The program's arguments for scripts (EngineConfig::scriptArguments): `imlui.native` passes them on as `args`.
     std::vector<std::string> args;
-    /// What the app is shown in (the backend's name: "window", "terminal"); `imlui.native` passes it on as `backend`.
-    std::string backend = "window";
+    /// What the app is shown in (the backend's name: "gui", "tui"); `imlui.native` passes it on as `backend`.
+    std::string backend = "gui";
     /// native.screenshot(path): saves the window's next presented frame as a PNG at `path` (UTF-8). Returns the
     /// request's id, for screenshotResult; empty: no window (the test harness).
     std::function<std::int64_t(std::filesystem::path)> screenshot;

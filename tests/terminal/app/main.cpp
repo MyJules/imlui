@@ -1,5 +1,5 @@
 // The demo app: the same program for the terminal, and, linked with both backends, for a window too
-// (`--backend window`). Nothing in it knows which.
+// (`--backend gui`). Nothing in it knows which.
 import std;
 
 import imlui;

@@ -518,7 +518,7 @@ void Engine::requestQuit() { m_quit = true; }
 void Engine::requestReload() { m_reload = true; }
 void Engine::requestFreshReload() { m_reload = m_reloadFresh = true; }
 platform::Window& Engine::window() {
-    if (!m_window) throw std::logic_error{"imlui: this program links no backend (BACKENDS window or terminal)"};
+    if (!m_window) throw std::logic_error{"imlui: this program links no backend (BACKENDS gui or tui)"};
     return *m_window;
 }
 
@@ -584,7 +584,7 @@ int Engine::run() {
         return 1;
     }
     if (!m_window) {
-        log::error("this program links no backend to show the app in: add window or terminal to its FEATURES");
+        log::error("this program links no backend to show the app in: name gui or tui in its BACKENDS");
         endSetupWork();
         return 1;
     }
