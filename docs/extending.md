@@ -2097,7 +2097,9 @@ A transition doesn't need either: the animation helpers of `imlui.runtime.animat
 `imlui.widgets.common` and `import imlui;` re-export them) request frames while their value moves and stop once it has
 settled. Each is called every frame from `render()` with the current target, keyed by an
 ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
-call (nothing animates on appear). They run at the same pace at any frame rate.
+call (nothing animates on appear). They run at the same pace at any frame rate, and with [reduced
+motion](theming.md#reduced-motion) return the target at once. An element that moves by the clock on its own asks
+`motion::reduced()`.
 
 | Function | Motion |
 |---|---|
@@ -2293,7 +2295,7 @@ ImGui's and imlui's stacks, and your skin's own scopes, as it found them; that e
 focused, disabled, checked, empty and long labels, unknown icons) in light and dark, at the small, medium and large
 token presets and other DPI scales; that the chrome queries are sane; that every name `iconNames()` lists is in your
 pack and your controls draw no other (a skin that draws another pack's names than Material's overrides
-`iconNames()`); that your type ramp draws with your faces; that text meets WCAG 2's contrast on what it is drawn over;
+`iconNames()`); that your type ramp draws with your faces; that text meets WCAG 2's contrast on what it is drawn over, in [high contrast](theming.md#high-contrast) too;
 that keyboard focus changes what a control draws; that a control draws inside its item rect; and that switching to the
 program's other skins and back from Lua errs, leaks and moves nothing. Name with SKINS the skins your app ships with
 yours: the switch goes through all of them.

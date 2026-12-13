@@ -102,7 +102,7 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     ImGui::PushStyleColor(ImGuiCol_PopupBg, s.surfaceContainerHigh.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(16), dp(16)});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, dp(widgets::shape().large));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline());
     const bool popup = ImGui::BeginPopup("##picker", ImGuiWindowFlags_NoMove);
     if (popup) windows::note(); // the picker's window, the element's
     ImGui::PopStyleVar(3);

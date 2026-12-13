@@ -17,6 +17,8 @@ theme {
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
     dark      = true,         -- or "system": the OS's light or dark mode; see System colors and dynamic color
     dynamicColor = false,     -- true: Android 12+'s dynamic color (the wallpaper's colors); elsewhere the seed's
+    highContrast  = "system", -- true | false | "system": the OS's contrast theme; see High contrast
+    reducedMotion = "system", -- true | false | "system": no animations; see Reduced motion
     spacing   = 8,            -- base spacing unit (dp)
     fontScale = 1.0,
     shape     = { extraSmall = 4, small = 8, medium = 12, large = 16, extraLarge = 28 },
@@ -35,6 +37,8 @@ theme {
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | the design's `dark` (its default mode), else `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
 | `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
+| `highContrast` | bool or `"system"` | `"system"` | High contrast: the colors of the OS's contrast theme, or imlui's own where it has none, in place of the design's and this table's. `"system"`: when the user has it on. See [High contrast](#high-contrast). |
+| `reducedMotion` | bool or `"system"` | `"system"` | No animations: what would move is at its end at once. `"system"`: when the user turned animations off. See [Reduced motion](#reduced-motion). |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
 | `fontScale` | number | `1.0` | Multiplies every text size. Glyphs are rasterized at the final size, so text stays sharp. 0.25 to 4; text is at most 512 pixels tall whatever the scale, zoom and monitor (see [Typography](#typography)). |
 | `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. |
@@ -327,8 +331,7 @@ Fluent 2's. What is left is listed in the [Roadmap](roadmap.md).
 | Snackbar (Toast) | a fade over `durationSlower` along `curveEasyEase`, in and out (CollapseDelayed's; its room in a toast stack isn't needed by one floating toast) |
 
 A surface's enter motion fades, moves and scales what its window drew; its layout and hit area stay put while it
-moves. imlui has no
-reduced-motion setting yet, so the motion always runs.
+moves. With [reduced motion](#reduced-motion) none of it runs.
 
 **Line heights.** Text of several lines spaces them by Fluent 2's line heights (`lineHeightBase*` / `Hero*`: body1 20dp
 for its 14dp text, caption1 16dp, body2 and subtitle2 22dp, subtitle1 28dp, ...), as Material's does by Material 3's:
@@ -880,12 +883,13 @@ theme { dark = "system", dynamicColor = true, seed = "#6750A4" }
   fallback. The seed in effect becomes the system's primary color (`accent1` at tone 40), which design `"fluent"` takes
   as its brand color: a Fluent app follows the wallpaper too.
 
-Both are opt-in: without them a theme looks the same everywhere. `colors`, `imgui` and every other field apply over the
+Both are opt-in: without them a theme has the same colors everywhere (but in [high contrast](#high-contrast)). `colors`, `imgui` and every other field apply over the
 system's scheme as over a generated one (role names in `colors` mean the system's scheme). When the OS's colors change
 the theme is made again from its table (`theme{}`'s or a `themeState`'s current values); a theme that doesn't follow
 them stays as it is. `systemColors()` returns what the OS said: `{ dark = true | false | nil, palettes = { accent1 =
 { [0] = "#FFFFFF", [10] = ..., [1000] = "#000000" }, accent2, accent3, neutral1, neutral2 } | nil }`, Android's
-palettes by its stop names (`system_accent1_600` is `palettes.accent1[600]`).
+palettes by its stop names (`system_accent1_600` is `palettes.accent1[600]`), and `highContrast`, `contrast` and
+`reducedMotion` ([High contrast](#high-contrast), [Reduced motion](#reduced-motion)).
 
 Android's palettes have 13 stops, at tones 100, 99, 95, 90, 80, 70, ..., 10 and 0 (stops 0, 10, 50, 100, 200, ...,
 900, 1000). `schemeFromPalettes(palettes, dark)` (`imlui.theme.scheme`) gives every role the tone of
@@ -908,6 +912,49 @@ hue and chroma interpolated between the two stops around it (in OKLab), as Mater
 Where: the platform side and the events in [System colors](architecture.md#system-colors); on Android the palettes
 come from `ImluiActivity` ([Getting started](getting-started.md#android)). Windows' accent color isn't
 read.
+
+## High contrast
+
+Every app follows the OS's high contrast, with nothing to set: a theme's `highContrast` is `"system"` unless it says
+otherwise, and an app that sets no theme follows it too.
+
+| | Read from | Colors |
+|---|---|---|
+| Windows | a contrast theme is on (Settings, Accessibility) | the contrast theme's own |
+| Android | the highest contrast (Android 14 and later) | imlui's, light or dark as the OS is |
+| Web | `prefers-contrast: more`, `forced-colors` | imlui's, light or dark as the browser is |
+| macOS, Linux | not read yet | `highContrast = true` gives imlui's |
+
+A contrast theme is six colors (window, text, highlight and its text, link, disabled text), and the whole theme is made
+from them: the scheme (`schemeFromContrast`), the mode (dark when the window is darker than its text) and the skin's own
+colors. Text is at least 7:1 on every surface it is drawn on, outlines are drawn in the text's color, and what a design
+tells apart by a shade alone (Material's cards, dialogs, menus and sheets, Fluent's `transparentStroke`) gets an
+outline. The theme's and the design's colors don't apply: `colors`, `imgui`, color `tokens`, `seed` and `dark`. The
+metrics (other tokens, `shape`, `spacing`, fonts) do. When the user switches it on or off, the theme is made again.
+
+```lua
+Canvas {
+    width = 200, height = 120,
+    onPaint = function(_, p) -- a color of the app's own, but in high contrast
+        p:rect(0, 0, p.width, p.height, isHighContrast() and "surface" or "#0B3D2E")
+    end,
+}
+```
+
+Roles (`"primary"`, `s.onSurface`) need nothing. A color the app gives itself, a prop's `"#0B3D2E"` or one drawn in a
+`Canvas`, stays as it is: `isHighContrast()` says when to take a role instead. `highContrast = false` opts out, which
+leaves a user who needs it without it; `true` is for an app's own switch, and for looking at it.
+
+## Reduced motion
+
+Every app also follows the OS's setting for fewer animations (Windows' "Animation effects", Android's "Remove
+animations", a browser's `prefers-reduced-motion`; macOS and Linux aren't read yet), unless the theme's `reducedMotion`
+says `true` or `false`.
+
+With it, every transition ends in the frame it starts: a `transition` prop, `enter` and `exit`, a dialog, menu or
+drawer opening, a switch's thumb, the ripple. Handlers that wait for an animation's end run as they would. What isn't
+decoration still moves: scrolling and its fling, a drag, a busy indicator, a sound's position. So does what an app
+draws by the clock (`Canvas { animated = true }`, `ui.time()`); `isReducedMotion()` says when to hold it still.
 
 ## Color roles
 
@@ -1212,7 +1259,7 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
   100ms held still, and never when the finger moves on to scroll the list. Buttons, icon buttons, chips, segmented
   buttons, tabs, list items and expanders, navigation items (drawer, bar, rail), checkboxes, radio buttons, switches,
   the color field and the snackbar's action ripple; a slider's handle keeps its uniform 10% pressed layer, and menu
-  rows ImGui's 10% pressed fill. imlui has no reduced-motion setting yet, so the ripple always plays. C++:
+  rows ImGui's 10% pressed fill. With [reduced motion](#reduced-motion) the press shows at once, without spreading. C++:
   `md::drawStateLayer` (`imlui.skin.material.state_layer`).
 - **Disabled.** `enabled = false` wraps the element in `ImGui::BeginDisabled()`. Widgets detect this and use the
   Material disabled colors instead of ImGui's global alpha: **containers at 12%** and **content at 38%** of

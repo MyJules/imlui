@@ -575,6 +575,8 @@ function windowNormalSize() end
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
 ---@field dark? boolean|"system" Dark or light scheme (default: the design's `dark`, its default mode, else `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
 ---@field dynamicColor? boolean Android 12+: the scheme from the system's dynamic color palettes (the wallpaper's colors); elsewhere `seed` makes it (default `false`).
+---@field highContrast? boolean|"system" High contrast: the colors of the OS's contrast theme, or imlui's own where it has none, in place of the design's and the theme's (default `"system"`: when the OS has it on).
+---@field reducedMotion? boolean|"system" No animations: transitions, sliding and fading end at once (default `"system"`: when the OS has animations off).
 ---@field spacing? number Base spacing unit in dp (default 8).
 ---@field fontScale? number Multiplies every text size, 0.25 to 4 (default 1).
 ---@field shape? table<string, number> Corner radii in dp: `extraSmall`, `small`, `medium`, `large`, `extraLarge`.
@@ -706,12 +708,25 @@ function tokensOf(design) end
 ---`[900]`, `[1000]` (tone 0, black), each `"#RRGGBB"`.
 ---@alias SystemPalette table<integer, string>
 
----What the OS says about the app's colors (docs/theming.md, System colors and dynamic color).
+---The colors of a contrast theme (`systemColors().contrast`), each `"#RRGGBB"`.
+---@class ContrastColors
+---@field window string The background.
+---@field text string Text on it.
+---@field highlight string What is selected or stands out.
+---@field highlightText string Text on the highlight.
+---@field link string
+---@field disabledText string
+
+---What the OS says about the app's look (docs/theming.md, System colors and dynamic color).
 ---@class SystemColors
 ---@field dark? boolean The OS is in dark mode; nil when it doesn't say.
 ---@field palettes? { accent1: SystemPalette, accent2: SystemPalette, accent3: SystemPalette, neutral1: SystemPalette, neutral2: SystemPalette } Android 12 and later: the dynamic color palettes.
+---@field highContrast? boolean The user wants high contrast; nil when the OS doesn't say.
+---@field contrast? ContrastColors The contrast theme's colors (Windows).
+---@field reducedMotion? boolean The user turned animations off; nil when the OS doesn't say.
 
----What the OS says about the app's colors: its light or dark mode, and Android 12+'s dynamic color palettes.
+---What the OS says about the app's look: its light or dark mode, high contrast, reduced motion and Android 12+'s dynamic
+---color palettes.
 ---@return SystemColors
 function systemColors() end
 
@@ -781,6 +796,16 @@ function color.resolve(c) end
 ---Whether the current theme is dark.
 ---@return boolean
 function isDark() end
+
+---Whether the theme in effect is a high-contrast one (`theme { highContrast = ... }`): colors an app draws itself should
+---be the scheme's roles then.
+---@return boolean
+function isHighContrast() end
+
+---Whether the UI moves without animations (`theme { reducedMotion = ... }`): an app's own clock-driven drawing should
+---stand still then.
+---@return boolean
+function isReducedMotion() end
 
 ---The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
 ---(imlui_add_app's SKINS: "material", "fluent") and those it registered in C++.
@@ -1127,6 +1152,9 @@ function culling() end
 ---@field schemeFor fun(t: table): Scheme
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
+---@field isHighContrast fun(): boolean
+---@field isReducedMotion fun(): boolean
+---@field refreshDefaultTheme fun() Makes the theme of a script that sets none again, for the OS's contrast now.
 ---@field skins fun(): string[]
 ---@field registerDesign fun(name: string, t: DesignTable, script?: string, source?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name relative font names resolve against (its folder); `source`: the registering script, what `designs()` reports (nil: not known).
 ---@field designs fun(): DesignInfo[]
@@ -1290,6 +1318,8 @@ ui.languages = languages
 ui.setLanguage = setLanguage
 ui.color = color
 ui.isDark = isDark
+ui.isHighContrast = isHighContrast
+ui.isReducedMotion = isReducedMotion
 ui.skins = skins
 ui.features = features
 ui.iconPacks = iconPacks

@@ -39,8 +39,8 @@ bool beginDialog(const char* title, bool* open, float width, std::string_view he
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, s.scrim.withAlpha(0.32f).vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, overlayRadius());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(24), dp(24)});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, surfaceOutline());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline());
     const float minW = width > 0 ? width : dp(280), maxW = width > 0 ? width : dp(560);
     const bool shown = widgets::beginModal(title, open, minW, maxW);
     ImGui::PopStyleVar(4);

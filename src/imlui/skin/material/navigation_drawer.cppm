@@ -37,6 +37,8 @@ bool beginModalDrawer(const char* id, bool* open, float width) {
     const float radius = dp(widgets::shape().large);
     draw::drawShadow(dl, f->sheetMin, f->sheetMax, radius, f->t);
     draw::fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundRight);
+    if (const float outline = surfaceOutline(); outline > 0.0f)
+        draw::strokeRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.outline, outline, ImDrawFlags_RoundRight);
     widgets::beginModalDrawerSheet(*f, dp(12), s.surfaceContainerLow);
     return true;
 }

@@ -131,7 +131,10 @@ void restoreInertDepth(std::size_t depth) {
     if (inertScopes.size() > depth) inertScopes.resize(depth);
 }
 
-Color disabledContent() { return scheme().onSurface.withAlpha(0.38f); }
+Color disabledContent() {
+    if (const auto& contrast = theme().contrast) return contrast->disabledText;
+    return scheme().onSurface.withAlpha(0.38f);
+}
 Color disabledContainer() { return scheme().onSurface.withAlpha(0.12f); }
 
 } // namespace imlui::widgets

@@ -41,7 +41,7 @@ inline constexpr std::string_view mediumCompanion = "imlui:/fonts/NotoSans-Semib
 /// neutralForeground1, subtleBackgroundHover): the design's Design::tokens.
 [[nodiscard]] SkinTokens tokensUnder(const Theme& t);
 /// The colors FluentSkin draws with under `t`: Fluent 2's alias colors over the brand ramp of keyColor(t)
-/// (colorsFor(keyColor(t), t.dark)), with the design's and the theme's color tokens over them (resolveSkinTokens(t):
+/// (colorsFor(keyColor(t), t.dark); in high contrast its contrast colors'), with the design's and the theme's color tokens over them (resolveSkinTokens(t):
 /// the theme in effect's, made when it was applied, skinTokenValues()).
 [[nodiscard]] Colors colorsFor(const Theme& t);
 
@@ -284,11 +284,16 @@ constexpr std::array<TokenField<Colors>, 106> fluentColorFields{
 
 constexpr std::array<TokenSpec, fluentColorFields.size()> fluentColorSpecs = tokenSpecs(fluentColorFields);
 
+/// The colors `t` starts from, before any token override.
+Colors baseColors(const Theme& t) {
+    return t.contrast ? colorsFor(*t.contrast, t.scheme.error) : colorsFor(keyColor(t), t.dark);
+}
+
 const TokenSchema fluentTokenSchema{
     .skin = designName,
     .specs = fluentColorSpecs,
     .defaults =
-        [](const Theme& t) { return readTokenValues<Colors>(colorsFor(keyColor(t), t.dark), fluentColorFields); },
+        [](const Theme& t) { return readTokenValues<Colors>(baseColors(t), fluentColorFields); },
 };
 
 } // namespace
@@ -302,10 +307,10 @@ SkinTokens tokensUnder(const Theme& t) {
     k.hoverFill = c.subtleBackgroundHover;
     return k;
 }
-SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokensUnder(t), t.tokens, t.scheme); }
+SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokensUnder(t), t.tokens, t.scheme, takesColorTokens(t)); }
 
 Colors colorsFor(const Theme& t) {
-    Colors c = colorsFor(keyColor(t), t.dark);
+    Colors c = baseColors(t);
     if (designFor(t.design).skinTokens != &fluentTokenSchema) return c;
     // The theme in effect's values were resolved when it was applied; another theme's are resolved now.
     const SkinTokenValues applied = skinTokenValues();

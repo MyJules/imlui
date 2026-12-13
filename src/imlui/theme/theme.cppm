@@ -27,6 +27,7 @@ import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.style_fields;
+export import imlui.theme.system_colors;
 import imlui.theme.typography;
 
 export namespace imlui {
@@ -75,6 +76,14 @@ struct Theme {
     /// `dark` follows the OS's light or dark mode (theme { dark = "system" }): systemColors().dark when the theme was
     /// made, else dark. The Lua theme is made again when the OS's mode changes.
     bool systemDark = false;
+    /// High contrast is in effect (theme { highContrast = ... }): the colors the theme is made of (applyContrast(),
+    /// imlui.theme.theme_for). Its scheme is made from them, and the color tokens of the design and of `tokens` are not
+    /// applied: a skin's own colors come from these (TokenSchema::defaults reads them).
+    std::optional<ContrastColors> contrast{};
+    /// `contrast` follows the OS (the default of a Lua theme): the theme is made again when the OS's setting changes.
+    bool systemContrast = false;
+    /// Whether the UI moves without animations (motion::reduced(), imlui.runtime.animation); nothing: as the OS says.
+    std::optional<bool> reducedMotion{};
     /// Dynamic color (theme { dynamicColor = true }): where the OS has dynamic color palettes (Android 12 and later),
     /// the scheme is made from them (schemeFromPalettes()) and the seed is the system's primary color; elsewhere the
     /// seed makes it. The Lua theme is made again when the palettes change.
@@ -98,6 +107,9 @@ struct Theme {
 /// limit on a glyph's size assumes sizes this side of it).
 inline constexpr float minFontScale = 0.25f;
 inline constexpr float maxFontScale = 4.0f;
+
+/// Whether a token of `t` may be set to a color: not in high contrast, whose colors are the OS's or the user's choice.
+[[nodiscard]] inline bool takesColorTokens(const Theme& t) { return !t.contrast; }
 
 /// The theme currently in effect.
 [[nodiscard]] const Theme& theme();
@@ -487,6 +499,12 @@ void applyNow(const Theme& t) {
         break;
     }
 
+    // High contrast: a raw ImGui window or popup is told from what is under it by its border, not by a shade.
+    if (t.contrast) {
+        st.WindowBorderSize = std::max(st.WindowBorderSize, 1.0f);
+        st.PopupBorderSize = std::max(st.PopupBorderSize, 1.0f);
+    }
+
     // The design's style overrides, then the theme's own (its raw ImGui colors are the theme's starting values, made
     // with the theme: themeFor(), the Lua theme table).
     for (const auto& o : designFor(t.design).style)
@@ -586,8 +604,8 @@ SkinTokens designTokens(const Theme& t) {
     const Design& design = designFor(t.design);
     SkinTokens tokens = design.tokens ? design.tokens(t) : SkinTokens{};
     for (const DesignSection* section : {&design.both, t.dark ? &design.dark : &design.light})
-        tokens = applyTokenOverrides(tokens, section->tokens, t.scheme);
-    return applyTokenOverrides(tokens, t.tokens, t.scheme);
+        tokens = applyTokenOverrides(tokens, section->tokens, t.scheme, takesColorTokens(t));
+    return applyTokenOverrides(tokens, t.tokens, t.scheme, takesColorTokens(t));
 }
 
 namespace {
@@ -600,16 +618,16 @@ std::vector<FeatureTokens>& featureTokenTable() {
 }
 
 /// Applies the overrides among `overrides` that name one of `specs` to `values` (in the specs' order), each resolved
-/// against `scheme`; a shared token, another's or one whose value doesn't resolve sets nothing. A color that is, at 8
+/// against `t`'s scheme (a color only when `t` takes color tokens); a shared token, another's or one whose value doesn't resolve sets nothing. A color that is, at 8
 /// bits a channel, the one it replaces keeps it: tokensOf() lists "#RRGGBBAA", and a default it lists, written back, is
 /// the default exactly (a shadow's alpha of 0.12 isn't 0x1F's).
 void applyDeclaredOverrides(std::span<const TokenSpec> specs, std::vector<TokenResolved>& values,
-                            std::span<const TokenOverride> overrides, const Scheme& scheme) {
+                            std::span<const TokenOverride> overrides, const Theme& t) {
     for (const TokenOverride& o : overrides) {
         if (findToken(o.name)) continue;
         const auto it = std::ranges::find(specs, o.name, &TokenSpec::name);
-        if (it == specs.end()) continue;
-        const std::optional<TokenResolved> v = resolveToken(*it, o.value, scheme);
+        if (it == specs.end() || (it->kind == TokenKind::Color && !takesColorTokens(t))) continue;
+        const std::optional<TokenResolved> v = resolveToken(*it, o.value, t.scheme);
         if (!v) continue;
         TokenResolved& value = values[static_cast<std::size_t>(it - specs.begin())];
         if (it->kind != TokenKind::Color || tokenValueOf(*it, *v) != tokenValueOf(*it, value)) value = *v;
@@ -650,9 +668,9 @@ std::vector<TokenResolved> resolveFeatureTokens(std::span<const TokenSpec> specs
                                                 const Theme& t) {
     if (defaults.size() != specs.size()) return defaults;
     const Design& design = designFor(t.design);
-    applyDeclaredOverrides(specs, defaults, design.both.tokens, t.scheme);
-    applyDeclaredOverrides(specs, defaults, t.dark ? design.dark.tokens : design.light.tokens, t.scheme);
-    applyDeclaredOverrides(specs, defaults, t.tokens, t.scheme);
+    applyDeclaredOverrides(specs, defaults, design.both.tokens, t);
+    applyDeclaredOverrides(specs, defaults, t.dark ? design.dark.tokens : design.light.tokens, t);
+    applyDeclaredOverrides(specs, defaults, t.tokens, t);
     return defaults;
 }
 
@@ -663,9 +681,9 @@ std::vector<TokenResolved> resolveSkinTokens(const Theme& t) {
     std::vector<TokenResolved> values = schema->defaults ? schema->defaults(t) : std::vector<TokenResolved>{};
     if (values.size() != schema->specs.size()) return {};
     // A shared token is designTokens()'s; one of another skin, or one whose value doesn't resolve, sets nothing.
-    applyDeclaredOverrides(schema->specs, values, design.both.tokens, t.scheme);
-    applyDeclaredOverrides(schema->specs, values, t.dark ? design.dark.tokens : design.light.tokens, t.scheme);
-    applyDeclaredOverrides(schema->specs, values, t.tokens, t.scheme);
+    applyDeclaredOverrides(schema->specs, values, design.both.tokens, t);
+    applyDeclaredOverrides(schema->specs, values, t.dark ? design.dark.tokens : design.light.tokens, t);
+    applyDeclaredOverrides(schema->specs, values, t.tokens, t);
     return values;
 }
 

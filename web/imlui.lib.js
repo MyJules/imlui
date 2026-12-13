@@ -1,6 +1,6 @@
 // The JavaScript side of the modules that need the browser's own API: linked into every web build (--js-library,
 // src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, drop_events.cppm,
-// web_keyboard.cppm, text_input.cppm, web_page.cppm and host_loop.cppm. A feature's own side is in its folder (the
+// web_keyboard.cppm, text_input.cppm, system_appearance.cppm, web_page.cppm and host_loop.cppm. A feature's own side is in its folder (the
 // filedialogs feature's: src/imlui/features/filedialogs/web/filedialogs.lib.js, which uses $imluiFiles below).
 addToLibrary({
     // ------------------------------------------------------------ storage (imlui.platform.pref_path)
@@ -339,6 +339,21 @@ addToLibrary({
         observer.observe(topLeft);
         observer.observe(bottomRight);
         report();
+    },
+    // Whether the user wants less motion (1) and high contrast (2): imlui.platform.system_appearance.
+    $imluiAccessibility: {
+        reducedMotion: '(prefers-reduced-motion: reduce)',
+        highContrast: '(prefers-contrast: more), (forced-colors: active)',
+    },
+    imlui_web_accessibility__deps: ['$imluiAccessibility'],
+    imlui_web_accessibility: () => (matchMedia(imluiAccessibility.reducedMotion).matches ? 1 : 0) |
+        (matchMedia(imluiAccessibility.highContrast).matches ? 2 : 0),
+    imlui_web_watch_accessibility__deps: ['$imluiAccessibility'],
+    imlui_web_watch_accessibility: () => {
+        if (imluiAccessibility.watched) return;
+        imluiAccessibility.watched = [imluiAccessibility.reducedMotion, imluiAccessibility.highContrast].map(matchMedia);
+        for (const query of imluiAccessibility.watched)
+            query.addEventListener('change', () => _imlui_web_accessibility_changed());
     },
     // The canvas's WebGL context, which the browser may take away. It gives it back only if the event is prevented, and
     // may not even then: the page says so after a few seconds (Module.onGraphicsLost, index.html.in).

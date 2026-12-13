@@ -423,7 +423,9 @@ rendered in the background and one follows the foreground. In the headless harne
 A theme can follow the OS's colors (see [Theming](theming.md#system-colors-and-dynamic-color)): `dark = "system"`, the
 OS's light or dark mode, and `dynamicColor = true`, Android 12's dynamic color (Material You: five tonal palettes the
 system derives from the wallpaper). What the OS says is kept in `imlui.theme.system_colors` (`systemColors()`), which
-`themeFromTable` reads as it makes a theme.
+`themeFromTable` reads as it makes a theme. So are high contrast, with a contrast theme's colors, and reduced motion,
+which a theme follows unless it says otherwise ([High contrast](theming.md#high-contrast), [Reduced
+motion](theming.md#reduced-motion)).
 
 1. `platform::readSystemAppearance()` (`imlui.platform.system_appearance`, the only module with JNI) reads it:
    `SDL_GetSystemTheme()` for the mode (SDL follows Windows' app mode, macOS's appearance, Android's dark theme:
@@ -433,19 +435,28 @@ system derives from the wallpaper). What the OS says is kept in `imlui.theme.sys
    ... `system_neutral2_1000` in a fixed order (the test `android.constants` checks the Java side's name, count and
    order against the C++ side's), or `null` before Android 12. An activity that isn't an `ImluiActivity` has no such
    method: logged, no palettes. No native method of the library's own is needed (`libmain.so` exports only `main` and
-   `JNI_OnLoad`): C++ calls Java, never the other way.
+   `JNI_OnLoad`): C++ calls Java, never the other way. High contrast and reduced motion are `SystemParametersInfo` and
+   `GetSysColor` on Windows, `ImluiActivity.getSystemAccessibility()` (bits) on Android and media queries on the web.
+   SDL has no event for them, so `watchSystemAppearance(window)` pushes SDL's theme event when Windows or the browser
+   reports a change; on Android the read on the foreground covers it.
 2. The Engine reads it (`refreshSystemColors`) before the script loads, when SDL reports
    `SDL_EVENT_SYSTEM_THEME_CHANGED` (`Window::setSystemThemeCallback`), and when the app comes back to the foreground.
    When it changed (`setSystemColors`), the Engine runs `ui.__systemColors`, which makes the theme in effect again from
    its table (`ui.__theme`, with its script `ui.__themeScript`) if that table follows the system (`dark = "system"` or
-   `dynamicColor = true`), and asks for frames. A `themeState` is made again from its current values the same way.
+   `dynamicColor = true`, or high contrast, which changed), and asks for frames. A `themeState` is made again from its current values the same way.
 3. The palettes change with the wallpaper, which the user changes outside the app. Android then recreates the
    activity (a configuration change an app can't handle itself, from Android 12L on): SDL ends the app's `main` (a
    quit, after the background's saves), and as `SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY` is off by default it ends the
    process, which Android starts anew for the new activity. The new start reads the new palettes; the read on the
    foreground covers a change that came without a recreation.
 
-Tests and tools inject them: `native.injectSystemColors{ dark =, palettes = }` sets them as the platform would and runs
+**High contrast** is `Theme::contrast`, the contrast theme the `Theme` is made from: `applyContrast`
+(`imlui.theme.theme_for`), the last step of making one, sets the scheme (`schemeFromContrast`), the mode and the seed
+from it and drops the raw ImGui colors; color tokens are skipped as they are resolved (`takesColorTokens`). A skin with
+colors of its own makes them from `Theme::contrast` (`fluent::colorsFor(contrast, error)`). **Reduced motion** is
+`motion::reduced()`, asked by `animate`, `tween` and `spring` themselves, so a skin's motion needs nothing for it.
+
+Tests and tools inject them: `native.injectSystemColors{ dark =, palettes =, highContrast =, contrast =, reducedMotion = }` sets them as the platform would and runs
 `ui.__systemColors` when they changed.
 
 **The app's language** goes the same way: the Engine reads the languages the user prefers
@@ -2904,7 +2915,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads`, the only modules with `SDL_gpu.h` |
 | `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
-| `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`. See [System colors](#system-colors) |
+| `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`; high contrast (and a Windows contrast theme's colors) and reduced motion; `watchSystemAppearance(window)`, which reports their changes. See [System colors](#system-colors) |
 | `imlui.platform.system_languages` | `readSystemLanguages()`: the languages the user prefers, best first, as tags (`SDL_GetPreferredLocales`) |
 | `imlui.platform.date_preferences` | `readDatePreferences()` (`DatePreferences`): the order of a numeric date and the 12 or 24-hour clock (`SDL_GetDateTimeLocalePreferences`), the first day of the week (Windows: `GetLocaleInfoEx`; elsewhere `firstWeekdayOf` the preferred locale's country) |
 | `imlui.platform.text_input` | The on-screen keyboard's platform side (see [On-screen keyboard](#on-screen-keyboard)): `textInputProperties(keyboard::Options)` (pure: `TextInputProperties`, SDL's `SdlTextInputType` / `SdlCapitalization`, autocorrect, multi-line, Android's `inputType` and `imeOptions`), `installTextInput(window)` / `uninstallTextInput()` (around the ImGui backend's IME callback), `handleTextInputEvent` (keyboard shown or hidden, the activity's height report), `syncTextInput()` (before each frame: a changed request, a held-back stop, a keyboard asked for again); `androidImeOptionsCommand`, `androidRestartInputCommand` (ImluiActivity's messages); the JNI method `Java_org_imlui_ImluiActivity_nativeKeyboardInset` |
@@ -2943,7 +2954,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 
 | Module | Purpose |
 |---|---|
-| `imlui.color` | `Color` (sRGB `r,g,b,a`), `mix`, `overlay`, `parseHex` (`#` required), `toHex` |
+| `imlui.color` | `Color` (sRGB `r,g,b,a`), `mix`, `overlay`, `parseHex` (`#` required), `colorFromRgb`, `toHex`, WCAG 2's `relativeLuminance` and `contrastRatio` |
 | `imlui.color.oklch` | `Oklch`, `toOklch`, `fromOklch` (gamut mapped), `toneToOkL` |
 | `imlui.color.tonal_palette` | `TonalPalette { hue, chroma }` with `tone(t)` |
 
@@ -2961,8 +2972,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | Module | Purpose |
 |---|---|
 | `imlui.theme.dpi` | `contentScale`/`setContentScale`, `zoom`/`setZoom`, `zoomStep`, `dpiScale` (their product), `dp(v)` |
-| `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color) |
-| `imlui.theme.system_colors` | What the OS says about the app's colors: `SystemColors` (`dark`, `palettes`), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
+| `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color), `schemeFromContrast(colors)` and `isDarkContrast` (high contrast) |
+| `imlui.theme.system_colors` | What the OS says about the app's look: `SystemColors` (`dark`, `palettes`, `highContrast`, `contrast`, `reducedMotion`), `ContrastColors`, `contrastColors(dark)` (imlui's own contrast themes), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
 | `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `TypeScale` (+ `TextStyleInfo`), `baseTypeScale()` (the neutral one), `useTypeScale`/`typeScale`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize` (the style's, or a `TextSizeScope`'s: a `Text`'s `size`), `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont`, `lineAdvance` (a line height), `lineOverhang` (how far letters reach outside a line), `pushMultilineFont`/`multilinePixels` (the font of a multi-line input, on its line height) |
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `setFaceCompanion(face, companion)` (a font merged into one face for the letters it lacks, after the theme's fallbacks; for skins), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype. `fitsAtlas(w, h, size)`: the glyph boxes it accepts, which the `font` fuzz target checks bitmaps against |
@@ -2975,7 +2986,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.theme` | `defaultDesign()`/`setDefaultDesign()` (the first skin the build chose, set by the registry: `Theme::design`'s default and what an unregistered name draws with), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design` (+ `DesignSection`, `DesignMode`, `TokenSchema`), `registerDesign`, `unregisterDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `resolveSkinTokens`, `skinTokenValues` (`SkinTokenValues`), `findToken(design, name)`, `tokenProblem(design, ...)`, `tokenSchemas`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | `resolveColor(spec)` against the theme in effect's scheme; re-exports `imlui.theme.scheme_color` |
 | `imlui.theme.scheme_color` | Color specs against a given scheme: `resolveColor(spec, scheme)` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha). Imports no theme, so the theme layer resolves skin tokens with it |
-| `imlui.theme.theme_for` | A theme's starting values from its design: `themeFor(design, dark)` (a whole `Theme` made as a Lua theme naming the design is), `designSeed`, `designDark` (`DesignDark`), `applyDesignMetrics`, `applyDesignColors` (the design's `DesignSection` colors, its color specs resolved against the generated scheme) |
+| `imlui.theme.theme_for` | A theme's starting values from its design: `themeFor(design, dark)` (a whole `Theme` made as a Lua theme naming the design is), `designSeed`, `designDark` (`DesignDark`), `applyDesignMetrics`, `applyDesignColors` (the design's `DesignSection` colors, its color specs resolved against the generated scheme), `applyContrast` (`ContrastChoice`), `defaultTheme()` (an app that sets no theme) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`; the generic token schema: `TokenKind`, `TokenSpec` (name, kind, doc, range, choices, `unchecked`), `TokenValue`, `TokenOverride`, `TokenResolved`, `TokenField<T>` (`tokenField<&T::m>`, `tokenField<&T::outer, &Inner::m>`), `tokenSpecs`, `readTokenValues`, `applyResolved`; the shared ones (`sharedTokenFields`, `sharedTokenSpecs`, `findToken`), `tokenValueProblem`, `tokenProblem`, `resolveToken`, `tokenValueOf` (colors as `"#RRGGBBAA"`), `applyTokenOverrides` (with the theme's scheme), the selection and hover colors' scheme defaults (`schemeTokenColor`, `schemeTokenColors`, `pressedFill`) |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
@@ -3261,7 +3272,7 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.storage` | `Storage`: the app's own files between runs (`ui.storage`), in the per-user folder of the app `setApp(org, app)` names (`imlui.platform.pref_path`), or in the folder given to the constructor (`EngineConfig::storageDir`, `IMLUI_STORAGE_DIR`); `read`, `write` (atomic: `imlui.platform.atomic_file`, through `<name>.<random>.imlui-tmp`), `remove`, `exists`, `list`, `folder`; `nameProblem` (a plain file name, portable: no separators, `..`, drive letters, Windows' reserved characters and device names, invalid UTF-8), `appProblem`, `problem`. A refused name or a missing app throws `std::invalid_argument`; what the disk does is a result. The Engine makes one per Lua state (`reloadNow`), so each load names its app anew |
+| `imlui.storage` | `Storage`: the app's own files between runs (`ui.storage`), in the per-user folder of the app `setApp(org, app)` names (`imlui.platform.pref_path`), or in the folder given to the constructor (`EngineConfig::storageDir`, `IMLUI_STORAGE_DIR`); `read`, `write` (atomic: `imlui.platform.atomic_file`, through `<name>.<random>.imlui-tmp`), `remove`, `exists`, `list`, `folder`; `nameProblem` (a plain file name, portable: no separators, `..`, drive letters, Windows' reserved characters and device names, invalid UTF-8), `appProblem`, `problem`. A refused name or a missing app throws `std::invalid_argument`; what the disk does is a result. The Engine makes one per Lua state (`reloadNow`), so each load names its app anew. Naming it deletes the temporary files older than an hour (`abandonedAfter`) a crash left in the folder |
 
 ### Images (`src/imlui/image/`)
 

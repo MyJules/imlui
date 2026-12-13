@@ -96,7 +96,7 @@ void pushMenuStyle() {
     ImGui::PushStyleColor(ImGuiCol_Border, s.outlineVariant.withAlpha(0.5f).vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, dp(8)});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, dp(widgets::shape().extraSmall));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline());
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
 }
 

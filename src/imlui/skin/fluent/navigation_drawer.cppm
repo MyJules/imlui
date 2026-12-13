@@ -63,6 +63,7 @@ bool beginModalDrawer(const Look& look, const char* id, bool* open, float width)
     const ImVec2 a = f->sheetMin, b = f->sheetMax;
     drawShadow(dl, a, b, 0.0f, c.shadow64);
     draw::fillRoundRect(dl, a, b, 0.0f, c.neutralBackground4);
+    draw::strokeRoundRect(dl, a, b, 0.0f, c.transparentStroke, surfaceOutline(look));
     widgets::beginModalDrawerSheet(*f, 0.0f, c.neutralBackground4);
     return true;
 }

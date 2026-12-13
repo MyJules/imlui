@@ -20,6 +20,7 @@ import imlui.theme.typography;
 import imlui.theme.color_spec;
 import imlui.theme.system_colors;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.lua.element_scope;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -28,6 +29,7 @@ import imlui.lua.theme_table;
 import imlui.lua.value;
 import imlui.types.lua_convert;
 import imlui.runtime.back_press;
+import imlui.runtime.animation;
 import imlui.runtime.clock;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
@@ -265,6 +267,17 @@ void pushRendererInfo(lua::State* state, const platform::RendererInfo& info) {
     setBool(state, "fallback", info.fallback);
 }
 
+/// The SystemColors fields a script sees as booleans, and a contrast theme's colors, by their Lua names.
+constexpr std::array<std::pair<const char*, std::optional<bool> SystemColors::*>, 2> systemFlags{
+    {{"highContrast", &SystemColors::highContrast}, {"reducedMotion", &SystemColors::reducedMotion}}};
+constexpr std::array<std::pair<const char*, Color ContrastColors::*>, 6> contrastNames{
+    {{"window", &ContrastColors::window},
+     {"text", &ContrastColors::text},
+     {"highlight", &ContrastColors::highlight},
+     {"highlightText", &ContrastColors::highlightText},
+     {"link", &ContrastColors::link},
+     {"disabledText", &ContrastColors::disabledText}}};
+
 /// SystemPalettes' members with their Lua names (Android's: system_accent1_*, ...).
 constexpr std::array<std::pair<const char*, SystemPalette SystemPalettes::*>, 5> paletteNames{{
     {"accent1", &SystemPalettes::accent1},
@@ -294,19 +307,55 @@ void pushSystemColors(lua::State* state, const SystemColors& colors) {
         }
         lua::setfield(state, -2, "palettes");
     }
+    if (colors.contrast) {
+        lua::createtable(state, 0, static_cast<int>(contrastNames.size()));
+        for (const auto& [name, member] : contrastNames) {
+            lua::pushstring(state, toHex((*colors.contrast).*member));
+            lua::setfield(state, -2, name);
+        }
+        lua::setfield(state, -2, "contrast");
+    }
+    for (const auto& [name, member] : systemFlags) {
+        if (!(colors.*member)) continue;
+        lua::pushboolean(state, *(colors.*member));
+        lua::setfield(state, -2, name);
+    }
 }
 
 /// The SystemColors of the table at `idx`, in pushSystemColors()'s shape: every palette with all 13 stops. Raises an
 /// error for anything else.
 SystemColors systemColorsArg(lua::State* state, int idx) {
     idx = lua::absindex(state, idx);
-    if (!lua::istable(state, idx)) lua::error(state, "injectSystemColors expects a table { dark =, palettes = }");
+    if (!lua::istable(state, idx)) lua::error(state, "injectSystemColors expects a table { dark =, palettes =, highContrast =, ... }");
     SystemColors colors;
     const lua::Type dark = lua::getfield(state, idx, "dark");
     if (dark == lua::Type::Boolean)
         colors.dark = lua::toboolean(state, -1);
     else if (dark != lua::Type::Nil)
         lua::error(state, "injectSystemColors: dark must be a boolean or nil");
+    lua::pop(state);
+    for (const auto& [name, member] : systemFlags) {
+        const lua::Type flag = lua::getfield(state, idx, name);
+        if (flag == lua::Type::Boolean)
+            colors.*member = lua::toboolean(state, -1);
+        else if (flag != lua::Type::Nil)
+            lua::error(state, std::format("injectSystemColors: {} must be a boolean or nil", name));
+        lua::pop(state);
+    }
+    const lua::Type contrast = lua::getfield(state, idx, "contrast");
+    if (contrast == lua::Type::Table) {
+        ContrastColors read;
+        for (const auto& [name, member] : contrastNames) {
+            const bool text = lua::getfield(state, -1, name) == lua::Type::String;
+            const std::optional<Color> c = text ? parseHex(lua::tostring(state, -1)) : std::nullopt;
+            if (!c) lua::error(state, std::format("injectSystemColors: contrast.{} must be a hex color", name));
+            read.*member = clampColor(*c);
+            lua::pop(state);
+        }
+        colors.contrast = read;
+    } else if (contrast != lua::Type::Nil) {
+        lua::error(state, "injectSystemColors: contrast must be a table or nil");
+    }
     lua::pop(state);
     const lua::Type palettes = lua::getfield(state, idx, "palettes");
     if (palettes == lua::Type::Table) {
@@ -391,6 +440,25 @@ constexpr NativeFn nativeFns[] = {
      [](lua::State* state) -> int {
          lua::pushboolean(state, theme().dark);
          return 1;
+     }},
+    // isHighContrast(), isReducedMotion(): whether the theme in effect is a high-contrast one, and whether the UI moves
+    // without animations: as the theme says, else the OS.
+    {"isHighContrast",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, theme().contrast.has_value());
+         return 1;
+     }},
+    {"isReducedMotion",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, motion::reduced());
+         return 1;
+     }},
+    // refreshDefaultTheme(): the theme of a script that sets none is made again for the OS's contrast now (one the C++
+    // host set itself stays).
+    {"refreshDefaultTheme",
+     [](lua::State*) -> int {
+         if (theme().systemContrast) setTheme(defaultTheme());
+         return 0;
      }},
     // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts (the skins the program's
     // build chose, the app's own).

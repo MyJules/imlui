@@ -64,6 +64,7 @@ namespace imlui::fluent {
 void drawFlyout(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look& look) {
     drawShadow(dl, a, b, radius, look.colors.shadow8);
     draw::fillRoundRect(dl, a, b, radius, look.colors.neutralBackground1);
+    draw::strokeRoundRect(dl, a, b, radius, look.colors.transparentStroke, surfaceOutline(look));
 }
 
 void pushFlyoutStyle(const Look& look, ImVec2 padding) {
@@ -71,7 +72,7 @@ void pushFlyoutStyle(const Look& look, ImVec2 padding) {
     ImGui::PushStyleColor(ImGuiCol_Border, look.colors.transparentStroke.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, controlRadius(look));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, surfaceOutline(look));
 }
 
 void popFlyoutStyle() {

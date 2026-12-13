@@ -19,6 +19,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.runtime.frame_request;
 import imlui.runtime.touch_scroll;
 import imlui.theme.dpi;
 import imlui.skin.material.animation;
@@ -108,15 +109,18 @@ void trackPress(const LayerShape& shape, const Interaction& in) {
     }
     const ImGuiID delay = rippleId(in.id, Delay);
     if (!motion::hasValue(delay)) return;
-    const float waited = motion::tween(delay, 1.0f, rippleTapDelaySeconds, motion::Easing::Linear);
+    // ImGui's timer, not a tween: a wait, which reduced motion doesn't end.
+    const float left = rippleTapDelaySeconds - (g.ActiveId == in.id ? g.ActiveIdTimer : 0.0f);
     // Held: shown once the wait is over or the press is decided for the item. Let go: a tap shows it now; a press a
     // scroll view took (the item lost it while the finger moved on) shows none.
-    const bool show = in.pressed ? waited >= 1.0f || !touch::pressHeld() : !touch::scrolling();
+    const bool show = in.pressed ? left <= 0.0f || !touch::pressHeld() : !touch::scrolling();
     if (show) {
         motion::forget(delay);
         startRipple(in.id);
     } else if (!in.pressed) {
         dropRipple(in.id);
+    } else {
+        requestFrameAfter(static_cast<double>(left));
     }
 }
 

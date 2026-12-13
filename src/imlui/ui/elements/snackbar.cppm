@@ -13,6 +13,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.runtime.animation;
 import imlui.runtime.clock;
 
 export namespace imlui {
@@ -115,9 +116,11 @@ void Snackbar::render(Frame& frame) {
     const double age = now - m_shownAt;
     // The skin's timing (Material's 0.18 s in and 0.15 s out by default).
     const Skin::SnackbarTiming timing = skin().snackbarTiming();
-    const double slideInSeconds = std::max(timing.enterSeconds, 1e-3);
-    const double fadeOutSeconds = std::max(timing.exitSeconds, 1e-3);
+    const bool still = motion::reduced();
+    const double slideInSeconds = std::max(still ? 0.0 : timing.enterSeconds, 1e-3);
+    const double fadeOutSeconds = std::max(still ? 0.0 : timing.exitSeconds, 1e-3);
     float t = static_cast<float>(std::min(1.0, age / slideInSeconds));
+    if (still) t = 1.0f;
     if (age > dur) t = static_cast<float>(std::max(0.0, 1.0 - (age - dur) / fadeOutSeconds));
     if (age > dur + fadeOutSeconds) {
         m_shownAt = -1.0;

@@ -11,6 +11,10 @@
 // rendering idles as soon as nothing moves. A value steps once a frame: asked for again in the same frame (a layout
 // reads a size on several passes; two widgets share an id), it answers with that frame's value.
 //
+// Reduced motion (reduced()): every value is at its target at once, so a surface appears, a thumb moves and a handler
+// that waits for the end of a transition runs without the time in between. What isn't decoration still moves: a fling
+// or a drag, a busy indicator, and what an app draws by the clock (it asks isReducedMotion()).
+//
 // A value also settles once a frame's step left it where it was: near a large target (a typed prop of 300, a
 // position of 1e5) a step closes less than half a float's resolution, so the value would stand a hair off the target
 // with a velocity or distance above the epsilon, and ask for frames forever.
@@ -21,6 +25,8 @@ import std;
 import imgui;
 import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
+import imlui.theme.system_colors;
+import imlui.theme.theme;
 import imlui.diag.cache_registry;
 
 export namespace imlui::motion {
@@ -115,6 +121,9 @@ void forget(ImGuiID id);
 [[nodiscard]] bool hasValue(ImGuiID id);
 /// The value the store holds for `id` (what the last call returned, or jumpTo() put there), or none.
 [[nodiscard]] std::optional<float> valueOf(ImGuiID id);
+
+/// Whether the UI moves without animations: as the theme says (Theme::reducedMotion), else as the OS does.
+[[nodiscard]] bool reduced();
 
 /// Frames a value of these functions is kept without being asked for.
 inline constexpr int animateKeepFrames = 600;
@@ -309,6 +318,8 @@ float cubicBezier(float x1, float y1, float x2, float y2, float t) {
 
 } // namespace
 
+bool reduced() { return theme().reducedMotion.value_or(systemColors().reducedMotion.value_or(false)); }
+
 float animate(ImGuiID id, float target, float speed, float epsilon) {
     auto [a, dt, again] = animatedValue(id, target, Kind::Smooth);
     if (again) return repeated(a, target);
@@ -317,7 +328,7 @@ float animate(ImGuiID id, float target, float speed, float epsilon) {
     a.target = target;
     // At rest on the target (a state layer that isn't hovered, every frame): what the step below would settle on,
     // without its exp and log.
-    if (a.value == target && epsilon > 0.0f) return settle(a, target, true);
+    if ((a.value == target && epsilon > 0.0f) || reduced()) return settle(a, target, true);
     const float before = a.value;
     a.value += (target - a.value) * smoothShare(speed, dt);
     return settle(a, target, std::fabs(a.value - target) < epsilon || stuck(a, before, target, dt, epsilon));
@@ -364,6 +375,10 @@ float tweenAlong(ImGuiID id, float target, float durationSeconds, Easing easing,
     a.easing = easing;
     a.bezier = curve != nullptr;
     if (curve) a.curve = *curve;
+    if (reduced()) {
+        a = atRest(target, a.used, Kind::Tween);
+        return settle(a, target, true);
+    }
     if (target != a.target) retarget(a, target); // (along the curve the value is on)
     a.duration = durationSeconds;
     if (a.elapsed == done) return settle(a, target, true); // at rest there
@@ -405,7 +420,7 @@ float spring(ImGuiID id, float target, float stiffness, float damping, float eps
         a.velocity = 0.0f;
     }
     a.target = target;
-    if (!(stiffness > 0.0f) || !std::isfinite(stiffness)) return settle(a, target, true);
+    if (!(stiffness > 0.0f) || !std::isfinite(stiffness) || reduced()) return settle(a, target, true);
     // The caps keep the friction finite and the spring able to settle. Overdamped, a substep (below) closes only about
     // 1 / (4 ratio^2) of the distance: the higher the ratio, the farther from the target that is less than a float
     // there resolves, and the value stops. With a ratio of 10 it gets as near as stuck() takes for arrived. The

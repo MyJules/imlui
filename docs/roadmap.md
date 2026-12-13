@@ -64,10 +64,7 @@ large presets checked in light and dark). Left for later, each small:
   panel indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the
   stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot
   per row (an `icon` prop), not menu-wide as v9's hasIcons does.
-- **Motion**: the toast's stack room (CollapseDelayed's size phase); a reduced-motion setting (imlui has none: no OS
-  query, no theme switch), which v9 honours with `prefers-reduced-motion`.
-- **High contrast**: v9 makes its transparent strokes visible in Windows' forced-colors mode; imlui has no
-  high-contrast signal yet, so the strokes stay transparent.
+- **Motion**: the toast's stack room (CollapseDelayed's size phase).
 - **Text**: a `TextArea`'s editing lines keep ImGui's spacing (ImGui's multi-line input lays them out); text of more
   than 2000 bytes without wrapping too.
 - Screenshots against Fluent UI React's storybook, side by side.
@@ -151,7 +148,7 @@ the design changes is data the theme layer reads.
 ## Audit fixes
 
 A read-through of the whole library (December 2026) found no crash or memory-safety bug on a normal path, and the
-items below. Groups 1 to 4 are done ([changelog](changelog.md)), and group 5's Linux notifications; the rest of group 5 is open.
+items below. Groups 1 to 4 are done ([changelog](changelog.md)), and most of group 5; what is left of it is open.
 
 1. **Elements: virtualization and editing.**
    - ListView builds and renders every item while a focus request searches (`cull::outOfView` and `belowView` say
@@ -191,9 +188,7 @@ items below. Groups 1 to 4 are done ([changelog](changelog.md)), and group 5's L
      `master`); the list of window tests in Development misses four; the README doesn't mention the Android and web
      ports; the root `CMakeLists.txt` header comment.
 5. **Later.**
-   - Per-frame cost: a Fluent icon lookup allocates and sorts per icon; `ui.scheme()` copies its ~50 roles per call;
-     Canvas paths keep their commands outside Lua's heap, so the collector doesn't see them.
-   - Storage never sweeps the temporary files a crash leaves.
+   - Canvas paths keep their commands outside Lua's heap, so the collector doesn't see them.
    - Not read in the audit: docking, TextArea, `font_check`, most of `imlui.types`, the calendar module.
 
 ## Smaller binaries and optional features
@@ -340,13 +335,13 @@ Follow-ups not scheduled yet:
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.
-- clang 22.1.7 emits a module's anonymous-namespace entities in each file that imports it through a full BMI
+- clang 22.1.7 (and 23.1.7) emits a module's anonymous-namespace entities in each file that imports it through a full BMI
   (`--precompile`, what CMake runs for an installed package's modules), mangled with the importer's anonymous
   namespace: two modules that each have `namespace { struct Entry {}; }` in a `std::vector` fail to compile in a file
   that imports both ("definition with same mangled name"), two same-named `std::map` variables become one object
   destroyed twice, and the importer runs the module's initializers again. The reduced repro,
   `tools/repro/anon-namespace-mangling/` (two modules and a consumer, built with `--precompile` and with
-  `-fmodule-output`, which doesn't reproduce), reproduces on Windows: report it upstream with it, and re-check with
+  `-fmodule-output`, which doesn't reproduce), reproduces on Windows: report it upstream (the text is in its `REPORT.md`), and re-check with
   the next LLVM release. Meanwhile imlui keeps such names unique
   ([code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)); by the repro, an
   installed package's consumer still runs the private initializers again (a second `diag::registerCache` entry per
@@ -366,6 +361,10 @@ Follow-ups not scheduled yet:
   through the desktop entry), images and progress, and macOS and iOS (`UNUserNotificationCenter`, once there is a
   macOS and iOS port). On Android, a group of imlui's own with a summary, so a tap on the collapsed bundle (now
   Android's summary: no tap reported, all cleared) at least keeps the notifications.
+- **High contrast and reduced motion on macOS and Linux** ([High contrast](theming.md#high-contrast)): read them
+  there (`NSWorkspace`'s `accessibilityDisplayShouldIncreaseContrast` and `...ReduceMotion`; the desktop portal's
+  `org.freedesktop.appearance` `contrast` and GNOME's `enable-animations`). Until then a theme there sets
+  `highContrast` and `reducedMotion` itself.
 - **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
   reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
   Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered
@@ -499,6 +498,9 @@ Follow-ups not scheduled yet:
 
 - `onFrame` callbacks run only on rendered frames (rendering is on demand); use `ui.requestFrame()`, a timer or
   `Canvas { animated = true }` for self-changing state.
+- `ui.scheme()` returns a fresh copy of the ~50 roles each call, so a script that changes its copy changes nothing
+  else. It costs 1.5 µs in a release build (a role's name as a color, or `color.resolve("primary")`: 0.2 µs), so a
+  hundred bindings that call it take 0.15 ms of a frame.
 - Text-caret blink is driven by 100 ms frame requests (approximate).
 - Monitor DPI changes are handled but can't be verified on a single-monitor 100 % setup.
 - Injected mouse positions are overridden by the real cursor while the window is focused and the cursor is

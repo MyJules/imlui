@@ -37,9 +37,20 @@ constexpr Color overlay(Color base, Color layer, float opacity) {
     return c;
 }
 
+/// WCAG 2's relative luminance of an opaque sRGB color (its alpha ignored): 0 (black) to 1 (white).
+[[nodiscard]] float relativeLuminance(Color c);
+/// WCAG 2's contrast ratio of two opaque colors: 1 (the same luminance) to 21 (black and white).
+[[nodiscard]] float contrastRatio(Color a, Color b);
+
 /// Parses "#RGB", "#RGBA", "#RRGGBB" or "#RRGGBBAA". The '#' is required: "face" or "add" is a word (a role name in a
 /// color spec), not a color.
 std::optional<Color> parseHex(std::string_view s);
+
+/// The opaque color 0xRRGGBB.
+[[nodiscard]] constexpr Color colorFromRgb(std::uint32_t rgb) {
+    const auto channel = [rgb](int shift) { return static_cast<float>((rgb >> shift) & 0xFFu) / 255.0f; };
+    return {channel(16), channel(8), channel(0), 1.0f};
+}
 
 /// Formats as "#RRGGBB", or "#RRGGBBAA" when not opaque. Components are clamped to [0, 1] (clampUnit: NaN is 0).
 std::string toHex(Color c);
@@ -49,6 +60,24 @@ std::string toHex(Color c);
 module :private;
 
 namespace imlui {
+
+namespace {
+
+float linearChannel(float c) {
+    c = std::clamp(c, 0.0f, 1.0f);
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+} // namespace
+
+float relativeLuminance(Color c) {
+    return 0.2126f * linearChannel(c.r) + 0.7152f * linearChannel(c.g) + 0.0722f * linearChannel(c.b);
+}
+
+float contrastRatio(Color a, Color b) {
+    const float la = relativeLuminance(a), lb = relativeLuminance(b);
+    return (std::max(la, lb) + 0.05f) / (std::min(la, lb) + 0.05f);
+}
 
 ImVec4 Color::vec4() const { return {r, g, b, a}; }
 ImU32 Color::u32() const { return ImGui::ColorConvertFloat4ToU32(vec4()); }

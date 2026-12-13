@@ -150,7 +150,20 @@ std::string quotedList(const std::vector<std::string>& names) {
     return out;
 }
 
-/// design, preset, dark, seed, dynamicColor, spacing and fontScale, then the scheme they make. The design's starting
+/// Theme field `key`, a boolean, or "system" (the default): nothing then. Another value is reported.
+std::optional<bool> readFollowing(lua::State* state, int idx, const char* key) {
+    std::optional<bool> value;
+    const lua::Type type = lua::getfield(state, idx, key);
+    if (type == lua::Type::Boolean)
+        value = lua::toboolean(state, -1);
+    else if (type != lua::Type::Nil &&
+             !(type == lua::Type::String && lua::tostring(state, -1) == std::string_view{"system"}))
+        reportError(std::format("theme.{}: expected a boolean or \"system\", got '{}'", key, toDisplayString(state, -1)));
+    lua::pop(state);
+    return value;
+}
+
+/// design, preset, dark, reducedMotion, seed, dynamicColor, spacing and fontScale, then the scheme they make. The design's starting
 /// values come first (its shape and spacing, its mode, its seed), the table's own over them.
 void readBase(lua::State* state, int idx, Theme& t) {
     // A design names a registered skin (one the program's build chose, or the app's own) or a design built on one (a
@@ -213,6 +226,7 @@ void readBase(lua::State* state, int idx, Theme& t) {
                         problemOf(state, lua::gettop(state)));
     }
     lua::pop(state);
+    if (const std::optional<bool> reduced = readFollowing(state, idx, "reducedMotion")) t.reducedMotion = *reduced;
     if (const lua::Type type = lua::getfield(state, idx, "dynamicColor"); type == lua::Type::Boolean)
         t.dynamicColor = lua::toboolean(state, -1);
     else if (type != lua::Type::Nil)
@@ -441,6 +455,8 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     readTokens(state, idx, "theme", designFor(t.design), t.design, skinOf(t.design).value_or(t.design), t.tokens);
     readFonts(state, idx, t.fonts, script);
     readIcons(state, idx, "theme", t.icons);
+    const std::optional<bool> contrast = readFollowing(state, idx, "highContrast");
+    applyContrast(t, !contrast ? ContrastChoice::System : *contrast ? ContrastChoice::On : ContrastChoice::Off);
     return t;
 }
 

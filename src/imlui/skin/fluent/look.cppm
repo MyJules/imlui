@@ -37,6 +37,9 @@ struct Look {
 [[nodiscard]] float overlayRadius(const Look& look);
 /// The border width: whole pixels, at least 1 when the token isn't 0.
 [[nodiscard]] float strokeWidth(const Look& look);
+/// The border width of a floating surface (a dialog, a flyout, a sheet): strokeWidth(), at least 1, where
+/// transparentStroke shows (in high contrast, or as a design sets it), else 0.
+[[nodiscard]] float surfaceOutline(const Look& look);
 /// The icon size in dp, what draw::drawIcon takes.
 [[nodiscard]] float iconSize(const Look& look);
 
@@ -87,6 +90,9 @@ float controlRadius(const Look& look) { return dp(look.tokens.controlRadius); }
 float overlayRadius(const Look& look) { return dp(look.tokens.overlayRadius); }
 float strokeWidth(const Look& look) {
     return look.tokens.strokeWidth > 0 ? std::max(1.0f, std::round(dp(look.tokens.strokeWidth))) : 0.0f;
+}
+float surfaceOutline(const Look& look) {
+    return look.colors.transparentStroke.a > 0 ? std::max(1.0f, strokeWidth(look)) : 0.0f;
 }
 float iconSize(const Look& look) { return look.tokens.iconSize; }
 

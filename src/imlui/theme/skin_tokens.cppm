@@ -232,9 +232,9 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 
 /// `base` with its colors still schemeTokenColor set from `scheme` (schemeTokenColors()), then the shared tokens of
 /// `overrides` applied in order (a color's roles against `scheme`); one that isn't a shared token, or has a
-/// tokenProblem(), is skipped.
+/// tokenProblem(), is skipped, and so is a color without `colors` (a theme in high contrast, takesColorTokens()).
 [[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides,
-                                             const Scheme& scheme);
+                                             const Scheme& scheme, bool colors = true);
 /// `tokens` with each color still schemeTokenColor set to the scheme's: selectedFill `secondaryContainer`,
 /// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%.
 [[nodiscard]] SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme);
@@ -429,11 +429,12 @@ SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme) {
     return tokens;
 }
 
-SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides, const Scheme& scheme) {
+SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides, const Scheme& scheme,
+                               bool colors) {
     base = schemeTokenColors(base, scheme);
     for (const TokenOverride& o : overrides) {
         const auto it = std::ranges::find(sharedFields, o.name, [](const auto& f) { return f.spec.name; });
-        if (it == sharedFields.end()) continue;
+        if (it == sharedFields.end() || (it->spec.kind == TokenKind::Color && !colors)) continue;
         if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, scheme)) it->set(base, *v);
     }
     return base;

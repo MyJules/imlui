@@ -16,6 +16,7 @@ import imlui.lua.design_table;
 import imlui.lua.native;
 import imlui.theme.dpi;
 import imlui.theme.theme;
+import imlui.theme.theme_for;
 import imlui.ui.culling;
 import imlui.runtime.frame_request;
 import imlui.ui.renderer;
@@ -32,7 +33,7 @@ public:
     void install(luaui::NativeHooks& hooks);
 
     /// Runs `attempt` (it creates a Lua state and runs the script in it; true when that succeeded) as one
-    /// transaction: the theme starts from Theme{}, with no Lua design registered (the script registers its own again;
+    /// transaction: the theme starts from defaultTheme(), with no Lua design registered (the script registers its own again;
     /// imlui.lua.design_table), the zoom shortcuts on and the window title unset (the owner shows its configured one)
     /// before the script runs, so a script can change them at its top level, and a script that no longer sets one
     /// doesn't keep the last script's. When `attempt` returns false, the Lua designs, the theme, culling, the date
@@ -91,7 +92,7 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
 
     // Defaults before the script runs: what its top level sets wins. (Culling is reset by registerNative.)
     luaui::clearLuaDesigns();
-    setTheme(Theme{});
+    setTheme(defaultTheme());
     m_zoomShortcuts = true;
     m_renderer.setWindowTitle({});
     if (attempt()) return true;

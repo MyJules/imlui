@@ -18,10 +18,8 @@ import imlui.testing.rasterizer;
 
 export namespace imlui::testing {
 
-/// WCAG 2's relative luminance of an opaque sRGB color (its alpha ignored): 0 (black) to 1 (white).
-[[nodiscard]] float relativeLuminance(Color c);
-/// WCAG 2's contrast ratio of two opaque colors: 1 (the same luminance) to 21 (black and white).
-[[nodiscard]] float contrastRatio(Color a, Color b);
+using imlui::contrastRatio; // imlui.color's
+using imlui::relativeLuminance;
 /// `fg` composited over the opaque `bg` by its alpha: the opaque color the eye sees.
 [[nodiscard]] Color blendOver(Color fg, Color bg);
 
@@ -52,11 +50,6 @@ namespace imlui::testing {
 
 namespace {
 
-float linearChannel(float c) {
-    c = std::clamp(c, 0.0f, 1.0f);
-    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-}
-
 /// A key of a glyph's place in the atlas: its top-left texture coordinates, bit for bit.
 std::uint64_t glyphUvKey(float u, float v) {
     return (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(u)) << 32) | std::bit_cast<std::uint32_t>(v);
@@ -76,15 +69,6 @@ struct GlyphQuad {
 };
 
 } // namespace
-
-float relativeLuminance(Color c) {
-    return 0.2126f * linearChannel(c.r) + 0.7152f * linearChannel(c.g) + 0.0722f * linearChannel(c.b);
-}
-
-float contrastRatio(Color a, Color b) {
-    const float la = relativeLuminance(a), lb = relativeLuminance(b);
-    return (std::max(la, lb) + 0.05f) / (std::min(la, lb) + 0.05f);
-}
 
 Color blendOver(Color fg, Color bg) {
     const float a = std::clamp(fg.a, 0.0f, 1.0f);
