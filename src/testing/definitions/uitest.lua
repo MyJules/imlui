@@ -188,7 +188,7 @@ function T:expectError(text, fn) end
 
 ---Resizes the window to `width` x `height` dp and renders until the app shows that size, laid out: the headless
 ---display, or in watch mode the real window. Fails when the window can't get that size (larger than the screen in
----watch mode).
+---watch mode). Watched in the terminal, the app alone gets it: what doesn't fit in the terminal isn't seen.
 ---@param width number
 ---@param height number
 function T:resize(width, height) end

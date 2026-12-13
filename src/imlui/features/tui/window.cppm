@@ -37,7 +37,8 @@ public:
     void requestClose() override { m_shouldClose = true; }
 
     /// Ctrl+C is a key like any other, unless nothing in the app wants it: then it closes the app (draw()), as it ends
-    /// every program in a terminal. An app whose script failed can be left that way too.
+    /// every program in a terminal. An app whose script failed can be left that way too. (Not a watched one: the
+    /// watch gets the person's, and a test's isn't meant for it.)
     bool waitEvents(double seconds) override;
     void wake() override;
 
@@ -58,8 +59,8 @@ private:
     std::mutex m_wakeMutex; ///< wake() against destroy(), which ends the screen
     std::unique_ptr<Screen> m_screen;
     InputParser m_parser;
-    Grid m_grid{80, 24};
-    std::pair<int, int> m_cells{80, 24};
+    Grid m_grid{80, 24};                 ///< the app's picture
+    std::pair<int, int> m_cells{80, 24}; ///< the terminal's size
     std::chrono::steady_clock::time_point m_lastFrame = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_presented;
     std::string m_title;
@@ -68,6 +69,9 @@ private:
     bool m_drawn = false; ///< the frame is in m_grid: draw() leaves some out
     bool m_shouldClose = false;
 };
+
+/// CharacterScreen::watch.
+void watchTerminal(imlui::platform::CharacterWatch* watch);
 
 } // namespace imlui::terminal
 
@@ -79,6 +83,7 @@ namespace {
 
 /// The open screen, for the clipboard's functions, which have no `this`. Main thread only.
 Screen* clipboardScreen = nullptr;
+imlui::platform::CharacterWatch* watched = nullptr; ///< who watches the window (watchTerminal()), if anyone
 /// What the app copied last. A terminal doesn't let a program read the clipboard: what the user pastes arrives as text.
 std::string copied;
 
@@ -116,6 +121,43 @@ bool unclaimedInterrupt() {
            ImGui::GetShortcutRoutingData(interrupt)->RoutingCurr == ImGuiKeyOwner_NoOwner;
 }
 
+/// Whether the app gets what the person did: who watches the window may keep it.
+bool reachesApp(const Event& event) {
+    using Input = imlui::platform::CharacterInput;
+    if (!watched || !watched->input) return true;
+    Input input;
+    const auto held = [&input](const Mods& mods) {
+        input.ctrl = mods.ctrl;
+        input.shift = mods.shift;
+        input.alt = mods.alt;
+    };
+    if (const auto* key = std::get_if<KeyEvent>(&event)) {
+        input.what = ImGui::GetKeyName(key->key);
+        held(key->mods);
+    } else if (const auto* text = std::get_if<TextEvent>(&event)) {
+        input.kind = Input::Kind::Text;
+        input.what = text->text;
+    } else if (const auto* mouse = std::get_if<MouseEvent>(&event)) {
+        input.kind = Input::Kind::Pointer;
+        held(mouse->mods);
+    }
+    return watched->input(input);
+}
+
+/// The top left of `picture`, as a terminal of another size shows it.
+Grid cropped(const Grid& picture, std::pair<int, int> size) {
+    Grid out{size.first, size.second};
+    for (int y = 0; y < std::min(out.rows(), picture.rows()); ++y) {
+        for (int x = 0; x < std::min(out.columns(), picture.columns()); ++x)
+            out.at(x, y) = picture.at(x, y);
+        // The left half of a wide character alone.
+        if (const int x = out.columns(); x > 0 && picture.contains(x, y) && picture.at(x, y).ch == 0)
+            out.at(x - 1, y).ch = U' ';
+    }
+    if (picture.cursor && out.contains(picture.cursor->first, picture.cursor->second)) out.cursor = picture.cursor;
+    return out;
+}
+
 /// What a renderer backend does with the frame's textures: nothing is drawn from them after the cells are read, so each
 /// is only marked as made, updated or destroyed.
 void updateTextures(std::uint64_t& next) {
@@ -135,6 +177,8 @@ void updateTextures(std::uint64_t& next) {
 std::uint8_t toByte(float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); }
 
 } // namespace
+
+void watchTerminal(imlui::platform::CharacterWatch* watch) { watched = watch; }
 
 TerminalWindow::~TerminalWindow() { destroy(); }
 
@@ -211,9 +255,11 @@ bool TerminalWindow::waitEvents(double seconds) {
     try {
         const std::string bytes = m_screen->read(wait);
         const auto events = bytes.empty() && m_parser.pending() ? m_parser.flush() : m_parser.feed(bytes);
-        for (const Event& event : events)
+        for (const Event& event : events) {
+            if (!reachesApp(event)) continue;
             sendToImGui(event);
-        input = input || !events.empty();
+            input = true;
+        }
     } catch (const std::exception& e) { // its window closed
         imlui::log::warn("terminal: {}", e.what());
         m_shouldClose = true;
@@ -221,13 +267,13 @@ bool TerminalWindow::waitEvents(double seconds) {
     }
     if (const std::pair<int, int> now = m_screen->size(); now != m_cells) {
         m_cells = now;
-        m_grid = Grid{now.first, now.second};
         input = true;
     }
     return input;
 }
 
 std::pair<int, int> TerminalWindow::size() const {
+    if (watched && watched->width > 0 && watched->height > 0) return {watched->width, watched->height};
     return {m_cells.first * static_cast<int>(cellWidth), m_cells.second * static_cast<int>(cellHeight)};
 }
 
@@ -242,16 +288,25 @@ void TerminalWindow::beginFrame() {
 
 void TerminalWindow::draw(float r, float g, float b) {
     ImGui::Render();
-    if (unclaimedInterrupt()) m_shouldClose = true;
+    if (!watched && unclaimedInterrupt()) m_shouldClose = true;
+    if (watched && watched->drawn) watched->drawn();
     // The terminal gets no more pictures than its pace while more input waits; the one after the last event is drawn.
     m_drawn = !inputQueued() || std::chrono::steady_clock::now() - m_presented >= frameInterval;
-    if (m_drawn) drawCells(*ImGui::GetDrawData(), m_grid, Rgb{toByte(r), toByte(g), toByte(b)});
+    if (m_drawn) {
+        const auto [w, h] = size();
+        const int columns = w / static_cast<int>(cellWidth), rows = h / static_cast<int>(cellHeight);
+        if (m_grid.columns() != columns || m_grid.rows() != rows) m_grid = Grid{columns, rows};
+        drawCells(*ImGui::GetDrawData(), m_grid, Rgb{toByte(r), toByte(g), toByte(b)});
+    }
     updateTextures(m_nextTexture);
 }
 
 void TerminalWindow::present() {
     if (!m_drawn) return;
-    if (m_screen) m_screen->present(m_grid);
+    if (m_screen) {
+        const bool fits = std::pair{m_grid.columns(), m_grid.rows()} == m_cells;
+        m_screen->present(fits ? m_grid : cropped(m_grid, m_cells));
+    }
     m_presented = std::chrono::steady_clock::now();
 }
 

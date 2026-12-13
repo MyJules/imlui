@@ -20,7 +20,7 @@ export namespace imlui::terminal {
 
 inline constexpr imlui::platform::CharacterScreen characterScreen{
     .cellWidth = cellWidth, .cellHeight = cellHeight, .columns = 80, .rows = 24, .useFonts = &useCellFonts,
-    .cells = &frameCells};
+    .cells = &frameCells, .watch = &watchTerminal};
 
 inline constexpr imlui::platform::Backend linkedBackend{
     .name = "tui",

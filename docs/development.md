@@ -1977,6 +1977,13 @@ it doesn't see the jump. The runner sets `EngineConfig::injectedLifecycleKeepsFr
 then posts `handleLifecycle` (`imlui.app.lifecycle`, the app's part, as `HeadlessFrame`'s hook) and a frame request
 instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for.
 
+In the terminal `imlui.testing.watch_input` filters through a `platform::CharacterWatch` the session gives the backend
+(`CharacterScreen::watch`) instead of SDL's event filter; a hotkey asks for a frame, as input that is kept makes none.
+The same object hands each frame to a `Snapshots` for `t:screen` (less ImGui's foreground draw list, where the overlay
+is) and holds the size `t:resize` asked for. The runner prints through a `WatchReport`, which keeps the report until the
+Engine, and so the terminal's screen, is gone. `tests/terminal/io_test.cpp` (`WatchedInAConsole`, `WatchedStops`) runs
+`tests/terminal/watch/` so in a pseudo console.
+
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
 `ui_tests.cppm`; watch: `watch.lua`) turn on the stand-ins for `openAppSettings` (`native.injectOpenAppSettings(true)`,
 `imlui.app.permissions`) and the file dialogs when the program links them (`native.injectFileDialogs(true)`, the filedialogs feature's

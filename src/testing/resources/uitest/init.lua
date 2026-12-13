@@ -1078,13 +1078,15 @@ end
 
 --- Resizes the window to `width` x `height` dp (native.setWindowSize, the app's own call) and renders until the app
 --- shows that size, laid out (up to a second): the headless display, or in watch mode the real window. Fails when the
---- window doesn't get that size (in watch mode, a window larger than the screen's work area is made smaller).
+--- window doesn't get that size (in watch mode, a window larger than the screen's work area is made smaller). Watched in
+--- the terminal, the app alone gets it, until the next test: what doesn't fit in the terminal isn't seen.
 function T:resize(width, height)
     if type(width) ~= "number" or type(height) ~= "number" or not (width >= 1 and height >= 1) then
         fail("t:resize: a width and a height in dp (>= 1) expected, got " .. show(width) .. ", " .. show(height))
     end
     local w, h = math.floor(width + 0.5), math.floor(height + 0.5)
-    native.setWindowSize(w, h)
+    local watched = rawget(_G, "__uitest_watch")
+    if not (watched and watched:resizeTerminal(w, h)) then native.setWindowSize(w, h) end
     local function there()
         local cw, ch = native.windowSize()
         return math.abs(cw - w) < 1 and math.abs(ch - h) < 1
@@ -1115,13 +1117,16 @@ end
 --- The screen as text in the terminal (`--backend tui`), a line per row, or the rows and columns `target`'s rect
 --- covers: renders a frame, which the runner reads as cells.
 function T:screen(target, timeoutMs)
+    local inPixels = "t:screen: the app is drawn in pixels here; its text is for --backend tui"
     local snapshots = rawget(_G, "__uitest_snapshots")
-    if snapshots == nil then fail("t:screen: only in the UI test runner, not in watch mode") end
+    if snapshots == nil then -- watched in a window, or no runner
+        fail(rawget(_G, "__uitest_watch") and inPixels or "t:screen: only in the UI test runner")
+    end
     if target ~= nil then rectOf(self, "t:screen", target, timeoutMs) end
     snapshots:capture()
     frames("t:screen", 1)
     local text = snapshots:text(frameRect("t:screen", target))
-    if text == nil then fail("t:screen: the app is drawn in pixels here; its text is for --backend tui") end
+    if text == nil then fail(inPixels) end
     return text
 end
 
@@ -1129,8 +1134,8 @@ end
 --- the runner draws on the CPU (`__uitest_snapshots`, imlui.testing.snapshots), whole or cropped to `opts.target`'s
 --- rect. A pixel differs when a channel does by more than `opts.tolerance` (of 255, default 2); the test fails when
 --- more than `opts.maxDiffRatio` (default 0.001) of them differ, or the golden image is missing. In watch mode it is
---- skipped (a frame, and a notice): the window's scale, fonts and GPU make other pixels. In the terminal the frame is
---- its text, compared exactly with a text file.
+--- skipped (a frame, and a notice): the window's scale, fonts and GPU make other pixels, and a terminal has its own
+--- size. In the terminal the frame is its text, compared exactly with a text file.
 function T:snapshot(name, opts)
     if type(name) ~= "string" or not name:match("^[%w%._%-]+$") then
         fail("t:snapshot: the name is letters, digits, '.', '-' and '_' (it names a file), got " .. show(name))
@@ -1144,15 +1149,13 @@ function T:snapshot(name, opts)
     if type(ratio) ~= "number" or not (ratio >= 0 and ratio <= 1) then
         fail("t:snapshot: maxDiffRatio is a number in 0..1, got " .. show(ratio))
     end
-    local snapshots = rawget(_G, "__uitest_snapshots")
-    if snapshots == nil then
-        if rawget(_G, "__uitest_watch") ~= nil then
-            native.log("info", "[" .. self.name .. "] t:snapshot \"" .. name .. "\": skipped in watch mode")
-            frames("t:snapshot", 1)
-            return
-        end
-        fail("t:snapshot: screenshots are taken only in the UI test runner")
+    if rawget(_G, "__uitest_watch") ~= nil then
+        native.log("info", "[" .. self.name .. "] t:snapshot \"" .. name .. "\": skipped in watch mode")
+        frames("t:snapshot", 1)
+        return
     end
+    local snapshots = rawget(_G, "__uitest_snapshots")
+    if snapshots == nil then fail("t:snapshot: screenshots are taken only in the UI test runner") end
     if opts.target ~= nil then rectOf(self, "t:snapshot", opts.target, opts.timeout) end
     snapshots:capture()
     frames("t:snapshot", 1)

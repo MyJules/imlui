@@ -190,21 +190,22 @@ at run time.
 |---|---|
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
-| `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp; in the terminal, in its cells (default 80x24). |
+| `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp; in the terminal, in its cells (default 80x24). Not with `--watch` in the terminal, which has a size of its own. |
 | `--backend <name>` | Runs the app in a window (`gui`) or in the terminal (`tui`), of the backends the program links (default: the first). See [In the terminal](#in-the-terminal). |
 | `--language <tag>` | Loads the app in that language, as `setLanguage(tag)` before its entry script would ([Translations](lua-api.md#translations)); a language the script starts with doesn't replace it. Default: English, whatever the machine's is. |
 | `--platform <name>` | Loads the app as `windows`, `macos`, `linux`, `android`, `ios` or `web`: `ui.platform` is set to it before the app's entry script runs, so the app builds that platform's UI ([Platform](lua-api.md#platform)), and the test sees the same value. `native.platform()` still gives the build's own. Default: the build's own. Headless and with `--watch`. |
 | `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
 | `--snapshots <dir>` | The folder of `t:snapshot`'s golden images (default: `__snapshots__` in the test files' source folder). See [Screenshots](#screenshots). |
 | `--update-snapshots` | Writes the golden images instead of comparing: the missing ones and those that don't match. Not with `--watch`. |
-| `--watch` | Runs the tests in a window, to watch them: see [Watching tests](#watching-tests). |
+| `--watch` | Runs the tests in a window, or with `--backend tui` in the terminal, to watch them: see [Watching tests](#watching-tests). |
 | `--slow <ms>` | With `--watch`: how long each action is held before it runs (default 300; `0` full speed). |
 | `--max-wait <ms>` | With `--watch`: the longest a `t:wait` sleeps (default 2000). A longer wait sleeps that long, then skips the app's clock ahead by the rest: see **The clock** in [Watching tests](#watching-tests). `0` skips every wait at once; a large value sleeps every wait in full. |
 | `--step` | With `--watch`: each action waits for Space or Enter. |
 | `--no-pause` | With `--watch`: a failure doesn't stop the run (unattended runs). |
 
 Exit code 0 when every test passed (or there are none), 1 when one failed, a filter matched nothing or a watched run
-was stopped, 2 for a bad option (`--slow`, `--max-wait`, `--step` and `--no-pause` without `--watch` are). The output reads like GoogleTest's:
+was stopped, 2 for a bad option (`--slow`, `--max-wait`, `--step` and `--no-pause` without `--watch` are, and `--size`
+with `--watch` in the terminal). The output reads like GoogleTest's:
 
 ```
 [==========] Running 3 UI tests.
@@ -270,7 +271,7 @@ hidden page.
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
 | `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). A `Text` with `spans`: their texts, one after the other (the `text` of a query too). |
-| `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
+| `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large; [in the terminal](#watching-in-the-terminal) the app alone). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
 | *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. In watch mode too: the injected event runs the app's part alone (`EngineConfig::injectedLifecycleKeepsFrames`), so the window keeps rendering between a background and a foreground. |
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
@@ -450,7 +451,8 @@ What could still differ across platforms is ImGui's own float math (glyph raster
 compiler may contract differently on another CPU: the tolerance absorbs a level or two.
 
 **Watch mode** takes no screenshots: `t:snapshot` renders a frame and logs that it skipped the comparison (the
-window's own DPI scale, fonts and GPU would make other pixels). `--update-snapshots` doesn't go with `--watch`.
+window's own DPI scale, fonts and GPU would make other pixels, and a terminal has its own size). `--update-snapshots`
+doesn't go with `--watch`.
 
 How the snapshots are taken: [Inside the UI test runner](development.md#inside-the-ui-test-runner).
 
@@ -484,12 +486,13 @@ end)
 
 `t:snapshot` compares the text exactly (`tolerance` and `maxDiffRatio` are for pixels) with a `.txt` file, readable in a
 diff, next to the window's `.png`; when they differ the message shows the rows. Colors aren't in either. `t:resize`
-takes dp as everywhere: a cell is 8 x 16. `--watch` shows tests in a window only.
+takes dp as everywhere: a cell is 8 x 16. `--watch` runs the tests [in the terminal itself](#watching-in-the-terminal).
 
 ## Watching tests
 
 `--watch` runs the same tests in a real window, so you can see what they do: the app as it ships, with the test's
-pointer, its target and a caption drawn over it.
+pointer, its target and a caption drawn over it. An app for the terminal is watched
+[there](#watching-in-the-terminal).
 
 ```
 myapp_uitests --watch                       # every test, each action held 300 ms
@@ -587,6 +590,25 @@ where the test points; the backend doesn't read the global pointer there either,
 the window manager ignores the request not to take the focus, an unattended run behaves as an attended one.
 
 Queries walk from `uitest.root`, which the driver sets to the app's root as the headless runner does.
+
+### Watching in the terminal
+
+With `--backend tui` (or in a program that links that backend alone) `--watch` runs the tests in the terminal it is
+started in. All of the above holds, with these differences:
+
+- **Input.** The terminal's keys and mouse are kept from the app as a window's are, and given back the same way after a
+  failure. Ctrl+C stops the run, as Escape does.
+- **The report comes at the end.** The app's picture is on the terminal while the tests run, so what the runner prints
+  (and the log) waits, and is printed whole once the screen is given back: after the last test, after Escape or Ctrl+C,
+  and when the terminal couldn't be used at all. It waits with the output redirected to a file too. Closing the
+  terminal's window loses it. The exit codes are the same.
+- **The size is the terminal's**, not the 80 x 24 cells of a headless run: `--size` is an error here, and a test that
+  counts rows or needs something in view may go differently than headless. Make the terminal 80 x 24 for the same
+  picture.
+- **`t:resize`** can't change the terminal's size. The app alone gets the size asked for, until the next test: it is
+  shown from the top left corner, and what doesn't fit in the terminal isn't seen, the caption at its bottom included.
+- **`t:screen`** reads the app's text, without what the watch mode draws over it. `t:snapshot` is skipped, as in a
+  window.
 
 How watch mode drives the app: [Inside the UI test runner](development.md#inside-the-ui-test-runner).
 

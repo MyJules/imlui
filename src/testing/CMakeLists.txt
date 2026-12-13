@@ -4,10 +4,11 @@
 #
 #   imlui.testing.headless_frame  HeadlessFrame: real ImGui frames without a window, on a simulated clock
 #   imlui.testing.ui_tests        UiTests: runs an app's scripted UI tests (test:/**/*_test.lua) headless, or in a
-#                                 window to watch them (--watch)
+#                                 window or the terminal to watch them (--watch)
 #   imlui.testing.watch_session   the watch mode's session, the singleton its driver (resources/uitest/watch.lua) uses
 #   imlui.testing.watch_overlay   the watch mode's overlay (UiTestOverlay): the pointer, the target, the caption
-#   imlui.testing.watch_input     the watch mode's hold on the real input (an SDL event filter, the pointer)
+#   imlui.testing.watch_input     the watch mode's hold on the real input (an SDL event filter, the pointer; in the
+#                                 terminal a platform::CharacterWatch)
 #   imlui.testing.rasterizer      rasterize(): ImGui's draw data drawn on the CPU, deterministically (screenshots)
 #   imlui.testing.test_platform   URLs a test opens are noted instead of opened
 #   imlui.testing.png             PNG files of those images (imlui.image.encode's encoder)

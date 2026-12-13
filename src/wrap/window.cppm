@@ -214,7 +214,33 @@ public:
     [[nodiscard]] virtual int refreshRate() { return 0; }
 };
 
-/// How a backend that shows characters shows a frame drawn without its window: what the UI tests look at.
+/// What a person did at a backend that shows characters, as a CharacterWatch is asked about it.
+struct CharacterInput {
+    enum class Kind {
+        Key,     ///< `what` is its name: "Escape", "Enter", "C"
+        Text,    ///< `what` is the characters, typed (a space is one) or pasted
+        Pointer, ///< the mouse moved, a button, the wheel
+    };
+    Kind kind = Kind::Key;
+    std::string_view what{}; ///< while the call lasts
+    bool ctrl = false, shift = false, alt = false;
+};
+
+/// Who watches a window that shows characters: the UI tests' watch mode. Main thread only. A watched window leaves
+/// Ctrl+C to it: one nothing in the app takes doesn't close the app.
+struct CharacterWatch {
+    /// Asked about a person's input before the app gets it: false keeps it from the app. Injected input never comes
+    /// here.
+    std::function<bool(const CharacterInput&)> input{};
+    /// Called for every frame the app draws, while ImGui::GetDrawData() holds it.
+    std::function<void()> drawn{};
+    /// The app's size in dp, when it isn't the window's: shown from the top left corner, as much as fits. 0: the
+    /// window's.
+    int width = 0, height = 0;
+};
+
+/// What a backend that shows characters has for the UI tests: how it shows a frame drawn without its window, and a way
+/// to watch its window.
 struct CharacterScreen {
     float cellWidth = 0.0f, cellHeight = 0.0f; ///< a cell in dp
     int columns = 0, rows = 0;                 ///< the size to test at, unless another is asked for
@@ -223,6 +249,8 @@ struct CharacterScreen {
     /// What each cell of the frame in ImGui::GetDrawData() shows, row after row: a character in UTF-8, nothing for the
     /// right half of a wide one.
     std::vector<std::string> (*cells)(int columns, int rows) = nullptr;
+    /// Has `watch` watch the window, the open one or the next: until another does, or null. Not owned.
+    void (*watch)(CharacterWatch* watch) = nullptr;
 };
 
 /// A backend as its feature gives it to the programs that link it (linkedBackends()).

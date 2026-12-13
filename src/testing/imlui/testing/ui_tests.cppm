@@ -23,8 +23,9 @@
 // for and advancing the clock while it idles, until it passes or fails. A script error reported while the test runs
 // (luaui::errors(), the Engine's error overlay) fails it too.
 //
-// With UiTestsConfig::watch (`--watch`) the selected tests run in a window instead, through the Engine, so a person
-// can watch them: see runWatched() and imlui:/uitest/watch.lua, the driver the Engine runs as its entry script.
+// With UiTestsConfig::watch (`--watch`) the selected tests run in a window, or in the terminal itself (`--backend
+// tui`), through the Engine, so a person can watch them: see runWatched() and imlui:/uitest/watch.lua, the
+// driver the Engine runs as its entry script.
 export module imlui.testing.ui_tests;
 
 import std;
@@ -76,6 +77,7 @@ struct UiTestsConfig {
     /// text (t:screen, t:snapshot).
     std::string backend;
     /// The display size (the dp scale is 1), in pixels, or in the terminal's cells. 0: 1280 x 800, or 80 x 24 cells.
+    /// Not used with `watch` in the terminal, which has a size of its own.
     float width = 0.0f;
     float height = 0.0f;
     /// The platform the app is loaded as (`--platform <name>`): `ui.platform` is set to it before the app's entry
@@ -95,8 +97,9 @@ struct UiTestsConfig {
     /// Runs every selected test this many times (headless only): a test that passed on some runs and failed on others
     /// is reported FLAKY (with its first failure) and counts as failed.
     int repeatCount = 1;
-    /// Runs the tests in a window, through the Engine on the real clock, one after another, so a person can watch
-    /// them (docs/ui-tests.md, "Watching tests"). The same tests, report and exit code as headless.
+    /// Runs the tests in a window or in the terminal (`backend`), through the Engine on the real clock, one after
+    /// another, so a person can watch them (docs/ui-tests.md, "Watching tests"). The same tests, report and exit code
+    /// as headless.
     bool watch = false;
     /// With `watch`: how long each action (a click, a key, typing, ...) is held, its target outlined and the pointer
     /// gliding there, before it runs; and how long a passed test stays on screen. 0: full speed.
@@ -228,7 +231,8 @@ private:
     /// The screen of the backend the tests run in, when it shows characters; null: a window.
     [[nodiscard]] const platform::CharacterScreen* characterScreen() const;
     [[nodiscard]] Snapshots::Settings snapshotSettings(const Test& test) const;
-    /// Runs `tests` in a window (UiTestsConfig::watch), printing as run() does. Returns run()'s exit code.
+    /// Runs `tests` in a window or the terminal (UiTestsConfig::watch), printing as run() does; in the terminal once
+    /// the app has left it. Returns run()'s exit code.
     [[nodiscard]] int runWatched(const std::vector<Test>& tests);
 
     UiTestsConfig m_config;
@@ -280,7 +284,8 @@ constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); "
 /// changed it (HeadlessFrame), and the Engine starts from it.
 void freshDesignState() { luaui::clearLuaDesigns(); }
 
-/// The Lua global of t:snapshot's side (Snapshots), registered in every test's state (headless only).
+/// The Lua global of t:snapshot's and t:screen's side (Snapshots), registered in every test's state: headless, and
+/// for t:screen in a watched terminal.
 constexpr std::string_view snapshotsName = "__uitest_snapshots";
 /// The folder of the golden images in the test files' source folder.
 constexpr std::string_view snapshotFolder = "__snapshots__";
@@ -296,7 +301,7 @@ void printUsage(std::ostream& out) {
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
            "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp;\n"
-           "                       in the terminal, in its cells (default 80x24)\n"
+           "                       in the terminal, in its cells (default 80x24; not with --watch: it has its own)\n"
            "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
            "  --backend <name>     run the app in a window or in the terminal (gui, tui; default: the first\n"
            "                       the program links)\n"
@@ -306,7 +311,8 @@ void printUsage(std::ostream& out) {
            "  --snapshots <dir>    the folder of t:snapshot's golden images (default: __snapshots__ in the test\n"
            "                       files' source folder)\n"
            "  --update-snapshots   write t:snapshot's golden images instead of comparing (new or changed ones)\n"
-           "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
+           "  --watch              run the tests in a window, or in this terminal (--backend tui), to watch them\n"
+           "                       (Esc stops the run, in the terminal Ctrl+C too)\n"
            "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
            "  --max-wait <ms>      with --watch: the longest a t:wait sleeps; a longer one skips the clock ahead\n"
            "                       by the rest (default 2000; 0: every wait skips at once)\n"
@@ -315,28 +321,64 @@ void printUsage(std::ostream& out) {
 }
 
 /// The lines run() prints for a test: before it, and its outcome.
-void printStarted(const std::string& id) { std::cout << "[ RUN      ] " << id << std::endl; }
-void printFinished(const std::string& id, bool passed, const std::string& message, int frames) {
+void printStarted(std::ostream& out, const std::string& id) { out << "[ RUN      ] " << id << std::endl; }
+void printFinished(std::ostream& out, const std::string& id, bool passed, const std::string& message, int frames) {
     if (passed) {
-        std::cout << std::format("[       OK ] {} ({} frames)", id, frames) << std::endl;
+        out << std::format("[       OK ] {} ({} frames)", id, frames) << std::endl;
     } else {
-        std::cout << message << '\n';
-        std::cout << std::format("[  FAILED  ] {} ({} frames)", id, frames) << std::endl;
+        out << message << '\n';
+        out << std::format("[  FAILED  ] {} ({} frames)", id, frames) << std::endl;
     }
 }
 
 /// The summary after the tests: `ran` of them ran, `failed` failed.
-void printSummary(std::size_t ran, const std::vector<std::string>& failed) {
-    std::cout << std::format("[==========] {} UI test{} ran.", ran, ran == 1 ? "" : "s") << '\n';
-    std::cout << std::format("[  PASSED  ] {} test{}.", ran - failed.size(), ran - failed.size() == 1 ? "" : "s")
-              << '\n';
+void printSummary(std::ostream& out, std::size_t ran, const std::vector<std::string>& failed) {
+    out << std::format("[==========] {} UI test{} ran.", ran, ran == 1 ? "" : "s") << '\n';
+    out << std::format("[  PASSED  ] {} test{}.", ran - failed.size(), ran - failed.size() == 1 ? "" : "s") << '\n';
     if (!failed.empty()) {
-        std::cout << std::format("[  FAILED  ] {} test{}, listed below:", failed.size(), failed.size() == 1 ? "" : "s")
-                  << '\n';
+        out << std::format("[  FAILED  ] {} test{}, listed below:", failed.size(), failed.size() == 1 ? "" : "s")
+            << '\n';
         for (const std::string& id : failed)
-            std::cout << "[  FAILED  ] " << id << '\n';
+            out << "[  FAILED  ] " << id << '\n';
     }
-    std::cout << std::flush;
+    out << std::flush;
+}
+
+/// stdout, for a watched run's report. In the terminal the app's picture is there until the run is over: the report is
+/// kept, and printed when this goes, however the run ended.
+class WatchReport {
+public:
+    explicit WatchReport(bool inTerminal) : m_out{inTerminal ? m_kept : std::cout} {}
+    ~WatchReport() { std::cout << m_kept.view() << std::flush; }
+    WatchReport(const WatchReport&) = delete;
+    WatchReport& operator=(const WatchReport&) = delete;
+
+    [[nodiscard]] std::ostream& out() { return m_out; }
+
+private:
+    std::ostringstream m_kept;
+    std::ostream& m_out;
+};
+
+/// The frame in ImGui::GetDrawData(), in characters.
+TextFrame characterFrame(const platform::CharacterScreen& characters) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    TextFrame text{.columns = static_cast<int>(display.x / characters.cellWidth),
+                   .rows = static_cast<int>(display.y / characters.cellHeight),
+                   .cellWidth = characters.cellWidth,
+                   .cellHeight = characters.cellHeight,
+                   .cells = {}};
+    text.cells = characters.cells(text.columns, text.rows);
+    return text;
+}
+/// The same without the watch mode's overlay, which draws in ImGui's foreground list.
+TextFrame characterFrameBelowOverlay(const platform::CharacterScreen& characters) {
+    ImDrawData& data = *ImGui::GetDrawData();
+    const auto all = data.CmdLists;
+    data.CmdLists.find_erase(ImGui::GetForegroundDrawList(ImGui::GetMainViewport()));
+    TextFrame text = characterFrame(characters);
+    data.CmdLists = all;
+    return text;
 }
 
 /// The environment variable `name`, "" when unset.
@@ -537,6 +579,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     bool stepGiven = false;
     bool noPauseGiven = false;
     bool repeatGiven = false;
+    bool sizeGiven = false;
     for (std::size_t i = 0; i < args.size() && config.usageError.empty(); ++i) {
         bool missing = false;
         if (args[i] == "--list") {
@@ -598,6 +641,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (missing) config.usageError = "--filter needs a pattern";
             config.filter = std::move(*filter);
         } else if (auto size = optionValue(args, i, "--size", missing)) {
+            sizeGiven = true;
             int width = 0;
             int height = 0;
             const std::size_t x = size->find('x');
@@ -625,8 +669,8 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
                                                        : "--no-pause"} +
                             " needs --watch";
     if (const platform::Backend* backend = linkedBackend(config.backend);
-        config.usageError.empty() && config.watch && backend && backend->characters)
-        config.usageError = "--watch shows the tests in a window: --backend gui, in a program that links it";
+        config.usageError.empty() && config.watch && sizeGiven && backend && backend->characters)
+        config.usageError = "--size doesn't go with --watch in the terminal: the tests run at the terminal's size";
     return config;
 }
 
@@ -724,16 +768,6 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     const auto snapshots = std::make_shared<Snapshots>(snapshotSettings(test));
     HeadlessFrame* frame = nullptr;
     const platform::CharacterScreen* characters = characterScreen();
-    const auto takeCharacters = [&] {
-        const ImVec2 display = ImGui::GetIO().DisplaySize;
-        TextFrame text{.columns = static_cast<int>(display.x / characters->cellWidth),
-                       .rows = static_cast<int>(display.y / characters->cellHeight),
-                       .cellWidth = characters->cellWidth,
-                       .cellHeight = characters->cellHeight,
-                       .cells = {}};
-        text.cells = characters->cells(text.columns, text.rows);
-        snapshots->captured(std::move(text));
-    };
     HeadlessFrame h{{
         .width = m_config.width * (characters ? characters->cellWidth : 1.0f),
         .height = m_config.height * (characters ? characters->cellHeight : 1.0f),
@@ -745,7 +779,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
             [&] {
                 if (!frame || !snapshots->wantsCapture()) return;
                 if (characters)
-                    takeCharacters();
+                    snapshots->captured(characterFrame(*characters));
                 else
                     snapshots->captured(rasterize(*ImGui::GetDrawData(), frame->textures()));
             },
@@ -915,9 +949,9 @@ int UiTests::run() {
     std::vector<std::string> failed;
     const int runs = std::max(m_config.repeatCount, 1);
     for (const Test& t : tests) {
-        printStarted(t.id);
+        printStarted(std::cout, t.id);
         if (!t.loadError.empty()) {
-            printFinished(t.id, false, t.loadError, 0);
+            printFinished(std::cout, t.id, false, t.loadError, 0);
             failed.push_back(t.id);
             continue;
         }
@@ -930,17 +964,17 @@ int UiTests::run() {
             if (!outcome.passed && failures++ == 0) first = outcome;
         }
         if (failures == 0) {
-            printFinished(t.id, true, {}, outcome.frames);
+            printFinished(std::cout, t.id, true, {}, outcome.frames);
         } else if (failures < runs) {
             std::cout << first.message << '\n';
             std::cout << std::format("[  FLAKY   ] {} (failed {} of {} runs)", t.id, failures, runs) << std::endl;
             failed.push_back(t.id);
         } else {
-            printFinished(t.id, false, first.message, first.frames);
+            printFinished(std::cout, t.id, false, first.message, first.frames);
             failed.push_back(t.id);
         }
     }
-    printSummary(tests.size(), failed);
+    printSummary(std::cout, tests.size(), failed);
     return failed.empty() ? 0 : 1;
 }
 
@@ -949,6 +983,15 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     if (storage.path().empty()) {
         std::cout << "can't create a storage folder for the tests" << std::endl;
         return 1;
+    }
+    const platform::CharacterScreen* characters = characterScreen();
+    WatchReport report{characters != nullptr}; // before the Engine: the terminal is given back first
+    std::ostream& out = report.out();
+    std::shared_ptr<Snapshots> screen; // t:screen's side: t:snapshot is skipped, so it needs no folders
+    if (characters) {
+        Snapshots::Settings settings;
+        settings.characters = true;
+        screen = std::make_shared<Snapshots>(std::move(settings));
     }
     std::vector<WatchSession::Test> list;
     for (const Test& t : tests)
@@ -969,11 +1012,12 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .language = m_config.language,
                              .storage = storage.path(),
                              .activate = m_config.pauseOnFailure,
+                             .characters = characters,
                          },
                          {
-                             .started = [](const WatchSession::Test& t) { printStarted(t.id); },
-                             .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
-                                            int frames) { printFinished(t.id, passed, message, frames); },
+                             .started = [&out](const WatchSession::Test& t) { printStarted(out, t.id); },
+                             .finished = [&out](const WatchSession::Test& t, bool passed, const std::string& message,
+                                                int frames) { printFinished(out, t.id, passed, message, frames); },
                              // A new set of the host's singletons for every test, as headless, made as the test's Lua
                              // state is (after the last frame of the test before). The host's resources are a copy of
                              // the Engine's (copies share the mounts): a setUp reads what the first test mounted (the
@@ -1001,10 +1045,15 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                                      }
                                  },
                              .late =
-                                 [](const WatchSession::Test& t, const std::string& message) {
-                                     std::cout << message << '\n';
-                                     std::cout << std::format("[  FAILED  ] {} (script errors after it ended)", t.id)
-                                               << std::endl;
+                                 [&out](const WatchSession::Test& t, const std::string& message) {
+                                     out << message << '\n';
+                                     out << std::format("[  FAILED  ] {} (script errors after it ended)", t.id)
+                                         << std::endl;
+                                 },
+                             .drawn =
+                                 [&] {
+                                     if (screen && screen->wantsCapture())
+                                         screen->captured(characterFrameBelowOverlay(*characters));
                                  },
                          }};
     int windowError = 0;
@@ -1046,21 +1095,22 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         window.registerType<WatchOverlay>("UiTestOverlay");
         window.registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
         window.registerSingleton(std::string{sessionName}, session);
+        if (screen) window.registerSingleton(std::string{snapshotsName}, screen);
         windowError = window.run();
         engine = nullptr;
     }
     if (const WatchSession::Test* t = session.interrupted())
-        std::cout << std::format("[ STOPPED  ] {}", t->id) << std::endl;
+        out << std::format("[ STOPPED  ] {}", t->id) << std::endl;
     const std::vector<std::string>& failed = session.failed();
-    printSummary(static_cast<std::size_t>(session.ran()), failed);
+    printSummary(out, static_cast<std::size_t>(session.ran()), failed);
     if (session.notRun() > 0) {
-        std::cout << std::format("[==========] Stopped: {} UI test{} didn't run.", session.notRun(),
-                                 session.notRun() == 1 ? "" : "s")
-                  << std::endl;
+        out << std::format("[==========] Stopped: {} UI test{} didn't run.", session.notRun(),
+                           session.notRun() == 1 ? "" : "s")
+            << std::endl;
         return 1;
     }
     if (windowError != 0) {
-        std::cout << "the window didn't open (see the log)" << std::endl;
+        out << "the window didn't open (see the log)" << std::endl;
         return 1;
     }
     return failed.empty() ? 0 : 1;

@@ -68,7 +68,7 @@ if root ~= nil then
     if type(icon) == "string" and not icon:find(":/", 1, true) then rawset(root, "icon", appDir .. icon) end
 end
 
--- The display size the headless runner uses (--size), as the window's size in dp.
+-- The display size the headless runner uses (--size), as the window's size in dp. (A terminal keeps its own.)
 ui.setWindowSize(session.width, session.height)
 
 local uitest

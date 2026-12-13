@@ -1,6 +1,6 @@
-// WatchSession: a run of UI tests in a window (`--watch`), as its driver (imlui:/uitest/watch.lua) sees it: the
-// singleton `__uitest_watch` the watch mode registers on the Engine (imlui.testing.ui_tests). It knows which test runs
-// now and with what options, reports each test as the headless runner does (through the callbacks it was given),
+// WatchSession: a run of UI tests in a window or the terminal (`--watch`), as its driver (imlui:/uitest/watch.lua) sees
+// it: the singleton `__uitest_watch` the watch mode registers on the Engine (imlui.testing.ui_tests). It knows which
+// test runs now and with what options, reports each test as the headless runner does (through the callbacks it was given),
 // gives the driver the script errors and the hotkeys, and holds the real input off while a test runs
 // (imlui.testing.watch_input). Part of imlui_testing: never in a shipped app.
 //
@@ -15,6 +15,7 @@ import imlui.input.drop_input;
 import imlui.input.pointer_input;
 import imlui.lua.errors;
 import imlui.platform.clipboard;
+import imlui.platform.window;
 import imlui.runtime.clock;
 import imlui.runtime.touch_scroll;
 import imlui.testing.expected_errors;
@@ -46,6 +47,8 @@ public:
         std::string language;              ///< the app's language (--language); empty: English
         std::filesystem::path storage;     ///< ui.storage's folder, emptied before each test
         bool activate = true;              ///< the window takes the focus when it shows
+        /// The terminal the run is in; null: a window.
+        const platform::CharacterScreen* characters = nullptr;
     };
     struct Callbacks {
         std::function<void(const Test&)> started;
@@ -55,6 +58,8 @@ public:
         std::function<void()> next;
         /// The test that ended (finish()) failed after all: script errors were reported after its verdict.
         std::function<void(const Test&, const std::string& message)> late;
+        /// In the terminal, a frame was drawn: ImGui::GetDrawData() holds it.
+        std::function<void()> drawn;
     };
 
     WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks);
@@ -106,6 +111,9 @@ public:
     /// Keeps the OS pointer at the test's pointer (window pixels) while the window has the focus.
     void placeCursor(double x, double y);
     void releaseCursor();
+    /// In the terminal, whose size a program can't change: lays the app out at that size (dp) until the next test.
+    /// False in a window.
+    bool resizeTerminal(double width, double height);
     /// The user stopped the run (Escape).
     void stop();
     /// Moves the app clock `seconds` forward at once (imlui::advanceClock): the rest of a t:wait longer than
@@ -134,6 +142,7 @@ private:
     bool m_running = false; ///< begin() was called for m_current, finish() not yet
     bool m_setUpPending = false; ///< advance() moved on: the next state's scriptReloading() runs its setUp
     bool m_inputInstalled = false;
+    platform::CharacterWatch m_watch; ///< in the terminal
     int m_ran = 0;
     std::vector<std::string> m_failed;
 };
@@ -151,7 +160,9 @@ WatchSession::WatchSession(std::vector<Test> tests, Options options, Callbacks c
 }
 
 WatchSession::~WatchSession() {
-    if (m_inputInstalled) uninstallWatchInput();
+    if (!m_inputInstalled) return;
+    if (m_options.characters) m_options.characters->watch(nullptr);
+    uninstallWatchInput();
 }
 
 void WatchSession::declare(TypeBuilder<WatchSession>& type) {
@@ -180,6 +191,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .method("setInputMode", &WatchSession::setInputMode, {"mode"})
         .method("placeCursor", &WatchSession::placeCursor, {"x", "y"})
         .method("releaseCursor", &WatchSession::releaseCursor)
+        .method("resizeTerminal", &WatchSession::resizeTerminal, {"width", "height"})
         .method("stop", &WatchSession::stop)
         .method("skipAhead", &WatchSession::skipAhead, {"seconds"});
 }
@@ -227,9 +239,16 @@ void WatchSession::begin() {
     touch::reset();
     drop::reset();
     if (!m_inputInstalled) {
-        installWatchInput(m_options.activate);
+        if (m_options.characters) {
+            installWatchInput(m_watch);
+            m_watch.drawn = m_callbacks.drawn;
+            m_options.characters->watch(&m_watch);
+        } else {
+            installWatchInput(m_options.activate);
+        }
         m_inputInstalled = true;
     }
+    m_watch.width = m_watch.height = 0;
     setWatchInputMode(WatchInputMode::Block);
 }
 
@@ -298,6 +317,13 @@ void WatchSession::placeCursor(double x, double y) {
 
 void WatchSession::releaseCursor() {
     if (m_inputInstalled) releaseWatchCursor();
+}
+
+bool WatchSession::resizeTerminal(double width, double height) {
+    if (!m_options.characters) return false;
+    m_watch.width = static_cast<int>(width);
+    m_watch.height = static_cast<int>(height);
+    return true;
 }
 
 void WatchSession::stop() { releaseCursor(); }

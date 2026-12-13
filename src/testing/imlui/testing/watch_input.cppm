@@ -1,5 +1,5 @@
-// The real input of a UI test run in a window (`--watch`): kept away from the app while a test drives it, and the
-// watch mode's hotkeys taken from it. Part of imlui_testing, which only test executables link; a wrapper of SDL like
+// The real input of a watched UI test run (`--watch`): kept away from the app while a test drives it, and the watch
+// mode's hotkeys taken from it. Part of imlui_testing, which only test executables link; a wrapper of SDL like
 // src/imlui/features/gui/sdl_window.cppm, here because nothing else needs it (CODE_STYLE.md: the tools' own wrappers live with them).
 //
 //   * An SDL event filter (SDL_SetEventFilter, chained to one set before) drops the keyboard's events while it is
@@ -14,6 +14,10 @@
 //     it: injected input owns ImGui's mouse against what the backend reads of the OS pointer on its own
 //     (imlui.platform.pointer_events). Where SDL can't move the pointer (Wayland), the overlay's pointer shows it.
 //
+// In the terminal there is no SDL: its window asks a platform::CharacterWatch about each input, which answers by the
+// same modes, and the rest (the pointer, the focus) does nothing. Ctrl+C stops the run there, as Escape does: it ends
+// any program in a terminal, and the app doesn't get it.
+//
 // Main thread only, except the filter, which SDL calls on the thread that pushes an event: it reads atomics and takes
 // a lock only for a hotkey (keyboard events come from the main thread's event pump).
 module;
@@ -25,13 +29,15 @@ export module imlui.testing.watch_input;
 import std;
 
 import imgui;
+import imlui.platform.window;
+import imlui.runtime.frame_request;
 
 export namespace imlui::testing {
 
 /// What a watch hotkey asks for.
 enum class WatchHotkey {
     Next, ///< Space, Enter (and the keypad's): the next action with --step; continue after a failure
-    Stop, ///< Escape: stop the run
+    Stop, ///< Escape (in the terminal Ctrl+C too): stop the run
 };
 
 /// What the filter keeps from the app.
@@ -41,14 +47,18 @@ enum class WatchInputMode {
     Pass,  ///< the keyboard's events (the hotkeys taken); the mouse reaches the app (a failure is shown)
 };
 
-/// The hotkey of the key SDL names `keyName` (SDL_GetKeyName: "Space", "Return", "Keypad Enter", "Escape"), pressed
-/// with Ctrl, Alt or the system key held when `modified`; nullopt when it is none (a modified key never is).
+/// The hotkey of the key SDL names `keyName` (SDL_GetKeyName: "Space", "Return", "Keypad Enter", "Escape"; ImGui's
+/// "Enter" too), pressed with Ctrl, Alt or the system key held when `modified`; nullopt when it is none (a modified key
+/// never is).
 [[nodiscard]] std::optional<WatchHotkey> watchHotkey(std::string_view keyName, bool modified);
 
 /// Installs the filter (after SDL_Init; once until uninstallWatchInput()) in mode Block. `activate`: whether the window
 /// takes the focus when it is shown (SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN): an unattended run leaves the focus, and so
 /// the keyboard and the pointer, to whoever works meanwhile.
 void installWatchInput(bool activate);
+/// The same for a run in the terminal: `watch` answers for the filter (CharacterWatch::input), once the terminal's
+/// window has it (CharacterScreen::watch).
+void installWatchInput(platform::CharacterWatch& watch);
 /// Removes the filter (the one before it is set again), releases the pointer and forgets the hotkeys.
 void uninstallWatchInput();
 void setWatchInputMode(WatchInputMode mode);
@@ -83,6 +93,34 @@ SDL_Window* mainWindow() {
     if (ImGui::GetCurrentContext() == nullptr) return nullptr;
     const auto id = static_cast<SDL_WindowID>(reinterpret_cast<std::intptr_t>(ImGui::GetMainViewport()->PlatformHandle));
     return id == 0 ? nullptr : SDL_GetWindowFromID(id);
+}
+
+void push(WatchHotkey key) {
+    const std::scoped_lock lock{hotkeyMutex};
+    if (hotkeys.size() < 16) hotkeys.push_back(key);
+}
+
+std::optional<WatchHotkey> hotkeyOf(const platform::CharacterInput& input) {
+    using Kind = platform::CharacterInput::Kind;
+    if (input.kind == Kind::Pointer) return std::nullopt;
+    if (input.kind == Kind::Text) { // spaces typed in one burst are one text
+        const bool spaces = !input.what.empty() && input.what.find_first_not_of(' ') == std::string_view::npos;
+        return spaces ? std::optional{WatchHotkey::Next} : std::nullopt;
+    }
+    if (input.what == "C" && input.ctrl && !input.alt) return WatchHotkey::Stop;
+    return watchHotkey(input.what, input.ctrl || input.alt);
+}
+
+/// CharacterWatch::input.
+bool reachesApp(const platform::CharacterInput& input) {
+    const WatchInputMode m = mode.load(std::memory_order_relaxed);
+    if (m == WatchInputMode::Off) return true;
+    if (input.kind == platform::CharacterInput::Kind::Pointer) return m == WatchInputMode::Pass;
+    if (const std::optional<WatchHotkey> key = hotkeyOf(input)) {
+        push(*key);
+        requestFrame(); // the driver takes it on a frame, and input that is kept makes none
+    }
+    return false;
 }
 
 bool isPointerEvent(std::uint32_t type) {
@@ -127,10 +165,7 @@ bool SDLCALL filterEvent(void* /*userdata*/, SDL_Event* event) {
             if (!event->key.repeat) {
                 const bool modified = (event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0;
                 const char* name = SDL_GetKeyName(event->key.key);
-                if (const std::optional<WatchHotkey> key = watchHotkey(name ? name : "", modified)) {
-                    const std::scoped_lock lock{hotkeyMutex};
-                    if (hotkeys.size() < 16) hotkeys.push_back(*key);
-                }
+                if (const std::optional<WatchHotkey> key = watchHotkey(name ? name : "", modified)) push(*key);
             }
             return false;
         case SDL_EVENT_KEY_UP:
@@ -158,7 +193,8 @@ void setGrab(SDL_Window* window) {
 
 std::optional<WatchHotkey> watchHotkey(std::string_view keyName, bool modified) {
     if (modified) return std::nullopt;
-    if (keyName == "Space" || keyName == "Return" || keyName == "Keypad Enter") return WatchHotkey::Next;
+    if (keyName == "Space" || keyName == "Return" || keyName == "Enter" || keyName == "Keypad Enter")
+        return WatchHotkey::Next;
     if (keyName == "Escape") return WatchHotkey::Stop;
     return std::nullopt;
 }
@@ -173,6 +209,11 @@ void installWatchInput(bool activate) {
         SDL_SetEventFilter(filterEvent, nullptr);
         installed = true;
     }
+    mode = WatchInputMode::Block;
+}
+
+void installWatchInput(platform::CharacterWatch& watch) {
+    watch.input = reachesApp;
     mode = WatchInputMode::Block;
 }
 
