@@ -247,7 +247,7 @@ get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
 get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
 foreach(skin IN LISTS declared_skins)
     get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_skin_${skin})
-    if(own AND NOT skin IN_LIST tested_skins)
+    if(own AND NOT skin IN_LIST tested_skins AND NOT skin STREQUAL "terminal") # tests/terminal/: in cells
         message(FATAL_ERROR "imlui's skin '${skin}' isn't in imlui_skin_tests (tests/CMakeLists.txt)")
     endif()
 endforeach()
@@ -417,6 +417,10 @@ if(NOT EMSCRIPTEN)
                      "-DPATTERNS=ma_dr_flac_,ma_dr_mp3_,stb_vorbis_" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
     set_tests_properties(feature_isolation.audio_formats PROPERTIES LABELS feature)
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
+endif()
+
+if(TARGET imlui_feature_terminal)
+    add_subdirectory(terminal)
 endif()
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any

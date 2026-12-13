@@ -100,12 +100,6 @@ if(IMLUI_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# ------------------------------------------------------------------ imlui in a terminal (proof of concept)
-option(IMLUI_TERMINAL_POC "Build experiments/terminal/, imlui in a terminal" OFF)
-if(IMLUI_TERMINAL_POC)
-    add_subdirectory(experiments/terminal)
-endif()
-
 # ------------------------------------------------------------------ `tidy`, `lua_check`: top level only
 # clang-tidy and lua-language-server (LuaLS) on imlui's own sources.
 if(PROJECT_IS_TOP_LEVEL)

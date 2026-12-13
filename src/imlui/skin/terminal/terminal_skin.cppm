@@ -1,4 +1,4 @@
-// "terminal": the skin that measures and draws in character cells (../README.md, Rules). Every size is whole cells,
+// "terminal": the skin that measures and draws in character cells (docs/terminal.md, "Cells"). Every size is whole cells,
 // and every mark (a border, a check, a track) is text: the renderer takes a fill only as the background of the cells
 // whose center it covers. What is drawn is snapped to the cells, so a control the layout put between two rows (a
 // container that centers it, a view scrolled by pixels) still draws as whole rows.
@@ -9,7 +9,7 @@
 //
 // What it doesn't draw itself is Material's (a split menu row, the modal drawer's and the bottom sheet's frames, the
 // refresh indicator).
-export module terminal.skin;
+export module imlui.skin.terminal.terminal_skin;
 
 import std;
 import imgui;
@@ -18,7 +18,7 @@ import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
 import imlui.skin.material;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 class TerminalSkin final : public imlui::MaterialSkin {
 public:
@@ -119,21 +119,18 @@ public:
 
 /// The design registered as "terminal".
 [[nodiscard]] imlui::Design design();
-void addSkin();
 
-inline constexpr imlui::LinkedSkin linkedSkin{.name = "terminal", .add = &addSkin};
-
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 using namespace imlui;
 
 namespace {
 
-/// A cell (../README.md, Rules: at scale 1, zoom 1).
+/// A cell (docs/terminal.md, "Cells": at scale 1, zoom 1).
 constexpr float tuiW = 8.0f, tuiH = 16.0f;
 constexpr Color tuiNone{0.0f, 0.0f, 0.0f, 0.0f};
 /// The text styles of plain and bold text: every style is one size, its weight is what is left of it.
@@ -1433,8 +1430,4 @@ Design design() {
     return d;
 }
 
-void addSkin() {
-    registerSkin("terminal", design(), [] { return std::make_unique<TerminalSkin>(); });
-}
-
-} // namespace terminal
+} // namespace imlui::terminal

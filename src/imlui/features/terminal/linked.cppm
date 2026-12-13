@@ -1,16 +1,16 @@
 // The terminal feature as the programs that link it see it (linkedBackends(), imlui.features.linked).
-export module terminal.feature;
+export module imlui.features.terminal.linked;
 
 import std;
 
 import imlui.platform.window;
-import terminal.window;
+import imlui.features.terminal.window;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 inline constexpr imlui::platform::Backend linkedBackend{
     .name = "terminal",
     .makeWindow = [] -> std::unique_ptr<imlui::platform::Window> { return std::make_unique<TerminalWindow>(); },
     .design = "terminal"};
 
-} // namespace terminal
+} // namespace imlui::terminal

@@ -2,9 +2,11 @@
 #include <gtest/gtest.h>
 
 import std;
-import terminal.cells;
-import terminal.dump;
-import terminal.host;
+import imlui.features.terminal.cells;
+import imlui.tests.terminal.dump;
+import imlui.tests.terminal.host;
+
+namespace terminal = imlui::terminal;
 
 namespace {
 

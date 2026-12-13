@@ -1,11 +1,11 @@
 // The terminal the program was started in, as the Engine's window (imlui.platform.window): a frame is drawn by the app's
-// skin as always, read as cells (terminal.cell_renderer) and sent to the terminal (terminal.screen), which sends back the
-// keys and the mouse (terminal.input). One cell is cellWidth x cellHeight dp, so the app's size is the terminal's.
+// skin as always, read as cells (imlui.features.terminal.cell_renderer) and sent to the terminal (imlui.features.terminal.screen), which sends back the
+// keys and the mouse (imlui.features.terminal.input). One cell is cellWidth x cellHeight dp, so the app's size is the terminal's.
 module;
 
 #include "imgui.h"
 
-export module terminal.window;
+export module imlui.features.terminal.window;
 
 import std;
 
@@ -13,13 +13,13 @@ import imlui.log;
 import imlui.platform.clipboard;
 import imlui.platform.os_services;
 import imlui.platform.window;
-import terminal.cell_font;
-import terminal.cell_renderer;
-import terminal.cells;
-import terminal.input;
-import terminal.screen;
+import imlui.features.terminal.cell_font;
+import imlui.features.terminal.cell_renderer;
+import imlui.features.terminal.cells;
+import imlui.features.terminal.input;
+import imlui.features.terminal.screen;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 class TerminalWindow final : public imlui::platform::Window {
 public:
@@ -68,11 +68,11 @@ private:
     bool m_shouldClose = false;
 };
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -254,4 +254,4 @@ void TerminalWindow::setTitle(const std::string& title) {
     m_screen->send("\x1b]2;" + plain + "\x07");
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

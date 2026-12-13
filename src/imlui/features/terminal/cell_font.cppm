@@ -5,13 +5,13 @@
 module;
 // ImFontLoader and the atlas packer: no one but a font loader needs them, so imlui's wrapper has none of it.
 #include "imgui_internal.h"
-export module terminal.cell_font;
+export module imlui.features.terminal.cell_font;
 
 import std;
 import imgui;
-import terminal.cells;
+import imlui.features.terminal.cells;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// How many cells the terminal draws `c` in: 1, 2 (East Asian wide, emoji) or 0 (combining, control).
 [[nodiscard]] int cellsOf(char32_t c);
@@ -24,11 +24,11 @@ void useCellFonts();
 /// the Material Icons; the Fluent pack gives the same code points to other icons.
 [[nodiscard]] char32_t shownAs(char32_t c);
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -283,4 +283,4 @@ char32_t shownAs(char32_t c) {
     return it != iconChars.end() && it->icon == c ? it->shown : U'•';
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

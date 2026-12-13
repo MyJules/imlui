@@ -9,9 +9,11 @@ import imlui.testing.headless_frame;
 import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.typography;
-import terminal.cell_font;
-import terminal.cell_renderer;
-import terminal.cells;
+import imlui.features.terminal.cell_font;
+import imlui.features.terminal.cell_renderer;
+import imlui.features.terminal.cells;
+
+namespace terminal = imlui::terminal;
 
 namespace {
 

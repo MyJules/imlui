@@ -1,27 +1,27 @@
 // ImGui's draw data as cells.
 //
-// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character (terminal.cell_font);
+// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character (imlui.features.terminal.cell_font);
 // anything else is triangles, sampled once per cell, at its center. Strokes thinner than half a cell are left out,
 // rather than filling whole cells where one happens to cross centers.
-export module terminal.cell_renderer;
+export module imlui.features.terminal.cell_renderer;
 
 import std;
 import imgui;
 import imlui.theme.font_library;
-import terminal.cell_font;
-import terminal.cells;
+import imlui.features.terminal.cell_font;
+import imlui.features.terminal.cells;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// Draws a frame over `grid`, whose size is the display's in cells, from `background` on every cell. Between
 /// ImGui::Render and the next NewFrame, in the context that drew it, with useCellFonts().
 void drawCells(const ImDrawData& data, Grid& grid, Rgb background = {});
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -319,4 +319,4 @@ void drawCells(const ImDrawData& data, Grid& grid, Rgb background) {
     grid.cursor = caretCell(data, grid);
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

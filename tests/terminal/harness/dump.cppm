@@ -1,12 +1,12 @@
 // A look at the app without a terminal, for pictures of the skin: a script of input, and a grid as a colored page.
-export module terminal.dump;
+export module imlui.tests.terminal.dump;
 
 import std;
 import imgui;
-import terminal.cells;
-import terminal.host;
+import imlui.features.terminal.cells;
+import imlui.tests.terminal.host;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// Plays `steps`, separated by spaces, a few frames after each. A step may be repeated ("Tab*3").
 ///   Tab, Shift+Tab, Enter, Space, Escape, Left, Right, Up, Down, Home, End, PageUp, PageDown, Backspace, F1, Ctrl+A
@@ -18,11 +18,11 @@ void play(App& app, std::string_view steps);
 /// `grid` as an HTML page: its characters in their colors.
 [[nodiscard]] std::string htmlOf(const Grid& grid);
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -176,4 +176,4 @@ std::string htmlOf(const Grid& grid) {
     return out + "</pre>";
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

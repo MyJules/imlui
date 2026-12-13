@@ -1,9 +1,9 @@
 // The terminal's picture: a grid of character cells.
-export module terminal.cells;
+export module imlui.features.terminal.cells;
 
 import std;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// A cell, in ImGui pixels (dp at scale 1).
 inline constexpr float cellWidth = 8.0f;
@@ -52,11 +52,11 @@ private:
 /// `c` in UTF-8, appended to `out`.
 void appendUtf8(std::string& out, char32_t c);
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 void appendUtf8(std::string& out, char32_t c) {
     const auto byte = [&](char32_t v) { out += static_cast<char>(static_cast<unsigned char>(v)); };
@@ -78,4 +78,4 @@ std::string Grid::text() const {
     return out;
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

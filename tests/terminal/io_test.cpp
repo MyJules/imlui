@@ -4,14 +4,14 @@
 import std;
 import imgui;
 import imlui.testing.headless_frame;
-import terminal.cells;
-import terminal.input;
-import terminal.screen;
+import imlui.features.terminal.cells;
+import imlui.features.terminal.input;
+import imlui.features.terminal.screen;
 #ifdef IMLUI_TERMINAL_SCREEN_CHILD
-import terminal.test.pseudo_console;
+import imlui.tests.terminal.pseudo_console;
 #endif
 
-using namespace terminal;
+using namespace imlui::terminal;
 
 namespace {
 

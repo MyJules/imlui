@@ -1,3 +1,4 @@
+# The terminal: its backend (src/imlui/features/terminal/) and its skin (src/imlui/skin/terminal/), docs/terminal.md.
 include(GoogleTest)
 
 # ---- a small app: in the terminal alone, and with both backends (`--backend window`, `--backend terminal`)

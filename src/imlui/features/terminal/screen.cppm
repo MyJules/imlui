@@ -19,12 +19,12 @@ module;
 #endif
 #include <signal.h> // SIGABRT and sigaction: `import std` has neither the macros nor POSIX's functions
 
-export module terminal.screen;
+export module imlui.features.terminal.screen;
 
 import std;
-import terminal.cells;
+import imlui.features.terminal.cells;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// The escape sequences that turn `shown` (what the terminal has; nothing: unknown, so everything is sent) into
 /// `next`: only what changed. No I/O.
@@ -63,11 +63,11 @@ private:
     std::unique_ptr<State> m_state;
 };
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -624,4 +624,4 @@ void Screen::invalidate() { m_state->shown.reset(); }
 
 std::string Screen::read(std::chrono::milliseconds timeout) { return waitForInput(timeout, m_state->highSurrogate); }
 
-} // namespace terminal
+} // namespace imlui::terminal

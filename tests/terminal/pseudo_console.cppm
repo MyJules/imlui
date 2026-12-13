@@ -8,11 +8,11 @@ module;
 #include <crtdbg.h>
 #include <stdlib.h> // _set_abort_behavior
 
-export module terminal.test.pseudo_console;
+export module imlui.tests.terminal.pseudo_console;
 
 import std;
 
-export namespace terminal::test {
+export namespace imlui::terminal::test {
 
 /// A program running in a pseudo console of its own.
 class PseudoConsole {
@@ -63,11 +63,11 @@ void dieQuietly();
 /// An access violation.
 void accessViolation();
 
-} // namespace terminal::test
+} // namespace imlui::terminal::test
 
 module :private;
 
-namespace terminal::test {
+namespace imlui::terminal::test {
 
 namespace {
 
@@ -241,4 +241,4 @@ void dieQuietly() {
 
 void accessViolation() { RaiseException(static_cast<DWORD>(EXCEPTION_ACCESS_VIOLATION), 0, 0, nullptr); }
 
-} // namespace terminal::test
+} // namespace imlui::terminal::test

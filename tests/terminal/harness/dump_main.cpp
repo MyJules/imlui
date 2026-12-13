@@ -1,10 +1,12 @@
 // imlui_terminal_dump [--size 100x30] [--play "Tab*2 Enter type:Ada"] [--html <file>] [folder]
-// One settled picture of the app as text, 80 x 24 without --size, after the steps of --play (terminal.dump), and in
+// One settled picture of the app as text, 80 x 24 without --size, after the steps of --play (imlui.tests.terminal.dump), and in
 // colors into --html's file.
 import std;
-import terminal.host;
-import terminal.cells;
-import terminal.dump;
+import imlui.tests.terminal.host;
+import imlui.features.terminal.cells;
+import imlui.tests.terminal.dump;
+
+namespace terminal = imlui::terminal;
 
 int main(int argc, char** argv) {
     std::filesystem::path folder = IMLUI_TERMINAL_APP_DIR, html;

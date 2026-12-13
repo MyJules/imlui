@@ -1,5 +1,5 @@
 // Runs a Lua app into a grid of cells, without a terminal: the pictures and the skin's tests.
-export module terminal.host;
+export module imlui.tests.terminal.host;
 
 import std;
 import imgui;
@@ -7,12 +7,12 @@ import imlui.resources;
 import imlui.testing.headless_frame;
 import imlui.theme.theme;
 import imlui.theme.theme_for;
-import terminal.cell_font;
-import terminal.cell_renderer;
-import terminal.cells;
-import terminal.feature;
+import imlui.features.terminal.cell_font;
+import imlui.features.terminal.cell_renderer;
+import imlui.features.terminal.cells;
+import imlui.features.terminal.linked;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 /// The app: frames of a script's root drawn into a grid.
 class App {
@@ -32,11 +32,11 @@ private:
     imlui::testing::HeadlessFrame m_frame;
 };
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -81,4 +81,4 @@ const Grid& App::frame(float seconds) {
     return m_grid;
 }
 
-} // namespace terminal
+} // namespace imlui::terminal

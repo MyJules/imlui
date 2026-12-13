@@ -1,12 +1,12 @@
 // The terminal's input: its bytes as events, and the events as ImGui's.
-export module terminal.input;
+export module imlui.features.terminal.input;
 
 import std;
 import imgui;
 import imlui.platform.injected_pointer;
-import terminal.cells;
+import imlui.features.terminal.cells;
 
-export namespace terminal {
+export namespace imlui::terminal {
 
 struct Mods {
     bool ctrl = false, shift = false, alt = false;
@@ -60,11 +60,11 @@ void sendToImGui(const Event& e);
 /// Whether ImGui still has events for its next frames.
 [[nodiscard]] bool inputQueued();
 
-} // namespace terminal
+} // namespace imlui::terminal
 
 module :private;
 
-namespace terminal {
+namespace imlui::terminal {
 
 namespace {
 
@@ -498,4 +498,4 @@ void sendToImGui(const Event& e) {
 
 bool inputQueued() { return imlui::platform::imguiQueuedEvents() > 0; }
 
-} // namespace terminal
+} // namespace imlui::terminal
