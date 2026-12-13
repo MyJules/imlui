@@ -22,9 +22,10 @@ local EMPTY = {}
 -- stops its sound then.) Content without a ticking element costs no
 -- collection: a full one is proportional to the whole heap, and a Loader whose item function builds a new Text on
 -- every call drops one every frame.
--- What was dropped since the last tick, weak (a dropped element may be collected before it), and whether something
--- was dropped that isn't known (droppedAll: everything a failed rebuild built).
-local droppedNodes = setmetatable({}, { __mode = "k" })
+-- What was dropped since the last tick, held until it: a row its Repeater just took out has to outlive a collection
+-- in the same call, or presenceList (which holds what it showed weakly) finds it gone and it can't exit. And whether
+-- something was dropped that isn't known (droppedAll: everything a failed rebuild built).
+local droppedNodes = {}
 local droppedAll = false
 local function dropped(node)
     ui.__dropped = true

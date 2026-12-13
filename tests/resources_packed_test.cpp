@@ -969,8 +969,9 @@ TEST(DefaultConfig, TakesNamesWithoutAUtf8FormNextToTheExecutable) {
     test::TempDir dir;
     const std::wstring unpaired(1, static_cast<wchar_t>(0xD800));
     const std::vector<std::byte> pak = makePak(dir, "app:/", {{"packed.lua", "-- packed"}});
-    const std::filesystem::path folder = dir.path() / (L"folder" + unpaired);
+    std::filesystem::path folder;
     try {
+        folder = dir.path() / (L"folder" + unpaired); // throws where names are UTF-8
         std::ofstream{dir.path() / (L"notes." + unpaired)} << "x";
         writeFile(dir.path() / (L"data" + unpaired + L".pak"), pak);
         std::filesystem::create_directories(folder);

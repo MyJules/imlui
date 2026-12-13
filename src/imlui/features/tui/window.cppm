@@ -240,10 +240,10 @@ bool TerminalWindow::waitEvents(double seconds) {
     // Keys wait for their frames (a press and its release are two): those run at once, and draw() leaves most of them
     // out. Paced as the others, a held key's repeats would pile up and go on after it is let go.
     const bool queued = inputQueued();
-    const auto paced = queued ? 0ms : duration_cast<milliseconds>(m_presented + frameInterval - steady_clock::now());
-    milliseconds wait = std::max(paced, 0ms);
+    const auto paced = duration_cast<milliseconds>(m_presented + frameInterval - steady_clock::now());
+    milliseconds wait = std::max(paced, milliseconds::zero());
     if (queued)
-        wait = 0ms;
+        wait = milliseconds::zero();
     else if (std::isinf(seconds) || seconds > 3600.0)
         wait = milliseconds::max();
     else

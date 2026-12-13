@@ -410,9 +410,10 @@ TEST_F(SystemThemeTableTest, HighContrastTakesTheOsColorsAndLeavesTheThemes) {
     EXPECT_EQ(t.scheme.primary, windows.highlight);
     EXPECT_TRUE(t.imguiColors.empty());
     EXPECT_EQ(designTokens(t).controlHeight, 40.0f); // metrics stay the app's
-    for (const auto& [i, spec] : std::views::enumerate(designFor("fluent").skinTokens->specs))
-        if (spec.name == "neutralBackground1")
-            EXPECT_EQ(tokenValueOf(spec, resolveSkinTokens(t)[static_cast<std::size_t>(i)]), TokenValue{toHex(windows.window) + "FF"});
+    const auto& specs = designFor("fluent").skinTokens->specs; // by index: libc++ has no views::enumerate
+    for (std::size_t i = 0; i < specs.size(); ++i)
+        if (specs[i].name == "neutralBackground1")
+            EXPECT_EQ(tokenValueOf(specs[i], resolveSkinTokens(t)[i]), TokenValue{toHex(windows.window) + "FF"});
     // Off, or on where the OS has no colors.
     EXPECT_FALSE(parse("return { highContrast = false }").contrast);
     setSystemColors({});

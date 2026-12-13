@@ -786,6 +786,32 @@ TEST_F(EnterExitTest, RepeaterFreshItemsDontExitForever) {
     EXPECT_EQ(probesNextFrame(), 2);
 }
 
+// A row taken out exits whenever the collector runs: the list no longer holds it, and what the Repeater showed last is
+// held weakly, so a collection in that very call took the row, and it vanished without its exit.
+TEST_F(EnterExitTest, ARowTakenOutExitsWhileTheCollectorRuns) {
+    run(std::string{R"(
+        s = state { names = { "a", "b", "c" } }
+        root = Column {
+            Repeater { exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       model = function()
+                           local t = {}
+                           for i, v in ipairs(s.names) do t[i] = { name = v } end
+                           return t
+                       end,
+                       delegate = function(it) return Probe {} end } })");
+    EXPECT_EQ(probesNextFrame(), 3);
+    EXPECT_EQ(probesNextFrame(), 3);
+    // A whole collection each time the call marks a new row (its rows are new on every call).
+    run(R"(
+        local set = setmetatable
+        function _G.setmetatable(...) collectgarbage() return set(...) end
+        s.names = { "a", "b" })");
+    EXPECT_EQ(probesNextFrame(), 3);
+    EXPECT_GT(framesUntilIdle(), 10);
+    EXPECT_EQ(probesNextFrame(), 2);
+}
+
 // A Loader whose item function builds a new element on every call: an item replaced on the call right after the one
 // that showed it is dropped without an exit, and the new one doesn't enter, so the frames stop.
 TEST_F(EnterExitTest, LoaderFreshItemDoesntExitForever) {
