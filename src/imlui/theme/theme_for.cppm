@@ -54,7 +54,8 @@ enum class ContrastChoice {
 /// last, after the theme's own values.
 void applyContrast(Theme& t, ContrastChoice choice);
 
-/// The theme of an app that sets none: Theme{}, in high contrast when the OS has it on.
+/// The theme of an app that sets none: the default design's own (themeFor()), in the mode it has (dark when it has
+/// none), in high contrast when the OS has it on.
 [[nodiscard]] Theme defaultTheme();
 
 } // namespace imlui
@@ -120,7 +121,9 @@ void applyContrast(Theme& t, ContrastChoice choice) {
 }
 
 Theme defaultTheme() {
-    Theme t;
+    const DesignDark mode = designDark(designFor(defaultDesign()), systemColors().dark).value_or(DesignDark{});
+    Theme t = themeFor({}, mode.dark);
+    t.systemDark = mode.system;
     applyContrast(t, ContrastChoice::System);
     return t;
 }

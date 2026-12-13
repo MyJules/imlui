@@ -3,15 +3,15 @@
 // native method nativePermissionsResult it calls when its dialog closes), with SDL's SDL_RequestAndroidPermission as
 // the fallback for an activity of the app's own; on Windows, the privacy settings that block the camera, the
 // microphone or the location (the CapabilityAccessManager's consent store in the registry) and the settings pages
-// (SDL_OpenURL). SDL, JNI and Win32 only here. The names, the statuses and their rules are
+// (ImGui's open-in-shell function, which the window backend gives SDL's). SDL, JNI and Win32 only here. The names, the statuses and their rules are
 // imlui.runtime.permissions'; imlui.app.permissions drives this module.
 //
 // Main thread (on Android SDL's thread: JNI calls the activity from it), but the result handler: it is called on
 // Android's UI thread (nativePermissionsResult) or, in the fallback, on whatever thread SDL's callback comes.
 module;
 
-#include <SDL3/SDL.h>
 #if defined(__ANDROID__)
+#include <SDL3/SDL.h>
 #include <jni.h>
 #endif
 #if defined(_WIN32)
@@ -19,6 +19,8 @@ module;
 #define NOMINMAX
 #include <windows.h> // RegGetValueW (advapi32)
 #endif
+
+#include "imgui.h"
 
 export module imlui.platform.permissions;
 
@@ -59,7 +61,7 @@ bool androidOpenAppSettings();
 /// CapabilityAccessManager\ConsentStore: "webcam", "microphone", "location"): for the whole machine (HKLM), for the
 /// user, or for the user's desktop apps (HKCU, and its NonPackaged key). False elsewhere than on Windows.
 [[nodiscard]] bool windowsConsentDenied(std::string_view store);
-/// Opens `uri` with the OS (SDL_OpenURL): a settings page. False when it can't.
+/// Opens `uri` with the OS (ImGui's Platform_OpenInShellFn): a settings page. False when it can't.
 bool openSettingsUri(std::string_view uri);
 
 /// Sets the function called when a permission dialog closes (nullptr: none). It is called on another thread than the
@@ -334,9 +336,10 @@ bool windowsConsentDenied([[maybe_unused]] std::string_view store) {
 }
 
 bool openSettingsUri(std::string_view uri) {
-    const std::string u{uri};
-    if (SDL_OpenURL(u.c_str())) return true;
-    log::warn("permissions: couldn't open {}: {}", uri, SDL_GetError());
+    ImGuiContext* context = ImGui::GetCurrentContext();
+    const auto open = context ? ImGui::GetPlatformIO().Platform_OpenInShellFn : nullptr;
+    if (open && open(context, std::string{uri}.c_str())) return true;
+    log::warn("permissions: couldn't open {}", uri);
     return false;
 }
 

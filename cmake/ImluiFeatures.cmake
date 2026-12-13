@@ -2,13 +2,15 @@
 # by ImluiSkins.cmake, which has the machinery all add-ons share. The API is documented in docs/features.md and
 # docs/extending.md ("Adding a feature", "Feature looks"):
 #
-#   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...] [CONTROLS]
+#   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...] [CONTROLS] [BACKEND]
 #                 [TARGET <t>] [MODULE <m>] [ENTRY <e>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
-#   imlui_add_feature(<name> TARGET <t> MODULE <m> ENTRY <e> [DEPENDS ...] [NAMES ...] [CONTROLS] [DESCRIPTION <text>])
+#   imlui_add_feature(<name> TARGET <t> MODULE <m> ENTRY <e> [DEPENDS ...] [NAMES ...] [CONTROLS] [BACKEND] [DESCRIPTION <text>])
 #       A feature from a folder, as imlui_skin does a skin; the declaration, for one built some other way. DEPENDS: the
 #       features it builds on (a program that names it links them too). NAMES: its Lua names, the "isn't linked" stubs
 #       elsewhere. CONTROLS: elements a skin draws (its tests run the skin test kit). DESCRIPTION: one line for the
-#       configure's list and the docs.
+#       configure's list and the docs. BACKEND: it is what the app is shown in (window, terminal): its
+#       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends().
+#       A program that names no backend links `window`.
 #   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
@@ -39,7 +41,7 @@ option(IMLUI_FEATURES_STRICT "A use of a feature the program doesn't link, in an
 # ============================================================================================== declaring a feature
 
 function(imlui_add_feature name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS" "TARGET;MODULE;ENTRY;DESCRIPTION" "DEPENDS;NAMES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS;BACKEND" "TARGET;MODULE;ENTRY;DESCRIPTION" "DEPENDS;NAMES")
     set(caller "imlui_add_feature(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -74,6 +76,9 @@ function(imlui_add_feature name)
     if(arg_CONTROLS)
         string(APPEND declaration " CONTROLS")
     endif()
+    if(arg_BACKEND)
+        string(APPEND declaration " BACKEND")
+    endif()
     if(description)
         string(APPEND declaration " DESCRIPTION [==[${description}]==]")
     endif()
@@ -84,6 +89,7 @@ function(imlui_add_feature name)
     endforeach()
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DEPENDS_${name} "${arg_DEPENDS}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_CONTROLS_${name} ${arg_CONTROLS})
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${name} ${arg_BACKEND})
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name} "${description}")
 endfunction()
@@ -94,10 +100,13 @@ function(imlui_feature name)
     _imlui_addon_is_own(own)
     if(own)
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} imlui.features.${name}.linked
-                           imlui::${name}::linkedFeature "CONTROLS" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
+                           imlui::${name}::linkedFeature "CONTROLS;BACKEND" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
     else()
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} ${name}.feature ::${name}::linkedFeature
-                           "CONTROLS" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
+                           "CONTROLS;BACKEND" "DESCRIPTION" "DEPENDS;NAMES" ${ARGN})
+    endif()
+    if(arg_BACKEND)
+        string(REGEX REPLACE "::linkedFeature$" "::linkedBackend" arg_ENTRY "${arg_ENTRY}")
     endif()
     # The features it builds on: their modules, for its own to import.
     set(links ${arg_LINKS})
@@ -109,6 +118,9 @@ function(imlui_feature name)
     set(controls "")
     if(arg_CONTROLS)
         set(controls CONTROLS)
+    endif()
+    if(arg_BACKEND)
+        list(APPEND controls BACKEND)
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} DEPENDS ${arg_DEPENDS}
                       NAMES ${arg_NAMES} ${controls} DESCRIPTION "${arg_DESCRIPTION}")
@@ -424,6 +436,22 @@ function(imlui_set_features target)
     _imlui_update_program(${target})
 endfunction()
 
+# <features> with the backend a program that names none gets, `window`, before them, in <out>.
+function(_imlui_with_backend out features)
+    get_property(declared GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
+    set(needed ON)
+    foreach(feature IN LISTS features)
+        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
+        if(backend)
+            set(needed OFF)
+        endif()
+    endforeach()
+    if(needed AND "window" IN_LIST declared)
+        list(PREPEND features window)
+    endif()
+    set(${out} ${features} PARENT_SCOPE)
+endfunction()
+
 # The units of program <target>'s features in <folder> (_imlui_update_program): imlui_features.cpp (linkedFeatures();
 # linkedLooks(), the features' looks for its skins and the skins they build on; linkedSkinBases(), those skins' BASEs),
 # one per option of a feature it links (imlui_<feature>_<option>.cpp), and the build's declared names; their files in
@@ -435,7 +463,9 @@ function(_imlui_feature_units target folder targets_out sources_out)
         set(features "")
     endif()
     if(skins STREQUAL "none")
-        set(skins "")
+        set(skins "") # a program that draws no UI: no backend to draw it in either
+    else()
+        _imlui_with_backend(features "${features}")
     endif()
     set(chains "")
     set(base_entries "")
@@ -454,7 +484,20 @@ function(_imlui_feature_units target folder targets_out sources_out)
     set(imports "")
     set(entries "")
     set(targets "")
-    _imlui_addon_entries(_IMLUI_FEATURE "${features}" imports entries targets)
+    set(backends "")
+    foreach(feature IN LISTS features)
+        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
+        if(backend)
+            list(APPEND backends ${feature})
+        endif()
+    endforeach()
+    set(extras ${features})
+    if(backends)
+        list(REMOVE_ITEM extras ${backends})
+    endif()
+    _imlui_addon_entries(_IMLUI_FEATURE "${extras}" imports entries targets)
+    set(backend_entries "")
+    _imlui_addon_entries(_IMLUI_FEATURE "${backends}" imports backend_entries targets)
     set(look_entries "")
     foreach(feature IN LISTS features)
         foreach(skin IN LISTS chains)
@@ -470,6 +513,7 @@ function(_imlui_feature_units target folder targets_out sources_out)
     endforeach()
     set(functions "")
     _imlui_span_function(functions linkedFeatures LinkedFeature features ${entries})
+    _imlui_span_function(functions linkedBackends platform::Backend backends ${backend_entries})
     _imlui_span_function(functions linkedLooks LinkedLook looks ${look_entries})
     _imlui_span_function(functions linkedSkinBases LinkedSkinBase bases ${base_entries})
     list(JOIN features ", " listed)
@@ -545,6 +589,10 @@ function(_imlui_write_feature_names_source file)
     set(names "")
     set(features "")
     foreach(feature IN LISTS declared)
+        get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
+        if(backend)
+            continue() # no names, nothing a script could miss
+        endif()
         get_property(description GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${feature})
         string(REPLACE ";" "${semicolon}" description "${description}") # a list item until _imlui_write_unit
         list(APPEND features "DeclaredFeature{\"${feature}\", R\"imlui(${description})imlui\"}")

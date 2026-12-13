@@ -217,6 +217,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     // imlui's options first, so that they're never taken for the script.
     fs::path luaDefinitions = takeOption(args.args, "--lua-defs");
     if (luaDefinitions.empty()) luaDefinitions = environmentPath("IMLUI_LUA_DEFS");
+    const fs::path backend = takeOption(args.args, "--backend");
     fs::path screenshot = takeOption(args.args, "--screenshot");
     const fs::path screenshotAfter = takeOption(args.args, "--screenshot-after");
     fs::path exe = args.args.empty() ? fs::path{} : args.args[0];
@@ -324,6 +325,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
         cfg.renderer = platform::parseGraphicsApi(renderer);
         if (!cfg.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
     }
+    cfg.backend = backend.empty() ? environment("IMLUI_BACKEND") : pathToUtf8Lossy(backend);
     cfg.luaDefinitions = std::move(luaDefinitions);
     cfg.storageDir = environmentPath("IMLUI_STORAGE_DIR");
     cfg.scriptArguments = std::move(scriptArguments);

@@ -1,22 +1,18 @@
-// Module wrapper around what the OS says about how an app should look: its light or dark mode (SDL_GetSystemTheme),
-// whether the user wants less motion and high contrast (Windows, Android and the web; SDL has neither), and on Android 12
-// (API 31) and later the dynamic color palettes (Material You), which imlui's activity reads from the
-// system's resources (android.R.color.system_accent1_0 ...) and hands over through JNI. SDL and JNI only here (and in
-// imlui.platform.window).
+// What the OS says about how an app should look: its light or dark mode (imlui.platform.os_services), whether the user
+// wants less motion and high contrast (Windows, Android and the web), and on Android 12 (API 31) and later the dynamic
+// color palettes (Material You), which imlui's activity reads from the system's resources
+// (android.R.color.system_accent1_0 ...) and hands over through JNI.
 module;
 
-#include <SDL3/SDL.h>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h>  // SystemParametersInfoW, GetSysColor
-#include <commctrl.h> // SetWindowSubclass: the settings' change messages
+#include <windows.h> // SystemParametersInfoW, GetSysColor
 #elif defined(__ANDROID__)
+#include <SDL3/SDL_system.h> // the activity and its JNI environment
 #include <jni.h>
 #elif defined(__EMSCRIPTEN__)
-#include <emscripten/emscripten.h>
 extern "C" int imlui_web_accessibility();
-extern "C" void imlui_web_watch_accessibility();
 #endif
 
 export module imlui.platform.system_appearance;
@@ -24,6 +20,7 @@ export module imlui.platform.system_appearance;
 import std;
 
 import imlui.log;
+import imlui.platform.os_services;
 
 export namespace imlui::platform {
 
@@ -36,7 +33,7 @@ struct SystemContrastColors {
 
 /// What the OS says about how the app should look.
 struct SystemAppearance {
-    /// The OS is in dark mode; nothing when it doesn't say (or SDL's video isn't initialized).
+    /// The OS is in dark mode; nothing when it doesn't say.
     std::optional<bool> dark;
     /// Android 12 and later: the five system tonal palettes, 13 stops each, as 0xAARRGGBB (accent1, accent2, accent3,
     /// neutral1, neutral2; each 0, 10, 50, 100, 200, ..., 900, 1000). Empty elsewhere, and when the activity isn't
@@ -56,14 +53,9 @@ struct SystemAppearance {
 inline constexpr std::string_view androidSystemPalettesMethod = "getSystemPalettes";
 inline constexpr std::size_t androidSystemPalettesCount = 65;
 
-/// Reads the system appearance now. After the window's create() (SDL's video is initialized), on the frame loop's
+/// Reads the system appearance now. After the window's create(), on the frame loop's
 /// thread (on Android SDL's thread: JNI calls the activity from it).
 [[nodiscard]] SystemAppearance readSystemAppearance();
-
-/// Makes `window` send an SDL_EVENT_SYSTEM_THEME_CHANGED when the motion or contrast setting changes too (SDL sends it
-/// for the light or dark mode only). On Android they change while the app is in the background, so it is enough to read
-/// them when it is back.
-void watchSystemAppearance(SDL_Window* window);
 
 /// The method of imlui's activity that returns Android's motion and contrast settings
 /// (ImluiActivity.getSystemAccessibility(), `()I`), and the bits of its result.
@@ -148,40 +140,13 @@ std::uint32_t systemColor(int index) {
     return static_cast<std::uint32_t>(GetRValue(c)) << 16 | static_cast<std::uint32_t>(GetGValue(c)) << 8 |
            static_cast<std::uint32_t>(GetBValue(c));
 }
-
-/// Posts the change event for the messages Windows sends every window when the user switches animations or a contrast
-/// theme. Posted, not handled here: the message may come in the middle of a frame.
-LRESULT CALLBACK appearanceProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, appearanceProc, id);
-    if (msg == WM_SYSCOLORCHANGE ||
-        (msg == WM_SETTINGCHANGE && (wparam == SPI_SETCLIENTAREAANIMATION || wparam == SPI_SETHIGHCONTRAST))) {
-        SDL_Event event{};
-        event.type = SDL_EVENT_SYSTEM_THEME_CHANGED;
-        SDL_PushEvent(&event);
-    }
-    return DefSubclassProc(hwnd, msg, wparam, lparam);
-}
 #endif
 
 } // namespace
 
-void watchSystemAppearance([[maybe_unused]] SDL_Window* window) {
-#if defined(_WIN32)
-    auto* hwnd = static_cast<HWND>(
-        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    if (hwnd) SetWindowSubclass(hwnd, appearanceProc, 2, 0); // 1: the borderless frame's (imlui.platform.window)
-#elif defined(__EMSCRIPTEN__)
-    imlui_web_watch_accessibility();
-#endif
-}
-
 SystemAppearance readSystemAppearance() {
     SystemAppearance a;
-    switch (SDL_GetSystemTheme()) {
-    case SDL_SYSTEM_THEME_LIGHT: a.dark = false; break;
-    case SDL_SYSTEM_THEME_DARK: a.dark = true; break;
-    default: break;
-    }
+    a.dark = osDarkMode();
 #if defined(__ANDROID__)
     a.palettes = androidPalettes();
     const std::optional<int> accessibility = androidAccessibility();
@@ -213,12 +178,3 @@ SystemAppearance readSystemAppearance() {
 }
 
 } // namespace imlui::platform
-
-#if defined(__EMSCRIPTEN__)
-/// The page's motion or contrast preference changed (web/imlui.lib.js).
-extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_accessibility_changed() {
-    SDL_Event event{};
-    event.type = SDL_EVENT_SYSTEM_THEME_CHANGED;
-    SDL_PushEvent(&event);
-}
-#endif

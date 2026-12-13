@@ -17,6 +17,7 @@ import std;
 import lua;
 import imgui;
 import imlui.controls;
+import imlui.platform.window;
 import imlui.resources;
 import imlui.resources.package;
 import imlui.theme.skin_tokens;
@@ -153,6 +154,13 @@ struct LinkedFeature {
 /// The features this program links, in the order its build listed them (a feature after those it depends on). Defined
 /// by the unit the build generates for the program (see above), not by imlui_core.
 [[nodiscard]] std::span<const LinkedFeature> linkedFeatures();
+
+/// The backends this program links (the features declared with BACKEND: `window`, `terminal`), in the order its build
+/// listed them: what the Engine can show the app in. Apart from linkedFeatures(), whose features are the app's extras.
+/// Generated with it.
+[[nodiscard]] std::span<const platform::Backend> linkedBackends();
+/// The linked backend `name`, else (empty) the first one; null when there is none.
+[[nodiscard]] const platform::Backend* linkedBackend(std::string_view name = {});
 
 /// The looks of this program's features for its skins and their bases, and the bases of its skins (imlui_skin's BASE):
 /// generated with linkedFeatures(). imlui.features.looks registers them before any lookup.

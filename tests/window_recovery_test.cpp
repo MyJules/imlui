@@ -1,4 +1,4 @@
-// window_recovery_test.cpp: what platform::Window keeps when its lost renderer starts again (simulateDeviceLoss): how
+// window_recovery_test.cpp: what platform::SdlWindow keeps when its lost renderer starts again (simulateDeviceLoss): how
 // many tries it has left, the keyboard of the field being edited, and no button or key held that was released
 // meanwhile. The smoke tests (smoke.device_*) have the whole app. Opens a hidden window with a renderer: label `gl`.
 #include <gtest/gtest.h>
@@ -6,11 +6,11 @@
 import std;
 
 import imgui;
-import imlui.platform.window;
+import imlui.platform.sdl_window;
 import imlui.test.window_events;
 
 using imlui::platform::GraphicsApi;
-using imlui::platform::Window;
+using Window = imlui::platform::SdlWindow;
 using namespace std::chrono_literals;
 
 namespace {

@@ -12,7 +12,7 @@ import android.view.inputmethod.InputMethodManager;
  * <p>imlui's, in SDL's package because {@link SDLDummyEdit}'s constructor and {@code setInputType} are package
  * private; SDL's sources stay as they are. {@code org.imlui.ImluiActivity} puts it in place of SDL's
  * ({@code SDLActivity.mTextEdit}, which SDL only makes when there is none) and sets {@link #imeOptions} from the C++
- * side's message before each text input starts (src/wrap/text_input.cppm).
+ * side's message before each text input starts (src/imlui/features/window/text_input.cppm).
  *
  * <p>A new input type (SDL's, as it shows the keyboard; or imlui's, for a field asking for another keyboard) restarts
  * the input when this view already has the focus and its connection was made with other attributes: the keyboard

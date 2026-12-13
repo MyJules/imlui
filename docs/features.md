@@ -267,6 +267,28 @@ return ApplicationWindow { docking = true, padding = 0,
 
 `FEATURES docking`. Reference: [DockSpace](elements.md#dockspace).
 
+## Backends
+
+What an app is shown in is a feature too, a **backend**. An app that names none has `window`, so nothing changes for an
+app that doesn't care:
+
+| `FEATURES` | The program |
+|---|---|
+| *(no backend named)* or `window` | The app in an OS window, drawn by the GPU: SDL and the [renderers](architecture.md#renderers). |
+| `terminal` | The app in the terminal it was started in, drawn in characters. No SDL and no GPU code in the program. |
+| `window terminal` | Both. It starts in the first one named; `--backend terminal` on the command line, the environment's `IMLUI_BACKEND` or `EngineConfig::backend` picks the other. |
+
+```cmake
+imlui_add_app(my_tool main.cpp SKINS terminal FEATURES terminal)
+imlui_add_app(my_app main.cpp SKINS material terminal FEATURES window terminal charts)
+```
+
+`terminal` is for Windows, Linux and macOS, and wants its own skin, `terminal`: [In a terminal](terminal.md) says how such
+an app is made, what it looks like and what doesn't show. Two features bring SDL by themselves, whatever the backend:
+`audio` and `filedialogs`.
+
+A backend isn't in `features()`, as it adds no Lua names. How one is made: [Architecture: Backends](architecture.md#backends).
+
 ## Your own features
 
 An app (or a library for apps) declares a feature the same way imlui does, with its own `DESCRIPTION`, and it shows in

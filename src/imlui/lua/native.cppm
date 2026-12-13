@@ -55,7 +55,7 @@ import imlui.input.pointer_input;
 import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
 import imlui.platform.host_loop;
-import imlui.platform.pointer_events;
+import imlui.platform.injected_pointer;
 import imlui.types.presence;
 import imlui.ui.size_class;
 import imlui.types.transition;
@@ -88,6 +88,8 @@ struct NativeHooks {
     bool fullDebug = false;
     /// The program's arguments for scripts (EngineConfig::scriptArguments): `imlui.native` passes them on as `args`.
     std::vector<std::string> args;
+    /// What the app is shown in (the backend's name: "window", "terminal"); `imlui.native` passes it on as `backend`.
+    std::string backend = "window";
     /// native.screenshot(path): saves the window's next presented frame as a PNG at `path` (UTF-8). Returns the
     /// request's id, for screenshotResult; empty: no window (the test harness).
     std::function<std::int64_t(std::filesystem::path)> screenshot;
@@ -1353,7 +1355,7 @@ constexpr NativeFn nativeFns[] = {
          io.AddMouseSourceEvent(ImGuiMouseSource_Mouse); // also after a finger or a pen, as the backend tells it
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
-         // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
+         // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.injected_pointer).
          platform::pointerInjected();
          if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
          if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
@@ -1603,6 +1605,8 @@ int openNative(lua::State* state) {
         lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
     }
     lua::setfield(state, -2, "args");
+    lua::pushstring(state, hostHooks(state).backend);
+    lua::setfield(state, -2, "backend");
     return 1;
 }
 

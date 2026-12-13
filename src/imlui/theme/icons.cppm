@@ -146,9 +146,9 @@ struct IconPackEntry {
     SizedTable sized;        ///< "<name>" -> its code points by design size, in the pack's order of sizes
 };
 
-/// The highest code point a glyph can have: ImWchar is 16-bit (imgui built without IMGUI_USE_WCHAR32).
-constexpr unsigned maxIconCode = 0xFFFF;
-static_assert(sizeof(ImWchar) == 2, "ImWchar is 32-bit: raise maxIconCode");
+/// The highest code point a glyph can have: Unicode's last.
+constexpr unsigned maxIconCode = 0x10FFFF;
+static_assert(sizeof(ImWchar) == 4, "a 16-bit ImWchar would cut an icon's code point");
 
 /// The packs and the module's state. Function-local, like the other theme state touched before main().
 struct IconState {
@@ -213,7 +213,7 @@ ImFont* addIconFont(const Resources& resources, std::string_view name, ResourceD
 }
 
 /// Reads a codepoints file (one "name hex" pair per line, as Material Icons ships it) into `table`. A code point
-/// beyond U+FFFF is skipped, with one warning for pack `pack`: ImGui's 16-bit ImWchar would cut it to another glyph.
+/// beyond U+10FFFF, which no font has, is skipped, with one warning for pack `pack`.
 void readCodepoints(const Resources& resources, std::string_view pack, std::string_view name, CodeTable& table) {
     table.clear();
     const auto codepoints = resources.read(name);
@@ -245,8 +245,7 @@ void readCodepoints(const Resources& resources, std::string_view pack, std::stri
         table[std::string{words[i]}] = code;
     }
     if (beyond > 0)
-        log::warn("icon pack '{}': {} code point(s) beyond U+FFFF in '{}' skipped ('{}' the first): ImGui's characters "
-                  "are 16-bit, re-encode the font's icons below U+10000 (docs/extending.md, \"Adding an icon pack\")",
+        log::warn("icon pack '{}': {} code point(s) beyond U+10FFFF, Unicode's last, in '{}' skipped ('{}' the first)",
                   pack, beyond, name, first);
 }
 

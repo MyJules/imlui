@@ -16,7 +16,7 @@ target_sources(imlui_test_support
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
         FILES ${test_modules}
 )
-target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
+target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui ext::sdl3)
 # The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the skins' fonts from
 # external/fonts.
 target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
@@ -43,7 +43,7 @@ file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
 target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui_skin_plain imlui imlui_testing imlui_pack_lib
-                                          ext::lua ext::imgui ext::spdlog ext::gtest_main)
+                                          ext::lua ext::imgui ext::sdl3 ext::spdlog ext::gtest_main)
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
@@ -247,7 +247,7 @@ get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
 get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
 foreach(skin IN LISTS declared_skins)
     get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_skin_${skin})
-    if(own AND NOT skin IN_LIST tested_skins)
+    if(own AND NOT skin IN_LIST tested_skins AND NOT skin STREQUAL "terminal") # tests/terminal/: in cells
         message(FATAL_ERROR "imlui's skin '${skin}' isn't in imlui_skin_tests (tests/CMakeLists.txt)")
     endif()
 endforeach()
@@ -337,6 +337,12 @@ imlui_add_feature_tests(imlui_feature_app_style_tests FEATURE app_style SKINS ma
 get_property(declared_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
 foreach(feature IN LISTS declared_features)
     get_property(own GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_feature_${feature})
+    # A backend isn't tested beside the others: `window` is in every program here that names none (imlui_tests' window
+    # suite, the smoke tests).
+    get_property(backend GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${feature})
+    if(backend)
+        continue()
+    endif()
     if(own AND NOT TARGET imlui_feature_${feature}_tests)
         message(FATAL_ERROR "imlui's feature '${feature}' has no imlui_add_feature_tests (tests/CMakeLists.txt)")
     endif()
@@ -411,6 +417,10 @@ if(NOT EMSCRIPTEN)
                      "-DPATTERNS=ma_dr_flac_,ma_dr_mp3_,stb_vorbis_" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
     set_tests_properties(feature_isolation.audio_formats PROPERTIES LABELS feature)
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
+endif()
+
+if(TARGET imlui_feature_terminal)
+    add_subdirectory(terminal)
 endif()
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any

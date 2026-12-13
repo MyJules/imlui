@@ -62,7 +62,10 @@ void readFontLikeImGui(std::span<const std::byte> bytes) {
     // the glyphs found are all it ever reaches (glyph 0 included, as a part of a composite one).
     std::vector<bool> loaded(glyphs);
     std::vector<int> found;
-    for (int codepoint = 0; codepoint <= imlui::lastCodepoint; ++codepoint) {
+    // Only these two formats map anything beyond U+FFFF, and a million lookups more would slow every other input.
+    const int format = font.data[font.index_map + 1];
+    const int last = format == 12 || format == 13 ? imlui::lastCodepoint : 0xFFFF;
+    for (int codepoint = 0; codepoint <= last; ++codepoint) {
         const int glyph = stbtt_FindGlyphIndex(&font, codepoint);
         if (glyph < 0 || glyph >= font.numGlyphs) std::abort();
         if (glyph == 0 || loaded[static_cast<std::size_t>(glyph)]) continue;

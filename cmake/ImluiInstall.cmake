@@ -61,7 +61,7 @@ if(TARGET imlui_rc)
 endif()
 
 # ------------------------------------------------------------------ vendored libraries and their headers
-install(TARGETS imlui_ext_lua imlui_ext_imgui SDL3-static SDL3_Headers imlui_ext_spdlog imlui_ext_stb_image
+install(TARGETS imlui_ext_lua imlui_ext_imgui imlui_ext_imgui_sdl SDL3-static SDL3_Headers imlui_ext_spdlog imlui_ext_stb_image
                 imlui_ext_zstd imlui_ext_stb_image_write imlui_ext_miniaudio
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui

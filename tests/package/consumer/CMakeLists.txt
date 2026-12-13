@@ -126,6 +126,12 @@ target_link_libraries(consumer_fluent PRIVATE imlui::imlui)
 target_compile_definitions(consumer_fluent PRIVATE CONSUMER_FLUENT_ONLY=1)
 imlui_set_skins(consumer_fluent fluent)
 
+# The same app for the terminal (on desktops): the backend, with its skin, which is built on one the app doesn't choose.
+if(NOT ANDROID AND NOT EMSCRIPTEN)
+    imlui_add_app(consumer_terminal main.cpp SKINS terminal FEATURES terminal)
+    imlui_add_resources(consumer_terminal src/resources/resources.lua NAME consumer)
+endif()
+
 # The app's own skin, in its own folder: one line (the module plain.skin and the entry ::plain::linkedSkin are inferred
 # from the name), built on the Material skin it derives from (BASE: linked, and its feature looks inherited), drawing
 # with Material's icon pack.

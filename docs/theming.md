@@ -1231,9 +1231,8 @@ below U+10000, see [Adding an icon pack](extending.md#adding-an-icon-pack)). The
 `table`, `tag`, `text_bold`, `text_bullet_list_ltr`, `text_italic`, `text_underline`, `thumb_dislike`, `thumb_like`,
 `timer`, `translate`, `warning`, `weather_moon`, `weather_sunny`, `wifi_1`, `window_console`, `wrench`, `zoom_in`,
 `zoom_out`.
-The font is a subset of Fluent's (2.9 MB, every icon at every size), re-encoded into the Private Use Area from U+E000
-(Fluent's own code points reach past U+FFFF, which ImGui's 16-bit characters can't): `tools/fonts/subset_fluent_icons.py`
-makes it from the upstream font, the Fluent skin's `iconNames()` and `tools/fonts/fluent_icons.txt` (see
+The font is a subset of Fluent's (2.9 MB, every icon at every size), re-encoded into the Private Use Area from U+E000:
+`tools/fonts/subset_fluent_icons.py` makes it from the upstream font, the Fluent skin's `iconNames()` and `tools/fonts/fluent_icons.txt` (see
 [Development](development.md#resource-tools)).
 
 Icon props: `icon` on `Button`, `IconButton`, `Chip`, `ListItem`, `NavigationItem`, `MenuItem`, `Tab`, `Dialog`;

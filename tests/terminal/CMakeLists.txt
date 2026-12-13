@@ -1,0 +1,94 @@
+# The terminal: its backend (src/imlui/features/terminal/) and its skin (src/imlui/skin/terminal/), docs/terminal.md.
+include(GoogleTest)
+
+# ---- a small app: in the terminal alone, and with both backends (`--backend window`, `--backend terminal`)
+function(imlui_terminal_demo name)
+    imlui_add_app(${name} app/main.cpp ${ARGN})
+    imlui_set_warnings(${name})
+    imlui_set_hardening(${name})
+    imlui_add_resources(${name} app/resources.lua NAME terminal_demo)
+endfunction()
+imlui_terminal_demo(imlui_terminal_demo SKINS terminal FEATURES terminal)
+imlui_terminal_demo(imlui_both_demo SKINS material terminal FEATURES window terminal)
+imlui_terminal_demo(imlui_terminal_fluent_demo SKINS fluent FEATURES terminal) # without the terminal's own skin
+
+# ---- the app without a terminal: the pictures and the skin's tests
+add_library(imlui_terminal_harness STATIC)
+target_sources(imlui_terminal_harness PUBLIC FILE_SET CXX_MODULES FILES harness/host.cppm harness/dump.cppm)
+target_link_libraries(imlui_terminal_harness PUBLIC imlui_testing imlui_feature_terminal)
+imlui_set_warnings(imlui_terminal_harness)
+
+add_executable(imlui_terminal_dump harness/dump_main.cpp)
+target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
+imlui_set_skins(imlui_terminal_dump terminal)
+imlui_set_features(imlui_terminal_dump terminal)
+imlui_set_warnings(imlui_terminal_dump)
+target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+
+# A test program of the backend's modules: <name> <source> <skin or none>
+function(imlui_terminal_test name source skin)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE imlui_feature_terminal imlui_testing ext::imgui ext::gtest_main)
+    imlui_set_skins(${name} ${skin})
+    imlui_set_features(${name} terminal)
+    imlui_set_warnings(${name})
+endfunction()
+
+imlui_terminal_test(imlui_terminal_cells_tests cells_test.cpp material)
+gtest_discover_tests(imlui_terminal_cells_tests DISCOVERY_MODE PRE_TEST)
+
+# The skin, through the app's pages.
+imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal)
+target_link_libraries(imlui_terminal_skin_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
+
+# The app's UI tests, as an app has them: the same files in both backends. SNAPSHOTS: also where a build without source
+# folders (clang-ship) runs them.
+add_executable(imlui_terminal_ui_tests ui/main.cpp)
+imlui_set_warnings(imlui_terminal_ui_tests)
+imlui_set_hardening(imlui_terminal_ui_tests)
+imlui_add_resources(imlui_terminal_ui_tests app/resources.lua NAME terminal_demo)
+imlui_add_resources(imlui_terminal_ui_tests ui/tests/resources.lua NAME terminal_ui_tests)
+imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS terminal window
+                   SNAPSHOTS ui/tests/__snapshots__ LUA_DEFINITIONS NONE)
+
+# The terminal's input and output.
+imlui_terminal_test(imlui_terminal_io_tests io_test.cpp material)
+if(WIN32) # a Screen for real: a program of its own, which the tests run in a pseudo console, and the demos
+    add_library(imlui_terminal_test_console STATIC)
+    target_sources(imlui_terminal_test_console PUBLIC FILE_SET CXX_MODULES FILES pseudo_console.cppm)
+    target_compile_features(imlui_terminal_test_console PUBLIC cxx_std_23)
+    set_target_properties(imlui_terminal_test_console PROPERTIES CXX_MODULE_STD ON)
+    imlui_set_warnings(imlui_terminal_test_console)
+    imlui_set_hardening(imlui_terminal_test_console)
+    add_executable(imlui_terminal_screen_child screen_child.cpp)
+    target_link_libraries(imlui_terminal_screen_child PRIVATE imlui_feature_terminal imlui_terminal_test_console)
+    imlui_set_skins(imlui_terminal_screen_child none)
+    imlui_set_warnings(imlui_terminal_screen_child)
+    target_link_libraries(imlui_terminal_io_tests PRIVATE imlui_terminal_test_console)
+    add_dependencies(imlui_terminal_io_tests imlui_terminal_screen_child imlui_terminal_demo imlui_both_demo
+                     imlui_terminal_fluent_demo)
+    target_compile_definitions(imlui_terminal_io_tests
+        PRIVATE IMLUI_TERMINAL_SCREEN_CHILD="$<TARGET_FILE:imlui_terminal_screen_child>"
+                IMLUI_TERMINAL_DEMO="$<TARGET_FILE:imlui_terminal_demo>" IMLUI_BOTH_DEMO="$<TARGET_FILE:imlui_both_demo>"
+                IMLUI_TERMINAL_FLUENT_DEMO="$<TARGET_FILE:imlui_terminal_fluent_demo>")
+endif()
+gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST)
+
+# The other way around too: a program for the terminal alone has none of SDL, of the GPU renderers, or of ImGui's
+# backends for them; the one with both, the check's control, has them.
+if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
+    set(map_option "/MAP:")
+else()
+    set(map_option "-Map=")
+endif()
+foreach(program imlui_terminal_demo imlui_both_demo)
+    target_link_options(${program} PRIVATE "LINKER:${map_option}${CMAKE_CURRENT_BINARY_DIR}/${program}.map")
+endforeach()
+foreach(pattern SDL_ ImGui_ImplSDL SdlWindow)
+    add_test(NAME terminal.link_map.${pattern}
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_terminal_demo.map
+                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_both_demo.map -DPATTERNS=${pattern}
+                     -P ${PROJECT_SOURCE_DIR}/tests/link_map_check.cmake)
+endforeach()

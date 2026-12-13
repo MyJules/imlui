@@ -1379,6 +1379,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 |---|---|
 | `IMLUI_EXIT_AFTER_FRAMES=n` | Quit after `n` rendered frames, with exit code 1 when a script error was reported (`EngineConfig::exitAfterFrames`, read by `defaultConfig`). For smoke runs. |
 | `IMLUI_DEV_PATHS=0` | Ignore the source folders compiled into a dev build's embedded packages (`ResourcePackage::sourceDir`): run from the embedded data and the files next to the executable, like a release build. Packages that aren't embedded (`IMLUI_EMBED_RESOURCES=OFF`) still mount their folder, their only copy. |
+| `IMLUI_BACKEND=<name>` | Start in the [backend](features.md#backends) `<name>` (`window`, `terminal`), of those the program links (`EngineConfig::backend`, read by `defaultConfig`, like the option `--backend <name>`, which wins) |
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
@@ -1956,6 +1957,10 @@ from their `ImTextureData`'s CPU pixels (headless, nothing uploads them, so noth
 `HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created, and applies
 its update rects to it, as a GPU would hold it (an image cache atlas page's buffer holds only the rects being
 uploaded). The rasterizer is `imlui.testing.rasterizer`.
+
+**In the terminal** the frame is text instead: `--backend terminal` picks the linked backend, whose
+`platform::CharacterScreen` gives the harness the cell font and the size, and reads each captured frame's cells
+(`TextFrame`). `check(...)` then compares text files, and `text(...)` is what `t:screen` returns.
 
 **Watch mode.** The runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
 the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an

@@ -22,6 +22,10 @@ else()
     set(platform platform/other.cpp)
 endif()
 target_sources(imlui_feature_notifications_core PRIVATE ${platform})
+# SDL: Android's activity and JNI environment, Linux's loading of libdbus.
+if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(imlui_feature_notifications_core PRIVATE ext::sdl3)
+endif()
 # Windows' toasts are WinRT (runtimeobject); the registry (advapi32) for the app's AppUserModelID.
 if(WIN32)
     target_link_libraries(imlui_feature_notifications_core PRIVATE runtimeobject advapi32)

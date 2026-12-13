@@ -10,13 +10,13 @@ import std;
 import imgui;
 import imlui.platform.gpu_texture_uploads;
 import imlui.platform.memory;
-import imlui.platform.window;
+import imlui.platform.sdl_window;
 import imlui.test.gpu_device;
 
 using imlui::platform::GpuTextureUploader;
 using imlui::platform::GpuTextureUploads;
 using imlui::platform::GraphicsApi;
-using imlui::platform::Window;
+using Window = imlui::platform::SdlWindow;
 
 namespace {
 

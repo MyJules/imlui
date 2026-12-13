@@ -36,8 +36,10 @@ import imlui.app.engine;
 import imlui.log;
 import imlui.lua.design_table;
 import imlui.lua.errors;
+import imlui.features.linked;
 import imlui.platform.graphics_api;
 import imlui.platform.process;
+import imlui.platform.window;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
@@ -57,7 +59,10 @@ import imlui.types.type_info;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.skin.linked;
+import imlui.skin.registry;
 import imlui.theme.linked_icons;
+import imlui.theme.theme;
+import imlui.theme.theme_for;
 
 export namespace imlui::testing {
 
@@ -66,8 +71,13 @@ struct UiTestsConfig {
     std::vector<ResourcePackage> app;    ///< the app's files (`imlui::embedded::<app>::packages()`, app:/...)
     std::vector<ResourcePackage> tests;  ///< the test scripts (test:/..., their files ending in `_test.lua`)
     std::string entry = "app:/main.lua"; ///< the app's main script, which returns the root element
-    float width = 1280.0f;               ///< the display size in pixels (the dp scale is 1)
-    float height = 800.0f;
+    /// What the app runs in, of the backends the program links (`--backend <name>`). Empty: the first one, as the app
+    /// starts. In `terminal` a test sees the app as its users do there: in the terminal's cells and its skin, its frames
+    /// text (t:screen, t:snapshot).
+    std::string backend;
+    /// The display size (the dp scale is 1), in pixels, or in the terminal's cells. 0: 1280 x 800, or 80 x 24 cells.
+    float width = 0.0f;
+    float height = 0.0f;
     /// The platform the app is loaded as (`--platform <name>`): `ui.platform` is set to it before the app's entry
     /// script runs, so the app builds that platform's UI. Empty: the build's own (`native.platform()`).
     std::string platform;
@@ -114,7 +124,7 @@ struct UiTestsConfig {
 };
 
 /// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
-/// `--size <width>x<height>` (or `--size=...`), `--platform <name>` (or `--platform=<name>`),
+/// `--size <width>x<height>` (or `--size=...`), `--backend <name>` (or `--backend=<name>`), `--platform <name>` (or `--platform=<name>`),
 /// `--language <tag>` (or `--language=<tag>`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
 /// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`), `--max-wait <ms>` (or `--max-wait=<ms>`),
 /// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
@@ -215,6 +225,8 @@ private:
     [[nodiscard]] std::vector<Test> discover();
     [[nodiscard]] Outcome runTest(const Test& test);
     /// The settings of `test`'s screenshots (Snapshots): the folders from the config, the test's file and name.
+    /// The screen of the backend the tests run in, when it shows characters; null: a window.
+    [[nodiscard]] const platform::CharacterScreen* characterScreen() const;
     [[nodiscard]] Snapshots::Settings snapshotSettings(const Test& test) const;
     /// Runs `tests` in a window (UiTestsConfig::watch), printing as run() does. Returns run()'s exit code.
     [[nodiscard]] int runWatched(const std::vector<Test>& tests);
@@ -277,14 +289,17 @@ constexpr std::array<std::string_view, 6> platformNames{"windows", "macos", "lin
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
-           "                  [--platform <name>] [--language <tag>]\n"
+           "                  [--backend <name>] [--platform <name>] [--language <tag>]\n"
            "                  [--snapshots <dir>] [--update-snapshots]\n"
            "                  [--watch [--slow <ms>] [--max-wait <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
-           "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
+           "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp;\n"
+           "                       in the terminal, in its cells (default 80x24)\n"
            "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
+           "  --backend <name>     run the app in a window or in the terminal (window, terminal; default: the first\n"
+           "                       the program links)\n"
            "  --platform <name>    load the app as windows, macos, linux, android or ios (ui.platform; default:\n"
            "                       the build's own)\n"
            "  --language <tag>     load the app in that language, as setLanguage(tag) (default: en)\n"
@@ -564,6 +579,14 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (n < 1) config.usageError = "--repeat needs a number of runs >= 1";
             config.repeatCount = std::max(n, 1);
             repeatGiven = true;
+        } else if (auto backend = optionValue(args, i, "--backend", missing)) {
+            const auto links = [](const platform::Backend& b) { return std::string{b.name}; };
+            if (missing || backend->empty() || !linkedBackend(*backend))
+                config.usageError = std::format("--backend needs one this program links: {}",
+                                                linkedBackends() | std::views::transform(links) |
+                                                    std::views::join_with(std::string{", "}) |
+                                                    std::ranges::to<std::string>());
+            config.backend = std::move(*backend);
         } else if (auto name = optionValue(args, i, "--platform", missing)) {
             if (missing || std::ranges::find(platformNames, std::string_view{*name}) == platformNames.end())
                 config.usageError = "--platform needs one of windows, macos, linux, android, ios, web";
@@ -585,7 +608,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
                 const auto h = std::from_chars(first + x + 1, end, height);
                 if (w.ec != std::errc{} || w.ptr != first + x || h.ec != std::errc{} || h.ptr != end) width = 0;
             }
-            if (width <= 0 || height <= 0) config.usageError = "--size needs <width>x<height> in pixels, e.g. 1280x800";
+            if (width <= 0 || height <= 0) config.usageError = "--size needs <width>x<height>, e.g. 1280x800";
             config.width = static_cast<float>(width);
             config.height = static_cast<float>(height);
         } else {
@@ -601,10 +624,23 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
                                         : stepGiven    ? "--step"
                                                        : "--no-pause"} +
                             " needs --watch";
+    if (const platform::Backend* backend = linkedBackend(config.backend);
+        config.usageError.empty() && config.watch && backend && backend->characters)
+        config.usageError = "--watch shows the tests in a window: --backend window, in a program that links it";
     return config;
 }
 
-UiTests::UiTests(UiTestsConfig config) : m_config{std::move(config)} {}
+UiTests::UiTests(UiTestsConfig config) : m_config{std::move(config)} {
+    if (m_config.width > 0.0f && m_config.height > 0.0f) return;
+    const platform::CharacterScreen* characters = characterScreen();
+    m_config.width = characters ? static_cast<float>(characters->columns) : 1280.0f;
+    m_config.height = characters ? static_cast<float>(characters->rows) : 800.0f;
+}
+
+const platform::CharacterScreen* UiTests::characterScreen() const {
+    const platform::Backend* backend = linkedBackend(m_config.backend);
+    return backend ? backend->characters : nullptr;
+}
 
 std::vector<UiTests::Test> UiTests::discover() {
     // Only the file a test id names, when the filter is one: each CTest runs its test by id.
@@ -672,6 +708,7 @@ Snapshots::Settings UiTests::snapshotSettings(const Test& test) const {
     settings.testFile = test.file.substr(testRoot.size());
     settings.testName = test.name;
     settings.taken = m_snapshotsTaken;
+    settings.characters = characterScreen() != nullptr;
     return settings;
 }
 
@@ -686,20 +723,41 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     // t:snapshot's side (imlui.testing.snapshots): the frame it asks for is drawn on the CPU right after its Render.
     const auto snapshots = std::make_shared<Snapshots>(snapshotSettings(test));
     HeadlessFrame* frame = nullptr;
+    const platform::CharacterScreen* characters = characterScreen();
+    const auto takeCharacters = [&] {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        TextFrame text{.columns = static_cast<int>(display.x / characters->cellWidth),
+                       .rows = static_cast<int>(display.y / characters->cellHeight),
+                       .cellWidth = characters->cellWidth,
+                       .cellHeight = characters->cellHeight,
+                       .cells = {}};
+        text.cells = characters->cells(text.columns, text.rows);
+        snapshots->captured(std::move(text));
+    };
     HeadlessFrame h{{
-        .width = m_config.width,
-        .height = m_config.height,
+        .width = m_config.width * (characters ? characters->cellWidth : 1.0f),
+        .height = m_config.height * (characters ? characters->cellHeight : 1.0f),
         .builtins = true,
         .storageDir = storage.path(),
         .rootWindow = false, // the app's root opens its own window, as in the Engine
         .overlays = true,
         .afterRender =
             [&] {
-                if (frame && snapshots->wantsCapture())
+                if (!frame || !snapshots->wantsCapture()) return;
+                if (characters)
+                    takeCharacters();
+                else
                     snapshots->captured(rasterize(*ImGui::GetDrawData(), frame->textures()));
             },
     }};
     frame = &h;
+    const platform::Backend* backend = linkedBackend(m_config.backend);
+    if (characters) { // as the Engine with that backend: its fonts, and its skin when the program links it
+        characters->useFonts();
+        if (const std::string design{backend->design}; hasDesign(design)) setDefaultDesign(design);
+        setTheme(defaultTheme());
+        applyPendingTheme();
+    }
     for (const auto& registrar : m_registrars)
         registrar(h.types());
     // t:expectError's side (imlui.testing.expected_errors), fresh for every test.
@@ -729,6 +787,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     if (!m_config.platform.empty())
         if (std::string error = h.run(std::format("ui.platform = {}", quote(m_config.platform))); !error.empty())
             return fail("setting the platform: " + error);
+    if (characters)
+        if (std::string error = h.run("ui.inTerminal = true"); !error.empty())
+            return fail("setting the backend: " + error);
     if (!m_config.language.empty())
         if (std::string error = h.run(std::format("ui.native.setLanguageChoice({}, true)", quote(m_config.language))); !error.empty())
             return fail("setting the language: " + error);
@@ -960,6 +1021,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         mountPackages(engineConfig.resources, m_config.app);
         mountPackages(engineConfig.resources, m_config.tests);
         engineConfig.entry = std::string{watchEntry};
+        engineConfig.backend = m_config.backend;
         engineConfig.window.title = "UI tests";
         engineConfig.hotReload = false;
         engineConfig.keepState = false; // each test starts from the app's initial state, not the last test's

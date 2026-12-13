@@ -1,0 +1,107 @@
+# In a terminal
+
+An imlui app can run in the terminal it was started in: the same Lua, the same elements, drawn in characters. The
+keyboard and the mouse work, a saved script reloads, and the program has no SDL and no GPU code. Windows, Linux and
+macOS.
+
+- [Making one](#making-one)
+- [Keys and the mouse](#keys-and-the-mouse)
+- [Laying it out](#laying-it-out)
+- [Colors](#colors)
+- [Other skins](#other-skins)
+- [What doesn't show](#what-doesnt-show)
+- [Testing](#testing)
+- [Cells](#cells)
+
+## Making one
+
+The terminal is a [backend](features.md#backends), an optional feature, with a skin of its own. Nothing else in the app
+is different:
+
+```cmake
+imlui_add_app(my_tool main.cpp SKINS terminal FEATURES terminal)                  # the terminal alone
+imlui_add_app(my_app main.cpp SKINS material terminal FEATURES window terminal)   # both
+```
+
+An app with both starts in the first one named; `my_app --backend terminal`, `IMLUI_BACKEND=terminal` or
+`EngineConfig::backend` picks the other. A script that names no `design` gets each backend's own look.
+
+Log lines wait until the app quits, as they would break the picture; a file gets them at once (`imlui::log::addFileSink`).
+
+## Keys and the mouse
+
+Tab and the arrows move the focus, Space and Enter press, Esc closes a menu or a dialog. The mouse clicks, drags and
+scrolls in terminals that report it (nearly all do). The terminal's own text selection then needs Shift held.
+
+**The app's keys are the app's**: nothing is bound by itself, so give it a way out, and say so on the screen:
+
+```lua
+shortcut("Ctrl+Q", closeWindow)
+```
+
+Ctrl+C is a key too. It copies in a text field or from a selected `Text`, and runs the app's own `shortcut("Ctrl+C", ...)`.
+Where nothing takes it, it closes the app, as it ends any program in a terminal: an app whose script has an error can be
+left that way as well.
+
+A few combinations never arrive, as a terminal sends the same bytes for both: Ctrl+I is Tab, Ctrl+M is Enter. Others are
+the terminal's own (Ctrl+Shift+C).
+
+## Laying it out
+
+A character is 8 x 16 dp, so a terminal of 80 x 24 is 640 x 384 dp. Sizes and spacings in multiples of those land on
+whole characters; others are rounded to them. The design's own spacing is 16: two columns, or one row.
+
+- Leave the height of rows and controls to the design. A `ListView` with `itemHeight = 16` (a row of text) draws
+  Material's 56 dp rows over each other in a window.
+- A terminal can be any size, and 80 x 24 is common. `sizeClass()` is `"compact"` below 75 columns, as on a phone, so
+  [responsive layouts](lua-api.md#window-size-and-adaptive-layouts) work here too; put what may not fit in a `ScrollView`.
+- `inTerminal` is `true` here, for what should differ: `padding = inTerminal and 0 or 24`.
+
+## Colors
+
+The theme's colors show as they are in terminals with all 16 million, which most have. Others get the nearest of their
+256 or 16; a text whose color would come out as its background's is black or white instead.
+
+How many there are comes from what the terminal says (`COLORTERM`, `TERM_PROGRAM`, `TERM`; the Windows console has all).
+Where that is wrong, `IMLUI_TERMINAL_COLORS` decides: `16`, `256` or `true`.
+
+## Other skins
+
+Material or Fluent draw in a terminal too, when the theme names them or the program links no `terminal` skin (which
+logs a warning), but roughly: they measure in dp, so their controls start and end inside characters. Outlines, circles
+and radio buttons' rings, thinner than a character, don't show, and buttons have ragged edges.
+
+The `terminal` skin works in a window as well (`theme { design = "terminal" }`), with a monospaced font; lines meet only
+when the font's characters are exactly half as wide as they are high.
+
+## What doesn't show
+
+- An image is a flat gray area. A Canvas and a Plot show their fills, not their thin lines.
+- A slider's value label. Some less used controls (the optional features' calendar, color picker and tables among them)
+  look like Material's, drawn in characters.
+- Icons are drawn with the terminal font's own characters, which not every font has.
+- An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
+- A file dialog has no window to belong to. `audio` and `filedialogs` bring SDL into the program.
+- Copying uses the terminal's own sequence (OSC 52), which some turn off. Pasting is the terminal's.
+
+## Testing
+
+The app's [UI tests](ui-tests.md#in-the-terminal) run in the terminal's characters too, without a terminal, and can look
+at the screen as text.
+
+## Cells
+
+For work on the backend and its skin. How the parts fit together: [Architecture](architecture.md#backends).
+
+- A cell is 8 x 16 dp at scale 1, zoom 1. Everything the skin lays out starts and ends on cell edges: widths are
+  multiples of 8, heights multiples of 16.
+- All text is one size: every text style is 16 px high, weight by style (bold titles).
+- The skin draws lines, boxes and marks as characters (`┌─┐│└┘`, `[x]`, `▏`, ...) through imlui's text drawing. Thin
+  strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
+- A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
+  over the background and the character's color.
+
+The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
+`imlui_both_demo`) with its UI tests, and the same app without a terminal:
+`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints its settled
+frame as text after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.

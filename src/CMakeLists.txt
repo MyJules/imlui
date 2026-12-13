@@ -130,12 +130,11 @@ target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
 # file").
 find_package(Threads REQUIRED)
 target_link_libraries(imlui_core PUBLIC Threads::Threads)
-# imlui.platform.window colors the title bar through DWM (DwmSetWindowAttribute) and subclasses the window
-# (SetWindowSubclass, comctl32); imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32);
-# imlui.platform.system_fonts asks for the font folder (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32);
+# imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32); imlui.platform.system_fonts and
+# imlui.platform.os_services ask for the OS's folders (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32);
 # imlui.platform.permissions reads the privacy settings (RegGetValueW, advapi32).
 if(WIN32)
-    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32)
+    target_link_libraries(imlui_core PRIVATE shell32 ole32 advapi32)
 endif()
 # The browser's side of the wrappers (imlui.platform.clipboard, pref_path, drop_events; the file dialogs' is the
 # filedialogs feature's, features/filedialogs/web): linked by whatever links imlui.
@@ -146,9 +145,10 @@ if(EMSCRIPTEN)
     set_property(TARGET imlui_core APPEND PROPERTY INTERFACE_LINK_DEPENDS
                  ${web_dir}/imlui.lib.js ${web_dir}/imlui.pre.js)
 endif()
-# imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid).
+# imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid), through SDL's activity and JNI
+# environment, as the permissions and the dynamic colors do.
 if(ANDROID)
-    target_link_libraries(imlui_core PRIVATE android)
+    target_link_libraries(imlui_core PRIVATE android ext::sdl3)
 endif()
 target_compile_features(imlui_core PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_core)

@@ -491,6 +491,8 @@ void ScrollView::render(Frame& frame) {
         wheelZoom(frame);
     }
     ImGui::EndChild();
+    if (widgets::focusVisible())
+        skin().scrollFocus(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 }
 
 void ScrollView::pinch() {
