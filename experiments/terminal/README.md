@@ -1,22 +1,39 @@
 # imlui in a terminal (proof of concept)
 
-The same Lua app, drawn in a terminal: a skin that measures and draws in character cells, and a host that turns ImGui's
-draw data into a grid of cells and the terminal's bytes into ImGui input. Not part of the library; nothing in `src/`
-knows about it. Built with `-DIMLUI_TERMINAL_POC=ON`.
+The same Lua app, drawn in a terminal: a [backend](../../docs/features.md#backends) that turns ImGui's draw data into a
+grid of character cells and the terminal's bytes into ImGui input, and a skin that measures and draws in cells. Built
+with `-DIMLUI_TERMINAL_POC=ON`, on Windows, Linux and macOS.
+
+```powershell
+cmake --preset clang-debug -DIMLUI_TERMINAL_POC=ON
+cmake --build build/clang-debug --target imlui_terminal_demo imlui_both_demo
+build/clang-debug/bin/imlui_terminal_demo                   # the app in this terminal, with no SDL in the program
+build/clang-debug/bin/imlui_both_demo                       # the same app in a window...
+build/clang-debug/bin/imlui_both_demo --backend terminal    # ...or in this terminal
+```
+
+Tab and the arrows move, Space and Enter press, F2 to F4 change the page, the mouse works, Ctrl+Q quits (Ctrl+C too,
+outside a text field, where it copies).
+
+An app of yours needs the option on and `SKINS terminal FEATURES terminal` in its `imlui_add_app`. Nothing else in it
+changes.
 
 | File | Part |
 |---|---|
-| `cells.cppm` | `Cell`, `Grid`, the size of a cell (8 x 16 dp) |
-| `cell_font.cppm` | an `ImFontLoader` whose every glyph is one or two cells wide, for every face |
-| `cell_renderer.cppm` | ImGui's draw data -> `Grid` |
-| `screen.cppm` | the terminal: raw mode, size, `Grid` -> escape sequences (what changed only), restored on exit |
-| `input.cppm` | the terminal's bytes -> key, text, mouse, paste events -> ImGui |
-| `skin/` | the `terminal` skin |
-| `tests/io_test.cpp` | `imlui_terminal_io_tests`: the escape sequences, the parser, the events in ImGui; on Windows a real `Screen` and the demo in a pseudo console |
-| `dump.cppm` | for pictures without a terminal: a script of input, a `Grid` as a colored HTML page |
-| `host.cppm`, `main.cpp`, `app/` | the frame loop on `imlui.testing.headless_frame`, and the demo app |
+| `backend/` | the `terminal` feature |
+| `backend/feature.cppm` | its entry: the name, the window, the design it draws with |
+| `backend/terminal_window.cppm` | `TerminalWindow`, the Engine's window: a frame's begin, draw and present, the wait for input |
+| `backend/cells.cppm` | `Cell`, `Grid`, the size of a cell (8 x 16 dp) |
+| `backend/cell_font.cppm` | an `ImFontLoader` whose every glyph is one or two cells wide, for every face |
+| `backend/cell_renderer.cppm` | ImGui's draw data -> `Grid` |
+| `backend/screen.cppm` | the terminal: raw mode, size, `Grid` -> escape sequences (what changed only), restored on exit |
+| `backend/input.cppm` | the terminal's bytes -> key, text, mouse, paste events -> ImGui |
+| `skin/` | the `terminal` skin, on Material's |
+| `app/` | the demo app |
+| `harness/` | an app drawn into a `Grid` without a terminal, a script of input, a `Grid` as a page in colors |
+| `tests/` | the cells, the input and output (on Windows with a real `Screen` and the demos in a pseudo console), the skin, and that a program for the terminal alone has none of SDL |
 
-`imlui_terminal_demo --dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints one
+`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints the demo's
 settled frame as text, after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
 
 ## Rules
@@ -28,3 +45,14 @@ settled frame as text, after the steps of `--play` (`terminal::play()` lists the
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
+
+## Limits
+
+- An emoji beyond U+FFFF shows as `�`: ImGui is built with 16-bit characters.
+- An image is a flat gray area. A Canvas shows its fills, not its thin lines.
+- Icons are drawn with the terminal font's characters, which not every font has.
+- The focus of a `ListView` itself and a slider's value label aren't drawn. Some less used controls still look like
+  Material's, drawn in cells.
+- `audio` and `filedialogs` bring SDL into the program. A file dialog has no window to belong to.
+- Copying uses the terminal's own sequence (OSC 52), which some terminals turn off. Pasting is the terminal's.
+- It isn't part of an installed imlui, and not for Android or a browser.

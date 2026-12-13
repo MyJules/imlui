@@ -11,6 +11,7 @@ import std;
 import imlui;
 import imlui.platform.process;
 import imlui.testing;
+import imlui.theme.theme_for;
 
 using namespace imlui;
 
@@ -71,6 +72,15 @@ TEST(FluentOnlyTest, FluentIsTheOnlyDesignAndTheDefault) {
     EXPECT_EQ(theme().design, "fluent");
     EXPECT_EQ(skin().name(), "fluent");
     luaui::clearErrors();
+}
+
+// An app that sets no theme has its design's own colors, not Theme{}'s, which are Material's.
+TEST(FluentOnlyTest, AnAppWithNoThemeHasFluentsColors) {
+    const Theme own = themeFor("fluent", true);
+    const Theme unset = defaultTheme();
+    EXPECT_EQ(unset.design, "fluent");
+    EXPECT_EQ(unset.seed, own.seed);
+    if (!unset.contrast) EXPECT_EQ(unset.scheme.primary, own.scheme.primary); // not with the OS in high contrast
 }
 
 // The harness's files (the library's packages and the linked add-ons') and defaultConfig()'s have Fluent's font and

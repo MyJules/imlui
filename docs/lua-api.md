@@ -964,7 +964,7 @@ isPlatform("windows", "linux") and BigMenuBar { ... } or nil
 ## Command line
 
 The program's arguments, for the script: a page to open, a file to show, a mode for a tool. imlui takes its own out
-first (the script's path, `--lua-defs`, `--screenshot`, `--screenshot-after`: [Command line](getting-started.md#command-line));
+first (the script's path, `--lua-defs`, `--screenshot`, `--screenshot-after`, `--backend`: [Command line](getting-started.md#command-line));
 **everything after `--`** is the script's, imlui's option names included.
 
 | Name | Description |

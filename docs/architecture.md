@@ -19,7 +19,7 @@ flowchart TD
     C --> W
     W --> TH["Theme<br/>imlui.theme.*, imlui.color.*"]
     W --> I["Dear ImGui 1.93<br/>(import imgui)"]
-    I --> G["SDL3 + OpenGL 3.3 or SDL_GPU<br/>imlui.platform.window"]
+    I --> G["SDL3 + OpenGL 3.3 or SDL_GPU<br/>imlui.platform.sdl_window"]
     E["Engine<br/>imlui.app.engine"] -.owns.-> G
     E -.runs.-> S
     E -.drives.-> R
@@ -38,7 +38,7 @@ flowchart TD
 | **Skin** | `imlui.skin`. A `Skin` draws and measures each control. The theme's `design` picks it by name. The base class is abstract and draws nothing; every skin is an add-on a program links when its build chooses it: `MaterialSkin` (`imlui_skin_material`), `FluentSkin` (`imlui_skin_fluent`) and an app's own, often derived from one of them. See [Skins](#skins). |
 | **Control toolkit** | `imlui.widgets`, `imlui.draw`, `imlui.text`: what every skin's controls share, with no look of their own: the behaviour of a field, a slider's keys, a modal's window, a card's window, the drawing primitives and the text. The Material controls built on them (`md::`) are the Material skin's, in `imlui.skin.material.*`. |
 | **Resources** | `imlui.resources`. Every file the engine and scripts load (Lua, fonts, data) is a resource named `prefix:/path`, served by stacked mounts. See [Resources](#resources). |
-| **ImGui / platform** | Dear ImGui with the SDL3 platform backend and a renderer backend, behind the `imgui` and `imlui.platform.window` modules. SDL3 handles window, input and events. Rendering is OpenGL 3.3 core or SDL_GPU (Direct3D 12, Vulkan, Metal), as the root's `renderer` prop asks (see [Renderers](#renderers)). |
+| **ImGui / platform** | Dear ImGui with the SDL3 platform backend and a renderer backend, behind the `imgui` and `imlui.platform.window` modules, in the `window` feature ([Backends](#backends)). SDL3 handles window, input and events. Rendering is OpenGL 3.3 core or SDL_GPU (Direct3D 12, Vulkan, Metal), as the root's `renderer` prop asks (see [Renderers](#renderers)). |
 
 ### The DSL's files
 
@@ -2811,6 +2811,30 @@ every drawing check, puts a sample of its elements (`LinkedFeature::sampleElemen
 `FeatureLooks` check notes per skin and feature where the look comes from (own, inherited from X, neutral);
 `imlui_add_skin_tests(... REQUIRE_OWN <feature>...)` makes any but own fail.
 
+### Backends
+
+What shows the app is behind `platform::Window` (`imlui.platform.window`), an interface in the core: the size and the
+scale, the events and the wait for them, a frame's begin, draw and present, the title, the theme. The Engine makes the
+one the program links and knows no other. The core itself has no SDL.
+
+- **A backend is a feature** declared with `BACKEND` (`imlui_feature(window BACKEND ...)`). Its entry is a
+  `platform::Backend` (`linkedBackend` rather than `linkedFeature`): its name, what makes its window, and the design it
+  draws with unless the theme names one that is linked (the terminal's: `terminal`).
+- **A program's backends** are its `FEATURES` that are backends, `window` when it names none, in the order named. The
+  build generates them as `linkedBackends()` (`imlui.features.linked`), apart from `linkedFeatures()`: a backend has no
+  Lua names, and `features()` doesn't list it. A program with `SKINS none` draws no UI and gets none.
+- **`window`** (`src/imlui/features/window/`) is `platform::SdlWindow` (`imlui.platform.sdl_window`), with the
+  renderers, the window's icon and hit test, the drops and the on-screen keyboard. What these sections say about the
+  window is about it.
+- **What the core asks the OS** outside a window (the clipboard, the app's folder, the languages, the dates, dark mode)
+  goes through `imlui.platform.os_services`: the backend sets what it has (`SdlWindow` sets SDL's), and the core's own
+  desktop code answers the rest.
+- **`terminal`** (`experiments/terminal/`, a proof of concept) implements the same interface with no GPU: it reads
+  ImGui's draw data as a grid of characters. Its [README](../experiments/terminal/README.md) says how.
+
+`tests/` of the terminal checks by link maps that a program with that backend alone has nothing of SDL, the renderers
+or ImGui's backends for them.
+
 ## Repository layout
 
 imlui is a library repository. Apps live in their own repositories and add it with `add_subdirectory` (a git
@@ -2906,7 +2930,9 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`, and `AllocationLimit`, the most bytes an allocation of a decode may have; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`). The default sink is stderr; on Android, logcat (tag `imlui`) |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, through `imlui.platform.window_icon`; nothing on Android, which has no window icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); `vsyncPauses` (the polls that paused vsync for a live resize, for tests); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`); `captureNextFrame(done)` reads back the next presented frame (`FrameCapture`, for `screenshot()` and `--screenshot`; asked before `open()`, it waits for the renderer) |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: what shows the app, an interface, and `platform::Backend`, which makes one (see [Backends](#backends)) |
+| `imlui.platform.os_services` | `OsServices`, `setOsServices`: what the core asks the OS outside a window (the clipboard, the app's folder, languages, dates, dark mode), from the backend or the core's own desktop code |
+| `imlui.platform.sdl_window` | `platform::SdlWindow`, the `window` backend's: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, through `imlui.platform.window_icon`; nothing on Android, which has no window icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); `vsyncPauses` (the polls that paused vsync for a live resize, for tests); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`); `captureNextFrame(done)` reads back the next presented frame (`FrameCapture`, for `screenshot()` and `--screenshot`; asked before `open()`, it waits for the renderer) |
 | `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
 | `imlui.platform.window_icon` | `WindowIcon`: the native window's icon, for `imlui.platform.window`. `SDL_SetWindowIcon`, except on Windows, where SDL leaks 3 GDI objects and 1 USER object a call (a shared icon `DestroyIcon` doesn't free) and this makes, sets (`WM_SETICON`, big and small) and destroys the `HICON` itself, and shows it again after fullscreen as SDL does for its own. An unchanged icon isn't set again |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
@@ -2936,6 +2962,10 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.drop_events` | `forwardDropEvent(event)`: SDL's drop events of the app's windows (files, or text with its lines joined) to `imlui.input.drop_input`; `followWantedDrops()`: the windows accept drops only while something wants them |
 | `imlui.platform.stack` | `stackRemaining()`: the bytes of the calling thread's stack left below the caller (Windows and Linux; nullopt elsewhere), which the renderer checks per level (`Renderer::stackReserve`) |
 | `zstd` | The zstd decompressor: `zstd::contentSize(frame)`, `zstd::decompress(frame, out)`. The tools wrap the compressor themselves (`zstd.compress`, in `tools/lib/`). |
+
+The modules above that need SDL or the GPU (`sdl_window`, `window_icon`, `render_backend`, `opengl_backend`,
+`gpu_backend`, `gpu_texture_uploads`, `pointer_events`, `text_input`, `web_keyboard`, `web_page`, `drop_events`) are in
+`src/imlui/features/window/`, the [window backend](#backends), under the same names.
 
 ### Input (`src/imlui/input/`)
 

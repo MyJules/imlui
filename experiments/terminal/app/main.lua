@@ -1,5 +1,5 @@
--- The terminal demo: an ordinary imlui app. One cell is 8 x 16 dp, so its spacings are multiples of those.
-theme { design = "terminal" }
+-- The terminal demo: an ordinary imlui app. One cell is 8 x 16 dp, so its spacings are multiples of those. It names no
+-- design: the terminal's is the terminal backend's own, and a window draws the program's first.
 
 local s = state {
     tab = 1,

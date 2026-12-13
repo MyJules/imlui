@@ -695,6 +695,13 @@ TEST(ScreenInAConsole, TheDemoStartsAndQuits) {
     EXPECT_TRUE(console.waitForOutput("\x1b[?1049l"));
 }
 
+TEST(ScreenInAConsole, AProgramWithBothBackendsPicksTheTerminal) {
+    test::PseudoConsole console{std::format("\"{}\" --backend terminal", IMLUI_BOTH_DEMO), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("imlui in a terminal")) << testing::PrintToString(console.output());
+    console.type("\x11"); // Ctrl+Q
+    EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
+}
+
 class ScreenGivesBack : public testing::TestWithParam<std::pair<const char*, const char*>> {};
 TEST_P(ScreenGivesBack, TheConsoleAsItWas) {
     const auto [way, code] = GetParam();

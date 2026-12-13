@@ -374,6 +374,9 @@ my_app --screenshot lists.png -- --page lists        # the app opens its lists p
 my_app main.lua --screenshot-after 2 --screenshot s.png
 ```
 
+`my_app --backend <name>` (or `IMLUI_BACKEND=<name>`) starts an app that links several [backends](features.md#backends) in
+that one: `--backend terminal`.
+
 `my_app --lua-defs <dir>` (or `IMLUI_LUA_DEFS=<dir>`) writes the editor definitions of the DSL and of every type the
 app registered into `<dir>` and exits, without a window. Point the Lua language server at that folder for completion
 and type checks in your scripts: see [Editor support: Lua definitions](extending.md#editor-support-lua-definitions).

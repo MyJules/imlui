@@ -46,6 +46,8 @@ public:
     /// Shows `next`: writes what changed since the last call, in one write. When the write fails, the next call sends
     /// everything.
     void present(const Grid& next);
+    /// Sends a sequence that shows nothing on the screen (a title, the clipboard). Main thread, as present().
+    void send(std::string_view sequence);
     /// Forgets what is shown: the next present() sends everything (after a resize).
     void invalidate();
     /// The bytes the user's input made, waiting up to `timeout` for the first. Empty: none came. Returns early when the
@@ -607,6 +609,13 @@ void Screen::present(const Grid& next) {
         m_state->shown = next;
     else
         m_state->shown.reset();
+}
+
+void Screen::send(std::string_view sequence) {
+#if defined(_WIN32)
+    const std::unique_lock lock{consoleMutex};
+#endif
+    if (taken) writeOut(sequence);
 }
 
 void Screen::wake() { wakeInput(); }

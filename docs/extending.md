@@ -2828,9 +2828,12 @@ imlui_add_app(my_app main.cpp SKINS material FEATURES sensors) # links notificat
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
 links; a feature with no `*.cpp` and no files, like `markdown`, has the second alone, holding the modules), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
 `imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
-`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS])` declares one
+`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS] [BACKEND])` declares one
 built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
 `imlui_feature_<name>.pak`).
+
+A feature declared with `BACKEND` is what an app is shown in: its entry is a `platform::Backend`,
+`::<name>::linkedBackend`, instead ([Backends](architecture.md#backends)).
 
 **The entry** is an `imlui::LinkedFeature` (module `imlui.features.linked`, in `import imlui;`): what the core calls,
 and only through it. Every member but `name` may be left null or empty (list them all: imlui's warning flags want

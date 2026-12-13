@@ -3,7 +3,7 @@ export module terminal.input;
 
 import std;
 import imgui;
-import imlui.platform.pointer_events;
+import imlui.platform.injected_pointer;
 import terminal.cells;
 
 export namespace terminal {

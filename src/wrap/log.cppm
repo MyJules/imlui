@@ -49,6 +49,10 @@ void write(Level level, std::string_view msg, std::string_view source = {});
 /// background on a phone). Warnings and errors are flushed as they are logged.
 void flush();
 
+/// While held, messages for stderr wait (the last 1000) and are written out when it ends: a terminal app's screen is
+/// its own, and a line over it would break its picture. A log file (addFileSink) gets them at once as always.
+void holdConsole(bool hold);
+
 template <class... A> void trace(std::format_string<A...> f, A&&... a) {
     if (enabled(Level::Trace)) write(Level::Trace, std::format(f, std::forward<A>(a)...));
 }
@@ -93,6 +97,44 @@ protected:
 };
 #endif
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+/// stderr, or while held (holdConsole) a queue for it.
+class StderrSink final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    void hold(bool on) {
+        const std::scoped_lock lock{mutex_};
+        m_held = on;
+        if (on) return;
+        for (const spdlog::details::log_msg_buffer& msg : std::exchange(m_waiting, {}))
+            m_stderr.log(msg);
+        m_stderr.flush();
+    }
+
+protected:
+    void sink_it_(const spdlog::details::log_msg& msg) override {
+        if (!m_held) {
+            m_stderr.log(msg);
+            return;
+        }
+        if (m_waiting.size() == 1000) m_waiting.pop_front();
+        m_waiting.emplace_back(msg);
+    }
+    void flush_() override { m_stderr.flush(); }
+    void set_pattern_(const std::string& pattern) override { m_stderr.set_pattern(pattern); }
+    void set_formatter_(std::unique_ptr<spdlog::formatter> formatter) override {
+        m_stderr.set_formatter(std::move(formatter));
+    }
+
+private:
+    spdlog::sinks::stderr_color_sink_mt m_stderr;
+    std::deque<spdlog::details::log_msg_buffer> m_waiting;
+    bool m_held = false;
+};
+
+/// The one the loggers share (loggers()).
+StderrSink* stderrSink = nullptr;
+#endif
+
 std::mutex loggerMutex; ///< serializes the changes of the logger (addFileSink, setLevel); writers don't take it
 
 /// Every logger that was ever current, the current one last. Adding a sink replaces the logger with a copy that has
@@ -116,7 +158,8 @@ std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
         auto lg = std::make_shared<spdlog::logger>("imlui", std::make_shared<ConsoleSink>());
         lg->set_pattern("[%n] %v");
 #else
-        auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
+        auto sink = std::make_shared<StderrSink>();
+        stderrSink = sink.get();
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
         lg->set_pattern("%^[%H:%M:%S.%e] [%n] [%l]%$ %v");
 #endif
@@ -211,5 +254,12 @@ void write(Level level, std::string_view msg, std::string_view source) {
 }
 
 void flush() { logger().flush(); }
+
+void holdConsole([[maybe_unused]] bool hold) {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    logger(); // makes the sink
+    stderrSink->hold(hold);
+#endif
+}
 
 } // namespace imlui::log

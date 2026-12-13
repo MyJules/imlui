@@ -1,0 +1,57 @@
+include(GoogleTest)
+
+# A test program of the backend's modules: <name> <source> <skin or none>
+function(imlui_terminal_test name source skin)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE imlui_feature_terminal imlui_testing ext::imgui ext::gtest_main)
+    imlui_set_skins(${name} ${skin})
+    imlui_set_features(${name} terminal)
+    imlui_set_warnings(${name})
+endfunction()
+
+imlui_terminal_test(imlui_terminal_cells_tests cells_test.cpp material)
+gtest_discover_tests(imlui_terminal_cells_tests DISCOVERY_MODE PRE_TEST)
+
+# The skin, through the demo app's pages.
+imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal)
+target_link_libraries(imlui_terminal_skin_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../app")
+gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
+
+# The terminal's input and output.
+imlui_terminal_test(imlui_terminal_io_tests io_test.cpp material)
+if(WIN32) # a Screen for real: a program of its own, which the tests run in a pseudo console, and the demos
+    add_library(imlui_terminal_test_console STATIC)
+    target_sources(imlui_terminal_test_console PUBLIC FILE_SET CXX_MODULES FILES pseudo_console.cppm)
+    target_compile_features(imlui_terminal_test_console PUBLIC cxx_std_23)
+    set_target_properties(imlui_terminal_test_console PROPERTIES CXX_MODULE_STD ON)
+    imlui_set_warnings(imlui_terminal_test_console)
+    imlui_set_hardening(imlui_terminal_test_console)
+    add_executable(imlui_terminal_screen_child screen_child.cpp)
+    target_link_libraries(imlui_terminal_screen_child PRIVATE imlui_feature_terminal imlui_terminal_test_console)
+    imlui_set_skins(imlui_terminal_screen_child none)
+    imlui_set_warnings(imlui_terminal_screen_child)
+    target_link_libraries(imlui_terminal_io_tests PRIVATE imlui_terminal_test_console)
+    add_dependencies(imlui_terminal_io_tests imlui_terminal_screen_child imlui_terminal_demo imlui_both_demo)
+    target_compile_definitions(imlui_terminal_io_tests
+        PRIVATE IMLUI_TERMINAL_SCREEN_CHILD="$<TARGET_FILE:imlui_terminal_screen_child>"
+                IMLUI_TERMINAL_DEMO="$<TARGET_FILE:imlui_terminal_demo>" IMLUI_BOTH_DEMO="$<TARGET_FILE:imlui_both_demo>")
+endif()
+gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST)
+
+# The other way around too: a program for the terminal alone has none of SDL, of the GPU renderers, or of ImGui's
+# backends for them; the one with both, the check's control, has them.
+if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
+    set(map_option "/MAP:")
+else()
+    set(map_option "-Map=")
+endif()
+foreach(program imlui_terminal_demo imlui_both_demo)
+    target_link_options(${program} PRIVATE "LINKER:${map_option}${CMAKE_CURRENT_BINARY_DIR}/${program}.map")
+endforeach()
+foreach(pattern SDL_ ImGui_ImplSDL SdlWindow)
+    add_test(NAME terminal.link_map.${pattern}
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_terminal_demo.map
+                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_both_demo.map -DPATTERNS=${pattern}
+                     -P ${PROJECT_SOURCE_DIR}/tests/link_map_check.cmake)
+endforeach()
