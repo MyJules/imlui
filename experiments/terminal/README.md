@@ -13,7 +13,11 @@ knows about it. Built with `-DIMLUI_TERMINAL_POC=ON`.
 | `input.cppm` | the terminal's bytes -> key, text, mouse, paste events -> ImGui |
 | `skin/` | the `terminal` skin |
 | `tests/io_test.cpp` | `imlui_terminal_io_tests`: the escape sequences, the parser, the events in ImGui; on Windows a real `Screen` and the demo in a pseudo console |
+| `dump.cppm` | for pictures without a terminal: a script of input, a `Grid` as a colored HTML page |
 | `host.cppm`, `main.cpp`, `app/` | the frame loop on `imlui.testing.headless_frame`, and the demo app |
+
+`imlui_terminal_demo --dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints one
+settled frame as text, after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
 
 ## Rules
 
