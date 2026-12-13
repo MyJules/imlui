@@ -271,7 +271,7 @@ void tuiDrawRow(ImDrawList* dl, ImVec2 a, ImVec2 size, const TuiState& st, const
     const TuiInk ink = tuiInk(st, rest);
     const float rows = r.supporting.empty() ? tuiH : 2.0f * tuiH;
     tuiFill(dl, a, {a.x + size.x, a.y + rows}, ink.bg);
-    if (r.selected) {
+    if (r.selected && !st.focused) {
         tuiPut(dl, a.x, a.y, ink.mark, "▌");
         if (!r.supporting.empty()) tuiPut(dl, a.x, a.y + tuiH, ink.mark, "▌");
     }
@@ -322,12 +322,14 @@ TuiInk tuiDrawFieldBox(ImDrawList* dl, ImVec2 a, ImVec2 b, TuiFieldFocus focus, 
     TuiInk ink{s.surfaceContainerHigh, s.onSurface, s.outline, s.onSurfaceVariant};
     if (hovered) ink.bg = s.surfaceContainerHighest;
     if (focus == TuiFieldFocus::Editing)
-        ink = {s.primaryContainer, s.onPrimaryContainer, s.primary, mix(s.primaryContainer, s.onPrimaryContainer, 0.6f)};
+        ink = {s.primaryContainer, s.onPrimaryContainer, s.primary,
+               mix(s.primaryContainer, s.onPrimaryContainer, 0.6f)};
     if (focus == TuiFieldFocus::Focused) ink = tuiInk({.focused = true}, ink);
     if (error && focus != TuiFieldFocus::Focused) ink.mark = s.error;
     if (disabled) ink = tuiInk({.disabled = true}, ink);
     tuiFill(dl, a, b, ink.bg);
-    for (float y = a.y; y < b.y - 1.0f; y += tuiH)
+    // Not on the focused accent: the edge would look like a piece cut from it.
+    for (float y = a.y; focus != TuiFieldFocus::Focused && y < b.y - 1.0f; y += tuiH)
         tuiPut(dl, a.x, y, ink.mark, "▌");
     return ink;
 }
@@ -342,7 +344,10 @@ void tuiDrawFieldTexts(ImDrawList* dl, ImVec2 p, const TuiField& f, std::string_
         const Color c = disabled ? tuiDim() : error ? s.error : on ? s.primary : s.onSurfaceVariant;
         tuiPutFit(dl, p.x, p.y, f.w, c, shown, on ? tuiBold : tuiPlain);
     }
-    tuiPutFit(dl, p.x, p.y + f.labelH + f.boxH, f.w, disabled ? tuiDim() : error ? s.error : s.onSurfaceVariant,
+    tuiPutFit(dl, p.x, p.y + f.labelH + f.boxH, f.w,
+              disabled ? tuiDim()
+              : error  ? s.error
+                       : s.onSurfaceVariant,
               supporting);
 }
 
@@ -365,8 +370,10 @@ TuiInputStyle::TuiInputStyle(const TuiInk& ink, bool multiline) {
         ImGui::PushStyleColor(c, tuiNone.vec4());
     ImGui::PushStyleColor(ImGuiCol_Text, ink.fg.vec4());
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, ink.quiet.vec4());
-    if (multiline) pushMultilineFont(tuiPlain);
-    else pushFont(tuiPlain);
+    if (multiline)
+        pushMultilineFont(tuiPlain);
+    else
+        pushFont(tuiPlain);
 }
 TuiInputStyle::~TuiInputStyle() {
     ImGui::PopFont();
@@ -376,9 +383,7 @@ TuiInputStyle::~TuiInputStyle() {
 
 /// A one-line input's width in `room`: ImGui scrolls a longer text by a quarter of it, whole columns when it is a
 /// multiple of four of them.
-float tuiInputWidth(float room) {
-    return std::max(tuiW, room >= tuiCols(12) ? tuiCols(tuiCount(room) / 4 * 4) : room);
-}
+float tuiInputWidth(float room) { return std::max(tuiW, room >= tuiCols(12) ? tuiCols(tuiCount(room) / 4 * 4) : room); }
 
 // ---------------------------------------------------------------- overlays
 
@@ -446,9 +451,9 @@ void TerminalSkin::focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float) const {
 }
 
 Color TerminalSkin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const {
-    const TuiInk ink = tuiInk(
-        {.hovered = face.hovered, .pressed = face.pressed, .disabled = face.disabled, .focused = face.focused},
-        tuiButtonInk(face.variant));
+    const TuiInk ink =
+        tuiInk({.hovered = face.hovered, .pressed = face.pressed, .disabled = face.disabled, .focused = face.focused},
+               tuiButtonInk(face.variant));
     tuiFill(dl, tuiSnap(a), tuiSnap(b), ink.bg);
     return ink.fg;
 }
@@ -522,8 +527,10 @@ bool TerminalSkin::checkbox(const char* label, bool* v, bool mixed) const {
     const TuiInk ink = tuiInk(tuiItemState(), tuiPlainInk());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tuiFill(dl, a, {a.x + sz.x, a.y + sz.y}, ink.bg);
-    if (*v || mixed) tuiPut(dl, a.x, a.y, ink.mark, mixed ? "[-]" : "[x]", tuiBold);
-    else tuiPut(dl, a.x, a.y, ink.quiet, "[ ]");
+    if (*v || mixed)
+        tuiPut(dl, a.x, a.y, ink.mark, mixed ? "[-]" : "[x]", tuiBold);
+    else
+        tuiPut(dl, a.x, a.y, ink.quiet, "[ ]");
     tuiPut(dl, a.x + tuiCols(4), a.y, ink.fg, widgets::visibleLabel(label));
     return clicked;
 }
@@ -581,8 +588,10 @@ ChipResult TerminalSkin::chip(const char* label, bool selected, ChipVariant vari
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tuiFill(dl, a, {a.x + mainW, a.y + sz.y}, ink.bg);
     const float x = a.x + tuiW;
-    if (variant == ChipVariant::Filter && selected) tuiPut(dl, x, a.y, ink.mark, "✓");
-    else if (showsIcon(leadingIcon)) tuiIcon(dl, x, a.y, ink.mark, leadingIcon);
+    if (variant == ChipVariant::Filter && selected)
+        tuiPut(dl, x, a.y, ink.mark, "✓");
+    else if (showsIcon(leadingIcon))
+        tuiIcon(dl, x, a.y, ink.mark, leadingIcon);
     const bool lead = variant == ChipVariant::Filter || showsIcon(leadingIcon);
     tuiPut(dl, lead ? x + tuiCols(2) : x, a.y, ink.fg, widgets::visibleLabel(label));
     if (dismissible) {
@@ -592,7 +601,7 @@ ChipResult TerminalSkin::chip(const char* label, bool selected, ChipVariant vari
         ImGui::PopID();
         const TuiInk cross = tuiInk(tuiItemState(), rest);
         tuiFill(dl, {a.x + mainW, a.y}, {a.x + sz.x, a.y + sz.y}, cross.bg);
-        tuiPut(dl, a.x + mainW + tuiW, a.y, cross.quiet, "×");
+        tuiPut(dl, a.x + mainW + tuiW, a.y, cross.fg, "×");
         ImGui::EndGroup();
     }
     return res;
@@ -694,8 +703,7 @@ void TerminalSkin::progress(float fraction, float width) const {
     }
     constexpr std::array<std::string_view, 8> part{"", "▏", "▎", "▍", "▌", "▋", "▊", "▉"};
     const int eighths = static_cast<int>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * static_cast<float>(cols * 8)));
-    tuiPut(dl, a.x, a.y, fill,
-           tuiRepeat("█", eighths / 8) + std::string{part[static_cast<std::size_t>(eighths % 8)]});
+    tuiPut(dl, a.x, a.y, fill, tuiRepeat("█", eighths / 8) + std::string{part[static_cast<std::size_t>(eighths % 8)]});
 }
 
 ImVec2 TerminalSkin::circularProgressSize(float) const { return {tuiW, tuiH}; }
@@ -787,6 +795,8 @@ bool TerminalSkin::spinBox(const char* id, double* v, double vmin, double vmax, 
     const TuiField f = tuiField(width, tuiCols(20), label, {});
     const ImVec2 p = ImGui::GetCursorScreenPos(), at = tuiSnap(p);
     const ImVec2 a{at.x, at.y + f.labelH}, b{a.x + f.w, a.y + f.boxH};
+    // The items stay where the layout put them, the cells they are drawn in may be half a cell away.
+    const ImVec2 off{p.x - at.x, p.y - at.y};
     widgets::field::FieldFrame frame;
     frame.p = a;
     frame.w = f.w;
@@ -800,7 +810,7 @@ bool TerminalSkin::spinBox(const char* id, double* v, double vmin, double vmax, 
                         widgets::field::containerHovered(frame) && !disabled, false, disabled);
     const float buttonsX = b.x - tuiCols(6);
     const double old = *v;
-    ImGui::SetCursorScreenPos({a.x + tuiW, a.y});
+    ImGui::SetCursorScreenPos({a.x + tuiW + off.x, a.y + off.y});
     widgets::SpinBoxInput in;
     {
         const TuiInputStyle style{ink, false};
@@ -815,7 +825,7 @@ bool TerminalSkin::spinBox(const char* id, double* v, double vmin, double vmax, 
     const auto stepper = [&](const char* name, std::string_view sign, float x, bool atEnd, int by) {
         // Not BeginDisabled(false), which counts on ImGui's disabled stack (widgets::inertOnly()).
         if (atEnd) ImGui::BeginDisabled();
-        ImGui::SetCursorScreenPos({x, a.y});
+        ImGui::SetCursorScreenPos({x + off.x, a.y + off.y});
         if (widgets::navButton(name, {tuiCols(3), tuiH})) steps = by;
         const TuiInk face = tuiInk(tuiItemState(), tuiButtonInk(ButtonVariant::Tonal));
         tuiFill(dl, {x, a.y}, {x + tuiCols(3), b.y}, face.bg);
@@ -953,15 +963,37 @@ bool TerminalSkin::menuItem(const char* id, const MenuItemOptions& o) const {
 }
 
 bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
+    ImGuiWindow* parent = ImGui::GetCurrentWindow();
+    if (parent->DC.MenuBarAppending) { // a title in a menu bar, as ImGui draws it
+        tuiPushMenuStyle();
+        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        if (open) windows::note(); // the menu's window, the element's
+        tuiPopMenuStyle();
+        if (open) tuiBeginMenuRows(minWidth);
+        return open;
+    }
+    // A submenu's row, drawn here over ImGui's item: that one has no indent, and a triangle for an arrow.
+    const std::string_view text = widgets::visibleLabel(label);
+    const bool lead = widgets::menuHasChecks();
+    const ImVec2 at = ImGui::GetCursorScreenPos(), a = tuiSnap(at);
+    const float w = tuiFit(layout::claimWidth(tuiCols(5) + (lead ? tuiCols(2) : 0.0f) + tuiText(text)));
+    const float maxX = std::max(parent->DC.CursorMaxPos.x, at.x + w);
     tuiPushMenuStyle();
-    // ImGui draws the title (in a menu bar) or the row (in a menu).
+    constexpr std::array hidden{ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive,
+                                ImGuiCol_NavCursor};
+    for (const ImGuiCol c : hidden)
+        ImGui::PushStyleColor(c, tuiNone.vec4());
     const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
-    if (open) windows::note(); // the submenu's window, the element's
+    ImGui::PopStyleColor(static_cast<int>(hidden.size()));
     tuiPopMenuStyle();
+    if (open) windows::note(); // the submenu's window, the element's
+    const TuiState st = open ? TuiState{.hovered = true} : tuiItemState();
+    tuiDrawRow(parent->DrawList, a, {w, tuiH}, st, {.label = text, .trailing = "▸", .iconSlot = lead});
+    parent->DC.CursorPos.y = at.y + tuiH;
+    parent->DC.CursorMaxPos.x = maxX; // not as wide as ImGui's hidden row
     if (open) tuiBeginMenuRows(minWidth);
     return open;
 }
-
 void TerminalSkin::endMenu() const {
     tuiEndMenuRows();
     ImGui::EndMenu();
@@ -1082,16 +1114,22 @@ bool TerminalSkin::beginCard(const char* id, CardVariant variant, float width, f
                                       : variant == CardVariant::Elevated ? s.surfaceContainerLow
                                                                          : widgets::surfaceColor());
     const bool shown = widgets::beginCard(
-        id, {.fill = fill, .rounding = 0.0f, .border = tuiNone, .borderSize = 0.0f}, tuiItemWidth(width, tuiCols(40)),
-        tuiCardPadding(padding), height > 0.0f ? tuiRows(height) : 0.0f);
-    // A filled one is a block of its color, the others a box.
-    if (!shown || variant == CardVariant::Filled) return shown;
-    const ImVec2 at = tuiSnap(ImGui::GetWindowPos()), size = ImGui::GetWindowSize();
-    // In the card's own window, past the padding ImGui clips its content to, but no further than its parent shows.
+        id, {.fill = tuiNone, .rounding = 0.0f, .border = tuiNone, .borderSize = 0.0f},
+        tuiItemWidth(width, tuiCols(40)), tuiCardPadding(padding), height > 0.0f ? tuiRows(height) : 0.0f);
+    // Its fill is drawn here, on cells; what is inside still stands on it.
+    widgets::popSurface();
+    widgets::pushSurface(fill);
+    if (!shown) return false;
+    const ImVec2 a = tuiSnap(ImGui::GetWindowPos()), size = ImGui::GetWindowSize();
+    const ImVec2 b{a.x + tuiFit(size.x), a.y + tuiRows(size.y)};
+    // In the card's own window, past what ImGui clips its content to, but no further than its parent shows. Not its
+    // outer rect: one that starts within a cell (a Row's odd share) is drawn half a cell further.
+    const ImRect clip = ImGui::GetCurrentWindow()->ParentWindow->ClipRect;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImRect clip = ImGui::GetCurrentWindow()->OuterRectClipped;
     dl->PushClipRect(clip.Min, clip.Max, false);
-    tuiBorder(dl, at, {at.x + tuiFit(size.x), at.y + tuiRows(size.y)}, s.outline);
+    tuiFill(dl, a, b, fill);
+    // A filled one is a block of its color, the others a box.
+    if (variant != CardVariant::Filled) tuiBorder(dl, a, b, s.outline);
     dl->PopClipRect();
     return true;
 }
@@ -1118,13 +1156,13 @@ bool TerminalSkin::beginDialog(const char* title, bool* open, float width, std::
 
     const auto [a, b] = tuiSnapWindow();
     // The title is in the border, so the shared header draws none; the dialog is still as wide as it needs.
-    widgets::beginDialogContent(
-        "", {}, {.surface = s.surfaceContainer,
-                                         .minW = minW,
-                                         .maxW = maxW,
-                                         .padding = pad.x,
-                                         .titleColor = s.primary,
-                                         .heroColor = s.primary});
+    widgets::beginDialogContent("", {},
+                                {.surface = s.surfaceContainer,
+                                 .minW = minW,
+                                 .maxW = maxW,
+                                 .padding = pad.x,
+                                 .titleColor = s.primary,
+                                 .heroColor = s.primary});
     const bool icon = showsIcon(heroIcon);
     std::string text{widgets::visibleLabel(title)};
     if (icon) text.insert(0, "  ");
@@ -1145,20 +1183,17 @@ SnackbarResult TerminalSkin::snackbar(const SnackbarContent& content, float t) c
     if (t <= 0.001f) return result;
     const Scheme& s = widgets::scheme();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    // "▌ message    Action  ×", as wide as its content.
+    // "▌ message    Action  ×": a status line across the window, as a narrow one leaves ends of the row under it.
     const float actionW = content.action.empty() ? 0.0f : tuiText(content.action, tuiBold) + tuiCols(2);
     const float right = actionW + tuiW + (content.closeIcon ? iconButtonSize().x : 0.0f);
-    const float most = tuiFit(vp->WorkSize.x - tuiCols(4));
-    const float textW = std::max(tuiText(content.message), tuiText(content.body));
-    const float width = std::min(most, std::max(tuiCols(24), textW + right + tuiCols(4)));
+    const float width = std::max(tuiCols(24), tuiFit(vp->WorkSize.x - tuiCols(4)));
     const float room = std::max(tuiCols(4), width - right - tuiCols(4));
     std::vector<std::string_view> lines = widgets::snackbarLines(content.message, room, tuiPlain);
     if (!content.body.empty())
         std::ranges::copy(widgets::snackbarLines(content.body, room, tuiPlain), std::back_inserter(lines));
     const float h = static_cast<float>(lines.size()) * tuiH;
-    // Over the last row, where an app has its key hints, and a blank one.
-    const ImVec2 a =
-        tuiSnap({vp->WorkPos.x + tuiCenter(vp->WorkSize.x, width), layout::overlayBottom() - h - 2.0f * tuiH});
+    // Over the last row but one, where an app has its key hints.
+    const ImVec2 a = tuiSnap({vp->WorkPos.x + tuiCenter(vp->WorkSize.x, width), layout::overlayBottom() - h - tuiH});
     ImGui::SetNextWindowPos(a, ImGuiCond_Always);
     ImGui::SetNextWindowSize({width, h});
     const Color accent = content.intent == ToastIntent::Error ? s.error : s.primary;
@@ -1339,13 +1374,13 @@ Design design() {
         {"onSurfaceVariant", "#565E70"},
         {"outline", "#7C8599"},
         {"outlineVariant", "#B4BBCA"},
-        {"primary", "#2F5FC4"},
+        {"primary", "#2B58B8"},
         {"onPrimary", "#FFFFFF"},
         {"primaryContainer", "#BDCFF8"},
         {"onPrimaryContainer", "#152348"},
         {"secondaryContainer", "#D3DBEB"},
         {"onSecondaryContainer", "#232734"},
-        {"error", "#C0264B"},
+        {"error", "#B32046"},
         {"onError", "#FFFFFF"},
         {"inverseSurface", "#2E3444"},
         {"inverseOnSurface", "#F4F5F8"},
