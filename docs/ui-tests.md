@@ -522,6 +522,12 @@ app's first frame runs its zero-delay timers and starts its first load. The step
   end, and the keys you can press;
 - after a **failure**, a panel with the message and a Continue button.
 
+In a terminal (`--backend tui`) the same is drawn in whole characters: the target's cells get an orange tint, its text
+still readable; the pointer is one cell, `○`, and a red `●` while the button is down and for a moment after; the
+caption is the last row (over the app's own), where a long test id loses its file name first, then is cut with
+`...`, and a narrow terminal shows no keys; the panel is a box that leaves the target visible where it can, its
+message cut when the rows are few (the report has all of it).
+
 **Keys** (the app gets none of the keyboard while the run lasts):
 
 | Key | |

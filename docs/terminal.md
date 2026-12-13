@@ -128,6 +128,9 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   over the background and the character's color.
 
 The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
-`imlui_both_demo`) with its UI tests, a page of the features' controls (`data/`), and an app without a terminal:
-`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html] [folder]` prints the settled
-frame of `folder`'s `main.lua` (the small app's without one) as text after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
+`imlui_both_demo`) with its UI tests, a page of the features' controls (`data/`), what `--watch` draws in cells, and an
+app without a terminal:
+`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--run script.lua] [--html page.html] [folder]`
+prints the settled frame of `folder`'s `main.lua` (the small app's without one) as text after the steps of `--play`
+(`terminal::play()` lists them) and the Lua script of `--run`, and writes it in colors. Such a script can put the UI
+tests' `--watch` overlay (`UiTestOverlay`) over the app, as `watch_test.cpp` does.
