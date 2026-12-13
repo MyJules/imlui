@@ -2749,7 +2749,7 @@ An icon pack is an icon font with its codepoints; its names are its own (see [Ic
 | `IconPack` member | What it is |
 |---|---|
 | `name` | what names it: `Design::iconPack`, a qualified icon name (`"mine:home"`), `iconPacks()` |
-| `font`, `codepoints` | resource names of the icon font and of its name -> codepoint table (`name hex` per line, as Material Icons ships it). Code points must be below U+10000: ImGui's characters are 16-bit, so an entry beyond U+FFFF is skipped, with a warning naming the pack. Re-encode such a font's icons into the Private Use Area (U+E000 on), as `tools/fonts/subset_fluent_icons.py` does for Fluent's |
+| `font`, `codepoints` | resource names of the icon font and of its name -> codepoint table (`name hex` per line, as Material Icons ships it). |
 | `sizes` | the design sizes the font has each icon at, as `_<size>` suffixes of the codepoints' names (`dismiss_20`); empty: none |
 | `centerInk` | center a glyph on its ink box (true, the default: an icon font made for UI) or on its line box (Material Icons) |
 

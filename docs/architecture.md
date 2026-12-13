@@ -1678,7 +1678,7 @@ window's clip rect).
 So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`) checks it:
 
 - the tables stb_truetype reads (TrueType or CFF), whole;
-- the outlines and boxes of the glyphs ImGui can actually draw (code points up to 0xFFFF and their composite parts).
+- the outlines and boxes of the glyphs ImGui can actually draw (every code point the font's character map has, and their composite parts).
   Unreachable glyphs aren't checked, so a flaw there doesn't cost the app the font;
 - what ImGui does with the result: a positive font height, glyph boxes that fit the atlas at the largest text size, no outline above the baseline
   when the box ends below it;
@@ -2030,7 +2030,8 @@ Elements don't draw their controls themselves. They call the **active skin**: `s
 `Button`, `skin().buttonSize(...)` is its intrinsic size.
 
 - `Skin` (`imlui.skin.base`) has one pure virtual draw function and one pure virtual size function per control
-  (begin/end pairs for containers), the chrome hooks and `focusRing(dl, a, b, radius)` (the ring the renderer draws
+  (begin/end pairs for containers), the chrome hooks, `scrollFocus(dl, a, b)` (a focused scroll view's mark, where
+  ImGui's own frame doesn't show) and `focusRing(dl, a, b, radius)` (the ring the renderer draws
   around a focused element with a pointer prop, `imlui.ui.pointer_props`). Only `tokens()` has a default
   (`designTokens(theme())`). The base class draws nothing: the library has no look of its own.
 - Every skin is an add-on ([Add-on skins](#add-on-skins)): `MaterialSkin` (`imlui.skin.material.material_skin`, in
@@ -2307,7 +2308,7 @@ them as it does any design's ([Designs](#skins)).
   where it calls a core helper that picks an icon (the reveal toggle, the sort arrows, the hex field), it passes its
   own names.
 - The bundled icon font is a subset (the skin's names and the common icons in `tools/fonts/fluent_icons.txt`, at 16, 20
-  and 24px, re-encoded from U+E000 so ImGui's 16-bit characters reach them) that `tools/fonts/subset_fluent_icons.py`
+  and 24px, re-encoded from U+E000) that `tools/fonts/subset_fluent_icons.py`
   makes from Microsoft's font and those two lists.
 
 #### System fonts
@@ -2486,8 +2487,7 @@ material` gives `fluent`, `material`. A plain icon name tries the packs after th
 
 **Drawing.** `loadIcons(resources)` (Engine start, every harness, after the atlas is cleared) loads every linked pack's
 font and codepoints; `addIconPack(pack)` adds or replaces one at run time (a host's own font) after the linked ones, and
-`removeIconPack(name)` takes one away. A code point beyond U+FFFF is skipped when the codepoints are read, with a
-warning naming the pack: `ImWchar` is 16-bit.
+`removeIconPack(name)` takes one away.
 `useIconPack(name)` (the theme, from `Design::iconPack`) sets the pack a plain name tries first, and
 `useIconAliases(aliases)` (the theme, from `Theme::icons`, the Lua theme's `icons` map, read and checked by
 `imlui.lua.theme_table`) the app's aliases. The aliases are for the app's names only: `appIcon(name)` gives an alias's
@@ -2829,11 +2829,32 @@ one the program links and knows no other. The core itself has no SDL.
 - **What the core asks the OS** outside a window (the clipboard, the app's folder, the languages, the dates, dark mode)
   goes through `imlui.platform.os_services`: the backend sets what it has (`SdlWindow` sets SDL's), and the core's own
   desktop code answers the rest.
-- **`terminal`** (`experiments/terminal/`, a proof of concept) implements the same interface with no GPU: it reads
-  ImGui's draw data as a grid of characters. Its [README](../experiments/terminal/README.md) says how.
+- **`terminal`** (`src/imlui/features/terminal/`) implements the same interface with no GPU: it reads ImGui's draw data
+  as a grid of characters, each 8 x 16 dp.
 
-`tests/` of the terminal checks by link maps that a program with that backend alone has nothing of SDL, the renderers
-or ImGui's backends for them.
+How the terminal's parts work together, a frame at a time:
+
+1. `TerminalWindow` waits for the terminal's bytes (`Screen::read`), which `InputParser` makes keys, text, mouse and
+   paste events of; `sendToImGui` gives them to ImGui.
+2. The app draws as always, with the `terminal` skin: every text style in the cell font (`ImFontLoader`: a glyph is one
+   or two cells wide), everything laid out on cell edges, lines and marks as characters.
+3. `drawCells` reads ImGui's draw data into a `Grid`: a quad of the font's is a character, found by its place in the
+   atlas; any other triangle colors the cells whose centers it covers.
+4. `Screen::present` sends the escape sequences that turn what the terminal shows into the grid (`encodeFrame`: what
+   changed only), in the colors the terminal has.
+
+Ctrl+C reaches the app like any key. After the frame, `TerminalWindow::draw` closes the app when nothing took it: no text
+field has the focus, and no `Shortcut` owns its route (`GetShortcutRoutingData`).
+
+`Screen` gives the terminal back as it was when it goes, and on an exit, a crash, a signal or a console event too. Log
+lines wait until then (`imlui::log::holdConsole`), as one on the screen would break the picture.
+
+A backend that shows characters gives the UI tests a `platform::CharacterScreen` (`Backend::characters`): its fonts, the
+size of a cell, and a frame's cells as text. With it the runner draws a test's frames as the terminal would, without
+one ([UI tests](ui-tests.md#in-the-terminal)).
+
+`tests/terminal/` checks by link maps that a program with the terminal alone has nothing of SDL, the renderers or
+ImGui's backends for them, and on Windows runs real programs in a pseudo console.
 
 ## Repository layout
 
@@ -3144,6 +3165,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.linked` | Material as an add-on: `addSkin()` (`registerSkin("material", material::design(), MaterialSkin)`), `packages()` and `mount()` (its files, Roboto, `imlui.embedded.imlui_skin_material`; defined in `linked.cpp`, compiled into `imlui_skin_material`), `linkedSkin` (its `LinkedSkin`): what a program whose build chose `material` lists in `linkedSkins()` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): every control through the `md::` widgets, with its `tokens()` pushed and itself as the nested controls for the call; not final, the base of a skin that keeps most of Material's look |
 | `imlui.skin.material.design` | The Material `Design` (`design()`): `designName` (`"material"`), `seed` (`#6750A4`), `tokens()` (Material 3's metrics), `tokensFor(theme)`, `MaterialLook` (its own tokens: state-layer and disabled opacities, the ripple), `tokenSchema()`, `lookFor(theme)`, `themeLook()` (the theme in effect's, per theme), `typeScale()` (Material 3's), `regularFont`/`mediumFont` (Roboto, in the skin's files), `iconPack` `"material"`, `applyImGuiStyle(theme, style)`. Imported by `imlui.skin.material.tokens` too (the `md::` widgets' tokens outside a skin) |
+| `imlui.skin.terminal.terminal_skin`, `.linked` | `TerminalSkin` (`"terminal"`, on `MaterialSkin`): every control in whole cells and characters, for the [terminal backend](terminal.md) (target `imlui_skin_terminal_core`, an add-on) |
 | `imlui.skin.fluent` | The Fluent skin's umbrella (target `imlui_skin_fluent_core`, an add-on: [Add-on skins](#add-on-skins)): `export import` of `fluent_skin`, `colors`, `design` and `linked` |
 | `imlui.skin.fluent.linked` | Fluent as an add-on: `addSkin()` (registers `FluentSkin` with `design()`), `packages()` and `mount()` (its files, `imlui.embedded.imlui_skin_fluent`; defined in `linked.cpp`, compiled into `imlui_skin_fluent`), `linkedSkin` (its `LinkedSkin`) |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
@@ -3412,6 +3434,21 @@ features](#optional-features)).
 | `imlui.features.table.table`, `.tree_node` | The `Table` and `TreeNode` elements |
 | `imlui.features.table.looks.material`, `.looks.fluent` | `MaterialTableLook`, `FluentTableLook`: Material 3's data table, Fluent 2's Table (targets `imlui_feature_table_look_material`, `_fluent`) |
 | `imlui.features.table.linked` | The entry, `imlui::table::linkedFeature`: the types, the kit's table, the files (its Lua part, `ui.Table`'s cells; its definitions, `TableColumn`) |
+
+### Terminal feature (`src/imlui/features/terminal/`, target `imlui::feature_terminal`)
+
+A [backend](#backends) (namespace `imlui::terminal`), on desktops only.
+
+| Module | Contents |
+|---|---|
+| `imlui.features.terminal.cells` | `Cell`, `Rgb`, `Grid` (the terminal's picture; `text()`), `cellWidth` and `cellHeight` (8 x 16 dp) |
+| `imlui.features.terminal.colors` | `ColorDepth` (16, 256, true color), `colorDepth()` from the environment, `nearestColor`, the color codes, `readableOn` (text never in its background's color) |
+| `imlui.features.terminal.cell_font` | `useCellFonts`: an `ImFontLoader` whose every glyph is one or two cells wide, for every face |
+| `imlui.features.terminal.cell_renderer` | `drawCells`: ImGui's draw data into a `Grid` |
+| `imlui.features.terminal.screen` | `Screen`: the terminal itself (raw mode, size, reading, `present`, given back however the process ends), `encodeFrame` |
+| `imlui.features.terminal.input` | `InputParser` (the terminal's bytes into events), `sendToImGui` |
+| `imlui.features.terminal.window` | `TerminalWindow`, the Engine's window |
+| `imlui.features.terminal.linked` | The entry, `imlui::terminal::linkedBackend`, with its `characterScreen` for the UI tests |
 
 ### Docking feature (`src/imlui/features/docking/`, target `imlui::feature_docking`)
 

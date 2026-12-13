@@ -220,7 +220,9 @@ bool inRanges(std::span<const CodeRange> ranges, char32_t c) {
 
 /// A glyph's index is its code point: every font has every character. But 0 (ImGui's "none") and the tab, which ImGui
 /// makes of spaces when the font has none.
-int cellGlyphIndex(ImFontAtlas*, ImFontConfig*, ImWchar codepoint) { return codepoint == '\t' ? 0 : codepoint; }
+int cellGlyphIndex(ImFontAtlas*, ImFontConfig*, ImWchar codepoint) {
+    return codepoint == '\t' ? 0 : static_cast<int>(codepoint);
+}
 
 bool cellGlyphExists(ImFontAtlas*, ImFontConfig*, int index) { return index != 0; }
 

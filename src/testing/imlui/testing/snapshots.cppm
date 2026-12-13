@@ -8,6 +8,10 @@
 // height, tolerance, maxDiffRatio)` with the rect to compare in framebuffer pixels (width < 0: the whole frame), which
 // returns "" when the image matches (or was written, with Settings::update) and the failure's message otherwise.
 //
+// In a backend that shows characters (the terminal) the frame is text: captured() takes what each cell shows, the golden
+// image is a text file (`.txt` for `.png`), compared exactly, and `text(x, y, width, height)` gives the frame captured
+// to t:screen.
+//
 // Files: the golden image of snapshot `name` in test `<file>::<test>` is
 // `<goldenDir>/<file without .lua>/<test>-<name>.png` (the test's name with every character other than letters,
 // digits, `.`, `-` and `_` replaced by `_`). Two tests' snapshots that come to the same file (`a b` and `a/b`) are an
@@ -25,6 +29,16 @@ import imlui.types.script_object;
 import imlui.types.type_builder;
 
 export namespace imlui::testing {
+
+/// A frame in characters: what each cell shows, row after row (UTF-8; nothing: the right half of a wide character).
+struct TextFrame {
+    int columns = 0, rows = 0;
+    float cellWidth = 0.0f, cellHeight = 0.0f; ///< in framebuffer pixels
+    std::vector<std::string> cells;
+
+    /// The cells a rect of framebuffer pixels touches (width < 0: all), a line per row, without trailing spaces.
+    [[nodiscard]] std::string text(double x, double y, double width, double height) const;
+};
 
 class Snapshots final : public ScriptObject {
 public:
@@ -44,6 +58,7 @@ public:
         std::string testName;
         /// Shared by the tests of a run; nullptr: no check that two tests' golden images are different files.
         std::shared_ptr<Taken> taken = nullptr;
+        bool characters = false; ///< the frames are TextFrames, and so are the golden images
     };
 
     explicit Snapshots(Settings settings);
@@ -58,19 +73,30 @@ public:
     /// Settings::update), else why not.
     [[nodiscard]] std::string check(std::string name, double x, double y, double width, double height,
                                     double tolerance, double maxDiffRatio);
+    /// The captured frame's rect as text (TextFrame::text()); nothing when the app is drawn in pixels.
+    [[nodiscard]] std::optional<std::string> text(double x, double y, double width, double height) const;
 
     /// Whether the frame being rendered should be captured.
     [[nodiscard]] bool wantsCapture() const { return m_wantsCapture; }
     /// The frame drawn, after capture().
     void captured(RasterImage image);
+    void captured(TextFrame frame);
 
     /// The golden image of snapshot `name` (Settings: the test's file and name).
     [[nodiscard]] std::filesystem::path goldenPath(std::string_view name) const;
 
 private:
+    /// Where a snapshot that doesn't match writes what was taken, without the extension.
+    [[nodiscard]] std::filesystem::path outputStem(const std::filesystem::path& golden) const;
+    [[nodiscard]] std::string checkImage(const std::string& what, const std::filesystem::path& golden,
+                                         RasterImage actual, int tolerance, double maxDiffRatio) const;
+    [[nodiscard]] std::string checkText(const std::string& what, const std::filesystem::path& golden,
+                                        const std::string& actual) const;
+
     Settings m_settings;
     bool m_wantsCapture = false;
     std::optional<RasterImage> m_frame;
+    std::optional<TextFrame> m_text;
     std::set<std::string> m_names; ///< the snapshots the test took: a name is used once per test
 };
 
@@ -130,18 +156,85 @@ Difference compare(const RasterImage& golden, const RasterImage& actual, int tol
 /// `path` as the message shows it.
 std::string show(const fs::path& path) { return pathToUtf8Lossy(path.lexically_normal()); }
 
+std::vector<std::string_view> linesOf(std::string_view text) {
+    std::vector<std::string_view> lines;
+    for (const auto line : std::views::split(text, '\n'))
+        lines.emplace_back(line);
+    return lines;
+}
+
+/// The text file at `path`, with `\n` for the `\r\n` a checkout may have made of it; nothing when there is none.
+std::optional<std::string> readText(const fs::path& path) {
+    std::ifstream in{path, std::ios::binary};
+    if (!in) return std::nullopt;
+    std::string text{std::istreambuf_iterator<char>{in}, {}};
+    std::erase(text, '\r');
+    return text;
+}
+
+/// Writes `text`, with its folders. Returns the error, "" when it was written.
+std::string writeText(const fs::path& path, std::string_view text) {
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out{path, std::ios::binary};
+    out << text;
+    out.close();
+    return out ? std::string{} : "can't write " + show(path);
+}
+
+/// The rows in which two pictures of characters differ, each as it should be and as it is; the first few.
+std::string differingRows(std::string_view expected, std::string_view actual) {
+    constexpr std::size_t most = 5;
+    const std::vector<std::string_view> want = linesOf(expected), have = linesOf(actual);
+    std::string out;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < std::max(want.size(), have.size()); ++i) {
+        const std::string_view a = i < want.size() ? want[i] : "", b = i < have.size() ? have[i] : "";
+        if (a == b || ++count > most) continue;
+        out += std::format("\n  row {}\n    expected: |{}|\n    shown:    |{}|", i + 1, a, b);
+    }
+    if (count > most) out += std::format("\n  and {} more rows", count - most);
+    return out;
+}
+
 } // namespace
+
+std::string TextFrame::text(double x, double y, double width, double height) const {
+    const auto cut = [](double from, double size, float cell, int count) {
+        if (size < 0.0) return std::pair{0, count};
+        // An element's edge on a cell's, give or take a float's rounding, doesn't take the cell beyond it.
+        const double slack = 0.01;
+        const auto inside = [&](double v) { return static_cast<int>(std::clamp(v, 0.0, static_cast<double>(count))); };
+        return std::pair{inside(std::floor(from / static_cast<double>(cell) + slack)),
+                         inside(std::ceil((from + size) / static_cast<double>(cell) - slack))};
+    };
+    const auto [left, right] = cut(x, width, cellWidth, columns);
+    const auto [top, bottom] = cut(y, width < 0.0 ? -1.0 : height, cellHeight, rows);
+    std::string out;
+    for (int row = top; row < bottom; ++row) {
+        std::string line;
+        for (int column = left; column < right; ++column)
+            line += cells[static_cast<std::size_t>(row) * static_cast<std::size_t>(columns) +
+                          static_cast<std::size_t>(column)];
+        line.erase(line.find_last_not_of(' ') + 1);
+        if (row > top) out += '\n';
+        out += line;
+    }
+    return out;
+}
 
 Snapshots::Snapshots(Settings settings) : m_settings{std::move(settings)} {}
 
 void Snapshots::declare(TypeBuilder<Snapshots>& type) {
     type.method("capture", &Snapshots::capture)
-        .method("check", &Snapshots::check, {"name", "x", "y", "width", "height", "tolerance", "maxDiffRatio"});
+        .method("check", &Snapshots::check, {"name", "x", "y", "width", "height", "tolerance", "maxDiffRatio"})
+        .method("text", &Snapshots::text, {"x", "y", "width", "height"});
 }
 
 void Snapshots::capture() {
     m_wantsCapture = true;
     m_frame.reset();
+    m_text.reset();
 }
 
 void Snapshots::captured(RasterImage image) {
@@ -149,10 +242,21 @@ void Snapshots::captured(RasterImage image) {
     m_frame = std::move(image);
 }
 
+void Snapshots::captured(TextFrame frame) {
+    m_wantsCapture = false;
+    m_text = std::move(frame);
+}
+
+std::optional<std::string> Snapshots::text(double x, double y, double width, double height) const {
+    if (!m_text) return std::nullopt;
+    return m_text->text(x, y, width, height);
+}
+
 fs::path Snapshots::goldenPath(std::string_view name) const {
     const std::string& testFile = m_settings.testFile; // UTF-8
     const fs::path file = fs::path{std::u8string{testFile.begin(), testFile.end()}}.replace_extension();
-    return m_settings.goldenDir / file / (fileName(m_settings.testName) + "-" + std::string{name} + ".png");
+    return m_settings.goldenDir / file / (fileName(m_settings.testName) + "-" + std::string{name} +
+                                           (m_settings.characters ? ".txt" : ".png"));
 }
 
 std::string Snapshots::check(std::string name, double x, double y, double width, double height, double tolerance,
@@ -161,7 +265,7 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
     if (name.empty() || fileName(name) != name)
         return what + ": a snapshot's name is letters, digits, '.', '-' and '_' (it names a file)";
     if (!m_names.insert(name).second) return what + ": a test takes each snapshot once (the name is used already)";
-    if (!m_frame) return what + ": no frame was captured";
+    if (!m_frame && !m_text) return what + ": no frame was captured";
     if (m_settings.goldenDir.empty())
         return what + ": no folder for the golden images (the test files' package names no source folder, as in a "
                       "build without IMLUI_DEV_PATHS): pass --snapshots <dir>, or set UiTestsConfig::snapshotDir";
@@ -181,6 +285,12 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
                                what, show(golden), it->second);
     }
 
+    if (m_text) {
+        const std::string text = m_text->text(x, y, width, height);
+        m_text.reset();
+        if (text.empty() && width >= 0.0) return what + ": the target shows nothing, or is outside the window";
+        return checkText(what, golden, text + "\n");
+    }
     RasterImage actual = std::move(*m_frame);
     m_frame.reset();
     if (width >= 0.0) {
@@ -192,9 +302,39 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
                            static_cast<int>(y1 - y0));
         if (actual.width == 0 || actual.height == 0) return what + ": the target is outside the window";
     }
+    return checkImage(what, golden, std::move(actual), static_cast<int>(std::clamp(tolerance, 0.0, 255.0)),
+                      maxDiffRatio);
+}
 
+fs::path Snapshots::outputStem(const fs::path& golden) const {
     const fs::path relative = golden.lexically_relative(m_settings.goldenDir);
-    const fs::path stem = m_settings.outputDir / relative.parent_path() / relative.stem();
+    return m_settings.outputDir / relative.parent_path() / relative.stem();
+}
+
+std::string Snapshots::checkText(const std::string& what, const fs::path& golden, const std::string& actual) const {
+    const fs::path actualPath = outputStem(golden).concat(".actual.txt");
+    std::error_code ec;
+    fs::remove(actualPath, ec);
+    const std::optional<std::string> expected = readText(golden);
+    if (expected == actual) return {};
+    if (m_settings.update) {
+        if (std::string error = writeText(golden, actual); !error.empty()) return what + ": " + error;
+        std::cout << "[ SNAPSHOT ] wrote " << show(golden) << std::endl;
+        return {};
+    }
+    if (std::string error = writeText(actualPath, actual); !error.empty()) return what + ": " + error;
+    if (!expected)
+        return std::format("{}: no golden image {}\n  what was shown: {}\n  run the tests with --update-snapshots to "
+                           "make it the golden image",
+                           what, show(golden), show(actualPath));
+    return std::format("{} doesn't match its golden image:{}\n  golden: {}\n  actual: {}\n  (run the tests with "
+                       "--update-snapshots to accept the new one)",
+                       what, differingRows(*expected, actual), show(golden), show(actualPath));
+}
+
+std::string Snapshots::checkImage(const std::string& what, const fs::path& golden, RasterImage actual, int tolerance,
+                                  double maxDiffRatio) const {
+    const fs::path stem = outputStem(golden);
     const fs::path actualPath = fs::path{stem}.concat(".actual.png");
     const fs::path diffPath = fs::path{stem}.concat(".diff.png");
     std::error_code ec;
@@ -221,20 +361,19 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
                            readError, show(actualPath));
     }
 
-    const int allowed = static_cast<int>(std::clamp(tolerance, 0.0, 255.0));
     std::string mismatch;
     std::optional<Difference> difference;
     if (expected.width != actual.width || expected.height != actual.height) {
         mismatch = std::format("the image is {} x {} pixels, the golden image {} x {}", actual.width, actual.height,
                                expected.width, expected.height);
     } else {
-        difference = compare(expected, actual, allowed);
+        difference = compare(expected, actual, tolerance);
         const auto total = static_cast<double>(expected.rgba.size() / 4);
         const double ratio = static_cast<double>(difference->pixels) / total;
         if (ratio > maxDiffRatio)
             mismatch = std::format("{} of {} pixels ({:.3f}%) differ by more than {}/255 (the most: {}/255); {:.3f}% "
                                    "may",
-                                   difference->pixels, expected.rgba.size() / 4, ratio * 100.0, allowed,
+                                   difference->pixels, expected.rgba.size() / 4, ratio * 100.0, tolerance,
                                    difference->largest, maxDiffRatio * 100.0);
     }
     if (mismatch.empty()) return {};

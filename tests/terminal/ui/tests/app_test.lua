@@ -1,0 +1,23 @@
+-- The app's pages, by what its elements say: the same in the terminal and in a window.
+test("the form greets, and asks before it resets", function(t)
+    t:click("name")
+    t:type("Ada \u{1F600}")
+    expect({ type = "Text", text = "Hello, Ada \u{1F600}!" }):visible()
+    t:click({ type = "Button", text = "Reset" })
+    expect({ type = "Text", text = "Everything you typed goes away." }):visible()
+    t:press("Escape")
+    expect({ type = "Text", text = "Everything you typed goes away." }):hidden()
+    expect({ type = "Text", text = "Hello, Ada \u{1F600}!" }):visible()
+end)
+
+test("the search filters the list, and its arrows select", function(t)
+    t:frames(1) -- a shortcut works from the first frame on
+    t:press("F3")
+    t:click("search")
+    t:type("script")
+    expect({ type = "Text", text = "2 of 41" }):visible()
+    t:press("Down")
+    expect({ type = "ListItem", text = "JavaScript" }):visible()
+    t:press("Enter")
+    expect({ textContains = "it is." }):visible()
+end)

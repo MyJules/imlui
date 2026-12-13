@@ -77,6 +77,22 @@ TEST_F(TerminalDemo, KeyboardFocusIsABlockOfTheAccent) {
     EXPECT_EQ(focused.bg, (terminal::Rgb{0x7A, 0xA2, 0xF7}));
 }
 
+TEST_F(TerminalDemo, AFocusedListHasABarAtItsSides) {
+    terminal::play(app, "F3 Tab*4"); // the tabs, the field
+    const auto bars = [&] {
+        const Grid& g = app.grid();
+        int count = 0;
+        for (int y = 0; y < g.rows(); ++y)
+            count += g.at(1, y).ch == U'▌' && g.at(78, y).ch == U'▐' ? 1 : 0;
+        return count;
+    };
+    EXPECT_EQ(bars(), 0);
+    terminal::play(app, "Tab");
+    EXPECT_EQ(bars(), 13); // its height
+    terminal::play(app, "Enter"); // into it: the focus is an item's
+    EXPECT_EQ(bars(), 0);
+}
+
 TEST_F(TerminalDemo, TypesGreetsAndAsksBeforeItResets) {
     terminal::play(app, "click:5,6 type:Ada");
     EXPECT_NE(rowOf("Hello, Ada!"), -1);

@@ -1,0 +1,24 @@
+
+  imlui in a terminal                                                  Lua 5.5
+    Form    List    System
+  ────────━━━━━━━━────────────────────────────────────────────────────────────
+
+  Search
+  ▌a language                           41 of 41  Up/Down select, Enter picks
+
+   Ada                                                                  1980
+   C                                                                    1972
+   C++                                                                  1985
+   C#                                                                   2000
+   Clojure                                                              2007
+   COBOL                                                                1959
+   Crystal                                                              2014
+   D                                                                    2001
+   Dart                                                                 2011
+   Elixir                                                               2012
+   Elm                                                                  2012
+   Erlang                                                               1986
+   F#                                                                   2005
+
+  Tab next   Space press   F2 F3 F4 pages   Ctrl+Q quit
+

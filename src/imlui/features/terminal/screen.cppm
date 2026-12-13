@@ -23,12 +23,14 @@ export module imlui.features.terminal.screen;
 
 import std;
 import imlui.features.terminal.cells;
+import imlui.features.terminal.colors;
 
 export namespace imlui::terminal {
 
 /// The escape sequences that turn `shown` (what the terminal has; nothing: unknown, so everything is sent) into
-/// `next`: only what changed. No I/O.
-[[nodiscard]] std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next);
+/// `next`: only what changed, in the colors `depth` has. No I/O.
+[[nodiscard]] std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next,
+                                      ColorDepth depth = ColorDepth::TrueColor);
 
 /// Takes the terminal over: the alternate screen, no echo or line editing, mouse and bracketed paste reports, UTF-8.
 /// The destructor gives it back as it was, and so does an exit by Ctrl+C or a crash, as far as it can be caught.
@@ -107,7 +109,7 @@ struct ShownCell {
 /// Appends the sequences, keeping track of where the terminal's cursor is and what it draws with.
 class FrameWriter {
 public:
-    explicit FrameWriter(std::string& out) : m_out{out} {}
+    FrameWriter(std::string& out, ColorDepth depth) : m_out{out}, m_depth{depth} {}
 
     void moveTo(int x, int y) {
         if (m_at == std::pair{x, y}) return;
@@ -131,20 +133,21 @@ private:
     void setStyle(const Cell& cell) {
         std::string codes;
         const auto add = [&](const std::string& code) { codes += codes.empty() ? code : ";" + code; };
-        const auto color = [](int target, Rgb c) { return std::format("{};2;{};{};{}", target, c.r, c.g, c.b); };
         if (!m_bg) add("0"); // the frame's first character: whatever the last frame left is unknown here
         if (cell.ch != U' ') {
             if (cell.bold != m_bold) add(cell.bold ? "1" : "22");
-            if (cell.fg != m_fg) add(color(38, cell.fg));
+            const Rgb fg = readableOn(cell.fg, cell.bg, m_depth);
+            if (fg != m_fg) add(foregroundCode(fg, m_depth));
             m_bold = cell.bold;
-            m_fg = cell.fg;
+            m_fg = fg;
         }
-        if (cell.bg != m_bg) add(color(48, cell.bg));
+        if (cell.bg != m_bg) add(backgroundCode(cell.bg, m_depth));
         m_bg = cell.bg;
         if (!codes.empty()) m_out += "\x1b[" + codes + "m";
     }
 
     std::string& m_out;
+    ColorDepth m_depth;
     std::pair<int, int> m_at{-1, -1}; ///< (-1, -1): unknown
     std::optional<Rgb> m_fg, m_bg;
     bool m_bold = false;
@@ -156,11 +159,11 @@ std::optional<std::pair<int, int>> visibleCursor(const Grid& grid) {
 
 } // namespace
 
-std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next) {
+std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next, ColorDepth depth) {
     const bool all = !shown || shown->columns() != next.columns() || shown->rows() != next.rows();
 
     std::string body;
-    FrameWriter writer{body};
+    FrameWriter writer{body, depth};
     for (int y = 0; y < next.rows(); ++y) {
         for (int x = 0; x < next.columns(); ++x) {
             const ShownCell cell{next, x, y};
@@ -186,7 +189,7 @@ std::string encodeFrame(const std::optional<Grid>& shown, const Grid& next) {
         out += "\x1b[?25l";
     out += body;
     if (cursor) {
-        FrameWriter{out}.moveTo(cursor->first, cursor->second);
+        FrameWriter{out, depth}.moveTo(cursor->first, cursor->second);
         if (!oldCursor || !body.empty()) out += "\x1b[?25h";
     }
     return out + "\x1b[?2026l";
@@ -570,6 +573,7 @@ std::string waitForInput(std::chrono::milliseconds timeout, char32_t&) {
 
 struct Screen::State {
     std::optional<Grid> shown;
+    ColorDepth colors = colorDepth();
     std::pair<int, int> size{80, 24}; ///< at the last present(), and when the terminal doesn't tell
     char32_t highSurrogate = 0;
 };
@@ -603,7 +607,7 @@ void Screen::present(const Grid& next) {
         m_state->size = now;
         m_state->shown.reset();
     }
-    const std::string bytes = encodeFrame(m_state->shown, next);
+    const std::string bytes = encodeFrame(m_state->shown, next, m_state->colors);
     if (bytes.empty()) return;
     if (writeOut(bytes))
         m_state->shown = next;

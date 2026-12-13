@@ -214,6 +214,17 @@ public:
     [[nodiscard]] virtual int refreshRate() { return 0; }
 };
 
+/// How a backend that shows characters shows a frame drawn without its window: what the UI tests look at.
+struct CharacterScreen {
+    float cellWidth = 0.0f, cellHeight = 0.0f; ///< a cell in dp
+    int columns = 0, rows = 0;                 ///< the size to test at, unless another is asked for
+    /// Gives the ImGui context the backend's fonts, as Window::create() does.
+    void (*useFonts)() = nullptr;
+    /// What each cell of the frame in ImGui::GetDrawData() shows, row after row: a character in UTF-8, nothing for the
+    /// right half of a wide one.
+    std::vector<std::string> (*cells)(int columns, int rows) = nullptr;
+};
+
 /// A backend as its feature gives it to the programs that link it (linkedBackends()).
 struct Backend {
     std::string_view name; ///< what FEATURES names
@@ -221,6 +232,7 @@ struct Backend {
     /// The skin its windows draw with, whatever design the theme names; empty: the theme's. For a backend that shows
     /// something else than pixels.
     std::string_view design{};
+    const CharacterScreen* characters = nullptr; ///< null: its window has pixels
 };
 
 } // namespace imlui::platform

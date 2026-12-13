@@ -1096,11 +1096,41 @@ function T:resize(width, height)
     frames("t:resize", 2) -- the frames that lay the app out at the new size
 end
 
+-- The rect of `target` in the frame just taken, in framebuffer pixels (x, y, width, height); without one, the whole
+-- frame's (a width of -1).
+local function frameRect(what, target)
+    if target == nil then return 0, 0, -1, -1 end
+    local r
+    if isQuery(target) then
+        local el = pick(target)
+        r = el and queryRect(el, target)
+    else
+        r = ui.rectOf(target)
+    end
+    if r == nil then fail(what .. ": " .. describe(target) .. " is no longer on screen") end
+    local s = native.dpiScale()
+    return r.x * s, r.y * s, r.width * s, r.height * s
+end
+
+--- The screen as text in the terminal (`--backend terminal`), a line per row, or the rows and columns `target`'s rect
+--- covers: renders a frame, which the runner reads as cells.
+function T:screen(target, timeoutMs)
+    local snapshots = rawget(_G, "__uitest_snapshots")
+    if snapshots == nil then fail("t:screen: only in the UI test runner, not in watch mode") end
+    if target ~= nil then rectOf(self, "t:screen", target, timeoutMs) end
+    snapshots:capture()
+    frames("t:screen", 1)
+    local text = snapshots:text(frameRect("t:screen", target))
+    if text == nil then fail("t:screen: the app is drawn in pixels here; its text is for --backend terminal") end
+    return text
+end
+
 --- Takes a screenshot and compares it with its golden image (a PNG kept with the test files): renders a frame, which
 --- the runner draws on the CPU (`__uitest_snapshots`, imlui.testing.snapshots), whole or cropped to `opts.target`'s
 --- rect. A pixel differs when a channel does by more than `opts.tolerance` (of 255, default 2); the test fails when
 --- more than `opts.maxDiffRatio` (default 0.001) of them differ, or the golden image is missing. In watch mode it is
---- skipped (a frame, and a notice): the window's scale, fonts and GPU make other pixels.
+--- skipped (a frame, and a notice): the window's scale, fonts and GPU make other pixels. In the terminal the frame is
+--- its text, compared exactly with a text file.
 function T:snapshot(name, opts)
     if type(name) ~= "string" or not name:match("^[%w%._%-]+$") then
         fail("t:snapshot: the name is letters, digits, '.', '-' and '_' (it names a file), got " .. show(name))
@@ -1126,19 +1156,7 @@ function T:snapshot(name, opts)
     if opts.target ~= nil then rectOf(self, "t:snapshot", opts.target, opts.timeout) end
     snapshots:capture()
     frames("t:snapshot", 1)
-    local x, y, w, h = 0, 0, -1, -1
-    if opts.target ~= nil then
-        local r -- in the frame taken
-        if isQuery(opts.target) then
-            local el = pick(opts.target)
-            r = el and queryRect(el, opts.target)
-        else
-            r = ui.rectOf(opts.target)
-        end
-        if r == nil then fail("t:snapshot: " .. describe(opts.target) .. " is no longer on screen") end
-        local s = native.dpiScale()
-        x, y, w, h = r.x * s, r.y * s, r.width * s, r.height * s
-    end
+    local x, y, w, h = frameRect("t:snapshot", opts.target)
     local message = snapshots:check(name, x, y, w, h, tolerance, ratio)
     if message ~= "" then fail(message) end
 end

@@ -283,9 +283,9 @@ imlui_add_app(my_tool main.cpp SKINS terminal FEATURES terminal)
 imlui_add_app(my_app main.cpp SKINS material terminal FEATURES window terminal charts)
 ```
 
-`terminal` is a proof of concept for now: it and its skin are in `experiments/terminal/`, declared only with
-`-DIMLUI_TERMINAL_POC=ON`, on desktops, and not in an installed imlui. [Its README](../experiments/terminal/README.md)
-has the demo and the limits. Two features bring SDL by themselves, whatever the backend: `audio` and `filedialogs`.
+`terminal` is for Windows, Linux and macOS, and wants its own skin, `terminal`: [In a terminal](terminal.md) says how such
+an app is made, what it looks like and what doesn't show. Two features bring SDL by themselves, whatever the backend:
+`audio` and `filedialogs`.
 
 A backend isn't in `features()`, as it adds no Lua names. How one is made: [Architecture: Backends](architecture.md#backends).
 

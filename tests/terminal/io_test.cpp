@@ -5,6 +5,7 @@ import std;
 import imgui;
 import imlui.testing.headless_frame;
 import imlui.features.terminal.cells;
+import imlui.features.terminal.colors;
 import imlui.features.terminal.input;
 import imlui.features.terminal.screen;
 #ifdef IMLUI_TERMINAL_SCREEN_CHILD
@@ -259,6 +260,51 @@ TEST(EncodeFrame, HalvesAndControlCharacters) {
     FakeTerminal screen{4, 1};
     screen.write(encodeFrame(std::nullopt, odd));
     EXPECT_EQ(screen.difference(Grid{4, 1}), "");
+}
+
+TEST(EncodeFrame, InTheColorsTheTerminalHas) {
+    Grid grid{2, 1};
+    grid.at(0, 0) = {U'a', {250, 10, 10}, {0, 0, 0}, false};
+    grid.at(1, 0) = {U'b', {30, 30, 30}, {20, 20, 20}, false}; // two grays that fewer colors make one: white on it
+    const auto shown = [&](ColorDepth depth) { return encodeFrame(Grid{2, 1}, grid, depth); };
+    EXPECT_EQ(shown(ColorDepth::TrueColor),
+              "\x1b[?2026h\x1b[H\x1b[0;38;2;250;10;10;48;2;0;0;0ma\x1b[38;2;30;30;30;48;2;20;20;20mb\x1b[?2026l");
+    EXPECT_EQ(shown(ColorDepth::Basic), "\x1b[?2026h\x1b[H\x1b[0;91;40ma\x1b[97;40mb\x1b[?2026l");
+}
+
+TEST(Colors, TheNearestOfThoseThereAre) {
+    EXPECT_EQ(nearestColor({0, 0, 0}, ColorDepth::Basic), 0);
+    EXPECT_EQ(nearestColor({255, 255, 255}, ColorDepth::Basic), 15);
+    EXPECT_EQ(nearestColor({120, 130, 125}, ColorDepth::Basic), 8);
+    EXPECT_EQ(nearestColor({95, 135, 175}, ColorDepth::Indexed), 67); // in the cube
+    EXPECT_EQ(nearestColor({28, 28, 28}, ColorDepth::Indexed), 234);  // a gray
+    EXPECT_EQ(nearestColor({255, 255, 255}, ColorDepth::Indexed), 231);
+    // A gray of the list and a color of the cube are themselves.
+    for (int i = 0; i < 24; ++i) {
+        const auto v = static_cast<std::uint8_t>(8 + 10 * i);
+        EXPECT_EQ(nearestColor({v, v, v}, ColorDepth::Indexed), 232 + i);
+    }
+    EXPECT_EQ(foregroundCode({1, 2, 3}, ColorDepth::TrueColor), "38;2;1;2;3");
+    EXPECT_EQ(backgroundCode({28, 28, 28}, ColorDepth::Indexed), "48;5;234");
+    EXPECT_EQ(backgroundCode({255, 0, 0}, ColorDepth::Basic), "101");
+}
+
+TEST(Colors, TheEnvironmentSaysHowMany) {
+    using Variables = std::map<std::string, std::string>;
+    const auto depth = [](Variables set) {
+        return colorDepth([&](const char* name) { return set.contains(name) ? set[name] : std::string{}; });
+    };
+    EXPECT_EQ(depth({{"COLORTERM", "truecolor"}, {"TERM", "xterm-256color"}}), ColorDepth::TrueColor);
+    EXPECT_EQ(depth({{"TERM", "xterm-256color"}}), ColorDepth::Indexed);
+    EXPECT_EQ(depth({{"TERM", "xterm-kitty"}}), ColorDepth::TrueColor);
+    EXPECT_EQ(depth({{"TERM", "xterm-256color"}, {"TERM_PROGRAM", "Apple_Terminal"}}), ColorDepth::Indexed);
+    EXPECT_EQ(depth({{"COLORTERM", "truecolor"}, {"IMLUI_TERMINAL_COLORS", "16"}}), ColorDepth::Basic);
+    EXPECT_EQ(depth({{"TERM", "linux"}, {"IMLUI_TERMINAL_COLORS", "true"}}), ColorDepth::TrueColor);
+#if defined(_WIN32)
+    EXPECT_EQ(depth({}), ColorDepth::TrueColor); // its console says nothing
+#else
+    EXPECT_EQ(depth({{"TERM", "linux"}}), ColorDepth::Basic);
+#endif
 }
 
 TEST(EncodeFrame, TheRowStaysInPlaceWhenTheTerminalShowsAWideCharacterNarrow) {
@@ -709,30 +755,62 @@ TEST(ScreenInAConsole, AnotherSkinDrawsWhereTheTerminalsIsntLinked) {
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 
+/// A script in a folder of its own, for the demo's program to run instead of its app.
+class ScriptFile {
+public:
+    explicit ScriptFile(std::string_view body)
+        : m_folder{std::filesystem::temp_directory_path() /
+                   std::format("imlui_terminal_script_{}", std::random_device{}())} {
+        std::filesystem::create_directories(m_folder);
+        write(body);
+    }
+    ~ScriptFile() {
+        std::error_code ignored;
+        std::filesystem::remove_all(m_folder, ignored);
+    }
+    ScriptFile(const ScriptFile&) = delete;
+    ScriptFile& operator=(const ScriptFile&) = delete;
+
+    void write(std::string_view body) const { std::ofstream{m_folder / "main.lua", std::ios::binary} << body; }
+    [[nodiscard]] std::string command() const {
+        return std::format("\"{}\" \"{}\"", IMLUI_TERMINAL_DEMO, (m_folder / "main.lua").string());
+    }
+
+private:
+    std::filesystem::path m_folder;
+};
+
+TEST(ScreenInAConsole, CtrlCIsTheAppsKeyWhereItWantsIt) {
+    const ScriptFile script{R"(
+        local s = state { copied = false }
+        shortcut("Ctrl+C", function() s.copied = true end)
+        shortcut("Ctrl+X", closeWindow)
+        return ApplicationWindow { Text { text = function() return s.copied and "TAKEN" or "ready" end } })"};
+    test::PseudoConsole console{script.command(), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
+    console.type("\x03");
+    EXPECT_TRUE(console.waitForOutput("TAKEN")) << testing::PrintToString(console.output());
+    console.type("\x11"); // nor does Ctrl+Q mean anything here
+    EXPECT_FALSE(console.waitForExit(std::chrono::milliseconds{500}).has_value());
+    console.type("\x18"); // Ctrl+X
+    EXPECT_EQ(console.waitForExit(), 0u);
+}
+
 TEST(ScreenInAConsole, AnEditedScriptReloads) {
     // Words with no letter in the same place: only the cells that change are sent.
-    namespace fs = std::filesystem;
-    const fs::path folder = fs::temp_directory_path() / std::format("imlui_terminal_reload_{}", std::random_device{}());
-    fs::create_directories(folder);
-    const auto write = [&](std::string_view body) {
-        std::ofstream{folder / "main.lua", std::ios::binary} << body;
-    };
-    write(R"(return ApplicationWindow { Text { "before" } })");
+    const ScriptFile script{R"(return ApplicationWindow { Text { "before" } })"};
     {
-        test::PseudoConsole console{std::format("\"{}\" \"{}\"", IMLUI_TERMINAL_DEMO, (folder / "main.lua").string()),
-                                    80, 24};
+        test::PseudoConsole console{script.command(), 80, 24};
         ASSERT_TRUE(console.waitForOutput("before")) << testing::PrintToString(console.output());
-        write(R"(return ApplicationWindow { Text { "MINUS" } })");
+        script.write(R"(return ApplicationWindow { Text { "MINUS" } })");
         EXPECT_TRUE(console.waitForOutput("MINUS")) << testing::PrintToString(console.output());
-        write("return ApplicationWindow { oops( }"); // shown over the app, which stays
+        script.write("return ApplicationWindow { oops( }"); // shown over the app, which stays
         EXPECT_TRUE(console.waitForOutput("Dismiss")) << testing::PrintToString(console.output());
-        write(R"(return ApplicationWindow { Text { "TALKY" } })");
+        script.write(R"(return ApplicationWindow { Text { "TALKY" } })");
         EXPECT_TRUE(console.waitForOutput("TALKY")) << testing::PrintToString(console.output());
-        console.type("\x11"); // Ctrl+Q
+        console.type("\x03"); // Ctrl+C, which nothing in the app takes
         EXPECT_EQ(console.waitForExit(), 0u);
     }
-    std::error_code ignored;
-    fs::remove_all(folder, ignored);
 }
 
 class ScreenGivesBack : public testing::TestWithParam<std::pair<const char*, const char*>> {};

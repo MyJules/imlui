@@ -1,6 +1,6 @@
 // Tests for imlui.theme.icons' codepoints: a pack's name -> codepoint table read from its `.codepoints` file (one
 // "name hex" pair per line), what iconPackCode() looks names up in, with or without design sizes; a code point beyond
-// U+FFFF is skipped (ImWchar is 16-bit). Without the font, loading needs no ImGui context.
+// U+10FFFF is skipped. Without the font, loading needs no ImGui context.
 #include <gtest/gtest.h>
 
 import std;
@@ -18,7 +18,7 @@ TEST(Icons, APacksCodepointsAreReadFromItsTable) {
     ASSERT_TRUE(resources.mount(
         "test:/icons/",
         std::make_shared<test::MemoryMount>(std::initializer_list<std::pair<const std::string, std::string>>{
-            {"plain.codepoints", "one 41\ntwo 7ff\nthree e88a\nlast 10ffff\nbad zz\n"},
+            {"plain.codepoints", "one 41\ntwo 7ff\nthree e88a\nlast 10ffff\nbeyond 110000\nbad zz\n"},
             {"sized.codepoints", "own_16 e001\nown_20 e002\nown_24 e003\nonly_24 e004\n"}})));
     loadIcons(resources);
     // Removed at the end however the test goes: a later harness would try to load their missing font again.
@@ -41,7 +41,8 @@ TEST(Icons, APacksCodepointsAreReadFromItsTable) {
     EXPECT_EQ(iconPackCode("codepoints_plain", "one"), 0x41u);
     EXPECT_EQ(iconPackCode("codepoints_plain", "two"), 0x7ffu);
     EXPECT_EQ(iconPackCode("codepoints_plain", "three"), 0xe88au);
-    EXPECT_EQ(iconPackCode("codepoints_plain", "last"), 0u); // beyond U+FFFF: skipped, with a warning
+    EXPECT_EQ(iconPackCode("codepoints_plain", "last"), 0x10ffffu);
+    EXPECT_EQ(iconPackCode("codepoints_plain", "beyond"), 0u); // beyond Unicode: skipped, with a warning
     EXPECT_EQ(iconPackCode("codepoints_plain", "bad"), 0u); // not hex
     EXPECT_EQ(iconPackCode("codepoints_plain", "missing"), 0u);
     EXPECT_EQ(iconPackCode("no_such_pack", "one"), 0u);

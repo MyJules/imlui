@@ -53,6 +53,8 @@ const std::vector<BuiltInDesign>& designs() {
              // The icon pack "material", an add-on of its own that the design names: the pack's name.
              "imlui/icons/material/linked.cppm",
              "imlui/icons/material/linked.cpp", // its archive's embedded:: namespace: imlui_icons_material::
+             // A skin built on Material's, which its target links (BASE material).
+             "imlui/skin/terminal/terminal_skin.cppm",
          }},
     };
     return all;

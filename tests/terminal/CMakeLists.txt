@@ -43,6 +43,16 @@ target_link_libraries(imlui_terminal_skin_tests PRIVATE imlui_terminal_harness)
 target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
 
+# The app's UI tests, as an app has them: the same files in both backends. SNAPSHOTS: also where a build without source
+# folders (clang-ship) runs them.
+add_executable(imlui_terminal_ui_tests ui/main.cpp)
+imlui_set_warnings(imlui_terminal_ui_tests)
+imlui_set_hardening(imlui_terminal_ui_tests)
+imlui_add_resources(imlui_terminal_ui_tests app/resources.lua NAME terminal_demo)
+imlui_add_resources(imlui_terminal_ui_tests ui/tests/resources.lua NAME terminal_ui_tests)
+imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS terminal window
+                   SNAPSHOTS ui/tests/__snapshots__ LUA_DEFINITIONS NONE)
+
 # The terminal's input and output.
 imlui_terminal_test(imlui_terminal_io_tests io_test.cpp material)
 if(WIN32) # a Screen for real: a program of its own, which the tests run in a pseudo console, and the demos

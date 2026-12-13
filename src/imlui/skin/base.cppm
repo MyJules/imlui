@@ -70,6 +70,11 @@ public:
     /// 3's focus ring; FluentSkin: Fluent's focus rectangle.
     virtual void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const = 0;
 
+    /// The keyboard focus indicator of a scrolling view (ScrollView, ListView) that has the focus itself, before the
+    /// user goes into it (Enter, an arrow), in the window around it. Here: nothing, as ImGui draws a frame in
+    /// ImGuiCol_NavCursor around it; for a skin that frame doesn't show in.
+    virtual void scrollFocus(ImDrawList* dl, ImVec2 a, ImVec2 b) const;
+
     /// A button's face without its item: what buttonFace() draws in the state it is given.
     struct ButtonFace {
         ButtonVariant variant = ButtonVariant::Text;
@@ -313,6 +318,8 @@ const SkinTokens& designThemeTokens() {
 const SkinTokens& Skin::tokens() const { return designThemeTokens(); }
 
 Outset Skin::drawOutset(ControlKind) const { return {}; }
+
+void Skin::scrollFocus(ImDrawList*, ImVec2, ImVec2) const {}
 
 Color Skin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const {
     const Scheme& s = widgets::scheme();

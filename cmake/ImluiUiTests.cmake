@@ -40,6 +40,10 @@
 #     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
 #     with SKINS, or when the skins aren't chosen yet (an error otherwise, `ICONS` alone included).
 #
+#     BACKENDS <backend>...: what the CTests run the app in, of the backends its FEATURES name: `window`, `terminal` (the
+#     same tests, in the terminal's cells and its skin; docs/ui-tests.md, "In the terminal"). Each test is a CTest in
+#     each, named `<target>/<backend>/<id>` when there are several. Without it, the first one FEATURES name.
+#
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
 #     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source
 #     folder, which a build without IMLUI_DEV_PATHS doesn't know.
@@ -67,7 +71,7 @@ else()
 endif()
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS;APP" "LABELS;SKINS;ICONS;FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS;APP" "LABELS;SKINS;ICONS;FEATURES;BACKENDS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -160,6 +164,7 @@ function(imlui_add_ui_tests target)
 set(IMLUI_UI_TESTS_TARGET [==[${target}]==])
 set(IMLUI_UI_TESTS_LABELS [==[${labels}]==])
 set(IMLUI_UI_TESTS_ARGS [==[${args}]==])
+set(IMLUI_UI_TESTS_BACKENDS [==[${arg_BACKENDS}]==])
 include([==[${discover}]==])
 ")
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

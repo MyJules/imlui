@@ -44,9 +44,9 @@ struct FontMetrics {
 /// when the font has no tables to read or no height (checkFont() rejects it).
 [[nodiscard]] FontMetrics fontMetrics(std::span<const std::byte> bytes);
 
-/// The highest code point ImGui asks a font for (an ImWchar is 16 bits). The glyphs checkFont() checks are those
+/// The highest code point ImGui asks a font for (an ImWchar is 32 bits). The glyphs checkFont() checks are those
 /// stbtt_FindGlyphIndex gives for code points 0 to this one, except glyph 0, and the parts of composite ones.
-constexpr int lastCodepoint = 0xFFFF;
+constexpr int lastCodepoint = 0x10FFFF;
 
 /// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
 /// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
@@ -716,20 +716,53 @@ bool initFont(const Reader& r, std::size_t font, stbtt::stbtt_fontinfo& info) {
     return stbtt::initFont(&info, r.data(), static_cast<int>(font)) != 0 && !watch.tripped();
 }
 
+/// The code points beyond U+FFFF, up to lastCodepoint, that the character map stb_truetype picked has an entry for, as
+/// ranges [first, last] in order. Only formats 12 and 13 have any (checkCmap() found their groups inside the subtable).
+std::vector<std::pair<int, int>> supplementaryRanges(const stbtt::stbtt_fontinfo& info) {
+    const auto u32 = [&](std::size_t at) {
+        const unsigned char* p = info.data + static_cast<std::size_t>(info.index_map) + at;
+        return std::uint32_t{p[0]} << 24 | std::uint32_t{p[1]} << 16 | std::uint32_t{p[2]} << 8 | std::uint32_t{p[3]};
+    };
+    if (const std::uint32_t format = u32(0) >> 16; format != 12 && format != 13) return {};
+    std::vector<std::pair<int, int>> groups;
+    for (std::size_t i = 0; i < u32(12); ++i) {
+        const std::uint32_t first = std::max(u32(16 + 12 * i), 0x10000U);
+        const std::uint32_t last = std::min(u32(20 + 12 * i), std::uint32_t{lastCodepoint});
+        if (first <= last) groups.emplace_back(static_cast<int>(first), static_cast<int>(last));
+    }
+    // A broken font's may overlap: each code point once, or a small file could ask for hours.
+    std::ranges::sort(groups);
+    std::vector<std::pair<int, int>> ranges;
+    for (const auto& [first, last] : groups) {
+        if (!ranges.empty() && first <= ranges.back().second + 1)
+            ranges.back().second = std::max(ranges.back().second, last);
+        else
+            ranges.emplace_back(first, last);
+    }
+    return ranges;
+}
+
 /// The glyphs ImGui can draw, ascending: those stbtt_FindGlyphIndex gives for a code point up to lastCodepoint,
 /// except glyph 0. ImGui reaches glyphs only that way (FontSrcContainsGlyph and FontBakedLoadGlyph take a code point;
 /// so do the fallback and ellipsis characters), and FontBakedLoadGlyph loads nothing for glyph 0, which stands for a
 /// code point the font lacks: glyph 0 is drawn only as a part of a composite glyph. Asking stb_truetype itself picks
 /// the subtable and searches it exactly as ImGui's copy does (checkCmap() found its data inside the subtable). nullopt
 /// when a code point maps to a glyph the font doesn't have: stb_truetype's own answer, so it stays right when an update
-/// of it computes glyphs another way (1.27 adds a format 4 segment's idDelta to the glyphIdArray entries too).
+/// of it computes glyphs another way (1.27 adds a format 4 segment's idDelta to the glyphIdArray entries too). Beyond
+/// U+FFFF only the code points the map has entries for are asked: a million lookups a font would slow every start.
 std::optional<std::vector<int>> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
     std::vector<bool> found(static_cast<std::size_t>(info.numGlyphs));
-    for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint) {
-        const int glyph = stbtt::findGlyphIndex(&info, codepoint);
-        if (glyph < 0 || glyph >= info.numGlyphs) return std::nullopt;
-        found[static_cast<std::size_t>(glyph)] = true;
-    }
+    const auto find = [&](int first, int last) {
+        for (int codepoint = first; codepoint <= last; ++codepoint) {
+            const int glyph = stbtt::findGlyphIndex(&info, codepoint);
+            if (glyph < 0 || glyph >= info.numGlyphs) return false;
+            found[static_cast<std::size_t>(glyph)] = true;
+        }
+        return true;
+    };
+    if (!find(0, 0xFFFF)) return std::nullopt;
+    for (const auto& [first, last] : supplementaryRanges(info))
+        if (!find(first, last)) return std::nullopt;
     std::vector<int> glyphs;
     for (std::size_t glyph = 1; glyph < found.size(); ++glyph)
         if (found[glyph]) glyphs.push_back(static_cast<int>(glyph));

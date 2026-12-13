@@ -952,6 +952,9 @@ TEST(FontCheck, CharacterMapsMapOnlyToGlyphsTheFontHas) {
     EXPECT_EQ(check(format12(12, 'D', 'A', 9)), "(accepted)");     // first > last: never matched
     EXPECT_EQ(check(format12(13, 'A', 0x10FFFF, 3)), "(accepted)");
     EXPECT_EQ(check(format12(13, 'A', 'A', glyphs)), missing);
+    EXPECT_EQ(check(format12(12, 0x1F600, 0x1F602, 1)), "(accepted)"); // emoji: ImGui asks for those too
+    EXPECT_EQ(check(format12(12, 0x1F600, 0x1F603, 1)), missing);
+    EXPECT_EQ(check(format12(13, 0, 0xFFFFFFFF, 3)), "(accepted)");
 }
 
 namespace {

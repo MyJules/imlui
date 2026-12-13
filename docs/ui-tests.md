@@ -107,13 +107,14 @@ int main(int argc, char** argv) {
 }
 ```
 
-`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...]])`
+`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [BACKENDS <backend>...] [APP <app-target> | [SKINS <skin>...] [ICONS <pack>...]])`
 links
 `imlui::testing` and registers every UI test as a CTest test of its own, named `<target>/<file>::<test name>` and labelled `uitest` (plus `LABELS`): when CTest starts, it asks the
 executable for its tests (`--list`), so adding a test needs no CMake change. A test's name may hold any character,
 CMake's list characters `;`, `[` and `]` included. Run them with `ctest -L uitest`, or the
 executable directly. `SNAPSHOTS <dir>` (relative to the current source folder) passes `--snapshots <dir>` to every
 CTest: the folder of the [golden images](#screenshots), for builds that don't know the test files' source folder.
+`BACKENDS terminal window` runs every test in each ([In the terminal](#in-the-terminal)).
 `APP <app-target>` makes the test executable link the skins and icon packs the app's target chose, in the same order
 ([Designs](theming.md#designs), [Icons](theming.md#icons)), so the tests draw with the skins, the default design and
 the icons the app ships, and the list is written once, in the app's `imlui_add_app(... SKINS ...)` or
@@ -189,7 +190,8 @@ at run time.
 |---|---|
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
-| `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp. |
+| `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp; in the terminal, in its cells (default 80x24). |
+| `--backend <name>` | Runs the app in a `window` or in the `terminal`, of the backends the program links (default: the first). See [In the terminal](#in-the-terminal). |
 | `--language <tag>` | Loads the app in that language, as `setLanguage(tag)` before its entry script would ([Translations](lua-api.md#translations)); a language the script starts with doesn't replace it. Default: English, whatever the machine's is. |
 | `--platform <name>` | Loads the app as `windows`, `macos`, `linux`, `android`, `ios` or `web`: `ui.platform` is set to it before the app's entry script runs, so the app builds that platform's UI ([Platform](lua-api.md#platform)), and the test sees the same value. `native.platform()` still gives the build's own. Default: the build's own. Headless and with `--watch`. |
 | `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
@@ -277,6 +279,7 @@ hidden page.
 | *(file dialogs)* | No `t:` action: [`pickFile()`](lua-api.md#file-dialogs-and-the-users-files) and the others show nothing and wait for the test (`native.injectFileDialogs(true)`, on for every test of an app with `FEATURES filedialogs`). `native.openFileDialog()` is what was asked for (`{ kind = "save", name = "notes.txt", filters = {...} }`, `nil` when none is open), `native.answerFileDialog(path)` picks a path, or a list of them; `native.answerFileDialog(nil)` cancels, `native.answerFileDialog(nil, "why")` fails. |
 | *(clipboard)* | No `t:` action: a test sets and reads [the clipboard](lua-api.md#clipboard) with the same functions as the app (`setClipboardText("x")`, then `t:press("Ctrl+V")` in a field). It is the test's own (`native.injectClipboard(true)`, on for every test), never the user's, and starts empty. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
+| `t:screen(target?, timeoutMs?)` | The screen as text, or the part of it `target`'s rect covers: [in the terminal](#in-the-terminal) only. |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |
 | `t:fail(message)` | Fails the test. |
@@ -450,6 +453,38 @@ compiler may contract differently on another CPU: the tolerance absorbs a level 
 window's own DPI scale, fonts and GPU would make other pixels). `--update-snapshots` doesn't go with `--watch`.
 
 How the snapshots are taken: [Inside the UI test runner](development.md#inside-the-ui-test-runner).
+
+## In the terminal
+
+An app that runs [in a terminal](terminal.md) is tested there with the same files: `--backend terminal` (the default when
+the program links that backend alone) runs each test in the terminal's cells, 80 x 24 unless `--size` says otherwise,
+with its skin and without a terminal. The actions, the queries and `expect` work as in a window: clicks are by element,
+so the cells don't show in the tests.
+
+```cmake
+imlui_add_app(my_tool main.cpp SKINS material terminal FEATURES window terminal)
+add_executable(my_tool_tests tests/ui/main.cpp)
+imlui_add_resources(my_tool_tests src/resources/resources.lua NAME my_tool)
+imlui_add_resources(my_tool_tests tests/ui/resources.lua NAME my_tool_tests)
+imlui_add_ui_tests(my_tool_tests APP my_tool BACKENDS window terminal)
+```
+
+`BACKENDS` with several makes a CTest of every test in each: `my_tool_tests/window/<id>`, `my_tool_tests/terminal/<id>`.
+
+What the terminal shows can be read too:
+
+```lua
+test("the list fits a small terminal", function(t)
+    if not inTerminal then return end
+    expect(t:screen()):contains("Ctrl+Q quit")       -- the whole screen: a line per row, no trailing spaces
+    expect(t:screen("status")):eq("3 of 41")         -- an element's rows and columns
+    t:snapshot("list")                               -- __snapshots__/<file>/<test>-list.txt
+end)
+```
+
+`t:snapshot` compares the text exactly (`tolerance` and `maxDiffRatio` are for pixels) with a `.txt` file, readable in a
+diff, next to the window's `.png`; when they differ the message shows the rows. Colors aren't in either. `t:resize`
+takes dp as everywhere: a cell is 8 x 16. `--watch` shows tests in a window only.
 
 ## Watching tests
 

@@ -447,7 +447,10 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
         m_backend = linkedBackend();
         log::warn("backend '{}' isn't linked in this program (FEATURES {})", m_config.backend, m_config.backend);
     }
-    if (m_backend) m_window = m_backend->makeWindow();
+    if (m_backend) {
+        m_window = m_backend->makeWindow();
+        m_hooks.backend = m_backend->name;
+    }
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };

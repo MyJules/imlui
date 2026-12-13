@@ -91,6 +91,13 @@ function T:waitUntil(fn, timeoutMs, message) end
 ---@return uitest.Rect
 function T:rect(target, timeoutMs) end
 
+---The screen as text, in the terminal (`--backend terminal`, `inTerminal`): a line per row, without
+---trailing spaces, after a frame. With `target`, the rows and columns its rect covers. An error in a window.
+---@param target? uitest.Target
+---@param timeoutMs? number
+---@return string
+function T:screen(target, timeoutMs) end
+
 ---The element a query (or an app-level id) names: renders a frame, then waits up to `timeoutMs` (default `t.timeout`)
 ---until the query picks exactly one element (or its `index`th), or the id's element is on screen.
 ---@param target uitest.Target
@@ -188,7 +195,8 @@ function T:resize(width, height) end
 
 ---Takes a screenshot (a frame drawn on the CPU, whole or `opts.target`'s rect) and compares it with its golden image,
 ---`__snapshots__/<file>/<test>-<name>.png` next to the test files. Fails when it differs (writing the image taken and
----a diff in the build tree) or is missing; `--update-snapshots` writes it instead. Skipped in watch mode.
+---a diff in the build tree) or is missing; `--update-snapshots` writes it instead. Skipped in watch mode. In the terminal
+---the frame is text, compared exactly with `<test>-<name>.txt`.
 ---@param name string letters, digits, `.`, `-`, `_`
 ---@param opts? uitest.SnapshotOptions
 function T:snapshot(name, opts) end

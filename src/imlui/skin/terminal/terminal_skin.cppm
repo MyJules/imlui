@@ -25,6 +25,7 @@ public:
     [[nodiscard]] std::string_view name() const override { return "terminal"; }
     [[nodiscard]] imlui::Outset drawOutset(imlui::ControlKind kind) const override;
     void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
+    void scrollFocus(ImDrawList* dl, ImVec2 a, ImVec2 b) const override;
     imlui::Color buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const override;
 
     bool button(const char* label, imlui::ButtonVariant variant, ImVec2 size, std::string_view iconName) const override;
@@ -445,6 +446,17 @@ Outset TerminalSkin::drawOutset(ControlKind kind) const {
 void TerminalSkin::focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float) const {
     // Over an element's own content: the accent through it.
     tuiFill(dl, tuiSnap(a), tuiSnap(b), widgets::scheme().primary.withAlpha(0.45f));
+}
+
+void TerminalSkin::scrollFocus(ImDrawList* dl, ImVec2 a, ImVec2 b) const {
+    // A bar down each side, in the columns next to the view where there are any: what it shows is drawn over this.
+    const ImVec2 from = tuiSnap(a), to = tuiSnap(b);
+    const float left = from.x - tuiW >= dl->GetClipRectMin().x ? from.x - tuiW : from.x;
+    const float right = to.x + tuiW <= dl->GetClipRectMax().x ? to.x : to.x - tuiW;
+    for (float y = from.y; y < to.y; y += tuiH) {
+        tuiPut(dl, left, y, widgets::scheme().primary, "▌");
+        tuiPut(dl, right, y, widgets::scheme().primary, "▐");
+    }
 }
 
 Color TerminalSkin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const {

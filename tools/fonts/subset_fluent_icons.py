@@ -1,7 +1,7 @@
 """Subsets Fluent UI System Icons (Regular) to the icons imlui bundles, for external/fonts.
 
 The upstream font (https://github.com/microsoft/fluentui-system-icons, MIT, fonts/FluentSystemIcons-Regular.ttf and
-.json) holds every icon at every size, 2.9 MB, with code points past U+FFFF that ImGui's 16-bit ImWchar can't reach.
+.json) holds every icon at every size, 2.9 MB, with code points past U+FFFF.
 imlui ships only the 16, 20 and 24 px variants of two lists of Fluent names: the icons the Fluent skin draws (the
 names in FluentSkin::iconNames(), src/imlui/skin/fluent/fluent_skin.cppm) and the common icons bundled for apps
 (tools/fonts/fluent_icons.txt, one name per line), re-encoded from U+E000 on, with a codepoints file

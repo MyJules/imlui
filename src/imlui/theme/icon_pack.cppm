@@ -13,8 +13,7 @@ struct IconPack {
     std::string name;
     std::string font;       ///< its icon font's resource name ("imlui:/fonts/FluentSystemIcons-Regular.ttf")
     /// The resource name of its name -> codepoint table ("imlui:/fonts/FluentSystemIcons-Regular.codepoints"): one
-    /// "name hex" pair per line, as Material Icons ships it. Code points must be below
-    /// U+10000 (ImGui's ImWchar is 16-bit): one beyond U+FFFF is skipped when the table is read, with a warning.
+    /// "name hex" pair per line, as Material Icons ships it.
     std::string codepoints;
     /// The design sizes (px) the font has each icon at, as a `_<size>` suffix of the codepoints' names ("dismiss_20");
     /// empty: the names have no suffix. The size nearest the pixels drawn is used, a tie going to the one listed first;

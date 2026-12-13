@@ -4,6 +4,7 @@
 module;
 
 #include "imgui.h"
+#include "imgui_internal.h" // who claimed a shortcut
 
 export module imlui.features.terminal.window;
 
@@ -35,7 +36,8 @@ public:
     [[nodiscard]] bool shouldClose() const override { return m_shouldClose; }
     void requestClose() override { m_shouldClose = true; }
 
-    /// Ctrl+Q closes the app, and so does Ctrl+C outside a text field (in one it copies).
+    /// Ctrl+C is a key like any other, unless nothing in the app wants it: then it closes the app (draw()), as it ends
+    /// every program in a terminal. An app whose script failed can be left that way too.
     bool waitEvents(double seconds) override;
     void wake() override;
 
@@ -52,8 +54,6 @@ private:
     static constexpr std::chrono::milliseconds quiet{20};
     /// An animation asks for a frame after every frame, and nothing else paces them (a window's waits for the display).
     static constexpr std::chrono::milliseconds frameInterval{33};
-
-    bool handle(const std::vector<Event>& events);
 
     std::mutex m_wakeMutex; ///< wake() against destroy(), which ends the screen
     std::unique_ptr<Screen> m_screen;
@@ -105,6 +105,14 @@ imlui::platform::OsServices terminalServices() {
                     return true;
                 },
             .hasClipboardText = [] { return !copied.empty(); }};
+}
+
+/// Whether Ctrl+C was pressed on this frame and nothing took it: no text field, no selected text to copy, no
+/// `shortcut("Ctrl+C", ...)`. After the frame, when all of them have spoken.
+bool unclaimedInterrupt() {
+    constexpr ImGuiKeyChord interrupt = ImGuiMod_Ctrl | ImGuiKey_C;
+    return ImGui::IsKeyChordPressed(interrupt) && !ImGui::GetIO().WantTextInput &&
+           ImGui::GetShortcutRoutingData(interrupt)->RoutingCurr == ImGuiKeyOwner_NoOwner;
 }
 
 /// What a renderer backend does with the frame's textures: nothing is drawn from them after the cells are read, so each
@@ -183,18 +191,6 @@ void TerminalWindow::wake() {
     if (m_screen) m_screen->wake();
 }
 
-bool TerminalWindow::handle(const std::vector<Event>& events) {
-    for (const Event& event : events) {
-        if (const auto* key = std::get_if<KeyEvent>(&event);
-            key && key->mods.ctrl &&
-            (key->key == ImGuiKey_Q || (key->key == ImGuiKey_C && !ImGui::GetIO().WantTextInput)))
-            m_shouldClose = true;
-        else
-            sendToImGui(event);
-    }
-    return !events.empty();
-}
-
 bool TerminalWindow::waitEvents(double seconds) {
     using namespace std::chrono;
     if (!m_screen) return false;
@@ -208,7 +204,10 @@ bool TerminalWindow::waitEvents(double seconds) {
     bool input = false;
     try {
         const std::string bytes = m_screen->read(wait);
-        input = handle(bytes.empty() && m_parser.pending() ? m_parser.flush() : m_parser.feed(bytes));
+        const auto events = bytes.empty() && m_parser.pending() ? m_parser.flush() : m_parser.feed(bytes);
+        for (const Event& event : events)
+            sendToImGui(event);
+        input = !events.empty();
     } catch (const std::exception& e) { // its window closed
         imlui::log::warn("terminal: {}", e.what());
         m_shouldClose = true;
@@ -237,6 +236,7 @@ void TerminalWindow::beginFrame() {
 
 void TerminalWindow::draw(float r, float g, float b) {
     ImGui::Render();
+    if (unclaimedInterrupt()) m_shouldClose = true;
     drawCells(*ImGui::GetDrawData(), m_grid, Rgb{toByte(r), toByte(g), toByte(b)});
     updateTextures(m_nextTexture);
 }

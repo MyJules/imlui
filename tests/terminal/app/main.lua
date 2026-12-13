@@ -160,6 +160,7 @@ local system = Tab {
 shortcut("F2", function() s.tab = 1 end)
 shortcut("F3", function() s.tab = 2 end)
 shortcut("F4", function() s.tab = 3 end)
+shortcut("Ctrl+Q", closeWindow)
 
 local function hint(keys, what)
     return Row { spacing = 8, Text { text = keys, color = "primary" }, Text { text = what, color = "onSurfaceVariant" } }
