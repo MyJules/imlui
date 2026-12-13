@@ -15,3 +15,12 @@ target_compile_definitions(imlui_terminal_demo PRIVATE IMLUI_TERMINAL_APP_DIR="$
 
 # cell_font is an ImFontLoader, which is in ImGui's internal header.
 target_link_libraries(imlui_terminal PRIVATE ext::imgui)
+
+# The cell fonts and the cell renderer (tests/cells_test.cpp).
+if(IMLUI_BUILD_TESTS)
+    add_executable(imlui_terminal_cells_tests tests/cells_test.cpp)
+    target_link_libraries(imlui_terminal_cells_tests PRIVATE imlui_terminal ext::gtest_main)
+    imlui_set_skins(imlui_terminal_cells_tests material)
+    imlui_set_warnings(imlui_terminal_cells_tests)
+    gtest_discover_tests(imlui_terminal_cells_tests DISCOVERY_MODE PRE_TEST)
+endif()

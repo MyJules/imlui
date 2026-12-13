@@ -28,8 +28,9 @@ namespace {
 /// Pixels a glyph may lie left of or above the middle between two cells and still belong to the later one: text
 /// centered on half a cell keeps its letters a cell apart whatever the rounding.
 constexpr float cellSlack = 0.25f;
-/// Strokes thinner than this aren't drawn.
-constexpr double thinnestShape = 4.0;
+/// Strokes and rects thinner than this aren't drawn: half a cell's width, with room for the pixel that anti-aliasing
+/// adds to a stroke.
+constexpr float thinnestShape = 4.5f;
 constexpr float opaqueAlpha = 0.95f;
 constexpr float invisibleAlpha = 1.0f / 255.0f;
 
@@ -83,7 +84,7 @@ private:
     };
 
     void readFonts();
-    /// Draws the quad of `v` (four vertices, its corners 0 and 2) if it is a glyph's; false when it is none.
+    /// Draws the quad with the opposite corners `a` and `c` if it is a glyph's; false when it is none.
     bool glyph(const ImDrawVert& a, const ImDrawVert& c, const CellClip& clip);
     void triangle(const ImDrawVert& a, const ImDrawVert& b, const ImDrawVert& c, const CellClip& clip,
                   const Texels& texels);
@@ -94,7 +95,8 @@ private:
 
     Grid& m_grid;
     ImVec2 m_origin;
-    const ImTextureData* m_fonts = nullptr; ///< the atlas's texture
+    const ImTextureData* m_fonts = nullptr;       ///< the atlas's texture
+    std::vector<const ImTextureData*> m_oldFonts; ///< those it grew out of
     std::unordered_map<std::uint32_t, AtlasChar> m_chars;
 };
 
@@ -104,6 +106,8 @@ void CellPainter::readFonts() {
     const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     m_fonts = atlas ? atlas->TexData : nullptr;
     if (!m_fonts) return;
+    for (const ImTextureData* t : atlas->TexList)
+        if (t != m_fonts) m_oldFonts.push_back(t);
     // A face on higher lines is another font of the same file.
     const auto file = [](const ImFont* f) { return f && f->Sources.Size > 0 ? f->Sources[0]->FontData : nullptr; };
     const void* medium = file(imlui::mediumFace());
@@ -225,8 +229,8 @@ void CellPainter::triangle(const ImDrawVert& a, const ImDrawVert& b, const ImDra
         }
 }
 
-/// Whether the two triangles at `i` (six indices) make a stroke's segment or a thin rect: a parallelogram, or nearly
-/// (a corner's miter), lower than thinnestShape. Two neighbors in a filled shape's fan are none.
+/// Whether the two triangles at `i` (six indices) make a stroke's segment or a thin rect: a quad with two parallel
+/// sides closer than thinnestShape. Two neighbors in a filled shape's fan have none.
 template <class Index>
 bool thinPair(const ImDrawVert* vtx, const Index* i) {
     // The corners one triangle has and the other doesn't.
@@ -235,21 +239,24 @@ bool thinPair(const ImDrawVert* vtx, const Index* i) {
         int twin = -1;
         for (int n = 3; n < 6; ++n)
             if (i[n] == i[k]) twin = n;
-        if (twin >= 0) other -= twin;
-        else if (only < 0) only = k;
-        else return false; // one corner in common, or none
+        if (twin >= 0)
+            other -= twin;
+        else if (only < 0)
+            only = k;
+        else
+            return false; // one corner in common, or none
     }
     if (only < 0 || other < 3 || other > 5) return false;
+    // The quad p, s, q, t: the sides ps and tq, and pt and sq.
     const ImVec2 p = vtx[i[only]].pos, q = vtx[i[other]].pos;
     const ImVec2 s = vtx[i[(only + 1) % 3]].pos, t = vtx[i[(only + 2) % 3]].pos;
-    constexpr auto slack = static_cast<float>(thinnestShape);
-    if (std::fabs(p.x + q.x - s.x - t.x) > slack || std::fabs(p.y + q.y - s.y - t.y) > slack) return false;
-    const auto length = [](ImVec2 m, ImVec2 n) {
-        return std::hypot(static_cast<double>(m.x - n.x), static_cast<double>(m.y - n.y));
+    const auto close = [](ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d) { // ab and cd
+        const ImVec2 u{b.x - a.x, b.y - a.y}, v{d.x - c.x, d.y - c.y}, w{c.x - a.x, c.y - a.y};
+        const float lu = std::hypot(u.x, u.y), lv = std::hypot(v.x, v.y);
+        const bool parallel = std::fabs(u.x * v.y - u.y * v.x) < 0.05f * lu * lv && u.x * v.x + u.y * v.y > 0.0f;
+        return parallel && std::fabs(u.x * w.y - u.y * w.x) < thinnestShape * lu;
     };
-    const double twiceArea = std::fabs(static_cast<double>(s.x - p.x) * static_cast<double>(t.y - p.y) -
-                                       static_cast<double>(s.y - p.y) * static_cast<double>(t.x - p.x));
-    return twiceArea < thinnestShape * std::max(length(p, s), length(p, t));
+    return close(p, s, t, q) || close(p, t, s, q);
 }
 
 void CellPainter::draw(const ImDrawList& list, const ImDrawCmd& cmd) {
@@ -262,15 +269,21 @@ void CellPainter::draw(const ImDrawList& list, const ImDrawCmd& cmd) {
     const ImTextureData* texture = cmd.TexRef._TexData;
     const Texels texels{texture && texture->Pixels ? texture : nullptr};
     const bool text = texture && texture == m_fonts;
+    // Drawn before the atlas grew in this very frame: where its glyphs were isn't known anymore. They are left out, for
+    // a frame, rather than shown as blocks.
+    const bool oldText = std::ranges::contains(m_oldFonts, texture);
     const ImDrawVert* vtx = list.VtxBuffer.Data + cmd.VtxOffset;
     const auto* idx = list.IdxBuffer.Data + cmd.IdxOffset;
     const auto* const end = idx + cmd.ElemCount;
     while (idx + 3 <= end) {
         if (idx + 6 <= end) {
             // ImGui draws a glyph as four vertices, indices v, v+1, v+2, v, v+2, v+3.
-            const bool quad = text && idx[1] == idx[0] + 1 && idx[2] == idx[0] + 2 && idx[3] == idx[0] &&
+            const bool quad = (text || oldText) && idx[1] == idx[0] + 1 && idx[2] == idx[0] + 2 && idx[3] == idx[0] &&
                               idx[4] == idx[0] + 2 && idx[5] == idx[0] + 3;
-            if ((quad && glyph(vtx[idx[0]], vtx[idx[2]], clip)) || thinPair(vtx, idx)) {
+            const ImDrawVert& a = vtx[idx[0]];
+            const ImDrawVert& c = vtx[idx[2]];
+            const bool shown = quad && (text ? glyph(a, c, clip) : a.uv.x != c.uv.x && a.uv.y != c.uv.y);
+            if (shown || thinPair(vtx, idx)) {
                 idx += 6;
                 continue;
             }
