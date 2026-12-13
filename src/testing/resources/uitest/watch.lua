@@ -100,6 +100,7 @@ if uitest then uitest.holdActions = slow > 0 or stepping end
 local overlay = UiTestOverlay {
     testId = session.testId,
     progress = ("%d/%d"):format(session.index, session.count),
+    cellWidth = session.cellWidth, cellHeight = session.cellHeight,
 }
 table.insert(ui.__overlays, overlay)
 
@@ -236,6 +237,19 @@ local function step(now)
     end
 end
 
+-- The milliseconds until the next frame the running test needs. In a window, 0: each one, as the monitor refreshes. In
+-- a terminal only those that show or do something new: nothing pulses there, and every frame is drawn and compared.
+local inCells = session.cellWidth > 0
+local function untilNextFrame(now)
+    if not inCells or waitFrames > 0 then return 0 end
+    -- At most 100: a key pressed or a script error isn't left waiting.
+    if idleUntil then return math.max(0, math.min(100, (math.min(idleUntil, skipAt or idleUntil) - now) * 1000)) end
+    if not held or (stepping and held.go) then return 0 end
+    local gliding = held.action.x and now - held.start < slow * 0.6
+    if gliding then return 33 end
+    return stepping and 30 or math.max(0, math.min(100, (held.start + slow - now) * 1000))
+end
+
 local function drive(now)
     if state == "done" then return end
     frames = frames + 1
@@ -255,12 +269,12 @@ local function drive(now)
     end
     if state == "paused" then
         show(now)
-        if key == "next" or continued then nextTest() else ui.requestFrame(50) end
+        if key == "next" or continued then nextTest() else ui.requestFrame(inCells and 100 or 50) end
         return
     end
     if state == "linger" then
         show(now)
-        if now >= lingerUntil then nextTest() else ui.requestFrame() end
+        if now >= lingerUntil then nextTest() else ui.requestFrame(inCells and math.min(100, (lingerUntil - now) * 1000) or 0) end
         return
     end
     -- running
@@ -270,7 +284,7 @@ local function drive(now)
         return finish(false, ("the test rendered more than %d frames (a wait that never ends?)"):format(
             session.maxFrames))
     end
-    ui.requestFrame()
+    ui.requestFrame(untilNextFrame(now))
     if waitFrames > 0 then
         waitFrames = waitFrames - 1
         return show(now)

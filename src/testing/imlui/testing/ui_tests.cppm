@@ -953,6 +953,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     std::vector<WatchSession::Test> list;
     for (const Test& t : tests)
         list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
+    const platform::CharacterScreen* characters = characterScreen();
     Engine* engine = nullptr; // set while the Engine below runs: the session's `next` sets the next test up on it
     bool warnedLateMount = false; // a later setUp's mount that isn't applied, reported once
     WatchSession session{std::move(list),
@@ -965,6 +966,8 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .maxFrames = m_config.maxFrames,
                              .width = static_cast<double>(m_config.width),
                              .height = static_cast<double>(m_config.height),
+                             .cellWidth = characters ? static_cast<double>(characters->cellWidth) : 0.0,
+                             .cellHeight = characters ? static_cast<double>(characters->cellHeight) : 0.0,
                              .platform = m_config.platform,
                              .language = m_config.language,
                              .storage = storage.path(),

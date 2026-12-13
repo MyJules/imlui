@@ -42,6 +42,8 @@ public:
         int maxFrames = 100000;            ///< a test that renders more frames fails
         double width = 1280.0;             ///< the window's size (dp)
         double height = 800.0;
+        double cellWidth = 0.0;            ///< a character's size (dp) in a terminal; 0: the window has pixels
+        double cellHeight = 0.0;
         std::string platform;              ///< ui.platform for the app (--platform); empty: the build's own
         std::string language;              ///< the app's language (--language); empty: English
         std::filesystem::path storage;     ///< ui.storage's folder, emptied before each test
@@ -80,6 +82,8 @@ public:
     [[nodiscard]] int maxFrames() const { return m_options.maxFrames; }
     [[nodiscard]] double width() const { return m_options.width; }
     [[nodiscard]] double height() const { return m_options.height; }
+    [[nodiscard]] double cellWidth() const { return m_options.cellWidth; }
+    [[nodiscard]] double cellHeight() const { return m_options.cellHeight; }
     [[nodiscard]] std::string platform() const { return m_options.platform; }
     [[nodiscard]] std::string language() const { return m_options.language; }
 
@@ -169,6 +173,8 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .property("maxFrames", &WatchSession::maxFrames)
         .property("width", &WatchSession::width)
         .property("height", &WatchSession::height)
+        .property("cellWidth", &WatchSession::cellWidth)
+        .property("cellHeight", &WatchSession::cellHeight)
         .property("platform", &WatchSession::platform)
         .property("language", &WatchSession::language)
         .method("begin", &WatchSession::begin)

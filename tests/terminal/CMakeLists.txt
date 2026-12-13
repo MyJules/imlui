@@ -46,6 +46,12 @@ target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_
                                                              IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
 
+# What the UI tests' --watch draws over the app, in cells.
+imlui_terminal_test(imlui_terminal_watch_tests watch_test.cpp terminal)
+target_link_libraries(imlui_terminal_watch_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_watch_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
+gtest_discover_tests(imlui_terminal_watch_tests DISCOVERY_MODE PRE_TEST)
+
 # The app's UI tests, as an app has them: the same files in both backends. SNAPSHOTS: also where a build without source
 # folders (clang-ship) runs them.
 add_executable(imlui_terminal_ui_tests ui/main.cpp)

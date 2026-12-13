@@ -5,6 +5,7 @@ import std;
 import imgui;
 import imlui.resources;
 import imlui.testing.headless_frame;
+import imlui.testing.watch_overlay;
 import imlui.theme.theme;
 import imlui.theme.theme_for;
 import imlui.features.tui.cell_font;
@@ -14,7 +15,7 @@ import imlui.features.tui.linked;
 
 export namespace imlui::terminal {
 
-/// The app: frames of a script's root drawn into a grid.
+/// The app: frames of a script's root drawn into a grid. Its scripts also have the UI tests' overlay, UiTestOverlay.
 class App {
 public:
     /// Loads `main.lua` of `folder`. Throws std::runtime_error with the script's error.
@@ -25,6 +26,8 @@ public:
     /// One frame `seconds` after the last; returns its cells.
     const Grid& frame(float seconds);
     void resize(int columns, int rows);
+    /// Runs Lua code where the script's names are. Throws std::runtime_error with its error.
+    void run(std::string_view code);
     [[nodiscard]] const Grid& grid() const { return m_grid; }
 
 private:
@@ -58,6 +61,7 @@ imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows, Grid& 
 App::App(const std::filesystem::path& folder, int columns, int rows)
     : m_grid{columns, rows}, m_frame{hostOptions(columns, rows, m_grid)} {
     useCellFonts();
+    m_frame.registerType<imlui::testing::WatchOverlay>("UiTestOverlay"); // what the UI tests' --watch draws
     imlui::setDefaultDesign(std::string{linkedBackend.design}); // as the Engine does with the backend it starts
     imlui::setTheme(imlui::defaultTheme());
     imlui::applyPendingTheme();
@@ -71,6 +75,10 @@ App::App(const std::filesystem::path& folder, int columns, int rows)
 void App::resize(int columns, int rows) {
     m_frame.setSize(static_cast<float>(columns) * cellWidth, static_cast<float>(rows) * cellHeight);
     m_grid = Grid{columns, rows};
+}
+
+void App::run(std::string_view code) {
+    if (const std::string error = m_frame.run(code); !error.empty()) throw std::runtime_error{error};
 }
 
 const Grid& App::frame(float seconds) {

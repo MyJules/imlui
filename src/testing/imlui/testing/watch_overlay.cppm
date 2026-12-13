@@ -5,6 +5,11 @@
 // On ImGui's foreground draw list, above every window: the test's pointer (the OS pointer doesn't follow injected
 // input everywhere) with a ripple when it presses, the action's target outlined, and a caption strip along the bottom
 // with the test and the action. A failure adds a panel of its own (an ImGui window, for its Continue button).
+//
+// In a terminal (cellWidth and cellHeight) the same in whole character cells, as thin lines, circles and half cells
+// don't show there (docs/terminal.md, "Cells"): the target's cells tinted, the pointer one cell, the caption the last
+// row, the panel a box of characters. Drawn with nothing of the terminal's backend or skin, which a test program may
+// not link.
 export module imlui.testing.watch_overlay;
 
 import std;
@@ -22,7 +27,7 @@ export namespace imlui::testing {
 ///
 /// Props:   testId, progress ("3/7"), caption (the action), status ("", "passed", "failed"), hint (the hotkeys),
 ///          failure (the message; "" none), pointerVisible, pointerX, pointerY, pressed, targetVisible, targetX,
-///          targetY, targetWidth, targetHeight
+///          targetY, targetWidth, targetHeight, cellWidth, cellHeight (a character's size; 0: the window has pixels)
 /// Signals: onContinue (the failure panel's button)
 class WatchOverlay final : public Element {
 public:
@@ -60,9 +65,21 @@ public:
     void setTargetWidth(double v);
     [[nodiscard]] double targetHeight() const { return m_targetHeight; }
     void setTargetHeight(double v);
+    [[nodiscard]] double cellWidth() const { return m_cellWidth; }
+    void setCellWidth(double v);
+    [[nodiscard]] double cellHeight() const { return m_cellHeight; }
+    void setCellHeight(double v);
 
 private:
+    class Cells; ///< the display as whole character cells
+
     void drawFailurePanel(float d);
+
+    void renderCells(Frame& frame);
+    void drawTargetCells(const Cells& cells) const;
+    void drawPointerCell(const Cells& cells, Frame& frame) const;
+    void drawCaptionRow(const Cells& cells) const;
+    void drawFailureBox(const Cells& cells);
 
     std::string m_testId;
     std::string m_progress;
@@ -79,6 +96,8 @@ private:
     double m_targetY = 0.0;
     double m_targetWidth = 0.0;
     double m_targetHeight = 0.0;
+    double m_cellWidth = 0.0;
+    double m_cellHeight = 0.0;
     double m_pressedAt = -1.0;   ///< clockTime() of the last press (the ripple), < 0 none
     ImVec2 m_pressPoint{};       ///< where it was
     bool m_panelFocused = false; ///< the failure panel was brought to the front once
@@ -107,12 +126,109 @@ constexpr ImU32 hintText = imgui::col32(170, 170, 180);
 constexpr ImU32 passed = imgui::col32(80, 200, 120);
 constexpr ImU32 failed = imgui::col32(240, 80, 80);
 
+// In cells.
+/// How long a press shows: the frames it lasts are too short to see, and a terminal's pace leaves some out.
+constexpr double pressSeconds = 0.3;
+/// The target's tint: enough to find it, little enough that its text keeps its contrast.
+constexpr float targetTint = 0.25f;
+constexpr ImU32 pointerInk = imgui::col32(0, 0, 0);
+constexpr ImU32 pressedBg = imgui::col32(200, 0, 60);
+constexpr ImU32 rowBg = imgui::col32(52, 52, 60); // lighter than a dark theme's background, to stand out of it
+constexpr ImU32 panelBg = imgui::col32(48, 16, 16);
+constexpr ImU32 panelText = imgui::col32(255, 235, 235);
+constexpr ImU32 panelQuiet = imgui::col32(215, 165, 165);
+constexpr ImU32 buttonText = imgui::col32(30, 0, 0);
+constexpr ImU32 buttonHovered = imgui::col32(255, 150, 150);
+
 ImU32 withAlpha(ImU32 color, float alpha) {
     const auto a = static_cast<unsigned>(std::clamp(alpha, 0.0f, 1.0f) * static_cast<float>(color >> imgui::colAlphaShift));
     return (color & ~(0xFFu << imgui::colAlphaShift)) | (a << imgui::colAlphaShift);
 }
 
+std::string repeated(std::string_view s, int n) {
+    std::string out;
+    for (int i = 0; i < n; ++i)
+        out += s;
+    return out;
+}
+
+/// `s` on one line: a line break or a tab would put what follows it off its cells.
+std::string oneLine(std::string s) {
+    std::ranges::replace_if(s, [](char c) { return static_cast<unsigned char>(c) < 0x20; }, ' ');
+    return s;
+}
+
 } // namespace
+
+class WatchOverlay::Cells {
+public:
+    Cells(double width, double height)
+        : m_dl{ImGui::GetForegroundDrawList()}, m_origin{ImGui::GetMainViewport()->Pos},
+          m_size{static_cast<float>(width), static_cast<float>(height)} {
+        const ImVec2 display = ImGui::GetMainViewport()->Size;
+        columns = static_cast<int>(display.x / m_size.x);
+        rows = static_cast<int>(display.y / m_size.y);
+    }
+
+    [[nodiscard]] ImVec2 corner(int x, int y) const {
+        return {m_origin.x + static_cast<float>(x) * m_size.x, m_origin.y + static_cast<float>(y) * m_size.y};
+    }
+    void fill(int x, int y, int w, int h, ImU32 color) const {
+        if (w > 0 && h > 0) m_dl->AddRectFilled(corner(x, y), corner(x + w, y + h), color);
+    }
+    void text(int x, int y, ImU32 color, std::string_view s) const {
+        if (!s.empty()) m_dl->AddText(corner(x, y), color, s.data(), s.data() + s.size());
+    }
+    /// The columns `s` takes.
+    [[nodiscard]] int width(std::string_view s) const { return static_cast<int>(std::lround(measure(s))); }
+    /// `s` cut with "..." to `w` columns; empty when not even a character of it fits with them.
+    [[nodiscard]] std::string cut(const std::string& s, int w) const {
+        const std::vector<std::string> fitted = fit({s}, w);
+        return fitted.empty() ? std::string{} : fitted.front();
+    }
+    /// fitStrip() in columns, one between the texts.
+    [[nodiscard]] std::vector<std::string> fit(const std::vector<std::string>& texts, int w) const {
+        return fitStrip(texts, static_cast<float>(w), 1.0f, [this](std::string_view s) { return measure(s); });
+    }
+    /// `s` in lines of `w` columns at most, broken between words where they allow it.
+    [[nodiscard]] std::vector<std::string> wrapped(std::string_view s, int w) const;
+
+    /// The column or row at `pixels`; where `pixels` is its middle or before, as the cells show shapes.
+    [[nodiscard]] static int at(double pixels, double size) { return whole(std::floor(pixels / size)); }
+    [[nodiscard]] static int from(double pixels, double size) { return whole(std::ceil(pixels / size - 0.5)); }
+
+    int columns = 0, rows = 0;
+
+private:
+    /// Positions come from a test: far outside isn't an int.
+    static int whole(double cell) { return static_cast<int>(std::clamp(cell, -1.0e6, 1.0e6)); }
+    [[nodiscard]] float measure(std::string_view s) const {
+        return ImGui::CalcTextSize(s.data(), s.data() + s.size()).x / m_size.x;
+    }
+
+    ImDrawList* m_dl;
+    ImVec2 m_origin, m_size;
+};
+
+std::vector<std::string> WatchOverlay::Cells::wrapped(std::string_view s, int w) const {
+    std::vector<std::string> out;
+    for (const auto part : std::views::split(s, '\n')) {
+        std::string line{std::string_view{part}};
+        if (line.ends_with('\r')) line.pop_back();
+        line = oneLine(std::move(line));
+        const char* from = line.data();
+        const char* const end = from + line.size();
+        do {
+            const char* to = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), from, end,
+                                                                    static_cast<float>(w) * m_size.x);
+            out.emplace_back(from, to);
+            while (to < end && *to == ' ')
+                ++to;
+            from = to;
+        } while (from < end);
+    }
+    return out;
+}
 
 void WatchOverlay::declare(TypeBuilder<WatchOverlay>& type) {
     type.doc("What the UI tests' watch mode draws over the app: the pointer, the target, a caption. Only in a UI test "
@@ -138,12 +254,17 @@ void WatchOverlay::declare(TypeBuilder<WatchOverlay>& type) {
         .animatable(false)
         .property("targetHeight", &WatchOverlay::targetHeight, &WatchOverlay::setTargetHeight)
         .animatable(false)
+        .property("cellWidth", &WatchOverlay::cellWidth, &WatchOverlay::setCellWidth)
+        .animatable(false)
+        .property("cellHeight", &WatchOverlay::cellHeight, &WatchOverlay::setCellHeight)
+        .animatable(false)
         .signal<>("onContinue")
         .doc("The failure panel's Continue button was clicked.")
         .nonVisual();
 }
 
 void WatchOverlay::render(Frame& frame) {
+    if (m_cellWidth > 0.0 && m_cellHeight > 0.0) return renderCells(frame);
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 o = vp->Pos;
     const float d = dpiScale();
@@ -244,6 +365,160 @@ void WatchOverlay::drawFailurePanel(float d) {
     if (clicked) emit("onContinue");
 }
 
+void WatchOverlay::renderCells(Frame& frame) {
+    const Cells cells{m_cellWidth, m_cellHeight};
+    if (cells.columns < 1 || cells.rows < 1) return;
+    if (m_targetVisible && m_targetWidth > 0.0 && m_targetHeight > 0.0) drawTargetCells(cells);
+    if (m_pointerVisible) drawPointerCell(cells, frame);
+    if (!m_failure.empty())
+        drawFailureBox(cells);
+    else
+        m_panelFocused = false;
+    drawCaptionRow(cells);
+}
+
+void WatchOverlay::drawTargetCells(const Cells& cells) const {
+    // No pulse and no frame asked for: the tint is clear enough, and each step of a pulse would send all its cells.
+    int x0 = Cells::from(m_targetX, m_cellWidth), x1 = Cells::from(m_targetX + m_targetWidth, m_cellWidth);
+    int y0 = Cells::from(m_targetY, m_cellHeight), y1 = Cells::from(m_targetY + m_targetHeight, m_cellHeight);
+    if (x1 <= x0) x1 = (x0 = Cells::at(m_targetX + m_targetWidth * 0.5, m_cellWidth)) + 1; // thinner than a cell
+    if (y1 <= y0) y1 = (y0 = Cells::at(m_targetY + m_targetHeight * 0.5, m_cellHeight)) + 1;
+    x0 = std::max(x0, 0);
+    y0 = std::max(y0, 0);
+    cells.fill(x0, y0, std::min(x1, cells.columns) - x0, std::min(y1, cells.rows) - y0, withAlpha(accent, targetTint));
+}
+
+void WatchOverlay::drawPointerCell(const Cells& cells, Frame& frame) const {
+    const int x = Cells::at(m_pointerX, m_cellWidth), y = Cells::at(m_pointerY, m_cellHeight);
+    if (x < 0 || y < 0 || x >= cells.columns || y >= cells.rows) return;
+    bool down = m_pressed;
+    const double left = m_pressedAt < 0.0 ? 0.0 : m_pressedAt + pressSeconds - clockTime();
+    if (!down && left > 0.0 && x == Cells::at(static_cast<double>(m_pressPoint.x), m_cellWidth) &&
+        y == Cells::at(static_cast<double>(m_pressPoint.y), m_cellHeight)) {
+        down = true;
+        frame.requestFrameAfter(left);
+    }
+    cells.fill(x, y, 1, 1, down ? pressedBg : accent);
+    cells.text(x, y, down ? white : pointerInk, down ? "●" : "○");
+}
+
+void WatchOverlay::drawCaptionRow(const Cells& cells) const {
+    const int y = cells.rows - 1;
+    cells.fill(0, y, cells.columns, 1, rowBg);
+    const int pad = cells.columns >= 20 ? 1 : 0;
+    int x = pad, room = cells.columns - 2 * pad;
+    if (const int hint = cells.width(m_hint); hint > 0 && cells.columns - hint >= 44) { // what happens comes first
+        cells.text(x + room - hint, y, hintText, m_hint);
+        room -= hint + 2;
+    }
+    const std::string progress = m_progress.empty() ? std::string{} : "[" + m_progress + "]";
+    const std::string action = oneLine(m_status.empty() ? m_caption : m_status);
+    const ImU32 actionColor = m_status.empty() ? accent : m_status == "passed" ? passed : failed;
+    const int progressW = progress.empty() ? 0 : cells.width(progress) + 1;
+    const int actionW = action.empty() ? 0 : cells.width(action) + 2;
+    // A row is short for an id: without its file when all of it doesn't fit, and then cut to leave the action half.
+    std::string name = oneLine(m_testId);
+    if (const auto file = name.find("::"); file != std::string::npos && progressW + cells.width(name) + actionW > room)
+        name.erase(0, file + 2);
+    const std::vector<std::string> fitted =
+        cells.fit({progress, name}, room - std::min(actionW, std::max(0, room - progressW) / 2));
+    for (std::size_t i = 0; i < fitted.size(); ++i) {
+        cells.text(x, y, i == 0 && !progress.empty() ? hintText : stripText, fitted[i]);
+        const int w = cells.width(fitted[i]) + 1;
+        x += w;
+        room -= w;
+    }
+    if (!fitted.empty()) { // a second blank column
+        ++x;
+        --room;
+    }
+    if (actionW > 0) cells.text(x, y, actionColor, cells.cut(action, room));
+}
+
+void WatchOverlay::drawFailureBox(const Cells& cells) {
+    const int below = cells.rows - 1; // the rows above the caption
+    if (below < 1) return;
+    const bool border = cells.columns >= 16 && below >= 4;
+    const int edge = border ? 2 : 0; // the border and a blank column
+    const int margin = cells.columns >= 60 ? 4 : 0;
+    const int most = cells.columns - 2 * margin - 2 * edge;
+
+    // What it says, the least important first to go when the rows are few: the blank rows, then the test's id (the
+    // caption has it).
+    std::vector<std::string> message = cells.wrapped(m_failure, most);
+    const int tallest = std::max(std::min(below, 12), below * 7 / 10);
+    int free = tallest - (border ? 2 : 0) - 1; // the button
+    const int lines = static_cast<int>(message.size());
+    const bool id = free > lines || free >= 4;
+    free -= id ? 1 : 0;
+    const int blanks = std::clamp(free - lines, 0, 2);
+    const int shown = std::clamp(free - blanks, 0, lines);
+    if (shown < lines) {
+        message.resize(static_cast<std::size_t>(shown));
+        if (shown > 0) { // dots at its end say that there is more (in the report)
+            std::string& last = message.back();
+            last = cells.width(last) + 3 <= most ? last + "..." : cells.cut(last + "   ", most);
+        }
+    }
+    const std::string test = id ? cells.cut(oneLine(m_testId), most) : std::string{};
+    std::string button = " Continue (Enter) ";
+    if (cells.width(button) > most) button = cells.cut(" Continue ", most);
+
+    int inner = std::max({cells.columns / 2 - 2 * edge, cells.width(test), cells.width(button)});
+    for (const std::string& line : message)
+        inner = std::max(inner, cells.width(line));
+    inner = border ? std::min(inner, most) : most;
+    const int w = inner + 2 * edge;
+    const int h = (border ? 2 : 0) + (id ? 1 : 0) + blanks + shown + 1;
+    const int x = (cells.columns - w) / 2;
+    // At the top, or at the bottom when that leaves the target visible.
+    int y = below > h + 1 ? 1 : 0;
+    const int targetTop = Cells::from(m_targetY, m_cellHeight);
+    if (m_targetVisible && targetTop < y + h && Cells::from(m_targetY + m_targetHeight, m_cellHeight) <= below - h)
+        y = below - h;
+
+    cells.fill(x, y, w, h, panelBg);
+    if (border) {
+        const std::string line = repeated("─", w - 2);
+        cells.text(x, y, failed, "┌" + line + "┐");
+        cells.text(x, y + h - 1, failed, "└" + line + "┘");
+        for (int row = y + 1; row < y + h - 1; ++row) {
+            cells.text(x, row, failed, "│");
+            cells.text(x + w - 1, row, failed, "│");
+        }
+        constexpr std::string_view title = " Test failed ";
+        if (const int titleW = cells.width(title); titleW + 4 <= w) {
+            cells.fill(x + 2, y, titleW, 1, panelBg); // takes the line's characters there: a blank draws nothing
+            cells.text(x + 2, y, failed, title);
+        }
+    }
+    int row = y + (border ? 1 : 0);
+    if (id) cells.text(x + edge, row++, panelQuiet, test);
+    if (id && blanks > 1) ++row;
+    for (const std::string& line : message)
+        cells.text(x + edge, row++, panelText, line);
+    if (blanks > 0) row += id ? 1 : blanks;
+
+    // The button by the mouse alone: an ImGui button wouldn't get it while a dialog of the app is open, and many a
+    // test fails with one open. The window, which shows nothing, keeps the mouse from the app under the panel.
+    const ImVec2 corner = cells.corner(x, y), past = cells.corner(x + w, y + h);
+    ImGui::SetNextWindowPos(corner, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({past.x - corner.x, past.y - corner.y}, ImGuiCond_Always);
+    if (!m_panelFocused) ImGui::SetNextWindowFocus();
+    m_panelFocused = true;
+    ImGui::Begin("##uitest_watch_failure", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+    ImGui::End();
+    const ImVec2 a = cells.corner(x + edge, row), b = cells.corner(x + edge + cells.width(button), row + 1);
+    const auto onButton = [&](ImVec2 p) { return p.x >= a.x && p.y >= a.y && p.x < b.x && p.y < b.y; };
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool hovered = onButton(io.MousePos);
+    cells.fill(x + edge, row, cells.width(button), 1, hovered ? buttonHovered : failed);
+    cells.text(x + edge, row, buttonText, button);
+    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && onButton(io.MouseClickedPos[0])) emit("onContinue");
+}
+
 void WatchOverlay::setTestId(std::string v) { m_testId = std::move(v); }
 void WatchOverlay::setProgress(std::string v) { m_progress = std::move(v); }
 void WatchOverlay::setCaption(std::string v) { m_caption = std::move(v); }
@@ -265,6 +540,8 @@ void WatchOverlay::setTargetX(double v) { m_targetX = v; }
 void WatchOverlay::setTargetY(double v) { m_targetY = v; }
 void WatchOverlay::setTargetWidth(double v) { m_targetWidth = v; }
 void WatchOverlay::setTargetHeight(double v) { m_targetHeight = v; }
+void WatchOverlay::setCellWidth(double v) { m_cellWidth = v; }
+void WatchOverlay::setCellHeight(double v) { m_cellHeight = v; }
 
 std::vector<std::string> fitStrip(const std::vector<std::string>& texts, float width, float gap,
                                   const std::function<float(std::string_view)>& measure) {
