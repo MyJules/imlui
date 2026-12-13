@@ -460,7 +460,7 @@ public:
         return *this;
     }
 
-    /// An unset `width` fills the available width (the element's own default, like `width = -1`). A Row gives such a
+    /// An unset `width` fills the available width (the element's own default, like `width = "fill"`). A Row gives such a
     /// child a share of its free width instead of letting it run to the row's edge.
     TypeBuilder& fillsWidth() {
         m_info.setFillsWidth(true);

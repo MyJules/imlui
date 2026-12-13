@@ -141,9 +141,9 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `forEachChild(f)` | Custom layouts: `f(Frame::Child& child)` is called for every **visible** child (inline containers spliced in). Place the cursor, then `child.render()`. See [Child handles](#child-handles). |
 | `withElementProp(key, f)`, `renderElementProp(key)` | A prop whose value is an element (`menuBar = MenuBar { ... }`, `header = ...`): `f(Frame::Child&)` is called when it's set and visible; `renderElementProp` just renders it at the cursor. |
 | `attachMenu(clicked)` | The `menu` prop (a `Menu` element) as a popup anchored to the last item: opened when `clicked`, rendered while open. Call it right after the widget that opens it. |
-| `size(key)` | A size prop in pixels, read like the built-ins read `width`/`height` (`fillWidth`, fill-minus values; 0 when unset). An unset `width` of a type declared [`fillsWidth()`](#nonvisual-defaultpropertyname-and-fillswidth) reads as `-1` (fill): the size policy lives in the type, not in the widget. Pass it to the `md::` widgets, which resolve it (0 is their natural size). |
+| `size(key)` | A size prop in pixels, read like the built-ins read `width`/`height` (`> 0` fixed, `-1` for `"fill"`, 0 when unset). An unset `width` of a type declared [`fillsWidth()`](#nonvisual-defaultpropertyname-and-fillswidth) reads as `-1` (fill): the size policy lives in the type, not in the widget. Pass it to the `md::` widgets, which resolve it (0 is their natural size). |
 | `available()` | The space available at the cursor (`ImVec2`, pixels): the width to the right edge of the layout box the parent gave (a fixed `Column`, a `Row` share, a `Grid` cell, else the window's content region), and the height left in the window. Use it instead of `ImGui::GetContentRegionAvail()`, which only knows the window. |
-| `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.runtime.item_size`): fixed, `-1` fill, `< -1` fill minus, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
+| `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.runtime.item_size`): fixed, fill, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
 | `labelId(text, id)`, `alignFactor(align)` | `"text###id"` for labels whose text changes (the skins show all of `text`, a `##` in it too: `widgets::visibleLabel` ends it at the last `###`; pass a label ImGui draws itself through `widgets::imguiLabel`); an `Align` (`Align::Start`/`Center`/`End`, module `imlui.types.props`) as 0/0.5/1. |
 | `dp(v)` | dp to pixels at the current scale (monitor content scale times the user zoom). |
 | `drawList()` | The current window's `ImDrawList*`. Use the [md shape helpers](development.md#adding-an-element) (`strokeArc`, `fillRoundRect`, `textTop`, ...) for Material-quality shapes; they build nothing outside the clip rect, and `draw::rectVisible(dl, a, b)` lets your own drawing skip an off-screen element the same way. |
@@ -163,7 +163,7 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `render()` | Renders the child at the cursor through the renderer, with the same per-element wrapper as everywhere (see below). False if it's hidden or unknown. Afterwards a visual child is the last ImGui item (`ImGui::GetItemRectSize()`), and its size is in the layout cache for the next frame. |
 | `render(right)` | The same inside a layout box ending at screen x `right`: the child's available width (fills, `align`, text wrapping, raw ImGui item widths) is `right - cursor x`. How a layout gives a child less than its own width (a `Row` share, a column of a custom grid). |
 | `renderUnseen()` | Renders the child measured but not drawn (clipped away) and asks for another frame: for a child you can't place yet because `expectedSize()` is unknown (its first frame), so it doesn't flash in the wrong place. |
-| `fillsWidth()` | Whether the child fills the available width: a fill or fill-minus `width` (`fillWidth`), or no `width` on a type that fills by default (`fillsWidth()` / `fillsWidthWhen()` in its `declare`) or on an element that fills by its content (`Element::contentFillsWidth`: a `Column` holding a fill, a `Row` with fills or a `justify`). Read it before rendering to share space, like `Row`. Syncs the child's properties; computed once a frame. |
+| `fillsWidth()` | Whether the child fills the available width: `width = "fill"`, or no `width` on a type that fills by default (`fillsWidth()` / `fillsWidthWhen()` in its `declare`) or on an element that fills by its content (`Element::contentFillsWidth`: a `Column` holding a fill, a `Row` with fills or a `justify`). Read it before rendering to share space, like `Row`. Syncs the child's properties; computed once a frame. |
 | `isVisual()` | False for non-visual types (`Timer`, `Dialog`, ...). Layouts render those where they are and don't place, count or space them. |
 | `node()`, `type()` | The child's element table and its type name (`"Spacer"`). |
 | `id()` | A stable ImGui ID for the child in the parent's ID scope: the key of its size in the layout cache, and for your own per-child state in `ImGui::GetStateStorage()`. |
@@ -443,7 +443,7 @@ type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
 - `type.defaultProperty("value")` lets a positional first value set the property, `Gauge { 0.5 }`, like `text`
   for `Button { "OK" }`. A table in that position is a child, not a value.
 - `type.fillsWidth()` is the type's **size policy**: an unset `width` fills the available width (like
-  `width = -1`), as for `Card`, `TextField` or `Slider`. It is the one place the default lives: the element's
+  `width = "fill"`), as for `Card`, `TextField` or `Slider`. It is the one place the default lives: the element's
   `frame.size("width")` reads `-1` and `frame.resolvedWidth()` fills, so `render()` passes them on and the skins'
   controls need no default of their own (to them, 0 is their natural width). A `Row` reads it **before** rendering
   the child and gives it a share of the free width instead of letting it run to the row's edge.
@@ -474,7 +474,7 @@ each new line (after an item) on a whole pixel, and sizes a child window in whol
 - **A size that depends on `maxWidth` means you fill.** Declare it (`type.fillsWidth()`, `fillsWidthWhen(pred)`, or
   `contentFillsWidth()`), so a `Row` gives you a share and asks with it; otherwise the row asks with its whole width
   and renders you in less, and the size never matches.
-- **A height that fills** (`height = -1`) is known only where the element renders: return `std::nullopt`.
+- **A height that fills** (`height = "fill"`) is known only where the element renders: return `std::nullopt`.
 - It is computed **once a frame** per `maxWidth` (the registry memoizes it, and drops the answer when Lua that may
   change tables ran), so a container may ask, and so may the container around it.
 

@@ -79,7 +79,7 @@ drag and drop and their handlers for the visual ones only).
 | `id` | string | — | Makes the element reachable by name: `nameField.text` at app level, `ids.nameField` inside a [component or delegate](lua-api.md#element-ids), which has its own scope. Ids are weak (they don't keep the element alive); a duplicate in a scope is reported, and so is an app-level id that collides with a `ui` member or a Lua global, since the name would resolve to that instead. Every constructor registers it (`ui.registerId`), the Lua-side `Repeater`, `ListView`, `If`, `Loader` and `Responsive` included: `ListView { id = "list" }` is `list`. |
 | `keepUiState` | bool | `true` for `ScrollView`, `ListView`, `TreeNode`, `TabBar`; else `false` | With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. `false` opts out. Read when the element is built; other built-in types keep nothing. See [UI state across a hot reload](lua-api.md#state-across-a-hot-reload). |
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
-| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
+| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
@@ -296,7 +296,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 
 - **What animates.**
   - `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`.
-  - `width` and `height` between two fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no
+  - `width` and `height` between two fixed sizes (a change to or from fill or automatic jumps: there is no
     size to ease from).
   - The element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
     `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
@@ -431,17 +431,27 @@ element and Material widget, so a fill is exactly the available width (or height
 | Value | Meaning |
 |---|---|
 | `> 0` | A fixed size in dp. |
-| `-1` | Fill the available space (any value from `-1` up to `0`). |
-| `< -1` | Fill minus `|v|` dp (`width = -16` leaves 16dp). |
+| `"fill"` | All the space that's left. |
 | `0` (or unset) | Automatic: the element's own default, given in its table: its natural size, or `0 (fill)` for the elements that fill by default (`Card`, `TextField`, `Slider`, `Grid`, `ScrollView`, `TopAppBar`, ...). |
-| `fillWidth = true` | Counts as `width = -1`. |
 
 The available width is the space the parent gives: the width of a `Column` with `width` (less its `padding`), a
 `Grid` cell, the content of a `Card` or `ScrollView`, else the window's. A fill is at least 1px. Heights fill the
 space left below the element in its window or scroll region.
 
+Anything else is reported. The numbers `-1` (fill) and `-16` (fill, less 16dp) that older scripts have, and
+`fillWidth = true`, are errors that say what to write now: `"fill"`. To leave space beside a fill, give the container a
+`padding`, or put what needs the space next to it in the same `Row` or `Column`, where a fill takes what the others
+leave:
+
+```lua
+Column { height = "fill",
+    ListView { height = "fill", ... },   -- what the line below leaves
+    Text { "F1 Help" },
+}
+```
+
 Only the elements whose table lists `width` / `height` read them. `Window`'s `width`/`height` and
-`ModalNavigationDrawer`'s `width` are plain dp numbers instead (no fill values, no `fillWidth`).
+`ModalNavigationDrawer`'s `width` are plain dp numbers instead (no `"fill"`).
 
 ### `menu`
 
@@ -489,7 +499,7 @@ Elements that stack their children top to bottom (`ApplicationWindow`, `Window`,
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Vertical gap between visible children, in dp. Declared by `Column`, `ScrollView`, `ListView` and `Card`; *raw* on the others. |
-| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it; a fill-minus child (`width = -40`) is the stack's width less 40dp, and `align` places it in the stack (centered: 20dp on each side). A property of every stacking container: another name (a typo, the old `"right"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it. A property of every stacking container: another name (a typo, the old `"right"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
 | `cull` | bool | `true` | *Raw.* `false` renders every child, also those out of view. By default a child out of view whose size is known is skipped and only its size is laid out (its bindings don't run); positions and the scroll range are the same either way. See [Culling](architecture.md#culling); `ui.setCulling(false)` turns it off everywhere. |
 
 Non-visual children are rendered in place and don't count for the spacing. Children that hold the item being edited
@@ -517,7 +527,7 @@ length.
   actions and `NavigationRail` destinations.
 - A size, once measured, is kept while the child is hidden (another tab, an `If` branch, a collapsed section, for at
   least a minute), so a child that comes back is in place on its first frame.
-- A fill or fill-minus child needs no measured width: it is as wide as the stack, less its `-N`.
+- A child that fills needs no measured width: it is as wide as the stack.
 
 **Where an aligned stack aligns.** A stack without a `width` of its own (a `Column` with an `align`) aligns its children
 in the available width when its parent lays it out in a box (a window, a `Column` with `align = "start"`, a `Card`,
@@ -678,7 +688,7 @@ when the title changes.
 | `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (then `onClosed`). |
 | `x`, `y` | number | `60`, `60` | Position from the app window's top-left corner, applied when the window first appears. Negative values or values past the app window's size place it outside, where it shows only with the root's `viewports = true`. |
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
-| `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
+| `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = "fill"`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
 | `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. Needs the `docking` [feature](getting-started.md#optional-features): without it `dock` is warned about once and the window floats. |
 | `layoutName` | string | — | What a [saved dock layout](#saving-the-arrangement) names the window by: a stable identity, kept when the `title` changes (a document name, a dirty marker, a translation), which also tells apart windows with the same title. Unset: the `title`. App-wide: a second window shown with the same `layoutName` is reported. A closed window keeps its place in saved layouts until another one shows with its `layoutName`. |
@@ -716,7 +726,7 @@ return ApplicationWindow {
     },
     Window { title = "Scene", dock = "scene", TreeNode { text = "Root" } },
     Window { title = "Console", dock = "console", Text { text = "ready" } },
-    Window { title = "Viewport", dock = "editor.view", Canvas { height = -1 } },
+    Window { title = "Viewport", dock = "editor.view", Canvas { height = "fill" } },
     Window { title = "Properties", dock = "editor" }, -- the central area
 }
 ```
@@ -860,9 +870,9 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the dialog stays closed under until it has returned `false` and then `true` again). Shows the dialog. Closing it (Escape, Back) writes `false` to a plain value or a `bind(...)`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
-| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
+| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `width = "fill"`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
 | `actionsPosition` | `"end"` \| `"start"` | `"end"` | Where the `actions` sit when none of them fills (v9's DialogActions `position`). |
-| `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = -1`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
+| `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = "fill"`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
 **Signals:** `onClosed(self)` when the dialog closes (after `open` was updated as above).
@@ -996,18 +1006,18 @@ A vertical stack. `Item` is an alias.
 | `padding` | number | `0` | Inset on every side: the children start `padding` in and fill up to `padding` from the column's right edge. The column's size (what a `Row` places it by) includes the padding on both sides. |
 | `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `padding` | One side's inset, overriding `padding` there: `Column { paddingTop = 80, ... }` starts its children 80dp down. (A `Card`'s and the `ApplicationWindow`'s padding is the same on every side: give them `padding = 0` and put a `Column` with the sides you need inside.) |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | With a `height`: the children's vertical distribution in it (`spaceBetween` puts the free space in the gaps). Ignored while a child fills the height. |
-| `height` | size | `0` (auto) | *Raw.* The column's own height, padding included: fixed, or `-1` (fill minus) for the height left below it. The children with a fill height (`height = -1`, fill minus; a `Spacer { height = -1 }` too) share in equal parts what the others leave (their intrinsic heights, else last frame's); without such a child, `justify` places them in it. The column is that tall even when its children are shorter; taller children overflow it. `Column { height = -1, justify = "center", align = "center", Text "Hi" }` centers the text in what is left of the window. |
-| `width` | size | `0` (auto) | *Raw.* A fixed or fill width: the column's own, padding included (like a `Card`'s), so `Column { padding = 16, width = -1 }` fills the available width and its children get that less 16dp on each side. The children's available width is the width less the padding: they fill it (`fillWidth`, fill-minus widths, the elements that fill by default), `align` within it and wrap text at it (`Text { wrap = true }`, raw `ImGui::TextWrapped`), also inside a `Row`. Unset, a column that holds a child that fills is as wide as the available width, so it fills itself: a `Row` gives it a share. |
+| `height` | size | `0` (auto) | *Raw.* The column's own height, padding included: fixed, or `"fill"` for the height left below it. The children with a fill height (`height = "fill"`; a `Spacer { height = "fill" }` too) share in equal parts what the others leave (their intrinsic heights, else last frame's); without such a child, `justify` places them in it. The column is that tall even when its children are shorter; taller children overflow it. `Column { height = "fill", justify = "center", align = "center", Text "Hi" }` centers the text in what is left of the window. |
+| `width` | size | `0` (auto) | *Raw.* A fixed or fill width: the column's own, padding included (like a `Card`'s), so `Column { padding = 16, width = "fill" }` fills the available width and its children get that less 16dp on each side. The children's available width is the width less the padding: they fill it (`width = "fill"`, the elements that fill by default), `align` within it and wrap text at it (`Text { wrap = true }`, raw `ImGui::TextWrapped`), also inside a `Row`. Unset, a column that holds a child that fills is as wide as the available width, so it fills itself: a `Row` gives it a share. |
 
 ### Row
 
 Children side by side, as a flex row. Children that **fill** share the width the others leave, in equal parts:
-a fill or fill-minus `width` (`fillWidth = true`, `width = -16`), an element that fills by default (`0 (fill)` in
+`width = "fill"`, an element that fills by default (`0 (fill)` in
 its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping or aligned text (`Text { wrap = true }`,
 `Text { align = "center" }`), `Spacer { fill = true }`, and, by their content, a `Column` (without a `width`) that
-holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it, a fill-minus
-width is its share minus `|v|`, wrapping text wraps at it, aligned text aligns in it. Heights are the box's the row is
-in: a child's fill height (`height = -1`, at any depth) ends where it ends, so in `Column { height = -1, paddingBottom
+holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it,
+wrapping text wraps at it, aligned text aligns in it. Heights are the box's the row is
+in: a child's fill height (`height = "fill"`, at any depth) ends where it ends, so in `Column { height = "fill", paddingBottom
 = 16, Row { ... } }` at the column's bottom padding. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
 the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
@@ -1029,8 +1039,8 @@ noticeable than a row that blinks in.
 | `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
 
 `Row { Spacer { fill = true }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
-gives the field what the button leaves; `Row { Button { "A", fillWidth = true }, Button { "B", fillWidth = true } }`
-gives each button half. Non-visual children take no place in the row.
+gives the field what the button leaves; 
+`Row { Button { "A", width = "fill" }, Button { "B", width = "fill" } }` gives each button half. Non-visual children take no place in the row.
 
 ### Box
 
@@ -1046,7 +1056,7 @@ showing or hiding a child doesn't move the others to another window (where ImGui
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `width` | size | `0 (fill)` | *Raw.* Unset, the box fills the available width (in a `Row`, a share). |
-| `height` | size | `0` (auto) | *Raw.* Fixed, `-1` (fill minus) for the height left below it, or unset for the tallest child with its top and bottom margins. A child's fill height (`height = -1`) fills the box's height less its margins when the box has a height. |
+| `height` | size | `0` (auto) | *Raw.* Fixed, `"fill"` for the height left below it, or unset for the tallest child with its top and bottom margins. A child's fill height (`height = "fill"`) fills the box's height less its margins when the box has a height. |
 
 Each child takes these props (any element; elsewhere they do nothing):
 
@@ -1057,9 +1067,9 @@ Each child takes these props (any element; elsewhere they do nothing):
 | `marginLeft`, `marginTop`, `marginRight`, `marginBottom` | number | `margin` | One side's margin, overriding `margin` there. |
 
 ```lua
-Box { height = -1, Text { "Hello, world!", anchor = "center" } }   -- centered in what is left of the window
+Box { height = "fill", Text { "Hello, world!", anchor = "center" } }   -- centered in what is left of the window
 Box { Card { Text "Inbox" }, Chip { text = "3", anchor = "topRight", margin = 8 } } -- a badge on the card
-Box { height = -1, ListView { ... },                                -- a floating button over a list
+Box { height = "fill", ListView { ... },                                -- a floating button over a list
       IconButton { icon = "add", variant = "filled", anchor = "bottomRight", margin = 16 } }
 ```
 
@@ -1679,7 +1689,7 @@ navigation by the [size class](lua-api.md#window-size-and-adaptive-layouts) of i
 
 It fills the available width and height (`width`, `height` set it), so make it the `ApplicationWindow`'s only child,
 with `padding = 0` and `scrollable = false`. The content is laid out in what the navigation leaves (a fill height fills
-it: a `ScrollView { height = -1 }`, a `Column { height = -1, TopAppBar {...}, ... }`) and clipped to it, so what
+it: a `ScrollView { height = "fill" }`, a `Column { height = "fill", TopAppBar {...}, ... }`) and clipped to it, so what
 overflows neither shows over the navigation nor takes its clicks. The destinations take the look of the layout shown
 (see [NavigationItem](#navigationitem)), so the same `selected` bindings and `onClicked` handlers serve all three; the
 selection is the app's state and stays.
@@ -1719,7 +1729,7 @@ return ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
     NavigationSuite {
         drawerFrom = "large",                                  -- a permanent drawer from 1200dp up
         header = Button { "Compose", icon = "edit", variant = "fab" },
-        content = Column { height = -1, spacing = 0,
+        content = Column { height = "fill", spacing = 0,
             TopAppBar { title = function() return pages[s.page].name end },
             Loader { item = function() return pages[s.page].view end },
         },
@@ -1838,7 +1848,7 @@ ApplicationWindow { menuBar = MenuBar {
 | `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
 | `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
 | `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. Unset, a common [`contextMenu`](#contextmenu) replaces the default one. |
-| `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill or fill-minus width takes a share of a `Row` like any fill. |
+| `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill width takes a share of a `Row` like any fill. |
 
 **Signals:** `onLinkClicked(self, link)`: a link in the text was clicked, or chosen with Space or Enter.
 
@@ -1971,7 +1981,7 @@ moment (no memory for it) is tried again after 1, 5 and 25 s; its `status` turns
 
 ```lua
 Image { source = "img/avatar.jpg", width = 96, height = 96, fillMode = "crop", radius = 48 }
-Image { source = "app:/banner.png", fillWidth = true, height = 160, fillMode = "crop", radius = 12,
+Image { source = "app:/banner.png", width = "fill", height = 160, fillMode = "crop", radius = 12,
         onStatusChanged = function(self, status) if status == "error" then print("no banner") end end }
 ```
 
@@ -1995,7 +2005,7 @@ line down its height, between the items of a `Row`. `Separator` extends `Divider
 | `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
 | `vertical` | bool | `false` | A vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
 | `width` | size | `0` (fill) | *Raw.* The plain rule's width. |
-| `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed, or fill / fill minus like every size (a `Row` doesn't stretch it to its own height: give it the row's). |
+| `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed or `"fill"` (a `Row` doesn't stretch it to its own height: give it the row's). |
 | `text` | string | `""` | **`Separator` only.** Positional. With text, a labeled separator: the text in `titleSmall` `onSurfaceVariant` followed by a rule (the insets and `vertical` don't apply). |
 
 ```lua
@@ -2008,7 +2018,7 @@ Empty space.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or fill / fill minus like every size. |
+| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or `"fill"`. |
 | `fill` | bool | `false` | Fills the available width when `width` is unset: in a `Row`, a share of the remaining width. |
 
 ### Rectangle
@@ -2019,7 +2029,7 @@ an ImGui child window each (it shows when there are hundreds).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (nothing) | *Raw.* Fixed, or fill / fill minus like every size. Unset or `0` it is 0 wide or high and nothing shows, so a bar whose bound `width` comes to 0 is empty. |
+| `width`, `height` | size | `0` (nothing) | *Raw.* Fixed or `"fill"`. Unset or `0` it is 0 wide or high and nothing shows, so a bar whose bound `width` comes to 0 is empty. |
 | `color` | color | `primary` | The fill. |
 | `rounding` | number | `0` | The corner radius (dp), at most half the smaller side: a large one gives a pill, or a circle when the sides are equal. |
 | `borderWidth` | number | `0` | The border's width (dp; 0: none). It lies inside the size, the fill inside it. At least a pixel. |
@@ -2037,7 +2047,7 @@ Its numbers and colors ease with a [`transition`](#transitions), and the common 
 no children (they are ignored): put them over it in a [`Box`](#box) with a `height`:
 
 ```lua
-Box { width = 200, height = 48, Rectangle { width = -1, height = -1, rounding = 8, color = "secondaryContainer" },
+Box { width = 200, height = 48, Rectangle { width = "fill", height = "fill", rounding = 8, color = "secondaryContainer" },
       Text { "Over it", anchor = "center" } }
 ```
 
@@ -2649,7 +2659,7 @@ changes over time (it reads `p.time`) needs `animated = true`.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `width` | size | `0` (fill) | *Raw.* |
-| `height` | size | `0` (200dp) | *Raw.* `-1` fills the remaining height. |
+| `height` | size | `0` (200dp) | *Raw.* `"fill"` fills the remaining height. |
 | `animated` | bool | `false` | Requests a frame every frame while the canvas is rendered, so time-based drawing keeps moving. |
 
 **Signals:** `onPaint(self, p)` draws with the painter `p`; `onClicked(self, x, y)`, with the position in dp
@@ -2949,10 +2959,10 @@ Column {
     Row {
         IconButton { icon = function() return player.playing and "pause" or "play_arrow" end,
                      onClicked = function() player.playing = not player.playing end },
-        Slider { value = bind(player, "position"), to = bind(player, "duration"), width = -1 },
+        Slider { value = bind(player, "position"), to = bind(player, "duration"), width = "fill" },
     },
 }
-AudioPlayer { "podcast/episode.mp3", controls = true, width = -1 }  -- the transport, from the skin's controls
+AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the transport, from the skin's controls
 ```
 
 ## Non-visual

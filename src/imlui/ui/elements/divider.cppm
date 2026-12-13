@@ -61,7 +61,7 @@ void Divider::declare(TypeBuilder<Divider>& type) {
         .property("insetEnd", &Divider::insetEnd, &Divider::setInsetEnd)
         .doc("The end inset (dp); vertical: the bottom one.")
         .property("vertical", &Divider::vertical, &Divider::setVertical)
-        .doc("A vertical rule, 1dp wide, down its `height` (fixed, fill or fill minus; unset: 24dp; `width` doesn't "
+        .doc("A vertical rule, 1dp wide, down its `height` (fixed or \"fill\"; unset: 24dp; `width` doesn't "
              "apply). `Row { Text { \"A\" }, Divider { vertical = true, height = 20 }, Text { \"B\" } }`.");
 }
 

@@ -578,7 +578,7 @@ TEST_F(LeakChurnTest, NavigationSuiteSwitchesLayouts) {
         s = state { gen = 0, layout = "bar", page = 1 }
         root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
             NavigationSuite { layout = function() return s.layout end, header = IconButton { icon = "menu" },
-                content = Column { height = -1,
+                content = Column { height = "fill",
                     Loader { item = function() return Text { "page " .. s.page .. " " .. s.gen } end } },
                 Repeater { model = function() return { s.gen, s.gen + 1, s.gen + 2 } end,
                            delegate = function(n)

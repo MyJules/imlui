@@ -90,7 +90,7 @@ void Column::declare(TypeBuilder<Column>& type) {
              "Raw `width`: the column's own width, padding included (its children get it less the padding); unset, a "
              "column holding a child that fills fills the available width itself. Raw `height`: the column's own "
              "height, padding included, fixed or `-1` for the height left below; the children with a fill height "
-             "(`height = -1`) share what the others leave, else `justify` places them in it. Natural size: its "
+             "(`height = \"fill\"`) share what the others leave, else `justify` places them in it. Natural size: its "
              "children's, stacked, plus the padding.")
         .property("padding", &Column::padding, &Column::setPadding)
         .doc("The inset on every side (dp), 0 by default; the column's size includes it on both sides.")

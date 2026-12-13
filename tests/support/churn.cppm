@@ -78,7 +78,7 @@ enum class Kind : std::uint8_t {
     NumberList,
     Icon,
     IconList,
-    Size,       ///< a size: fixed, fill, fill minus, automatic
+    Size,       ///< a size: fixed, fill, automatic
     Transition, ///< a `transition` table
     Motion,     ///< an `enter` / `exit` table
 };
@@ -654,7 +654,7 @@ constexpr std::array colors{"\"primary\"", "\"secondary\"", "\"error\"",        
 constexpr std::array icons{"\"home\"", "\"add\"", "\"settings\"", "\"delete\"", "\"menu\"", "\"\""};
 constexpr std::array numbers{"0", "0.25", "0.5", "1", "4", "12", "40", "100"};
 constexpr std::array integers{"0", "1", "2", "3", "5"};
-constexpr std::array sizes{"-1", "-16", "0", "24", "80", "200"};
+constexpr std::array sizes{R"("fill")", "0", "24", "80", "200"};
 constexpr std::array transitions{"{ default = 150 }", "{ opacity = 100, scale = { spring = true } }",
                                  R"({ default = { duration = 300, easing = "outBack" } })",
                                  "{ default = { stiffness = 300, damping = 0.6 } }", "{ offsetY = 80, width = 120 }"};
@@ -923,7 +923,7 @@ NodePtr Generator::repeater(const Ctx& ctx, bool listView) {
         textField("model", m_r.chance(70) ? "function() return s." + k + " end" : "bind(s, " + quote(k) + ")", false));
     if (m_r.chance(50)) n->fields.push_back(textField("key", "function(it) return it end"));
     if (listView) {
-        n->fields.push_back(textField("height", m_r.pick(std::array{"120", "200", "-1"})));
+        n->fields.push_back(textField("height", m_r.pick(std::array{"120", "200", R"("fill")"})));
         if (const TypeModel* t = type("ListView"))
             for (const PropModel& p : t->props)
                 if (m_r.chance(10)) addProp(*n, p);

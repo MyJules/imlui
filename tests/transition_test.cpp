@@ -255,7 +255,7 @@ TEST_F(TransitionTest, FillAndAutoJump) {
         s = state { w = 100 }
         root = Column { Probe { id = "p", width = function() return s.w end, transition = { width = 250 } } })");
     frames(2);
-    run("s.w = -1");
+    run("s.w = 'fill'");
     frame();
     EXPECT_EQ(probe().width, -1.0f);
     run("s.w = 300");
@@ -281,7 +281,7 @@ TEST_F(TransitionTest, OneStepPerFrameInARow) {
         root = Row { spacing = 0,
             Probe { id = "p", width = function() return s.w end,
                     transition = { width = { duration = 500, easing = "linear" } } },
-            Probe { id = "fill", fillWidth = true } })");
+            Probe { id = "fill", width = "fill" } })");
     frames(2);
     run("s.w = 164");
     for (int i = 1; i <= 8; ++i) {
@@ -562,19 +562,18 @@ TEST_F(TransitionTest, ContainerFitsAnEasedSizeOnceItSettles) {
     EXPECT_FLOAT_EQ(settled - probe("p").height, gap);
 }
 
-// A declared `width` and the common `width` (sizeProp) are two readers of one name: they ease apart. With `fillWidth`
-// the common one has no fixed size and drops its animation each frame; the declared one still eases on its own (they
-// shared an id, so the drop restarted it every frame).
+// A declared `width` and the common `width` (sizeProp) are two readers of one name: they ease apart, each with an id of
+// its own (they shared one, and reset each other's value every frame).
 TEST_F(TransitionTest, DeclaredAndCommonPropsOfOneNameEaseApart) {
     run(R"(
         s = state { w = 100 }
-        root = Column { WideProbe { id = "w", width = function() return s.w end, fillWidth = true,
+        root = Column { WideProbe { id = "w", width = function() return s.w end,
                                     transition = { width = { duration = 250, easing = "linear" } } } })");
     frames(2);
     run("s.w = 200");
     frames(8);
     EXPECT_NEAR(m_h.instance<WideProbe>("w")->width(), 150.0, 1e-4);
-    EXPECT_EQ(m_h.instance<WideProbe>("w")->common, -1.0f);
+    EXPECT_NEAR(m_h.instance<WideProbe>("w")->common, dp(150.0f), 0.01f);
     EXPECT_LT(framesUntilIdle(), 12);
     EXPECT_EQ(m_h.instance<WideProbe>("w")->width(), 200.0);
     EXPECT_NE(transition::propId(7, "width"), transition::typedPropId(7, "width"));
@@ -591,7 +590,7 @@ TEST_F(TransitionTest, FillDropsTheSizeAnimationAfterASweep) {
             Probe { id = "p", width = function() return s.w end, transition = { width = 250 } } })");
     frames(3);
     transition::setMinSweepForTesting(1); // the next lookup sweeps
-    run("s.w = -1; s.x = 1");
+    run("s.w = 'fill'; s.x = 1");
     frame();
     EXPECT_EQ(probe().width, -1.0f);
     transition::setMinSweepForTesting(0);
@@ -734,7 +733,7 @@ TEST_F(TransitionTest, ASizeTransitionAddedLaterEasesAndDrops) {
     run(R"(
         s = state { w = 100 }
         p = Probe { id = "p", width = function() return s.w end }
-        root = Column { p, Probe { id = "q", width = 50 }, Probe { id = "r", fillWidth = true } })");
+        root = Column { p, Probe { id = "q", width = 50 }, Probe { id = "r", width = "fill" } })");
     frames(2);
     EXPECT_EQ(probe().width, dp(100.0f));
     EXPECT_EQ(transition::cacheEntries(), 0u);
@@ -746,7 +745,7 @@ TEST_F(TransitionTest, ASizeTransitionAddedLaterEasesAndDrops) {
     EXPECT_EQ(transition::cacheEntries(), 1u);
     frames(8);
     EXPECT_EQ(probe().width, dp(200.0f));
-    run("s.w = -1");
+    run("s.w = 'fill'");
     frame();
     EXPECT_EQ(probe().width, -1.0f);
     run("s.w = 300");

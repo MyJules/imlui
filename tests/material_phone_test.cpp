@@ -126,9 +126,9 @@ constexpr std::string_view listPage = R"(
     ui.native.injectSafeArea(24, 0, 0, 0)
     local icons = { "mail", "person", "folder", "favorite", "settings" }
     root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
-        Column { height = -1, spacing = 0,
+        Column { height = "fill", spacing = 0,
             TopAppBar { title = "List", IconButton { "search" }, liftOnScroll = lift ~= false },
-            ListView { id = "list", height = -1, model = 40, spacing = 0, delegate = function(i)
+            ListView { id = "list", height = "fill", model = 40, spacing = 0, delegate = function(i)
                 return ListItem { ("Item %d"):format(i),
                     supportingText = i <= 3 and ("Row %d of 40"):format(i) or "",
                     icon = icons[(i - 1) % #icons + 1], trailingText = ("#%03d"):format(i) }
@@ -190,9 +190,9 @@ TEST(MaterialPhoneTest, TopAppBarLinksOnlyToContentAfterIt) {
     Phone phone{"link scope"};
     phone.run(R"(
         root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
-            Column { height = -1, spacing = 0,
+            Column { height = "fill", spacing = 0,
                 Column { spacing = 0, TopAppBar { title = "Inner" } },
-                ScrollView { id = "page", height = -1, contentY = 200,
+                ScrollView { id = "page", height = "fill", contentY = 200,
                     Column { height = 3000, Text { "tall" } } },
             },
         })");

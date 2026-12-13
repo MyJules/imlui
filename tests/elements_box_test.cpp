@@ -164,7 +164,7 @@ TEST_F(BoxTest, AFillHeightTakesTheHeightLeftAndCentersInIt) {
     // The hello-world case: a box filling what is left of the window, a child in its center.
     run(R"(
         root = Column { spacing = 0, Probe { id = "top", w = 10, h = 100 },
-            Last { id = "box", Box { height = -1, Probe { id = "c", w = 80, h = 20, intrinsic = true, anchor = "center" } } } })");
+            Last { id = "box", Box { height = "fill", Probe { id = "c", w = 80, h = 20, intrinsic = true, anchor = "center" } } } })");
     renderWhileRequested("root");
     const ImVec2 box = lastSize("box"), o = lastMin("box");
     EXPECT_GT(box.y, 100.0f);
@@ -343,9 +343,9 @@ TEST_F(BoxTest, ColumnFillHeightsShareWhatTheOthersLeave) {
     run(R"(
         root = Last { id = "col", Column { height = 300, spacing = 0,
             Probe { id = "top", w = 20, h = 60, intrinsic = true },
-            Spacer { height = -1 },
+            Spacer { height = "fill" },
             Probe { id = "mid", w = 20, h = 40, intrinsic = true },
-            Spacer { height = -1 },
+            Spacer { height = "fill" },
             Probe { id = "bottom", w = 20, h = 20, intrinsic = true } } })");
     renderWhileRequested("root");
     // 300 - 60 - 40 - 20 = 180 for the two fills: 90 each, so the last child ends at the column's bottom.
@@ -359,7 +359,7 @@ TEST_F(BoxTest, ColumnFillHeightsShareWhatTheOthersLeave) {
 TEST_F(BoxTest, AFillHeightColumnCentersInWhatIsLeft) {
     run(R"(
         root = Column { spacing = 0, Probe { id = "above", w = 10, h = 100, intrinsic = true },
-            Last { id = "col", Column { height = -1, justify = "center", align = "center",
+            Last { id = "col", Column { height = "fill", justify = "center", align = "center",
                 Probe { id = "c", w = 80, h = 20, intrinsic = true } } } })");
     renderWhileRequested("root");
     const ImVec2 col = lastSize("col"), o = lastMin("col");

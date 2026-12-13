@@ -152,7 +152,7 @@ void Box::declare(TypeBuilder<Box>& type) {
              "mouse first.\n"
              "Raw `width`: unset, the box fills the available width. Raw `height`: fixed, `-1` for the height left "
              "below, or unset for the tallest child with its margins.\n"
-             "`Box { height = -1, Text { \"Hello\", anchor = \"center\" } }` centers the text in what is left of the "
+             "`Box { height = \"fill\", Text { \"Hello\", anchor = \"center\" } }` centers the text in what is left of the "
              "window.")
         .fillsWidth();
 }

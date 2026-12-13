@@ -20,6 +20,9 @@ ui = {}
 ---`{ r, g, b, a }` with components 0..1.
 ---@alias Color string|number[]
 
+---A `width` or `height`: dp, or all the space that is left.
+---@alias Size number|"fill"
+
 ---A two-way binding made by `bind(t, key)` or `bind(getter, setter)`: a widget's edits write through it.
 ---@class Binding
 
@@ -94,9 +97,8 @@ ui = {}
 ---@field scale? number Scales what the element draws about its center (its layout and hit area stay).
 ---@field scaleX? number Multiplies `scale` horizontally.
 ---@field scaleY? number Multiplies `scale` vertically.
----@field width? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
----@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
----@field fillWidth? boolean
+---@field width? Size dp, or "fill": all the space that is left. Unset: automatic.
+---@field height? Size dp, or "fill": all the space that is left. Unset: automatic.
 ---@field transition? Transitions Animates the props it names to whatever they resolve to.
 ---@field enter? VisualValues The visual props' values it starts from when it appears.
 ---@field exit? VisualValues The visual props' values it moves to before it goes.
@@ -173,9 +175,8 @@ ui = {}
 ---@field scale? number|(fun(self: Self): number?)|Binding Scales what a visual element draws about its center (default 1); its layout slot and hit area stay.
 ---@field scaleX? number|(fun(self: Self): number?)|Binding Multiplies `scale` horizontally.
 ---@field scaleY? number|(fun(self: Self): number?)|Binding Multiplies `scale` vertically.
----@field width? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
----@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
----@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
+---@field width? Size|(fun(self: Self): Size?)|Binding dp, or "fill": all the space that is left.
+---@field height? Size|(fun(self: Self): Size?)|Binding dp, or "fill": all the space that is left.
 ---@field transition? Transitions|(fun(self: Self): Transitions?)|Binding Animates the props it names (the visual props, `width` / `height` between fixed sizes, the type's number and color props) to whatever they resolve to: `{ opacity = 150, width = { duration = 200, easing = "outCubic" }, offsetY = { spring = true } }`.
 ---@field enter? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props start when it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`), moving from there by its `transition` (or a 200 ms tween): `{ opacity = 0, offsetY = 12 }`. On an `If`, `Loader` or `Repeater`: its content's.
 ---@field exit? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props move before it goes (`visible` turns false, taken out by an `If`, `Loader` or `Repeater`): it keeps its slot, takes no input, and is removed once they settle (2 s at most). On an `If`, `Loader` or `Repeater`: its content's.

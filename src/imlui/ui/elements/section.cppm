@@ -73,11 +73,11 @@ void Section::declare(TypeBuilder<Section>& type) {
 }
 
 void Section::render(Frame& frame) {
-    // A `width` of its own (fixed, fill minus) bounds the children too, like a Column's: their box ends at the
+    // A fixed `width` of its own bounds the children too, like a Column's: their box ends at the
     // section's right edge. A fill (unset) is the parent's box already.
     const float w = frame.size("width");
     std::optional<float> right;
-    if (w > 0.0f || w < -1.0f) right = ImGui::GetCursorScreenPos().x + frame.resolvedWidth();
+    if (w > 0.0f) right = ImGui::GetCursorScreenPos().x + frame.resolvedWidth();
     bool open = m_expanded;
     if (skin().expander("##exp", m_title ? *m_title : m_text, m_supportingText, &open, w)) {
         m_expanded = open;

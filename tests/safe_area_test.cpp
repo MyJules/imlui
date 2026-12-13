@@ -110,11 +110,11 @@ protected:
 
 /// A phone app: a page that fills what the NavigationBar leaves, the bar at the bottom, a snackbar on demand.
 constexpr std::string_view phoneApp = R"(
-    page = Column { height = -1, Text { "Page" } }
+    page = Column { height = "fill", Text { "Page" } }
     nav = NavigationBar { color = "#123456",
         NavigationItem { "One", icon = "home", selected = true }, NavigationItem { "Two", icon = "list" } }
     root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false, color = "#204060",
-        Column { height = -1, spacing = 0, page, nav } })";
+        Column { height = "fill", spacing = 0, page, nav } })";
 
 } // namespace
 
@@ -187,7 +187,7 @@ TEST_F(SafeAreaTest, NavigationBarAwayFromTheEdgeDoesNotBleed) {
     run(R"(
         nav = NavigationBar { color = "#123456", NavigationItem { "One", icon = "home" } }
         root = ApplicationWindow { padding = 0, scrollable = false,
-            Column { height = -1, spacing = 0, paddingBottom = 30, Column { height = -1 }, nav } })");
+            Column { height = "fill", spacing = 0, paddingBottom = 30, Column { height = "fill" }, nav } })");
     run(std::format("native.injectSafeArea({}, 0, {}, 0)", insetTop, insetBottom));
     frames(3);
     const Extent bar = extentOf(rgb(0x123456));
@@ -197,7 +197,7 @@ TEST_F(SafeAreaTest, NavigationBarAwayFromTheEdgeDoesNotBleed) {
 
 TEST_F(SafeAreaTest, SafeAreaFalseLetsTheContentCoverTheWholeWindow) {
     run(R"(
-        page = Column { height = -1, Text { "Page" } }
+        page = Column { height = "fill", Text { "Page" } }
         root = ApplicationWindow { padding = 0, scrollable = false, safeArea = false, page })");
     run(std::format("native.injectSafeArea({}, 0, {}, {})", insetTop, insetBottom, insetLeft));
     frames(3);

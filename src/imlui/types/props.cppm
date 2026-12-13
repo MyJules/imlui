@@ -1,6 +1,6 @@
 // Shared property readers for element handlers.
 //
-// `visible`, `width`, `fillWidth` and `height` are read on every pass a layout makes over its children (a Row: which
+// `visible`, `width` and `height` are read on every pass a layout makes over its children (a Row: which
 // children fill, their sizes, the render; the parent stack's own passes, an intrinsic size its parent asks for), so a
 // binding among them is memoized: it runs once a frame, like the property sync (TypeRegistry). The memo is per element
 // table and binding, and holds while the ImGui frame and luaui::changes() stand still: a handler, a write-back or a
@@ -33,11 +33,10 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
-/// Reads a size property in dp and returns pixels: > 0 a fixed size, -1 "fill",
-/// < -1 "fill minus |v| dp", 0 auto. Fixed and fill-minus sizes are scaled by dp();
-/// -1 stays -1. For width keys, `fillWidth = true` means "fill" (-1). A binding of `width`, `fillWidth` or `height`
-/// runs once a frame (see above). With a `transition` for it, `width` or `height` eases between two fixed sizes; a
-/// change to or from fill, fill-minus or auto jumps. At most 1e7 pixels either way (`math.huge`).
+/// Reads a size property in dp and returns pixels: > 0 a fixed size, -1 for `"fill"`, 0 auto. A negative number is
+/// reported, and fills. A binding of `width` or `height` runs once a frame (see above). With a `transition` for it,
+/// `width` or `height` eases between two fixed sizes; a change to or from fill or auto jumps. At most 1e7 pixels
+/// (`math.huge`).
 [[nodiscard]] float sizeProp(const luaui::Node& node, const char* key);
 
 /// The element's `visible` (true when unset): whether it renders. A binding runs once a frame (see above). Also true
@@ -134,8 +133,8 @@ namespace imlui {
 namespace {
 
 /// The memoized props, by their place in a Memo.
-enum class Slot : std::uint8_t { Visible, FillWidth, Width, Height };
-constexpr std::size_t slotCount = 4;
+enum class Slot : std::uint8_t { Visible, Width, Height };
+constexpr std::size_t slotCount = 3;
 
 /// A binding's value on a frame.
 struct Memoized {
@@ -219,11 +218,30 @@ double readBoolean(const luaui::Node& node, const lua::Key& key, Slot slot, bool
                 [&](lua::Type t) { return (t == lua::Type::Nil ? def : lua::toboolean(state, -1)) ? 1.0 : 0.0; });
 }
 
-float readSize(const luaui::Node& node, const lua::Key& key, Slot slot) {
+/// The size on top of the stack, of type `t`: a number from 0 up, or -1 for "fill". Anything else is reported.
+double sizeValue(const luaui::Node& node, std::string_view key, lua::Type t) {
     lua::State* state = node.state();
-    return luaui::toFloat(read(node, key, slot, [&](lua::Type t) {
-        return t == lua::Type::Number || lua::isnumber(state, -1) ? lua::tonumber(state, -1) : 0.0;
-    }));
+    if (t == lua::Type::Nil) return 0.0;
+    if (t == lua::Type::Number || lua::isnumber(state, -1)) {
+        const double v = lua::tonumber(state, -1);
+        if (!(v < 0.0)) return v;
+        luaui::reportError(std::format("{}.{}: {} is not a size. Use \"fill\" for all the space that's left.", node.type(),
+                                       key, v));
+        return -1.0;
+    }
+    if (t == lua::Type::String) {
+        const std::string_view name = lua::tostring(state, -1);
+        if (name == "fill") return -1.0;
+        luaui::reportError(std::format("{}.{}: a number or \"fill\" expected, got \"{}\"", node.type(), key, name));
+    } else {
+        luaui::reportError(
+            std::format("{}.{}: a number or \"fill\" expected, got {}", node.type(), key, lua::typeName(state, -1)));
+    }
+    return 0.0;
+}
+
+float readSize(const luaui::Node& node, const lua::Key& key, Slot slot) {
+    return luaui::toFloat(read(node, key, slot, [&](lua::Type t) { return sizeValue(node, key.name(), t); }));
 }
 
 /// An element's transitions, looked up on the first prop that needs them.
@@ -329,17 +347,16 @@ float sizeProp(const luaui::Node& node, const char* key) {
     // `width` and `height` are read for every child a layout places, every frame: through their lua::Keys, and a
     // binding once a frame.
     if (std::strcmp(key, "width") == 0) {
-        const bool fill = readBoolean(node, luaui::keys::fillWidth, Slot::FillWidth, false) != 0.0;
-        v = easedSize(node, "width", fill ? -1.0f : readSize(node, luaui::keys::width, Slot::Width));
+        v = easedSize(node, "width", readSize(node, luaui::keys::width, Slot::Width));
     } else if (std::strcmp(key, "height") == 0) {
         v = easedSize(node, "height", readSize(node, luaui::keys::height, Slot::Height));
     } else {
-        if (key[0] == 'w' && node.boolean("fillWidth", false)) return -1.0f;
-        v = node.numf(key, 0.0f);
+        v = luaui::toFloat(sizeValue(node, key, node.push(key)));
+        lua::pop(node.state());
     }
     // Capped: ImGui casts positions to int, which is undefined for an infinite size (or a few absurd ones stacked).
     constexpr float maxPixels = 1e7f;
-    return (v > 0 || v < -1.0f) ? std::clamp(dp(v), -maxPixels, maxPixels) : v;
+    return v > 0 ? std::min(dp(v), maxPixels) : v;
 }
 
 std::string labelId(std::string_view text, const char* id) {
@@ -382,6 +399,9 @@ VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick) {
     constexpr std::array<const lua::Key*, 8> fields{&luaui::keys::opacity, &luaui::keys::offsetX, &luaui::keys::offsetY,
                                                     &luaui::keys::scale,   &luaui::keys::scaleX,  &luaui::keys::scaleY,
                                                     &luaui::keys::enter,   &luaui::keys::exit};
+    if (lua::rawget(state, tbl, luaui::keys::fillWidth) != lua::Type::Nil)
+        luaui::reportError(std::format("{}.fillWidth is gone: use width = \"fill\"", luaui::Node{state, tbl}.type()));
+    lua::pop(state);
     VisualKeys keys = 0;
     for (std::size_t i = 0; i < fields.size(); ++i) {
         if (lua::rawget(state, tbl, *fields[i]) != lua::Type::Nil) keys = static_cast<VisualKeys>(keys | (1u << i));

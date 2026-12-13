@@ -384,7 +384,7 @@ void Canvas::declare(TypeBuilder<Canvas>& type) {
     type.doc("Custom drawing from Lua: `onPaint(self, p)` draws with the painter `p` on every rendered frame, clipped "
              "to the canvas, which is an invisible button.\n"
              "Frames render on demand: drawing that changes over time (reads `p.time`) needs `animated = true`.\n"
-             "Natural size: the available width (fills), 200dp high (`height = -1` fills the remaining height).");
+             "Natural size: the available width (fills), 200dp high (`height = \"fill\"` fills the remaining height).");
     type.fillsWidth(); // an unset width fills
     type.property("animated", &Canvas::animated, &Canvas::setAnimated)
         .doc("Requests a frame every frame while the canvas is rendered, so time-based drawing keeps moving.")

@@ -113,7 +113,7 @@ TEST(RichTextSnapshotTest, PartsLinksAndASelection) {
                 Text { id = "md", style = "bodyMedium", wrap = true, selectable = true, format = "markdown",
                     text = "Markdown: **bold**, `code`, ~~struck~~ and a [link](https://example.com). Its text is "
                         .. "selectable: the selection goes on over the ends of the lines.\n\nAnd over an empty one." },
-                Row { width = -1, spacing = 8,
+                Row { width = "fill", spacing = 8,
                     Text { width = 150, spans = { "A line that is ", { "too long", bold = true }, " for its box" } },
                     Text { align = "end", spans = { "to the ", { "end", color = "error" } } },
                 },

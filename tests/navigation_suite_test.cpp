@@ -34,7 +34,7 @@ struct Extent {
 /// A phone-style app: a page that fills what the navigation leaves, three destinations, the navigation in #123456.
 constexpr std::string_view suiteApp = R"(
     s = state { page = 1, changes = {} }
-    page = Column { width = -1, height = -1, Text { "Page" } }
+    page = Column { width = "fill", height = "fill", Text { "Page" } }
     local function dest(i, name, icon)
         return NavigationItem { name, id = "d" .. i, icon = icon,
             selected = function() return s.page == i end, onClicked = function() s.page = i end }
@@ -326,7 +326,7 @@ constexpr std::string_view formPage = R"(
         fields[i] = TextField { label = "Field " .. i }
         _G["f" .. i] = fields[i]
     end
-    view = ScrollView { width = -1, height = -1, spacing = 8, table.unpack(fields) })";
+    view = ScrollView { width = "fill", height = "fill", spacing = 8, table.unpack(fields) })";
 
 /// A phone in portrait: 411 x 914dp, the status bar 48dp, the gesture bar 24dp. The bar is 80dp high.
 constexpr float phoneH = 914.0f, gestureBar = 24.0f, barH = 80.0f;
@@ -401,7 +401,7 @@ TEST_F(NavigationSuiteTest, TheKeyboardSlidesOverANavigationBarInAColumn) {
     run(std::string{formPage});
     run(R"(
         root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
-            Column { width = -1, height = -1, spacing = 0, view,
+            Column { width = "fill", height = "fill", spacing = 0, view,
                 NavigationBar { id = "bar", color = "#123456",
                     NavigationItem { "One", id = "d1", icon = "home" },
                     NavigationItem { "Two", id = "d2", icon = "list" } } } })");
@@ -457,9 +457,9 @@ TEST_F(NavigationSuiteTest, TheKeyboardSlidesOverANavigationBarInAColumn) {
 TEST_F(NavigationSuiteTest, ABarAwayFromTheBottomIsLeftAlone) {
     run(R"(
         root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
-            Column { width = -1, height = -1, spacing = 0,
+            Column { width = "fill", height = "fill", spacing = 0,
                 NavigationBar { id = "bar", NavigationItem { "One", icon = "home" } },
-                Column { id = "page", width = -1, height = -1, Text { "Page" } } } })");
+                Column { id = "page", width = "fill", height = "fill", Text { "Page" } } } })");
     phone(411, phoneH, 48, 0, gestureBar, 0);
     EXPECT_EQ(rect("bar", "height"), barH);
     run("native.injectKeyboard(320)");

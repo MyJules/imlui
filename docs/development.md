@@ -99,7 +99,7 @@ the `imlui.widgets` umbrella), with no look of its own. Draw the control with Im
 - `animate(id, target)` for transitions. It requests frames while the value moves; for a value in pixels or dp pass
   `pixelEpsilon` as its settling distance (`animate(id, x, speed, pixelEpsilon)`). Anything else that changes on
   its own over time must call `requestFrame()` from `imlui.runtime.frame_request` (frames are rendered on demand).
-- `layout::itemWidth(requested, natural)` so `width`/`fillWidth` behave like the other widgets.
+- `layout::itemWidth(requested, natural)` so `width` behaves like the other widgets.
 - `scopedWindowName(label, id)` to name a top-level window or a modal popup (`ImGui::Begin`, `BeginPopupModal`).
   ImGui names those by the string alone, ignoring the ID stack, so a fixed name would make two instances share one
   window; this one adds the hash of `id` in the element's ID scope and stays the same when the label changes.
@@ -176,7 +176,7 @@ types.registerType<Rating>("Rating");
 ```
 
 - Declared properties arrive through the setters before each `render()`, only when they changed.
-- Use `frame.size("width")` for sizes (it handles `fillWidth`, fill-minus and the type's fill policy: declare
+- Use `frame.size("width")` for sizes (it handles `"fill"` and the type's fill policy: declare
   `type.fillsWidth()` if an unset width should fill, don't default it in the widget), `frame.dp()` and
   `frame.drawList()`. If the element knows its size before drawing, implement `intrinsicSize()` (exactly what
   `render()` takes), so layouts place it right on its first frame
@@ -250,8 +250,8 @@ conventions they share, and new built-ins follow them:
    chart) and timer texts differ by nature.
 9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the skin resolves it with
    `layout::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
-   when the element sizes itself. Both use `resolveSize` (`imlui.runtime.item_size`), so `-1` is exactly the available
-   space and `< -1` exactly that minus `|v|` dp everywhere. Don't compute `avail + w` by hand, and don't read
+   when the element sizes itself. Both use `resolveSize` (`imlui.runtime.item_size`), so a fill (`-1` in C++, `"fill"` in
+   Lua) is exactly the available space everywhere. Don't compute `avail + w` by hand, and don't read
    `ImGui::GetContentRegionAvail()` for a width: `frame.available()` (the layout box, `imlui.runtime.layout_box`) knows
    what the parent gave, the window region doesn't.
 

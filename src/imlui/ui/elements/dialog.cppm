@@ -7,7 +7,7 @@
 // the content reached, or of the shrink-to-fit box (the minimum width, the title, the widest claim), whichever is
 // further. The row also claims its width (layout::claimWidth), so the dialog is at least as wide as its actions and
 // a fill in the content is that wide from the next frame on. Children that fill (`Spacer { fill = true }`,
-// `fillWidth = true`) share what the others leave of that width, as in a Row: a fill splits a start group from an end
+// `width = "fill"`) share what the others leave of that width, as in a Row: a fill splits a start group from an end
 // group.
 //
 // Content taller than the dialog may be (widgets::modalMaxHeight(): 90% of the work area, the safe area above the
@@ -177,7 +177,7 @@ void Dialog::declare(TypeBuilder<Dialog>& type) {
     type.rawProperty("actions", "Element[]")
         .doc("The action buttons, a list of elements: a row at the bottom, below the content (Material: 24dp below, "
              "8dp apart; Fluent: 8dp and 8dp), at the end of the dialog's width (`actionsPosition`). Children that "
-             "fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave.");
+             "fill (`Spacer { fill = true }`, `width = \"fill\"`) share the width the others leave.");
     stackProps(type);
 }
 

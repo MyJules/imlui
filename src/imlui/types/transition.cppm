@@ -12,7 +12,7 @@
 // the sync runs outside of) hashed with the prop's name. The store steps a value once a frame, so the several passes of
 // a layout see one value. A declared property is keyed by typedPropId(), apart from the common prop of the same name:
 // Window declares a `width` that the sync eases, and the layout reads the table's `width` through sizeProp() too, which
-// drops its animation under `fillWidth`; on one id the two readers reset and contested each other's value.
+// drops its animation when it fills; on one id the two readers reset and contested each other's value.
 //
 // The parsed table is cached per element table for the frame while luaui::changes() stands still, and kept across
 // frames while the raw field is the same plain table and nothing ran that may have changed it. An element without a
@@ -85,7 +85,7 @@ struct Transitions {
 /// Size `name` (`width`, `height`) of the element of `node`, a fixed size `v` in dp, eased by its transition for it;
 /// `v` itself without one.
 [[nodiscard]] float transitionedSize(const luaui::Node& node, std::string_view name, float v);
-/// Drops the animation of size `name` of the element of `node`: it has no fixed size now (fill, fill-minus, auto), so
+/// Drops the animation of size `name` of the element of `node`: it has no fixed size now (fill, auto), so
 /// the next fixed one starts there. Reads the table only when an animation of its sizes may be stored (it eased a fixed
 /// size before): the cache keeps such a table's entry through its sweeps until the size went back to fill or the
 /// store dropped the animation, so the drop never misses one.

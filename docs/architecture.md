@@ -1228,14 +1228,13 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   by its width, renders **unseen** for its first frame (`Frame::Child::renderUnseen()`: measured, not drawn or
   hovered) and requests the next frame. A `Row` that only aligns heights (the default `align = "center"`) instead
   shows it at the top for one frame, a vertical shift of a few pixels.
-- **Fills under the stack `align`** need no size from anywhere: a fill or fill-minus child is the box's width (less
-  N). A fill-minus child under `align = "center"` is centered with N/2 on each side on its first frame.
+- **Fills under the stack `align`** need no size from anywhere: a child that fills is the box's width.
 - **One sync a frame.** A layout's questions about a child (`fillsWidth`, `intrinsicSize`, `as<T>()`) and its
   render share one property sync while `luaui::changes()` stands still, so a `Row` child's bindings run once a frame.
   Lua run through `luaui::safeCall` (signal handlers, `notify` write-backs) counts in `luaui::changes()`; property
   reads (bindings, bind sources, `__children`) run through `luaui::safeRead` and don't count.
   The answers are memoized per element the same way (`TypeRegistry`), so nested containers neither sync nor measure
-  an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.types.props`).
+  an element twice. `visible`, `width` and `height` bindings are memoized too (`imlui.types.props`).
   The skip doesn't trust the count alone: a fingerprint of the element table's declared raw fields catches a write
   that bypassed it on the same frame. The check first compares a stamp of the table (`lua::tableStamp`: one scan of
   its hash part, its `[1]` and its metatable, no lookups) with the one taken with the fingerprint, and fingerprints
@@ -2589,7 +2588,7 @@ cleanly:
    with built-ins, `theme { design = "fluent" }` applied between frames, `Spot`s around the element to measure the
    laid-out size). At least:
    - the natural size follows the tokens, and a `tokens = { ... }` override changes it (`density` included);
-   - a fixed `width`/`height` and `-1` fill resolve;
+   - a fixed `width`/`height` and `"fill"` resolve;
    - the interaction works (`click` changes the value or signal; disabled doesn't react);
    - the Material variants map as documented;
    - no Lua errors (`luaui::errors()` empty).
@@ -3226,7 +3225,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted` (also drops what the dropped functions' destructors post, such as a promise's cancel: a `thread_local` flag makes a `post` from inside the drop destroy its function at once), `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |
 | `imlui.runtime.background` | The background pool: `runInBackground(work, lane)` (any thread; `work(std::stop_token)` on up to `backgroundThreadLimit()` workers, started lazily, first queued first run; `BackgroundLane::Decodes`, the image decodes' lane: its own workers, newest first; a throw reported on the main thread), `shutdownBackground(wait)` (both lanes: tokens stopped, queues dropped, workers joined within `wait` or detached; `Engine::run()` calls it), `backgroundTaskCount` |
 | `imlui.runtime.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos, the layout cache, culling's pins and the enter/exit states. It shrinks once `erase`/`eraseIf` leave it an eighth full (to the next power of two at or above twice what is left, at least `minCapacity`, 16), so a dropped page gives its slots back; `capacity()`, `bytes()` (the slots, which those stores report to the cache registry) |
-| `imlui.runtime.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
+| `imlui.runtime.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, natural) for every element and Material widget |
 | `imlui.runtime.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `boxWrapRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
 | `imlui.runtime.layout_cache` | The layout cache (namespace `imlui::layout`): `lastSize`, `settledSize`, `assumeWidth`/`assumeHeight`, `recordSize`, `recordElement`/`elementRect` (an element's own entry also keeps its identity and corner: `rectOf`), `recordShown`/`partHash` (an overlay's rect where it shows, or a named part's: `FrameContext::recordRect`), `maxSettleFrames`, `keepFrames`/`keepSeconds`/`maxEntries`/`capTarget`/`capRetryFrames`/`capRetryGrowth`, `cacheEntries`: the last measured sizes by ImGui ID (kept while hidden, bounded by age and an LRU cap), and another frame when a layout placed something by a stale size (convergence) |
 | `imlui.runtime.owned_windows` | What dead elements made in ImGui (namespace `imlui::windows`): `Owner` (every element's, `Element::ownedState()`: releases its windows, tables and state storage entries when destroyed), `Scope` (makes one current while its element renders), `note()` / `noteTable()` / `noteStorage(key)` / `noteChildWindowsSince(n)` (into the current Owner), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
@@ -3571,7 +3570,7 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
     reads of the render path (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It
     also tunes the string cache and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`). A protected
     call that a foreign C++ exception ended returns `IMLUI_LUA_ERRFOREIGN` (`lua::errForeign`).
-  - The fields imlui reads for every element every frame (`visible`, `enabled`, `tooltip`, `width`, `fillWidth`,
+  - The fields imlui reads for every element every frame (`visible`, `enabled`, `tooltip`, `width`,
     `opacity`, `offsetX`, `scale`, ..., `__children`, `__native`, each property's name, ...) are `lua::Key`s (`luaui::keys`). `luaui::Node` takes a Key
     wherever it takes a name for the hot reads. `tooltip`'s text is read only while its element is hovered.
 - **SDL 3.4.20** (`external/SDL`, zlib license, tag `release-3.4.20`), built via `add_subdirectory` as a static

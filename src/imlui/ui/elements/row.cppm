@@ -84,7 +84,7 @@ module :private;
 namespace imlui {
 
 void Row::declare(TypeBuilder<Row>& type) {
-    type.doc("Children side by side, as a flex row: the children that fill (`fillWidth`, a fill-minus `width`, an "
+    type.doc("Children side by side, as a flex row: the children that fill (`width = \"fill\"`, an "
              "element that fills by default, wrapping text, `Spacer { fill = true }`) share in equal parts the width "
              "the others leave.\n"
              "`Row { Spacer { fill = true }, Button { \"OK\" } }` right-aligns the button. Raw `width`: the row's "

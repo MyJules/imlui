@@ -171,7 +171,7 @@ TEST_P(DateTimeSnapshotTest, Inline) {
 
 TEST_P(DateTimeSnapshotTest, Phone) {
     Scene s = scene("phone", 360, 740, 2.0f);
-    s.run("WIDTH, SECONDS = -1, false; ui.native.injectSafeArea(24, 0, 24, 0)");
+    s.run("WIDTH, SECONDS = 'fill', false; ui.native.injectSafeArea(24, 0, 24, 0)");
     s.run(form);
     s.frames(10);
     s.tap("due", "open");

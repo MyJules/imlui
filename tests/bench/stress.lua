@@ -23,10 +23,10 @@ local function tiles(count)
                 return Card {
                     variant = "outlined", padding = 12, spacing = 6,
                     Text { text = "Tile " .. i, style = "titleSmall" },
-                    Button { text = "Open", variant = "tonal", fillWidth = true },
+                    Button { text = "Open", variant = "tonal", width = "fill" },
                     Switch { checked = bind(item, "on") },
                     Slider { value = bind(item, "level") },
-                    ProgressBar { value = function() return phase(i) end, fillWidth = true },
+                    ProgressBar { value = function() return phase(i) end, width = "fill" },
                 }
             end,
         },

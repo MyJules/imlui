@@ -184,7 +184,7 @@ public:
     [[nodiscard]] bool visual() const;
     void setVisual(bool visual);
 
-    /// Whether an element of this type with no `width` fills the available width (like `width = -1`): its own
+    /// Whether an element of this type with no `width` fills the available width (like `width = "fill"`): its own
     /// default, declared with TypeBuilder::fillsWidth() / fillsWidthWhen(). Layouts that share space (Row) read it
     /// before rendering. `object` is the synced instance; it is only looked at when a predicate was declared.
     [[nodiscard]] bool fillsWidth(const ScriptObject* object) const;

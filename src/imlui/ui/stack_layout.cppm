@@ -25,7 +25,7 @@ export namespace imlui {
 
 /// How a stack with a height of its own (a Column's `height`) distributes it, in pixels: `offset` before the
 /// first child (`justify` center / end), `extraGap` added to every gap (`spaceBetween`), and `fillHeight`, the
-/// height a child with a fill height (`height = -1`, fill minus) resolves against: each such child renders in a
+/// height a child with a fill height (`height = "fill"`) resolves against: each such child renders in a
 /// layout box whose bottom is that far below it. With `fillHeight` 0 a fill height keeps the usual rule (the
 /// height left below it).
 struct StackFlow {
@@ -255,7 +255,7 @@ StackPass::Placement StackPass::place(const ChildRef& ref, const Node& c, ImGuiI
     if (!(m_w.align > 0.0f)) return at;
     const float width = ref.width();
     if (at.fills) {
-        // A fill or fill-minus child's width is known up front: the box's width (less N). It is placed by it
+        // A fill child's width is known up front: the box's width. It is placed by it
         // and rendered in a box that starts where it does and is as wide as the stack's, so it resolves to
         // that width again: settled on its first frame, with no cached width (which, read back through its
         // own offset, would converge only geometrically).

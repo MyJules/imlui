@@ -423,7 +423,7 @@ TEST_F(FrameTest, PassesOverChildrenSeeWhatAHandlerBetweenThemChanged) {
         change = nil
         self[1].visible = false
         self[2].width = 10
-        self[3].fillWidth = true
+        self[3].width = "fill"
         table.insert(self, 1, Block { w = 5 })
         n = 2
     end)");

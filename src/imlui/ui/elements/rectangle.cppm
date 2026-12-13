@@ -18,7 +18,7 @@ export namespace imlui {
 ///
 /// Props:   color = unset (primary), rounding = 0 (dp; at most half the smaller side: a pill, a circle),
 ///          borderWidth = 0 (dp, inside the size), borderColor = unset (outlineVariant)
-/// Raw:     width, height (sizes: fixed, -1 fill, < -1 fill minus; unset or 0: nothing)
+/// Raw:     width, height (sizes: fixed or "fill"; unset or 0: nothing)
 class Rectangle final : public Element {
 public:
     static void declare(TypeBuilder<Rectangle>& type);
@@ -52,7 +52,7 @@ namespace imlui {
 void Rectangle::declare(TypeBuilder<Rectangle>& type) {
     type.doc("A filled rectangle with rounded corners and an optional border: a swatch, a bar, a dot, a background. "
              "Cheaper than a `Card`, and the same under every design.\n"
-             "`width` and `height` (fixed, fill or fill minus, like every size) give its size; one that is unset or 0 "
+             "`width` and `height` (fixed or \"fill\", like every size) give its size; one that is unset or 0 "
              "is 0, and nothing shows. It takes no children: put them over it in a `Box`.\n"
              "`Rectangle { width = 12, height = 12, rounding = 6, color = \"error\" }` is a dot.")
         .property("color", &Rectangle::color, &Rectangle::setColor)

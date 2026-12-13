@@ -13,7 +13,7 @@ export namespace imlui {
 /// Empty space.
 ///
 /// Props:   fill = false (fills the available width: in a Row, fill spacers share the remaining width)
-/// Raw:     width, height (sizes: fixed, -1 fill, < -1 fill minus; unset 1px)
+/// Raw:     width, height (sizes: fixed or "fill"; unset 1px)
 class Spacer final : public Element {
 public:
     static void declare(TypeBuilder<Spacer>& type);
@@ -35,7 +35,7 @@ module :private;
 namespace imlui {
 
 void Spacer::declare(TypeBuilder<Spacer>& type) {
-    type.doc("Empty space: `width` and `height` (fixed, fill or fill minus, like every size; unset: 1px), or "
+    type.doc("Empty space: `width` and `height` (fixed or \"fill\", like every size; unset: 1px), or "
              "`fill`.\n"
              "`Row { Text { \"Left\" }, Spacer { fill = true }, Text { \"Right\" } }` pushes the texts apart.")
         .property("fill", &Spacer::fill, &Spacer::setFill)
@@ -44,7 +44,7 @@ void Spacer::declare(TypeBuilder<Spacer>& type) {
 }
 
 void Spacer::render(Frame& frame) {
-    // width/height follow the common size rule (resolveSize): fixed, fill, fill minus; unset is 1px, or with `fill`
+    // width/height follow the common size rule (resolveSize): fixed or fill; unset is 1px, or with `fill`
     // (the type's fill policy, fillsWidthWhen) the available width (in a Row, the spacer's share).
     ImGui::Dummy({frame.resolvedWidth(1.0f), frame.resolvedHeight(1.0f)});
 }

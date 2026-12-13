@@ -118,20 +118,18 @@ TEST_F(RectangleTest, IsInPlaceOnTheFirstFrameWhenPlacedByItsSize) {
 
 TEST_F(RectangleTest, FillSizes) {
     run(R"(root = Column { width = 400, height = 300, spacing = 0,
-                           Last { id = "bar", Rectangle { width = -1, height = 8, color = "#123456" } },
+                           Last { id = "bar", Rectangle { width = "fill", height = 8, color = "#123456" } },
                            Row { spacing = 10, Last { id = "fixed", Rectangle { width = 90, height = 20 } },
-                                 Rectangle { id = "share", width = -1, height = 20, color = "#654321" } },
-                           Last { id = "inset", Rectangle { width = -50, height = 8 } } })");
+                                 Rectangle { id = "share", width = "fill", height = 20, color = "#654321" } } })");
     frames(2);
     EXPECT_FLOAT_EQ(last("bar").size().x, 400.0f);
     EXPECT_FLOAT_EQ(last("bar").size().y, 8.0f);
     expectCovers(drawn("#123456"), last("bar").min(), last("bar").max());
     const Drawn share = drawn("#654321"); // the rest of the Row
     EXPECT_NEAR(share.max.x - share.min.x, 300.0f, 1.1f);
-    EXPECT_FLOAT_EQ(last("inset").size().x, 350.0f);
 
     // Both ways: a background in a Box with a height.
-    run(R"(root = Box { width = 200, height = 60, Rectangle { width = -1, height = -1, color = "#123456" },
+    run(R"(root = Box { width = 200, height = 60, Rectangle { width = "fill", height = "fill", color = "#123456" },
                         Text { "over", anchor = "center" } })");
     frames(2);
     const ImVec2 origin = ImGui::GetStyle().WindowPadding;

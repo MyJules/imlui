@@ -145,7 +145,7 @@ TEST_F(TableTest, ColumnTablesReadTheirFieldAndFormat) {
 
 TEST_F(TableTest, WrongColumnsAreReported) {
     run(R"(root = Probe { Table { rows = { { 1 } },
-                                  columns = { true, { title = "A", width = -1, align = "left" } } } })");
+                                  columns = { true, { title = "A", width = "fill", align = "left" } } } })");
     frames(3);
     EXPECT_EQ(luaui::errors().size(), 3u); // once each
     run("root = Probe { Table { rows = {}, columns = 'Name' } }");
@@ -495,7 +495,7 @@ TEST_F(TableTest, ResizableColumnsFollowADrag) {
     run(R"(
         widths = {}
         local function cell(name) return function()
-            return Rectangle { height = 10, width = -1, onHoveredChanged = function() widths.last = name end }
+            return Rectangle { height = 10, width = "fill", onHoveredChanged = function() widths.last = name end }
         end end
         root = Probe { Table { id = "t", width = 400, outlined = false, resizable = true, rows = { { 1 } }, columns = {
             { title = "A", width = 100, cell = cell "A" }, { title = "B", cell = cell "B" } } } })");

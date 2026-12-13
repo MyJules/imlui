@@ -343,7 +343,7 @@ TEST_F(WindowsTest, AnAutoResizedWindowKeepsItsWidthWithAFillAndShrinksBack) {
     // A fill used to take the window's width, so the window kept the widest width it ever had.
     run(R"(
         s = state { label = "Short" }
-        root = Column { Window { title = "W", WidthProbe { id = "fill", width = -1 },
+        root = Column { Window { title = "W", WidthProbe { id = "fill", width = "fill" },
                                  Text { text = function() return s.label end } } })");
     const float narrow = settledWidth("fill", "short label");
     const float pad = ImGui::GetStyle().WindowPadding.x;
@@ -362,7 +362,7 @@ TEST_F(WindowsTest, AnAutoResizedWindowKeepsItsWidthWithAFillAndShrinksBack) {
 
 TEST_F(WindowsTest, AnAutoResizedWindowsWidthIsItsMinimumAndItsFill) {
     run(R"(root = Column { Window { title = "W", width = 300, autoResize = true,
-                                    WidthProbe { id = "fill", width = -1 } } })");
+                                    WidthProbe { id = "fill", width = "fill" } } })");
     EXPECT_FLOAT_EQ(settledWidth("fill", "width 300"), 300.0f);
     EXPECT_FLOAT_EQ(m_h.instance<WidthProbe>("fill")->width(), 300.0f - 2.0f * ImGui::GetStyle().WindowPadding.x);
 }
@@ -372,7 +372,7 @@ TEST_F(WindowsTest, AnAutoResizedWindowsWidthIsItsMinimumAndItsFill) {
 TEST_F(WindowsTest, ADialogKeepsItsWidthWithAFillAndShrinksBack) {
     run(R"(
         s = state { label = "Short" }
-        root = Column { Dialog { open = true, title = "T", WidthProbe { id = "fill", width = -1 },
+        root = Column { Dialog { open = true, title = "T", WidthProbe { id = "fill", width = "fill" },
                                  Text { text = function() return s.label end } } })");
     EXPECT_FLOAT_EQ(settledWidth("fill", "short label"), 280.0f); // the minimum (dp = px here)
     EXPECT_FLOAT_EQ(m_h.instance<WidthProbe>("fill")->width(), 280.0f - 48.0f);
@@ -389,7 +389,7 @@ TEST_F(WindowsTest, ADialogKeepsItsWidthWithAFillAndShrinksBack) {
     // Wrapping text wraps at the maximum width (its longest line may be a word shorter).
     run(R"(s.label = string.rep("wrapping words ", 40))");
     run("root = nil; collectgarbage()"); // frees the id `fill` (the first element registered keeps an id)
-    run(R"(root = Column { Dialog { open = true, title = "T", WidthProbe { id = "fill", width = -1 },
+    run(R"(root = Column { Dialog { open = true, title = "T", WidthProbe { id = "fill", width = "fill" },
                                     Text { wrap = true, text = function() return s.label end } } })");
     const float wrapped = settledWidth("fill", "wrapping text");
     EXPECT_LE(wrapped, 560.0f);
@@ -399,7 +399,7 @@ TEST_F(WindowsTest, ADialogKeepsItsWidthWithAFillAndShrinksBack) {
 
 TEST_F(WindowsTest, ADialogsFillIsAtLeastItsTitle) {
     run(R"(root = Column { Dialog { open = true, title = "A title wider than the minimum",
-                                    WidthProbe { id = "fill", width = -1 } } })");
+                                    WidthProbe { id = "fill", width = "fill" } } })");
     const float w = settledWidth("fill", "long title");
     EXPECT_GT(w, 280.0f);
     // The fill is as wide as the title, which is what the dialog is as wide as.

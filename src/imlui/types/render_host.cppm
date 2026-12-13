@@ -143,9 +143,9 @@ public:
         [[nodiscard]] Types::Kind kind() const;
         /// Types::identity(): its instance's id (the instance created now if it has none) and its kind.
         [[nodiscard]] Types::Identity identity() const;
-        /// sizeProp(node, "width"): its `width` (or `fillWidth`) in pixels.
+        /// sizeProp(node, "width"): its `width` in pixels, -1 to fill.
         [[nodiscard]] float width() const;
-        /// Whether it fills the available width: a fill or fill-minus width(), or none on an element that fills
+        /// Whether it fills the available width: a fill width(), or none on an element that fills
         /// (RenderHost::fillsWidth).
         [[nodiscard]] bool fillsWidth() const;
 

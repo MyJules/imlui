@@ -58,7 +58,7 @@ public:
         /// False for non-visual types (Timer, Dialog, ...): they take no layout space. Layouts render them
         /// where they are and don't place, count or space them.
         [[nodiscard]] bool isVisual() const;
-        /// Whether the child fills the available width: a fill or fill-minus `width` (`fillWidth`), or no `width`
+        /// Whether the child fills the available width: `width = "fill"`, or no `width`
         /// on a type that fills by default (TypeBuilder::fillsWidth / fillsWidthWhen: Card, TextField, wrapping or
         /// aligned Text, Spacer { fill }, ...) or on an element that fills by its content
         /// (Element::contentFillsWidth: a Column holding a fill, a Row with fills). Layouts that share space (Row)
@@ -190,8 +190,8 @@ public:
 
     // ---- common props
 
-    /// A size prop in pixels, like the built-ins read `width`/`height`: > 0 fixed, -1 fill, < -1 fill minus
-    /// |v| dp, 0 auto; `fillWidth = true` counts as -1 for width keys. An unset `width` is -1 (fill) for a type
+    /// A size prop in pixels, like the built-ins read `width`/`height`: > 0 fixed, -1 fill (`"fill"` in Lua),
+    /// 0 auto. An unset `width` is -1 (fill) for a type
     /// that fills by default (TypeBuilder::fillsWidth / fillsWidthWhen): the size policy lives in the type, so a
     /// widget given this value needs no default of its own.
     [[nodiscard]] float size(const char* key) const;
@@ -200,7 +200,7 @@ public:
     /// window or scroll region.
     [[nodiscard]] ImVec2 available() const;
     /// The `width` / `height` prop (size()) resolved to pixels against available() by resolveSize(), the rule every
-    /// element follows: fixed, fill, fill minus, or `natural` when unset (a type that fills by default fills).
+    /// element follows: fixed, fill, or `natural` when unset (a type that fills by default fills).
     [[nodiscard]] float resolvedWidth(float natural = 0.0f) const;
     [[nodiscard]] float resolvedHeight(float natural = 0.0f) const;
     /// resolvedWidth() with `maxWidth` available instead of the layout box's width: for intrinsicSize(), which

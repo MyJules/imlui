@@ -101,7 +101,7 @@ constexpr std::string_view form = R"(
         fields[i] = TextField { label = "Field " .. i }
         _G["f" .. i] = fields[i]
     end
-    view = ScrollView { height = -1, spacing = 8, table.unpack(fields) }
+    view = ScrollView { height = "fill", spacing = 8, table.unpack(fields) }
     root = ApplicationWindow { padding = 0, scrollable = false, view })";
 
 } // namespace
@@ -393,7 +393,7 @@ TEST_F(KeyboardTest, ARotationThatPutsTheKeyboardDownKeepsTheFieldEditedAndInVie
         filler = {}
         for i = 1, 8 do filler[i] = TextField { label = "Filler " .. i } end
         email = TextField { label = "Email", inputType = "email", imeAction = "next" }
-        view = ScrollView { height = -1, spacing = 8,
+        view = ScrollView { height = "fill", spacing = 8,
             Card { spacing = 8, table.unpack(filler) },
             Card { spacing = 8, Text { "Keyboard" }, email },
         }

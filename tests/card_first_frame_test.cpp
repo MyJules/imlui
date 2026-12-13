@@ -101,9 +101,9 @@ TEST_P(CardFirstFrameTest, IsWhatTheSettledFrameDraws) {
         // The benchmark's page: a Repeater's delegates in a Grid, a fill-width text in a Row.
         R"(Grid { columns = 4, spacing = 8, Repeater { model = { 1, 2, 3, 4, 5, 6 }, delegate = function(n)
                return Card { variant = V, padding = 12,
-                   Row { Text { "Card " .. n, style = "bodyMedium", width = -1 }, Button { "Button" } } } end } })",
+                   Row { Text { "Card " .. n, style = "bodyMedium", width = "fill" }, Button { "Button" } } } end } })",
         // Contents.
-        R"(Column { Card { variant = V, Row { Text { "a", width = -1 }, Button { "b" } } }, Text { "after" } })",
+        R"(Column { Card { variant = V, Row { Text { "a", width = "fill" }, Button { "b" } } }, Text { "after" } })",
         R"(Column { Card { variant = V, Text { WORDS, wrap = true } }, Text { "after" } })",
         R"(Grid { columns = 7, Card { variant = V, Text { WORDS, wrap = true } }, Card { variant = V } })",
         R"(Column { Card { variant = V, spacing = 3, align = "end", Text { "a" }, Button { "b" } }, Text { "after" } })",
@@ -115,7 +115,7 @@ TEST_P(CardFirstFrameTest, IsWhatTheSettledFrameDraws) {
         R"(Grid { columns = 2, Card { variant = V, Card { variant = V, Card { Text { "deep" } }, Button { "b" } } } })",
         // With a height of its own.
         R"(Column { Card { variant = V, height = 90, Text { "a" } }, Text { "after" } })",
-        R"(Column { height = 300, Card { variant = V, height = -1, Text { "a" } } })",
+        R"(Column { height = 300, Card { variant = V, height = "fill", Text { "a" } } })",
     };
     for (const std::string_view variant : {"elevated", "filled", "outlined"}) {
         for (const std::string_view tree : trees) {

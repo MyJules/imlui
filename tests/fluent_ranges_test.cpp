@@ -94,7 +94,7 @@ TEST_F(FluentRangesTest, SliderSizes) {
     EXPECT_FLOAT_EQ(fixed.y, dp(32));
     // Unset, it fills: the Row's width less the two Spots.
     EXPECT_FLOAT_EQ(laidOut(R"(Slider {})", 400.0f).x, 398.0f);
-    EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = -1 })", 400.0f).x, 398.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = "fill" })", 400.0f).x, 398.0f);
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 20, density = 2 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = 250 })").y, dp(40));
     // Never lower than the thumb.
@@ -156,7 +156,7 @@ TEST_F(FluentRangesTest, ProgressSizes) {
     EXPECT_FLOAT_EQ(bar.y, dp(fluent::progressBarDp));
     EXPECT_FLOAT_EQ(fluent::progressBarDp, 2.0f); // v9's medium thickness
     EXPECT_FLOAT_EQ(laidOut(R"(ProgressBar { value = 0.5, width = 120 })").x, 120.0f);
-    EXPECT_FLOAT_EQ(laidOut(R"(ProgressBar { indeterminate = true, width = -1 })", 300.0f).x, 298.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(ProgressBar { indeterminate = true, width = "fill" })", 300.0f).x, 298.0f);
 
     const ImVec2 ring = laidOut(R"(CircularProgress { value = 0.3 })");
     EXPECT_FLOAT_EQ(ring.x, dp(fluent::progressRingDp));

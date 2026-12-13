@@ -24,7 +24,7 @@ local form = Tab {
             TextField { id = "name", label = "Name", placeholderText = "Who are you?", text = bind(s, "name") },
             TextField { label = "E-mail", required = true, text = bind(s, "email"), error = emailError,
                         supportingText = function() return emailError() and "name@example.com" or "" end },
-            ComboBox { label = "Color", model = { "Blue", "Green", "Orange", "Violet" }, width = -1,
+            ComboBox { label = "Color", model = { "Blue", "Green", "Orange", "Violet" }, width = "fill",
                        currentIndex = bind(s, "color") },
             Checkbox { text = "I agree to the terms", checked = bind(s, "agree") },
             Row {
@@ -35,9 +35,9 @@ local form = Tab {
             },
         },
         Column {
-            width = -1, spacing = 16,
+            width = "fill", spacing = 16,
             Card {
-                variant = "outlined", width = -1, spacing = 0,
+                variant = "outlined", width = "fill", spacing = 0,
                 Text { text = function() return "Hello, " .. (s.name == "" and "you" or s.name) .. "!" end,
                        style = "titleMedium" },
                 Text { text = function()
@@ -47,7 +47,7 @@ local form = Tab {
             RadioGroup { model = sizes, horizontal = true, currentIndex = bind(s, "size") },
             Row { spacing = 16, Switch { checked = bind(s, "live") }, Text { "Live updates" } },
             Column {
-                width = -1, spacing = 0,
+                width = "fill", spacing = 0,
                 Text { text = function() return ("Volume %d"):format(s.volume) end, color = "onSurfaceVariant" },
                 Slider { from = 0, to = 100, stepSize = 5, value = bind(s, "volume") },
             },
@@ -97,7 +97,7 @@ local list = Tab {
         Text { "Up/Down select, Enter picks", color = "onSurfaceVariant" },
     },
     ListView {
-        id = "languageList", height = -32, spacing = 0,
+        id = "languageList", height = "fill", spacing = 0,
         model = found, key = function(l) return l.name end,
         delegate = function(l)
             return ListItem {
@@ -115,7 +115,7 @@ local function meter(label, value)
     return Row {
         spacing = 16,
         Text { text = label, width = 64 },
-        ProgressBar { value = value, width = -1 },
+        ProgressBar { value = value, width = "fill" },
         Text { text = function() return ("%3d%%"):format(math.floor(value() * 100 + 0.5)) end },
     }
 end
@@ -125,13 +125,13 @@ for i = 1, 4 do cores[i] = meter("Core " .. i, function() return s.cpu[i] end) e
 
 local system = Tab {
     title = "System", spacing = 16,
-    Card { variant = "outlined", width = -1, spacing = 0, table.unpack(cores) },
+    Card { variant = "outlined", width = "fill", spacing = 0, table.unpack(cores) },
     meter("Memory", function() return s.memory end),
     meter("Update", function() return s.download end),
     Row {
         spacing = 16,
         Text { text = "Waiting", width = 64 },
-        ProgressBar { indeterminate = true, width = -1 },
+        ProgressBar { indeterminate = true, width = "fill" },
         BusyIndicator { size = 16 },
     },
     Row {
@@ -169,15 +169,14 @@ end
 return ApplicationWindow {
     title = "imlui in a terminal", padding = 16, scrollable = false,
     Column {
-        width = -1, height = -1, spacing = 0,
+        width = "fill", height = "fill", spacing = 0,
         Row {
-            width = -1,
+            width = "fill",
             Text { text = "imlui in a terminal", style = "titleLarge" },
             Spacer { fill = true },
             Text { text = "Lua " .. _VERSION:match("%d.*"), color = "onSurfaceVariant" },
         },
-        TabBar { currentIndex = bind(s, "tab"), form, list, system },
-        Spacer { height = -1 },
+        Column { height = "fill", paddingBottom = 16, TabBar { currentIndex = bind(s, "tab"), form, list, system } },
         Row { spacing = 24, hint("Tab", "next"), hint("Space", "press"), hint("F2 F3 F4", "pages"), hint("Ctrl+Q", "quit") },
     },
     Dialog {

@@ -54,7 +54,7 @@ void ProgressBar::declare(TypeBuilder<ProgressBar>& type) {
 
 void ProgressBar::render(Frame& frame) {
     // A NaN or out-of-range value is clamped here: the widget reads any negative fraction as indeterminate.
-    // `width` goes through the common size path (sizeProp), so `fillWidth` and fill-minus sizes work.
+    // `width` goes through the common size path (sizeProp), so `"fill"` works.
     skin().progress(m_indeterminate ? -1.0f : progressFraction(m_value), frame.size("width"));
 }
 

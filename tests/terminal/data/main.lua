@@ -13,9 +13,9 @@ return ApplicationWindow {
     Row {
         align = "top", spacing = 24,
         Column {
-            width = -1, spacing = 0,
+            width = "fill", spacing = 0,
             Table {
-                id = "people", width = -1, height = 112, sortable = true, rows = rows,
+                id = "people", width = "fill", height = 112, sortable = true, rows = rows,
                 columns = { "Name", "Role", { title = "Commits", align = "end", width = 96 } },
                 currentRow = bind(s, "row"), sortColumn = bind(s, "sort"), sortDescending = bind(s, "down"),
             },

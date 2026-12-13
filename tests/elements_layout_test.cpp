@@ -154,7 +154,7 @@ public:
     void render(Frame&) override { emit("onRender"); }
 };
 
-/// Takes its resolved `width` (a fill-minus) and records where it was placed and how wide it was.
+/// Takes its resolved `width` and records where it was placed and how wide it was.
 class Filler final : public Element {
 public:
     static void declare(TypeBuilder<Filler>&) {}
@@ -437,16 +437,14 @@ TEST_F(LayoutTest, AFixedWidthColumnConstrainsAlignAndFills) {
         root = Row { spacing = 0, align = "top", start,
                      Column { width = 100, align = "end", d },
                      Column { width = 200, align = "center", e },
-                     Column { width = 120, Last { id = "fill", ProgressBar { fillWidth = true } } },
-                     Column { width = 200, Last { id = "field", TextField { fillWidth = true } } },
-                     Column { width = 150, Last { id = "minus", Spacer { width = -20 } } } })");
+                     Column { width = 120, Last { id = "fill", ProgressBar { width = "fill" } } },
+                     Column { width = 200, Last { id = "field", TextField { width = "fill" } } } })");
     m_h.renderFrames("root", 3);
     const float x0 = probe("start").pos().x;
     EXPECT_FLOAT_EQ(probe("d").pos().x - x0, 100.0f - 30.0f); // at the column's right edge, not the window's
     EXPECT_FLOAT_EQ(probe("e").pos().x - x0, 100.0f + (200.0f - 30.0f) * 0.5f);
     EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("fill")->size().x, 120.0f);
     EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("field")->size().x, 200.0f);
-    EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("minus")->size().x, 150.0f - 20.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -455,7 +453,7 @@ TEST_F(LayoutTest, AFixedWidthColumnRestoresTheRegion) {
     m_h.registerType<test::LastItemProbe>("Last");
     run(R"(
         root = Column { Column { width = 100, Probe {} },
-                        Last { id = "after", ProgressBar { fillWidth = true } } })");
+                        Last { id = "after", ProgressBar { width = "fill" } } })");
     m_h.renderFrames("root", 2);
     EXPECT_GT(m_h.instance<test::LastItemProbe>("after")->size().x, 500.0f);
 }
@@ -487,9 +485,9 @@ TEST_F(LayoutTest, AFixedWidthColumnWrapsText) {
 // padding included (like a Card's).
 TEST_F(LayoutTest, ColumnPaddingBoundsFillsOnBothSides) {
     run(R"(
-        root = Column { Column { padding = 10, Last { id = "padded", ProgressBar { fillWidth = true } } },
-                        Column { padding = 10, width = 200, Last { id = "sized", ProgressBar { fillWidth = true } } },
-                        Column { padding = 16, width = -1, Last { id = "filled", ProgressBar { fillWidth = true } } } })");
+        root = Column { Column { padding = 10, Last { id = "padded", ProgressBar { width = "fill" } } },
+                        Column { padding = 10, width = 200, Last { id = "sized", ProgressBar { width = "fill" } } },
+                        Column { padding = 16, width = "fill", Last { id = "filled", ProgressBar { width = "fill" } } } })");
     m_h.renderFrames("root", 2);
     const float x0 = ImGui::GetStyle().WindowPadding.x;
     EXPECT_FLOAT_EQ(lastSize("padded").x, contentWidth() - 20.0f);
@@ -508,7 +506,7 @@ TEST_F(LayoutTest, APaddedColumnsSizeIncludesThePaddingOnBothSides) {
         c = Probe { w = 10, intrinsic = true } d = Probe { w = 10, intrinsic = true }
         measure = Measure { Column { padding = 10, a },
                             Column { padding = 10, width = 200, b },
-                            Column { padding = 8, width = -1, Probe { w = 10, intrinsic = true } } }
+                            Column { padding = 8, width = "fill", Probe { w = 10, intrinsic = true } } }
         row = Row { spacing = 0, align = "top", Column { padding = 12, c }, d })");
     m_h.renderFrames("measure", 2);
     Measure* m = m_h.instance<Measure>("measure");
@@ -587,8 +585,8 @@ TEST_F(LayoutTest, ContainersInAFixedWidthColumnTakeItsWidth) {
 TEST_F(LayoutTest, CardsAndGridCellsAreTheirChildrensBox) {
     run(R"(
         root = Column { width = 300,
-                        Card { padding = 10, Last { id = "inCard", ProgressBar { fillWidth = true } } },
-                        Grid { columns = 2, spacing = 0, Last { id = "cell", ProgressBar { fillWidth = true } },
+                        Card { padding = 10, Last { id = "inCard", ProgressBar { width = "fill" } } },
+                        Grid { columns = 2, spacing = 0, Last { id = "cell", ProgressBar { width = "fill" } },
                                Probe {} } })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(lastSize("inCard").x, 300.0f - 20.0f);
@@ -604,7 +602,7 @@ TEST_F(LayoutTest, VerticalDivider) {
             Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 }, Last { id = "unset", Divider { vertical = true } },
                   Probe { id = "b", w = 30, h = 10 } },
             Last { id = "fixed", Divider { vertical = true, height = 40, inset = 4 } },
-            Column { height = 100, Last { id = "fill", Divider { vertical = true, height = -1 } } },
+            Column { height = 100, Last { id = "fill", Divider { vertical = true, height = "fill" } } },
         })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(lastSize("unset").x, 1.0f);
@@ -668,13 +666,13 @@ TEST_F(LayoutTest, RowJustifyAndFillSpacers) {
     EXPECT_FLOAT_EQ(probe("b").pos().x + 30.0f, x0 + 400.0f);
 }
 
-// Children that fill share the width the others leave: a fill width (`fillWidth`), a type that fills by default
+// Children that fill share the width the others leave: a fill width, a type that fills by default
 // (TextField, Card), each in a layout box of its share. The zero-width probes between them mark where each ends.
 TEST_F(LayoutTest, RowFillsShareTheFreeWidth) {
     run(R"(
         a1 = Probe { w = 0, h = 0 } a2 = Probe { w = 0, h = 0 }
-        halves = Row { width = 400, spacing = 0, Button { "A", fillWidth = true }, a1,
-                                                 Button { "B", fillWidth = true }, a2 }
+        halves = Row { width = 400, spacing = 0, Button { "A", width = "fill" }, a1,
+                                                 Button { "B", width = "fill" }, a2 }
         b0 = Probe { w = 0, h = 0 } b1 = Probe { w = 0, h = 0 } b2 = Probe { w = 0, h = 0 }
         field = Row { width = 400, spacing = 10, b0, TextField {}, b1, Button { "OK" }, b2 }
         c1 = Probe { w = 0, h = 0 } c2 = Probe { w = 0, h = 0 }
@@ -697,21 +695,12 @@ TEST_F(LayoutTest, RowFillsShareTheFreeWidth) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A fill-minus width resolves against the child's share; a child that doesn't fill is bounded by the ones after it,
-// so a fill inside it (a Column with a filling bar) stops there.
-TEST_F(LayoutTest, RowFillMinusAndBoundedChildren) {
+// A child that doesn't fill is bounded by the ones after it, so a fill inside it (a Column with a filling bar) stops
+// there.
+TEST_F(LayoutTest, RowBoundsTheFillsInsideAChild) {
     run(R"(
-        p = Probe { w = 0, h = 0 }
-        minus = Row { width = 400, spacing = 0, ProgressBar { width = -20 }, p, Probe { w = 50 } }
-        boxed = Row { width = 400, spacing = 0, Last { id = "inner", width = -20, ProgressBar { width = -20 } },
-                      Probe { w = 50 } }
-        bounded = Row { width = 400, spacing = 10, Column { Last { id = "bar", ProgressBar { fillWidth = true } } },
+        bounded = Row { width = 400, spacing = 10, Column { Last { id = "bar", ProgressBar { width = "fill" } } },
                         Probe { w = 50 } })");
-    const float x0 = ImGui::GetStyle().WindowPadding.x;
-    m_h.renderFrames("minus", 3);
-    EXPECT_FLOAT_EQ(probe("p").pos().x, x0 + 350.0f); // the slot is the share
-    m_h.renderFrames("boxed", 3);
-    EXPECT_FLOAT_EQ(lastSize("inner").x, 350.0f - 20.0f); // the bar is the share minus 20
     m_h.renderFrames("bounded", 3);
     EXPECT_FLOAT_EQ(lastSize("bar").x, 400.0f - 10.0f - 50.0f);
     EXPECT_TRUE(luaui::errors().empty());
@@ -1535,10 +1524,10 @@ TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
 // and in its intrinsic size alike.
 TEST_F(LayoutTest, ASectionsWidthBoundsItsChildren) {
     run(R"(
-        f = Filler { width = -1 }
+        f = Filler { width = "fill" }
         root = Column { Last { id = "sec", Section { "S", width = 200, f } },
                         Measure { id = "m", Section { "S", width = 200,
-                                                      Column { width = -1, Probe { intrinsic = true } } } } })");
+                                                      Column { width = "fill", Probe { intrinsic = true } } } } })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(m_h.instance<Filler>("f")->w(), 200.0f - 16.0f);
     EXPECT_FLOAT_EQ(lastSize("sec").x, 200.0f);
@@ -1641,7 +1630,7 @@ TEST_F(LayoutTest, TreeNodeKeepsToItsContainer) {
     run(R"(
         start = Probe { w = 10, h = 20, intrinsic = true }
         beside = Probe { w = 50, h = 20, intrinsic = true }
-        root = Row { width = 300, spacing = 0, start, Column { width = -1, TreeNode { "Files" } }, beside })");
+        root = Row { width = 300, spacing = 0, start, Column { width = "fill", TreeNode { "Files" } }, beside })");
     m_h.renderFrames("root", 4);
     EXPECT_FLOAT_EQ(probe("beside").pos().x - probe("start").pos().x, 250.0f);
 }
@@ -1654,15 +1643,12 @@ TEST(ItemSize, ResolveSizeRules) {
     EXPECT_FLOAT_EQ(resolveSize(40.0f, 300.0f, 7.0f), 40.0f);   // fixed
     EXPECT_FLOAT_EQ(resolveSize(0.0f, 300.0f, 7.0f), 7.0f);     // unset: natural
     EXPECT_FLOAT_EQ(resolveSize(-1.0f, 300.0f, 7.0f), 300.0f);  // fill
-    EXPECT_FLOAT_EQ(resolveSize(-0.5f, 300.0f, 7.0f), 300.0f);  // anything from -1 up to 0 fills
-    EXPECT_FLOAT_EQ(resolveSize(-20.0f, 300.0f, 7.0f), 280.0f); // fill minus
-    EXPECT_FLOAT_EQ(resolveSize(-400.0f, 300.0f, 7.0f), 1.0f);  // at least 1px
+    EXPECT_FLOAT_EQ(resolveSize(-20.0f, 300.0f, 7.0f), 300.0f); // so does any negative value
+    EXPECT_FLOAT_EQ(resolveSize(-1.0f, 0.0f, 7.0f), 1.0f);      // at least 1px
 }
 
-// Every element resolves fill (-1) and fill minus (< -1) widths the same way: the available width, and that
-// minus |v| dp. (Column and Canvas used to be a pixel wider on fill minus, the others a pixel narrower on fill, and
-// Spacer ignored fill values.)
-TEST_F(LayoutTest, FillAndFillMinusWidthsAreTheSameForEveryElement) {
+// Every element that fills is exactly the available width.
+TEST_F(LayoutTest, FillWidthsAreTheSameForEveryElement) {
     m_h.registerType<test::LastItemProbe>("Last");
     // Each element, with its width as `W`.
     const std::string elements[] = {
@@ -1677,15 +1663,13 @@ TEST_F(LayoutTest, FillAndFillMinusWidthsAreTheSameForEveryElement) {
     };
     float fill = 0.0f;
     for (const std::string& e : elements) {
-        for (const std::string w : {"-1", "-20"}) {
-            std::string code = e;
-            code.replace(code.find('W'), 1, w);
-            run("root = Last { " + code + " }");
-            m_h.renderFrame("root"); // right from the first frame: a Row gives a fill its share before it renders
-            const float got = m_h.instance<test::LastItemProbe>("root")->size().x;
-            if (fill == 0.0f) fill = got; // the first: ProgressBar, through layout::itemWidth
-            EXPECT_FLOAT_EQ(got, w == "-1" ? fill : fill - 20.0f) << code;
-        }
+        std::string code = e;
+        code.replace(code.find('W'), 1, "'fill'");
+        run("root = Last { " + code + " }");
+        m_h.renderFrame("root"); // right from the first frame: a Row gives a fill its share before it renders
+        const float got = m_h.instance<test::LastItemProbe>("root")->size().x;
+        if (fill == 0.0f) fill = got; // the first: ProgressBar, through layout::itemWidth
+        EXPECT_FLOAT_EQ(got, fill) << code;
     }
     EXPECT_GT(fill, 100.0f);
     EXPECT_TRUE(luaui::errors().empty());
@@ -1699,16 +1683,38 @@ TEST_F(LayoutTest, FillHeights) {
     run("root = Last { Spacer { } }");
     m_h.renderFrame("root");
     EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("root")->size().y, 1.0f); // unset: 1px
-    run("root = Last { Canvas { height = -1 } }");
+    run(R"(root = Last { Canvas { height = "fill" } })");
     m_h.renderFrame("root");
     const float full = m_h.instance<test::LastItemProbe>("root")->size().y;
     EXPECT_GT(full, 200.0f); // fills the window, not the 200dp default
-    run("root = Last { Canvas { height = -50 } }");
+    run(R"(root = Last { Spacer { height = "fill" } })");
     m_h.renderFrame("root");
-    EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("root")->size().y, full - 50.0f);
-    run("root = Last { Spacer { height = -50 } }");
-    m_h.renderFrame("root");
-    EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("root")->size().y, full - 50.0f);
+    EXPECT_FLOAT_EQ(m_h.instance<test::LastItemProbe>("root")->size().y, full);
+}
+
+// What isn't a size says so, once: a negative number and the old `fillWidth`, with what to write instead.
+TEST_F(LayoutTest, ASizeIsANumberOrFill) {
+    m_h.registerType<test::LastItemProbe>("Last");
+    const auto errorOf = [&](std::string_view code) {
+        luaui::clearErrors();
+        run(code);
+        m_h.renderFrames("root", 3);
+        EXPECT_EQ(luaui::errors().size(), 1u) << code;
+        return luaui::errors().empty() ? std::string{} : luaui::errors()[0];
+    };
+    EXPECT_EQ(errorOf("root = Last { id = 'minus', Canvas { height = 10, width = -16 } }"),
+              "Canvas.width: -16 is not a size. Use \"fill\" for all the space that's left.");
+    const float full = m_h.instance<test::LastItemProbe>("minus")->size().x;
+    EXPECT_GT(full, 200.0f); // it fills meanwhile
+    EXPECT_EQ(errorOf("root = Column { Spacer { height = function() return -1 end } }"),
+              "Spacer.height: -1 is not a size. Use \"fill\" for all the space that's left.");
+    EXPECT_EQ(errorOf("root = Column { Spacer { width = 'full' } }"),
+              "Spacer.width: a number or \"fill\" expected, got \"full\"");
+    EXPECT_EQ(errorOf("root = Column { Spacer { width = true } }"),
+              "Spacer.width: a number or \"fill\" expected, got boolean");
+    EXPECT_EQ(errorOf("root = Column { Button { 'OK', fillWidth = true } }"),
+              "Button.fillWidth is gone: use width = \"fill\"");
+    luaui::clearErrors();
 }
 
 // ------------------------------------------------------------ Layout cache and convergence
@@ -1845,23 +1851,21 @@ TEST_F(LayoutTest, SwitchingTabsNeverRendersAChildUnseenAgain) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A fill-minus child under a centered (or end-aligned) stack: its width is the box's less N, known before it
-// renders, so it is placed on its first frame, and nothing asks for frames to settle it.
-TEST_F(LayoutTest, AFillMinusChildUnderAnAlignedStackSettlesOnItsFirstFrame) {
+// A filling child under a centered (or end-aligned) stack: its width is the box's, known before it renders, so it is
+// placed on its first frame, and nothing asks for frames to settle it.
+TEST_F(LayoutTest, AFillingChildUnderAnAlignedStackSettlesOnItsFirstFrame) {
     run(R"(
-        centered = Filler { width = -100 } ended = Filler { width = -60 }
+        centered = Filler { width = "fill" } ended = Filler { width = "fill" }
         root = Column { Column { align = "center", centered }, Column { align = "end", ended } })");
     m_h.renderFrame("root");
     const float x0 = ImGui::GetStyle().WindowPadding.x;
     const auto check = [&] {
-        Filler* c = m_h.instance<Filler>("centered");
-        Filler* e = m_h.instance<Filler>("ended");
-        ASSERT_NE(c, nullptr);
-        ASSERT_NE(e, nullptr);
-        EXPECT_FLOAT_EQ(c->w(), contentWidth() - 100.0f);
-        EXPECT_FLOAT_EQ(c->pos().x, x0 + 50.0f);
-        EXPECT_FLOAT_EQ(e->w(), contentWidth() - 60.0f);
-        EXPECT_FLOAT_EQ(e->pos().x, x0 + 60.0f);
+        for (const char* name : {"centered", "ended"}) {
+            Filler* f = m_h.instance<Filler>(name);
+            ASSERT_NE(f, nullptr);
+            EXPECT_FLOAT_EQ(f->w(), contentWidth()) << name;
+            EXPECT_FLOAT_EQ(f->pos().x, x0) << name;
+        }
     };
     check();
     EXPECT_LE(renderWhileRequested("root"), 1);
@@ -2103,16 +2107,16 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Icon { "home" }, Icon { "home", size = 40 },
             Button { "OK" }, Button { "Save", icon = "save", variant = "tonal" }, Button { "Go", variant = "text" },
             Button { variant = "fab", icon = "add" }, Button { "Compose", variant = "fab", icon = "edit" },
-            Button { "Wide", width = 200, height = 50 }, Button { "fill", fillWidth = true },
-            Button { "minus", width = -40 }, IconButton { "menu" },
-            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { fill = true }, Spacer { width = -30, height = 4 },
-            Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = -30, height = 4, borderWidth = 1 },
+            Button { "Wide", width = 200, height = 50 }, Button { "fill", width = "fill" },
+            IconButton { "menu" },
+            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { fill = true }, Spacer { width = "fill", height = 4 },
+            Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = "fill", height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },
             RadioGroup { model = { "a", "bb", "ccc" } }, RadioGroup { model = { "a", "bb" }, horizontal = true },
             Chip { "Filter" }, Chip { "Selected", checked = true },
             Chip { "Assist", variant = "assist", icon = "event" },
-            ProgressBar { value = 0.5 }, ProgressBar { fillWidth = true }, ProgressBar { width = 100 },
+            ProgressBar { value = 0.5 }, ProgressBar { width = "fill" }, ProgressBar { width = 100 },
             CircularProgress { value = 0.3 }, CircularProgress { size = 30 },
             BusyIndicator {}, BusyIndicator { running = false, size = 20 },
             Divider {}, Divider { width = 120 }, Separator {}, Divider { vertical = true },
@@ -2144,7 +2148,7 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Card { variant = "outlined", height = 90, Text { "fixed" } },
             Column { Row { Column { Text { "deep" }, Button { "b" } }, Icon { "home" } },
                      Card { Row { Text { "x" } } } },
-            Separator { "Titled" }, TextArea { height = -1 }, Probe {}, Column { Probe {} },
+            Separator { "Titled" }, TextArea { height = "fill" }, Probe {}, Column { Probe {} },
             Row { Text { "a" }, Probe {} },
             Card { Probe {} } })"),
               "");
@@ -2241,7 +2245,7 @@ TEST_F(LayoutTest, NestedContainersArePlacedOnTheirFirstFrame) {
         root = Column {
             Column { align = "center", Column { title, Row { spacing = 0, ok, cancel } } },
             Row { justify = "end", Column { padding = 5, ended } },
-            Row { spacing = 0, label, Column { ProgressBar { fillWidth = true } }, after },
+            Row { spacing = 0, label, Column { ProgressBar { width = "fill" } }, after },
             Row { spacing = 0, tall, Column { spacing = 0, a, b } } })");
     m_h.renderFrame("root");
     const float x0 = ImGui::GetStyle().WindowPadding.x;
@@ -2291,7 +2295,7 @@ TEST_F(LayoutTest, ComposedSizesSyncEachElementOncePerFrame) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The props every pass over the children reads of each child before syncing it, `visible`, `width`, `fillWidth` and
+// The props every pass over the children reads of each child before syncing it, `visible`, `width` and
 // `height`, run their bindings once a frame too: a Row's child is visited by the Row's passes (which fill, their sizes,
 // the render), by the fill and size questions of its parent's `align` and by the parent's own render. Lua that may
 // change tables running in between (a handler) makes the next pass run them again; a binding that returned false
@@ -2305,7 +2309,7 @@ TEST_F(LayoutTest, VisibleAndSizeBindingsRunOncePerFrame) {
         root = Column { align = "center",
                         Row { Probe { w = 20, intrinsic = true, visible = counted("visible", true),
                                       width = counted("width", 30) },
-                              Probe { w = 10, intrinsic = true, fillWidth = counted("fill", true) },
+                              Probe { w = 10, intrinsic = true, width = counted("fill", "fill") },
                               Spacer { height = counted("height", 6) },
                               Probe { visible = counted("hidden", false) } } })");
     m_h.renderFrames("root", 3);
@@ -2649,13 +2653,13 @@ TEST(RendererDepth, ATreeDeeperThanTheStackHoldsIsCutAndReported) {
 // past the window, which then scrolled by that much). The library's harness, so the ApplicationWindow is the window.
 TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
     const std::string list =
-        "ListView { id = 'fill', height = -1, model = 3, delegate = function() return Text { 'x' } end }";
+        "ListView { id = 'fill', height = 'fill', model = 3, delegate = function() return Text { 'x' } end }";
     for (const std::string& content : std::vector<std::string>{
-             "Column { height = -1, paddingBottom = 16, " + list + " }",                      // no Row: as before
-             "Column { height = -1, paddingBottom = 16, Row { " + list + " } }",              // in a Row
-             "Column { height = -1, paddingBottom = 16, Row { height = -1, " + list + " } }", // a filling Row
-             "Column { height = -1, paddingBottom = 16, Row { align = 'top', Column { width = 200, "
-             "Loader { item = function() return l end } }, Card { width = 100, height = -1 } } }", // imlui-steam's
+             "Column { height = 'fill', paddingBottom = 16, " + list + " }",                      // no Row: as before
+             "Column { height = 'fill', paddingBottom = 16, Row { " + list + " } }",              // in a Row
+             "Column { height = 'fill', paddingBottom = 16, Row { height = 'fill', " + list + " } }", // a filling Row
+             "Column { height = 'fill', paddingBottom = 16, Row { align = 'top', Column { width = 200, "
+             "Loader { item = function() return l end } }, Card { width = 100, height = 'fill' } } }", // imlui-steam's
          }) {
         imlui::testing::HeadlessFrame h{{.width = 400.0f, .height = 300.0f, .builtins = true, .rootWindow = false}};
         // The Loader's case builds the list apart (its item); the others inline.

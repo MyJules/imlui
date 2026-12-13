@@ -275,7 +275,7 @@ TEST_F(ScrollPositionTest, NoHorizontalScrollbarWhileTheRoomShrinks) {
     run(R"(
         s = state { view = 300, w = 0 }
         root = ScrollView { id = "view", width = function() return s.view end, height = 200, spacing = 0,
-            Card { width = -1, Text { "fills" } },
+            Card { width = "fill", Text { "fills" } },
             Spacer { width = function() return s.w end, height = 1000 } })");
     const auto shown = [&] {
         frames();
@@ -314,7 +314,7 @@ TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
         R"(Divider { inset = 16, insetEnd = 16 })",
         R"(ProgressBar { value = 0.5 })",
         R"(Slider { value = 0.5 })",
-        R"(TextField { width = -1, text = "x" })",
+        R"(TextField { width = "fill", text = "x" })",
         R"(TextArea { text = "x" })",
         R"(ComboBox { model = { "a", "b" } })",
         R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })",
@@ -326,7 +326,7 @@ TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
     };
     const auto check = [&](std::string_view element, std::string_view design, float pad, bool inColumn,
                            std::string_view width) {
-        const std::string content = inColumn ? std::format(R"(Column {{ width = -1, {}, Text {{ "x" }} }})", element)
+        const std::string content = inColumn ? std::format(R"(Column {{ width = "fill", {}, Text {{ "x" }} }})", element)
                                              : std::format(R"({}, Text {{ "x" }})", element);
         run(std::format(R"(s = state {{ w = 400, h = 0 }}
             root = ScrollView {{ {}height = 200, padding = {}, {}, Spacer {{ height = function() return s.h end }} }})",
@@ -381,8 +381,8 @@ constexpr std::string_view listRows = R"(
     local function row(i)
         return ScrollView { height = 56, padding = 12, rounding = 4, color = "onSurface/0.06",
             Row { spacing = 12, Box { width = 32, height = 32 },
-                Column { width = -1, spacing = 0, Text { "Name " .. i, width = -1 },
-                         Text { "D:/Lib", width = -1, style = "bodySmall" } },
+                Column { width = "fill", spacing = 0, Text { "Name " .. i, width = "fill" },
+                         Text { "D:/Lib", width = "fill", style = "bodySmall" } },
                 Text { "3.5 GB", width = 96, align = "end" }, Text { "Yesterday", width = 120, align = "end" } } }
     end
     root = Column { width = function() return s.w end,
