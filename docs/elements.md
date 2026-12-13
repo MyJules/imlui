@@ -1401,6 +1401,8 @@ A Material card that stacks its children.
 | `height` | size | `0` (fit the content) | *Raw.* A fixed height. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 
+Tab and the arrow keys go straight on to what is in the card: it isn't a stop of its own.
+
 ### TabBar / Tab
 
 Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one, like any

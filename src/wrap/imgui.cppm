@@ -497,6 +497,8 @@ using ImGui::GetFontSize;
 using ImGui::GetFontBaked;
 using ImGui::GetFontTexUvWhitePixel;
 using ImGui::ColorConvertFloat4ToU32;
+using ImGui::ColorConvertHSVtoRGB;
+using ImGui::ColorConvertRGBtoHSV;
 using ImGui::ColorConvertU32ToFloat4;
 // windows
 using ImGui::Begin;

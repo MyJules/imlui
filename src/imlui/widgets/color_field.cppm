@@ -26,12 +26,16 @@ bool applyHexInput(Color* c, std::string_view text, bool final, bool alpha);
 
 /// The hex box under the picker, drawn by the skin: textField()'s parameters but the ID ("##hex").
 using HexField = std::function<TextFieldResult(std::string& value, const TextFieldOptions& o)>;
+/// The hex box of a color field's flyout (`hexField`, editing by applyHexInput()), `width` wide. `hex` is toHex(*c) on
+/// the way in, and is kept so when the box changes the color. A text that isn't a color when the edit ends (Enter, the
+/// box lost focus) stays in the box with the skin's error state (TextFieldOptions::error) until it is edited, or
+/// another color is picked beside it (`picked`: this frame), the box keeping the keyboard after Enter to mend it;
+/// Escape puts back the color from before the edit. With `focusHex` the hex box takes the keyboard (as a popup opens:
+/// typing a color straight away). Call it inside the open popup. Returns whether `*c` changed.
+bool colorHexBox(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField, bool picked = false,
+                 bool focusHex = false);
 /// A color field's flyout content, shared by the skins: ImGui's color picker `width` wide and, under it, the hex box
-/// (`hexField`, editing by applyHexInput()). `hex` is toHex(*c) on the way in, and is kept so when the picker
-/// changes the color. A text that isn't a color when the edit ends (Enter, the box lost focus) stays in the box with
-/// the skin's error state (TextFieldOptions::error) until it is edited, the box keeping the keyboard after Enter to
-/// mend it; Escape puts back the color from before the edit. With `focusHex` the hex box takes the keyboard (as a
-/// popup opens: typing a color straight away). Call it inside the open popup. Returns whether `*c` changed.
+/// (colorHexBox(), with its parameters).
 bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField,
                      bool focusHex = false);
 
@@ -82,13 +86,22 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
         fl |= ImGuiColorEditFlags_AlphaBar;
     else
         fl |= ImGuiColorEditFlags_NoAlpha;
-    const ImGuiID id = ImGui::GetID("##hex");
-    if (ImGui::ColorPicker4("##pick", v, fl)) {
+    const bool picked = ImGui::ColorPicker4("##pick", v, fl);
+    if (picked) {
         *c = {v[0], v[1], v[2], alpha ? v[3] : 1.0f};
         hex = toHex(*c);
-        if (hexEdit.id == id) hexEdit = {}; // the picker's color replaces a refused text
     }
     ImGui::Dummy({0, dp(4)});
+    colorHexBox(c, hex, alpha, width, hexField, picked, focusHex);
+    layout::popBox();
+    return *c != before;
+}
+
+bool colorHexBox(Color* c, std::string& hex, bool alpha, float width, const HexField& hexField, bool picked,
+                 bool focusHex) {
+    const Color before = *c;
+    const ImGuiID id = ImGui::GetID("##hex");
+    if (picked && hexEdit.id == id) hexEdit = {}; // the picker's color replaces a refused text
     TextFieldOptions o;
     o.label = language::text("Hex");
     o.outlined = true;
@@ -123,7 +136,6 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
                        .refocus = r.accepted};
         }
     }
-    layout::popBox();
     return *c != before;
 }
 

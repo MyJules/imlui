@@ -4,7 +4,10 @@ export module imlui.features.table.tree_node;
 import std;
 
 import imgui;
+import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
+import imlui.features.table.look;
+import imlui.features.table.neutral;
 import imlui.theme.typography;
 import imlui.theme.font_scope;
 import imlui.types.element;
@@ -66,14 +69,19 @@ void TreeNode::render(Frame& frame) {
         ImGui::SetNextItemOpen(*m_restoreOpen, ImGuiCond_Always);
         m_restoreOpen.reset();
     }
-    // The ID of "<text>###tree" (ImGui hashes only from the "###"), and the text formatted into ImGui's own buffer:
-    // no label string built every frame, and the text may change without changing the ID.
-    const bool open = ImGui::TreeNodeEx("###tree", f, "%s", m_text.c_str());
+    const table::TableLook& look = table::tableLook();
+    // As wide as the space its container gives it: ImGui's item goes on to the window's edge, over what a Row has
+    // beside it.
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const float workRight = window->WorkRect.Max.x;
+    window->WorkRect.Max.x = std::max(ImGui::GetCursorScreenPos().x, std::min(workRight, layout::boxRight()));
+    const bool open = look.beginTree(m_text, f);
+    window->WorkRect.Max.x = workRight;
     windows::noteStorage(ImGui::GetItemID()); // where ImGui keeps whether it was toggled open
     m_open = open;
     if (open) {
         frame.renderChildren();
-        ImGui::TreePop();
+        look.endTree();
     }
 }
 

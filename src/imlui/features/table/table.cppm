@@ -230,6 +230,12 @@ void reportFormatted(std::string& buffer, std::format_string<Args...> format, Ar
     if (std::ranges::find(luaui::errors(), buffer) == luaui::errors().end()) luaui::reportError(buffer);
 }
 
+/// Whether the item `id` has the keyboard focus and shows it.
+[[nodiscard]] bool showsFocus(ImGuiID id) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    return g.NavId == id && g.NavCursorVisible;
+}
+
 /// Puts field `key` of the table on top of the stack into `out`, as text ("" for nil).
 void readText(lua::State* state, const char* key, std::string& out) {
     out.clear();
@@ -313,9 +319,10 @@ void Table::render(Frame& frame) {
     const int columnCount = static_cast<int>(m_columns.size());
     const table::TableChrome chrome = table::tableLook().chrome();
     // A skin's own row height (Fluent's DataGrid rows) unless the script set one.
-    const float rowH = chrome.rowHeight > 0 && !frame.node().has("rowHeight")
-                           ? chrome.rowHeight
-                           : frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight)));
+    float rowH = chrome.rowHeight > 0 && !frame.node().has("rowHeight")
+                     ? chrome.rowHeight
+                     : frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight)));
+    if (chrome.rowStep > 0) rowH = std::max(1.0f, std::floor(rowH / chrome.rowStep)) * chrome.rowStep;
     const bool scrolls = frame.size("height") != 0.0f;
     const float height = scrolls ? std::max(chrome.headerHeight, frame.resolvedHeight()) : 0.0f;
     Input input;
@@ -362,6 +369,9 @@ void Table::render(Frame& frame) {
         renderRows(frame, rows, columnsIndex, rowH, chrome, input);
         if (track) drawScrollIndicator(std::nullopt, chrome.headerHeight);
         ImGui::EndTable();
+        // The rows' window is the last item then: a stop of its own, entered with Enter, as a ScrollView.
+        if (scrolls && showsFocus(ImGui::GetItemID()))
+            skin().scrollFocus(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     } else {
         ImGui::PopStyleVar();
     }
@@ -600,6 +610,7 @@ void Table::renderHeader(const Frame& frame, const table::TableChrome& chrome, f
         if (!ImGui::TableNextColumn()) continue;
         const Column& column = m_columns[c];
         const int number = static_cast<int>(c) + 1;
+        bool focused = false;
         if (m_sortable && column.sortable) {
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const ImRect cell = ImGui::TableGetCellBgRect(table, static_cast<int>(c));
@@ -611,11 +622,13 @@ void Table::renderHeader(const Frame& frame, const table::TableChrome& chrome, f
             ImGui::PushClipRect(clip.Min, clip.Max, false);
             ImGui::PushID(number);
             ImGui::SetCursorScreenPos({cell.Min.x, p.y});
-            if (ImGui::InvisibleButton("##sort", {std::max(1.0f, right - cell.Min.x), headH}, ImGuiButtonFlags_EnableNav))
+            if (ImGui::InvisibleButton("##sort", {std::max(1.0f, right - cell.Min.x), headH},
+                                       ImGuiButtonFlags_EnableNav))
                 input.header = number;
             const bool pressed = ImGui::IsItemActive();
-            if (pressed || ImGui::IsItemHovered()) {
-                const Color color = pressed ? chrome.headerPressed : chrome.headerHovered;
+            focused = chrome.focused && showsFocus(ImGui::GetItemID());
+            if (pressed || focused || ImGui::IsItemHovered()) {
+                const Color color = focused ? *chrome.focused : pressed ? chrome.headerPressed : chrome.headerHovered;
                 ImDrawFlags corners = ImDrawFlags_RoundNone;
                 if (c == 0) corners |= ImDrawFlags_RoundTopLeft;
                 if (last) corners |= ImDrawFlags_RoundTopRight;
@@ -629,7 +642,8 @@ void Table::renderHeader(const Frame& frame, const table::TableChrome& chrome, f
         }
         std::optional<bool> descending;
         if (m_sortedColumn == number) descending = m_sortedDescending;
-        table::tableLook().headerCell(column.title, headH, {.align = column.align, .descending = descending});
+        table::tableLook().headerCell(column.title, headH,
+                                      {.align = column.align, .descending = descending, .focused = focused});
     }
 }
 
@@ -673,26 +687,34 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
                                   : m_selection == Selection::Single ? m_currentRow == number
                                                                      : false;
             ImGui::TableNextRow(0, rowH);
+            std::optional<Color> textColor = selected ? std::optional<Color>{chrome.selectedText} : std::nullopt;
             for (std::size_t c = 0; c < m_columns.size(); ++c) {
                 ImGui::TableNextColumn();
                 if (c == 0) {
                     ImGui::PushID(number);
                     const ImVec2 p = ImGui::GetCursorScreenPos();
                     // Not a menu's row: a click doesn't close the Dialog the table is in.
-                    if (ImGui::Selectable("##row", selected,
-                                          ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap |
-                                              ImGuiSelectableFlags_NoAutoClosePopups,
-                                          {0, rowH})) {
+                    ImGuiSelectableFlags flags = ImGuiSelectableFlags_SpanAllColumns |
+                                                 ImGuiSelectableFlags_AllowOverlap |
+                                                 ImGuiSelectableFlags_NoAutoClosePopups;
+                    const bool focusShown = chrome.focused && showsFocus(ImGui::GetID("##row"));
+                    if (focusShown) {
+                        flags |= ImGuiSelectableFlags_Highlight; // drawn as the hovered one is
+                        textColor = chrome.focusedText;
+                        for (const ImGuiCol color : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive})
+                            ImGui::PushStyleColor(color, chrome.focused->vec4());
+                    }
+                    if (ImGui::Selectable("##row", selected, flags, {0, rowH})) {
                         input.row = number;
                         input.at = static_cast<std::size_t>(at);
                     }
+                    if (focusShown) ImGui::PopStyleColor(3);
                     focused = focused || ImGui::IsItemFocused();
                     ImGui::SetCursorScreenPos(p);
                     ImGui::PopID();
                 }
                 if (!m_columns[c].cell)
-                    renderText(state, c, row, columnsIndex, rowH,
-                               selected ? std::optional<Color>{chrome.selectedText} : std::nullopt);
+                    renderText(state, c, row, columnsIndex, rowH, textColor);
                 else if (cells != 0)
                     renderElement(frame, cells, c, rowH);
                 else

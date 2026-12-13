@@ -2767,10 +2767,10 @@ The charts' modules: `imlui.features.charts.look` (`ChartOptions`, `ChartTokens`
 entry).
 
 The table's: `imlui.features.table.look` (`TableHeaderOptions`, `TableChrome`, `TableLook`: `chrome`, `headerCell`,
-`cell`), `.text` (`tableText`, the cell text the looks share: aligned, cut with an ellipsis, a sort arrow), `.neutral`
+`cell`, and a `TreeNode`'s line, `beginTree`/`endTree`), `.text` (`tableText`, the cell text the looks share: aligned, cut with an ellipsis, a sort arrow), `.neutral`
 (`NeutralTableLook`: rows as tall as the skin's list rows, `tableLook()`), `.table` (the `Table` element), `.tree_node`
 (`TreeNode`), `.sort_key` (`SortKey`, `compareKeys`: the order a `Table` sorts by), `.looks.material`,
-`.looks.fluent`, `.linked`. Its Lua part holds `ui.Table`'s column cells (the core's `ListView` functions it uses are
+`.looks.fluent`, `.looks.terminal`, `.linked`. Its Lua part holds `ui.Table`'s column cells (the core's `ListView` functions it uses are
 on `dsl`: `listCount`, `listRange`, ...; a container's model prop and delegate are `__modelProp` and `__cells`).
 
 The docking's: `imlui.features.docking.look` (`DockChrome`, `DockTab`, `DockLook`: `chrome`, `tab`,
@@ -2802,9 +2802,9 @@ The calendar's modules (namespace `imlui::calendar`, the date model's): `imlui.f
 `PickerChrome`), `.neutral` (`NeutralCalendarLook`, `calendarLook()`), the elements `.calendar_element` (`Calendar`),
 `.date_picker`, `.time_picker` and what they share, `.picker_field` (`PickerField`: the typed text until it is taken or
 rejected, the popup, the focus after it), `.date_props` (`date`, `min`, `max`, `dateEnabled`) and `.picker_locale`
-(their `locale` over the app's), `.looks.material`, `.looks.fluent`, `.linked`. The color picker's (namespace
+(their `locale` over the app's), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`. The color picker's (namespace
 `imlui::colorpicker`): `imlui.features.colorpicker.look` (`ColorFieldLook`), `.neutral` (`NeutralColorFieldLook`,
-`colorFieldLook()`), `.color_picker` (`ColorPicker`), `.looks.material`, `.looks.fluent`, `.linked`.
+`colorFieldLook()`), `.color_picker` (`ColorPicker`), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`.
 
 The skin test kit draws each linked feature's controls (`LinkedFeature::controls`, each with its look's outset) in
 every drawing check, puts a sample of its elements (`LinkedFeature::sampleElements`) on the SkinSwitch page, and its
@@ -3108,7 +3108,7 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 | `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins, `noPopupShadow` for one that draws its own) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
 | `imlui.widgets.menu` | The menu box (`pushMenuBox`/`popMenuBox`) and its checkmark column (`menuHasChecks`, `noteMenuCheck`: kept while a row of the menu is checkable, in the menu window's state storage) |
 | `imlui.widgets.spin_box` | A spin box's value rules `spinStepSize` and `spinBoxApply`, and its input `spinBoxInput` (+ `SpinBoxInput`) with `spinBoxFocused` |
-| `imlui.widgets.color_field` | `colorPickerBody` (a color field's popup: the picker and the hex box, + `HexField`, the skin's box) and `applyHexInput` |
+| `imlui.widgets.color_field` | `colorPickerBody` (a color field's popup: the picker and the hex box, + `HexField`, the skin's box), the hex box alone (`colorHexBox`) and `applyHexInput` |
 | `imlui.widgets.calendar_view` | What a calendar does under every design: the month shown (`syncCalendar`, `moveMonths`, `showMonth`, `showView`, `moveYears`, `canMove`), the limits (`dayAllowed`, `monthAllowed`, `yearAllowed`), the days (`calendarDay`, `dayButton`) and their one tab stop with its keys (`dayGrid`), the months' and years' items (`viewButton`); `notePart` (UI tests' parts), `popupRoom`, `popupRoomBeside`, `popupAnchor` (a popup inside the work area) |
 | `imlui.widgets.bottom_sheet` | A modal bottom sheet's window, every skin's: scrim and a sheet sliding up in a window above the app, as tall as its content (measured the frame before) up to 72dp below the safe area's top, `maxWidth` wide at most and centered, its content (a scrolling region offered to touch as a pullable view) above the work rect's bottom (the navigation bar, the keyboard); dragged down by a finger (`touch::pull`) or the mouse on its handle strip, closing past half its height or flung: `beginBottomSheetWindow` (+ `BottomSheetFrame`; `BottomSheetOptions` is in `imlui.controls`), `beginBottomSheetContent`, `endBottomSheet` |
 | `imlui.widgets.navigation_drawer` | A modal drawer's window, every skin's: scrim and sliding sheet in a window above the app: `beginModalDrawerWindow` (+ `ModalDrawerFrame`, `DrawerMotion`), `beginModalDrawerSheet`, `endModalDrawer` |
@@ -3166,6 +3166,7 @@ An add-on ([Add-on skins](#add-on-skins)): the Material controls in namespace `i
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): every control through the `md::` widgets, with its `tokens()` pushed and itself as the nested controls for the call; not final, the base of a skin that keeps most of Material's look |
 | `imlui.skin.material.design` | The Material `Design` (`design()`): `designName` (`"material"`), `seed` (`#6750A4`), `tokens()` (Material 3's metrics), `tokensFor(theme)`, `MaterialLook` (its own tokens: state-layer and disabled opacities, the ripple), `tokenSchema()`, `lookFor(theme)`, `themeLook()` (the theme in effect's, per theme), `typeScale()` (Material 3's), `regularFont`/`mediumFont` (Roboto, in the skin's files), `iconPack` `"material"`, `applyImGuiStyle(theme, style)`. Imported by `imlui.skin.material.tokens` too (the `md::` widgets' tokens outside a skin) |
 | `imlui.skin.terminal.terminal_skin`, `.linked` | `TerminalSkin` (`"terminal"`, on `MaterialSkin`): every control in whole cells and characters, for the [terminal backend](terminal.md) (target `imlui_skin_terminal_core`, an add-on) |
+| `imlui.skin.terminal.tui` | What the terminal skin's controls and the features' terminal looks share (namespace `tui`): sizes in whole cells (`cols`, `fit`, `snap`), characters (`put`, `border`), rows, field boxes and menus, and how a focused, hovered, pressed and disabled control looks (`State`, `Ink`, `inkIn`) |
 | `imlui.skin.fluent` | The Fluent skin's umbrella (target `imlui_skin_fluent_core`, an add-on: [Add-on skins](#add-on-skins)): `export import` of `fluent_skin`, `colors`, `design` and `linked` |
 | `imlui.skin.fluent.linked` | Fluent as an add-on: `addSkin()` (registers `FluentSkin` with `design()`), `packages()` and `mount()` (its files, `imlui.embedded.imlui_skin_fluent`; defined in `linked.cpp`, compiled into `imlui_skin_fluent`), `linkedSkin` (its `LinkedSkin`) |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
@@ -3433,6 +3434,7 @@ features](#optional-features)).
 | `imlui.features.table.neutral` | `NeutralTableLook` (drawn through the skin's list rows, its scheme and the shared tokens), `tableLook()` (the active skin's look), `tableLookOf(skin)` |
 | `imlui.features.table.table`, `.tree_node` | The `Table` and `TreeNode` elements |
 | `imlui.features.table.looks.material`, `.looks.fluent` | `MaterialTableLook`, `FluentTableLook`: Material 3's data table, Fluent 2's Table (targets `imlui_feature_table_look_material`, `_fluent`) |
+| `imlui.features.table.looks.terminal`, `imlui.features.calendar.looks.terminal`, `imlui.features.colorpicker.looks.terminal` | `TerminalTableLook`, `TerminalCalendarLook`, `TerminalColorFieldLook`: the [terminal](terminal.md#tables-dates-and-colors)'s, in character cells (targets `imlui_feature_table_look_terminal`, ...) |
 | `imlui.features.table.linked` | The entry, `imlui::table::linkedFeature`: the types, the kit's table, the files (its Lua part, `ui.Table`'s cells; its definitions, `TableColumn`) |
 
 ### Terminal feature (`src/imlui/features/terminal/`, target `imlui::feature_terminal`)

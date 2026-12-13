@@ -9,3 +9,4 @@ imlui_feature(colorpicker CONTROLS DESCRIPTION "the ColorPicker element: a color
 # and that skin, or a skin built on it (imlui_skin's BASE).
 imlui_feature_look(colorpicker material)
 imlui_feature_look(colorpicker fluent)
+imlui_feature_look(colorpicker terminal)

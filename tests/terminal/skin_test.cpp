@@ -13,9 +13,9 @@ namespace {
 using terminal::Cell;
 using terminal::Grid;
 
-class TerminalDemo : public testing::Test {
+class TerminalPage : public testing::Test {
 protected:
-    TerminalDemo() : app{IMLUI_TERMINAL_APP_DIR, 80, 24} {
+    explicit TerminalPage(const std::filesystem::path& folder) : app{folder, 80, 24} {
         for (int i = 0; i < 10; ++i)
             app.frame(0.016f);
     }
@@ -49,6 +49,13 @@ protected:
     terminal::App app;
 };
 
+class TerminalDemo : public TerminalPage {
+protected:
+    TerminalDemo() : TerminalPage{IMLUI_TERMINAL_APP_DIR} {}
+};
+
+constexpr terminal::Rgb accent{0x7A, 0xA2, 0xF7}; ///< the keyboard focus
+
 TEST_F(TerminalDemo, FitsEightyByTwentyFour) {
     EXPECT_EQ(rowOf("imlui in a terminal"), 1);
     EXPECT_EQ(rowOf("Ctrl+Q quit"), 22); // a blank row under it, as beside the window's other edges
@@ -74,7 +81,14 @@ TEST_F(TerminalDemo, KeyboardFocusIsABlockOfTheAccent) {
     terminal::play(app, "Tab*8");
     const Cell focused = cellOf("Greet");
     EXPECT_NE(focused.bg, plain.bg);
-    EXPECT_EQ(focused.bg, (terminal::Rgb{0x7A, 0xA2, 0xF7}));
+    EXPECT_EQ(focused.bg, accent);
+}
+
+TEST_F(TerminalDemo, TheKeyboardGoesStraightIntoACard) {
+    terminal::play(app, "Tab*9");
+    EXPECT_EQ(cellOf("Reset").bg, accent);
+    terminal::play(app, "Tab"); // the first control in the card beside it
+    EXPECT_EQ(cellOf("Small").bg, accent);
 }
 
 TEST_F(TerminalDemo, AFocusedListHasABarAtItsSides) {
@@ -88,7 +102,7 @@ TEST_F(TerminalDemo, AFocusedListHasABarAtItsSides) {
     };
     EXPECT_EQ(bars(), 0);
     terminal::play(app, "Tab");
-    EXPECT_EQ(bars(), 13); // its height
+    EXPECT_EQ(bars(), 13);        // its height
     terminal::play(app, "Enter"); // into it: the focus is an item's
     EXPECT_EQ(bars(), 0);
 }
@@ -109,6 +123,121 @@ TEST_F(TerminalDemo, TheSearchFiltersAndItsArrowsSelect) {
     EXPECT_EQ(rowOf("JavaScript"), 8);
     EXPECT_NE(rowOf("▌JavaScript"), -1);
     EXPECT_NE(rowOf("JavaScript it is."), -1);
+}
+
+// ---------------------------------------------------------------- tables, dates and colors (data/main.lua)
+
+class TerminalData : public TerminalPage {
+protected:
+    TerminalData() : TerminalPage{IMLUI_TERMINAL_DATA_DIR} {}
+};
+
+TEST_F(TerminalData, ATableIsARowOfCellsEach) {
+    EXPECT_EQ(rowOf("Name ↑"), 2);
+    EXPECT_EQ(rowOf("Ada"), 3);
+    EXPECT_EQ(rowOf("Barbara"), 4); // sorted by the name
+    EXPECT_EQ(rowOf("Brian"), 5);
+    EXPECT_EQ(rowOf("Dennis"), 6);
+    EXPECT_EQ(rowOf("Grace"), -1);                   // further down
+    EXPECT_NE(cellOf("Name").bg, cellOf("Ada").bg);  // the header is a block
+    EXPECT_NE(cellOf("Brian").bg, cellOf("Ada").bg); // the selected row
+}
+
+TEST_F(TerminalData, ATableIsEnteredAndSelectsWithTheKeyboard) {
+    terminal::play(app, "Tab");
+    EXPECT_EQ(app.grid().at(3, 2).ch, U'▌');
+    EXPECT_EQ(app.grid().at(45, 2).ch, U'▐');
+    terminal::play(app, "Enter");
+    EXPECT_EQ(cellOf("Name").bg, accent);
+    terminal::play(app, "Space"); // the other way round
+    EXPECT_EQ(rowOf("Name ↓"), 2);
+    EXPECT_EQ(rowOf("Margaret"), 3);
+    terminal::play(app, "Down");
+    const Cell row = cellOf("Margaret");
+    EXPECT_EQ(row.bg, accent);
+    EXPECT_NE(row.fg, cellOf("Linus").fg);
+    terminal::play(app, "Space Down");
+    EXPECT_NE(cellOf("Margaret").bg, cellOf("Ken").bg); // selected, and the focus gone on
+    EXPECT_EQ(cellOf("Linus").bg, accent);
+}
+
+TEST_F(TerminalData, ATreeIsArrowsAndIndentedRows) {
+    EXPECT_EQ(rowOf("  ▾ src"), 8);
+    EXPECT_EQ(rowOf("    main.lua"), 9);
+    EXPECT_EQ(rowOf("    ▸ views"), 10);
+    EXPECT_EQ(rowOf("form.lua"), -1);
+    terminal::play(app, "Tab*3 Space");
+    EXPECT_EQ(rowOf("    ▾ views"), 10);
+    EXPECT_EQ(rowOf("      form.lua"), 11);
+    EXPECT_EQ(rowOf("Date"), 12);
+}
+
+TEST_F(TerminalData, ADateIsPickedInACalendar) {
+    EXPECT_EQ(rowOf("December 2026"), 1);
+    EXPECT_EQ(rowOf("20  21  22  23  24  25  26"), 6);
+    terminal::play(app, "Tab*4 Down");
+    EXPECT_EQ(app.grid().at(4, 13).ch, U'◂'); // under the field
+    EXPECT_EQ(rowOf("    Clear"), 21);
+    terminal::play(app, "Down Right Enter"); // a week and a day on
+    EXPECT_EQ(rowOf("    Clear"), -1);
+    EXPECT_NE(rowOf("▌12/21/2026"), -1);
+}
+
+TEST_F(TerminalData, ACalendarShowsMonthsAndYears) {
+    terminal::play(app, "click:62,1");
+    EXPECT_EQ(rowOf("Jan      Feb      Mar"), 2);
+    EXPECT_EQ(rowOf("Apr      May      Jun"), 4);
+    terminal::play(app, "click:62,1");
+    EXPECT_EQ(rowOf("◂      2020 - 2031       ▸"), 1);
+    EXPECT_EQ(rowOf("2020     2021     2022"), 2);
+    terminal::play(app, "click:61,4");
+    EXPECT_EQ(rowOf("December 2024"), 1);
+}
+
+TEST_F(TerminalData, ATimeIsPickedFromAMenu) {
+    terminal::play(app, "Tab*5 Down Down Enter");
+    EXPECT_NE(rowOf("▌9:45 AM"), -1);
+}
+
+TEST_F(TerminalData, AColorIsTracksAndAHexBox) {
+    EXPECT_EQ(app.grid().at(4, 16).bg, accent); // the swatch
+    terminal::play(app, "Tab*6 Enter");
+    EXPECT_NE(rowOf("H  "), -1);
+    EXPECT_EQ(cellOf("221").bg, accent);
+    EXPECT_EQ(app.grid().at(5, 17).bg, (terminal::Rgb{0xFF, 0x00, 0x00})); // the hues, from red
+    terminal::play(app, "Home Down End");                                  // no hue, all of the saturation
+    EXPECT_NE(rowOf("▌     #F70000"), -1);
+    terminal::play(app, "Down Home"); // black, which has neither
+    EXPECT_NE(rowOf("▌     #000000"), -1);
+    EXPECT_NE(rowOf("100"), -1);
+    terminal::play(app, "End"); // and back
+    EXPECT_NE(rowOf("▌     #FF0000"), -1);
+    terminal::play(app, "Escape");
+    EXPECT_EQ(rowOf("Hex"), -1);
+}
+
+TEST_F(TerminalData, AColorIsTypedInTheHexBox) {
+    terminal::play(app, "Tab*6 Enter Tab*3 type:#12");
+    EXPECT_NE(rowOf("▌     #7AA2F7"), -1); // not a color yet
+    terminal::play(app, "type:3456 Enter");
+    EXPECT_NE(rowOf("▌     #123456"), -1);
+}
+
+TEST(TerminalTable, RowsAreWholeCellsWhateverTheirHeight) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_table";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << R"(return ApplicationWindow {
+        padding = 0, scrollable = false,
+        Table { outlined = false, rowHeight = 40, columns = { "A" }, rows = { { "one" }, { "two" }, { "three" } } } })";
+    terminal::App app{folder, 40, 12};
+    for (int i = 0; i < 10; ++i)
+        app.frame(0.016f);
+    const std::string shown = app.grid().text();
+    const auto line = [&](std::string_view text) {
+        return std::count(shown.begin(), shown.begin() + static_cast<std::ptrdiff_t>(shown.find(text)), '\n');
+    };
+    EXPECT_EQ(line("two") - line("one"), 2); // 40dp: two whole rows
+    EXPECT_EQ(line("three") - line("two"), 2);
 }
 
 } // namespace
