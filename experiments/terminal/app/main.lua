@@ -97,7 +97,7 @@ local list = Tab {
         Text { "Up/Down select, Enter picks", color = "onSurfaceVariant" },
     },
     ListView {
-        id = "languageList", height = -32, spacing = 0, itemHeight = 16,
+        id = "languageList", height = -32, spacing = 0,
         model = found, key = function(l) return l.name end,
         delegate = function(l)
             return ListItem {

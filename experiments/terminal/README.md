@@ -18,6 +18,9 @@ outside a text field, where it copies).
 An app of yours needs the option on and `SKINS terminal FEATURES terminal` in its `imlui_add_app`. Nothing else in it
 changes.
 
+An app for both leaves the sizes of controls to the design: a `ListView` with `itemHeight = 16` (a terminal's row) draws
+Material's 56 dp rows over each other in a window.
+
 | File | Part |
 |---|---|
 | `backend/` | the `terminal` feature |
