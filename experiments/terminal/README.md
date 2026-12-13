@@ -4,25 +4,23 @@ The same Lua app, drawn in a terminal: a [backend](../../docs/features.md#backen
 grid of character cells and the terminal's bytes into ImGui input, and a skin that measures and draws in cells. Built
 with `-DIMLUI_TERMINAL_POC=ON`, on Windows, Linux and macOS.
 
-```powershell
-cmake --preset clang-debug -DIMLUI_TERMINAL_POC=ON
-cmake --build build/clang-debug --target imlui_terminal_demo imlui_both_demo
-build/clang-debug/bin/imlui_terminal_demo                   # the app in this terminal, with no SDL in the program
-build/clang-debug/bin/imlui_both_demo                       # the same app in a window...
-build/clang-debug/bin/imlui_both_demo --backend terminal    # ...or in this terminal
+The demo is an app of its own, the `imlui-terminal` repo: the same UI in the terminal, or in a window.
+
+An app needs the option on before it adds imlui, and the skin and the feature in its `imlui_add_app`. Nothing else in it
+changes:
+
+```cmake
+set(IMLUI_TERMINAL_POC ON)
+add_subdirectory(vendor/imlui)
+imlui_add_app(my_tool main.cpp SKINS terminal FEATURES terminal)
 ```
 
-Tab and the arrows move, Space and Enter press, F2 to F4 change the page, the mouse works, Ctrl+Q quits (Ctrl+C too,
-outside a text field, where it copies).
+Tab and the arrows move, Space and Enter press, the mouse works, Ctrl+Q quits (Ctrl+C too, outside a text field, where
+it copies). Hot reload works as in a window: a saved script shows at once, and one with an error shows the error over
+the app. Log lines wait until the app quits.
 
-An app of yours needs the option on and `SKINS terminal FEATURES terminal` in its `imlui_add_app`. Nothing else in it
-changes.
-
-Hot reload works as in a window: a saved script shows at once, and one with an error shows the error over the app. Log
-lines wait until the app quits.
-
-An app for both leaves the sizes of controls to the design: a `ListView` with `itemHeight = 16` (a terminal's row) draws
-Material's 56 dp rows over each other in a window.
+An app for both backends leaves the sizes of controls to the design: a `ListView` with `itemHeight = 16` (a terminal's
+row) draws Material's 56 dp rows over each other in a window.
 
 | File | Part |
 |---|---|
@@ -35,11 +33,10 @@ Material's 56 dp rows over each other in a window.
 | `backend/screen.cppm` | the terminal: raw mode, size, `Grid` -> escape sequences (what changed only), restored on exit |
 | `backend/input.cppm` | the terminal's bytes -> key, text, mouse, paste events -> ImGui |
 | `skin/` | the `terminal` skin, on Material's |
-| `app/` | the demo app |
-| `harness/` | an app drawn into a `Grid` without a terminal, a script of input, a `Grid` as a page in colors |
+| `tests/app/`, `tests/harness/` | a small app for the tests (`imlui_terminal_demo`, `imlui_both_demo`); an app drawn into a `Grid` without a terminal, a script of input, a `Grid` as a page in colors |
 | `tests/` | the cells, the input and output (on Windows with a real `Screen` and the demos in a pseudo console), the skin, and that a program for the terminal alone has none of SDL |
 
-`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints the demo's
+`imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--html page.html]` prints that app's
 settled frame as text, after the steps of `--play` (`terminal::play()` lists them), and writes it in colors.
 
 ## Rules
