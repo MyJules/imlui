@@ -65,6 +65,7 @@ private:
     std::string m_title;
     std::uint64_t m_nextTexture = 1;
     bool m_context = false;
+    bool m_drawn = false; ///< the frame is in m_grid: draw() leaves some out
     bool m_shouldClose = false;
 };
 
@@ -194,20 +195,25 @@ void TerminalWindow::wake() {
 bool TerminalWindow::waitEvents(double seconds) {
     using namespace std::chrono;
     if (!m_screen) return false;
-    const auto paced = duration_cast<milliseconds>(m_presented + frameInterval - steady_clock::now());
+    // Keys wait for their frames (a press and its release are two): those run at once, and draw() leaves most of them
+    // out. Paced as the others, a held key's repeats would pile up and go on after it is let go.
+    const bool queued = inputQueued();
+    const auto paced = queued ? 0ms : duration_cast<milliseconds>(m_presented + frameInterval - steady_clock::now());
     milliseconds wait = std::max(paced, 0ms);
-    if (std::isinf(seconds) || seconds > 3600.0)
+    if (queued)
+        wait = 0ms;
+    else if (std::isinf(seconds) || seconds > 3600.0)
         wait = milliseconds::max();
     else
         wait = std::max(wait, milliseconds{static_cast<int>(std::max(seconds, 0.0) * 1000.0)});
     if (m_parser.pending()) wait = std::min(wait, quiet);
-    bool input = false;
+    bool input = queued;
     try {
         const std::string bytes = m_screen->read(wait);
         const auto events = bytes.empty() && m_parser.pending() ? m_parser.flush() : m_parser.feed(bytes);
         for (const Event& event : events)
             sendToImGui(event);
-        input = !events.empty();
+        input = input || !events.empty();
     } catch (const std::exception& e) { // its window closed
         imlui::log::warn("terminal: {}", e.what());
         m_shouldClose = true;
@@ -237,11 +243,14 @@ void TerminalWindow::beginFrame() {
 void TerminalWindow::draw(float r, float g, float b) {
     ImGui::Render();
     if (unclaimedInterrupt()) m_shouldClose = true;
-    drawCells(*ImGui::GetDrawData(), m_grid, Rgb{toByte(r), toByte(g), toByte(b)});
+    // The terminal gets no more pictures than its pace while more input waits; the one after the last event is drawn.
+    m_drawn = !inputQueued() || std::chrono::steady_clock::now() - m_presented >= frameInterval;
+    if (m_drawn) drawCells(*ImGui::GetDrawData(), m_grid, Rgb{toByte(r), toByte(g), toByte(b)});
     updateTextures(m_nextTexture);
 }
 
 void TerminalWindow::present() {
+    if (!m_drawn) return;
     if (m_screen) m_screen->present(m_grid);
     m_presented = std::chrono::steady_clock::now();
 }

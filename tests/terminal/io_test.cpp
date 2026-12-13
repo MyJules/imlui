@@ -811,6 +811,25 @@ TEST(ScreenInAConsole, TheAppDoesntZoom) {
     EXPECT_TRUE(console.waitForOutput("ZOOM100%")) << testing::PrintToString(console.output());
 }
 
+// A held key repeats faster than the terminal is drawn. Its repeats don't pile up and go on after it is let go, and none
+// is lost: each is two frames (the press, the release), which don't wait for each other.
+TEST(ScreenInAConsole, AHeldKeysRepeatsDontPileUp) {
+    const ScriptFile script{R"(
+        local s = state { count = 0 }
+        shortcut("DownArrow", function() s.count = s.count + 1 end)
+        return ApplicationWindow { Text { text = function()
+            return s.count == 0 and "ready" or s.count == 100 and "HUNDRED" or "-"
+        end } })"};
+    test::PseudoConsole console{script.command(), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
+    std::string held;
+    for (int i = 0; i < 100; ++i)
+        held += "\x1b[B";
+    console.type(held);
+    EXPECT_TRUE(console.waitForOutput("HUNDRED", std::chrono::seconds{3})) // 6.6 s at a frame every 33 ms
+        << testing::PrintToString(console.output());
+}
+
 TEST(ScreenInAConsole, AnEditedScriptReloads) {
     // Words with no letter in the same place: only the cells that change are sent.
     const ScriptFile script{R"(return ApplicationWindow { Text { "before" } })"};
