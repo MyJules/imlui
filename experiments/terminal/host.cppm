@@ -19,6 +19,8 @@ class App {
 public:
     /// Loads `main.lua` of `folder`. Throws std::runtime_error with the script's error.
     App(const std::filesystem::path& folder, int columns, int rows);
+    App(const App&) = delete; // the frame keeps a reference to the grid
+    App& operator=(const App&) = delete;
 
     /// One frame `seconds` after the last; returns its cells.
     const Grid& frame(float seconds);
@@ -26,8 +28,8 @@ public:
     [[nodiscard]] const Grid& grid() const { return m_grid; }
 
 private:
+    Grid m_grid; ///< first: the frame draws into it
     imlui::testing::HeadlessFrame m_frame;
-    Grid m_grid;
 };
 
 /// Runs the app in this process's terminal until Ctrl+Q or Ctrl+C.
@@ -41,7 +43,7 @@ namespace terminal {
 
 namespace {
 
-imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows) {
+imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows, Grid& grid) {
     imlui::testing::HeadlessFrame::Options o;
     o.width = static_cast<float>(columns) * cellWidth;
     o.height = static_cast<float>(rows) * cellHeight;
@@ -49,13 +51,15 @@ imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows) {
     o.rootWindow = false;
     o.overlays = true;
     o.textureBackend = true;
+    // Here the frame's textures are all still alive; after renderFrame the replaced ones are gone.
+    o.afterRender = [&grid] { drawCells(*ImGui::GetDrawData(), grid); };
     return o;
 }
 
 } // namespace
 
 App::App(const std::filesystem::path& folder, int columns, int rows)
-    : m_frame{hostOptions(columns, rows)}, m_grid{columns, rows} {
+    : m_grid{columns, rows}, m_frame{hostOptions(columns, rows, m_grid)} {
     useCellFonts();
     std::ifstream in{folder / "main.lua", std::ios::binary};
     if (!in) throw std::runtime_error{"can't read " + (folder / "main.lua").string()};
@@ -74,7 +78,6 @@ const Grid& App::frame(float seconds) {
     if (const double idle = static_cast<double>(seconds) - static_cast<double>(m_frame.deltaTime()); idle > 0)
         m_frame.advanceTime(idle);
     m_frame.renderFrame("root");
-    drawCells(*ImGui::GetDrawData(), m_grid);
     return m_grid;
 }
 
