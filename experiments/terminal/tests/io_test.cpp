@@ -702,6 +702,32 @@ TEST(ScreenInAConsole, AProgramWithBothBackendsPicksTheTerminal) {
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 
+TEST(ScreenInAConsole, AnEditedScriptReloads) {
+    // Words with no letter in the same place: only the cells that change are sent.
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / std::format("imlui_terminal_reload_{}", std::random_device{}());
+    fs::create_directories(folder);
+    const auto write = [&](std::string_view body) {
+        std::ofstream{folder / "main.lua", std::ios::binary} << body;
+    };
+    write(R"(return ApplicationWindow { Text { "before" } })");
+    {
+        test::PseudoConsole console{std::format("\"{}\" \"{}\"", IMLUI_TERMINAL_DEMO, (folder / "main.lua").string()),
+                                    80, 24};
+        ASSERT_TRUE(console.waitForOutput("before")) << testing::PrintToString(console.output());
+        write(R"(return ApplicationWindow { Text { "MINUS" } })");
+        EXPECT_TRUE(console.waitForOutput("MINUS")) << testing::PrintToString(console.output());
+        write("return ApplicationWindow { oops( }"); // shown over the app, which stays
+        EXPECT_TRUE(console.waitForOutput("Dismiss")) << testing::PrintToString(console.output());
+        write(R"(return ApplicationWindow { Text { "TALKY" } })");
+        EXPECT_TRUE(console.waitForOutput("TALKY")) << testing::PrintToString(console.output());
+        console.type("\x11"); // Ctrl+Q
+        EXPECT_EQ(console.waitForExit(), 0u);
+    }
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+}
+
 class ScreenGivesBack : public testing::TestWithParam<std::pair<const char*, const char*>> {};
 TEST_P(ScreenGivesBack, TheConsoleAsItWas) {
     const auto [way, code] = GetParam();
