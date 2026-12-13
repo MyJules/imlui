@@ -1955,6 +1955,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `radius` | number | `0` | Corner radius (dp). With `fit`, the corners of the drawn image; not applied to `tile`. `radius` = half the size and `crop` make a circle. |
 | `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
+| `alt` | string | `""` | The line of text a [terminal](terminal.md#what-doesnt-show) shows in place of the image, cut at `width` when that is set; without it the image takes no space there. A window doesn't show it. |
 | `status` | `"loading"` \| `"ready"` \| `"error"` \| `"none"` | — | *Read-only* (`ImageStatus`). `"ready"`, `"error"` (missing or undecodable file), `"none"` (no source), or `"loading"` before the first render and while the file decodes. Decoding starts on the first render that needs it and runs on the background pool, so a large image doesn't stall the UI; the image takes no size until it is ready (set `width`/`height` to reserve its space), and `onStatusChanged` fires when it is. |
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |
 
@@ -2229,7 +2230,7 @@ keep their size.
 
 ### Slider
 
-A 44dp-tall Material slider. A value label appears above the handle while you drag. With the keyboard focus (Tab,
+A 44dp-tall Material slider. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
 or a click), Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
 of the range in whole steps, Home/End to `from`/`to`; each key press emits `onMoved` like a drag. Up/Down and Tab move
 the focus on; Space or Enter don't change the value.

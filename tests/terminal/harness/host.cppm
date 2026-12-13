@@ -61,6 +61,7 @@ imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows, Grid& 
 App::App(const std::filesystem::path& folder, int columns, int rows)
     : m_grid{columns, rows}, m_frame{hostOptions(columns, rows, m_grid)} {
     useCellFonts();
+    m_frame.renderer().setCharacters(true);
     m_frame.registerType<imlui::testing::WatchOverlay>("UiTestOverlay"); // what the UI tests' --watch draws
     imlui::setDefaultDesign(std::string{linkedBackend.design}); // as the Engine does with the backend it starts
     imlui::setTheme(imlui::defaultTheme());

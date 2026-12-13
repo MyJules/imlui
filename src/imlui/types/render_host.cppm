@@ -102,6 +102,10 @@ public:
     [[nodiscard]] ImageCache* images() const;
     void setImages(ImageCache* images);
 
+    /// Whether the tree is shown in a terminal's characters, where an Image shows its `alt` text. Set by the owner.
+    [[nodiscard]] bool characters() const;
+    void setCharacters(bool characters);
+
     /// The element's identity (Types::elementId): unique, never reused; 0 without an instance.
     [[nodiscard]] std::uint64_t elementId(const luaui::Node& node);
     /// elementId() and the element's kind at once (Types::identity), for Frame::Child.
@@ -343,6 +347,7 @@ private:
     ChildMemos m_childMemos;
     std::string m_title{"imlui"};
     ImageCache* m_images = nullptr;
+    bool m_characters = false;
     int m_depth = 0; ///< levels of nesting entered (Nesting)
     /// The children memos in the cache registry (imlui.diag.cache_registry), for as long as this host lives.
     std::vector<diag::CacheRegistration> m_registrations;
@@ -385,6 +390,8 @@ const std::string& RenderHost::windowTitle() const { return m_title; }
 void RenderHost::setWindowTitle(std::string title) { m_title = std::move(title); }
 ImageCache* RenderHost::images() const { return m_images; }
 void RenderHost::setImages(ImageCache* images) { m_images = images; }
+bool RenderHost::characters() const { return m_characters; }
+void RenderHost::setCharacters(bool characters) { m_characters = characters; }
 
 RenderHost::Types::Identity RenderHost::Types::identity(const Node& node) { return {elementId(node), kind(node)}; }
 VisualKeys RenderHost::Types::prepareRender(const Node&) { return allVisualKeys; }

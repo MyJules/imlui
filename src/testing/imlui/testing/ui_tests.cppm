@@ -802,6 +802,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     const platform::Backend* backend = linkedBackend(m_config.backend);
     if (characters) { // as the Engine with that backend: its fonts, and its skin when the program links it
         characters->useFonts();
+        h.renderer().setCharacters(true);
         if (const std::string design{backend->design}; hasDesign(design)) setDefaultDesign(design);
         setTheme(defaultTheme());
         applyPendingTheme();

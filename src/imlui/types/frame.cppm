@@ -227,6 +227,8 @@ public:
 
     /// The image cache that Image elements draw from (RenderHost::images()); null when the host set none.
     [[nodiscard]] ImageCache* images() const;
+    /// Whether the app is shown in a terminal's characters (RenderHost::characters()).
+    [[nodiscard]] bool characters() const;
 
     /// Sets the native window title (ApplicationWindow's `title`).
     void setWindowTitle(std::string title);
@@ -400,5 +402,6 @@ void Frame::recordRect(ImVec2 min, ImVec2 size, std::string_view part) const {
 const luaui::Node& Frame::node() const { return m_node; }
 RenderHost& Frame::renderer() const { return m_renderer; }
 ImageCache* Frame::images() const { return m_renderer.images(); }
+bool Frame::characters() const { return m_renderer.characters(); }
 
 } // namespace imlui

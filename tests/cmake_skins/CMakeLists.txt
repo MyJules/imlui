@@ -42,6 +42,7 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #                         them, and no warning; a window app alone has no console in a build without source folders
 #   backend_skin_missing  BACKENDS tui without the skin `terminal`: a warning
 #   error_backends_missing    imlui_add_app without BACKENDS
+#   error_tui_without_console WIN32_EXECUTABLE set on an app for the terminal (Windows)
 #   error_backend_unknown     BACKENDS with a name that isn't a backend
 #   error_backend_in_features FEATURES with a backend's name
 #   error_option_without_feature  an option chosen for a program that doesn't link the feature
@@ -342,6 +343,9 @@ elseif(case STREQUAL "backend_skin_missing")
     imlui_add_app(app ${main} BACKENDS tui SKINS alpha)
 elseif(case STREQUAL "error_backends_missing")
     imlui_add_app(app ${main} SKINS alpha)
+elseif(case STREQUAL "error_tui_without_console")
+    imlui_add_app(app ${main} BACKENDS tui SKINS alpha)
+    set_target_properties(app PROPERTIES WIN32_EXECUTABLE TRUE)
 elseif(case STREQUAL "error_backend_unknown")
     imlui_add_app(app ${main} BACKENDS browser SKINS alpha)
 elseif(case STREQUAL "error_backend_in_features")

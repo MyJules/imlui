@@ -13,6 +13,8 @@ import imlui.resources.name;
 import imlui.skin;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
+import imlui.text.text;
+import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
@@ -26,7 +28,8 @@ export namespace imlui {
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
 ///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile";
 ///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), radius = 0 (dp),
-///          tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling)
+///          tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
+///          alt = "" (the line of text a terminal shows in place of the image)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
 ///          (the image's size in pixels, drawn as dp)
 /// Raw:     width, height (dp; unset: the natural size times the DPI scale; one set: the other keeps the aspect
@@ -56,6 +59,8 @@ public:
     void setTint(std::optional<Color> tint);
     [[nodiscard]] bool smooth() const;
     void setSmooth(bool smooth);
+    [[nodiscard]] const std::string& alt() const;
+    void setAlt(std::string alt);
 
     [[nodiscard]] Status status() const;
     [[nodiscard]] double implicitWidth() const;
@@ -84,6 +89,8 @@ private:
     /// "Image: <error>" for a broken image, made again only when its error changed.
     [[nodiscard]] const std::string& brokenMessage(const std::string& error);
 
+    /// In a terminal: `alt`, or nothing.
+    void renderAlt(const Frame& frame);
     /// Sets the read-only properties and tells Lua about the ones that changed.
     void publish(Status status, double implicitWidth, double implicitHeight);
     /// Reports `message` to the error overlay the first time this element meets it.
@@ -94,6 +101,7 @@ private:
     float m_radius = 0.0f;
     std::optional<Color> m_tint;
     bool m_smooth = true;
+    std::string m_alt;
     Status m_status = Status::Loading;
     double m_implicitWidth = 0.0;
     double m_implicitHeight = 0.0;
@@ -134,6 +142,7 @@ namespace {
 
 /// The size of the placeholder drawn for a broken image without a set size, in dp.
 constexpr float placeholderSize = 48.0f;
+constexpr TextStyle altStyle = TextStyle::BodyMedium;
 /// The base a source is resolved against when the element has no `__base` (made outside a script).
 constexpr std::string_view defaultBase = "app:/";
 
@@ -164,6 +173,9 @@ void Image::declare(TypeBuilder<Image>& type) {
              "`opacity`).")
         .property("smooth", &Image::smooth, &Image::setSmooth)
         .doc("`false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering.")
+        .property("alt", &Image::alt, &Image::setAlt)
+        .doc("The line of text a terminal shows in place of the image, which it can't draw; without it the image takes "
+             "no space there. Not shown in a window.")
         .property("status", &Image::status)
         .doc("Read-only: `\"loading\"` (before the first render), `\"ready\"`, `\"error\"` (missing or undecodable "
              "file) or `\"none\"` (no source).")
@@ -226,6 +238,11 @@ Image::Lookup Image::lookup(const Frame& frame) {
 }
 
 std::optional<ImVec2> Image::intrinsicSize(const Frame& frame, float maxWidth) {
+    if (frame.characters()) {
+        if (m_alt.empty()) return ImVec2{0.0f, 0.0f};
+        const float width = frame.widthIn(maxWidth);
+        return width > 0.0f ? text::textInSize(m_alt, altStyle, width) : text::textSize(m_alt, altStyle);
+    }
     const float height = frame.size("height");
     if (height < 0) return std::nullopt; // fills a height known only where it renders
     // render()'s size: decoding the image now is what render() would do on this frame anyway.
@@ -251,6 +268,7 @@ void Image::render(Frame& frame) {
                           : loading ? Status::Loading
                                     : Status::None;
     publish(status, ready ? image->width() : 0, ready ? image->height() : 0);
+    if (frame.characters()) return renderAlt(frame);
 
     // Lay out: one item of the computed size.
     // Unset (0) stays 0: imageSize() then derives the size from the image.
@@ -293,6 +311,18 @@ void Image::render(Frame& frame) {
     if (nearest) dl->AddCallback(io.DrawCallback_SetSamplerLinear, nullptr);
 }
 
+void Image::renderAlt(const Frame& frame) {
+    const float width = frame.resolvedWidth(0.0f);
+    const Color color = frame.scheme().onSurfaceVariant;
+    if (m_alt.empty())
+        ImGui::Dummy({0.0f, 0.0f});
+    else if (width > 0.0f)
+        text::textIn(m_alt, altStyle, color, width, 0.0f);
+    else
+        text::text(m_alt, altStyle, color);
+    m_lastSize = ImGui::GetItemRectSize();
+}
+
 void Image::publish(Status status, double implicitWidth, double implicitHeight) {
     const bool statusChanged = status != m_status;
     const bool widthChanged = implicitWidth != m_implicitWidth;
@@ -322,6 +352,8 @@ const std::optional<Color>& Image::tint() const { return m_tint; }
 void Image::setTint(std::optional<Color> tint) { m_tint = tint; }
 bool Image::smooth() const { return m_smooth; }
 void Image::setSmooth(bool smooth) { m_smooth = smooth; }
+const std::string& Image::alt() const { return m_alt; }
+void Image::setAlt(std::string alt) { m_alt = std::move(alt); }
 
 Image::Status Image::status() const { return m_status; }
 double Image::implicitWidth() const { return m_implicitWidth; }

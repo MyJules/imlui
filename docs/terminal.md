@@ -100,8 +100,8 @@ The optional features' controls have a look of their own here, with the keyboard
 
 ## What doesn't show
 
-- An image is a flat gray area. A Canvas and a Plot show their fills, not their thin lines.
-- A slider's value label.
+- An [Image](elements.md#image) shows its `alt` text, a line, or nothing. A Canvas and a Plot show their fills, not their
+  thin lines.
 - Icons are drawn with the terminal font's own characters, which not every font has.
 - An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
 - A file dialog has no window to belong to. `audio` and `filedialogs` bring SDL into the program.

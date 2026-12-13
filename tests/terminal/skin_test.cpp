@@ -117,6 +117,42 @@ TEST_F(TerminalDemo, TypesGreetsAndAsksBeforeItResets) {
     EXPECT_NE(rowOf("Hello, Ada!"), -1);
 }
 
+/// An app of one script, its frames run.
+terminal::App appOf(const std::string& name, std::string_view content) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / ("imlui_terminal_" + name);
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << "return ApplicationWindow { padding = 0, scrollable = false, " << content << " }";
+    return terminal::App{folder, 40, 6};
+}
+std::string shownBy(terminal::App& app) {
+    for (int i = 0; i < 10; ++i)
+        app.frame(0.016f);
+    return app.grid().text();
+}
+
+TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
+    terminal::App app = appOf("slider", R"(Slider { width = 160, from = 0, to = 100, stepSize = 10, value = 20 })");
+    EXPECT_TRUE(shownBy(app).starts_with("━━━━●───────────────")) << shownBy(app);
+    terminal::play(app, "Tab");
+    EXPECT_TRUE(shownBy(app).starts_with("━━━━●──────────── 20")) << shownBy(app);
+    terminal::play(app, "End"); // the value goes to the longer side; the thumb stays where it was
+    EXPECT_TRUE(shownBy(app).starts_with("100 ━━━━━━━━━━━━━━━●")) << shownBy(app);
+}
+
+TEST(TerminalImage, ShowsItsAltOrNothing) {
+    terminal::App app = appOf("image", R"(Column { spacing = 0,
+        Image { "app:/cover.png", width = 160, height = 160 },
+        Text { "under" },
+        Image { alt = "A cover", height = 160 },
+        Image { alt = "A longer description", width = 80 },
+        Text { "last" } })");
+    EXPECT_TRUE(shownBy(app).starts_with("under")) << shownBy(app);
+    const std::string shown = shownBy(app);
+    EXPECT_TRUE(shown.contains("\nA cover")) << shown;
+    EXPECT_FALSE(shown.contains("description")) << shown; // cut at its width
+    EXPECT_TRUE(shown.contains("\nlast")) << shown;
+}
+
 TEST_F(TerminalDemo, TheSearchFiltersAndItsArrowsSelect) {
     terminal::play(app, "F3 click:5,6 type:script Down Enter");
     EXPECT_NE(rowOf("2 of 41"), -1);

@@ -380,7 +380,7 @@ bool TerminalSkin::segmented(const char* id, const std::vector<std::string>& ite
 ImVec2 TerminalSkin::sliderSize(float width) const { return {tui::itemWidth(width, tui::cols(24)), tui::cellH}; }
 
 bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                          const char*) const {
+                          const char* format) const {
     const ImVec2 sz = sliderSize(width), a = tui::snap(ImGui::GetCursorScreenPos());
     widgets::navButton(id, sz);
     tui::State st = tui::itemState();
@@ -390,6 +390,7 @@ bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, d
     // The thumb is a cell: it goes from the first one's center to the last one's.
     const float x0 = a.x + tui::cellW * 0.5f, x1 = a.x + sz.x - tui::cellW * 0.5f;
     const bool changed = (pointerX && widgets::sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
+    const bool showsValue = st.pressed || st.focused;
     // Held, it is being dragged: a step lighter, as hovered, and not reversed.
     st.hovered = st.hovered || st.pressed;
     st.pressed = false;
@@ -398,8 +399,25 @@ bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, d
     const int thumb = static_cast<int>(std::lround(widgets::sliderFraction(*v, range) * static_cast<float>(cols - 1)));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tui::fill(dl, a, {a.x + sz.x, a.y + sz.y}, ink.bg);
-    tui::put(dl, a.x, a.y, ink.mark, tui::repeat("━", thumb) + "●");
-    tui::put(dl, a.x + tui::cols(thumb + 1), a.y, ink.quiet, tui::repeat("─", cols - thumb - 1));
+    // The value, while the keyboard or the pointer is on it, in the track's longer side: above, it would cover the label.
+    std::array<char, 64> buf{};
+    std::string value;
+    if (showsValue) value = std::format(" {}", widgets::formatSliderValue(buf, format, *v));
+    int left = thumb, right = cols - thumb - 1;
+    const int wide = tui::count(tui::textWidth(value));
+    const bool atEnd = right >= left;
+    int& side = atEnd ? right : left;
+    if (wide < side)
+        side -= wide;
+    else
+        value.clear();
+    const float x0Track = a.x + tui::cols(thumb - left);
+    tui::put(dl, x0Track, a.y, ink.mark, tui::repeat("━", left) + "●");
+    tui::put(dl, a.x + tui::cols(thumb + 1), a.y, ink.quiet, tui::repeat("─", right));
+    if (!value.empty() && atEnd)
+        tui::put(dl, a.x + tui::cols(thumb + 1 + right), a.y, ink.fg, value);
+    else if (!value.empty())
+        tui::put(dl, a.x, a.y, ink.fg, value.substr(1) + " ");
     return changed;
 }
 

@@ -195,12 +195,16 @@ calendar picking dates|imlui: app_tests"
     "backend_skin_missing|ok:imlui_add_app(app): BACKENDS tui without its skin: the app will look rough there. \
 Add terminal to its SKINS."
     "error_backends_missing|imlui_add_app(app): no BACKENDS: say what the app is shown in, e.g. BACKENDS gui"
+    "error_tui_without_console|app has the tui backend (BACKENDS) and WIN32_EXECUTABLE"
     "error_backend_unknown|imlui_add_app(app): no backend 'browser'."
     "error_backend_in_features|imlui_add_app(app): 'tui' is what the app is shown in, not a feature: name it in \
 BACKENDS"
     "error_option_without_feature|app: audio formats wav without the audio feature: add audio to its FEATURES"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
+if(NOT WIN32)
+    list(FILTER cmake_skins_cases EXCLUDE REGEX "^error_tui_without_console")
+endif()
 if(CMAKE_CROSSCOMPILING)
     set(cmake_skins_cases "")
 endif()

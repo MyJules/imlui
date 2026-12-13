@@ -36,6 +36,16 @@ else()
 endif()
 set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiAndroidApk.cmake)
 
+# An app for the terminal marked as a Windows program without a console starts, shows nothing and says nothing.
+function(_imlui_check_console target)
+    get_target_property(windowed ${target} WIN32_EXECUTABLE)
+    if(windowed)
+        message(FATAL_ERROR "${target} has the tui backend (BACKENDS) and WIN32_EXECUTABLE: without a console it would "
+                            "start and show nothing. Remove WIN32_EXECUTABLE; imlui_add_app sets it by itself for "
+                            "BACKENDS gui alone.")
+    endif()
+endfunction()
+
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
@@ -155,6 +165,9 @@ function(imlui_add_app target)
                 if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
                     target_link_options(${target} PRIVATE "LINKER:/ENTRY:mainCRTStartup")
                 endif()
+            endif()
+            if("tui" IN_LIST backends) # at the directory's end: the property is set after this call
+                cmake_language(EVAL CODE "cmake_language(DEFER CALL _imlui_check_console [[${target}]])")
             endif()
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
             # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.
