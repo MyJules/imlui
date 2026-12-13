@@ -68,8 +68,8 @@ endif()
 add_library(ext::lua ALIAS imlui_ext_lua)
 
 # ---------------------------------------------------------------- SDL 3.4.20 (`SDL3-static`, see the top of this file)
-# Windowing, input and events (src/wrap/window.cppm), and the GPU API of the SDL_GPU renderer
-# (src/wrap/gpu_backend.cppm). Trimmed to what its CMake build needs: no test/, examples/, docs/, build-scripts/ or IDE
+# Windowing, input and events (src/imlui/features/window/sdl_window.cppm), and the GPU API of the SDL_GPU renderer
+# (src/imlui/features/window/gpu_backend.cppm). Trimmed to what its CMake build needs: no test/, examples/, docs/, build-scripts/ or IDE
 # projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events, GPU
 # (Direct3D 12, Vulkan and Metal, as the platform has them) and the file dialogs (src/wrap/file_dialogs.cppm). The other
 # subsystems (audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off (audio:
@@ -147,13 +147,10 @@ add_library(imlui_ext_imgui STATIC
     ${imgui_dir}/imgui_tables.cpp
     ${imgui_dir}/imgui_widgets.cpp
     ${imgui_dir}/imgui_demo.cpp
-    ${imgui_dir}/backends/imgui_impl_sdl3.cpp
-    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
-    ${imgui_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/imlui_imgui_assert.cpp
 )
 target_include_directories(imlui_ext_imgui PUBLIC
-    "$<BUILD_INTERFACE:${imgui_dir};${imgui_dir}/backends;${CMAKE_CURRENT_SOURCE_DIR}>"
+    "$<BUILD_INTERFACE:${imgui_dir};${CMAKE_CURRENT_SOURCE_DIR}>"
     $<INSTALL_INTERFACE:${ext_include}/imgui>)
 target_compile_definitions(imlui_ext_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
@@ -169,30 +166,43 @@ option(IMLUI_IMGUI_DEMO "Compile Dear ImGui's demo window (the ImGuiDemo element
 if(NOT IMLUI_IMGUI_DEMO)
     target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS)
 endif()
-# Nothing links the system's GL library: imgui_impl_opengl3 loads it at run time (its own loader: opengl32.dll,
-# libGL.so.1, ...) and imlui.platform.opengl_backend asks SDL for the few entry points it calls, so a system without
-# GL dev files (no libGL.so to link, as on a Linux system without libgl-dev) builds too.
-target_link_libraries(imlui_ext_imgui PUBLIC ext::sdl3 ${CMAKE_DL_LIBS})
-if(ANDROID)
-    # OpenGL ES 3.0 instead of desktop OpenGL (src/wrap/opengl_backend.cppm). With IMGUI_IMPL_OPENGL_ES3,
-    # imgui_impl_opengl3 calls the ES 3 functions directly instead of loading them, so it links GLESv3 (by name, from
-    # the NDK's sysroot: there's no FindOpenGL target for it). PUBLIC, so the wrapper, which includes the backend's
-    # header, and an installed package's importers say the same.
-    target_link_libraries(imlui_ext_imgui PUBLIC GLESv3 EGL)
-    target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
-elseif(EMSCRIPTEN)
-    # OpenGL ES 3.0 is WebGL 2 there. Link options every app needs: WebGL 2 only, a heap that grows, and a stack as big
-    # as a desktop thread's (Emscripten's default is 64 KiB; rendering the element tree recurses).
-    target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
-    target_link_options(imlui_ext_imgui INTERFACE
-        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
-endif()
 # The linker dropping the functions nothing reaches (cmake/ImluiSections.cmake), for every program, an app's included:
 # every one links Dear ImGui.
 target_link_options(imlui_ext_imgui INTERFACE ${IMLUI_SECTION_LINK_OPTIONS})
 # Third-party code is not ours to scan for modules.
 set_target_properties(imlui_ext_imgui PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui)
 add_library(ext::imgui ALIAS imlui_ext_imgui)
+
+# ---------------------------------------------------------------- Dear ImGui's backends for a window
+# SDL and the renderers: the window feature's (src/imlui/features/window), so a program that links another backend alone
+# (the terminal) has neither these nor SDL.
+add_library(imlui_ext_imgui_sdl STATIC
+    ${imgui_dir}/backends/imgui_impl_sdl3.cpp
+    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
+    ${imgui_dir}/backends/imgui_impl_sdlgpu3.cpp
+)
+target_include_directories(imlui_ext_imgui_sdl PUBLIC
+    $<BUILD_INTERFACE:${imgui_dir}/backends> $<INSTALL_INTERFACE:${ext_include}/imgui>)
+# Nothing links the system's GL library: imgui_impl_opengl3 loads it at run time (its own loader: opengl32.dll,
+# libGL.so.1, ...) and imlui.platform.opengl_backend asks SDL for the few entry points it calls, so a system without
+# GL dev files (no libGL.so to link, as on a Linux system without libgl-dev) builds too.
+target_link_libraries(imlui_ext_imgui_sdl PUBLIC imlui_ext_imgui ext::sdl3 ${CMAKE_DL_LIBS})
+if(ANDROID)
+    # OpenGL ES 3.0 instead of desktop OpenGL (src/imlui/features/window/opengl_backend.cppm). With IMGUI_IMPL_OPENGL_ES3,
+    # imgui_impl_opengl3 calls the ES 3 functions directly instead of loading them, so it links GLESv3 (by name, from
+    # the NDK's sysroot: there's no FindOpenGL target for it). PUBLIC, so the wrapper, which includes the backend's
+    # header, and an installed package's importers say the same.
+    target_link_libraries(imlui_ext_imgui_sdl PUBLIC GLESv3 EGL)
+    target_compile_definitions(imlui_ext_imgui_sdl PUBLIC IMGUI_IMPL_OPENGL_ES3)
+elseif(EMSCRIPTEN)
+    # OpenGL ES 3.0 is WebGL 2 there. Link options every app needs: WebGL 2 only, a heap that grows, and a stack as big
+    # as a desktop thread's (Emscripten's default is 64 KiB; rendering the element tree recurses).
+    target_compile_definitions(imlui_ext_imgui_sdl PUBLIC IMGUI_IMPL_OPENGL_ES3)
+    target_link_options(imlui_ext_imgui_sdl INTERFACE
+        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+endif()
+set_target_properties(imlui_ext_imgui_sdl PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui_sdl)
+add_library(ext::imgui_sdl ALIAS imlui_ext_imgui_sdl)
 
 # ---------------------------------------------------------------- spdlog 1.15.3
 # Built from its sources as spdlog's own CMakeLists.txt builds its static library with the default options: the

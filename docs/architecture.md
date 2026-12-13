@@ -199,7 +199,7 @@ raw lookups in `shown` while hidden, a container one field read per call.
 `imlui.theme.dpi` holds the monitor **content scale** and the user **zoom**. `dpiScale()` is their product, and
 `dp(v)` converts with it. A monitor or zoom change (`ui.setZoom`, the zoom shortcuts) is applied at the
 start of the next frame by `syncScale()`. If the effective scale changed, `reapplyTheme()` rebuilds the ImGui style
-scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/wrap/window.cppm`.)
+scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/imlui/features/window/sdl_window.cppm`.)
 
 ### Safe area
 
@@ -507,7 +507,7 @@ runs inside `waitEvents()`, never during a frame. So the UI keeps up with the dr
 Vsync is paused from the second frame of a poll until the poll returns, so the frames of a drag don't each wait for a
 vertical blank; a poll that renders one frame (the window shown, a move, a size the app set, another monitor's scale)
 keeps it, as on SDL_GPU each switch of the present mode waits for the GPU and rebuilds the swapchain (its Direct3D 12
-and Vulkan drivers). (Details: `Window::refreshDuringEvents` in `src/wrap/window.cppm`.) The watch acts only on events sent on the window's
+and Vulkan drivers). (Details: `Window::refreshDuringEvents` in `src/imlui/features/window/sdl_window.cppm`.) The watch acts only on events sent on the window's
 own thread, the one that runs the frame loop: on Android SDL sends the window's events (a resize, the surface coming
 back after a pause) from the Java UI thread, and a frame rendered there would race the loop's (with SDL_GPU, two
 threads destroying one Vulkan swapchain). Those events reach the loop through the queue, which also keeps the content
@@ -720,7 +720,7 @@ the window opens, and `Window::setTitleBar(false)` makes `Window::open` create i
 `SDL_WINDOW_RESIZABLE`. On Windows, SDL gives such a window its "borderless windowed" style, which keeps `WS_CAPTION`,
 `WS_THICKFRAME` and `WS_MAXIMIZEBOX`, and answers `WM_NCCALCSIZE` with no non-client area: the OS still snaps, maximizes, minimizes and animates it like a framed window, and the app's frame fills
 it. DWM draws neither shadow nor rounded corners for a window with no frame, so `open` (`styleBorderless` in
-`src/wrap/window.cppm`, the module that already holds the DWM title bar colors; all of it under `_WIN32`) extends the
+`src/imlui/features/window/sdl_window.cppm`, the module that already holds the DWM title bar colors; all of it under `_WIN32`) extends the
 DWM frame 1px into the client area (`DwmExtendFrameIntoClientArea`, which brings the shadow back; the app draws over
 that pixel) and asks for `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (Windows 11; earlier versions fail the call).
 Maximized, Windows sizes a window with a resizable frame to the work area plus its invisible frame on every side

@@ -1,6 +1,6 @@
 // The real input of a UI test run in a window (`--watch`): kept away from the app while a test drives it, and the
 // watch mode's hotkeys taken from it. Part of imlui_testing, which only test executables link; a wrapper of SDL like
-// src/wrap/window.cppm, here because nothing else needs it (CODE_STYLE.md: the tools' own wrappers live with them).
+// src/imlui/features/window/sdl_window.cppm, here because nothing else needs it (CODE_STYLE.md: the tools' own wrappers live with them).
 //
 //   * An SDL event filter (SDL_SetEventFilter, chained to one set before) drops the keyboard's events while it is
 //     installed, keeping the hotkeys (takeWatchHotkey()), and in WatchInputMode::Block also the mouse's, the touch

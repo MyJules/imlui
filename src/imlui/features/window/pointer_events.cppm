@@ -7,21 +7,6 @@
 // touch differently (touch scrolling) leave the pen alone, and a Canvas knows the pen's strokes from the mouse's.
 // SDL also makes a pen into a finger (SDL_PEN_TOUCHID); those fingers aren't passed on, the pen events are.
 //
-// Injected input (native.injectMouse, injectTouch, injectPen: the UI tests, an app's self-test) owns ImGui's mouse
-// until the next real pointer event: what the backend reads of the OS pointer on its own each frame
-// (ImGui_ImplSDL3_UpdateMouseData) is dropped meanwhile (dropOsPointerReadings()). Without that, an injected click
-// depends on where the real pointer is:
-//   * with the app focused and the OS pointer outside its windows, the backend replaces the mouse position by the OS
-//     pointer's (SDL_GetGlobalMouseState), with multi-viewports on or off;
-//   * with multi-viewports on and the OS pointer over no window of the app, the backend reports as hovered the first
-//     viewport without an OS window (its lookup of window id 0 matches a null PlatformHandle): ImGui's implicit
-//     "Debug##Default" window's, which has a viewport of its own when it doesn't fit inside the app window (a window
-//     smaller than about 460 x 460 pixels). ImGui then hit-tests only that viewport's windows, so nothing under the
-//     injected position is hovered and the click never lands. While injected input owns the mouse, ImGui finds the
-//     hovered viewport from the injected position itself (its fallback for backends that can't report it).
-// Real input is unchanged: none of this happens until something is injected, and the first real mouse, pen or finger
-// event of the app's windows ends it.
-//
 // A finger lifted from a touch screen leaves nothing hovered: after the touch mouse's button-up (SDL_TOUCH_MOUSEID),
 // ImGui's mouse goes away (touchMouseLifted(): no position), as a finger that left the screen points at nothing.
 // ImGui takes one change of each kind per frame (its input queue trickles), so the release is still handled where the
@@ -33,8 +18,6 @@ module;
 
 #include <SDL3/SDL.h>
 
-#include <float.h> // FLT_MAX: ImGui's "no mouse position"
-
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiContext::InputEventsQueue: the events the backend just queued
 
@@ -43,32 +26,18 @@ export module imlui.platform.pointer_events;
 import std;
 
 import imlui.input.pointer_input;
+import imlui.platform.injected_pointer;
 
 export namespace imlui::platform {
-
-/// The length of ImGui's input event queue: take it before ImGui_ImplSDL3_ProcessEvent(), for forwardPointerEvent().
-[[nodiscard]] int imguiQueuedEvents();
 
 /// Call after the ImGui backend handled `event`, with imguiQueuedEvents() from before: marks the mouse events it
 /// queued for a pen as the pen's, and hands the pen, finger and pinch events of `window` (the app's main window) to
 /// imlui.input.pointer_input. Returns true for those: input the frame loop wakes up for.
 bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedBefore);
 
-/// A touch screen's finger lifted (the touch mouse's button went up): queues ImGui's mouse away (no position), after
-/// the release, so nothing stays hovered. Native.injectTouch calls it too.
-void touchMouseLifted();
 /// Call before the ImGui backend handles `event`: a touch mouse's press (SDL_TOUCH_MOUSEID) first queues ImGui's
 /// mouse at the press, which touchMouseLifted() took away (SDL sends no motion to the spot it lifted from).
 void touchMousePressed(const SDL_Event& event);
-
-/// Injected input moved ImGui's mouse (native.injectMouse, injectTouch, injectPen): it owns the mouse until the next
-/// real pointer event (see the top of this file).
-void pointerInjected();
-/// Call after ImGui_ImplSDL3_NewFrame(), with imguiQueuedEvents() from before it: while injected input owns the mouse,
-/// drops the mouse positions and the hovered viewport the backend queued from the OS pointer, and lets ImGui find the
-/// hovered viewport from the injected position (clears ImGuiBackendFlags_HasMouseHoveredViewport for this frame; the
-/// backend sets it again at its next NewFrame). Does nothing otherwise.
-void dropOsPointerReadings(int queuedBefore);
 
 } // namespace imlui::platform
 
@@ -103,9 +72,6 @@ void markPen(int from) {
     }
 }
 
-/// Whether injected input owns ImGui's mouse (pointerInjected()). Main thread only, like ImGui.
-bool injected = false;
-
 /// A real pointer event of the app: the mouse's (the backend queued something for it: it is one of the app's windows),
 /// a pen's or a finger's.
 bool isRealPointer(const SDL_Event& event, bool backendQueued) {
@@ -132,23 +98,6 @@ std::optional<pointer::PenAxis> penAxis(SDL_PenAxis axis) {
 }
 
 } // namespace
-
-int imguiQueuedEvents() {
-    const ImGuiContext* g = ImGui::GetCurrentContext();
-    return g ? g->InputEventsQueue.Size : 0;
-}
-
-void pointerInjected() { injected = true; }
-
-void dropOsPointerReadings(int queuedBefore) {
-    ImGuiContext* g = ImGui::GetCurrentContext();
-    if (!injected || !g) return;
-    ImVector<ImGuiInputEvent>& queue = g->InputEventsQueue;
-    for (int i = queue.Size - 1; i >= std::max(0, queuedBefore); --i)
-        if (queue[i].Type == ImGuiInputEventType_MousePos || queue[i].Type == ImGuiInputEventType_MouseViewport)
-            queue.erase(queue.Data + i);
-    g->IO.BackendFlags &= ~ImGuiBackendFlags_HasMouseHoveredViewport;
-}
 
 namespace {
 
@@ -210,11 +159,6 @@ bool forwardPenOrTouch(const SDL_Event& event, SDL_Window* window) {
 
 } // namespace
 
-void touchMouseLifted() {
-    if (!ImGui::GetCurrentContext()) return;
-    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-}
-
 void touchMousePressed(const SDL_Event& event) {
     if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN || event.button.which != SDL_TOUCH_MOUSEID ||
         !ImGui::GetCurrentContext())
@@ -242,7 +186,7 @@ bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedB
         imguiQueuedEvents() > queuedBefore)
         touchMouseLifted();
     const bool forwarded = forwardPenOrTouch(event, window);
-    if (forwarded || isRealPointer(event, imguiQueuedEvents() > queuedBefore)) injected = false; // real input again
+    if (forwarded || isRealPointer(event, imguiQueuedEvents() > queuedBefore)) pointerReleased(); // real input again
     return forwarded;
 }
 

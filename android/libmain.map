@@ -1,6 +1,6 @@
 /* libmain.so's dynamic symbols (imlui_add_app, cmake/ImluiAndroid.cmake): main, which ImluiActivity names to
    SDLActivity, SDL's JNI_OnLoad, which registers SDL's native methods when the library loads, and the native methods
-   of imlui's Java classes (Java_org_imlui_*: ImluiActivity's nativeKeyboardInset, src/wrap/text_input.cppm, and
+   of imlui's Java classes (Java_org_imlui_*: ImluiActivity's nativeKeyboardInset, src/imlui/features/window/text_input.cppm, and
    nativePermissionsResult, src/wrap/permissions.cppm; the features' own, such as
    Java_org_imlui_notifications_ImluiNotifications_nativeNotificationTapped, the notifications feature's
    src/imlui/features/notifications/platform/android.cpp, when linked), which Java finds by name. Everything else is

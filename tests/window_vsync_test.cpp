@@ -1,4 +1,4 @@
-// window_vsync_test.cpp: when platform::Window pauses vsync for the frames it renders from inside an event poll
+// window_vsync_test.cpp: when platform::SdlWindow pauses vsync for the frames it renders from inside an event poll
 // (refreshDuringEvents): only for a live resize, which renders several, not for the single frame of a window shown
 // again. On SDL_GPU each pause switches the present mode twice, and its Direct3D 12 and Vulkan drivers wait for the GPU
 // and rebuild the swapchain for each. Opens a window with SDL_GPU: label `gl`.
@@ -6,11 +6,11 @@
 
 import std;
 
-import imlui.platform.window;
+import imlui.platform.sdl_window;
 import imlui.test.window_events;
 
 using imlui::platform::GraphicsApi;
-using imlui::platform::Window;
+using Window = imlui::platform::SdlWindow;
 using namespace std::chrono_literals;
 
 namespace {

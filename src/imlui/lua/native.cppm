@@ -55,7 +55,7 @@ import imlui.input.pointer_input;
 import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
 import imlui.platform.host_loop;
-import imlui.platform.pointer_events;
+import imlui.platform.injected_pointer;
 import imlui.types.presence;
 import imlui.ui.size_class;
 import imlui.types.transition;
@@ -1353,7 +1353,7 @@ constexpr NativeFn nativeFns[] = {
          io.AddMouseSourceEvent(ImGuiMouseSource_Mouse); // also after a finger or a pen, as the backend tells it
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
-         // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
+         // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.injected_pointer).
          platform::pointerInjected();
          if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
          if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));

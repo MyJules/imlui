@@ -1,4 +1,4 @@
-// Engine: owns the native window, the Lua state and the frame loop.
+// Engine: owns the window (the linked backend's: an OS window or the terminal), the Lua state and the frame loop.
 //
 //  * loads Lua and fonts through Resources: imlui:/imlui.lua (the declarative DSL) and the entry script
 //    (app:/main.lua), which returns the root element (usually an ApplicationWindow)
@@ -149,6 +149,7 @@ public:
     /// Reloads the script before the next frame with every `state {}` at its initial values (Ctrl+Shift+R in a dev
     /// build, the error overlay's "Reload fresh", `ui.reload{ fresh = true }`).
     void requestFreshReload();
+    /// The app's window. Throws std::logic_error in a program that links no backend.
     platform::Window& window();
 
     /// Writes the Lua language-server definitions (LuaLS `---@meta` files) of the registered types and singletons into
@@ -248,7 +249,9 @@ private:
     void checkScreenshotOption();
 
     EngineConfig m_config;
-    platform::Window m_window;
+    /// What the app is shown in: the backend's (EngineConfig::backend). Null in a program that links none.
+    std::unique_ptr<platform::Window> m_window;
+    const platform::Backend* m_backend = nullptr; ///< what made m_window
     TypeRegistry m_types;
     Renderer m_renderer{m_types, stackLayout()};
     ImageCache m_images{m_config.resources}; ///< what Image elements draw; outlives the ImGui context (see ~ImageCache)
@@ -439,6 +442,12 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     registerLinkedFeatureTypes(m_types); // the elements of the features the program links
     startup::mark("element types registered");
     m_renderer.setImages(&m_images);
+    m_backend = linkedBackend(m_config.backend);
+    if (!m_backend && !m_config.backend.empty()) {
+        m_backend = linkedBackend();
+        log::warn("backend '{}' isn't linked in this program (FEATURES {})", m_config.backend, m_config.backend);
+    }
+    if (m_backend) m_window = m_backend->makeWindow();
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };
@@ -455,7 +464,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
                 requestFrame();
             };
         else
-            send = [this, e = *event] { m_window.simulateLifecycle(e); };
+            send = [this, e = *event] { m_window->simulateLifecycle(e); };
         if (seconds > 0.0)
             addMainTimer(seconds, std::move(send)); // a C++ timer: it fires in the background too
         else
@@ -464,10 +473,10 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     };
     // native.injectDeviceLoss: the window starts its renderer again, between frames.
     m_hooks.deviceLoss = [this](int failures) {
-        post([this, failures] { m_window.simulateDeviceLoss(failures); });
+        post([this, failures] { m_window->simulateDeviceLoss(failures); });
     };
     // native.renderer(): nil while the first load runs, the window opening after it with the renderer it asks for.
-    m_hooks.renderer = [this] { return m_window.rendererInfo(); };
+    m_hooks.renderer = [this] { return m_window ? m_window->rendererInfo() : std::nullopt; };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
     m_hooks.args = m_config.scriptArguments;
     // native.screenshot(): the result waits in m_screenshots until the script reads it (screenshotResult).
@@ -507,7 +516,10 @@ void Engine::post(std::function<void()> fn) { imlui::post(std::move(fn)); }
 void Engine::requestQuit() { m_quit = true; }
 void Engine::requestReload() { m_reload = true; }
 void Engine::requestFreshReload() { m_reload = m_reloadFresh = true; }
-platform::Window& Engine::window() { return m_window; }
+platform::Window& Engine::window() {
+    if (!m_window) throw std::logic_error{"imlui: this program links no backend (FEATURES window or terminal)"};
+    return *m_window;
+}
 
 bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
     const std::optional<std::string> prelude = m_config.resources.readText(luaPreludeDefinitions);
@@ -570,10 +582,15 @@ int Engine::run() {
         endSetupWork();
         return 1;
     }
+    if (!m_window) {
+        log::error("this program links no backend to show the app in: add window or terminal to its FEATURES");
+        endSetupWork();
+        return 1;
+    }
     // The window starts hidden: its title and size come from the script.
     platform::Window::Config wc = m_config.window;
     wc.visible = false;
-    if (!m_window.create(wc)) {
+    if (!m_window->create(wc)) {
         log::error("failed to create the window");
         endSetupWork();
         return 1;
@@ -615,42 +632,42 @@ int Engine::run() {
 bool Engine::openWindow() {
     // The graphics device is most of the window's opening time: made in the background while the script loads, when the
     // renderer is fixed already (EngineConfig::renderer); else once the script has said which (below), never by guess.
-    if (m_config.renderer) m_window.prepareRenderer(*m_config.renderer);
+    if (m_config.renderer) m_window->prepareRenderer(*m_config.renderer);
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     m_screenshotTaken = m_screenshotFailed = false;
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
     // runs only inside waitEvents(), outside any frame, so the posted functions and due C++ timers run first, as the
     // loop would (they would stall for as long as the drag lasts otherwise).
-    m_window.setRefreshCallback([this] {
+    m_window->setRefreshCallback([this] {
         runPosted();
         runDueMainTimers();
         renderFrame();
     });
     // A phone's lifecycle (imlui.app.lifecycle): from the event poll, between frames.
-    m_window.setLifecycleCallback([this](Lifecycle event) { onLifecycle(event); });
+    m_window->setLifecycleCallback([this](Lifecycle event) { onLifecycle(event); });
     // The OS's colors: read before the script loads, so a theme that follows them (dark = "system", dynamicColor) has
     // them at once, and again when they change.
-    m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
+    m_window->setSystemThemeCallback([this] { refreshSystemColors(); });
     refreshSystemColors();
-    m_window.setLocaleCallback([this] {
+    m_window->setLocaleCallback([this] {
         refreshDatePreferences();
         refreshSystemLanguages();
     });
     // The images' pixels were on the lost graphics device alone: decoded again. And the whole frame, as a new size.
-    m_window.setRendererResetCallback([this] {
+    m_window->setRendererResetCallback([this] {
         m_images.clear();
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
     });
-    m_images.setMaxTextureSize([this] { return m_window.maxTextureSize(); });
+    m_images.setMaxTextureSize([this] { return m_window->maxTextureSize(); });
     refreshDatePreferences();
     refreshSystemLanguages();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
-    m_window.setContentScaleCallback([](float scale) {
+    m_window->setContentScaleCallback([](float scale) {
         setContentScale(scale);
         requestFramesFor(settleSeconds);
     });
-    setContentScale(m_window.contentScale());
+    setContentScale(m_window->contentScale());
     for (const auto& line : m_config.resources.describe())
         log::info("mount {}", line);
     startup::mark("system colors, locale, content scale");
@@ -659,6 +676,7 @@ bool Engine::openWindow() {
     setMissingIconWarnings(m_config.missingIconWarnings);
     loadIcons(m_config.resources);
     startup::mark("icons");
+    if (!m_backend->design.empty()) setDefaultDesign(std::string{m_backend->design});
     setTheme(defaultTheme());
     applyPendingTheme();
     startup::mark("default theme");
@@ -681,11 +699,11 @@ bool Engine::openWindow() {
     // size, icon) was kept for it.
     const platform::GraphicsApi renderer = m_config.renderer.value_or(m_requestedRenderer);
     // Without the system title bar: the hit test tells the OS where the window's edges and drag areas are.
-    m_window.setTitleBar(m_requestedTitleBar);
-    m_window.setHitTest([this](float x, float y) { return hitTest(x, y); });
+    m_window->setTitleBar(m_requestedTitleBar);
+    m_window->setHitTest([this](float x, float y) { return hitTest(x, y); });
     window_drag::clear();
-    m_window.prepareRenderer(renderer); // the device made while the OS window is created
-    if (!m_window.open(renderer)) {
+    m_window->prepareRenderer(renderer); // the device made while the OS window is created
+    if (!m_window->open(renderer)) {
         log::error("failed to create the window");
         return false;
     }
@@ -694,31 +712,31 @@ bool Engine::openWindow() {
     // frame (resizing inside it would lay it out at two sizes).
     setWindowActionHandler([this](WindowAction action) {
         if (action == WindowAction::Close)
-            m_window.requestClose();
+            m_window->requestClose();
         else
             m_pendingWindowAction = action;
         requestFrame();
     });
     applyPendingWindowSize(); // a script that calls setWindowSize() while loading wins over its root size
-    m_window.center();
-    m_window.keepInWorkArea();
+    m_window->center();
+    m_window->keepInWorkArea();
     // The script's theme now, so the title bar has its colors before the window first shows.
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
     startup::mark("window set up (size, theme, title bar)");
-    if (m_config.window.visible) m_window.show(); // else the host shows it
+    if (m_config.window.visible) m_window->show(); // else the host shows it
     startup::mark("window shown");
     // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to. Noted
     // now: no frame sees the window at that size before it maximizes.
-    m_normalSize = m_window.scaledSize();
+    m_normalSize = m_window->scaledSize();
     m_maximizedBeforeFullscreen = m_openMaximized;
-    if (m_openMaximized) m_window.maximize();
-    if (m_openFullscreen) m_window.setFullscreen(true);
+    if (m_openMaximized) m_window->maximize();
+    if (m_openFullscreen) m_window->setFullscreen(true);
     m_lastCheck = std::chrono::steady_clock::now();
 
     // On-demand rendering: sleep in waitEvents() until input arrives or the next
     // requested frame, Lua timer, C++ main timer or file check is due, and render only then.
-    setFrameWakeHandler([] { platform::Window::postEmptyEvent(); });
+    setFrameWakeHandler([this] { m_window->wake(); });
     // With vsync off, at most the monitor's refresh rate (vsync paces it otherwise): an animation asks for a frame
     // every frame, and nothing else would stop it from rendering as fast as the CPU and GPU go. Kept up to date in
     // the loop: the window may move to a monitor with another rate (refreshRate() is cached until it moves). A benchmark
@@ -726,14 +744,14 @@ bool Engine::openWindow() {
     capFrameRate();
     requestFramesFor(settleSeconds);
     // From here on a post() from any thread wakes the loop. Functions posted before run() are run below, first.
-    setPostWakeHandler([] { platform::Window::postEmptyEvent(); });
+    setPostWakeHandler([this] { m_window->wake(); });
     m_openedAt = std::chrono::steady_clock::now();
     return true;
 }
 
 void Engine::captureScreenshot(std::filesystem::path path, std::function<void(std::string error)> done) {
     // The frame comes from inside present(): encoded and written from a post, after the frame.
-    m_window.captureNextFrame([path = std::move(path), done = std::move(done)](platform::FrameCapture frame) {
+    m_window->captureNextFrame([path = std::move(path), done = std::move(done)](platform::FrameCapture frame) {
         imlui::post([path, done, frame = std::move(frame)] { // the free one: Engine::post needs `this`
             std::string error = frame.error;
             if (error.empty()) {
@@ -774,17 +792,17 @@ void Engine::checkScreenshotOption() {
 
 void Engine::capFrameRate() {
     if (!m_config.window.vsync && m_config.capFrameRate)
-        setMinFrameInterval(1.0 / unsyncedFrameRate(m_window.refreshRate()));
+        setMinFrameInterval(1.0 / unsyncedFrameRate(m_window->refreshRate()));
 }
 
 bool Engine::step() {
-    if (m_window.shouldClose() || m_quit) return false;
+    if (m_window->shouldClose() || m_quit) return false;
     runPosted();
     runDueMainTimers();
     // In the background (a phone's): no frames, file checks, reloads nor image sweeps until the app is back (the
     // frame requests wait for it). Posts and C++ timers still run; the OS's events and the posts wake the loop. On
     // Android, SDL blocks it in the poll anyway until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE).
-    const bool background = m_window.background();
+    const bool background = m_window->background();
     if (!background) {
         checkForChanges();
         if (m_reload) {
@@ -807,7 +825,7 @@ bool Engine::step() {
                                                      stats.imageEntries, mb(stats.imageBytes), stats.imguiTextures));
     }
     double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
-    if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
+    if (m_window->minimized()) wait = std::max(wait, minimizedSeconds);
     if (!m_config.screenshot.empty() && !m_screenshotTaken) // woken for the screenshot's time
         wait = std::min(
             wait,
@@ -821,14 +839,14 @@ bool Engine::step() {
     if (background) wait = std::numeric_limits<double>::infinity();
     wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
     // Again: what ran above (a post, a timer, a reload) may have asked to quit, and nothing would wake the loop for it.
-    if (m_window.shouldClose() || m_quit) return false;
+    if (m_window->shouldClose() || m_quit) return false;
     setLoopAwake(false);
-    const bool input = m_window.waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
+    const bool input = m_window->waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
     setLoopAwake(true);
     if (input) requestFramesFor(settleSeconds);
     runPosted();        // may notify() and so request a frame
     runDueMainTimers(); // likewise (a delay() settling)
-    if (m_window.background()) return true;
+    if (m_window->background()) return true;
     if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
         m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
     if (secondsUntilFrame() <= 0.0) {
@@ -969,13 +987,13 @@ void Engine::shutdown() {
     clearMainTimers();
     clearPosted();
     clearFrameRequests();
-    m_window.setRefreshCallback({});
-    m_window.setContentScaleCallback({});
-    m_window.setLifecycleCallback({});
-    m_window.setSystemThemeCallback({});
-    m_window.setRendererResetCallback({});
+    m_window->setRefreshCallback({});
+    m_window->setContentScaleCallback({});
+    m_window->setLifecycleCallback({});
+    m_window->setSystemThemeCallback({});
+    m_window->setRendererResetCallback({});
     m_images.setMaxTextureSize({});
-    m_window.setHitTest({});
+    m_window->setHitTest({});
     setWindowActionHandler({});
     setWindowState({});
     window_drag::clear();
@@ -984,7 +1002,7 @@ void Engine::shutdown() {
     // decodes them again instead of drawing textures of a context that's gone.
     m_images.clear();
     windows::clear(); // what the closed state's elements released: their windows go with the context
-    m_window.destroy();
+    m_window->destroy();
     m_openedWith.reset();
     m_requestedRenderer = platform::GraphicsApi::Auto;
     m_requestedTitleBar = true;
@@ -1030,7 +1048,7 @@ void Engine::renderFrame() {
     // (a Row, a stack's align, the TopAppBar, a branch the new size class switches on) are a frame late. Such a frame
     // is drawn again before it's shown: a live resize presents one frame per size, which would show each size laid
     // out for the one before. A frame that rendered nothing stale is presented as it is (one pass: the common case).
-    const std::pair<int, int> size = m_window.framebufferSize();
+    const std::pair<int, int> size = m_window->framebufferSize();
     for (int pass = 1;; ++pass) {
         const std::uint64_t stale = layout::staleCount();
         renderPass();
@@ -1038,7 +1056,7 @@ void Engine::renderFrame() {
         if (!changed || pass >= resizePasses || layout::staleCount() == stale) break;
     }
     if (!m_firstFramePresented) startup::mark("first frame built (layout, render)");
-    m_window.present();
+    m_window->present();
     if (!m_firstFramePresented) {
         m_firstFramePresented = true;
         startup::mark("first frame presented");
@@ -1048,10 +1066,10 @@ void Engine::renderFrame() {
     m_presentedScale = dpiScale();
     m_images.collect(); // textures the backend destroyed while drawing this frame
     windows::collect(); // the child windows of elements that died (imlui.runtime.owned_windows)
-    if (!m_renderer.windowTitle().empty()) m_window.setTitle(m_renderer.windowTitle());
+    if (!m_renderer.windowTitle().empty()) m_window->setTitle(m_renderer.windowTitle());
     applyPendingWindowSize();
     // A press on a drag area that came before the hit test knew the point.
-    if (const std::optional<ImVec2> press = window_drag::takePress()) m_window.dragFromPress(press->x, press->y);
+    if (const std::optional<ImVec2> press = window_drag::takePress()) m_window->dragFromPress(press->x, press->y);
     applyPendingWindowAction();
 }
 
@@ -1059,19 +1077,19 @@ void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
     // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
-    if (!m_window.maximized() && !m_window.minimized() && !m_window.fullscreen()) m_normalSize = m_window.scaledSize();
-    if (!m_window.minimized() && !m_window.fullscreen()) m_maximizedBeforeFullscreen = m_window.maximized();
-    setWindowState({.maximized = m_window.fullscreen() ? m_maximizedBeforeFullscreen : m_window.maximized(),
-                    .fullscreen = m_window.fullscreen(),
+    if (!m_window->maximized() && !m_window->minimized() && !m_window->fullscreen()) m_normalSize = m_window->scaledSize();
+    if (!m_window->minimized() && !m_window->fullscreen()) m_maximizedBeforeFullscreen = m_window->maximized();
+    setWindowState({.maximized = m_window->fullscreen() ? m_maximizedBeforeFullscreen : m_window->maximized(),
+                    .fullscreen = m_window->fullscreen(),
                     .normalWidth = m_normalSize.first,
                     .normalHeight = m_normalSize.second,
-                    .focused = m_window.focused(),
-                    .titleBar = m_window.titleBar()});
+                    .focused = m_window->focused(),
+                    .titleBar = m_window->titleBar()});
     // The system bars' and cutout's insets (all 0 on a desktop): the main viewport's work rect keeps out of them.
-    const platform::Window::Insets safe = m_window.safeArea();
+    const platform::Window::Insets safe = m_window->safeArea();
     setPlatformSafeArea({safe.top, safe.right, safe.bottom, safe.left});
     touch::routeWheel(); // the wheel over a row that scrolls only sideways: before ImGui hands it out in NewFrame
-    m_window.beginFrame();
+    m_window->beginFrame();
     // The on-screen keyboard's height for this frame (0 on a desktop): the work rect ends above it too. A new height
     // lays the content out again, and layouts placed by last frame's sizes settle over the next frames.
     const float keyboardBefore = keyboard::inset();
@@ -1098,14 +1116,14 @@ void Engine::renderPass() {
     window_drag::publish();
     const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
     syncTitleBar();
-    m_window.draw(bg.x, bg.y, bg.z);
+    m_window->draw(bg.x, bg.y, bg.z);
 }
 
 void Engine::syncTitleBar() {
     // The OS title bar follows the theme: its window background and text colors (any preset, light or dark).
     const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
     const ImVec4 fg = ImGui::GetStyle().Colors[ImGuiCol_Text];
-    m_window.setTitleBarColors({bg.x, bg.y, bg.z}, {fg.x, fg.y, fg.z});
+    m_window->setTitleBarColors({bg.x, bg.y, bg.z}, {fg.x, fg.y, fg.z});
 }
 
 void Engine::applyPendingWindowSize() {
@@ -1113,8 +1131,8 @@ void Engine::applyPendingWindowSize() {
     if (!size) return;
     const auto [w, h] = *size;
     // dp, scaled by the monitor content scale like the root window's width/height.
-    m_window.setScaledSize(w, h);
-    m_window.keepInWorkArea(); // a "phone preview" toggle must not push the window off-screen
+    m_window->setScaledSize(w, h);
+    m_window->keepInWorkArea(); // a "phone preview" toggle must not push the window off-screen
     requestFramesFor(settleSeconds);
 }
 
@@ -1122,29 +1140,29 @@ void Engine::applyPendingWindowAction() {
     const std::optional<WindowAction> action = std::exchange(m_pendingWindowAction, std::nullopt);
     if (!action) return;
     switch (*action) {
-    case WindowAction::Minimize: m_window.minimize(); break;
-    case WindowAction::Maximize: m_window.maximize(); break;
-    case WindowAction::Restore: m_window.restore(); break;
+    case WindowAction::Minimize: m_window->minimize(); break;
+    case WindowAction::Maximize: m_window->maximize(); break;
+    case WindowAction::Restore: m_window->restore(); break;
     case WindowAction::ToggleMaximize:
-        if (m_window.maximized())
-            m_window.restore();
+        if (m_window->maximized())
+            m_window->restore();
         else
-            m_window.maximize();
+            m_window->maximize();
         break;
-    case WindowAction::EnterFullscreen: m_window.setFullscreen(true); break;
-    case WindowAction::ExitFullscreen: m_window.setFullscreen(false); break;
-    case WindowAction::ToggleFullscreen: m_window.setFullscreen(!m_window.fullscreen()); break;
-    case WindowAction::Close: m_window.requestClose(); break;
+    case WindowAction::EnterFullscreen: m_window->setFullscreen(true); break;
+    case WindowAction::ExitFullscreen: m_window->setFullscreen(false); break;
+    case WindowAction::ToggleFullscreen: m_window->setFullscreen(!m_window->fullscreen()); break;
+    case WindowAction::Close: m_window->requestClose(); break;
     }
     requestFramesFor(settleSeconds);
 }
 
 platform::WindowHit Engine::hitTest(float x, float y) const {
     // Fullscreen: no edges to resize by and no drag areas (a drag would pull the window out of it). The app's own.
-    if (m_window.fullscreen()) return platform::WindowHit::Normal;
-    const auto [w, h] = m_window.size();
+    if (m_window->fullscreen()) return platform::WindowHit::Normal;
+    const auto [w, h] = m_window->size();
     // The band is in screen coordinates like the point: dp times the monitor's content scale (not the zoom).
-    return platform::windowHitTest(x, y, static_cast<float>(w), static_cast<float>(h), m_window.maximized(),
+    return platform::windowHitTest(x, y, static_cast<float>(w), static_cast<float>(h), m_window->maximized(),
                                    std::round(resizeBorder * contentScale()), window_drag::areas());
 }
 
@@ -1435,7 +1453,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     });
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
-    m_window.setViewports(viewports);
+    m_window->setViewports(viewports);
     // Docking is the docking feature's (DockSpace, the dock look, Windows docking where a layout puts them): without
     // it ImGui's docking stays off, so no window docks with ImGui's own look.
     if (docking && !linkedFeature("docking")) {
@@ -1443,7 +1461,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
                            "(imlui_add_app(<target> ... FEATURES docking))");
         docking = false;
     }
-    m_window.setDocking(docking);
+    m_window->setDocking(docking);
     // Read before the window opens (openWindow), which is when it counts: switching renderers takes a new window.
     const std::optional<platform::GraphicsApi> api =
         renderer.empty() ? platform::GraphicsApi::Auto : platform::parseGraphicsApi(renderer);
@@ -1454,13 +1472,13 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     m_requestedRenderer = api.value_or(platform::GraphicsApi::Auto);
     if (m_openedWith && !m_config.renderer && m_requestedRenderer != *m_openedWith)
         log::info("renderer \"{}\" applies when the app starts again (running on {})",
-                  platform::graphicsApiName(m_requestedRenderer), m_window.rendererDescription());
+                  platform::graphicsApiName(m_requestedRenderer), m_window->rendererDescription());
     // How the window first shows (openWindow). A reload doesn't apply them again: the user may have changed it since.
     m_openMaximized = maximized;
     m_openFullscreen = fullscreen;
     // Like the renderer: the OS window is made with or without its title bar.
     m_requestedTitleBar = titleBar;
-    if (m_openedWith && m_requestedTitleBar != m_window.titleBar())
+    if (m_openedWith && m_requestedTitleBar != m_window->titleBar())
         log::info("titleBar = {} applies when the app starts again", m_requestedTitleBar ? "true" : "false");
     // Size is re-applied on hot reload only when the script changed it. A script's size may be anything (math.huge,
     // NaN, 1e12): checked before the cast to int, which is undefined behaviour out of int's range.
@@ -1469,12 +1487,12 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         m_appliedWidth = w;
         m_appliedHeight = h;
         // width/height are dp: scaled by the monitor content scale (not by the user zoom).
-        m_window.setScaledSize(w, h);
-        m_window.keepInWorkArea();
+        m_window->setScaledSize(w, h);
+        m_window->keepInWorkArea();
     }
     // A script that no longer names a title (nor calls ui.setTitle, which HostSettings::reload cleared) shows the
     // configured one again, not the last script's.
-    m_window.setTitle(!title.empty()                      ? title
+    m_window->setTitle(!title.empty()                      ? title
                       : !m_renderer.windowTitle().empty() ? m_renderer.windowTitle()
                                                           : m_config.window.title);
     // Every load sets it again: the file may be what changed. A relative name is the entry script's folder's.
@@ -1501,7 +1519,7 @@ void Engine::applyWindowIcon(const std::string& name) {
         luaui::reportError(std::format("ApplicationWindow: icon \"{}\": {}", name, image.error));
         return;
     }
-    m_window.setIcon(image.rgba, image.width, image.height);
+    m_window->setIcon(image.rgba, image.width, image.height);
     // The linked features' (the notifications' icon): the same image, as the PNG the platforms take; a JPEG none.
     const std::span<const std::byte> data = bytes->bytes();
     constexpr std::array<unsigned char, 8> pngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};

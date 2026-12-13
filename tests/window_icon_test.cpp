@@ -1,4 +1,4 @@
-// window_icon_test.cpp: the native window's icon on Windows (imlui.platform.window_icon, through platform::Window's
+// window_icon_test.cpp: the native window's icon on Windows (imlui.platform.window_icon, through platform::SdlWindow's
 // setIcon). Every script load sets the icon, so it must not leave GDI and USER objects behind (Windows gives a process
 // 10000 of each): SDL_SetWindowIcon leaks 3 GDI objects and 1 USER object a call. Opens a hidden window with a
 // renderer: label `gl`. windows.h counts the objects and reads the icon back.
@@ -12,10 +12,10 @@
 import std;
 
 import imlui;
-import imlui.platform.window;
+import imlui.platform.sdl_window;
 
 using imlui::platform::GraphicsApi;
-using imlui::platform::Window;
+using Window = imlui::platform::SdlWindow;
 
 namespace {
 

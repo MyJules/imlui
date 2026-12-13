@@ -1,10 +1,8 @@
-// Module wrapper around what the OS says about writing dates and times: the order of a numeric date and the 12 or
-// 24-hour clock (SDL_GetDateTimeLocalePreferences, which reads the user's settings on Windows, Android and macOS, and
-// the C locale on Linux), and the first day of the week, which SDL doesn't have: the user's setting on Windows,
-// elsewhere the custom of the country in the preferred locale (SDL_GetPreferredLocales).
+// How the user writes dates and times: the order of a numeric date and the 12 or 24-hour clock
+// (imlui.platform.os_services), and the first day of the week: the user's setting on Windows, elsewhere the custom of the
+// country in the preferred locale.
 module;
 
-#include <SDL3/SDL.h>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -15,18 +13,11 @@ export module imlui.platform.date_preferences;
 
 import std;
 
+export import imlui.platform.os_services;
+
 export namespace imlui::platform {
 
-/// The user's preferences; unset: the OS doesn't say.
-struct DatePreferences {
-    std::optional<int> firstWeekday; ///< 0: Sunday
-    /// The order of a numeric date.
-    enum class Order { YearMonthDay, DayMonthYear, MonthDayYear };
-    std::optional<Order> order;
-    std::optional<bool> hour24;
-};
-
-/// Reads them now. SDL says it may be slow: call it when they may have changed, not every frame.
+/// Reads them now. It may be slow: call it when they may have changed, not every frame.
 [[nodiscard]] DatePreferences readDatePreferences();
 
 /// The first day of the week (0: Sunday) where the ISO 3166 country `country` ("US") begins it on another day than
@@ -50,13 +41,11 @@ std::optional<int> firstWeekday() {
         monday0 < 7)
         return static_cast<int>(monday0 + 1) % 7;
 #endif
-    int count = 0;
-    SDL_Locale** locales = SDL_GetPreferredLocales(&count);
-    if (!locales) return std::nullopt;
+    // Tags: "en-US".
     std::optional<int> day;
-    for (int i = 0; i < count && !day; ++i)
-        if (locales[i]->country) day = firstWeekdayOf(locales[i]->country);
-    SDL_free(locales);
+    for (const std::string& tag : osLanguages())
+        if (const std::size_t dash = tag.rfind('-'); !day && dash != std::string::npos)
+            day = firstWeekdayOf(std::string_view{tag}.substr(dash + 1));
     return day;
 }
 
@@ -74,15 +63,7 @@ int firstWeekdayOf(std::string_view country) {
 }
 
 DatePreferences readDatePreferences() {
-    DatePreferences p;
-    SDL_DateFormat date{};
-    SDL_TimeFormat time{};
-    if (SDL_GetDateTimeLocalePreferences(&date, &time)) {
-        p.order = date == SDL_DATE_FORMAT_YYYYMMDD   ? DatePreferences::Order::YearMonthDay
-                  : date == SDL_DATE_FORMAT_DDMMYYYY ? DatePreferences::Order::DayMonthYear
-                                                     : DatePreferences::Order::MonthDayYear;
-        p.hour24 = time == SDL_TIME_FORMAT_24HR;
-    }
+    DatePreferences p = osDates();
     p.firstWeekday = firstWeekday();
     return p;
 }

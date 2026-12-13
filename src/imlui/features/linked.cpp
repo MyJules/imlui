@@ -5,6 +5,7 @@ module imlui.features.linked;
 
 import std;
 
+import imlui.platform.window;
 import imlui.resources;
 import imlui.resources.package;
 import imlui.theme.theme;
@@ -15,6 +16,12 @@ namespace imlui {
 const LinkedFeature* linkedFeature(std::string_view name) {
     for (const LinkedFeature& f : linkedFeatures())
         if (f.name == name) return &f;
+    return nullptr;
+}
+
+const platform::Backend* linkedBackend(std::string_view name) {
+    for (const platform::Backend& b : linkedBackends())
+        if (name.empty() || b.name == name) return &b;
     return nullptr;
 }
 
