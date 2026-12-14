@@ -100,7 +100,8 @@ endif()
 # adds a generated source (imlui::declarePermissions, before main), which main.lua checks: the names declared work, the
 # others raise; `notifications` is the notifications feature's, so FEATURES names it (the installed feature, with its
 # permission and Lua names as imluiAddons.cmake declares them). `audio` with AUDIO_FORMATS wav: the program's generated
-# formats unit against the installed feature's module. `filedialogs`: with its part for gui, the system's dialogs. PWA and BACKGROUND only matter in a web build.
+# formats unit against the installed feature's module. `filedialogs`: with its part for gui, the system's dialogs.
+# PWA and BACKGROUND only matter in a web build.
 imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png
               BACKENDS gui SKINS material fluent
               FEATURES notifications audio filedialogs AUDIO_FORMATS wav PERMISSIONS camera notifications PWA

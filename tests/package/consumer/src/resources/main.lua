@@ -27,11 +27,13 @@ local ok, err = pcall(permission, "contacts")
 assert(not ok and tostring(err):find("isn't declared", 1, true), "permission('contacts'): " .. tostring(err))
 local request = requestPermission("notifications")
 assert(request.state == "done", "requestPermission('notifications') is " .. tostring(request.state))
--- FEATURES notifications audio: the installed features are linked, their functions are their own (not the "isn't
--- linked" stubs).
-assert(table.concat(features(), ",") == "notifications,audio", "features() is " .. table.concat(features(), ","))
+-- FEATURES notifications audio filedialogs: the installed features are linked, their functions are their own (not
+-- the "isn't linked" stubs).
+assert(table.concat(features(), ",") == "notifications,audio,filedialogs",
+    "features() is " .. table.concat(features(), ","))
 assert(type(playSound) == "function", "the audio feature's playSound is missing")
 assert(type(notify) == "function" and type(cancelNotification) == "function", "the notifications' functions are missing")
+assert(type(pickFile) == "function" and type(readFile) == "function", "the file dialogs' functions are missing")
 
 return ApplicationWindow {
     title = "imlui consumer", width = 320, height = 200,
