@@ -38,7 +38,7 @@ TEST(TranslationScanTest, TheFilePickersTextsAreImluisOwn) {
         return std::string{std::istreambuf_iterator<char>{in}, {}};
     };
     const std::string picker = read("resources/imlui/_features/filedialogs/picker.lua");
-    const std::string folders = read("folders.cppm");
+    const std::string folders = read("backends/tui/folders.cppm");
     std::set<std::string, std::less<>> used;
     for (const TranslationUse& use : translationUses(picker)) {
         if (use.text.empty()) continue; // a message of folders.cppm's
