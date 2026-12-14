@@ -195,7 +195,8 @@ local function open(request)
     local function goUp()
         if not pending and current.places then return end
         local from = pending and pending.path or current.path
-        local parent = parentOf(from)
+        local parent = current.parent -- known: no wait for a slow disk
+        if pending or current.error then parent = parentOf(from) end
         if parent then load(parent, nameOf(from)) else showPlaces(from) end
     end
 
@@ -362,7 +363,8 @@ local function open(request)
         local soon = now - clicked.at <= DOUBLE_CLICK
         -- The second click of a double click whose first one opened a folder: not for what is there now.
         if pending or soon and clicked.opened then return end
-        local again, was = soon and clicked.row == row, cursor == index
+        local was = clicked.row == row and cursor == index -- not the row it opened with, which nobody clicked
+        local again = soon and clicked.row == row
         clicked = { row = row, at = now }
         moveTo(index)
         if isFile(row) and kind == "files" then
