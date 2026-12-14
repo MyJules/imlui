@@ -2865,7 +2865,8 @@ one the program links and knows no other. The core itself has no SDL.
 How the terminal's parts work together, a frame at a time:
 
 1. `TerminalWindow` waits for the terminal's bytes (`Screen::read`), which `InputParser` makes keys, text, mouse and
-   paste events of; `sendToImGui` gives them to ImGui.
+   paste events of. `EventQueue` gives them to ImGui (`sendToImGui`): characters read together one by one, each a key,
+   the next once the app had the last one and the focus it may have asked for.
 2. The app draws as always, with the `terminal` skin: every text style in the cell font (`ImFontLoader`: a glyph is one
    or two cells wide), everything laid out on cell edges, lines and marks as characters.
 3. `drawCells` reads ImGui's draw data into a `Grid`: a quad of the font's is a character, found by its place in the
@@ -3485,7 +3486,7 @@ A [backend](#backends) (namespace `imlui::terminal`), on desktops only.
 | `imlui.features.tui.cell_font` | `useCellFonts`: an `ImFontLoader` whose every glyph is one or two cells wide, for every face |
 | `imlui.features.tui.cell_renderer` | `drawCells`: ImGui's draw data into a `Grid` |
 | `imlui.features.tui.screen` | `Screen`: the terminal itself (raw mode, size, reading, `present`, given back however the process ends), `encodeFrame` |
-| `imlui.features.tui.input` | `InputParser` (the terminal's bytes into events), `TimedInput` (the same on the clock: a lone ESC is the Escape key once 20 ms passed without another byte), `sendToImGui` |
+| `imlui.features.tui.input` | `InputParser` (the terminal's bytes into events), `TimedInput` (the same on the clock: a lone ESC is the Escape key once 20 ms passed without another byte), `sendToImGui`, `EventQueue` (what was typed in one burst key by key, a long one as a paste) |
 | `imlui.features.tui.window` | `TerminalWindow`, the Engine's window; `watchTerminal`, who is asked about its input (`CharacterScreen::watch`) |
 | `imlui.features.tui.linked` | The entry, `imlui::terminal::linkedBackend`, with its `characterScreen` for the UI tests |
 

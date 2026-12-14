@@ -4,6 +4,7 @@ export module imlui.features.tui.input;
 import std;
 import imgui;
 import imlui.platform.injected_pointer;
+import imlui.runtime.focus_request;
 import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
@@ -21,6 +22,7 @@ struct KeyEvent {
 /// Text typed or pasted, UTF-8.
 struct TextEvent {
     std::string text;
+    bool pasted = false; ///< never keys
     bool operator==(const TextEvent&) const = default;
 };
 enum class MouseKind { Move, Press, Release, Wheel };
@@ -69,13 +71,38 @@ private:
     Time m_quietSince; ///< the last byte, or the last flush() since
 };
 
-/// Queues `e` for ImGui: a key as a press and its release, the mouse at its cell's center. ImGui spreads what
-/// contradicts itself (a press and its release) over the next frames, so the app must draw until inputQueued() is
-/// false, and some more to show the result.
+/// Queues `e` for ImGui: a key as a press and its release (a text of one character too, unless pasted), the mouse at
+/// its cell's center. ImGui spreads what contradicts itself (a press and its release) over the next frames, so the app
+/// must draw until inputQueued() is false, and some more to show the result.
 void sendToImGui(const Event& e);
 
 /// Whether ImGui still has events for its next frames.
 [[nodiscard]] bool inputQueued();
+
+/// The events on their way to ImGui. Characters typed faster than they are read come in one TextEvent, and are typed
+/// here one after the other: each is a key (it may be a shortcut), and the next one waits until the app has had it, as
+/// it may go elsewhere (`/` focuses a search field, what follows is typed there).
+class EventQueue {
+public:
+    using Time = TimedInput::Time;
+    /// More characters than this at once are text only, as a paste: a terminal without bracketed pastes sends one so,
+    /// and its letters mustn't run the app's shortcuts. It is half a second of a held key (some 30 a second), more than
+    /// a fast typist's lead on a slow app or connection.
+    static constexpr std::size_t maxTyped = 16;
+
+    /// Events read together, at `now`.
+    void add(std::vector<Event> events, Time now);
+    /// Gives ImGui what it is ready for. Before every frame.
+    void send();
+    /// Whether the app must draw frames for what is left, here or in ImGui.
+    [[nodiscard]] bool waiting() const { return !m_events.empty() || inputQueued(); }
+
+private:
+    std::deque<Event> m_events;
+    bool m_typed = false;    ///< the last one sent was a character typed
+    std::size_t m_burst = 0; ///< how many characters came without a pause so far
+    Time m_last;             ///< the last add()
+};
 
 } // namespace imlui::terminal
 
@@ -399,7 +426,7 @@ std::string pastedText(std::string_view bytes) {
 }
 
 void addPaste(std::vector<Event>& events, std::string_view bytes) {
-    if (std::string text = pastedText(bytes); !text.empty()) events.emplace_back(TextEvent{std::move(text)});
+    if (std::string text = pastedText(bytes); !text.empty()) events.emplace_back(TextEvent{std::move(text), true});
 }
 
 void setMods(ImGuiIO& io, const Mods& mods) {
@@ -416,9 +443,9 @@ void sendKey(ImGuiIO& io, const KeyEvent& e) {
 }
 
 void sendText(ImGuiIO& io, const TextEvent& e) {
-    // One character is a key typed: a space ticks a checkbox, a letter may be a shortcut. More are a paste or a burst,
-    // which the keys would only slow down (ImGui would take a frame a character).
-    const KeyEvent key = e.text.size() == 1 ? typingKey(e.text[0]) : KeyEvent{};
+    // One character is a key typed: a space ticks a checkbox, a letter may be a shortcut. More are a paste
+    // (EventQueue).
+    const KeyEvent key = e.text.size() == 1 && !e.pasted ? typingKey(e.text[0]) : KeyEvent{};
     setMods(io, key.mods); // also ends what a mouse report said is held: with Ctrl down, ImGui types nothing
     if (key.key != ImGuiKey::ImGuiKey_None) io.AddKeyEvent(key.key, true);
     io.AddInputCharactersUTF8(e.text.c_str());
@@ -526,5 +553,51 @@ void sendToImGui(const Event& e) {
 }
 
 bool inputQueued() { return imlui::platform::imguiQueuedEvents() > 0; }
+
+namespace {
+
+/// The typed text of `e`; nullptr: another event, or a paste.
+const std::string* typedText(const Event& e) {
+    const auto* text = std::get_if<TextEvent>(&e);
+    return text && !text->pasted ? &text->text : nullptr;
+}
+
+} // namespace
+
+void EventQueue::add(std::vector<Event> events, Time now) {
+    if (events.empty()) return;
+    // A paste may come in pieces, and in short lines: all that came without a pause counts.
+    if (now - m_last >= TimedInput::quiet) m_burst = 0;
+    m_last = now;
+    for (const Event& e : events)
+        if (const std::string* text = typedText(e))
+            m_burst +=
+                static_cast<std::size_t>(std::ranges::count_if(*text, [](char c) { return (c & 0xC0) != 0x80; }));
+    for (Event& e : events) {
+        const std::string* text = typedText(e);
+        if (!text) {
+            m_events.push_back(std::move(e));
+        } else if (m_burst > maxTyped) {
+            m_events.emplace_back(TextEvent{*text, true});
+        } else {
+            for (std::string_view rest = *text; !rest.empty();) {
+                const std::size_t length = std::max<std::size_t>(1, utf8Start(rest).length);
+                m_events.emplace_back(TextEvent{std::string{rest.substr(0, length)}});
+                rest.remove_prefix(length);
+            }
+        }
+    }
+}
+
+void EventQueue::send() {
+    while (!m_events.empty()) {
+        const bool typed = typedText(m_events.front()) != nullptr;
+        // The focus a key asked for lands a frame or two later.
+        if ((typed || m_typed) && (inputQueued() || focus::searching())) return;
+        sendToImGui(m_events.front());
+        m_events.pop_front();
+        m_typed = typed;
+    }
+}
 
 } // namespace imlui::terminal

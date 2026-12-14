@@ -57,6 +57,7 @@ private:
     std::mutex m_wakeMutex; ///< wake() against destroy(), which ends the screen
     std::unique_ptr<Screen> m_screen;
     TimedInput m_input;
+    EventQueue m_events;
     Grid m_grid{80, 24};                 ///< the app's picture
     std::pair<int, int> m_cells{80, 24}; ///< the terminal's size
     std::chrono::steady_clock::time_point m_lastFrame = std::chrono::steady_clock::now();
@@ -239,7 +240,7 @@ bool TerminalWindow::waitEvents(double seconds) {
     if (!m_screen) return false;
     // Keys wait for their frames (a press and its release are two): those run at once, and draw() leaves most of them
     // out. Paced as the others, a held key's repeats would pile up and go on after it is let go.
-    const bool queued = inputQueued();
+    const bool queued = m_events.waiting();
     const auto paced = duration_cast<milliseconds>(m_presented + frameInterval - steady_clock::now());
     milliseconds wait = std::max(paced, milliseconds::zero());
     if (queued)
@@ -252,11 +253,12 @@ bool TerminalWindow::waitEvents(double seconds) {
     bool input = queued;
     try {
         const std::string bytes = m_screen->read(wait);
-        for (const Event& event : m_input.take(bytes, steady_clock::now())) {
-            if (!reachesApp(event)) continue;
-            sendToImGui(event);
-            input = true;
-        }
+        const auto now = steady_clock::now();
+        std::vector<Event> events = m_input.take(bytes, now);
+        std::erase_if(events, [](const Event& event) { return !reachesApp(event); });
+        input = input || !events.empty();
+        m_events.add(std::move(events), now);
+        m_events.send();
     } catch (const std::exception& e) { // its window closed
         imlui::log::warn("terminal: {}", e.what());
         m_shouldClose = true;
@@ -292,7 +294,7 @@ void TerminalWindow::draw(float r, float g, float b) {
     if (!watched && unclaimedInterrupt()) m_shouldClose = true;
     if (watched && watched->drawn) watched->drawn();
     // The terminal gets no more pictures than its pace while more input waits; the one after the last event is drawn.
-    m_drawn = !inputQueued() || std::chrono::steady_clock::now() - m_presented >= frameInterval;
+    m_drawn = !m_events.waiting() || std::chrono::steady_clock::now() - m_presented >= frameInterval;
     if (m_drawn) {
         const auto [w, h] = size();
         const int columns = w / static_cast<int>(cellWidth), rows = h / static_cast<int>(cellHeight);

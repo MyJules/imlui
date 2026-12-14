@@ -603,8 +603,8 @@ protected:
     }
 
     void send(std::string_view bytes) {
-        for (const Event& e : m_parser.feed(bytes))
-            sendToImGui(e);
+        m_now += pause;
+        m_events.add(m_parser.feed(bytes), m_now);
     }
     /// Draws until ImGui worked the queue off. Returns the keys it saw pressed, with the modifiers of that frame.
     std::string settle() {
@@ -617,8 +617,9 @@ protected:
                     std::views::transform([](int k) { return static_cast<ImGuiKey>(k); });
         std::string seen;
         for (int i = 0, after = 0; i < 200 && after < 3; ++i) {
+            m_events.send();
             m_frame.renderFrame("root");
-            if (!inputQueued()) ++after;
+            if (!m_events.waiting()) ++after;
             const ImGuiIO& io = ImGui::GetIO();
             for (const ImGuiKey k : keys)
                 if (ImGui::IsKeyPressed(k, false))
@@ -637,6 +638,9 @@ protected:
     std::function<void()> m_inFrame; ///< called inside every frame
     imlui::testing::HeadlessFrame m_frame;
     InputParser m_parser;
+    EventQueue m_events;
+    EventQueue::Time m_now;
+    std::chrono::milliseconds pause{100}; ///< before each send()
 };
 
 TEST_F(SendToImGui, KeysArePressedOnceWithTheirModifiers) {
@@ -675,6 +679,59 @@ TEST_F(SendToImGui, ClickTypeAndEdit) {
     send("\x1b[200~ pasted\x1b[201~");
     settle();
     EXPECT_EQ(m_frame.run("expect('new pasted', s.name)"), "");
+}
+
+// What one read brings: each character is a key, in turn.
+TEST_F(SendToImGui, ABurstIsTypedKeyByKey) {
+    ASSERT_EQ(m_frame.run(R"(
+        keys = ""
+        shortcut("J", function() keys = keys .. "j" end)
+        shortcut("Shift+G", function() keys = keys .. "G" end)
+        shortcut("Enter", function() keys = keys .. "!" end)
+        shortcut("Slash", function() ui.ids.name:focus() end)
+    )"),
+              "");
+    settle(); // a shortcut works from the next frame on
+    send("jj");
+    EXPECT_EQ(settle(), "J; J; ");
+    send("jGj\rj");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjjGj!j', keys)"), "");
+    // A shortcut moves the focus: what follows is typed there, and not a character twice or lost.
+    send("j/cjÃ© x");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjjGj!jj', keys); expect('cjÃ© x', s.name)"), "");
+    send("jjæ¼¢"
+         "??\x7fJJ");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('cjÃ© xjjæ¼¢?JJ', s.name); expect('jjjGj!jj', keys)"), "");
+}
+
+TEST_F(SendToImGui, APasteIsNoKeys) {
+    ASSERT_EQ(m_frame.run(R"(keys = 0; shortcut("J", function() keys = keys + 1 end))"), "");
+    send("\x1b[200~j\x1b[201~\x1b[200~jjj\x1b[201~");
+    EXPECT_EQ(settle(), "");
+    // Without the brackets: more at once than anyone types.
+    send(std::string(EventQueue::maxTyped + 1, 'j'));
+    EXPECT_EQ(settle(), "");
+    // Its end in a read of its own, and short lines.
+    pause = std::chrono::milliseconds{1};
+    send("jj");
+    EXPECT_EQ(settle(), "");
+    pause = std::chrono::milliseconds{100};
+    send("jjjjjj\rjjjjjj\rjjjjjj");
+    EXPECT_EQ(settle(), "Enter; Enter; ");
+    EXPECT_EQ(m_frame.run("expect(0, keys)"), "");
+    // Typing again.
+    send(std::string(EventQueue::maxTyped, 'j'));
+    settle();
+    EXPECT_EQ(m_frame.run("expect(16, keys)"), "");
+    // All of it is text in a field.
+    clickField();
+    send("\x1b[200~j\x1b[201~" + std::string(40, 'x'));
+    send("yz");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('j' .. ('x'):rep(40) .. 'yz', s.name)"), "");
 }
 
 TEST_F(SendToImGui, TabAndSpaceReachTheOtherControls) {
@@ -843,8 +900,8 @@ TEST(ScreenInAConsole, TheAppDoesntZoom) {
     EXPECT_TRUE(console.waitForOutput("ZOOM100%")) << testing::PrintToString(console.output());
 }
 
-// A held key repeats faster than the terminal is drawn. Its repeats don't pile up and go on after it is let go, and none
-// is lost: each is two frames (the press, the release), which don't wait for each other.
+// A held key repeats faster than the terminal is drawn. Its repeats don't pile up and go on after it is let go, and
+// none is lost: each is two frames (the press, the release), which don't wait for each other.
 TEST(ScreenInAConsole, AHeldKeysRepeatsDontPileUp) {
     const ScriptFile script{R"(
         local s = state { count = 0 }
@@ -910,8 +967,9 @@ TEST(ScreenInAConsole, TheAppEndsWithItsFilePickerOpen) {
                              script.folder()));
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("Open a file")) << testing::PrintToString(console.output());
-    ASSERT_TRUE(console.waitForOutput("main.lua")) << testing::PrintToString(console.output()); // read in the background
-    console.type("\x18"); // Ctrl+X, the app's
+    ASSERT_TRUE(console.waitForOutput("main.lua"))
+        << testing::PrintToString(console.output()); // read in the background
+    console.type("\x18");                            // Ctrl+X, the app's
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 
@@ -979,8 +1037,9 @@ TEST(WatchedInAConsole, ReportsWhenTheScreenIsGivenBack) {
     const std::string output = console.output();
     EXPECT_EQ(output.substr(0, output.find(screenGivenBack)).find("[ RUN"), std::string::npos);
     std::size_t at = 0;
-    for (const std::string_view line : {"[ RUN      ] app_test.lua::the form greets", "[       OK ] app_test.lua::the form",
-                                        "[ RUN      ] screen_test.lua::a snapshot", "6 UI tests ran.", "] 6 tests."}) {
+    for (const std::string_view line :
+         {"[ RUN      ] app_test.lua::the form greets", "[       OK ] app_test.lua::the form",
+          "[ RUN      ] screen_test.lua::a snapshot", "6 UI tests ran.", "] 6 tests."}) {
         at = report.find(line, at);
         ASSERT_NE(at, std::string::npos) << line << "\n" << report;
     }
@@ -991,7 +1050,7 @@ TEST(WatchedInAConsole, StepsWhenToldAndTheAppGetsNoneOfThePersonsInput) {
     ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
     EXPECT_FALSE(console.waitForOutput("FIRST", std::chrono::milliseconds{700}));
     ASSERT_TRUE(typeUntil(console, " ", "FIRST")) << testing::PrintToString(console.output());
-    console.type("xyz\x1b[200~pasted\x1b[201~\t");       // the field has the focus
+    console.type("xyz\x1b[200~pasted\x1b[201~\t");           // the field has the focus
     console.type("\x1b[<0;5;30M\x1b[<0;5;30m\x1b[<65;5;5M"); // and the mouse
     EXPECT_FALSE(console.waitForExit(std::chrono::milliseconds{500}).has_value());
     EXPECT_EQ(enterUntilExit(console), 0u) << reportOf(console, " ran.");
