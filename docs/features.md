@@ -13,7 +13,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
 | [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
 | [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB (all four formats) | all | — |
-| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
+| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 103 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
 | [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
