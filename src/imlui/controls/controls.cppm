@@ -141,6 +141,9 @@ struct TextFieldOptions {
     /// The value was set from elsewhere: shown even while the field is being edited, which otherwise keeps its own
     /// text (and writes it back as an edit on every frame).
     FieldReload reload = FieldReload::None;
+    /// A single line whose text doesn't fit: its end shows while it isn't edited, not its start (a path). The terminal
+    /// skin's alone.
+    bool showEnd = false;
 };
 
 /// An arrow key, by its direction.

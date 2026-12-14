@@ -121,7 +121,8 @@ TEST_F(TerminalDemo, TypesGreetsAndAsksBeforeItResets) {
 terminal::App appOf(const std::string& name, std::string_view content) {
     const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / ("imlui_terminal_" + name);
     std::filesystem::create_directories(folder);
-    std::ofstream{folder / "main.lua"} << "return ApplicationWindow { padding = 0, scrollable = false, " << content << " }";
+    std::ofstream{folder / "main.lua"} << "return ApplicationWindow { padding = 0, scrollable = false, " << content
+                                       << " }";
     return terminal::App{folder, 40, 6};
 }
 std::string shownBy(terminal::App& app) {
@@ -137,6 +138,23 @@ TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
     EXPECT_TRUE(shownBy(app).starts_with("━━━━●──────────── 20")) << shownBy(app);
     terminal::play(app, "End"); // the value goes to the longer side; the thumb stays where it was
     EXPECT_TRUE(shownBy(app).starts_with("100 ━━━━━━━━━━━━━━━●")) << shownBy(app);
+}
+
+// `__showEnd` (the file picker's path): the end of a text too long for the field, all of it while it is edited.
+TEST(TerminalTextField, ShowsTheEndOfALongText) {
+    terminal::App app =
+        appOf("long_text", R"(TextField { id = "f", width = 96, text = "/home/ada/pictures", __showEnd = true })");
+    EXPECT_TRUE(shownBy(app).starts_with("▌…/pictures")) << shownBy(app);
+    terminal::play(app, "Tab Home");
+    EXPECT_TRUE(shownBy(app).starts_with("▌/home/ada")) << shownBy(app);
+}
+
+TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
+    terminal::App app =
+        appOf("dropdown", R"(ComboBox { width = 96, model = { "one", "two", "three" }, currentIndex = 2 })");
+    EXPECT_TRUE(shownBy(app).starts_with("▌two")) << shownBy(app);
+    terminal::play(app, "Tab Enter Down Enter");
+    EXPECT_TRUE(shownBy(app).contains("three")) << shownBy(app);
 }
 
 TEST(TerminalImage, ShowsItsAltOrNothing) {

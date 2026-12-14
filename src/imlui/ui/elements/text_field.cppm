@@ -203,6 +203,7 @@ void TextField::render(Frame& frame) {
     o.field = m_field;
     o.keyboard = m_keyboard;
     o.arrowKeys = m_arrowKeys;
+    o.showEnd = frame.node().has("__showEnd"); // internal: the file picker's path
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
     // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the

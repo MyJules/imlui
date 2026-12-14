@@ -502,6 +502,10 @@ TextFieldResult TerminalSkin::textField(const char* id, std::string& value, cons
         const tui::InputStyle style{ink, o.multiline};
         widgets::textFieldInput(st, value, o, {o.multiline ? room : tui::inputWidth(room), f.boxH}, o.placeholder, res);
     }
+    if (o.showEnd && !st.active && tui::textWidth(value) > room) {
+        tui::fill(dl, {inputX, a.y}, {inputX + room, b.y}, ink.bg);
+        tui::put(dl, inputX, a.y, ink.fg, tui::fitEnd(value, room));
+    }
     tui::FieldFocus focus = st.active ? tui::FieldFocus::Editing : tui::FieldFocus::None;
     if (!st.active && widgets::focusVisible()) {
         // The arrows reached it, and it isn't typed in yet: as any element's focus, over its text.
@@ -627,7 +631,10 @@ bool TerminalSkin::dropdown(const char* id, const std::vector<std::string>& item
                 *current = i;
                 changed = true;
             }
-            if (i == *current && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY();
+            if (i == *current && ImGui::IsWindowAppearing()) {
+                ImGui::SetItemDefaultFocus(); // the arrows go on from it
+                ImGui::SetScrollHereY();
+            }
             ImGui::PopID();
         }
         endAnchoredMenu();

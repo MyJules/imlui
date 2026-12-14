@@ -30,6 +30,8 @@ inline constexpr TextStyle plain = TextStyle::BodyMedium, bold = TextStyle::Titl
 [[nodiscard]] ImVec2 snap(ImVec2 p);
 /// A text's width, whole columns whatever the font (the cell font's is exact already).
 [[nodiscard]] float textWidth(std::string_view s, TextStyle style = plain);
+/// `s`, or the end of it that is at most `w` wide, after an ellipsis.
+[[nodiscard]] std::string fitEnd(std::string_view s, float w);
 /// A width as an element asks for it (layout::itemWidth()), in whole columns.
 [[nodiscard]] float itemWidth(float requested, float natural);
 /// Where something `w` wide starts, centered in `room`, on a column.
@@ -137,6 +139,16 @@ float rows(float h) { return std::max(1.0f, std::ceil(h / cellH - 0.01f)) * cell
 ImVec2 snap(ImVec2 p) { return {std::floor(p.x / cellW + 0.5f) * cellW, std::floor(p.y / cellH + 0.5f) * cellH}; }
 float textWidth(std::string_view s, TextStyle style) {
     return s.empty() ? 0.0f : std::ceil(draw::measure(style, s).x / cellW - 0.01f) * cellW;
+}
+std::string fitEnd(std::string_view s, float w) {
+    if (textWidth(s) <= w) return std::string{s};
+    while (!s.empty() && textWidth(s) > w - cellW) {
+        std::size_t next = 1; // a whole character goes
+        while (next < s.size() && (static_cast<unsigned char>(s[next]) & 0xC0) == 0x80)
+            ++next;
+        s.remove_prefix(next);
+    }
+    return "…" + std::string{s};
 }
 float itemWidth(float requested, float natural) { return fit(layout::itemWidth(requested, natural)); }
 float center(float room, float w) { return cols(count(std::max(0.0f, room - w)) / 2); }
