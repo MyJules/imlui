@@ -190,6 +190,8 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
         if (asked || o.reload == FieldReload::SelectAll) edited->ReloadUserBufAndSelectAll();
         else reloadKeepingCaret(*edited, value);
     } else if (clickFocus || nextFocus || (asked && !inert)) {
+        // ImGui brings the caret back in the field edited last. Asked for, the field starts with its text selected.
+        if (asked && edited && !o.multiline) edited->ID = 0;
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);
     }

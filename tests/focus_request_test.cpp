@@ -83,6 +83,22 @@ TEST_P(FocusRequestTest, SwitchesSlidersAndSpinBoxes) {
     run("assert(s.n == 42, s.n)");
 }
 
+// Also when it is the field edited last, whose caret ImGui would bring back.
+TEST_P(FocusRequestTest, ATextFieldIsEditedWithItsTextSelected) {
+    run(R"(
+        s = state { text = "old" }
+        root = Column { TextField { id = "field", text = bind(s, "text") }, B "a" })");
+    frames();
+    for (const std::string_view typed : {"one", "two", "three"}) {
+        run("field:focus()");
+        frames();
+        run(std::format(R"(ui.native.injectText("{}"))", typed));
+        frames();
+        press("Enter");
+        run(std::format(R"(assert(s.text == "{}", s.text))", typed));
+    }
+}
+
 TEST_P(FocusRequestTest, AContainerGivesItToItsFirstControl) {
     run(R"(
         root = Column {
