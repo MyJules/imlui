@@ -39,6 +39,7 @@ import imlui.types.render_host;
 import imlui.ui.context_menu;
 import imlui.ui.drag_drop;
 import imlui.ui.key_pane;
+import imlui.runtime.tab_focus;
 import imlui.runtime.touch_scroll;
 import imlui.ui.pointer_props;
 import imlui.ui.scroll_link;
@@ -191,7 +192,7 @@ public:
     void attachMenu(const luaui::Node& node, bool clicked, const lua::Key& prop) override;
 
     /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
-    /// preview over everything and the end of a drop (imlui.ui.drag_drop). Nothing without one.
+    /// preview over everything and the end of a drop (imlui.ui.drag_drop); and where a Tab goes (imlui.runtime.tab_focus).
     void finishFrame(lua::State* state);
 
 private:
@@ -390,6 +391,7 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
 
 void Renderer::finishFrame(lua::State* state) {
     if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
+    tab_focus::finishFrame();
 }
 
 bool Renderer::render(lua::State* state, int idx) {
@@ -401,6 +403,7 @@ bool Renderer::render(lua::State* state, int idx) {
         return false;
     }
     if (depth() == 0) {
+        tab_focus::beginFrame();
         presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
         if (m_pointer.heldKey() != 0) m_pointer.releaseUnseenPress(state);
         if (m_dragDrop.active()) m_dragDrop.beginFrame(state);

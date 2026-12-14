@@ -1,6 +1,7 @@
 // Keyboard navigation through the skins: under Material and under Fluent, Tab reaches the controls and Space or Enter
 // activates them (widgets::navButton), and a focused Slider steps with the arrow keys, PageUp/PageDown and Home/End
-// (widgets::sliderKeys) while Up/Down still move the focus on.
+// (widgets::sliderKeys) while Up/Down still move the focus on. Tab always lands on a control: after an Escape, and when
+// the control with the focus is gone (imlui.runtime.tab_focus).
 #include <gtest/gtest.h>
 
 import std;
@@ -31,6 +32,25 @@ protected:
         run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
         m_h.renderFrames("root", 4);
     }
+
+    void shiftTab() {
+        run(R"(ui.native.injectKey("Tab", true, false, true); ui.native.injectKey("Tab", false))");
+        m_h.renderFrames("root", 4);
+    }
+    /// Enter presses the button `name`, "" for none (hit() in `buttons`).
+    void expectFocus(std::string_view name) {
+        run("hits = ''");
+        press("Enter");
+        check(std::format("assert(hits == '{}', 'on ' .. hits .. ', not {}')", name, name));
+    }
+    /// hit(name, props): a button that notes its name in `hits`.
+    static constexpr std::string_view buttons = R"(
+        function hit(name, props)
+            props = props or {}
+            props.text, props.onClicked = name, function() hits = hits .. name end
+            return Button(props)
+        end
+    )";
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
@@ -107,6 +127,109 @@ TEST_P(KeyboardNavTest, DisabledSliderIgnoresKeys) {
     press("End");
     check(R"(assert(s.v == 5, tostring(s.v)))");
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Escape drops the focus: Enter presses nothing. Tab and Shift+Tab go on from where it was.
+TEST_P(KeyboardNavTest, TabAfterEscapeGoesOnFromWhereTheFocusWas) {
+    run(buttons);
+    run(R"(root = Column { hit "a", hit "b", hit "c" })");
+    m_h.renderFrames("root", 2);
+    press("Escape");
+    press("Tab");
+    expectFocus("a");
+    press("Tab");
+    press("Escape");
+    expectFocus("");
+    press("Tab");
+    expectFocus("c");
+    press("Escape");
+    press("Escape");
+    shiftTab();
+    expectFocus("b");
+}
+
+// The control with the focus is gone, hidden or disabled: Tab starts at the first one, Shift+Tab at the last.
+TEST_P(KeyboardNavTest, TabWhenTheFocusedControlIsGone) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> ways{{
+        {"a hidden one", "hit('c', { visible = function() return s.on end })"},
+        {"a disabled one", "hit('c', { enabled = function() return s.on end })"},
+        {"a removed row", "Repeater { model = function() return s.on and { 1 } or {} end, "
+                          "delegate = function() return hit 'c' end }"},
+        {"a view switched", "If { condition = function() return s.on end, Column { hit 'c' }, "
+                            "otherwise = Column { hit 'e' } }"},
+    }};
+    for (const auto& [what, control] : ways) {
+        SCOPED_TRACE(what);
+        for (const bool forward : {true, false}) {
+            run(buttons);
+            run(std::format(R"(
+                s = state {{ on = true }}
+                root = Column {{ hit "a", hit "b", {}, hit "d" }})",
+                            control));
+            m_h.renderFrames("root", 2);
+            press("UpArrow"); // any focus the last one left
+            press("Tab");
+            run("hits = ''");
+            for (int i = 0; i < 4; ++i) { // to "c"
+                press("Enter");
+                if (m_h.run("assert(hits:sub(-1) == 'c')").empty()) break;
+                press("Tab");
+            }
+            expectFocus("c");
+            run("s.on = false");
+            m_h.renderFrames("root", 2);
+            expectFocus("");
+            if (forward)
+                press("Tab");
+            else
+                shiftTab();
+            expectFocus(forward ? "a" : "d");
+            press("Tab");
+            expectFocus(forward ? "b" : "a"); // and goes on
+        }
+    }
+}
+
+// A scrolling view the focus went into has no control left: Tab goes on after it, in the window around it.
+TEST_P(KeyboardNavTest, TabOutOfAViewWithoutControls) {
+    run(buttons);
+    run(R"(
+        s = state { on = true }
+        root = Column {
+            hit "a",
+            ScrollView { height = 80, hit("b", { id = "inside", visible = function() return s.on end }), Text { "Nothing" } },
+            hit "c",
+        })");
+    m_h.renderFrames("root", 2);
+    run("ui.ids.inside:focus()");
+    m_h.renderFrames("root", 4);
+    expectFocus("b");
+    run("s.on = false");
+    m_h.renderFrames("root", 2);
+    press("Tab");
+    run("hits = ''");
+    press("Enter");
+    check("assert(hits == 'a' or hits == 'c', hits)");
+}
+
+// After a hot reload the elements are new ones.
+TEST_P(KeyboardNavTest, TabAfterAReload) {
+    const std::string script = std::string{buttons} + R"(
+        theme { design = ")" + GetParam() +
+                               R"(" }
+        hits = ""
+        root = ApplicationWindow { hit "a", hit "b", hit "c" })";
+    ASSERT_EQ(m_h.reload(script), "");
+    m_h.renderFrames("root", 4);
+    press("Tab");
+    press("Tab");
+    expectFocus("b");
+    ASSERT_EQ(m_h.reload(script), "");
+    m_h.renderFrames("root", 4);
+    press("Tab");
+    expectFocus("a");
+    press("Tab");
+    expectFocus("b");
 }
 
 INSTANTIATE_TEST_SUITE_P(Skins, KeyboardNavTest, ::testing::Values("material", "fluent"),

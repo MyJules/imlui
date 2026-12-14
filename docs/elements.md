@@ -2064,7 +2064,8 @@ Every clickable control (these, and `ListItem`, `Section`, `NavigationItem`, `Ta
 segments, `ComboBox`, `ColorPicker`, a snackbar's action) takes part in keyboard navigation under every design: Tab
 and the arrow keys move the focus to it, Space or Enter activates it (the same signal as a click), and while the
 focus came from the keyboard it shows its design's focus indicator (Material's `secondary` ring, Fluent's focus
-rectangle).
+rectangle). Escape, where it has nothing to close, drops the focus, and Tab goes on from where it was. When the control
+with the focus is gone, hidden or disabled, Tab starts again at the window's first control, Shift+Tab at its last.
 
 ### Button
 

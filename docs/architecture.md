@@ -2228,6 +2228,10 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
 
 - Every skin's clickable controls are `widgets::navButton`s (`fluent::invisibleButton` is the same). Tab and the arrow
   keys reach them, Space or Enter activates them.
+- Tab always lands on a control (`imlui.runtime.tab_focus`, run by the `Renderer` around the tree). ImGui's Tab counts
+  from the item with the focus, so without one (`NavId` 0 after an Escape, or of an item that isn't submitted any more or
+  is disabled) it went nowhere. Before the tree, a Tab without a `NavId` gets the window's last one, and one in a child
+  window with no item left moves to the window around it; after it, a Tab that found nothing is made ImGui's first Tab.
 - Each draws its own focus indicator while `focusVisible()` (keyboard focus, not after a click): Material's
   `md::focusRing` (M3's focus indicator), Fluent's `drawFocusRect`.
 - Inputs that are ImGui items of their own (`InputText`, menu `Selectable`s) keep ImGui's nav cursor in the theme's
@@ -3248,6 +3252,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.context_key` | The ImGui context's key: `contextKey()` (a number no other context of the process has, before or after it; 0 without a context), `forgetContext(ctx)` (before destroying a context that may not have run a frame; one that did forgets its key in its ImGui shutdown hook). What every store kept outside the context compares (the layout cache, the animated values, `enter`/`exit` states, transitions, memos, Back, the keyboard's reveal, the safe area's keyboard part, docking): a new context is often allocated where a destroyed one was, so its address doesn't tell them apart |
 | `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
 | `imlui.runtime.focus_request` | The keyboard focus a script asked for (namespace `imlui::focus`, see *Keyboard navigation*): `request`, `forget`, `pending`; `begin`, `inner`, `end` around a render; `take` for a control that takes it itself; `searching` (no culling meanwhile) |
+| `imlui.runtime.tab_focus` | Tab without a focused control (see *Keyboard navigation*): `beginFrame`, `finishFrame`, around the tree |
 | `imlui.runtime.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler; the pending timed requests are the cache registry's `frame.requests` (a cap of 64) |
 | `imlui.runtime.main_timers` | C++ main-thread timers: `addMainTimer(seconds, fn)` / `removeMainTimer(id)` on the app clock, no Lua state needed; the engine's loop runs the due ones (`runDueMainTimers`, outside a frame) and sleeps at most until the next (`secondsUntilMainTimer`); `clearMainTimers` drops them at shutdown. What `delay()` uses |
 | `imlui.runtime.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted` (also drops what the dropped functions' destructors post, such as a promise's cancel: a `thread_local` flag makes a `post` from inside the drop destroy its function at once), `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |

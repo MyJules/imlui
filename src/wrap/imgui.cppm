@@ -238,6 +238,7 @@ export using ::ImGuiDockNodeFlags_NoResizeX; // a splitter that doesn't move sho
 export using ::ImGuiDockNodeFlags_NoResizeY;
 export using ::ImGuiDir;
 export using ::ImGuiDir_None;
+export using ::ImGuiScrollFlags;
 export using ::ImGuiDir_Left;
 export using ::ImGuiDir_Right;
 export using ::ImGuiDir_Up;
@@ -389,7 +390,9 @@ export using ::ImGuiTabBarFlags_FittingPolicyScroll;
 export using ::ImGuiTabItemFlags_Button;
 export using ::ImGuiWindowDockStyleCol_UnsavedMarker;
 // the dock look's per-frame pass and the colors it swaps in while ImGui updates floating dock nodes (NewFrame)
+export using ::ImGuiNavMoveFlags;
 export using ::ImGuiNavMoveFlags_IsTabbing;
+export using ::ImGuiNavMoveFlags_FocusApi;
 export using ::ImGuiNavMoveFlags_NoSetNavCursorVisible;
 export using ::ImGuiContextHook;
 export using ::ImGuiContextHookType;
@@ -735,6 +738,7 @@ using ImGui::SetHoveredID;
 using ImGui::ItemHoverable;
 using ImGui::SetFocusID;
 using ImGui::NavMoveRequestCancel;
+using ImGui::NavMoveRequestSubmit;
 using ImGui::ScrollToRect;
 using ImGui::SetMouseCursor;
 using ImGui::SetClipboardText;
