@@ -129,3 +129,11 @@ foreach(pattern SDL_ ImGui_ImplSDL SdlWindow showFileDialog)
                      -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_both_demo.map -DPATTERNS=${pattern}
                      -P ${PROJECT_SOURCE_DIR}/tests/link_map_check.cmake)
 endforeach()
+
+# An app with docked windows, through its own UI tests.
+add_executable(imlui_dock_ui_tests dock/ui_tests.cpp)
+imlui_set_warnings(imlui_dock_ui_tests)
+imlui_set_hardening(imlui_dock_ui_tests)
+imlui_add_resources(imlui_dock_ui_tests dock/resources.lua NAME dock_demo)
+imlui_add_resources(imlui_dock_ui_tests dock/tests/resources.lua NAME dock_ui_tests)
+imlui_add_ui_tests(imlui_dock_ui_tests SKINS terminal BACKENDS tui FEATURES docking LUA_DEFINITIONS NONE)

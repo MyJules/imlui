@@ -37,6 +37,7 @@ import imlui.app.engine;
 import imlui.log;
 import imlui.lua.design_table;
 import imlui.lua.errors;
+import imlui.lua.node;
 import imlui.features.linked;
 import imlui.platform.graphics_api;
 import imlui.platform.process;
@@ -846,6 +847,13 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         return fail("loading " + m_config.entry + ": " + error);
     {
         const lua::Type root = h.pushName(rootName);
+        // As the Engine does before the app's first frame; without the feature, what uses the docking tells.
+        if (root == lua::Type::Table && linkedFeature("docking"))
+            luaui::protectedCall(h.state(), "the root window's docking", [&] {
+                h.pushName(rootName);
+                if (luaui::Node{h.state(), -1}.boolean("docking", false))
+                    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+            });
         lua::pop(h.state());
         if (root != lua::Type::Table)
             return fail(m_config.entry + ": the script must return a root element, e.g. `return ApplicationWindow "
