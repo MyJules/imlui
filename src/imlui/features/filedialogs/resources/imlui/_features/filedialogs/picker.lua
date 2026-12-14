@@ -136,7 +136,11 @@ local function open(request)
         list:positionViewAtIndex(math.max(cursor, 1), "contain")
     end
 
+    -- The folder shown, or the one on its way; nil for the places.
+    local function folderNow() return pending and pending.path or current.path end
+
     local function moveTo(row)
+        s.path, s.pathError = folderNow() or "", "" -- the list counts again, not a path typed and left
         if #rows == 0 then return end
         cursor = math.max(1, math.min(#rows, row))
         changed()
@@ -154,8 +158,9 @@ local function open(request)
     end
 
     local function show(folder, select)
+        -- Not over a path typed while it was read.
+        if not pending or s.path == pending.path then s.path, s.pathError = folder.path or "", "" end
         pending, current, cursor = nil, folder, 0
-        s.path, s.pathError = folder.path or "", ""
         typedText = ""
         rebuild(select or "")
     end
@@ -211,9 +216,9 @@ local function open(request)
         s.marked = #order
     end
 
-    local function acceptSave()
-        if not current.path or pending or s.name == "" then return end
-        local path, is = native.resolvePath(current.path, s.name)
+    local function acceptSave(inFolder)
+        if not inFolder or s.name == "" then return end
+        local path, is = native.resolvePath(inFolder, s.name)
         if path == nil then
             s.nameError = tr(tostring(is))
         elseif is == "folder" then
@@ -225,7 +230,7 @@ local function open(request)
             cancelReplace:focus()
         else
             -- Nothing there yet: what a save wants, in a folder that is there.
-            local folder = parentOf(path)
+            local folder = parentOf(path) or path -- itself: a drive that isn't there
             local _, around = native.resolvePath(folder, ".")
             if around == "folder" and s.name:find(NAME .. "$") then
                 answer(path)
@@ -247,30 +252,12 @@ local function open(request)
             load(join(current.path, row.name))
         elseif kind == "save" then
             s.name, s.nameError = row.name, ""
-            acceptSave()
+            acceptSave(current.path)
         elseif kind == "files" then
             answer(#order > 0 and order or { join(current.path, row.name) })
         else
             answer(join(current.path, row.name))
         end
-    end
-
-    -- The button, and whether it can be pressed. Of a folder: the one whose contents show, whatever the cursor is on.
-    local function accept()
-        if kind == "save" then
-            acceptSave()
-        elseif kind == "folder" then
-            answer(current.path)
-        elseif #order > 0 then
-            answer(order)
-        else
-            activate(rows[cursor])
-        end
-    end
-    local function canAccept()
-        if kind == "save" then return current.path ~= nil and not pending and s.name ~= "" end
-        if kind == "folder" then return current.path ~= nil and not pending and not current.error end
-        return s.marked > 0 or not pending and rows[cursor] ~= nil
     end
 
     -- A path typed into the field at the top.
@@ -280,7 +267,7 @@ local function open(request)
             list:focus()
             return
         end
-        local path, is = native.resolvePath(current.path or native.startFolder(), text)
+        local path, is = native.resolvePath(folderNow() or native.startFolder(), text)
         if path == nil then
             s.pathError = tr(tostring(is))
         elseif is == "folder" then
@@ -298,6 +285,33 @@ local function open(request)
             answer(kind == "files" and { path } or path)
         end
         if s.pathError ~= "" then pathField:focus() end
+    end
+
+    -- The button (and Enter in the name), and whether it can be pressed. Of a folder: the one whose contents show,
+    -- whatever the cursor is on. A path typed without Enter counts: never an answer from another folder than it says.
+    local function pathWaits() return s.path ~= (folderNow() or "") end
+    local function accept()
+        local folder = folderNow()
+        if pathWaits() then
+            local path, is = native.resolvePath(folder or native.startFolder(), s.path)
+            if is ~= "folder" or kind ~= "save" and kind ~= "folder" then return goTo(s.path) end
+            folder = path
+        end
+        if kind == "save" then
+            acceptSave(folder)
+        elseif kind == "folder" then
+            answer(folder)
+        elseif #order > 0 then
+            answer(order)
+        else
+            activate(rows[cursor])
+        end
+    end
+    local function canAccept()
+        if kind == "save" then return s.name ~= "" and (folderNow() ~= nil or pathWaits()) end
+        if pathWaits() then return true end
+        if kind == "folder" then return current.path ~= nil and not pending and not current.error end
+        return s.marked > 0 or not pending and rows[cursor] ~= nil
     end
 
     -------------------------------------------------------------------------------
@@ -425,7 +439,7 @@ local function open(request)
         text = ui.bind(s, "name"), width = "fill",
         error = function() return s.nameError ~= "" end, supportingText = function() return s.nameError end,
         onTextChanged = function() s.nameError = "" end,
-        onAccepted = acceptSave,
+        onAccepted = accept,
     }
 
     local filterNames = {}

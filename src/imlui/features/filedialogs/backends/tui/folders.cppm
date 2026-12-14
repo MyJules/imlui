@@ -376,7 +376,8 @@ std::expected<fs::path, std::string> expanded(const fs::path& folder, std::strin
     const bool drive = typed.size() >= 2 && typed[1] == ':' &&
                        ((typed[0] >= 'A' && typed[0] <= 'Z') || (typed[0] >= 'a' && typed[0] <= 'z'));
     // To Windows "D:x" is in the folder a command line last had on D:, which nobody sees here: from the drive's root.
-    if (drive) return fs::path{typed.substr(0, 2)} / LR"(\)" / toPath(typed.substr(2)).value_or(fs::path{});
+    // In one piece, as `/` would take the rest of "D:\\x" (a path from source code) for a network one.
+    if (drive) return toPath(std::format(R"({}\{})", typed.substr(0, 2), typed.substr(2))).value_or(fs::path{});
 #endif
     return folder / toPath(typed).value_or(fs::path{});
 }
@@ -497,6 +498,10 @@ std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, st
     if (!base || !base->is_absolute()) return std::unexpected{std::string{noFolder}};
     const std::optional<fs::path> name = toPath(typed);
     if (!name) return std::unexpected{std::string{"This is not a path"}};
+    // Nothing is above a root, also a network share's.
+    if (typed == ".." && isRoot(normalized(*base)))
+        return ResolvedPath{.path = toText(normalized(*base)).value_or(std::string{}),
+                            .kind = ResolvedPath::Kind::Folder};
     // A name from the folder's list, whatever it looks like.
     if (!typed.empty() && typed != "." && typed != ".." && std::ranges::none_of(typed, isSeparator)) {
         const fs::path itself = normalized(*base / *name);

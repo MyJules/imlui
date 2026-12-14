@@ -97,3 +97,40 @@ test("a file's path isn't a folder", function(t)
     t:frames(2)
     expect(t:screen()):contains("That is a file")
 end)
+
+test("a drive that isn't there is told", function(t)
+    if package.config:sub(1, 1) ~= "\\" then return end
+    local used = {}
+    for _, place in ipairs(native.folderPlaces()) do used[place.name] = true end
+    local drive
+    for letter in ("QRSTUVWXYZ"):gmatch(".") do
+        if not used[letter .. ":"] then drive = letter .. ":" break end
+    end
+    if not drive then return end
+    t:click("saveAs")
+    at(t, "albums/")
+    steps.fill(t, name, drive)
+    t:press("Enter")
+    t:frames(2)
+    expect(t:screen()):contains("There is no folder " .. drive)
+    expect(s.answer):eq("asking")
+end)
+
+test("a path typed without Enter counts for the button and the name", function(t)
+    local path = { type = "TextField", index = 1 }
+    t:click("openFolder")
+    at(t, "albums/")
+    steps.fill(t, path, "docs")
+    t:click(button "Choose")
+    steps.answered(t, "docs")
+    t:click("saveAs")
+    at(t, "albums/")
+    steps.fill(t, path, "nowhere")
+    t:click(button "Save")
+    t:frames(2)
+    expect(t:screen()):contains("There is nothing at nowhere")
+    steps.fill(t, path, "docs")
+    steps.fill(t, name, "new")
+    t:press("Enter")
+    steps.answered(t, "docs/new")
+end)

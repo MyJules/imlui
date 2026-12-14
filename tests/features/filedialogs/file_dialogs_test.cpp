@@ -536,6 +536,8 @@ TEST(FolderListingTest, WhatATypedPathMeans) {
     EXPECT_EQ(filedialogs::resolvePath(folder, "c:").value().path, "c:\\");
     EXPECT_EQ(filedialogs::resolvePath(folder, "c:x").value().path, "c:\\x");
     EXPECT_EQ(filedialogs::resolvePath("C:\\x", "\\y").value().path, "C:\\y");
+    EXPECT_EQ(filedialogs::resolvePath(folder, R"(c:\\x\\y)").value().path, R"(c:\x\y)"); // from source code
+    EXPECT_EQ(filedialogs::resolvePath(R"(\\localhost\share)", "..").value().path, R"(\\localhost\share)");
     EXPECT_EQ(filedialogs::resolvePath(folder, "a?b").error(), "A name can't have ? in it");
     EXPECT_FALSE(filedialogs::resolvePath(folder, "ab:c"));
     EXPECT_FALSE(filedialogs::resolvePath(folder, "a\nb"));
