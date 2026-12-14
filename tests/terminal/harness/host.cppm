@@ -3,6 +3,7 @@ export module imlui.tests.terminal.host;
 
 import std;
 import imgui;
+import imlui.features.linked;
 import imlui.resources;
 import imlui.runtime.main_thread;
 import imlui.testing.headless_frame;
@@ -62,6 +63,8 @@ imlui::testing::HeadlessFrame::Options hostOptions(int columns, int rows, Grid& 
 App::App(const std::filesystem::path& folder, int columns, int rows)
     : m_grid{columns, rows}, m_frame{hostOptions(columns, rows, m_grid)} {
     useCellFonts();
+    // On where the program has the docking: there is no window for ApplicationWindow { docking = true } to tell.
+    if (linkedFeature("docking")) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     m_frame.renderer().setCharacters(true);
     m_frame.registerType<imlui::testing::WatchOverlay>("UiTestOverlay"); // what the UI tests' --watch draws
     imlui::setDefaultDesign(std::string{linkedBackend.design}); // as the Engine does with the backend it starts

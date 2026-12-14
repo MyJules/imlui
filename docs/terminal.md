@@ -106,6 +106,32 @@ The optional features' controls have a look of their own here, with the keyboard
 - A [ColorPicker](elements.md#colorpicker) opens a track each for the hue, the saturation and the value (`H`, `S`, `V`;
   `A` is the opacity), moved with Left and Right, Page Up and Page Down (a tenth), Home and End, and the hex box.
 
+## Docking
+
+With [`FEATURES docking`](features.md#docking) and `ApplicationWindow { docking = true, padding = 0 }`, a
+[DockSpace](elements.md#dockspace) splits the terminal into areas: a row of tabs each, and lines between them. Every area
+is a whole number of characters, whatever the terminal's size. The selected tab is a block, in the accent color where
+the keyboard focus is.
+
+The mouse does what it does in a window: click a tab, drag the line between two areas, drag a tab to another area (the
+blocks that appear are where it can go) or out of them all, where it floats.
+
+The keyboard has no keys of its own for it. Bind the ones you like:
+
+```lua
+local dock = DockSpace { layout = { split = "left", ratio = 0.25, "files", "editor" } }
+
+for side, key in pairs { left = "LeftArrow", right = "RightArrow", up = "UpArrow", down = "DownArrow" } do
+    shortcut("Alt+" .. key, function() dock:focusArea(side) end)
+    shortcut("Alt+Shift+" .. key, function() dock:moveWindow(side) end)
+    shortcut("Ctrl+Alt+" .. key, function() dock:resizeArea(side) end)
+end
+shortcut("F6", function() dock:selectTab("next") end)
+```
+
+Tab stays inside the area that has the focus, so an app needs `focusArea` at least. `resizeArea` moves a border by two
+columns or one row. A DockSpace's smallest area is four columns and one row.
+
 ## File dialogs
 
 A terminal has no file dialogs, so with [`FEATURES filedialogs`](features.md#filedialogs) imlui shows its own for

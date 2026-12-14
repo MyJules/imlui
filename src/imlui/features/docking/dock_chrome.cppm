@@ -41,9 +41,39 @@ inline constexpr std::array<ImGuiCol, 13> hostColors{
     ImGuiCol_ResizeGripHovered, ImGuiCol_ResizeGripActive, ImGuiCol_WindowBg,         ImGuiCol_TabSelected,
     ImGuiCol_TabDimmedSelected, ImGuiCol_DockingEmptyBg,   ImGuiCol_NavCursor,        ImGuiCol_ButtonHovered,
     ImGuiCol_ButtonActive};
-/// Pushes hostColors transparent and TabBarBorderSize 0: around ImGui::DockSpace(). popHostStyle() after it.
+/// Pushes hostColors transparent, TabBarBorderSize 0 and the look's gap: around ImGui::DockSpace(). popHostStyle()
+/// after it.
 void pushHostStyle();
 void popHostStyle();
+/// The gap between two areas, pixels.
+[[nodiscard]] float gap();
+
+/// While it lives, ImGui gives every area under `root` (which is `size` large) a whole number of the look's cells. The
+/// shares ImGui keeps stay as they were, so areas don't drift while the window is resized step by step. Around the
+/// update of `root`; does nothing for a look without cells.
+class CellFit {
+public:
+    CellFit(ImGuiID root, ImVec2 size);
+    ~CellFit();
+    CellFit(const CellFit&) = delete;
+    CellFit& operator=(const CellFit&) = delete;
+
+private:
+    struct Split {
+        ImGuiID first = 0, second = 0;
+        int axis = 0;
+        std::array<float, 2> kept{}, given{};
+    };
+    void fit(ImGuiDockNode& node, ImVec2 size);
+
+    ImVec2 m_cell;
+    float m_gap = 0;
+    std::vector<Split> m_splits;
+};
+
+/// Moves the docked window `window` into the area `target`, as a tab, or with a `side`, beside what is there: at the
+/// start of the next frame, so that it never floats in between.
+void moveWindow(ImGuiID window, ImGuiID target, ImGuiDir side);
 
 /// What the pass draws for an area (a visible leaf dock node) on this frame, pixels.
 struct AreaLook {
@@ -84,8 +114,14 @@ constexpr float hoverDelay = 0.04f;
 struct State {
     std::vector<ImGuiID> custom; ///< the windows whose tabs ImGui draws transparent on this frame (set on the last)
     std::array<ImVec4, hostColors.size()> saved{}; ///< the style's host colors while NewFrame has them transparent
-    float savedTabBarBorder = 0;
+    float savedTabBarBorder = 0, savedGap = 0;
     bool swapped = false;
+    struct Move {
+        ImGuiID window = 0, target = 0;
+        ImGuiDir side = ImGuiDir_None;
+    };
+    std::vector<Move> moves;                    ///< moveWindow()'s, for the next frame
+    std::vector<std::unique_ptr<CellFit>> fits; ///< the floating groups', while NewFrame updates them
 };
 
 State* stateOf(ImGuiContext* ctx) {
@@ -94,6 +130,38 @@ State* stateOf(ImGuiContext* ctx) {
         if (hook.Owner == hookOwner && hook.Type == ImGuiContextHookType_EndFramePre)
             return static_cast<State*>(hook.UserData);
     return nullptr;
+}
+
+float& along(ImVec2& v, int axis) { return axis == 0 ? v.x : v.y; }
+
+/// moveWindow()'s move, between two frames.
+void carryOut(ImGuiContext& g, const State::Move& move) {
+    const ImGuiDockNode* target = ImGui::DockBuilderGetNode(move.target);
+    ImGuiWindow* window = ImGui::FindWindowByID(move.window);
+    if (!target || !window || !window->DockNode) return;
+    // The area the window leaves may go, and the target then takes another node's place: found again by a window in it.
+    const ImGuiDockNode* root = target;
+    while (root->ParentNode)
+        root = root->ParentNode;
+    const ImGuiID space = root->ID;
+    const ImGuiWindow* stays = nullptr;
+    for (const ImGuiWindow* w : target->Windows)
+        if (w != window) stays = w;
+    imgui::undockWindow(move.window);
+    ImGuiDockNode* node = stays ? stays->DockNode : ImGui::DockBuilderGetNode(move.target);
+    if (!node) node = ImGui::DockBuilderGetCentralNode(space);
+    if (node) ImGui::DockContextQueueDock(&g, nullptr, node, window, move.side, 0.5f, false);
+}
+
+/// A window dragged out of its area by its tab, often smaller than the area was: brought under the mouse when that is
+/// beside it. ImGui docks a window only while it is held by its title bar.
+void holdMovingWindow(ImGuiContext& g) {
+    if (!g.MovingWindow || g.MovingWindow->DockNode) return;
+    const ImGuiWindow& window = *g.MovingWindow->RootWindowDockTree;
+    if (g.ActiveIdClickOffset.x < window.SizeFull.x) return;
+    const float cell = std::max(1.0f, docking::dockLook().chrome().cell.x);
+    const float beside = g.ActiveIdClickOffset.x - window.SizeFull.x * 0.5f;
+    g.ActiveIdClickOffset.x -= std::ceil(beside / cell) * cell;
 }
 
 ImRect clipped(ImRect r, const ImRect& clip) {
@@ -129,6 +197,7 @@ struct Pass {
     const State& last;
     ImDrawList* dl = nullptr;
     ImRect clip;
+    std::vector<docking::DockGap> gaps{};
 
     void backgrounds(ImGuiDockNode& node) {
         if (!node.IsVisible) return;
@@ -188,6 +257,9 @@ struct Pass {
         const ImGuiDockNode* a = split.ChildNodes[0];
         const ImGuiDockNode* b = split.ChildNodes[1];
         if (!a || !b || !a->IsVisible || !b->IsVisible) return;
+        const ImRect between = splitterRect(split);
+        docking::DockGap& gap =
+            gaps.emplace_back(docking::DockGap{between.Min, between.Max, split.SplitAxis == ImGuiAxis_X});
         const ImGuiDockNodeFlags flags = a->MergedFlags | b->MergedFlags;
         const ImGuiDockNodeFlags axisFlag =
             split.SplitAxis == ImGuiAxis_X ? ImGuiDockNodeFlags_NoResizeX : ImGuiDockNodeFlags_NoResizeY;
@@ -195,6 +267,8 @@ struct Pass {
         const ImGuiID id = splitterId(split);
         const bool active = g.ActiveId == id;
         const bool hovered = g.HoveredId == id && g.HoveredIdTimer >= hoverDelay;
+        gap.hovered = hovered;
+        gap.dragged = active;
         if (!active && !hovered) return;
         const ImRect r = handleRect(split, active, chrome);
         const float radius = std::min(r.GetWidth(), r.GetHeight()) * 0.5f;
@@ -228,7 +302,9 @@ struct Pass {
         dl->PushClipRect(clip.Min, clip.Max, false);
         // What sets it apart from what is under it, as a floating Window (its outline, its shadow).
         if (floating && !host->ViewportOwned) dockLook.floatingFrame(dl, r.Min, r.Max, rounding);
+        gaps.clear();
         foregrounds(root);
+        if (!gaps.empty()) dockLook.gaps(dl, gaps);
         dl->PopClipRect();
     }
 };
@@ -267,6 +343,16 @@ void onEndFrame(ImGuiContext* ctx, ImGuiContextHook* hook) {
 void onNewFramePre(ImGuiContext* ctx, ImGuiContextHook* hook) {
     State& st = *static_cast<State*>(hook->UserData);
     ImGuiStyle& style = ctx->Style;
+    for (const State::Move& move : std::exchange(st.moves, {}))
+        carryOut(*ctx, move);
+    holdMovingWindow(*ctx);
+    if ((ctx->IO.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0)
+        for (const ImGuiStoragePair& pair : ctx->DockContext.Nodes.Data)
+            if (const auto* node = static_cast<const ImGuiDockNode*>(pair.val_p);
+                node && node->IsRootNode() && node->IsSplitNode() && !node->IsDockSpace())
+                st.fits.push_back(std::make_unique<CellFit>(node->ID, node->Size));
+    st.savedGap = style.DockingSeparatorSize;
+    style.DockingSeparatorSize = gap();
     for (std::size_t i = 0; i < hostColors.size(); ++i) {
         st.saved[i] = style.Colors[hostColors[i]];
         style.Colors[hostColors[i]] = clear;
@@ -284,6 +370,8 @@ void onNewFramePost(ImGuiContext* ctx, ImGuiContextHook* hook) {
     for (std::size_t i = 0; i < hostColors.size(); ++i)
         style.Colors[hostColors[i]] = st->saved[i];
     style.TabBarBorderSize = st->savedTabBarBorder;
+    style.DockingSeparatorSize = st->savedGap;
+    st->fits.clear();
     st->swapped = false;
 }
 
@@ -319,11 +407,70 @@ void pushHostStyle() {
     for (const ImGuiCol c : hostColors)
         ImGui::PushStyleColor(c, clear);
     ImGui::PushStyleVar(ImGuiStyleVar_TabBarBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_DockingSeparatorSize, gap());
 }
 
 void popHostStyle() {
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(static_cast<int>(hostColors.size()));
+}
+
+float gap() {
+    const float own = docking::dockLook().chrome().gap;
+    return own > 0.0f ? own : ImGui::GetStyle().DockingSeparatorSize;
+}
+
+CellFit::CellFit(ImGuiID root, ImVec2 size) : m_cell{docking::dockLook().chrome().cell}, m_gap{dock_chrome::gap()} {
+    if (m_cell.x <= 0.0f || m_cell.y <= 0.0f) return;
+    if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(root)) fit(*node, size);
+}
+
+void CellFit::fit(ImGuiDockNode& node, ImVec2 size) {
+    ImGuiDockNode *a = node.ChildNodes[0], *b = node.ChildNodes[1];
+    if (!a || !b) return;
+    ImVec2 sizeA = size, sizeB = size;
+    if (a->IsVisible && b->IsVisible) {
+        // A splitter just moved: ImGui wants these very sizes.
+        if (a->WantLockSizeOnce || b->WantLockSizeOnce) return;
+        const int axis = node.SplitAxis == ImGuiAxis_X ? 0 : 1;
+        const float cell = along(m_cell, axis);
+        const float room = std::max(0.0f, along(size, axis) - m_gap);
+        // How ImGui shares the room (DockNodeTreeUpdatePosSize).
+        const float least = std::trunc(std::min(room, along(ImGui::GetStyle().WindowMinSize, axis) * 2.0f) * 0.5f);
+        float &refA = along(a->SizeRef, axis), &refB = along(b->SizeRef, axis);
+        if (refA + refB <= 0.0f) return;
+        float first = std::max(least, std::trunc(room * (refA / (refA + refB)) + 0.5f));
+        if (refA != 0.0f && b->HasCentralNodeChild)
+            first = std::min(room - least, refA);
+        else if (refB != 0.0f && a->HasCentralNodeChild)
+            first = room - std::min(room - least, refB);
+        const float lowest = std::ceil(std::max(least, 1.0f) / cell) * cell;
+        const float highest = std::floor((room - std::max(least, 1.0f)) / cell) * cell;
+        if (highest < lowest) return; // too small for two
+        first = std::clamp(std::round(first / cell) * cell, lowest, highest);
+        m_splits.push_back(
+            {.first = a->ID, .second = b->ID, .axis = axis, .kept = {refA, refB}, .given = {first, room - first}});
+        along(sizeA, axis) = refA = first;
+        along(sizeB, axis) = refB = room - first;
+    }
+    fit(*a, sizeA);
+    fit(*b, sizeB);
+}
+
+CellFit::~CellFit() {
+    for (const Split& split : m_splits) {
+        ImGuiDockNode *a = ImGui::DockBuilderGetNode(split.first), *b = ImGui::DockBuilderGetNode(split.second);
+        if (!a || !b) continue;
+        float &refA = along(a->SizeRef, split.axis), &refB = along(b->SizeRef, split.axis);
+        if (refA != split.given[0] || refB != split.given[1]) continue; // a splitter moved: its sizes stay
+        refA = split.kept[0];
+        refB = split.kept[1];
+    }
+}
+
+void moveWindow(ImGuiID window, ImGuiID target, ImGuiDir side) {
+    install();
+    if (State* st = stateOf(ImGui::GetCurrentContext())) st->moves.push_back({window, target, side});
 }
 
 ImRect indicatorRect(ImVec2 min, ImVec2 max, const docking::DockChrome& chrome) {
@@ -356,6 +503,7 @@ AreaLook areaLook(const ImGuiDockNode& node, const docking::DockChrome& chrome) 
         if (const auto hidden = label.find("##"); hidden != std::string_view::npos) label = label.substr(0, hidden);
         tab.label = label;
         tab.selected = bar->VisibleTabContentsId == item.ID;
+        tab.areaFocused = node.IsFocused;
         // ImGui's close button: its ID, and when it shows (TabItemLabelAndCloseButton).
         const ImGuiID close = window->HasCloseButton ? ImHashStr("#CLOSE", 0, window->ID) : 0;
         const bool closeHovered = close != 0 && g.HoveredId == close;

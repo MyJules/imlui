@@ -892,6 +892,14 @@ modal drawer, the snackbars) are `NoDocking`.
   drag on this frame shows ImGui's tab for that frame, and the windows of a floating group being dragged keep their
   colors, which ImGui's docking preview draws their tabs with. Cost: a walk of the dock nodes and a few draw calls
   per area each frame.
+- **Whole cells.** ImGui shares a split's room by ratio, to the pixel. For a look with a `cell` (the terminal's), a
+  `CellFit` around the update of a dock tree works out the same shares, rounds them to whole cells and gives ImGui those
+  (`SizeRef`), then puts the old ones back: so the areas don't drift while the terminal is resized step by step, nor
+  does a saved layout. A splitter the user moves keeps what ImGui made of it, whole cells already.
+- **The keyboard.** A window moved to another area (`DockSpace:moveWindow()`) waits for the next frame's `NewFramePre`
+  hook, which undocks it and queues ImGui's dock request before ImGui works off its requests: it never shows floating.
+  The same hook brings a window that was dragged out of its area, and is smaller than it, back under the mouse, as ImGui
+  docks a window only while it is held by its title bar.
 - **Persisting.** `DockSpace { persist = name }` keeps the text form in the app's storage (`imlui.storage`, the
   Lua state's `Storage`, `luaui::storageOf`): before its first build the DockSpace reads it and, when it parses
   without errors, builds it instead of `layout` (a `loadLayout` before the first frame wins); a missing file is
@@ -3499,12 +3507,14 @@ every program (`imgui.cpp`).
 |---|---|
 | `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
 | `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), read from its text form (`readDockLayoutText`: a parser of Lua literals, no code runs; `DockSpace` writes the text), `LuaConvert<DockLayout>` (a table or the text, from Lua) and `DockLayoutText` (pushed as the table) |
-| `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
-| `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockLook` (`chrome`, `tab`, `floatingFrame`): a skin's dock look |
+| `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), `gap`, `CellFit` (areas of whole cells for a look that has them), `moveWindow` (a window into another area at the start of the next frame, so that it never floats in between), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
+| `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockGap`, `DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`): a skin's dock look |
+| `imlui.features.docking.areas` | The areas of a dock tree for the keyboard, on a dock space's ImGui ID: `focusedArea`, `hasFocus`, `shownWindow`, `neighbour`, `following`, `followingTab`, `moveBorder`: what `DockSpace`'s `focusArea`, `selectTab`, `resizeArea` and `moveWindow` do |
 | `imlui.features.docking.neutral` | `NeutralDockLook` (panes of the skin's Window surface, its focus ring, scheme roles and the shared tokens), `dockLook()`, `dockLookOf(skin)` |
 | `imlui.features.docking.dock_space` | The `DockSpace` element |
 | `imlui.features.docking.window_dock` | `makeWindowDock`: a Window's `WindowDock` (`imlui.ui.window_docking`), its docking state and the order checks |
 | `imlui.features.docking.looks.fluent` | Fluent's dock look (`FluentDockLook`, target `imlui_feature_docking_look_fluent`): `chrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `tab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `floatingFrame` (`shadow28`), `fluentDockHandleLength`, `fluentDockHandleActiveLength` |
+| `imlui.features.docking.looks.terminal` | `TerminalDockLook` (target `imlui_feature_docking_look_terminal`): the tabs' rows and the lines between areas, in characters |
 | `imlui.features.docking.looks.material` | `MaterialDockLook` (target `imlui_feature_docking_look_material`): Material 3's pane layout |
 | `imlui.features.docking.linked` | The entry, `imlui::docking::linkedFeature`: `DockSpace` and the Windows' factory, the kit's dock tabs and floating frame, the files (its Lua part, its definitions file) |
 

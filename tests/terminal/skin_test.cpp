@@ -2,7 +2,9 @@
 #include <gtest/gtest.h>
 
 import std;
+import imgui;
 import imlui.features.tui.cells;
+import imlui.features.tui.window;
 import imlui.tests.terminal.dump;
 import imlui.tests.terminal.host;
 
@@ -275,6 +277,111 @@ TEST_F(TerminalData, AColorIsTypedInTheHexBox) {
     EXPECT_NE(rowOf("▌     #7AA2F7"), -1); // not a color yet
     terminal::play(app, "type:3456 Enter");
     EXPECT_NE(rowOf("▌     #123456"), -1);
+}
+
+class TerminalDocking : public TerminalPage {
+protected:
+    TerminalDocking() : TerminalPage{IMLUI_TERMINAL_DOCK_DIR} {}
+
+    /// The column of the first `ch` in `row` from `column` on; -1: none.
+    [[nodiscard]] int columnOf(char32_t ch, int row, int column = 0) const {
+        for (int x = column; x < app.grid().columns(); ++x)
+            if (app.grid().at(x, row).ch == ch) return x;
+        return -1;
+    }
+};
+
+TEST_F(TerminalDocking, LinesBetweenTheAreasMeet) {
+    const Grid& g = app.grid();
+    const int left = columnOf(U'│', 0), right = columnOf(U'│', 0, left + 1), across = rowOf("Log") - 1;
+    ASSERT_GT(left, 0) << g.text();
+    ASSERT_GT(right, left) << g.text();
+    ASSERT_GT(across, 0) << g.text();
+    EXPECT_EQ(g.at(left, across).ch, U'├') << g.text();
+    EXPECT_EQ(g.at(right, across).ch, U'┤') << g.text();
+    for (int x = left + 1; x < right; ++x)
+        EXPECT_EQ(g.at(x, across).ch, U'─') << x;
+    for (int y = 0; y < g.rows(); ++y) {
+        if (y == across) continue;
+        EXPECT_EQ(g.at(left, y).ch, U'│') << y;
+        EXPECT_EQ(g.at(right, y).ch, U'│') << y;
+    }
+}
+
+// The shares of a terminal's width are whole columns, and go back to what they were when it does.
+TEST_F(TerminalDocking, AreasAreWholeCellsInEverySize) {
+    const std::string before = app.grid().text();
+    for (int columns = 79; columns >= 50; --columns) {
+        app.resize(columns, 24 - (80 - columns) / 4);
+        for (int i = 0; i < 3; ++i)
+            app.frame(0.016f);
+        const int left = columnOf(U'│', 0), right = columnOf(U'│', 0, left + 1), across = rowOf("Log") - 1;
+        ASSERT_GT(left, 0) << columns << "\n" << app.grid().text();
+        ASSERT_GT(across, 0) << columns << "\n" << app.grid().text();
+        EXPECT_EQ(app.grid().at(left, across).ch, U'├') << columns << "\n" << app.grid().text();
+        EXPECT_EQ(app.grid().at(right, across).ch, U'┤') << columns << "\n" << app.grid().text();
+    }
+    app.resize(80, 24);
+    for (int i = 0; i < 3; ++i)
+        app.frame(0.016f);
+    EXPECT_EQ(app.grid().text(), before);
+}
+
+TEST_F(TerminalDocking, TheTabOfTheAreaWithTheFocusIsTheAccentBlock) {
+    terminal::play(app, "Alt+Left Alt+Left");
+    const Cell files = cellOf("Files"), main = cellOf("Main"), other = cellOf("Other");
+    EXPECT_EQ(cellOf("Open").bg, accent); // and its first control has the keyboard
+    EXPECT_NE(files.bg, main.bg);
+    EXPECT_NE(main.bg, other.bg); // the selected one of two
+    terminal::play(app, "Alt+Right");
+    EXPECT_EQ(cellOf("Main").bg, files.bg);
+    EXPECT_EQ(cellOf("Files").bg, main.bg);
+    EXPECT_EQ(cellOf("Go").bg, accent);
+}
+
+TEST_F(TerminalDocking, TheKeyboardRearrangesTheAreas) {
+    terminal::play(app, "Alt+Left Alt+Left Alt+Right F6");
+    EXPECT_NE(rowOf("second"), -1);
+    EXPECT_EQ(cellOf("Run").bg, accent);
+    terminal::play(app, "Shift+Alt+Down"); // an area of its own, under the one it shared
+    EXPECT_NE(rowOf("first"), -1);
+    EXPECT_GT(rowOf("Other"), rowOf("first"));
+    EXPECT_LT(rowOf("Other"), rowOf("Log"));
+    EXPECT_EQ(cellOf("Run").bg, accent);
+    terminal::play(app, "Shift+Alt+Down"); // a tab beside the log
+    EXPECT_EQ(rowOf("Other"), rowOf("Log"));
+    EXPECT_EQ(rowOf("started"), -1);
+    const int line = columnOf(U'│', 0);
+    terminal::play(app, "Ctrl+Alt+Left");
+    EXPECT_EQ(columnOf(U'│', 0), line - 2);
+}
+
+// Dragged out by its tab, a window smaller than its area stays under the mouse, so that it can be docked again.
+TEST_F(TerminalDocking, ATabIsDraggedToAnotherArea) {
+    const int line = columnOf(U'│', 0), log = rowOf("Log");
+    const int tab = columnOf(U'O', 0);
+    terminal::play(app, std::format("press:{},0 move:{},3 move:10,11 move:9,12 release:9,12", tab, tab + 2));
+    for (int i = 0; i < 5; ++i)
+        app.frame(0.016f);
+    EXPECT_EQ(rowOf("Other"), 0) << app.grid().text();
+    EXPECT_LT(columnOf(U'O', 0), line) << app.grid().text();
+    EXPECT_EQ(rowOf("Log"), log);
+}
+
+TEST(TerminalWindowDocking, TheWindowSwitchesDockingOn) {
+    terminal::TerminalWindow window;
+    ASSERT_TRUE(window.create({}));
+    const auto on = [&] {
+        window.beginFrame();
+        window.draw(0.0f, 0.0f, 0.0f);
+        return (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0;
+    };
+    EXPECT_FALSE(on());
+    window.setDocking(true);
+    EXPECT_FALSE(on()); // ImGui takes it on any frame but the second
+    EXPECT_TRUE(on());
+    window.setDocking(false); // a script loaded again without it
+    EXPECT_FALSE(on());
 }
 
 TEST(TerminalTable, RowsAreWholeCellsWhateverTheirHeight) {

@@ -1132,7 +1132,7 @@ void SdlWindow::setDocking(bool on) { m_docking = on; }
 bool SdlWindow::docking() const { return m_docking; }
 
 void SdlWindow::beginFrame() {
-    // ImGui asserts when viewports turn on at the second NewFrame (FrameCount 1): that one frame waits.
+    // ImGui asserts when viewports or docking turn on at the second NewFrame (FrameCount 1): that one frame waits.
     ImGuiIO& io = ImGui::GetIO();
     const bool on = (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
     if (m_viewports != on && !(m_viewports && ImGui::GetFrameCount() == 1)) {
@@ -1142,7 +1142,8 @@ void SdlWindow::beginFrame() {
             io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
         log::info("multi-viewports {}", m_viewports ? "on" : "off");
     }
-    if (m_docking != ((io.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0)) {
+    const bool docks = (io.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0;
+    if (m_docking != docks && !(m_docking && ImGui::GetFrameCount() == 1)) {
         if (m_docking)
             io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         else

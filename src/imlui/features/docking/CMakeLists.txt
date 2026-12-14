@@ -9,3 +9,4 @@ imlui_feature(docking CONTROLS DESCRIPTION "the DockSpace element: Windows docke
 # skin, or a skin built on it (imlui_skin's BASE).
 imlui_feature_look(docking material)
 imlui_feature_look(docking fluent)
+imlui_feature_look(docking terminal)

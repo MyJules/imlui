@@ -22,7 +22,7 @@ add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
 imlui_set_backends(imlui_terminal_dump tui)
-imlui_set_features(imlui_terminal_dump table calendar colorpicker filedialogs)
+imlui_set_features(imlui_terminal_dump docking table calendar colorpicker filedialogs)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
@@ -40,10 +40,11 @@ imlui_terminal_test(imlui_terminal_cells_tests cells_test.cpp material)
 gtest_discover_tests(imlui_terminal_cells_tests DISCOVERY_MODE PRE_TEST)
 
 # The skin, through the app's pages, and the features' looks for it (data/).
-imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal table calendar colorpicker)
+imlui_terminal_test(imlui_terminal_skin_tests skin_test.cpp terminal docking table calendar colorpicker)
 target_link_libraries(imlui_terminal_skin_tests PRIVATE imlui_terminal_harness)
 target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app"
-                                                             IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+                                                             IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+                                                             IMLUI_TERMINAL_DOCK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dock")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST)
 
 # What the UI tests' --watch draws over the app, in cells.

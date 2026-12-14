@@ -42,6 +42,7 @@ public:
     bool waitEvents(double seconds) override;
     void wake() override;
 
+    void setDocking(bool on) override { m_docking = on; }
     void beginFrame() override;
     void draw(float r, float g, float b) override;
     void present() override;
@@ -65,6 +66,7 @@ private:
     std::string m_title;
     std::uint64_t m_nextTexture = 1;
     bool m_context = false;
+    bool m_docking = false;
     bool m_drawn = false; ///< the frame is in m_grid: draw() leaves some out
     bool m_shouldClose = false;
 };
@@ -286,6 +288,11 @@ void TerminalWindow::beginFrame() {
     }
     const auto now = std::chrono::steady_clock::now();
     io.DeltaTime = std::max(std::chrono::duration<float>(now - std::exchange(m_lastFrame, now)).count(), 1e-4f);
+    // Between two frames, and not at the second one, where ImGui asserts: that one waits.
+    if (!m_docking)
+        io.ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+    else if (ImGui::GetFrameCount() != 1)
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui::NewFrame();
 }
 

@@ -647,6 +647,100 @@ TEST_F(DockingTest, OnLayoutChangedTellsTheUsersChangesAtTheEndOfADrag) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// The keyboard's methods. The scene is on the left (200 px), the view and under it the console on the right.
+TEST_F(DockingTest, TheKeyboardGoesFromAreaToArea) {
+    run(editor);
+    m_h.renderFrames("root", 5);
+    const auto focused = [] {
+        const ImGuiWindow* window = ImGui::GetCurrentContext()->NavWindow;
+        return window ? std::string_view{window->RootWindow->Name} : std::string_view{};
+    };
+    const auto go = [&](std::string_view to, bool moved) {
+        run(std::format("assert(ds:focusArea(\"{}\") == {}, \"{}\")", to, moved, to));
+        m_h.renderFrames("root", 3);
+    };
+    // Outside the areas: back to one of them, whichever side is asked for.
+    ImGui::FocusWindow(nullptr);
+    go("right", true);
+    EXPECT_FALSE(focused().empty());
+    run("ds:focusArea('left')");
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(focused().starts_with("Scene")) << focused();
+    go("left", false); // the edge
+    go("right", true);
+    EXPECT_TRUE(focused().starts_with("View")) << focused(); // the same overlap as the console's: the first
+    go("down", true);
+    EXPECT_TRUE(focused().starts_with("Console")) << focused();
+    go("down", false);
+    go("left", true);
+    EXPECT_TRUE(focused().starts_with("Scene")) << focused();
+    go("previous", true); // round the end
+    go("next", true);
+    EXPECT_TRUE(focused().starts_with("Scene")) << focused();
+    EXPECT_NE(m_h.run("ds:focusArea('sideways')"), "");
+}
+
+TEST_F(DockingTest, TheKeyboardMovesWindowsAndSelectsTabs) {
+    run(editor);
+    run(R"(changes = 0
+           ds.onLayoutChanged = function() changes = changes + 1 end)");
+    m_h.renderFrames("root", 5);
+    run("ds:focusArea('left') ds:focusArea('left')");
+    m_h.renderFrames("root", 3);
+    run("assert(not ds:selectTab('next'), 'one tab')");
+    run("assert(not ds:moveWindow('left'), 'the edge')");
+    // Alone in its area: a tab of the one beside it, and the focus goes with it.
+    run("assert(ds:moveWindow('right'))");
+    m_h.renderFrames("root", 4);
+    const ImGuiWindow* scene = ImGui::GetCurrentContext()->NavWindow;
+    ASSERT_NE(scene, nullptr);
+    EXPECT_TRUE(std::string_view{scene->RootWindow->Name}.starts_with("Scene"));
+    ASSERT_NE(scene->RootWindow->DockNode, nullptr);
+    EXPECT_EQ(scene->RootWindow->DockNode->Windows.Size, 2);
+    run("assert(changes == 1, changes)");
+    run("assert(ds:selectTab('next'))");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(std::string_view{ImGui::GetCurrentContext()->NavWindow->RootWindow->Name}.starts_with("View"));
+    // Out of the area they share: one of its own on that side, never floating on the way.
+    run("assert(ds:moveWindow('right'))");
+    for (int i = 0; i < 4; ++i) {
+        m_h.renderFrames("root", 1);
+        EXPECT_TRUE(window("view")->docked()) << i;
+    }
+    const ImGuiWindow* view = ImGui::GetCurrentContext()->NavWindow->RootWindow;
+    ASSERT_NE(view->DockNode, nullptr);
+    EXPECT_EQ(view->DockNode->Windows.Size, 1);
+    EXPECT_GT(view->DockNode->Pos.x, 300.0f);
+    // Not where areas may not be split: there is none on that side.
+    run("ds.splittable = false");
+    run("assert(not ds:moveWindow('right'))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, TheKeyboardMovesTheBorders) {
+    run(editor);
+    m_h.renderFrames("root", 5);
+    run("ds:focusArea('left') ds:focusArea('left')");
+    m_h.renderFrames("root", 3);
+    const float width = areaNode("ds", "scene")->Size.x, height = areaNode("ds", "view")->Size.y;
+    run("assert(ds:resizeArea('right'))");
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(areaNode("ds", "scene")->Size.x, width + dp(16.0f));
+    run("assert(ds:resizeArea('left', 40))"); // no border there: the other one, the same way
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(areaNode("ds", "scene")->Size.x, width - dp(24.0f));
+    run("assert(not ds:resizeArea('up'), 'the whole height')");
+    // As far as the area goes, then nothing.
+    run("assert(ds:resizeArea('left', 5000))");
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(areaNode("ds", "scene")->Size.x, ImGui::GetStyle().WindowMinSize.x);
+    run("assert(not ds:resizeArea('left'))");
+    EXPECT_FLOAT_EQ(areaNode("ds", "view")->Size.y, height); // the others keep theirs
+    run("ds.resizable = false");
+    run("assert(not ds:resizeArea('right'))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(DockingTest, ALayoutLoadedBeforeTheFirstFrameIsBuiltInsteadOfTheProp) {
     // As an app starts: the saved layout read and loaded while the script builds the tree.
     run(R"(

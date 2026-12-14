@@ -3048,7 +3048,7 @@ The feature looks imlui ships:
 | `calendar` | `calendar::CalendarLook` (`calendar`, `calendarSize`, `datePopup`, `timePopup`, `pickerChrome`) | `Calendar`; `DatePicker`'s and `TimePicker`'s popups and icons |
 | `colorpicker` | `colorpicker::ColorFieldLook` (`colorField`, `colorFieldSize`) | `ColorPicker` |
 | `table` | `table::TableLook` (`chrome`, `headerCell`, `cell`; `beginTree`/`endTree`, ImGui's by default) | `Table`, `TreeNode` |
-| `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`) | `DockSpace` and docked `Window`s |
+| `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`) | `DockSpace` and docked `Window`s |
 
 ## The built-ins as examples
 

@@ -256,7 +256,8 @@ TreeNode { "src", TreeNode { "main.lua" } }
 ## docking
 
 `DockSpace`, an area that `Window`s dock into as tabs or beside each other, with movable splitters, a layout given in
-Lua and the user's layout saved. Needs `ApplicationWindow { docking = true }`. Dear ImGui's own docking code is always
+Lua and the user's layout saved, in a window or [in a terminal](terminal.md#docking). Needs
+`ApplicationWindow { docking = true }`. Dear ImGui's own docking code is always
 linked; the feature is imlui's part.
 
 ```lua

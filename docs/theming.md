@@ -404,7 +404,7 @@ outline or shadow). A skin without a dock look of its own (nor a base with one) 
 Window surface, its tabs' roles and its own focus ring. ImGui still lays the areas out, moves the splitters and handles the tabs (clicks, drags,
 reordering, undocking); imlui makes its own drawing of them transparent and draws the skin's look over it at the end
 of each frame (see [Architecture](architecture.md#docking)). The gap between areas is ImGui's `DockingSeparatorSize`,
-the theme's `spacing` (8dp) under both designs. Under Material nothing is drawn in it, so it shows what is under the
+the theme's `spacing` (8dp) under both designs, unless the look has its own (`DockChrome::gap`). Under Material nothing is drawn in it, so it shows what is under the
 areas (`DockChrome::dockSpace` is unset). Under Fluent a `DockSpace` paints its rect `neutralBackground3` under its
 areas, a step darker than the app's `neutralBackground2` in light and dark, as Teams sets its panes on its canvas; the
 app's background stays `neutralBackground2` (cards, scroll views, the NavigationRail and plain windows are drawn
@@ -421,7 +421,9 @@ under the selected tab's whole width (sliding to a newly selected tab) over a 1d
 width, and the focus ring inside a tab that has the keyboard focus. A closable window's tab has a close button (an
 `onSurface` state layer circle when hovered); there is no close-all or window-menu button. A floating group of docked
 windows is a group of panes on the app's background with a floating window's 1dp `outlineVariant` outline, square
-once it is an OS window of its own. **Fluent** is in the table above (`DockSpace`).
+once it is an OS window of its own. **Fluent** is in the table above (`DockSpace`). **The terminal** skin's is in
+[In a terminal](terminal.md#docking): its gap is two columns or one row with a line in it (`DockLook::gaps()`, given every
+gap of a dock tree at once so that the lines can meet), its areas are whole cells (`DockChrome::cell`).
 
 ImGui's own tabs elsewhere (an ImGui `TabBar`, a window's tab in the docking preview) are flat under Material too:
 `Tab` transparent, `TabHovered` an `onSurface` 8 % layer, `TabSelected` the window color under that layer,

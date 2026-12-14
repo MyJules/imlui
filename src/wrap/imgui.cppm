@@ -201,6 +201,7 @@ export using ::ImGuiStyleVar_ScrollbarSize;
 export using ::ImGuiStyleVar_ScrollbarRounding;
 export using ::ImGuiStyleVar_PopupBorderSize;
 export using ::ImGuiStyleVar_TabBarBorderSize;
+export using ::ImGuiStyleVar_DockingSeparatorSize;
 
 export using ::ImGuiWindowFlags_;
 export using ::ImGuiWindowFlags_None;
@@ -556,6 +557,7 @@ using ImGui::DockBuilderRemoveNode;
 using ImGui::DockBuilderSetNodeSize;
 using ImGui::DockBuilderSplitNode;
 using ImGui::DockBuilderFinish;
+using ImGui::DockContextQueueDock; // internal: a window moved to another area by the keyboard
 using ImGui::DockBuilderDockWindow; // tests: moves a window as the user dragging it would
 using ImGui::FindWindowByID; // a saved dock layout: where each Window is docked
 using ImGui::FindWindowByName; // tests: a window by its name (owned_windows_test)

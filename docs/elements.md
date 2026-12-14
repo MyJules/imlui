@@ -756,6 +756,20 @@ return ApplicationWindow {
   error overlay, and an `IMLUI_EXIT_AFTER_FRAMES` run doesn't fail over it. The `layout` prop is the app's own code:
   its errors are reported.
 
+**Methods for the keyboard**, to call from a [`shortcut()`](lua-api.md#shortcutkeys-fn---stop): imlui binds no keys to
+them ([an example](terminal.md#docking)). Each works on the area that has the keyboard focus, or had it last, and
+returns whether it did anything.
+
+- `focusArea(to) -> bool`: the focus goes to the area on that side (`"left"`, `"right"`, `"up"`, `"down"`), or to the
+  `"next"` or `"previous"` one, round the end: to the control that had it there, or the first. With the focus outside
+  the DockSpace it goes to the area that had it last, whatever `to` is.
+- `selectTab(to) -> bool`: shows the `"next"` or `"previous"` tab, round the end, and focuses its window.
+- `moveWindow(side) -> bool`: moves the window the area shows. Out of an area with other tabs, it gets an area of its
+  own on `side` of it (unless `splittable = false`); alone in its area, it becomes a tab of the area on that side. So
+  the same key twice takes a tab to the area beside its own.
+- `resizeArea(side, by) -> bool`: moves the area's border on `side` outwards by `by` (dp, 16); where that is the
+  DockSpace's edge, the opposite border the same way. `false` at an area's smallest size, and with `resizable = false`.
+
 **Signals:** `onLayoutChanged(self, layout)`: the user changed the arrangement (moved a splitter, docked, undocked or
 moved a window, selected a tab); `layout` is `saveLayout()`'s. Told once the mouse button is up (at the end of a
 drag, not during it), and not for a build (the first frame, `resetLayout()`, `loadLayout()`) nor for a resize of the

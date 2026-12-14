@@ -1184,6 +1184,7 @@ Design design() {
         st.ScrollbarRounding = st.GrabRounding = st.TabRounding = 0.0f;
         st.WindowBorderSize = st.ChildBorderSize = st.PopupBorderSize = st.FrameBorderSize = 0.0f;
         st.TabBorderSize = st.TabBarBorderSize = 0.0f;
+        st.TabMinWidthShrink = tui::cols(6); // tabs without room for all: ImGui keeps 80 pixels, ten columns
         // Whole shapes: no translucent fringe beside the cells they cover.
         st.AntiAliasedFill = st.AntiAliasedLines = false;
         st.Colors[ImGuiCol_ScrollbarBg] = t.scheme.surfaceContainer.vec4();

@@ -38,6 +38,8 @@ struct DockChrome {
     float handleSize = 0;         ///< the pill's thickness, across the gap
     float handleLength = 0;       ///< its length along the gap, hovered
     float handleActiveLength = 0; ///< dragged
+    float gap = 0;                ///< between two areas; 0: the style's (DockingSeparatorSize)
+    ImVec2 cell{};                ///< every area is a multiple of it large, for a look drawn in characters; 0: any size
 };
 
 /// One tab of a dock area's tab bar, as DockLook::tab() draws it. ImGui's tab is there (it takes the clicks and drags),
@@ -54,6 +56,14 @@ struct DockTab {
     bool closeButton = false;         ///< its close button shows (a closable Window's tab: selected, or hovered)
     bool closeHovered = false, closePressed = false;
     ImVec2 closeMin, closeMax; ///< the close button (ImGui's: the font size square)
+    bool areaFocused = false;  ///< the keyboard focus is in the area, on the tab or in its window
+};
+
+/// The gap between two areas, as DockLook::gaps() draws it.
+struct DockGap {
+    ImVec2 min, max;
+    bool sideBySide = false; ///< the areas lie beside each other: the gap runs down between them, else across
+    bool hovered = false, dragged = false;
 };
 
 /// How a skin draws the dock areas.
@@ -69,6 +79,9 @@ public:
     /// is under it, as a floating Window is: into its draw list, over its areas' panes (a shadow draws only outside the
     /// rect).
     virtual void floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const = 0;
+    /// Draws the gaps of one dock tree, all at once so that lines in them can meet. Nothing by default: they show the
+    /// background, and a hovered splitter chrome()'s handle.
+    virtual void gaps(ImDrawList*, std::span<const DockGap>) const {}
 };
 
 } // namespace imlui::docking

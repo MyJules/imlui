@@ -13,10 +13,13 @@ import imlui.lua.node;
 import imlui.lua.storage;
 import imlui.runtime.save_hooks;
 import imlui.storage;
+import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.lua_convert;
 import imlui.types.results;
 import imlui.types.type_builder;
+import imlui.features.docking.areas;
 import imlui.features.docking.dock_chrome;
 import imlui.features.docking.dock_layout;
 import imlui.features.docking.docking;
@@ -36,7 +39,8 @@ export namespace imlui {
 /// Methods: resetLayout() (builds the layout again on the next frame, and docks the Windows that name an area anew),
 ///          saveLayout() (the current arrangement as a layout table), saveLayoutText() (the same as text),
 ///          loadLayout(layout) (builds a saved layout on the next frame; a malformed one changes nothing and returns
-///          false and why, unreported: the `layout` prop's errors are reported)
+///          false and why, unreported: the `layout` prop's errors are reported), and for the keyboard, each telling
+///          whether it did anything: focusArea(to), selectTab(to), resizeArea(side, by), moveWindow(side)
 /// Signals: onLayoutChanged(self, layout) (the user changed the arrangement; at the end of a drag)
 ///
 /// The layout is built on the first frame the element renders (so again after a reload), and by resetLayout().
@@ -48,6 +52,11 @@ export namespace imlui {
 /// script error. A `persist` name storage refuses (no `ApplicationWindow { app }`, an invalid name) is reported.
 class DockSpace final : public Element {
 public:
+    /// Where an area, its border or its window goes.
+    enum class Side { Left, Right, Up, Down };
+    enum class AreaStep { Left, Right, Up, Down, Next, Previous };
+    enum class TabStep { Next, Previous };
+
     static void declare(TypeBuilder<DockSpace>& type);
 
     void render(Frame& frame) override;
@@ -76,6 +85,17 @@ public:
     /// by "; ".
     Results<bool, std::optional<std::string>> loadLayout(DockLayout layout);
 
+    /// Gives the keyboard focus to the area beside the one that has it, or the next one, round the end. With the focus
+    /// outside the DockSpace: to the area that had it last.
+    bool focusArea(AreaStep to);
+    /// Shows the focused area's next tab, round the end, and focuses its window.
+    bool selectTab(TabStep to);
+    /// Moves the focused area's border on `side` outwards by `by` dp (16); without one there, its other one that way.
+    bool resizeArea(Side side, std::optional<double> by);
+    /// Moves the focused area's window: out of an area it shares, into one of its own on that side; else, into the area
+    /// there, as a tab.
+    bool moveWindow(Side side);
+
     /// The areas of the layout built last (name, dock node), `name`'s not included.
     [[nodiscard]] const std::vector<std::pair<std::string, ImGuiID>>& areas() const;
 
@@ -89,6 +109,10 @@ private:
 
     void build(const Frame& frame, ImGuiID space, ImVec2 size);
     void buildNode(const DockLayout::Node& node, ImGuiID id);
+    /// Gives `window` (docked here) the focus, with its cursor showing.
+    void focus(ImGuiWindow* window);
+    /// A window just focused that never had the focus, or whose content comes with the next frames: its first control.
+    void settleFocus();
     /// Orders the tabs of the areas the last build filled and selects the selected ones.
     void settleTabs();
     /// Writes the current arrangement's text form to `out`. False (nothing written) before the dock space exists.
@@ -133,8 +157,10 @@ private:
     std::optional<DockLayout> m_loaded;                        ///< loadLayout's, built on the next frame
     std::vector<std::pair<std::string, ImGuiID>> m_placements; ///< Window layoutName or title, dock node (0: floating)
     std::vector<Tabs> m_tabs;
-    int m_settle = 0; ///< frames left to settle the tabs after a build
-    int m_quiet = 0;  ///< frames left whose changes aren't the user's (a build, a resize)
+    int m_settle = 0;      ///< frames left to settle the tabs after a build
+    ImGuiID m_focused = 0; ///< focus()'s window, while m_focusing
+    int m_focusing = 0;    ///< frames left to find its first control
+    int m_quiet = 0;       ///< frames left whose changes aren't the user's (a build, a resize)
     ImVec2 m_lastSize{};
     std::string m_text;     ///< this frame's arrangement (text form), a buffer reused
     std::string m_lastText; ///< the arrangement last told (onLayoutChanged) or settled
@@ -142,6 +168,33 @@ private:
 };
 
 } // namespace imlui
+
+template <>
+struct imlui::EnumNames<imlui::DockSpace::Side> {
+    static constexpr std::pair<imlui::DockSpace::Side, std::string_view> values[] = {
+        {imlui::DockSpace::Side::Left, "left"},
+        {imlui::DockSpace::Side::Right, "right"},
+        {imlui::DockSpace::Side::Up, "up"},
+        {imlui::DockSpace::Side::Down, "down"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::DockSpace::AreaStep> {
+    static constexpr std::pair<imlui::DockSpace::AreaStep, std::string_view> values[] = {
+        {imlui::DockSpace::AreaStep::Left, "left"}, {imlui::DockSpace::AreaStep::Right, "right"},
+        {imlui::DockSpace::AreaStep::Up, "up"},     {imlui::DockSpace::AreaStep::Down, "down"},
+        {imlui::DockSpace::AreaStep::Next, "next"}, {imlui::DockSpace::AreaStep::Previous, "previous"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::DockSpace::TabStep> {
+    static constexpr std::pair<imlui::DockSpace::TabStep, std::string_view> values[] = {
+        {imlui::DockSpace::TabStep::Next, "next"},
+        {imlui::DockSpace::TabStep::Previous, "previous"},
+    };
+};
 
 module :private;
 
@@ -155,6 +208,16 @@ ImGuiDir toDir(DockLayout::Split split) {
     case DockLayout::Split::Up: return ImGuiDir_Up;
     case DockLayout::Split::Down: return ImGuiDir_Down;
     case DockLayout::Split::None: break;
+    }
+    return ImGuiDir_None;
+}
+
+ImGuiDir toDir(DockSpace::Side side) {
+    switch (side) {
+    case DockSpace::Side::Left: return ImGuiDir_Left;
+    case DockSpace::Side::Right: return ImGuiDir_Right;
+    case DockSpace::Side::Up: return ImGuiDir_Up;
+    case DockSpace::Side::Down: return ImGuiDir_Down;
     }
     return ImGuiDir_None;
 }
@@ -225,12 +288,32 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         .method("saveLayoutText", &DockSpace::saveLayoutText)
         .doc("`saveLayout()` as text (a Lua table constructor), to store; `loadLayout` reads it back.")
         .method("loadLayout", &DockSpace::loadLayout, {"layout"})
-        .doc("Builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame instead of the `layout` "
-             "prop, and docks the `Window`s it names where it says. A window it doesn't name docks at its `dock`; an "
-             "area name of the `layout` prop it lacks is the central area; a window it names that doesn't exist is "
-             "ignored. Returns `true`; a malformed layout changes nothing and returns `false` and why (a message naming "
-             "where: `loadLayout.split must be ...`), without reporting it: a stored layout that no longer reads is "
-             "the app's to handle (`if not ok then log.warn(why) end`).")
+        .doc(
+            "Builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame instead of the `layout` "
+            "prop, and docks the `Window`s it names where it says. A window it doesn't name docks at its `dock`; an "
+            "area name of the `layout` prop it lacks is the central area; a window it names that doesn't exist is "
+            "ignored. Returns `true`; a malformed layout changes nothing and returns `false` and why (a message naming "
+            "where: `loadLayout.split must be ...`), without reporting it: a stored layout that no longer reads is "
+            "the app's to handle (`if not ok then log.warn(why) end`).")
+        .method("focusArea", &DockSpace::focusArea, {"to"})
+        .doc("Gives the keyboard focus to the area on that side of the one that has it, or to the `\"next\"` or "
+             "`\"previous\"` one, round the end; with the focus outside the DockSpace, to the area that had it last. "
+             "Returns whether there was one. For a shortcut: `shortcut(\"Alt+LeftArrow\", function() "
+             "dock:focusArea(\"left\") "
+             "end)`.")
+        .method("selectTab", &DockSpace::selectTab, {"to"})
+        .doc("Shows the `\"next\"` or `\"previous\"` tab of the area that has the keyboard focus (or had it last), "
+             "round "
+             "the end, and focuses its window. Returns whether there was another.")
+        .method("resizeArea", &DockSpace::resizeArea, {"side", "by"})
+        .doc(
+            "Moves the border on `side` of the area that has the keyboard focus (or had it last) outwards by `by` (dp, "
+            "16); at the DockSpace's edge, its opposite border the same way. Returns whether it moved: not past the "
+            "smallest size of an area, nor with `resizable = false`.")
+        .method("moveWindow", &DockSpace::moveWindow, {"side"})
+        .doc("Moves the window shown in the area that has the keyboard focus (or had it last). Out of an area with "
+             "other tabs, it gets an area of its own on `side` of it (with `splittable`); one alone in its area joins "
+             "the area on that side as a tab. Returns whether it moved.")
         .signal<DockLayoutText>("onLayoutChanged", {"layout"})
         .doc("The user changed the arrangement (moved a splitter, docked, undocked or moved a window, selected a "
              "tab): `layout` is `saveLayout()`'s. Told once the mouse button is up, not while dragging; not for a "
@@ -265,12 +348,16 @@ void DockSpace::render(Frame& frame) {
     // (imlui.features.docking.dock_chrome); ImGui's own drawing of them is transparent, so its gaps show what is under the DockSpace.
     dock_chrome::install();
     dock_chrome::pushHostStyle();
-    ImGui::DockSpace(space, size, flags);
+    {
+        const dock_chrome::CellFit fit{space, size};
+        ImGui::DockSpace(space, size, flags);
+    }
     dock_chrome::popHostStyle();
     if (m_settle > 0) {
         settleTabs();
         --m_settle;
     }
+    settleFocus();
 
     const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(space);
     if (!docking::publish(m_name, space, central ? central->ID : space, m_generation, this))
@@ -403,7 +490,7 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
         const ImGuiDockNode* second = centralFirst ? c0 : c1;
         const bool x = node->SplitAxis == ImGuiAxis_X;
         const std::string_view split = x ? (centralFirst ? "right" : "left") : (centralFirst ? "down" : "up");
-        const float avail = (x ? node->Size.x : node->Size.y) - ImGui::GetStyle().DockingSeparatorSize;
+        const float avail = (x ? node->Size.x : node->Size.y) - dock_chrome::gap();
         const float part = x ? first->Size.x : first->Size.y;
         const double ratio = avail > 0.0f ? std::clamp(static_cast<double>(part / avail), 0.01, 0.99) : 0.5;
         out += "{ split = ";
@@ -592,6 +679,76 @@ Results<bool, std::optional<std::string>> DockSpace::loadLayout(DockLayout layou
     m_built = false;
     m_saveAfterBuild = true;
     return {{true, std::nullopt}};
+}
+
+bool DockSpace::focusArea(AreaStep to) {
+    if (!m_built || !docking::enabled()) return false;
+    const ImGuiID space = docking::spaceId(m_builtName);
+    ImGuiDockNode* area = docking::focusedArea(space);
+    if (!area) return false;
+    if (docking::hasFocus(space)) switch (to) {
+        case AreaStep::Left: area = docking::neighbour(space, *area, ImGuiDir_Left, true); break;
+        case AreaStep::Right: area = docking::neighbour(space, *area, ImGuiDir_Right, true); break;
+        case AreaStep::Up: area = docking::neighbour(space, *area, ImGuiDir_Up, true); break;
+        case AreaStep::Down: area = docking::neighbour(space, *area, ImGuiDir_Down, true); break;
+        case AreaStep::Next: area = docking::following(space, *area, 1); break;
+        case AreaStep::Previous: area = docking::following(space, *area, -1); break;
+        }
+    if (!area) return false;
+    focus(docking::shownWindow(*area));
+    return true;
+}
+
+bool DockSpace::selectTab(TabStep to) {
+    if (!m_built || !docking::enabled()) return false;
+    const ImGuiDockNode* area = docking::focusedArea(docking::spaceId(m_builtName));
+    ImGuiWindow* window = area ? docking::followingTab(*area, to == TabStep::Next ? 1 : -1) : nullptr;
+    if (!window) return false;
+    area->TabBar->NextSelectedTabId = window->TabId;
+    focus(window);
+    return true;
+}
+
+bool DockSpace::resizeArea(Side side, std::optional<double> by) {
+    if (!m_built || !m_resizable || !docking::enabled()) return false;
+    ImGuiDockNode* area = docking::focusedArea(docking::spaceId(m_builtName));
+    return area && docking::moveBorder(*area, toDir(side), dp(static_cast<float>(by.value_or(16.0))));
+}
+
+bool DockSpace::moveWindow(Side side) {
+    if (!m_built || !docking::enabled()) return false;
+    const ImGuiID space = docking::spaceId(m_builtName);
+    const ImGuiDockNode* area = docking::focusedArea(space);
+    ImGuiWindow* window = area ? docking::shownWindow(*area) : nullptr;
+    if (!window) return false;
+    if (m_splittable && area->Windows.Size > 1) {
+        dock_chrome::moveWindow(window->ID, area->ID, toDir(side));
+    } else {
+        const ImGuiDockNode* target = docking::neighbour(space, *area, toDir(side), false);
+        if (!target) return false;
+        dock_chrome::moveWindow(window->ID, target->ID, ImGuiDir_None);
+    }
+    focus(window);
+    return true;
+}
+
+void DockSpace::focus(ImGuiWindow* window) {
+    if (!window) return;
+    ImGui::FocusWindow(window, ImGuiFocusRequestFlags_RestoreFocusedChild);
+    ImGui::SetNavCursorVisible(true);
+    m_focused = window->ID;
+    m_focusing = 4;
+}
+
+void DockSpace::settleFocus() {
+    if (m_focusing == 0) return;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (!g.NavWindow || g.NavWindow->RootWindow->ID != m_focused || g.NavId != 0) { // there, or taken elsewhere
+        m_focusing = 0;
+        return;
+    }
+    --m_focusing;
+    if (!g.NavAnyRequest) ImGui::NavInitWindow(g.NavWindow, true);
 }
 
 const std::string& DockSpace::name() const { return m_name; }
