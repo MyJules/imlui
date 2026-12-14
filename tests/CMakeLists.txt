@@ -48,6 +48,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking)
+imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
@@ -323,6 +324,10 @@ gtest_discover_tests(imlui_audio_wav_only_tests DISCOVERY_MODE PRE_TEST PROPERTI
 # writing a file.
 imlui_add_feature_tests(imlui_feature_filedialogs_tests FEATURE filedialogs SKINS material fluent
                         SOURCES features/filedialogs/file_dialogs_test.cpp LINKS imlui_test_support)
+imlui_set_backends(imlui_feature_filedialogs_tests gui tui) # both parts: the system's dialogs and imlui's own picker
+# The same in a program for the window alone, which has none of the picker (its link map, below).
+imlui_add_feature_tests(imlui_filedialogs_gui_tests FEATURE filedialogs SKINS material
+                        SOURCES features/filedialogs/gui_only_test.cpp LINKS imlui_test_support)
 # Inline Markdown (no controls): the parser, and a Text's `format = "markdown"` reading it once the feature is linked.
 imlui_add_feature_tests(imlui_feature_markdown_tests FEATURE markdown SKINS material fluent
                         SOURCES features/markdown/markdown_test.cpp LINKS imlui_test_support)
@@ -412,6 +417,15 @@ if(NOT EMSCRIPTEN)
                          "-DPATTERNS=${patterns}" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
         set_tests_properties(feature_isolation.link_map.${feature} PROPERTIES LABELS feature)
     endforeach()
+    # The file picker's code, the feature's part for tui: not in the file dialogs' program for gui alone.
+    set(dialogs_gui_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_filedialogs_gui_tests.map)
+    target_link_options(imlui_filedialogs_gui_tests PRIVATE "LINKER:${map_option}${dialogs_gui_map}")
+    add_test(NAME feature_isolation.file_picker
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${dialogs_gui_map}
+                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_filedialogs_tests.map
+                     "-DPATTERNS=listFolder,folderPlaces,resolvePath,shownFileDialog,closeFileDialog"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+    set_tests_properties(feature_isolation.file_picker PROPERTIES LABELS feature)
     # The formats a program leaves out of AUDIO_FORMATS: their decoders (dr_flac's, dr_mp3's, stb_vorbis) are in the
     # audio feature's test program (all four) and not in the one that decodes WAV alone.
     set(wav_only_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_audio_wav_only_tests.map)

@@ -2899,8 +2899,8 @@ savedInstanceState)` and `onNewIntent(activity, intent)`) before SDL starts. The
 `ImluiNotifications` and `platform/android.cpp` are the example). Its native methods are found by name: `libmain.so`
 exports `Java_org_imlui_*` only, so put them in a class under the `org.imlui` package.
 
-**A part for a backend.** What a feature does with a backend's libraries goes into a module of its own, which only a
-program with that backend links, so the feature itself brings none of them:
+**A part for a backend.** What a feature does with a backend's libraries, or needs in that backend only, goes into a
+module of its own, which only a program with that backend links, so the others carry none of it:
 
 ```cmake
 imlui_feature(sensors NAMES sensorValue)
@@ -2916,12 +2916,15 @@ inline constexpr imlui::FeatureBackendPart linkedPart{.feature = "sensors", .bac
 }
 ```
 
-`imlui_feature_backend(<feature> <backend> [SOURCE <file>] [TARGET ...] [MODULE ...] [ENTRY ...] [LINKS ...])` takes its
+`.functions = &luaFunctions` adds the part's own functions to `imlui.native`, in every program that links the part: the
+feature's Lua part finds nil in one that doesn't.
+
+`imlui_feature_backend(<feature> <backend> [SOURCE <file>] [MODULES <file>...] [TARGET ...] [MODULE ...] [ENTRY ...] [LINKS ...])` takes its
 names as the example shows (imlui's own: module `imlui.features.<feature>.backends.<backend>`, entry
-`imlui::<feature>::backends::<backend>::linkedPart`). The part imports the feature's modules, never the other way
+`imlui::<feature>::backends::<backend>::linkedPart`); `MODULES` are the part's other modules. The part imports the feature's modules, never the other way
 round. `use(true)` comes before the app's first Lua state; without it (a terminal, a test harness) the feature does
-without the part or in another way, as `filedialogs` does: the system's dialogs in a window, a picker of imlui's own
-elsewhere. `imlui_add_feature_backend(<feature> <backend> TARGET MODULE ENTRY)` declares one built some other way.
+without the part or in another way, as `filedialogs` does: the system's dialogs in a window (its part for
+`gui`), a picker of imlui's own in a terminal (its part for `tui`). `imlui_add_feature_backend(<feature> <backend> TARGET MODULE ENTRY)` declares one built some other way.
 
 **Options.** A choice a program makes inside a feature it links, such as the formats `audio` decodes, is an option:
 `imlui_feature_option(<feature> <option> TYPE <type> CHOICES <choice>=<entry>... [MODULE <m>] [NAMESPACE <ns>]

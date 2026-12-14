@@ -17,11 +17,12 @@
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
 #       The feature's look for a skin, linked into a program that has both (or a skin built on it, BASE).
-#   imlui_feature_backend(<feature> <backend> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
-#                         [LINKS <target>...])
+#   imlui_feature_backend(<feature> <backend> [SOURCE <file>] [MODULES <file>...] [TARGET <t>] [MODULE <m>] [ENTRY <e>]
+#                         [BASE_DIR <dir>] [LINKS <target>...])
 #   imlui_add_feature_backend(<feature> <backend> TARGET <t> MODULE <m> ENTRY <e>)
 #       The feature's part for a backend (backends/<backend>.cppm, a FeatureBackendPart), linked into a program that
-#       has both: what only that backend's libraries give (the file dialogs' system dialogs, SDL's, for gui).
+#       has both: what only that backend's libraries give (the file dialogs' system dialogs, SDL's, for gui) or only that
+#       backend needs (the file picker, for tui). MODULES: the part's other modules.
 #   imlui_feature_option(<feature> <option> TYPE <type> CHOICES <choice>=<entry>... [MODULE <m>] [NAMESPACE <ns>]
 #                        [FUNCTION <f>])
 #   imlui_set_feature_option(<target> <feature> <option> <choice>...)
@@ -178,8 +179,8 @@ function(imlui_add_feature_look feature skin)
 endfunction()
 
 # The module target of a part of feature <feature> that goes with <other>, a skin or a backend (imlui_feature_look,
-# imlui_feature_backend): its source and names from the caller's arg_* (SOURCE, TARGET, MODULE, ENTRY, BASE_DIR, LINKS)
-# or from <folder> (looks, backends), <kind> (look, backend) and <entry> (linkedLook, linkedPart); linking <links> and
+# imlui_feature_backend): its source and names from the caller's arg_* (SOURCE, MODULES, TARGET, MODULE, ENTRY, BASE_DIR,
+# LINKS) or from <folder> (looks, backends), <kind> (look, backend) and <entry> (linkedLook, linkedPart); linking <links> and
 # the feature's modules. Sets the caller's arg_TARGET, arg_MODULE and arg_ENTRY.
 function(_imlui_add_feature_part caller feature other folder kind entry links)
     _imlui_check_feature("${caller}" ${feature})
@@ -220,7 +221,12 @@ function(_imlui_add_feature_part caller feature other folder kind entry links)
         endif()
         list(APPEND linked_targets ${linked})
     endforeach()
-    _imlui_add_module_target(${arg_TARGET} ${arg_BASE_DIR} ${arg_SOURCE} "${linked_targets}" ${own})
+    set(modules ${arg_SOURCE})
+    foreach(module IN LISTS arg_MODULES)
+        cmake_path(ABSOLUTE_PATH module BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+        list(APPEND modules ${module})
+    endforeach()
+    _imlui_add_module_target(${arg_TARGET} ${arg_BASE_DIR} "${modules}" "${linked_targets}" ${own})
     if(own)
         _imlui_export_addon(feature_${feature}_${kind}_${other} ${arg_TARGET} ${arg_TARGET} "" "")
     endif()
@@ -268,7 +274,7 @@ endfunction()
 
 function(imlui_feature_backend feature backend)
     set(caller "imlui_feature_backend(${feature} ${backend})")
-    cmake_parse_arguments(PARSE_ARGV 2 arg "" "SOURCE;TARGET;MODULE;ENTRY;BASE_DIR" "LINKS")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "SOURCE;TARGET;MODULE;ENTRY;BASE_DIR" "MODULES;LINKS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()

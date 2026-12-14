@@ -2718,11 +2718,13 @@ a feature's JavaScript is linked only with the feature.
 **A part for a backend.** What a feature can do only with a backend's libraries is a target of its own, linked into a
 program that has both the feature and the backend, as a look is for a skin: `imlui_feature_backend(<feature> <backend>)`
 builds `features/<feature>/backends/<backend>.cppm` into `imlui_feature_<feature>_backend_<backend>`, whose entry is a
-`FeatureBackendPart{feature, backend, use}`; the generated `imlui_features.cpp` lists a program's as
+`FeatureBackendPart{feature, backend, use, functions}`; the generated `imlui_features.cpp` lists a program's as
 `linkedBackendParts()`. The Engine calls `useBackendParts(<its backend's name>)` once the window is open and
-`useBackendParts({})` when it is gone, and each part's `use(on)` gives the feature what it has or takes it back. So
-`filedialogs` alone refers to no SDL, a program for `gui` without `filedialogs` has no dialogs' code, and one with both
-backends uses the system's dialogs only when it is started in the window.
+`useBackendParts({})` when it is gone, and each part's `use(on)` gives the feature what it has or takes it back. A part's
+`functions` are in `imlui.native` of every Lua state of a program that links it, whatever it is shown in.
+`filedialogs` has two: `gui`, the system's dialogs, and `tui`, the code of imlui's own picker. So a program for the
+terminal alone has no SDL, one for the window alone none of the picker's code (its Lua file stays among the feature's),
+and one with both uses the system's dialogs only when it is started in the window.
 
 The filedialogs' modules (`src/imlui/features/filedialogs/`): `imlui.features.filedialogs.dialogs` (namespace
 `imlui::file_dialogs`: `pickPath(Request)` and `pickPaths(Request)`, a `Future` of the path or paths, nullopt for a
@@ -2732,19 +2734,20 @@ store `fileDialogs.open`, cap 1). Who shows the one that is open:
 | Mode | When | How |
 |---|---|---|
 | system | the backend's part gave its dialogs (`setBackend`) | the answer comes on any thread and is posted to the main thread; a future cancelled, or a hot reload, leaves the dialog up, and it counts as open until it closes |
-| picker | otherwise: a terminal, or a test harness without a window | C++ keeps it open and the feature's Lua part draws it, from `native.shownFileDialog()` to `native.closeFileDialog(number, answer)` (`shownDialog`, `closeShown`); cancelling its future, a new Lua state or the app's end closes it |
+| picker | otherwise, in a program with `tui`: a terminal, or a test harness without a window | C++ keeps it open and the feature's Lua part draws it, from `native.shownFileDialog()` to `native.closeFileDialog(number, answer)` (`shownDialog`, `closeShown`); cancelling its future, a new Lua state or the app's end closes it |
 | injected | after `native.injectFileDialogs(true)` (UI tests), in any backend | shown nowhere: `openRequest`, `answer` |
+| none | otherwise, in a program for `gui` alone: its headless tests | the future fails: there is no window to show it over |
 
 `.backends.gui` is the system's dialogs (`SDL_ShowFileDialogWithProperties`, modal to the main window:
 `showFileDialog(Request, done)`, `abandonFileDialogs()`, `fileDialogLocation(folder, name)`; SDL gets a
 number, and the open dialogs with their filter strings are in a store never destroyed; in a browser the page's own
-picker, the files copied to `/files/<n>/` in memory as dropped ones are, core `$imluiFiles`), `.folders` what the
-picker shows of the disk (`listFolder`: read on the background runner, folders first, then by name with the digits by
+picker, the files copied to `/files/<n>/` in memory as dropped ones are, core `$imluiFiles`), `.backends.tui` the picker's
+six `imlui.native` functions, `.backends.tui.folders` what it shows of the disk (`listFolder`: read on the background runner, folders first, then by name with the digits by
 value, on Windows with `FindFirstFileEx`, which gives each entry's attributes and size without another call;
 `folderPlaces`, `startFolder`, `resolvePath`; its messages are for the user), `.user_file`
 (`readUserFile`, `writeUserFile` through `imlui.platform.atomic_file` or in place, in a browser in memory and as a
 download; `userPathProblem`; by an absolute UTF-8 path or Android's `content://` URI), `.lua_functions` (the
-`imlui.native` functions behind `pickFile()` and the others, the options checked, the picker's, and the UI tests'
+`imlui.native` functions behind `pickFile()` and the others, the options checked, and the UI tests'
 `injectFileDialogs`, `openFileDialog` and `answerFileDialog`), `.linked` (the entry). The markdown's:
 `imlui.features.markdown` (`toSpans`: inline Markdown as spans, in linear time, for any input) and `.linked`.
 See [Development](development.md#testing).
@@ -2847,7 +2850,7 @@ one the program links and knows no other. The core itself has no SDL.
   goes through `imlui.platform.os_services`: the backend sets what it has (`SdlWindow` sets SDL's), and the core's own
   desktop code answers the rest.
 - **What a feature asks of a backend** is the feature's part for it ([A part for a backend](#optional-features)): the
-  file dialogs' system dialogs for `gui`.
+  file dialogs' system dialogs for `gui`, their picker for `tui`.
 - **`tui`** (`src/imlui/features/tui/`) implements the same interface with no GPU: it reads ImGui's draw data
   as a grid of characters, each 8 x 16 dp.
 
