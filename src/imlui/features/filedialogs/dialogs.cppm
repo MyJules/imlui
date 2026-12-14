@@ -42,9 +42,9 @@ struct Filter {
 struct Request {
     Kind kind = Kind::OpenFile;
     std::vector<Filter> filters; ///< empty: every file. Not for OpenFolder
-    std::string folder;          ///< where it starts (UTF-8); empty, or no folder there: the system (or the picker) decides
-    std::string name;            ///< SaveFile: the name suggested
-    std::string title;           ///< empty: the system's (the picker's)
+    std::string folder; ///< where it starts (UTF-8); empty, or no folder there: the system (or the picker) decides
+    std::string name;   ///< SaveFile: the name suggested
+    std::string title;  ///< empty: the system's (the picker's)
 };
 
 /// The paths chosen (UTF-8; content:// URIs on Android, copies in memory in a browser), none when the user cancelled;

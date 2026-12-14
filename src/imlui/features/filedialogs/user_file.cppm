@@ -4,8 +4,8 @@
 // the storage's (imlui.storage).
 //
 // In a browser the paths are in a file system in memory, where the file dialogs put the files chosen
-// (imlui.features.filedialogs.backends.gui). A file written is also downloaded (web/filedialogs.lib.js), whatever its path:
-// in memory alone the user would never get it.
+// (imlui.features.filedialogs.backends.gui). A file written is also downloaded (web/filedialogs.lib.js), whatever its
+// path: in memory alone the user would never get it.
 module;
 
 #include <errno.h> // errno: a macro, not in `import std`

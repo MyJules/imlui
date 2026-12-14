@@ -248,7 +248,8 @@ std::optional<Look> whatIsAt(const fs::path& path) {
     if (look) return *look;
     const DWORD attributes = isMissing(look.error()) ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(at.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) return std::nullopt;
-    return Look{.folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0, .size = std::nullopt}; // there, but closed to us
+    // There, but closed to us.
+    return Look{.folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0, .size = std::nullopt};
 }
 
 fs::path homeFolder() {
@@ -312,7 +313,8 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 /// Takes the digits at the start of `s`; returns them without the zeros before them.
 std::string_view takeNumber(std::string_view& s) {
     std::size_t digits = 0;
-    while (digits < s.size() && isDigit(s[digits])) ++digits;
+    while (digits < s.size() && isDigit(s[digits]))
+        ++digits;
     std::string_view number = s.substr(0, digits);
     s.remove_prefix(digits);
     number.remove_prefix(std::min(number.find_first_not_of('0'), number.size()));
@@ -366,7 +368,8 @@ std::expected<fs::path, std::string> expanded(const fs::path& folder, std::strin
         const fs::path home = homeFolder();
         if (home.empty()) return std::unexpected{std::string{"There is no home folder"}};
         std::string_view rest = typed.substr(1);
-        while (!rest.empty() && isSeparator(rest.front())) rest.remove_prefix(1); // "~//x": not a root's
+        while (!rest.empty() && isSeparator(rest.front())) // "~//x" too: a path that starts with one isn't in the home
+            rest.remove_prefix(1);
         return home / toPath(rest).value_or(fs::path{});
     }
 #if defined(_WIN32)

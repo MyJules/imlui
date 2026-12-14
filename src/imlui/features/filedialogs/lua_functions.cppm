@@ -44,8 +44,8 @@ int openFileDialog(lua::State* state);
 /// nil and the message of a failure. False when none is open.
 int answerFileDialog(lua::State* state);
 
-/// shownFileDialog() -> { number, kind, filters, folder?, name?, title? } | nil: the dialog the picker has to show (in an
-/// app whose backend has no system's dialogs), as openFileDialog()'s; `number` is new for each.
+/// shownFileDialog() -> { number, kind, filters, folder?, name?, title? } | nil: the dialog the picker has to show (in
+/// an app whose backend has no system's dialogs), as openFileDialog()'s; `number` is new for each.
 int shownFileDialog(lua::State* state);
 /// closeFileDialog(number, answer) -> bool: the user's answer in the picker: a path, a list of them, nil for a cancel.
 /// False when dialog `number` isn't open any more.

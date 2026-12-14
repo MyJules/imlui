@@ -588,7 +588,8 @@ endfunction()
 
 # The units of program <target>'s features and backends (`gui` when it chose none) in <folder>
 # (_imlui_update_program): imlui_features.cpp (linkedFeatures(); linkedBackends();
-# linkedBackendParts(), the features' parts for its backends; linkedLooks(), the features' looks for its skins and the skins they build on; linkedSkinBases(), those skins' BASEs),
+# linkedBackendParts(), the features' parts for its backends; linkedLooks(), the features' looks for its skins and the
+# skins they build on; linkedSkinBases(), those skins' BASEs),
 # one per option of a feature it links (imlui_<feature>_<option>.cpp), and the build's declared names; their files in
 # <sources_out>, their targets in <targets_out>.
 function(_imlui_feature_units target folder targets_out sources_out)
