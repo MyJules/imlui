@@ -1,4 +1,4 @@
-// What imlui's own file picker (a terminal's: imlui.features.filedialogs.dialogs) shows of the disk: a folder's
+// What imlui's own file picker (imlui.features.filedialogs.backends.tui) shows of the disk: a folder's
 // contents, the places to start from, and what a typed path means. Paths are absolute, in UTF-8, with the system's
 // separators, and only a root's ends in one. Any thread; what reads a folder or follows a path may take long (a network
 // drive), folderPlaces() doesn't.
@@ -15,7 +15,7 @@ module;
 #include <unistd.h> // getuid
 #endif
 
-export module imlui.features.filedialogs.folders;
+export module imlui.features.filedialogs.backends.tui.folders;
 
 import std;
 

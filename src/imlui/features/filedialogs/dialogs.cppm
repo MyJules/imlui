@@ -11,9 +11,12 @@
 //    answer comes on any thread and is posted to the main thread. A future cancelled by the script, or one whose Lua
 //    state a hot reload closed, doesn't close it (no platform can): the answer is dropped when it comes, and until then
 //    the dialog counts as open. After shutdown() (the Engine's loop ended) nobody hears it.
-//  * Picker: imlui's own, where the app's backend has none (a terminal): shownDialog() is what the feature's Lua part
-//    draws, closeShown() the user's answer. Nothing of it outlives its future: cancelled by the script, dropped by a
-//    new Lua state or by the app's end, it is closed.
+//    Without a backend's dialogs and without the picker (the headless tests of a program for gui alone) there is no
+//    window, and the future fails saying so.
+//  * Picker: imlui's own, in a program with the tui backend's part (imlui.features.filedialogs.backends.tui) while no
+//    system's dialogs are in use: shownDialog() is what the feature's Lua part draws, closeShown() the user's answer.
+//    Nothing of it outlives its future: cancelled by the script, dropped by a new Lua state or by the app's end, it is
+//    closed.
 //  * Injected: shown nowhere, for UI tests (setInjected: native.injectFileDialogs): openRequest() is what the dialog
 //    would show, answer() what the user does with it. A new Lua state drops it.
 //
@@ -23,6 +26,7 @@ export module imlui.features.filedialogs.dialogs;
 import std;
 
 import imlui.diag.cache_registry;
+import imlui.features.linked;
 import imlui.log;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -57,8 +61,8 @@ struct Backend {
     std::function<void()> abandon;
 };
 
-/// Dialogs are the system's from now on (the app's backend has them), or the picker's (nullopt, the start). One that is
-/// open is abandoned and its future cancelled.
+/// Dialogs are the system's from now on (the app's backend has them), or no system's (nullopt, the start): the picker's
+/// where it is linked. One that is open is abandoned and its future cancelled.
 void setBackend(std::optional<Backend> backend);
 
 /// Shows the dialog for `request`: the path chosen, nullopt for a cancel. Not for Kind::OpenFiles.
@@ -112,7 +116,7 @@ struct Open {
     Mode mode = Mode::System;
     Request request;
     std::function<void(Result)> settle; ///< its future's
-    std::function<void()> cancel;
+    std::shared_ptr<future_detail::Core> future;
 };
 
 struct Service {
@@ -128,9 +132,9 @@ Service& service() {
     return s;
 }
 
-const bool registered = diag::registerCache(
-    "fileDialogs.open", diag::Bound::cap(1),
-    [](const diag::CacheContext&) { return diag::CacheSize{.entries = service().open ? 1u : 0u}; });
+const bool registered = diag::registerCache("fileDialogs.open", diag::Bound::cap(1), [](const diag::CacheContext&) {
+    return diag::CacheSize{.entries = service().open ? 1u : 0u};
+});
 
 /// The dialog `number` closed. Another one, or none, is up when it was abandoned meanwhile.
 void closed(std::uint64_t number, Result result) {
@@ -150,9 +154,12 @@ void abandon() {
     if (s.open->mode == Mode::System && s.backend && s.backend->abandon) s.backend->abandon();
     const Open dialog = std::move(*s.open);
     s.open.reset();
-    dialog.cancel();
+    dialog.future->cancel();
     requestFrame();
 }
+
+/// Whether this program has the picker.
+bool pickerLinked() { return linkedBackendPart("filedialogs", "tui") != nullptr; }
 
 /// The folder `path` is in, "" for none (or bytes that are no path).
 std::string folderOf(const std::string& path) {
@@ -165,44 +172,46 @@ std::string folderOf(const std::string& path) {
     }
 }
 
-/// Shows the dialog; its answer is given to a future of `T` by `convert`.
-template <class T>
-Future<T> pick(const Request& request, T (*convert)(std::vector<std::string>)) {
-    auto state = std::make_shared<future_detail::State<T>>();
+/// Puts up a dialog for `request`; none is open. Its answer goes to `settle`, which settles `future`.
+void show(const Request& request, std::shared_ptr<future_detail::Core> future, std::function<void(Result)> settle) {
     Service& s = service();
-    if (s.open) {
-        log::info("file dialog: another one is open, so this one counts as cancelled");
-        state->resolve(T{});
-        return future_detail::Access<T>::wrap(std::move(state));
-    }
     const std::uint64_t number = ++s.lastNumber;
-    const Mode mode = s.injected ? Mode::Injected : s.backend ? Mode::System : Mode::Picker;
-    s.open = Open{
-        .number = number,
-        .mode = mode,
-        .request = request,
-        .settle =
-            [state, convert](Result result) {
-                if (!result)
-                    state->fail("the file dialog couldn't be shown: " + result.error());
-                else
-                    state->resolve(result->empty() ? T{} : convert(std::move(*result)));
-            },
-        .cancel = [state] { state->cancel(); },
-    };
+    const Mode mode = s.injected ? Mode::Injected : !s.backend && pickerLinked() ? Mode::Picker : Mode::System;
+    s.open = Open{.number = number, .mode = mode, .request = request, .settle = std::move(settle), .future = future};
     if (mode == Mode::System) {
-        s.backend->show(request, [number](Result result) {
+        std::function<void(Result)> done = [number](Result result) {
             post([number, result = std::move(result)]() mutable { closed(number, std::move(result)); });
-        });
+        };
+        if (s.backend)
+            s.backend->show(request, std::move(done));
+        else
+            done(std::unexpected{std::string{"there is no window to show it over"}});
     } else if (mode == Mode::Picker) {
         // Cancelled by the script: nothing is left on the screen. (Closed by the user it is forgotten already.)
-        state->addHandler(
+        future->addHandler(
             [number] {
                 if (Service& now = service(); now.open && now.open->number == number) now.open.reset();
                 requestFrame();
             },
             false);
         requestFrame();
+    }
+}
+
+/// Shows the dialog; its answer is given to a future of `T` by `convert`.
+template <class T>
+Future<T> pick(const Request& request, T (*convert)(std::vector<std::string>)) {
+    auto state = std::make_shared<future_detail::State<T>>();
+    if (isOpen()) {
+        log::info("file dialog: another one is open, so this one counts as cancelled");
+        state->resolve(T{});
+    } else {
+        show(request, state, [state, convert](Result result) {
+            if (!result)
+                state->fail("the file dialog couldn't be shown: " + result.error());
+            else
+                state->resolve(result->empty() ? T{} : convert(std::move(*result)));
+        });
     }
     return future_detail::Access<T>::wrap(std::move(state));
 }

@@ -2,7 +2,7 @@
 // an answer from another thread, after a hot reload or after the app ended) with a backend that plays the system's
 // dialogs, the Lua functions (pickFile(), pickFiles(), pickSaveFile(), pickFolder(), readFile(), writeFile()) and the
 // UI tests' injected dialogs in the headless harness, the picker's side (a dialog that Lua shows, and what it shows of
-// the disk: imlui.features.filedialogs.folders), and reading and writing a file by its path
+// the disk: imlui.features.filedialogs.backends.tui.folders), and reading and writing a file by its path
 // (imlui.features.filedialogs.user_file). No test shows a real dialog: without a window the platform's refuses.
 #include <gtest/gtest.h>
 
@@ -12,7 +12,7 @@ import imlui.features.filedialogs.dialogs;
 import imlui.features.linked;
 import imlui.lua.errors;
 import imlui.features.filedialogs.backends.gui;
-import imlui.features.filedialogs.folders;
+import imlui.features.filedialogs.backends.tui.folders;
 import imlui.features.filedialogs.user_file;
 import imlui.runtime.main_thread;
 import imlui.types.future;
@@ -231,7 +231,8 @@ TEST_F(FileDialogsTest, InjectedDialogsWaitForTheTestsAnswer) {
     EXPECT_EQ(m_system.shown.size(), 1u);
 }
 
-// Without the system's dialogs (the app's backend gave none: a terminal) the dialog is the picker's, which Lua shows.
+// Without the system's dialogs (the app's backend gave none: a terminal), in a program with tui, the dialog is the
+// picker's, which Lua shows.
 TEST_F(FileDialogsTest, WithoutTheSystemsDialogsThePickerShowsIt) {
     setBackend(std::nullopt);
     check("native.shownFileDialog() == nil and native.closeFileDialog(1, '/x') == false");
@@ -240,7 +241,7 @@ TEST_F(FileDialogsTest, WithoutTheSystemsDialogsThePickerShowsIt) {
     check("d.kind == 'save' and d.name == 'a.txt' and d.title == 'Save' and d.folder == nil");
     check("d.filters[1].extensions[1] == 'txt' and math.type(d.number) == 'integer'");
     check("native.openFileDialog() == nil and native.answerFileDialog('/x') == false"); // not the UI tests'
-    run("g = pickFile()"); // one at a time here too
+    run("g = pickFile()");                                                              // one at a time here too
     check("g.state == 'done' and g.value == nil and native.shownFileDialog().number == d.number");
     check("native.closeFileDialog(d.number + 1, '/x') == false");
     check("native.closeFileDialog(d.number, '/x/b.txt') == true");
@@ -253,7 +254,8 @@ TEST_F(FileDialogsTest, WithoutTheSystemsDialogsThePickerShowsIt) {
     check("#f.value == 2 and f.value[2] == '/b'");
     run("f = pickFolder(); native.closeFileDialog(native.shownFileDialog().number, nil)");
     check("f.state == 'done' and f.value == nil");
-    EXPECT_NE(raised("native.closeFileDialog(1, 2)").find("a path, a list of paths or nil expected"), std::string::npos);
+    EXPECT_NE(raised("native.closeFileDialog(1, 2)").find("a path, a list of paths or nil expected"),
+              std::string::npos);
 
     // Injected dialogs (UI tests) are never the picker's.
     run("native.injectFileDialogs(true); f = pickFile()");
@@ -350,8 +352,7 @@ TEST(FolderListingTest, OddNames) {
     write(longName);
     const auto listing = list(dir.path());
     ASSERT_TRUE(listing) << listing.error();
-    EXPECT_EQ(namesOf(*listing),
-              (std::vector<std::string>{" leading space", ".hidden", longName, "日本 – Übung.txt"}));
+    EXPECT_EQ(namesOf(*listing), (std::vector<std::string>{" leading space", ".hidden", longName, "日本 – Übung.txt"}));
 #if defined(_WIN32)
     EXPECT_FALSE(listing->entries[1].hidden); // a dot means nothing there
 #else

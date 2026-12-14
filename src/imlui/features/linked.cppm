@@ -80,8 +80,11 @@ struct FeatureBackendPart {
     std::string_view feature; ///< the feature's name ("filedialogs")
     std::string_view backend; ///< "gui"
     /// Called when the app's backend is known, before its first Lua state, and when its window is gone: whether the app
-    /// is shown in this one, so whether the feature uses the part.
+    /// is shown in this one, so whether the feature uses the part. Null: nothing to do then.
     void (*use)(bool on) = nullptr;
+    /// Its functions in `imlui.native`, after the features': in every Lua state of a program that links the part,
+    /// whatever the app is shown in. Null for none.
+    std::span<const FeatureFunction> (*functions)() = nullptr;
 };
 
 /// A skin built on another (imlui_skin(<name> BASE <base>)): its looks for the features it has none for are its base's,
@@ -176,6 +179,8 @@ struct LinkedFeature {
 
 /// This program's features' parts for its backends: generated with linkedFeatures().
 [[nodiscard]] std::span<const FeatureBackendPart> linkedBackendParts();
+/// The part of the feature `feature` for the backend `backend`, or null when this program has none.
+[[nodiscard]] const FeatureBackendPart* linkedBackendPart(std::string_view feature, std::string_view backend);
 /// The app is shown in the backend `name` from now on (the Engine), or in none (empty): tells every part
 /// (FeatureBackendPart::use). Without the call (a test harness, which has no window) no part is used.
 void useBackendParts(std::string_view name);

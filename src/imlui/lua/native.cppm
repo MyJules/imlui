@@ -1586,13 +1586,20 @@ int callNative(lua::State* state) {
     return catchCxx(state, [&] { return f.fn(state); }, "imlui.native.", f.name);
 }
 
-/// Upvalues 1 and 2: the index of a linked feature in linkedFeatures() and of the function in its functions(). As
-/// callNative, for a feature's function.
+/// The functions of the linked feature `i`, or past those of their part `i` for a backend (linkedBackendParts()).
+std::span<const FeatureFunction> featureFunctions(std::size_t i) {
+    const std::span<const LinkedFeature> features = linkedFeatures();
+    const auto functions =
+        i < features.size() ? features[i].functions : linkedBackendParts()[i - features.size()].functions;
+    return functions ? functions() : std::span<const FeatureFunction>{};
+}
+
+/// Upvalues 1 and 2: the argument of featureFunctions() and the function's index in it. As callNative, for a feature's
+/// function.
 int callFeatureFunction(lua::State* state) {
-    const LinkedFeature& feature =
-        linkedFeatures()[static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(1)))];
+    const auto owner = static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(1)));
     const FeatureFunction& f =
-        feature.functions()[static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(2)))];
+        featureFunctions(owner)[static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(2)))];
     return catchCxx(state, [&] { return f.fn(state); }, "imlui.native.", f.name);
 }
 
@@ -1603,11 +1610,9 @@ int openNative(lua::State* state) {
         lua::pushcclosure(state, &callNative, 1);
         lua::setfield(state, -2, nativeFns[i].name);
     }
-    // The linked features' functions (imlui.features.linked), next to the core's.
-    const std::span<const LinkedFeature> features = linkedFeatures();
-    for (std::size_t i = 0; i < features.size(); ++i) {
-        if (!features[i].functions) continue;
-        const std::span<const FeatureFunction> functions = features[i].functions();
+    // The linked features' functions and their parts' (imlui.features.linked), next to the core's.
+    for (std::size_t i = 0; i < linkedFeatures().size() + linkedBackendParts().size(); ++i) {
+        const std::span<const FeatureFunction> functions = featureFunctions(i);
         for (std::size_t j = 0; j < functions.size(); ++j) {
             lua::pushinteger(state, static_cast<lua::Integer>(i));
             lua::pushinteger(state, static_cast<lua::Integer>(j));
