@@ -98,13 +98,45 @@ The optional features' controls have a look of their own here, with the keyboard
 - A [ColorPicker](elements.md#colorpicker) opens a track each for the hue, the saturation and the value (`H`, `S`, `V`;
   `A` is the opacity), moved with Left and Right, Page Up and Page Down (a tenth), Home and End, and the hex box.
 
+## File dialogs
+
+A terminal has no file dialogs, so with [`FEATURES filedialogs`](features.md#filedialogs) imlui shows its own for
+`pickFile`, `pickFiles`, `pickSaveFile` and `pickFolder`. It opens over whatever the app shows, a Dialog or a menu too,
+and the script is the same as in a window ([File dialogs](lua-api.md#file-dialogs-and-the-users-files)).
+
+The list has the focus when it opens, the name field when it saves. Tab goes from part to part.
+
+| Key, in the list | |
+|---|---|
+| Up, Down, Page Up, Page Down, Home, End | Move. |
+| Letters | Go to the next name that starts with them. |
+| Enter | Opens the folder, or takes the file. With files marked, takes those. |
+| Space | Marks a file (`pickFiles`). Marks stay when you go to another folder. |
+| Backspace | To the folder around, as the row `..` does. Above a drive or `/` are the home folder and the drives. |
+
+| Key, anywhere | |
+|---|---|
+| F8 | Shows the hidden files, or hides them again. |
+| Esc | Cancels. |
+
+- **The mouse**: a click selects, a second click on the row or a double click opens. In `pickFiles` a click marks.
+- **The path at the top** can be typed: a folder to go to, or a file to take; `~` is the home folder, nothing at all
+  lists the drives.
+- **Saving**: the name starts selected, so typing replaces it. A click on a file takes its name. It asks before a file
+  is replaced, and adds no extension.
+- **A folder** is chosen from inside: go into it, then Choose.
+
+While it shows, the app's [`shortcut()`](lua-api.md#shortcutkeys-fn---stop)s for plain keys (letters, arrows, Enter,
+Esc...) and for F8 don't run, nor does its `onBack`: those keys are the picker's. `shortcut("Ctrl+Q", closeWindow)` and
+`shortcut("F5", ...)` still do.
+
 ## What doesn't show
 
 - An [Image](elements.md#image) shows its `alt` text, a line, or nothing. A Canvas and a Plot show their fills, not their
   thin lines.
 - Icons are drawn with the terminal font's own characters, which not every font has.
 - An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
-- A file dialog has no window to belong to. `audio` and `filedialogs` bring SDL into the program.
+- `audio` brings SDL into the program.
 - Copying uses the terminal's own sequence (OSC 52), which some turn off. Pasting is the terminal's.
 
 ## Testing
@@ -128,7 +160,8 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   over the background and the character's color.
 
 The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
-`imlui_both_demo`) with its UI tests, a page of the features' controls (`data/`), what `--watch` draws in cells, and an
+`imlui_both_demo`) with its UI tests, an app that asks for files (`imlui_picker_demo`, `picker/`) with the file picker's UI tests, a page of
+the features' controls (`data/`), what `--watch` draws in cells, and an
 app without a terminal:
 `imlui_terminal_dump [--size 100x30] [--play "Tab*2 Space click:5,6 type:Ada"] [--run script.lua] [--html page.html] [folder]`
 prints the settled frame of `folder`'s `main.lua` (the small app's without one) as text after the steps of `--play`

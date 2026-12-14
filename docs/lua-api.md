@@ -1232,7 +1232,8 @@ clipboard of their own, empty at the start of each test ([`native.injectClipboar
 An [optional feature](getting-started.md#optional-features): a program has these functions when its build names
 `FEATURES filedialogs`; elsewhere each raises "the filedialogs feature isn't linked".
 
-The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
+The system's own dialogs to open and save files, over the app's window and modal to it; [in a
+terminal](terminal.md#file-dialogs), imlui's own. Each returns a
 [future](#async) of what the user chose, and `nil` when they cancelled:
 
 ```lua
@@ -1279,7 +1280,8 @@ the dialog. A wrong or unknown option raises an error at the caller's line.
 
 **One dialog at a time.** A call while one is open settles at once with `nil` and shows nothing (a second press on the
 button). `f:cancel()`, a hot reload and the app's end drop the answer, but no system lets a program close the dialog: it
-stays until the user closes it (at the app's end, with the process), and counts as open until then.
+stays until the user closes it (at the app's end, with the process), and counts as open until then. The terminal's
+closes with them.
 
 **Paths** are absolute and UTF-8, with the system's separators. `readFile` and `writeFile` take any absolute path, such
 as a dropped file's, and refuse a relative one. They are for the user's files: the app's own are its
@@ -1295,6 +1297,7 @@ large files, write a C++ method that returns a [future](extending.md).
 | Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
 | Web | The browser's file picker; none to save | See below. `pickFolder` fails. |
 | iOS | None: the futures fail | |
+| A terminal, on any system | [imlui's own](terminal.md#file-dialogs) | `folder` when it isn't there: the last pick's, the working directory, or the home folder. |
 
 **In a browser** the same script opens and saves files, but a page gets copies of the user's files, never their place on
 the disk:
@@ -1445,7 +1448,8 @@ manifest must include them (`"**/*.lua"` does).
   and time pickers': `OK`, `Cancel`, `Clear`, `AM`, `PM`, `Go to today`, `Enter time`, `Hour`, `Minute`, `Second`,
   the months (`January`...) and weekdays (`Sunday`...), and their short names (`Jan`..., `Sun`...; left out, the first
   letters of the full ones). Names count once all twelve, or all seven, are there. [`dateLocale`](#datelocalet---locale)
-  goes over them.
+  goes over them. The [terminal's file dialogs](terminal.md#file-dialogs) have more, listed as `filePickerTexts` in
+  `src/imlui/language/own_texts.cppm`: `Open`, `Save`, `Choose`, `Name`, `An empty folder`, `Replace the file?`...
 - **What is missing.** `imlui_rc`, the build's resource tool (in the build's `bin` folder), lists the texts each file
   lacks, with the line that shows them, ready to paste, and the ones no script uses any more. It fails when one is
   missing, for CI:
@@ -2029,7 +2033,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyChord(keys) -> chord, wheel` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. `wheel` is `nil`, or for `"Ctrl+WheelUp"` 1 and `"Ctrl+WheelDown"` -1, with the modifiers alone as `chord`. |
 | `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
-| `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
+| `native.shortcutPressed(chord, noPlain?) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). With `noPlain`, never for a key without Ctrl, Alt or Super, F1 to F24 aside: a dialog of imlui's own has those. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.openUrl(url) -> boolean` | Backs `openUrl()`. |

@@ -22,7 +22,7 @@ add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
 imlui_set_backends(imlui_terminal_dump tui)
-imlui_set_features(imlui_terminal_dump table calendar colorpicker)
+imlui_set_features(imlui_terminal_dump table calendar colorpicker filedialogs)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
@@ -62,6 +62,18 @@ imlui_add_resources(imlui_terminal_ui_tests app/resources.lua NAME terminal_demo
 imlui_add_resources(imlui_terminal_ui_tests ui/tests/resources.lua NAME terminal_ui_tests)
 imlui_add_ui_tests(imlui_terminal_ui_tests APP imlui_both_demo BACKENDS tui gui
                    SNAPSHOTS ui/tests/__snapshots__ LUA_DEFINITIONS NONE)
+
+# imlui's own file picker, through an app that asks for files, and its UI tests.
+imlui_add_app(imlui_picker_demo picker/main.cpp BACKENDS tui SKINS terminal FEATURES filedialogs)
+imlui_set_warnings(imlui_picker_demo)
+imlui_set_hardening(imlui_picker_demo)
+imlui_add_resources(imlui_picker_demo picker/resources.lua NAME picker_demo)
+add_executable(imlui_picker_ui_tests picker/ui_tests.cpp)
+imlui_set_warnings(imlui_picker_ui_tests)
+imlui_set_hardening(imlui_picker_ui_tests)
+imlui_add_resources(imlui_picker_ui_tests picker/resources.lua NAME picker_demo)
+imlui_add_resources(imlui_picker_ui_tests picker/tests/resources.lua NAME picker_ui_tests)
+imlui_add_ui_tests(imlui_picker_ui_tests APP imlui_picker_demo LUA_DEFINITIONS NONE)
 
 # UI tests for io_test.cpp to watch (`--watch`) in a pseudo console: not CTests of their own, as some fail on purpose.
 add_executable(imlui_terminal_watch_tests watch/main.cpp)

@@ -803,6 +803,7 @@ public:
     ScriptFile& operator=(const ScriptFile&) = delete;
 
     void write(std::string_view body) const { std::ofstream{m_folder / "main.lua", std::ios::binary} << body; }
+    [[nodiscard]] std::string folder() const { return m_folder.string(); }
     [[nodiscard]] std::string command() const {
         return std::format("\"{}\" \"{}\"", IMLUI_TERMINAL_DEMO, (m_folder / "main.lua").string());
     }
@@ -876,6 +877,42 @@ TEST(ScreenInAConsole, AnEditedScriptReloads) {
         console.type("\x03"); // Ctrl+C, which nothing in the app takes
         EXPECT_EQ(console.waitForExit(), 0u);
     }
+}
+
+// The file picker is the script's that asked: gone with it, and the new one's keys are its own.
+TEST(ScreenInAConsole, AReloadTakesTheFilePickerAway) {
+    const std::string_view app = R"(
+        local s = state {{ text = "before" }}
+        {}
+        shortcut("Z", function() s.text = "TAKEN" end)
+        shortcut("Ctrl+X", closeWindow)
+        return ApplicationWindow {{ Text {{ text = function() return s.text end }} }})";
+    const ScriptFile script{std::vformat(app, std::make_format_args("pickFolder { title = 'Which one' }"))};
+    test::PseudoConsole console{script.command(), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("Which one")) << testing::PrintToString(console.output());
+    ASSERT_TRUE(console.waitForOutput("Choose")) << testing::PrintToString(console.output());
+    console.type("z"); // the picker's
+    EXPECT_FALSE(console.waitForOutput("TAKEN", std::chrono::milliseconds{300}));
+    script.write(std::vformat(app, std::make_format_args("s.text = 'MINUS'")));
+    EXPECT_TRUE(console.waitForOutput("MINUS")) << testing::PrintToString(console.output());
+    console.type("z");
+    EXPECT_TRUE(console.waitForOutput("TAKEN")) << testing::PrintToString(console.output());
+    console.type("\x18"); // Ctrl+X
+    EXPECT_EQ(console.waitForExit(), 0u);
+}
+
+TEST(ScreenInAConsole, TheAppEndsWithItsFilePickerOpen) {
+    const ScriptFile script{""};
+    script.write(std::format(R"(
+        pickFile {{ folder = [[{}]] }}
+        shortcut("Ctrl+X", closeWindow)
+        return ApplicationWindow {{ Text {{ "app" }} }})",
+                             script.folder()));
+    test::PseudoConsole console{script.command(), 80, 24};
+    ASSERT_TRUE(console.waitForOutput("Open a file")) << testing::PrintToString(console.output());
+    ASSERT_TRUE(console.waitForOutput("main.lua")) << testing::PrintToString(console.output()); // read in the background
+    console.type("\x18"); // Ctrl+X, the app's
+    EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 
 class ScreenGivesBack : public testing::TestWithParam<std::pair<const char*, const char*>> {};

@@ -4,6 +4,7 @@ export module imlui.tests.terminal.host;
 import std;
 import imgui;
 import imlui.resources;
+import imlui.runtime.main_thread;
 import imlui.testing.headless_frame;
 import imlui.testing.watch_overlay;
 import imlui.theme.theme;
@@ -83,6 +84,7 @@ void App::run(std::string_view code) {
 }
 
 const Grid& App::frame(float seconds) {
+    imlui::runPosted(); // what worker threads are done with, as the Engine's loop runs it between frames
     // The harness steps its clock 1/60 s a frame; what passed beyond that is idle time.
     if (const double idle = static_cast<double>(seconds) - static_cast<double>(m_frame.deltaTime()); idle > 0)
         m_frame.advanceTime(idle);

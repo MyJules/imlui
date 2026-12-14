@@ -712,7 +712,11 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   declare, assignments in handlers, `==`); puts the declarations before the chunk's final `return` or at the end; and
   the text it hands the server compiles.
 - `language_test.cpp` covers the translations (`tr()`, the plural rules, which file a language takes, wrong files, a
-  change of the language, imlui's own texts), `translation_scan_test.cpp` the check of what they lack.
+  change of the language, imlui's own texts), `translation_scan_test.cpp` the check of what they lack, and that the file
+  picker's texts are among imlui's own.
+- `app_overlay_test.cpp` covers what imlui's own dialogs need over an app: `__overApp`, `__onKey` and the plain keys kept
+  from the app's shortcuts. The [terminal's file picker](terminal.md#file-dialogs), which uses them, has its UI tests in
+  `tests/terminal/picker/`, on temp folders of real files.
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a load that
   fails puts back the title, zoom, window size, culling, date locale and theme it set.

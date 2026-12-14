@@ -22,6 +22,42 @@ inline constexpr std::array<std::string_view, 7> shortWeekdayNames{"Sun", "Mon",
 inline constexpr std::array<std::string_view, 10> pickerTexts{"OK",          "Cancel",     "Clear", "AM",
                                                               "PM",          "Go to today", "Enter time", "Hour",
                                                               "Minute",      "Second"};
+/// The file picker a terminal shows (the filedialogs feature's picker.lua), and why a folder or a name doesn't do (its
+/// folders.cppm).
+inline constexpr std::array<std::string_view, 33> filePickerTexts{
+    "Open a file",
+    "Open files",
+    "Save as",
+    "Choose a folder",
+    "Open",
+    "Save",
+    "Choose",
+    "Cancel",
+    "Name",
+    "Home",
+    "{key} hidden files",
+    "Reading...",
+    "An empty folder",
+    "No folders in here",
+    "No files for \"{filter}\"",
+    "Only hidden ones ({key} shows them)",
+    "There is nothing at {path}",
+    "There is no folder {path}",
+    "That is a file",
+    "Replace the file?",
+    "{name} is already in that folder.",
+    "Replace",
+    "There is no such folder",
+    "You have no access to this folder",
+    "This is not a folder",
+    "The drive is empty or not ready",
+    "The network folder can't be reached",
+    "Type a name or a path",
+    "There is no home folder",
+    "This is not a path",
+    "This is a device's name",
+    "A name can't have a line break or a tab in it",
+    "The name is too long"};
 
 /// All of them, each once.
 [[nodiscard]] std::vector<std::string_view> ownTexts();
@@ -40,6 +76,7 @@ std::vector<std::string_view> ownTexts() {
     };
     add(controlTexts);
     add(pickerTexts);
+    add(filePickerTexts);
     add(monthNames);
     add(shortMonthNames);
     add(weekdayNames);

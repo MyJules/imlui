@@ -1,0 +1,57 @@
+-- An app that asks for files: imlui's own picker in a terminal, where the system has no dialog. A button for each kind, and
+-- one in a Dialog of the app's. `s.answer` is what the last one gave.
+-- `s.folder`: where the buttons' dialogs open.
+s = state { answer = "nothing yet", folder = nil, export = false, sheet = false, where = "" }
+
+images = { name = "Images", extensions = { "png", "jpg" } }
+archives = { name = "Archives", extensions = { "tar.gz" } }
+everything = { name = "All files", extensions = { "*" } }
+
+-- Without a folder: the one of the last pick, or the working directory. `picking`: its future.
+function ask(pick, options)
+    options.folder = options.folder or s.folder
+    s.answer = "asking"
+    picking = pick(options)
+    picking:next(function(answer)
+        s.answer = type(answer) == "table" and table.concat(answer, "\n") or answer or "cancelled"
+    end, function(message) s.answer = "failed: " .. tostring(message) end)
+end
+
+shortcut("Ctrl+Q", closeWindow)
+
+return ApplicationWindow {
+    title = "Files", padding = 16, spacing = 16,
+    Text { "Files", style = "titleLarge" },
+    Row {
+        spacing = 8,
+        Button { "Open", id = "openOne", onClicked = function()
+            ask(pickFile, { title = "Open a picture", filters = { images, archives, everything } })
+        end },
+        Button { "Open several", id = "openSeveral", onClicked = function() ask(pickFiles, {}) end },
+        Button { "Save", id = "saveAs", onClicked = function()
+            ask(pickSaveFile, { name = "notes.txt" })
+        end },
+        Button { "Folder", id = "openFolder", onClicked = function() ask(pickFolder, {}) end },
+        Button { "Export", id = "export", onClicked = function() s.export = true end },
+        Button { "Sheet", id = "openSheet", onClicked = function() s.sheet = true end },
+        Button { "More", id = "more", menu = Menu {
+            MenuItem { "Import", onTriggered = function() ask(pickFile, {}) end },
+        } },
+    },
+    Text { id = "answer", text = function() return s.answer end, wrap = true },
+    BottomSheet {
+        open = bind(s, "sheet"),
+        Button { "From the sheet", id = "fromSheet", onClicked = function() ask(pickFile, {}) end },
+    },
+    Dialog {
+        title = "Export", open = bind(s, "export"), width = 480,
+        TextField { id = "where", label = "To", text = bind(s, "where") },
+        actions = {
+            Button { "Close", id = "closeExport", variant = "text", onClicked = function() s.export = false end },
+            Button { "Browse", id = "browse", onClicked = function()
+                ask(pickFolder, { title = "Where to?" })
+                picking:next(function(path) if path then s.where = path end end)
+            end },
+        },
+    },
+}

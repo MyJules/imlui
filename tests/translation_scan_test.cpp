@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 import std;
+import imlui.language.own_texts;
 import imlui.tools.lua_tokens;
 import imlui.tools.translation_scan;
 
@@ -26,6 +27,27 @@ TEST(TranslationScanTest, TheTextsAScriptGivesTr) {
               (Uses{"1:Save", "2:Open", "2:Close", "3:{n} files"}));
     EXPECT_EQ(uses("-- tr('a')\nlocal s = \"tr('b')\""), Uses{});
     EXPECT_EQ(uses("app.tr('a'); self:tr('b'); app.ui.tr('c')"), Uses{});
+}
+
+// imlui's own texts hold the file picker's, and none that is gone.
+TEST(TranslationScanTest, TheFilePickersTextsAreImluisOwn) {
+    const std::filesystem::path feature = IMLUI_SOURCE_DIR "/imlui/features/filedialogs";
+    const auto read = [&](std::string_view name) {
+        std::ifstream in{feature / name, std::ios::binary};
+        EXPECT_TRUE(in) << name;
+        return std::string{std::istreambuf_iterator<char>{in}, {}};
+    };
+    const std::string picker = read("resources/imlui/_features/filedialogs/picker.lua");
+    const std::string folders = read("folders.cppm");
+    std::set<std::string, std::less<>> used;
+    for (const TranslationUse& use : translationUses(picker)) {
+        if (use.text.empty()) continue; // a message of folders.cppm's
+        used.insert(use.text);
+        EXPECT_TRUE(std::ranges::contains(imlui::language::filePickerTexts, use.text)) << use.line << ": " << use.text;
+    }
+    EXPECT_GT(used.size(), 15u);
+    for (const std::string_view text : imlui::language::filePickerTexts)
+        EXPECT_TRUE(used.contains(text) || folders.contains(std::format("\"{}\"", text))) << text;
 }
 
 TEST(TranslationScanTest, WhatIsNoTextWrittenInPlace) {
