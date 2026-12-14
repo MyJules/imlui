@@ -28,6 +28,7 @@ import imlui.runtime.animation;
 import imlui.runtime.frame_request;
 import imlui.widgets.common;
 import imlui.widgets.navigation_drawer;
+import imlui.widgets.sheet_focus;
 import imlui.widgets.surface;
 
 export namespace imlui::widgets {
@@ -82,12 +83,12 @@ std::vector<OpenSheet> openSheets; // main thread only
 
 /// The sheet's state in the caller's storage, by its key.
 ImGuiID contentHeightKey(ImGuiID key) { return key + 1; } ///< float: the content's height last frame, pixels
-ImGuiID shownKey(ImGuiID key) { return key + 2; }     ///< bool: shown and open last frame (focus it when it (re)opens)
-ImGuiID dragKey(ImGuiID key) { return key + 3; }      ///< animation: how far it is dragged down, pixels
-ImGuiID scrollKey(ImGuiID key) { return key + 4; }    ///< float: the content's scroll last frame
-ImGuiID scrollMaxKey(ImGuiID key) { return key + 5; } ///< float: its range last frame
-ImGuiID viewKey(ImGuiID key) { return key + 6; }      ///< the content's ID for touch scrolling
-ImGuiID handleKey(ImGuiID key) { return key + 7; }    ///< int: the handle strip's item ID last frame
+ImGuiID focusKey(ImGuiID key) { return key + 2; }         ///< int: while it is open, where the focus was (sheetOpen())
+ImGuiID dragKey(ImGuiID key) { return key + 3; }          ///< animation: how far it is dragged down, pixels
+ImGuiID scrollKey(ImGuiID key) { return key + 4; }        ///< float: the content's scroll last frame
+ImGuiID scrollMaxKey(ImGuiID key) { return key + 5; }     ///< float: its range last frame
+ImGuiID viewKey(ImGuiID key) { return key + 6; }          ///< the content's ID for touch scrolling
+ImGuiID handleKey(ImGuiID key) { return key + 7; }        ///< int: the handle strip's item ID last frame
 
 /// Material's ease for the slide (the drawer's): fast at first, settling into place; and back.
 float easeOut(float t) { return 1.0f - (1.0f - t) * (1.0f - t); }
@@ -100,16 +101,17 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
     const ImGuiID key = ImGui::GetID(id);
     ImGuiStorage* st = ImGui::GetStateStorage();
     windows::noteStorage(contentHeightKey(key));
-    windows::noteStorage(shownKey(key));
+    windows::noteStorage(focusKey(key));
     windows::noteStorage(scrollKey(key));
     windows::noteStorage(scrollMaxKey(key));
     windows::noteStorage(handleKey(key));
+    const auto name = scopedWindowId("bottomSheet");
+    if (!*open) sheetClosed(focusKey(key), name.data());
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
     const float t = motion ? motion::tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
                                            *open ? motion->enterCurve : motion->exitCurve)
                            : motion::animate(key, *open ? 1.0f : 0.0f, 16.0f);
     if (t <= 0.0f) {
-        st->SetBool(shownKey(key), false);
         motion::forget(dragKey(key));
         return std::nullopt;
     }
@@ -181,14 +183,12 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
 
     // A top-level window over the whole viewport, as the modal drawer's: above the app content, focused as it appears
     // or opens again (on its way out it may have lost the focus Escape and Back need).
-    if (*open && !st->GetBool(shownKey(key), false)) ImGui::SetNextWindowFocus();
-    st->SetBool(shownKey(key), *open);
+    if (*open) sheetOpen(focusKey(key), name.data());
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    const auto name = scopedWindowId("bottomSheet");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
@@ -220,7 +220,7 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
     // The handle strip: the mouse drags the sheet by it (a finger drags it through touch_scroll's pull).
     if (handleH > 0.0f) {
         ImGui::SetCursorScreenPos({x0, top});
-        ImGui::InvisibleButton("##sheetHandle", {std::max(1.0f, x1 - x0), handleH});
+        ImGui::InvisibleButton("##sheetHandle", {std::max(1.0f, x1 - x0), handleH}, ImGuiButtonFlags_NoNavFocus);
         st->SetInt(handleKey(key), static_cast<int>(ImGui::GetItemID()));
     }
     // Escape or Back closes it too, unless a menu or popup opened from the sheet takes the key first, or it is inert.
@@ -245,6 +245,7 @@ void beginBottomSheetContent(const BottomSheetFrame& f, const BottomSheetOptions
                       ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+    focusSheetContent();
     const ImGuiWindow* window = ImGui::GetCurrentWindow();
     const float scroll = ImGui::GetScrollY(), scrollMax = ImGui::GetScrollMaxY();
     st->SetFloat(scrollKey(f.key), scroll);

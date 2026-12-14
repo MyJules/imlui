@@ -3130,6 +3130,7 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible` (each skin draws its own ring: `Skin::focusRing`) |
 | `imlui.widgets.keys` | `dismissKeyPressed` (Delete or Backspace on a focused dismissible chip, every skin's) |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
+| `imlui.widgets.sheet_focus` | The keyboard focus of a modal sheet (bottom sheet, modal drawer), whose window isn't a popup: `sheetOpen` (takes it, keeps where it was), `focusSheetContent` (the scrolling child has it, not the window, where Tab and the arrows would reach no control), `sheetClosed` (gives it back) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
 | `imlui.widgets.value_format` | `isValidFloatFormat` (a script's printf format for one number: the Slider's `format`), `defaultValueFormat` (the fallback) |
 | `imlui.widgets.slider` | The value logic every skin's slider shares: `checkedSliderFormat` (an invalid format reported once, as a script error), `formatSliderValue` (the value label's text), `snapToStep`, `withoutBinaryNoise` (decimal steps as a decimal sum gives them, the spin box's too), `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderPointerX`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |

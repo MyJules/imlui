@@ -29,7 +29,8 @@ Log lines wait until the app quits, as they would break the picture; a file gets
 
 ## Keys and the mouse
 
-Tab and the arrows move the focus, Space and Enter press, Esc closes a menu or a dialog. The mouse clicks, drags and
+Tab and the arrows move the focus, Space and Enter press, Esc closes a menu, a dialog, a bottom sheet or a drawer. While
+one of these is open the focus stays in it, and goes back to what opened it when it closes. The mouse clicks, drags and
 scrolls in terminals that report it (nearly all do). The terminal's own text selection then needs Shift held.
 
 **The app's keys are the app's**: nothing is bound by itself, so give it a way out, and say so on the screen:

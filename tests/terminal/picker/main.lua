@@ -1,7 +1,9 @@
 -- An app that asks for files: imlui's own picker in a terminal, where the system has no dialog. A button for each kind, and
--- one in a Dialog of the app's. `s.answer` is what the last one gave.
+-- one in a Dialog of the app's. `s.answer` is what the last one gave. Its BottomSheet and its drawer are also what
+-- sheet_test.lua uses with the keys.
 -- `s.folder`: where the buttons' dialogs open.
-s = state { answer = "nothing yet", folder = nil, export = false, sheet = false, where = "" }
+s = state { answer = "nothing yet", folder = nil, export = false, sheet = false, drawer = false, where = "",
+            chosen = 0 }
 
 images = { name = "Images", extensions = { "png", "jpg" } }
 archives = { name = "Archives", extensions = { "tar.gz" } }
@@ -36,12 +38,23 @@ return ApplicationWindow {
         Button { "Sheet", id = "openSheet", onClicked = function() s.sheet = true end },
         Button { "More", id = "more", menu = Menu {
             MenuItem { "Import", onTriggered = function() ask(pickFile, {}) end },
+            MenuItem { "Places", onTriggered = function() s.drawer = true end },
         } },
     },
     Text { id = "answer", text = function() return s.answer end, wrap = true },
     BottomSheet {
         open = bind(s, "sheet"),
         Button { "From the sheet", id = "fromSheet", onClicked = function() ask(pickFile, {}) end },
+        Button { "Export", id = "exportFromSheet", onClicked = function() s.export = true end },
+        Repeater { model = 20, delegate = function(i) -- more than fits
+            return Button { "Choice " .. i, onClicked = function() s.chosen = i end }
+        end },
+    },
+    ModalNavigationDrawer {
+        open = bind(s, "drawer"),
+        Repeater { model = { "Home", "Downloads", "Music" }, delegate = function(place)
+            return NavigationItem { place, onClicked = function() s.answer = place end }
+        end },
     },
     Dialog {
         title = "Export", open = bind(s, "export"), width = 480,

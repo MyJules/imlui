@@ -327,6 +327,7 @@ export using ::ImTextCharFromUtf8; // internal: the characters as ImGui reads th
 export using ::ImGuiInputSource;
 export using ::ImGuiInputSource_Mouse;
 
+export using ::ImGuiFocusRequestFlags_RestoreFocusedChild;
 export using ::ImGuiButtonFlags_;
 export using ::ImGuiButtonFlags_EnableNav; // keyboard navigation for an InvisibleButton (Fluent controls)
 export using ::ImGuiButtonFlags_NoNavFocus; // a press that doesn't move the keyboard focus (the renderer's press item)
@@ -558,6 +559,9 @@ using ImGui::FindWindowByName; // tests: a window by its name (owned_windows_tes
 using ImGui::TableFindByID;    // a dead element's table (imlui.runtime.owned_windows)
 using ImGui::TableRemove;
 using ImGui::FocusWindow;    // a restored dock layout: the selected tab of the focused node
+using ImGui::NavInitWindow;  // a modal sheet's focus (imlui.widgets.sheet_focus), with the next two
+using ImGui::FocusTopMostWindowUnderOne;
+using ImGui::BringWindowToDisplayBehind;
 // layout
 using ImGui::GetContentRegionAvail;
 using ImGui::GetCursorScreenPos;

@@ -11,6 +11,7 @@ import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.runtime.animation;
 import imlui.widgets.common;
+import imlui.widgets.sheet_focus;
 import imlui.widgets.surface;
 
 export namespace imlui::widgets {
@@ -54,17 +55,15 @@ namespace imlui::widgets {
 std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width,
                                                        const DrawerMotion* motion) {
     const ImGuiID key = ImGui::GetID(id);
-    ImGuiStorage* st = ImGui::GetStateStorage();
-    const ImGuiID shownKey = key + 1;
-    windows::noteStorage(shownKey);
+    const ImGuiID focusKey = key + 1;
+    windows::noteStorage(focusKey);
+    const auto name = scopedWindowId("modalDrawer");
+    if (!*open) sheetClosed(focusKey, name.data());
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
     const float t = motion ? motion::tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
                                            *open ? motion->enterCurve : motion->exitCurve)
                            : motion::animate(key, *open ? 1.0f : 0.0f, 16.0f);
-    if (t <= 0.0f) {
-        st->SetBool(shownKey, false);
-        return std::nullopt;
-    }
+    if (t <= 0.0f) return std::nullopt;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // The sheet covers the window's height and its left inset (a cutout in landscape), edge to edge; its contents
     // keep to the safe area (contentMin, contentMax).
@@ -77,14 +76,12 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     // A top-level window over the whole viewport. The ApplicationWindow never comes to the front, so this one
     // stays above the app content; it takes focus when it appears or opens again (on its way out it
     // may have lost the focus Escape and Back need), which also moves it above other windows.
-    if (*open && !st->GetBool(shownKey, false)) ImGui::SetNextWindowFocus();
-    st->SetBool(shownKey, *open); // shown and open
+    if (*open) sheetOpen(focusKey, name.data());
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    const auto name = scopedWindowId("modalDrawer");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
@@ -121,6 +118,7 @@ void beginModalDrawerSheet(const ModalDrawerFrame& f, float padding, Color surfa
                       ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+    focusSheetContent();
     pushSurface(surface);
 }
 

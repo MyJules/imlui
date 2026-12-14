@@ -917,6 +917,9 @@ a scrolling region with `padding` around them. Non-visual: put it anywhere, for 
   the mouse (or a pen) by the handle's strip. Let go past half the sheet's height, or moving down faster than
   1000dp/s, it closes, sliding on from where it was let go; else it goes back up. The scrim lightens as it is dragged.
   A sheet opened from another's content shows above it.
+- **Keyboard.** When it opens, its first control has the focus. Tab, Shift+Tab and the arrows go through its controls
+  alone, scrolling to the one with the focus, and Enter and Space press them; content without a control scrolls with
+  the arrows. Closed, it gives the focus back to what had it before, as a `Dialog` or a menu opened from it does.
 - **Fluent** (`design = "fluent"`): Fluent 2 web has no bottom sheet, so it is v9's OverlayDrawer at the bottom with
   the grabber of Fluent 2's mobile BottomSheet: the `backgroundOverlay` backdrop, a `neutralBackground1` pane with
   `shadow64` and the overlay radius (`borderRadiusXLarge`, 8dp) on its top corners, a `neutralStroke1` handle; it
@@ -1747,7 +1750,9 @@ A modal navigation drawer: a scrim (`scrim` at 32%) over the whole window and a 
 slides in from the left, with `large` rounded corners on its right edge. It draws above the app content. Its
 children are stacked in a scrolling region with 12dp padding, in drawer style, so `NavigationItem`s render as
 drawer items. Clicking the scrim or pressing Escape or [Back](lua-api.md#onbackfn---stop) closes it (the key is left
-to a menu or popup opened from the drawer first). Non-visual: put it anywhere, for example as a child of the `ApplicationWindow`.
+to a menu or popup opened from the drawer first). The keyboard focus is on its first item when it opens, stays in it,
+and goes back where it was when it closes, as for a [BottomSheet](#bottomsheet). Non-visual: put it anywhere, for
+example as a child of the `ApplicationWindow`.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

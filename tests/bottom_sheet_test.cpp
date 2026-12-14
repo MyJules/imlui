@@ -2,7 +2,8 @@
 // It slides up as tall as its content and at most maxWidth wide (centered), and closes on a scrim click, Escape, Back,
 // a finger dragging it down (native.injectTouch) or the mouse dragging its handle; a short drag puts it back. Its
 // content keeps above the safe area's bottom and the on-screen keyboard, and scrolls when taller than the window
-// allows. A function binding owns `open` as on a ModalNavigationDrawer.
+// allows. A function binding owns `open` as on a ModalNavigationDrawer. The keyboard focus is in its content while it
+// is open, a modal drawer's likewise.
 #include <gtest/gtest.h>
 
 import std;
@@ -91,6 +92,71 @@ protected:
     void open() {
         run("s.open = true");
         frames(60);
+    }
+
+    /// Keys alone, in a sheet of `type`: what TheKeyboardReachesItsControls says.
+    void reachedByTheKeyboard(const std::string& type) {
+        run(std::format(R"(
+            s, hits = state {{ open = false }}, ""
+            local function hit(name) return Button {{ name, onClicked = function() hits = hits .. name end }} end
+            root = Column {{
+                hit "x",
+                Button {{ "Open", onClicked = function() s.open = true end }},
+                hit "y",
+                {0} {{ id = "{0}1", open = bind(s, "open"), hit "a", hit "b", hit "c", Spacer {{ height = 60 }} }},
+            }})",
+                        type));
+        frames(2);
+        key("Tab");
+        key("Tab");
+        key("Enter");
+        check("s.open == true");
+        frames(60);
+        const auto expectHit = [&](const std::string& name) {
+            run("hits = ''");
+            key("Enter");
+            check("hits == '" + name + "'");
+        };
+        expectHit("a");
+        key("Tab");
+        expectHit("b");
+        key("DownArrow");
+        expectHit("c");
+        key("Tab"); // round: not the scrim, the handle or the page
+        expectHit("a");
+        run(R"(native.injectKey("Tab", true, false, true); native.injectKey("Tab", false))");
+        frames(3);
+        expectHit("c");
+        key("UpArrow");
+        key("UpArrow");
+        key("UpArrow"); // the first one is the end
+        expectHit("a");
+        // A click on nothing, then on the handle's strip (the drawer's has none).
+        const std::string sheet = "ui.rectOf('" + type + "1')";
+        m_h.click("root", number(sheet + ".x + 100"), number(sheet + ".y + " + sheet + ".height - 8"), 3);
+        key("Tab");
+        key("Space");
+        check("s.open == true and #hits == 2");
+        m_h.click("root", number(sheet + ".x + 100"), number(sheet + ".y") - (type == "BottomSheet" ? 20.0f : -4.0f),
+                  3);
+        key("Tab");
+        key("Space");
+        check("s.open == true and #hits == 3");
+        // Back on the button that opened it, while it still slides out.
+        key("Escape");
+        check("s.open == false and " + sheet + " ~= nil");
+        key("Enter");
+        check("s.open == true and #hits == 3");
+        frames(60);
+        expectHit("a");
+        key("Escape");
+        frames(60);
+        key("Enter");
+        check("s.open == true");
+        key("Escape");
+        frames(60);
+        key("Tab");
+        expectHit("y");
     }
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
@@ -303,6 +369,54 @@ TEST_P(BottomSheetTest, OpenedAgainOnItsWayOutItTakesTheFocus) {
         check("s.open == false and closed == 1");
         frames(60);
     }
+}
+
+// Opened with a key, the sheet (and a modal drawer alike) has the focus on its first control: Tab, Shift+Tab and the
+// arrows go through its controls alone, also after a click on an empty part of it. Closed, it gives the focus back to
+// the control that opened it, at once.
+TEST_P(BottomSheetTest, TheKeyboardReachesItsControls) { reachedByTheKeyboard("BottomSheet"); }
+TEST_P(BottomSheetTest, TheKeyboardReachesAModalDrawersControls) { reachedByTheKeyboard("ModalNavigationDrawer"); }
+
+// Opened from a Window, it gives the focus back to that one, which stays under it while it slides out.
+TEST_P(BottomSheetTest, GivesTheFocusBackToAWindow) {
+    run(R"(
+        s = state { open = false }
+        root = Column {
+            Window { title = "Tools", x = 100, y = 100, width = 300, height = 200,
+                     Button { "Open", id = "open", onClicked = function() s.open = true end } },
+            BottomSheet { id = "sheet", open = bind(s, "open"), Spacer { height = 400 } },
+        })");
+    frames(3);
+    m_h.click("root", number("ui.rectOf('open').x + 10"), number("ui.rectOf('open').y + 10"), 3);
+    check("s.open == true");
+    frames(60);
+    const auto windows = [] {
+        std::string order;
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows) {
+            const std::string_view name = w->Name;
+            if (w->ParentWindow == nullptr && name.contains("Tools")) order += "window ";
+            if (w->ParentWindow == nullptr && name.contains("bottomSheet")) order += "sheet ";
+        }
+        return order;
+    };
+    EXPECT_EQ(windows(), "window sheet ");
+    key("Escape");
+    check("s.open == false and ui.rectOf('sheet') ~= nil");
+    EXPECT_EQ(windows(), "window sheet ");
+    key("Tab"); // a click hid the focus: shown again
+    key("Enter");
+    check("s.open == true");
+}
+
+// Content without a control scrolls with the arrows.
+TEST_P(BottomSheetTest, TheArrowsScrollContentWithoutControls) {
+    scene("", "Spacer { id = 'item', height = 2000 }");
+    open();
+    const float item = number("ui.rectOf('item').y");
+    run(R"(native.injectKey("DownArrow", true))");
+    frames(60);
+    run(R"(native.injectKey("DownArrow", false))");
+    EXPECT_LT(number("ui.rectOf('item').y"), item - 20.0f);
 }
 
 // An error in its content leaves nothing behind, however many frames it raises it on.
