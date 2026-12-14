@@ -13,7 +13,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
 | [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
 | [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB (all four formats) | all | — |
-| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
+| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 181 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
 | [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
@@ -23,7 +23,7 @@ the in-app `Dialog`s and menus) is always there.
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
 share some of the core's code, so several together add a little less than their sum: the eight other than `audio`
-together add 971 KB. A program with the core alone and those skins is 7.35 MB.
+together add about 1055 KB. A program with the core alone and those skins is 7.35 MB.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 
@@ -191,6 +191,7 @@ playing a file whose format isn't linked is an error that names `AUDIO_FORMATS`.
 The dialogs to open and save files, each a [future](lua-api.md#async) of the user's choice, and `readFile` /
 `writeFile` for the files they chose. In a window they are the system's, modal to it; in a browser, the page's file
 picker and a download for a file written; in a terminal, a picker imlui draws itself. The scripts are the same.
+About 85 KB of what it adds is the picker's, in every program: the headless tests of one with a window use it too.
 
 ```lua
 local open = async(function()

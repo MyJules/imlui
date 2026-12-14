@@ -443,17 +443,21 @@ std::expected<FolderListing, std::string> listFolder(std::string_view path, cons
         platform::foldCase(entry.name, key);
         rows.push_back({.key = std::move(key), .entry = std::move(entry)});
     }
-    std::ranges::sort(rows, [](const Row& a, const Row& b) {
-        if (a.entry.folder != b.entry.folder) return a.entry.folder;
-        if (const auto order = compareFolded(a.key, b.key); order != 0) return order < 0;
-        return a.entry.name < b.entry.name;
+    std::vector<Row*> order; // sorted rather than the rows: less to move, and a sort of pointers is small code
+    order.reserve(rows.size());
+    for (Row& row : rows)
+        order.push_back(&row);
+    std::ranges::sort(order, [](const Row* a, const Row* b) {
+        if (a->entry.folder != b->entry.folder) return a->entry.folder;
+        if (const auto names = compareFolded(a->key, b->key); names != 0) return names < 0;
+        return a->entry.name < b->entry.name;
     });
     FolderListing listing;
     listing.path = toText(folder).value_or(std::string{path});
     if (!isRoot(folder)) listing.parent = toText(folder.parent_path());
     listing.entries.reserve(rows.size());
-    for (Row& row : rows)
-        listing.entries.push_back(std::move(row.entry));
+    for (Row* row : order)
+        listing.entries.push_back(std::move(row->entry));
     return listing;
 }
 
