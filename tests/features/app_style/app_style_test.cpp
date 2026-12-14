@@ -5,6 +5,7 @@
 
 import std;
 
+import app_style.backends.gui;
 import imlui;
 import imlui.features.linked;
 import imlui.runtime.permissions;
@@ -20,6 +21,19 @@ TEST(AppStyleFeatureTest, IsLinkedAlone) {
     EXPECT_EQ(declaredFeatureOf(FeatureName::Kind::Lua, "notify"), "notifications");
     EXPECT_EQ(declaredFeatureOf(FeatureName::Kind::Permission, "notifications"), "notifications");
     EXPECT_EQ(declaredFeatureOf(FeatureName::Kind::Lua, "nothing"), "");
+}
+
+// Its part for a backend the program has (gui, which a target made with add_executable gets), used only while the app is
+// shown in that one.
+TEST(AppStyleFeatureTest, ItsPartForTheBackend) {
+    ASSERT_EQ(linkedBackendParts().size(), 1U);
+    EXPECT_EQ(linkedBackendParts()[0].feature, "app_style");
+    EXPECT_EQ(linkedBackendParts()[0].backend, "gui");
+    EXPECT_FALSE(app_style::backends::gui::inUse());
+    useBackendParts("gui");
+    EXPECT_TRUE(app_style::backends::gui::inUse());
+    useBackendParts("tui");
+    EXPECT_FALSE(app_style::backends::gui::inUse());
 }
 
 TEST(AppStyleFeatureTest, ItsFunctionWorksAndAnotherFeaturesNamesAreErrors) {

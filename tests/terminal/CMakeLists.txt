@@ -8,8 +8,8 @@ function(imlui_terminal_demo name)
     imlui_set_hardening(${name})
     imlui_add_resources(${name} app/resources.lua NAME terminal_demo)
 endfunction()
-imlui_terminal_demo(imlui_terminal_demo BACKENDS tui SKINS terminal)
-imlui_terminal_demo(imlui_both_demo BACKENDS gui tui SKINS material terminal)
+imlui_terminal_demo(imlui_terminal_demo BACKENDS tui SKINS terminal FEATURES filedialogs)
+imlui_terminal_demo(imlui_both_demo BACKENDS gui tui SKINS material terminal FEATURES filedialogs)
 imlui_terminal_demo(imlui_terminal_fluent_demo BACKENDS tui SKINS fluent) # without the terminal's own skin
 
 # ---- the app without a terminal: the pictures and the skin's tests
@@ -100,7 +100,8 @@ endif()
 gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST)
 
 # The other way around too: a program for the terminal alone has none of SDL, of the GPU renderers, or of ImGui's
-# backends for them; the one with both, the check's control, has them.
+# backends for them, also with the file dialogs, whose system's dialogs are SDL's; the one with both backends, the check's
+# control, has them.
 if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
     set(map_option "/MAP:")
 else()
@@ -109,7 +110,7 @@ endif()
 foreach(program imlui_terminal_demo imlui_both_demo)
     target_link_options(${program} PRIVATE "LINKER:${map_option}${CMAKE_CURRENT_BINARY_DIR}/${program}.map")
 endforeach()
-foreach(pattern SDL_ ImGui_ImplSDL SdlWindow)
+foreach(pattern SDL_ ImGui_ImplSDL SdlWindow showFileDialog)
     add_test(NAME terminal.link_map.${pattern}
              COMMAND ${CMAKE_COMMAND} -DABSENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_terminal_demo.map
                      -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_both_demo.map -DPATTERNS=${pattern}

@@ -13,7 +13,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
 | [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
 | [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB (all four formats) | all | — |
-| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the system's file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
+| [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 96 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
 | [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
@@ -188,9 +188,9 @@ playing a file whose format isn't linked is an error that names `AUDIO_FORMATS`.
 
 ## filedialogs
 
-The system's dialogs to open and save files, modal to the app's window, each a [future](lua-api.md#async) of the
-user's choice, and `readFile` / `writeFile` for the files they chose. In a browser, the page's file picker and a
-download for a file written.
+The dialogs to open and save files, each a [future](lua-api.md#async) of the user's choice, and `readFile` /
+`writeFile` for the files they chose. In a window they are the system's, modal to it; in a browser, the page's file
+picker and a download for a file written; in a terminal, a picker imlui draws itself. The scripts are the same.
 
 ```lua
 local open = async(function()
@@ -290,8 +290,8 @@ keeps its console, as the log shows there. On Android, iOS and the web, `tui` ne
 line builds everywhere.
 
 `tui` is for Windows, Linux and macOS, and wants its own skin, `terminal` (the configure warns when `SKINS` lacks
-it): [In a terminal](terminal.md) says how such an app is made, what it looks like and what doesn't show. Two features bring SDL by themselves, whatever the backend:
-`audio` and `filedialogs`.
+it): [In a terminal](terminal.md) says how such an app is made, what it looks like and what doesn't show. One feature brings SDL by itself, whatever the backend:
+`audio`. `filedialogs` brings it only with `gui`, for the system's dialogs.
 
 A backend isn't in `features()`, as it adds no Lua names. How one is made: [Architecture: Backends](architecture.md#backends).
 

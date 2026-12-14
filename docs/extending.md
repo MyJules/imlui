@@ -2899,6 +2899,30 @@ savedInstanceState)` and `onNewIntent(activity, intent)`) before SDL starts. The
 `ImluiNotifications` and `platform/android.cpp` are the example). Its native methods are found by name: `libmain.so`
 exports `Java_org_imlui_*` only, so put them in a class under the `org.imlui` package.
 
+**A part for a backend.** What a feature does with a backend's libraries goes into a module of its own, which only a
+program with that backend links, so the feature itself brings none of them:
+
+```cmake
+imlui_feature(sensors NAMES sensorValue)
+imlui_feature_backend(sensors gui LINKS ext::sdl3) # backends/gui.cppm
+```
+
+```cpp
+export module sensors.backends.gui;
+...
+export namespace sensors::backends::gui {
+void use(bool on); // the app is shown in this backend: give the feature what this part has; false: take it back
+inline constexpr imlui::FeatureBackendPart linkedPart{.feature = "sensors", .backend = "gui", .use = &use};
+}
+```
+
+`imlui_feature_backend(<feature> <backend> [SOURCE <file>] [TARGET ...] [MODULE ...] [ENTRY ...] [LINKS ...])` takes its
+names as the example shows (imlui's own: module `imlui.features.<feature>.backends.<backend>`, entry
+`imlui::<feature>::backends::<backend>::linkedPart`). The part imports the feature's modules, never the other way
+round. `use(true)` comes before the app's first Lua state; without it (a terminal, a test harness) the feature does
+without the part or in another way, as `filedialogs` does: the system's dialogs in a window, a picker of imlui's own
+elsewhere. `imlui_add_feature_backend(<feature> <backend> TARGET MODULE ENTRY)` declares one built some other way.
+
 **Options.** A choice a program makes inside a feature it links, such as the formats `audio` decodes, is an option:
 `imlui_feature_option(<feature> <option> TYPE <type> CHOICES <choice>=<entry>... [MODULE <m>] [NAMESPACE <ns>]
 [FUNCTION <f>])` declares it, and the module (`MODULE`, by default `imlui.features.<feature>.<option>` for imlui's own

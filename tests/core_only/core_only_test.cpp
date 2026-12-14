@@ -25,6 +25,7 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_EQ(linkedFeature("colorpicker"), nullptr);
     // No feature's look either: a skin's look of a feature is linked only with the feature.
     EXPECT_TRUE(linkedLooks().empty());
+    EXPECT_TRUE(linkedBackendParts().empty()); // nor a part for the program's backend
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
     EXPECT_EQ(linkedFeature("table"), nullptr);
     EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);

@@ -343,6 +343,7 @@ imlui_add_feature_tests(imlui_feature_docking_tests FEATURE docking SKINS materi
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
+imlui_feature_backend(app_style gui SOURCE features/app_style/feature/backends/gui.cppm)
 imlui_add_feature_tests(imlui_feature_app_style_tests FEATURE app_style SKINS material
                         SOURCES features/app_style/app_style_test.cpp LINKS imlui_testing)
 get_property(declared_features GLOBAL PROPERTY IMLUI_FEATURES_DECLARED)
