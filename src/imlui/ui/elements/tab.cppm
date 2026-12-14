@@ -48,7 +48,7 @@ void Tab::declare(TypeBuilder<Tab>& type) {
         .property("title", &Tab::title, &Tab::setTitle)
         .doc("The header's label, `\"Tab\"` by default.")
         .property("icon", &Tab::icon, &Tab::setIcon)
-        .doc("The header's Material icon name; `\"\"` for none.");
+        .doc("The name of the header's icon; `\"\"` for none.");
     stackProps(type);
 }
 

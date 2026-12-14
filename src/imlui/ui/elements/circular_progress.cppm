@@ -55,8 +55,8 @@ float ringThicknessFor(const Frame& frame, double thickness) {
 } // namespace
 
 void CircularProgress::declare(TypeBuilder<CircularProgress>& type) {
-    type.doc("A Material 3 circular progress indicator.\n"
-             "Natural size: `size` across (48dp).")
+    type.doc("A circular progress indicator.\n"
+             "Natural size: `size` across (unset: 48dp in Material, 32dp in Fluent, one character in a terminal).")
         .property("value", &CircularProgress::value, &CircularProgress::setValue)
         .doc("The progress, 0..1 (0). Clamped; NaN shows 0.")
         .property("indeterminate", &CircularProgress::indeterminate, &CircularProgress::setIndeterminate)
@@ -64,7 +64,8 @@ void CircularProgress::declare(TypeBuilder<CircularProgress>& type) {
         .property("thickness", &CircularProgress::thickness, &CircularProgress::setThickness)
         .doc("The stroke width (dp). Unset (or not > 0): the design's, 4dp under Material and 3dp under Fluent (v9's "
              "medium Spinner); reads 4 while unset.");
-    type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): 48dp.");
+    type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): the design's, 48dp in Material and "
+                                         "32dp in Fluent.");
 }
 
 void CircularProgress::render(Frame& frame) {

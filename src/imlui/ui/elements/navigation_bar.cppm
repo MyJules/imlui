@@ -62,9 +62,9 @@ module :private;
 namespace imlui {
 
 void NavigationBar::declare(TypeBuilder<NavigationBar>& type) {
-    type.doc("The Material 3 bottom navigation bar, for compact windows. Its visible children are "
-             "`NavigationItem`s (directly or from a `Repeater`), which share the width equally.\n"
-             "Natural size: the available width (unless `width` is set), 80dp high (the skin's).\n"
+    type.doc("The bottom navigation bar, for compact windows. Its visible children are `NavigationItem`s (directly or "
+             "from a `Repeater`), which share the width equally.\n"
+             "Natural size: the available width (unless `width` is set), 80dp high (one row in a terminal).\n"
              "Along the bottom edge of the safe area (a phone's gesture or navigation bar below it), its background "
              "goes on under the system bar, edge to edge, while its destinations stay above it, and snackbars sit "
              "above the bar instead of over it. There the on-screen keyboard slides over the bar instead of pushing "

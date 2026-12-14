@@ -85,15 +85,16 @@ std::string LuaConvert<CheckState>::mismatch(lua::State* s, int idx) {
 }
 
 void Checkbox::declare(TypeBuilder<Checkbox>& type) {
-    type.doc("A Material 3 checkbox with an optional label. A click toggles `checked` (two-way); from `\"mixed\"` it "
-             "checks the box.\n"
+    type.doc("A checkbox with an optional label. A click toggles `checked` (two-way); from `\"mixed\"` it checks the "
+             "box.\n"
              "`Checkbox { \"Remember me\" }` sets `text`.\n"
-             "Natural size: the box and its label, 40dp high.")
+             "Natural size: the box and its label, 40dp high in Material, 32dp in Fluent, one row in a terminal.")
         .property("text", &Checkbox::text, &Checkbox::setText)
         .doc("The label. The positional value: `Checkbox { \"Remember me\" }`.")
         .property("checked", &Checkbox::checked, &Checkbox::setChecked)
         .doc("**Two-way.** `true`, `false` or `\"mixed\"` (indeterminate: a dash in the box under Material, a filled "
-             "square under Fluent). A click writes `true` from `\"mixed\"` and from `false`, `false` from `true`.")
+             "square under Fluent, `[-]` in a terminal). A click writes `true` from `\"mixed\"` and from `false`, "
+             "`false` from `true`.")
         .defaultProperty("text")
         .signal<bool>("onToggled", {"checked"})
         .doc("Called when a click toggles the box, with the new `checked` (`true` after a click from `\"mixed\"`).");

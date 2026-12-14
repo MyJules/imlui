@@ -160,10 +160,10 @@ module :private;
 namespace imlui {
 
 void Dialog::declare(TypeBuilder<Dialog>& type) {
-    type.doc("A Material basic dialog: modal, centered over a scrim, with `extraLarge` corners and a `headlineSmall` "
-             "title; Escape or Back closes it. It stacks its children. Non-visual.\n"
-             "Raw `width`: a fixed width; unset, 280-560dp fitting the content. A dialog opened from another's content "
-             "shows above it; of sibling dialogs one shows at a time (the others wait, still `open`).")
+    type.doc("A modal dialog, centered over a scrim, with a title; Escape or Back closes it. It stacks its children. "
+             "Non-visual.\n"
+             "Raw `width`: a fixed width; unset, 280-560dp fitting the content. A dialog opened from another's "
+             "content shows above it; of sibling dialogs one shows at a time (the others wait, still `open`).")
         .property("open", &Dialog::open, &Dialog::setOpen)
         .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape, Back) writes `false` back to a plain "
              "value or a `bind(...)`. A function binding owns the value: closing hides the dialog until the function "
@@ -171,7 +171,7 @@ void Dialog::declare(TypeBuilder<Dialog>& type) {
         .property("title", &Dialog::title, &Dialog::setTitle)
         .doc("The headline; `\"\"` for none.")
         .property("icon", &Dialog::icon, &Dialog::setIcon)
-        .doc("A Material icon name shown above the title, which is then centered; `\"\"` for none.")
+        .doc("The name of an icon shown with the title (Material: above it, the title centered); `\"\"` for none.")
         .property("actionsPosition", &Dialog::actionsPosition, &Dialog::setActionsPosition)
         .doc("Where the `actions` sit when none of them fills: `\"end\"` (default) or `\"start\"`.")
         .signal<>("onClosed")

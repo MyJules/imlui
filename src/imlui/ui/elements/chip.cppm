@@ -61,9 +61,10 @@ module :private;
 namespace imlui {
 
 void Chip::declare(TypeBuilder<Chip>& type) {
-    type.doc("A 32dp Material 3 chip. A `\"filter\"` chip toggles `checked` on a click (two-way, unless "
-             "`checkable = false`) and shows a check while selected; the other variants only report clicks.\n"
-             "`Chip { \"lua\" }` sets `text`. Natural size: its label, icon and padding, 32dp high.")
+    type.doc("A chip: a small choice, filter or action. A `\"filter\"` chip toggles `checked` on a click (two-way, "
+             "unless `checkable = false`) and shows a check while selected; the other variants only report clicks.\n"
+             "`Chip { \"lua\" }` sets `text`. Natural size: its label, icon and padding, 32dp high (one row in a "
+             "terminal).")
         .property("text", &Chip::text, &Chip::setText)
         .doc("The label. The positional value: `Chip { \"lua\" }`.")
         .property("checked", &Chip::checked, &Chip::setChecked)
@@ -73,7 +74,7 @@ void Chip::declare(TypeBuilder<Chip>& type) {
         .property("variant", &Chip::variant, &Chip::setVariant)
         .doc("`\"filter\"` (default), `\"assist\"`, `\"suggestion\"` or `\"input\"`.")
         .property("icon", &Chip::icon, &Chip::setIcon)
-        .doc("A leading Material icon name; `\"\"` for none.")
+        .doc("A leading icon's name; `\"\"` for none.")
         .property("dismissible", &Chip::dismissible, &Chip::setDismissible)
         .doc(
             "Adds a dismiss button at the end (a remove icon). Clicking it, or Delete / Backspace on the focused chip, "

@@ -77,13 +77,13 @@ module :private;
 namespace imlui {
 
 void Card::declare(TypeBuilder<Card>& type) {
-    type.doc("A Material card that stacks its children.\n"
+    type.doc("A card that stacks its children.\n"
              "Natural size: fills the available width (raw `width`) and fits its content's height (raw `height`: a "
              "fixed height).");
     type.fillsWidth(); // an unset width fills
     type.property("variant", &Card::variant, &Card::setVariant)
-        .doc("`\"elevated\"` (default: `surfaceContainerLow` with a shadow), `\"filled\"` (`surfaceContainerHighest`) "
-             "or `\"outlined\"` (`surface` with an `outlineVariant` border).")
+        .doc("`\"elevated\"` (default: with a shadow), `\"filled\"` (a background of its own) or `\"outlined\"` (a "
+             "border). The colors are the design's.")
         .property("padding", &Card::padding, &Card::setPadding)
         .doc("The inner padding (dp), 16 by default.")
         .property("color", &Card::color, &Card::setColor)

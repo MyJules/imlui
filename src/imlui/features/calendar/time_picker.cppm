@@ -65,10 +65,10 @@ namespace imlui {
 
 void TimePicker::declare(TypeBuilder<TimePicker>& type) {
     type.doc("A text field for a `time` of day (two-way). It opens Material's time input (a box for the hour and one "
-             "for "
-             "the minute, AM and PM, taken by OK) or Fluent's list of times. The time can be typed too: `14:30`, "
+             "for the minute, AM and PM, taken by OK) or Fluent's list of times. The time can be typed too: `14:30`, "
              "`2:30 pm`, `930`.\n"
-             "Natural size: 280dp wide (`width`, raw); 56dp high, plus a line for the supporting text.")
+             "Natural size: 280dp wide (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
+             "terminal, with a line above for a `label`, plus a line for the supporting text.")
         .property("time", &TimePicker::time, &TimePicker::setTime)
         .doc("**Two-way.** The time, `\"HH:MM\"` or `\"HH:MM:SS\"` on the 24-hour clock (whatever the locale shows); "
              "`\"\"` is none. Written back with the seconds when `seconds` is set.")

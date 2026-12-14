@@ -59,14 +59,14 @@ module :private;
 namespace imlui {
 
 void IconButton::declare(TypeBuilder<IconButton>& type) {
-    type.doc("A Material 3 icon button: a 40dp icon container in a 48dp touch target.\n"
+    type.doc("A button that is an icon.\n"
              "`IconButton { \"menu\" }` sets `text`, the icon name unless `icon` is set. With `checked` in the table "
              "(any value, even a binding that returns `nil`) it is a toggle: a click flips `checked` (two-way).\n"
-             "Natural size: 48dp square.")
+             "Natural size: 48dp square in Material, 32dp in Fluent, one row in a terminal.")
         .property("text", &IconButton::text, &IconButton::setText)
         .doc("The icon name when `icon` isn't set. The positional value: `IconButton { \"menu\" }`.")
         .property("icon", &IconButton::icon, &IconButton::setIcon)
-        .doc("The Material icon name; unset: `text`.")
+        .doc("The icon's name; unset: `text`.")
         .property("checkedIcon", &IconButton::checkedIcon, &IconButton::setCheckedIcon)
         .doc("The icon while a toggle is checked; unset: the normal icon.")
         .property("variant", &IconButton::variant, &IconButton::setVariant)

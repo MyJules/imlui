@@ -81,24 +81,24 @@ constexpr float liftStiffness = 400.0f;
 } // namespace
 
 void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
-    type.doc("The Material 3 top app bar: an optional navigation icon, a title and, as children, **actions** "
-             "(`IconButton`s, ...) right-aligned in the 64dp top row, each centered vertically.\n"
+    type.doc("The app's top bar: an optional navigation icon, a title and, as children, **actions** (`IconButton`s, "
+             "...) right-aligned in the top row, each centered vertically.\n"
              "Natural size: the available width (unless `width` is set), the `variant`'s height.\n"
              "Along the top edge of the safe area (a phone's status bar above it), its background goes on under the "
              "status bar, edge to edge, while its contents stay below it.\n"
-             "While the content below it is scrolled away from its top, it takes its scrolled color (Material 3's "
-             "on-scroll container), eased.")
+             "While the content below it is scrolled away from its top, it takes its scrolled color, eased.")
         .fillsWidth(); // an unset width fills
     type.property("title", &TopAppBar::title, &TopAppBar::setTitle)
         .doc("The title: `titleLarge` for `\"small\"` and `\"center\"`, `headlineSmall` for `\"medium\"`, "
              "`headlineMedium` for `\"large\"`. Cut with an ellipsis to its room (in the top row, up to the first "
              "action).")
         .property("navigationIcon", &TopAppBar::navigationIcon, &TopAppBar::setNavigationIcon)
-        .doc("A Material icon name for a leading icon button (clicks fire `onNavigation`); `\"\"` for none.")
+        .doc("The icon's name for a leading icon button (clicks fire `onNavigation`); `\"\"` for none.")
         .property("variant", &TopAppBar::variant, &TopAppBar::setVariant)
-        .doc("`\"small\"` (default, 64dp), `\"center\"` (64dp, centered title; at the start when it doesn't fit "
-             "centered), `\"medium\"` (112dp) or `\"large\"` "
-             "(152dp); `medium` and `large` put the title below the top row.")
+        .doc("`\"small\"` (default: 64dp high in Material, 48dp in Fluent), `\"center\"` (as high, the title "
+             "centered; at the start when it doesn't fit centered), `\"medium\"` (112dp, 104dp) or `\"large\"` "
+             "(152dp, 128dp); `medium` and `large` put the title below the top row. In a terminal every one is one "
+             "row.")
         .property("color", &TopAppBar::color, &TopAppBar::setColor)
         .doc("The container color; unset: the current surface.")
         .property("scrolledColor", &TopAppBar::scrolledColor, &TopAppBar::setScrolledColor)

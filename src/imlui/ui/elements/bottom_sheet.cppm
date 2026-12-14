@@ -78,7 +78,7 @@ void BottomSheet::declare(TypeBuilder<BottomSheet>& type) {
              "function binding owns the value: closing hides the sheet until the function has returned `false` "
              "and then `true` again.")
         .property("maxWidth", &BottomSheet::maxWidth, &BottomSheet::setMaxWidth)
-        .doc("The sheet's widest (dp; Material 3's 640). A narrower window has it edge to edge; a wider one centered.")
+        .doc("The sheet's widest (dp, 640). A narrower window has it edge to edge; a wider one centered.")
         .property("padding", &BottomSheet::padding, &BottomSheet::setPadding)
         .doc("The padding around the content (dp, 16). With the drag handle, the content starts 48dp below the "
              "sheet's top (the handle's strip) or `padding` below the handle, whichever is lower.")

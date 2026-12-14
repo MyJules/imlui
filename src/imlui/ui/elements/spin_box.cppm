@@ -73,10 +73,11 @@ constexpr int maxDecimals = 15;
 } // namespace
 
 void SpinBox::declare(TypeBuilder<SpinBox>& type) {
-    type.doc("A Material 3 numeric field with decrement and increment icon buttons, editing `value` (two-way) "
-             "in `from`..`to`. Typed in on a phone, it brings up a number pad (with a decimal point when "
-             "`decimals` > 0, and a minus key).\n"
-             "Natural size: 200dp wide (`width`, raw), 56dp high.")
+    type.doc("A numeric field with decrement and increment icon buttons, editing `value` (two-way) in `from`..`to`. "
+             "Typed in on a phone, it brings up a number pad (with a decimal point when `decimals` > 0, and a minus "
+             "key).\n"
+             "Natural size: 200dp wide (`width`, raw), 56dp high in Material; 32dp in Fluent and one row in a "
+             "terminal, with a line above for a `label`.")
         .property("value", &SpinBox::value, &SpinBox::setValue)
         .animatable(false)
         .doc("**Two-way.** The value (default 0), clamped to the range when the user changes it.")

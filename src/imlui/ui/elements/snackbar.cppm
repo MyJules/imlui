@@ -78,9 +78,9 @@ constexpr double defaultDuration = 4000.0; // ms
 } // namespace
 
 void Snackbar::declare(TypeBuilder<Snackbar>& type) {
-    type.doc("The snackbar (Material 3's snackbar, Fluent 2's Toast): one app-wide instance, made by the prelude and "
-             "drawn by the engine above everything. Show it with `ui.snackbar(text, opts)`; you don't normally create "
-             "one. Non-visual.\n"
+    type.doc("The snackbar, a short message over the app (Fluent calls it a toast): one app-wide instance, made by "
+             "the prelude and drawn by the engine above everything. Show it with `ui.snackbar(text, opts)`; you don't "
+             "normally create one. Non-visual.\n"
              "The bar is as wide as its content, 344-672dp (at most the viewport less 16dp on each side); a long "
              "message wraps.")
         .property("text", &Snackbar::text, &Snackbar::setText)

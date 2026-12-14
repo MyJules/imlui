@@ -6,6 +6,7 @@ The `master` branch, newest first:
 
 | Commit | Change |
 |---|---|
+| (docs: descriptions for every design) | **The editor's descriptions (and [Elements](elements.md)) speak of every design**, not of Material alone: "A button", "the icon's name", and an element's natural size in Material, in Fluent and in a terminal. `theme { design = }` completes `"terminal"` too. An app's `.lua-definitions` are written again when it is built. |
 | (fix: `?` in a terminal) | **In a terminal, `?`, `:`, `+` and the other characters typed with Shift are shortcuts too** ([Keys and the mouse](terminal.md#keys-and-the-mouse)), named as on a US keyboard: `shortcut("Shift+Slash", help)` is `?`. They were text only. |
 | (fix: `focus()` on the field edited last) | **`focus()` on a `TextField` always selects its text** ([focus()](elements.md#focus)), as documented. The field that was edited last got its old caret back instead, so a second search was typed at the end of the first. |
 | (fix: fast typing in a terminal) | **In a terminal, no shortcut is lost to fast typing** ([Keys and the mouse](terminal.md#keys-and-the-mouse)). Characters that arrived together were text and no keys, so `jj` moved nothing and the `/` of `/cat` opened no search. Each is a key now, in turn, and what follows a shortcut that moves the focus is typed where the focus went. A paste stays text: a marked one whatever its length (one of a single character was a key), and more than 16 characters at once from a terminal that doesn't mark them. |

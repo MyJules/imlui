@@ -177,7 +177,8 @@ struct imlui::EnumNames<imlui::FillMode> {
 template <>
 struct imlui::EnumNames<imlui::TextStyle> {
     static constexpr std::string_view name = "TextStyle";
-    static constexpr std::string_view doc = "A text style of the Material type scale.";
+    static constexpr std::string_view doc =
+        "A text style: a role of the type scale, whose font and sizes are the design's.";
     static constexpr std::pair<imlui::TextStyle, std::string_view> values[] = {
         {imlui::TextStyle::DisplayLarge, "displayLarge"},     {imlui::TextStyle::DisplayMedium, "displayMedium"},
         {imlui::TextStyle::DisplaySmall, "displaySmall"},     {imlui::TextStyle::HeadlineLarge, "headlineLarge"},
@@ -268,7 +269,7 @@ struct imlui::EnumNames<imlui::motion::Easing> {
 template <>
 struct imlui::EnumNames<imlui::SizeClass> {
     static constexpr std::string_view name = "SizeClass";
-    static constexpr std::string_view doc = "A Material 3 window size class, by width: compact < 600dp, medium < 840, "
+    static constexpr std::string_view doc = "A window size class, by width: compact < 600dp, medium < 840, "
                                             "expanded < 1200, large < 1600, extraLarge.";
     static constexpr std::pair<imlui::SizeClass, std::string_view> values[] = {
         {imlui::SizeClass::Compact, "compact"},       {imlui::SizeClass::Medium, "medium"},

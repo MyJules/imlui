@@ -55,9 +55,10 @@ module :private;
 namespace imlui {
 
 void ColorPicker::declare(TypeBuilder<ColorPicker>& type) {
-    type.doc("A color field: a swatch with the hex value of `color` (two-way). Clicking it opens a picker popup "
-             "with a hue bar and a hex field.\n"
-             "Natural size: as wide as the swatch, hex value and label (`width`, raw); 56dp high.")
+    type.doc("A color field: a swatch with the hex value of `color` (two-way). Clicking it opens a picker popup with "
+             "a hue bar and a hex field.\n"
+             "Natural size: as wide as the swatch, hex value and label (`width`, raw); 56dp high in Material; 32dp in "
+             "Fluent and one row in a terminal, with a line above for a `label`.")
         .property("color", &ColorPicker::color, &ColorPicker::setColor)
         .doc("**Two-way.** Any color spec; written back as `\"#RRGGBB\"` (`\"#RRGGBBAA\"` with alpha). Unset shows "
              "white.")

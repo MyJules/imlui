@@ -833,7 +833,7 @@ stable item. See [Enter and exit](elements.md#enter-and-exit).
 
 ## Window size and adaptive layouts
 
-The UI can adapt to the window with the Material 3 **window size classes**, picked by the window width in dp:
+The UI can adapt to the window with **window size classes**, picked by the window width in dp:
 
 | Class | Width |
 |---|---|
@@ -1348,7 +1348,7 @@ These take [color specs](theming.md#color-specs) (role, `role/alpha`, hex, `{r,g
 | Function | Description |
 |---|---|
 | `color.mix(a, b, t)` | Linear sRGB interpolation from `a` to `b` (`t` in 0..1, clamped to it; NaN reads as 0). |
-| `color.tone(c, t)` | Material tone `t` (0 = black, 100 = white) of `c`'s hue and chroma. |
+| `color.tone(c, t)` | The tone `t` (lightness: 0 = black, 100 = white) of `c`'s hue and chroma. |
 | `color.alpha(c, a)` | `c` with alpha `a`. |
 | `color.resolve(c)` | Resolves a spec against the current scheme, for example `color.resolve("primary")`. |
 

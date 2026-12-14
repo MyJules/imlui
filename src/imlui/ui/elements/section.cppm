@@ -54,9 +54,10 @@ module :private;
 namespace imlui {
 
 void Section::declare(TypeBuilder<Section>& type) {
-    type.doc("A collapsible header (48dp, 64dp with supporting text) whose children are indented 16dp while expanded "
-             "(`Expander` is an alias of `Section`).\n"
-             "`Section { \"Advanced\" }` sets `text`. Natural size: fills the available width (raw `width`).");
+    type.doc("A collapsible header whose children are indented 16dp while expanded (`Expander` is an alias of "
+             "`Section`).\n"
+             "`Section { \"Advanced\" }` sets `text`. Natural size: fills the available width (raw `width`); the "
+             "header 48dp high in Material, 44dp in Fluent, one row in a terminal, more with supporting text.");
     type.fillsWidth(); // an unset width fills
     type.property("title", &Section::title, &Section::setTitle)
         .doc("The header text (`titleMedium`). Unset: `text`.")

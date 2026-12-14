@@ -44,7 +44,7 @@ module :private;
 namespace imlui {
 
 void ProgressBar::declare(TypeBuilder<ProgressBar>& type) {
-    type.doc("A Material 3 linear progress indicator, with a gap and a stop indicator.\n"
+    type.doc("A bar that shows how far something is.\n"
              "Natural size: 240dp wide (raw `width`).")
         .property("value", &ProgressBar::value, &ProgressBar::setValue)
         .doc("The progress, 0..1 (0). Clamped; NaN (`done / total` with `total == 0`) shows 0.")

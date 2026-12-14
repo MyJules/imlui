@@ -48,9 +48,10 @@ module :private;
 namespace imlui {
 
 void RadioGroup::declare(TypeBuilder<RadioGroup>& type) {
-    type.doc("A list of Material 3 radio buttons from a `model` of labels; the selected one is `currentIndex` "
-             "(1-based, two-way).\n"
-             "Natural size: the buttons stacked (40dp each), or side by side 16dp apart when `horizontal`.")
+    type.doc("A list of radio buttons from a `model` of labels; the selected one is `currentIndex` (1-based, "
+             "two-way).\n"
+             "Natural size: the buttons stacked (40dp each in Material, 32dp in Fluent, a row in a terminal), or side "
+             "by side 16dp apart when `horizontal`.")
         .property("model", &RadioGroup::model, &RadioGroup::setModel)
         .doc("The option labels.")
         .property("currentIndex", &RadioGroup::currentIndex, &RadioGroup::setCurrentIndex)

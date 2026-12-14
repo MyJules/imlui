@@ -46,9 +46,9 @@ module :private;
 namespace imlui {
 
 void Switch::declare(TypeBuilder<Switch>& type) {
-    type.doc("A Material 3 switch with an optional label. A click toggles `checked` (two-way).\n"
+    type.doc("A switch with an optional label. A click toggles `checked` (two-way).\n"
              "`Switch { \"Wi-Fi\" }` sets `text`.\n"
-             "Natural size: the 52dp track and its label, 40dp high.")
+             "Natural size: the track and its label, 40dp high in Material, 32dp in Fluent, one row in a terminal.")
         .property("text", &Switch::text, &Switch::setText)
         .doc("The label. The positional value: `Switch { \"Wi-Fi\" }`.")
         .property("checked", &Switch::checked, &Switch::setChecked)

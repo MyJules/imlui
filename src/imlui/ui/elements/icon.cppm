@@ -52,10 +52,12 @@ module :private;
 namespace imlui {
 
 void Icon::declare(TypeBuilder<Icon>& type) {
-    type.doc("A Material icon glyph, named by the first of `name`, `icon` and `text` that is set.\n"
+    type.doc("An icon, named by the first of `name`, `icon` and `text` that is set.\n"
              "`Icon { \"home\" }` sets `text`. Natural size: a `size` square.")
         .property("name", &Icon::name, &Icon::setName)
-        .doc("The Material icon name (`\"home\"`, `\"settings\"`, ...).")
+        .doc("The icon's name (`\"home\"`, `\"settings\"`, ...), looked up in the design's icon pack, then in the "
+             "others the app links; `\"<pack>:<name>\"` is that pack's own (`\"material:home\"`, "
+             "`\"fluent:dismiss\"`).")
         .property("icon", &Icon::icon, &Icon::setIcon)
         .doc("The icon name, when `name` isn't set.")
         .property("text", &Icon::text, &Icon::setText)

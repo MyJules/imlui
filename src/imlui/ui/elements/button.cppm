@@ -52,16 +52,17 @@ module :private;
 namespace imlui {
 
 void Button::declare(TypeBuilder<Button>& type) {
-    type.doc("A Material 3 button: a label with an optional leading icon, in one of the emphasis `variant`s.\n"
+    type.doc("A button: a label with an optional leading icon, in one of the emphasis `variant`s.\n"
              "`Button { \"OK\" }` sets `text`.\n"
-             "Natural size: as wide as the label (at least 48dp), 40dp high (a FAB 56dp).")
+             "Natural size: as wide as the label, 40dp high in Material, 32dp in Fluent, one row in a terminal (a FAB "
+             "56dp, 48dp, one row).")
         .property("text", &Button::text, &Button::setText)
         .doc("The label (`labelLarge`). The positional value: `Button { \"OK\" }`.")
         .property("variant", &Button::variant, &Button::setVariant)
-        .doc("The Material emphasis: `\"filled\"` (default), `\"tonal\"`, `\"outlined\"`, `\"text\"`, `\"elevated\"` "
-             "or `\"fab\"` (a `primaryContainer` FAB: a 56dp square with an empty `text`, else an extended FAB).")
+        .doc("How much it stands out: `\"filled\"` (default), `\"tonal\"`, `\"outlined\"`, `\"text\"`, `\"elevated\"` "
+             "or `\"fab\"` (a floating action button: a square with an empty `text`, else an extended one).")
         .property("icon", &Button::icon, &Button::setIcon)
-        .doc("A leading Material icon name (18dp, 24dp on a FAB); `\"\"` for none.")
+        .doc("A leading icon's name; `\"\"` for none.")
         .property("font", &Button::font, &Button::setFont)
         .doc("A font the theme declares (`\"mono\"`, `\"medium\"`, ...) for the label, as on `Text`; `\"\"`: the "
              "style's own face.")

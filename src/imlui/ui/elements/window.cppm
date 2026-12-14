@@ -122,8 +122,7 @@ module :private;
 namespace imlui {
 
 void Window::declare(TypeBuilder<Window>& type) {
-    type.doc("A floating ImGui window with Material surface colors (`surfaceContainerLow`, an `outlineVariant` "
-             "border) that stacks its children. Non-visual.\n"
+    type.doc("A floating ImGui window in the design's colors that stacks its children. Non-visual.\n"
              "Each `Window` element is its own ImGui window: it keeps its position and size when the title changes.")
         .property("open", &Window::open, &Window::setOpen)
         .doc("Two-way. `false` hides the window. While the prop is present the window has a close button, which writes "

@@ -122,10 +122,10 @@ void renderDrawer(Frame& frame, float width, float height, Color color) {
 } // namespace
 
 void NavigationSuite::declare(TypeBuilder<NavigationSuite>& type) {
-    type.doc("Navigation that adapts to its width (Material 3's navigation suite): its children are the "
-             "destinations (`NavigationItem`s, directly or from a `Repeater`), and `content` is the page. Compact "
-             "(< 600dp): a bottom `NavigationBar` below the content. Medium and wider: a `NavigationRail` left of it. "
-             "From `drawerFrom` up: a permanent navigation drawer left of it. `layout` forces one.\n"
+    type.doc("Navigation that adapts to its width: its children are the destinations (`NavigationItem`s, directly or "
+             "from a `Repeater`), and `content` is the page. Compact (< 600dp): a bottom `NavigationBar` below the "
+             "content. Medium and wider: a `NavigationRail` left of it. From `drawerFrom` up: a permanent navigation "
+             "drawer left of it. `layout` forces one.\n"
              "Natural size: the available width and height (unless `width` / `height` are set). The content keeps its "
              "state when the layout changes (a rotation).")
         .fillsWidth(); // an unset width fills

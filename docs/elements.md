@@ -46,7 +46,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
 | Column | Meaning |
 |---|---|
 | Prop | The key in the element table. |
-| Type | `string`, `number`, `integer`, `bool`, `color` (a [color spec](theming.md#color-specs)), `icon` (a [Material icon name](theming.md#icons)), `style` (a [text style](theming.md#typography)), `list`, `element` (another element as the value), or `size` (see [sizes](#sizes)). |
+| Type | `string`, `number`, `integer`, `bool`, `color` (a [color spec](theming.md#color-specs)), `icon` (an [icon name](theming.md#icons)), `style` (a [text style](theming.md#typography)), `list`, `element` (another element as the value), or `size` (see [sizes](#sizes)). |
 | Default | The value used when the prop is unset or is `nil`. `—` means unset: the element picks (it's described in Notes). |
 | Notes | What it does. **two-way** marks a prop the element writes back. |
 
@@ -80,7 +80,7 @@ drag and drop and their handlers for the visual ones only).
 | `keepUiState` | bool | `true` for `ScrollView`, `ListView`, `TreeNode`, `TabBar`; else `false` | With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. `false` opts out. Read when the element is built; other built-in types keep nothing. See [UI state across a hot reload](lua-api.md#state-across-a-hot-reload). |
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
 | `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width` and `height` bindings); a handler that ran in between makes the next pass run it again. |
-| `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
+| `enabled` | bool | `true` | `false` disables the element and everything inside it, with the design's disabled colors. |
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
@@ -426,7 +426,7 @@ Repeater { model = function() return s.items end, key = function(item) return it
 ### Sizes
 
 Props of type `size` (mostly `width` and `height`, read *raw*) share one set of rules, applied the same way by every
-element and Material widget, so a fill is exactly the available width (or height) everywhere:
+element and control, so a fill is exactly the available width (or height) everywhere:
 
 | Value | Meaning |
 |---|---|
@@ -456,7 +456,7 @@ Only the elements whose table lists `width` / `height` read them. `Window`'s `wi
 ### `menu`
 
 `Button` and `IconButton` take `menu = Menu { ... }` (*raw*): clicking the button opens the menu's children as an
-anchored Material dropdown (at least 112dp wide) under the button. The `Menu`'s own `visible = false` keeps it from
+anchored dropdown (at least 112dp wide) under the button. The `Menu`'s own `visible = false` keeps it from
 opening (and closes it while open); its `enabled = false` disables every item in it. See [Menu](#menubar-menu-menuitem).
 
 ### `contextMenu`
@@ -678,7 +678,7 @@ On a desktop there is none, and nothing of this applies.
 
 ### Window
 
-A floating ImGui window with Material surface colors (`surfaceContainerLow`, an `outlineVariant` border). It
+A floating ImGui window in the design's colors (Material: `surfaceContainerLow`, an `outlineVariant` border). It
 stacks its children. Non-visual. Each `Window` element is its own ImGui window, which keeps its position and size
 when the title changes.
 
@@ -844,7 +844,7 @@ numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLa
 
 ### Dialog
 
-A Material basic dialog: modal, centered over a scrim, `extraLarge` corners, a `headlineSmall` title. Escape
+A modal dialog, centered over a scrim, with a title (Material: `extraLarge` corners, `headlineSmall`). Escape
 closes it, and so does [Back](lua-api.md#onbackfn---stop) (Android's Back button or gesture; first it stops a text
 field in the dialog being typed in). It stacks its children. Non-visual. A dialog may open another one from its content: the nested dialog
 shows above it, and Escape or Back closes the top-most dialog (or a menu opened from it) first. Sibling dialogs (not
@@ -897,7 +897,7 @@ the dialog can't stretch it.
 
 ### BottomSheet
 
-A Material 3 modal bottom sheet: a scrim (`scrim` at 32%) over the whole window and a `surfaceContainerLow` sheet
+A modal bottom sheet (the sizes are Material's): a scrim (`scrim` at 32%) over the whole window and a `surfaceContainerLow` sheet
 with `extraLarge` (28dp) top corners at elevation 1 that slides up from the bottom edge, a drag handle (32 x 4dp,
 `onSurfaceVariant` at 40%) centered in a 48dp strip at its top. It draws above the app content. Its children stack in
 a scrolling region with `padding` around them. Non-visual: put it anywhere, for example as a child of the
@@ -1402,7 +1402,7 @@ Text { text = function() return "line " .. log.firstVisibleIndex end }
 
 ### Card
 
-A Material card that stacks its children.
+A card that stacks its children.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1418,7 +1418,7 @@ Tab and the arrow keys go straight on to what is in the card: it isn't a stop of
 
 ### TabBar / Tab
 
-Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one, like any
+Tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one, like any
 child: a `Tab` renders its content, stacked with its `spacing` / `align`, and its own [common props](#common-props)
 apply to it (`enabled = false` disables the page, a `tooltip`, `hovered`). Its children are normally `Tab`s; another
 element used as a tab renders as itself, and gives its header through *raw* `title` (default `"Tab"`) and `icon`
@@ -1503,7 +1503,8 @@ root. `visible = false` hides all of their children. Their `enter`, `exit` and `
 
 ### TopAppBar
 
-The Material top app bar. Its children are **actions**, right-aligned in the 64dp top row and each vertically
+The app's top bar. Its children are **actions**, right-aligned in the top row (64dp in Material, 48dp in Fluent, one
+row in a terminal) and each vertically
 centered by its height (its intrinsic size, else last frame's; see [Stacking containers](#stacking-containers)).
 Along the top edge of the [safe area](#the-safe-area) (a phone's status bar above it), its background goes on under
 the status bar, while its title and actions stay below it.
@@ -1620,7 +1621,8 @@ rendering (`NavigationBar::renderBar`, `NavigationRail::renderRail`).
 
 ### NavigationBar
 
-The Material 3 bottom navigation bar, for compact windows: 80dp tall (the skin's height, `Skin::navigationBarSize`;
+The bottom navigation bar, for compact windows: 80dp tall, one row in a terminal (the skin's height,
+`Skin::navigationBarSize`;
 taller only for a taller destination), as wide as the available width. Its visible
 children are `NavigationItem`s (directly or from a `Repeater`) and share the width equally.
 
@@ -1649,7 +1651,7 @@ NavigationBar {
 
 ### NavigationRail
 
-The Material 3 navigation rail, for medium windows: 80dp wide and as tall as the available height (at least
+The navigation rail, for medium windows: 80dp wide and as tall as the available height (at least
 80dp). An optional `header` element sits **fixed at the top**, centered, and the destinations stack below it
 (28dp under the header, or 12dp from the top without one).
 
@@ -1680,7 +1682,7 @@ NavigationRail {
 
 ### NavigationSuite
 
-Navigation that adapts to the window, from one declaration (Material 3's navigation suite): its children are the
+Navigation that adapts to the window, from one declaration: its children are the
 destinations (`NavigationItem`s, directly or from a `Repeater`), `content` is the page, and the suite picks the
 navigation by the [size class](lua-api.md#window-size-and-adaptive-layouts) of its own width:
 
@@ -1786,7 +1788,7 @@ Close it from a destination's `onClicked` as above.
 ### MenuBar, Menu, MenuItem
 
 A `MenuBar` goes in `ApplicationWindow.menuBar` or `Window.menuBar` and holds `Menu`s. A `Menu` in a menu bar is
-a title that opens its children as a Material menu; a `Menu` inside a menu is a submenu; and a `Menu` given as a
+a title that opens its children as a menu; a `Menu` inside a menu is a submenu; and a `Menu` given as a
 `Button`'s or `IconButton`'s [`menu`](#menu) opens as an anchored dropdown. Menu children: `MenuItem`, `Divider`,
 `Repeater`, nested `Menu`, ...
 
@@ -1945,7 +1947,7 @@ info = Text { "Build 4711, commit 1a2b3c", selectable = true, menu = Menu {
 
 ### Icon
 
-A Material icon glyph.
+An icon, of the design's icon pack or another the app links ([Icons](theming.md#icons)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2069,13 +2071,13 @@ with the focus is gone, hidden or disabled, Tab starts again at the window's fir
 
 ### Button
 
-A Material button. Its height, corners, padding, icon size and outline follow the theme's
-[tokens](theming.md#tokens-under-material); the sizes below are the defaults.
+A button: 40dp high in Material, 32dp in Fluent, one row in a terminal. Its height, corners, padding, icon size and
+outline follow the theme's [tokens](theming.md#tokens-under-material); the sizes below are Material's defaults.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label (`labelLarge`). |
-| `variant` | `"filled"` \| `"tonal"` \| `"outlined"` \| `"text"` \| `"elevated"` \| `"fab"` | `"filled"` | Material emphasis. `fab` is a `primaryContainer` FAB: with empty `text` a 56dp square, otherwise an extended FAB. |
+| `variant` | `"filled"` \| `"tonal"` \| `"outlined"` \| `"text"` \| `"elevated"` \| `"fab"` | `"filled"` | How much it stands out. `fab` is a `primaryContainer` FAB: with empty `text` a 56dp square, otherwise an extended FAB. |
 | `icon` | icon | `""` | Leading icon (18dp, or 24dp on a FAB). |
 | `font` | string | `""` | The label's [font](theming.md#fonts), as on `Text`. |
 | `width` | size | `0` (natural, at least 48dp) | *Raw.* |
@@ -2168,7 +2170,7 @@ A list of radio buttons from a model.
 
 ### Chip
 
-A 32dp Material chip.
+A chip: a small choice, filter or action, 32dp high (one row in a terminal).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2219,7 +2221,8 @@ Row { spacing = 8,
 
 ### ListItem
 
-A one-line (56dp) or two-line (72dp) list item, Material 3's: 16dp at the sides, a 24dp leading icon with 16dp
+A list item of one line (56dp in Material, 40dp in Fluent, one row in a terminal) or two (72dp, 56dp, two rows).
+Material's layout: 16dp at the sides, a 24dp leading icon with 16dp
 after it, the headline on a 24dp line and the supporting text on a 20dp line, centered in the row.
 
 The headline and the supporting text get the room the leading icon, the trailing icon and the trailing text leave,
@@ -2246,7 +2249,7 @@ keep their size.
 
 ### Slider
 
-A 44dp-tall Material slider. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
+A slider, 44dp high in Material, 32dp in Fluent, one row in a terminal. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
 or a click), Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
 of the range in whole steps, Home/End to `from`/`to`; each key press emits `onMoved` like a drag. Up/Down and Tab move
 the focus on; Space or Enter don't change the value.
@@ -2290,8 +2293,8 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 ### TextField / TextArea
 
-A Material text field (56dp, `controlHeight` + 16dp: see [tokens](theming.md#tokens-under-material)) with a
-floating label. `TextArea` extends `TextField`: the same props and signals,
+A text field with a label (Material: 56dp, `controlHeight` + 16dp, see [tokens](theming.md#tokens-under-material),
+the label floating; Fluent: 32dp, a terminal: one row, the label a line above). `TextArea` extends `TextField`: the same props and signals,
 multi-line. Clicking anywhere in the container (but the trailing icon) focuses the input.
 
 | Prop | Type | Default | Notes |
@@ -2343,7 +2346,7 @@ TextField { label = "Amount", inputType = "decimal" }
 
 ### ComboBox
 
-A Material exposed dropdown menu: a text-field look, with the menu anchored below.
+A field with a list to choose from: a text field's look, with the menu anchored below.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2517,7 +2520,7 @@ Fluent's rows by their times (`"14:30"`); `"clear"`.
 
 ### ProgressBar
 
-A Material 3 (2024) linear indicator, with a gap and a stop indicator.
+A bar that shows how far something is (Material: with a gap and a stop indicator).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2733,7 +2736,7 @@ scroll with them ([Pen and touch](lua-api.md#pen-and-touch)). The pen and the fi
 
 **Painter methods** (`src/imlui/lua/painter.cppm`). Coordinates are in dp from the canvas's top-left corner;
 colors are color spec strings or `{r, g, b, a}` tables (anything else uses the default). Rectangles and circles
-are drawn with the crisp Material shape helpers: true corner radii, smooth arcs and pixel-snapped strokes.
+are drawn with the crisp shape helpers: true corner radii, smooth arcs and pixel-snapped strokes.
 Horizontal and vertical lines are pixel-snapped bands a whole number of pixels thick; diagonal lines and polylines
 use ImGui's anti-aliased lines. A line runs through the middle of the pixels at its ends, `(x + 0.5, y + 0.5)` in
 pixels, whatever its direction (the band of an axis-aligned line is centered there); a polyline's stroke is centered

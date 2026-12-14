@@ -292,7 +292,7 @@ struct LuaConvert<CanvasPainter> {
                 "style?: TextStyle, font?: string)) Text with its top-left at (x, y): `onSurface`, `style` "
                 "`\"bodyMedium\"`, `font` a named font (unset: the style's face).\n"
                 "---@field icon (fun(self: CanvasPainter, cx: number, cy: number, name: string, size?: number, "
-                "color?: Color)) A Material icon centered on (cx, cy): `size` 24, `onSurfaceVariant`.\n"
+                "color?: Color)) An icon centered on (cx, cy): `size` 24, `onSurfaceVariant`.\n"
                 "---@field polyline (fun(self: CanvasPainter, points: number[], color?: Color, thickness?: number, "
                 "closed?: boolean)) An anti-aliased polyline through `{x1, y1, x2, y2, ...}` (`primary`, 1dp).\n"
                 "---@field polygon (fun(self: CanvasPainter, points: number[], fill?: CanvasFill)) A filled polygon "

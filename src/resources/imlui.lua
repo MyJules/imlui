@@ -1,6 +1,7 @@
 --[[
   imlui — declarative, QML-like UI description in Lua, rendered by C++ with
-  Dear ImGui and a Material 3 theme.
+  Dear ImGui, in the look of a design: Material 3, Fluent 2, the terminal's
+  characters or the app's own.
 
   A UI script runs in an environment where every element type is a global
   constructor, and returns the root element:

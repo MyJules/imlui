@@ -57,10 +57,10 @@ module :private;
 namespace imlui {
 
 void Slider::declare(TypeBuilder<Slider>& type) {
-    type.doc("A Material 3 slider for `value` (two-way) in `from`..`to`; a value label shows above the handle "
-             "while you drag. `value` is written back only when the user moves the slider, so a bound `0.1` stays "
-             "`0.1`.\n"
-             "Natural size: fills the width (`width`, raw); 44dp high.");
+    type.doc("A slider for `value` (two-way) in `from`..`to`; a value label shows above the handle while you drag. "
+             "`value` is written back only when the user moves the slider, so a bound `0.1` stays `0.1`.\n"
+             "Natural size: fills the width (`width`, raw); 44dp high in Material, 32dp in Fluent, one row in a "
+             "terminal.");
     type.fillsWidth(); // an unset width fills
     type.property("value", &Slider::value, &Slider::setValue)
         .doc("**Two-way.** The value (default 0). A stepped value is `from + k * stepSize` without binary noise, at "

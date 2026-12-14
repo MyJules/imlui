@@ -148,7 +148,7 @@ module :private;
 namespace imlui {
 
 void Text::declare(TypeBuilder<Text>& type) {
-    type.doc("A line or paragraph of text in a Material type-scale `style` (`Label` is the same element).\n"
+    type.doc("A line or paragraph of text in a type-scale `style` (`Label` is the same element).\n"
              "`Text { \"Hello\" }` sets `text`. Natural size: the text's; wrapping or aligned text fills the "
              "available width (in a `Row`, a share of the free width).")
         .property("text", &Text::text, &Text::setText)

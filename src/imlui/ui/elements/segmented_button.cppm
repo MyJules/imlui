@@ -49,13 +49,14 @@ module :private;
 namespace imlui {
 
 void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
-    type.doc("A Material 3 single-select segmented button from a `model` of labels; the selected segment is "
+    type.doc("A row of joined buttons, one of them selected, from a `model` of labels; the selected segment is "
              "`currentIndex` (1-based, two-way) and shows a check.\n"
-             "Natural size: every segment as wide as the widest label, 40dp high; `width` (raw) sizes the whole.")
+             "Natural size: every segment as wide as the widest label, 40dp high in Material, 32dp in Fluent, one row "
+             "in a terminal; `width` (raw) sizes the whole.")
         .property("model", &SegmentedButton::model, &SegmentedButton::setModel)
         .doc("The segment labels.")
         .property("icons", &SegmentedButton::icons, &SegmentedButton::setIcons)
-        .doc("Per-segment Material icon names, shown on the unselected segments (the selected one shows a check).")
+        .doc("The segments' icon names, one each, shown on the unselected segments (the selected one shows a check).")
         .property("currentIndex", &SegmentedButton::currentIndex, &SegmentedButton::setCurrentIndex)
         .animatable(false)
         .doc("**Two-way.** The selected segment, 1-based (default 1).")

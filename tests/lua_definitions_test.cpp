@@ -1135,6 +1135,20 @@ TEST(LuaDefinitions, AFeaturesElementNamesItsFeature) {
     EXPECT_EQ(text.substr(gauge, end - gauge).find("FEATURES"), std::string::npos);
 }
 
+// An element is drawn by whatever design the theme names: its docs don't call it (or its icons) Material's.
+TEST(LuaDefinitions, ElementsArentDescribedAsOneDesigns) {
+    TypeRegistry registry;
+    registerBuiltinTypes(registry);
+    registerLinkedFeatureTypes(registry);
+    const std::string text = luaTypeDefinitions(registry);
+    ASSERT_NE(text.find("---A button: "), std::string::npos);
+    for (const std::string_view phrase : {"A Material", "The Material", "Material 3", "Material icon", "---Material "})
+        for (std::size_t at = text.find(phrase); at != std::string::npos; at = text.find(phrase, at + 1)) {
+            const std::size_t line = text.rfind('\n', at) + 1;
+            ADD_FAILURE() << text.substr(line, text.find('\n', at) - line);
+        }
+}
+
 TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     test::TempDir dir;
     TypeRegistry registry;

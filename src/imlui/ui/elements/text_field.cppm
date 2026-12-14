@@ -122,9 +122,10 @@ module :private;
 namespace imlui {
 
 void TextField::declare(TypeBuilder<TextField>& type) {
-    type.doc("A single-line Material 3 text field with a floating label, editing `text` (two-way). Clicking "
-             "anywhere in the container (but the trailing icon) focuses the input. `TextArea` is the multi-line one.\n"
-             "Natural size: fills the width (`width`, raw); 56dp high, plus the supporting text.");
+    type.doc("A single-line text field with a label, editing `text` (two-way). Clicking anywhere in the container "
+             "(but the trailing icon) focuses the input. `TextArea` is the multi-line one.\n"
+             "Natural size: fills the width (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
+             "terminal, with a line above for a `label`, plus the supporting text.");
     type.fillsWidth(); // an unset width fills
     type.property("text", &TextField::text, &TextField::setText)
         .doc("**Two-way.** The content.")
@@ -133,9 +134,9 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .property("placeholderText", &TextField::placeholderText, &TextField::setPlaceholderText)
         .doc("A hint, shown while the field is focused and empty (always while empty if there's no `label`).")
         .property("leadingIcon", &TextField::leadingIcon, &TextField::setLeadingIcon)
-        .doc("A leading Material icon name; `\"\"` for none.")
+        .doc("A leading icon's name; `\"\"` for none.")
         .property("trailingIcon", &TextField::trailingIcon, &TextField::setTrailingIcon)
-        .doc("A trailing Material icon name, clickable (`onTrailingClicked`); `\"\"` for none.")
+        .doc("A trailing icon's name, clickable (`onTrailingClicked`); `\"\"` for none.")
         .property("supportingText", &TextField::supportingText, &TextField::setSupportingText)
         .doc("Helper text below the field, error-colored while `error` is set.")
         .property("variant", &TextField::variant, &TextField::setVariant)

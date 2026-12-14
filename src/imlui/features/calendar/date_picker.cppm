@@ -49,11 +49,11 @@ module :private;
 namespace imlui {
 
 void DatePicker::declare(TypeBuilder<DatePicker>& type) {
-    type.doc(
-        "A text field for a `date` (two-way) that opens a calendar: Material's docked date picker, whose choice is "
-        "taken by OK, or Fluent's, which takes a click. The date can be typed too, in the locale's order with any "
-        "separators, or as `YYYY-MM-DD`.\n"
-        "Natural size: 280dp wide (`width`, raw); 56dp high, plus a line for the supporting text.");
+    type.doc("A text field for a `date` (two-way) that opens a calendar: Material's docked date picker, whose choice "
+             "is taken by OK, or Fluent's, which takes a click. The date can be typed too, in the locale's order with "
+             "any separators, or as `YYYY-MM-DD`.\n"
+             "Natural size: 280dp wide (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
+             "terminal, with a line above for a `label`, plus a line for the supporting text.");
     dateProps(type);
     type.extends<PickerField>();
     type.signal<DateValue>("onDateChanged", {"date"})

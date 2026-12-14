@@ -71,19 +71,20 @@ module :private;
 namespace imlui {
 
 void ComboBox::declare(TypeBuilder<ComboBox>& type) {
-    type.doc("A Material 3 exposed dropdown menu: a text-field look showing the selected option of `model`, "
-             "`currentIndex` (1-based, two-way), with the menu of options anchored below.\n"
-             "Natural size: 240dp wide (`width`, raw); 56dp high, plus a line for the supporting text.")
+    type.doc("A field with a list to choose from: it shows the selected option of `model`, `currentIndex` (1-based, "
+             "two-way), and opens the menu of options below it.\n"
+             "Natural size: 240dp wide (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
+             "terminal, with a line above for a `label`, plus a line for the supporting text.")
         .property("model", &ComboBox::model, &ComboBox::setModel)
         .doc("The options.")
         .property("icons", &ComboBox::icons, &ComboBox::setIcons)
-        .doc("Per-option Material icon names in the menu.")
+        .doc("The options' icon names in the menu, one each.")
         .property("currentIndex", &ComboBox::currentIndex, &ComboBox::setCurrentIndex)
         .doc("**Two-way.** The selected option, 1-based (default 1).")
         .property("label", &ComboBox::label, &ComboBox::setLabel)
         .doc("The floating label.")
         .property("leadingIcon", &ComboBox::leadingIcon, &ComboBox::setLeadingIcon)
-        .doc("A leading Material icon name; `\"\"` for none.")
+        .doc("A leading icon's name; `\"\"` for none.")
         .property("supportingText", &ComboBox::supportingText, &ComboBox::setSupportingText)
         .doc("Helper text below the field.")
         .property("variant", &ComboBox::variant, &ComboBox::setVariant)

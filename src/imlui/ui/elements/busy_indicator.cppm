@@ -53,13 +53,15 @@ float thicknessFor(const Frame& frame, double thickness) {
 
 void BusyIndicator::declare(TypeBuilder<BusyIndicator>& type) {
     type.doc("An indeterminate circular indicator.\n"
-             "Natural size: `size` across (48dp), also while not running.")
+             "Natural size: `size` across (unset: 48dp in Material, 32dp in Fluent, one character in a terminal), "
+             "also while not running.")
         .property("running", &BusyIndicator::running, &BusyIndicator::setRunning)
         .doc("Spins while `true` (default); while `false` nothing is drawn but the space is kept.")
         .property("thickness", &BusyIndicator::thickness, &BusyIndicator::setThickness)
         .doc("The stroke width (dp). Unset (or not > 0): the design's, 4dp under Material and 3dp under Fluent (v9's "
              "medium Spinner); reads 4 while unset.");
-    type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): 48dp.");
+    type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): the design's, 48dp in Material and "
+                                         "32dp in Fluent.");
 }
 
 void BusyIndicator::render(Frame& frame) {

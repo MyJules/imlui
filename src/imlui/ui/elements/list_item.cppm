@@ -57,22 +57,22 @@ module :private;
 namespace imlui {
 
 void ListItem::declare(TypeBuilder<ListItem>& type) {
-    type.doc("A clickable Material 3 list item: a headline with optional supporting text, leading icon and "
-             "trailing text or icon.\n"
-             "`ListItem { \"Inbox\" }` sets `text`. Natural size: fills the width (`width`, raw); 56dp high, 72dp "
-             "with `supportingText`.");
+    type.doc("A clickable list item: a headline with optional supporting text, leading icon and trailing text or "
+             "icon.\n"
+             "`ListItem { \"Inbox\" }` sets `text`. Natural size: fills the width (`width`, raw); 56dp high in "
+             "Material, 40dp in Fluent, one row in a terminal; 72dp, 56dp and two rows with `supportingText`.");
     type.fillsWidth(); // an unset width fills
     type.property("text", &ListItem::text, &ListItem::setText)
         .doc("The headline (`bodyLarge`). The positional value: `ListItem { \"Inbox\" }`.")
         .property("supportingText", &ListItem::supportingText, &ListItem::setSupportingText)
-        .doc("A second line; makes the item two-line (72dp).")
+        .doc("A second line; makes the item two-line.")
         .property("icon", &ListItem::icon, &ListItem::setIcon)
-        .doc("A leading Material icon name; `\"\"` for none.")
+        .doc("A leading icon's name; `\"\"` for none.")
         .property("trailingText", &ListItem::trailingText, &ListItem::setTrailingText)
         .doc("A trailing label (`labelSmall`). The headline is cut with an ellipsis before it; below 64dp of "
              "headline the trailing text is cut too, then dropped.")
         .property("trailingIcon", &ListItem::trailingIcon, &ListItem::setTrailingIcon)
-        .doc("A trailing Material icon name; `\"\"` for none.")
+        .doc("A trailing icon's name; `\"\"` for none.")
         .property("selected", &ListItem::selected, &ListItem::setSelected)
         .doc("The selected look.")
         .defaultProperty("text")

@@ -49,10 +49,10 @@ module :private;
 namespace imlui {
 
 void RadioButton::declare(TypeBuilder<RadioButton>& type) {
-    type.doc("A Material 3 radio button with an optional label. A click sets `checked` to `true` (two-way); "
-             "only a `group` sets it back to `false`. Or derive `checked` from state and set that state in "
-             "`onClicked`.\n"
-             "`RadioButton { \"Small\" }` sets `text`. Natural size: the ring and its label, 40dp high.")
+    type.doc("A radio button with an optional label. A click sets `checked` to `true` (two-way); only a `group` sets "
+             "it back to `false`. Or derive `checked` from state and set that state in `onClicked`.\n"
+             "`RadioButton { \"Small\" }` sets `text`. Natural size: the ring and its label, 40dp high in Material, "
+             "32dp in Fluent, one row in a terminal.")
         .property("text", &RadioButton::text, &RadioButton::setText)
         .doc("The label. The positional value: `RadioButton { \"Small\" }`.")
         .property("checked", &RadioButton::checked, &RadioButton::setChecked)

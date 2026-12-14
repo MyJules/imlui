@@ -110,7 +110,7 @@ ui = {}
 ---@field marginRight? number
 ---@field marginBottom? number
 
----An animation's curve: the progress drawn over its duration (`"standard"` is Material 3's standard easing).
+---An animation's curve: the progress drawn over its duration (`"standard"`: quick to start, slow to settle).
 ---@alias Easing "linear"|"inQuad"|"outQuad"|"inOutQuad"|"inCubic"|"outCubic"|"inOutCubic"|"outBack"|"standard"
 
 ---How a prop moves to a new value: a duration in ms (with the `"standard"` easing), a table, or `false` (no transition,
@@ -575,7 +575,7 @@ function windowNormalSize() end
 
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
----@field design? "material"|"fluent"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
+---@field design? "material"|"fluent"|"terminal"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`, `"terminal"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's tokens: the shared metrics (control height, radii, strokes, ...) every skin draws with, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities; `tokensOf(design)` lists them).
 ---@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic"|"material" How ImGui's own style is set: from the design (default `"design"`; `"material"` is its old name, still read) or a stock ImGui style.
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
@@ -651,7 +651,7 @@ function schemeFor(t) end
 ---A design table (docs/theming.md, Designs from Lua): `registerDesign(name, t)`. Every field but `base` is optional; a
 ---theme with the design starts from them and its own values win.
 ---@class DesignTable: DesignColors
----@field base string The design it is built on, registered before it: a skin (`"material"`, `"fluent"`) or a Lua design. Its skin draws the controls; the new design is a copy of it with this table's values over it.
+---@field base string The design it is built on, registered before it: a skin (`"material"`, `"fluent"`, `"terminal"`) or a Lua design. Its skin draws the controls; the new design is a copy of it with this table's values over it.
 ---@field label? string What `designs()` lists (default: the name).
 ---@field dark? boolean|"system" The design's default mode: the mode of a theme with no `dark` of its own.
 ---@field modes? DesignModes Each mode's seed and colors, over the ones for both.
@@ -782,7 +782,7 @@ color = {}
 ---@return string
 function color.mix(a, b, t) end
 
----Material tone `t` (0 = black, 100 = white) of `c`'s hue and chroma.
+---The tone `t` (lightness: 0 = black, 100 = white) of `c`'s hue and chroma.
 ---@param c Color
 ---@param t number
 ---@return string
@@ -814,7 +814,7 @@ function isHighContrast() end
 function isReducedMotion() end
 
 ---The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
----(imlui_add_app's SKINS: "material", "fluent") and those it registered in C++.
+---(imlui_add_app's SKINS: "material", "fluent", "terminal") and those it registered in C++.
 ---@return string[]
 function skins() end
 
