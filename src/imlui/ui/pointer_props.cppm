@@ -17,6 +17,7 @@ import imlui.lua.node;
 import imlui.lua.value;
 import imlui.runtime.frame_request;
 import imlui.runtime.press_yield;
+import imlui.ui.key_pane;
 import imlui.ui.tracked_states;
 
 export namespace imlui {
@@ -169,7 +170,7 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     // one under way (ImGui releases a disabled item only where it is hovered). Navigable (Tab, then Space or Enter),
     // and focused by a click as a Button is, only for a common onClicked: a press of a `pressed`-only element doesn't
     // move the keyboard focus to an item Tab can't reach.
-    const ImGuiID item = ImGui::GetID("##imlui.press");
+    const ImGuiID item = key_pane::pressItem();
     const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const auto lastItem = g.LastItemData; // the group stays the last item (its tooltip, its parent's layout)
     ImGuiWindow* hoveredWindow = g.HoveredWindow;
@@ -202,7 +203,9 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     // A key (Space, Enter on the focused element) clicks it at once, at its center.
     const bool byKey = clicked && g.ActiveId == item && g.ActiveIdSource != ImGuiInputSource_Mouse;
     const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !widgets::itemDisabled();
-    if (focused) skin().focusRing(window->DrawList, rect.Min, rect.Max, dp(widgets::shape().medium));
+    // A key pane shows its focus on its current row, and its keys aren't clicks.
+    const bool takesKeys = clicks && n.has(luaui::keys::onKey);
+    if (focused && !takesKeys) skin().focusRing(window->DrawList, rect.Min, rect.Max, dp(widgets::shape().medium));
 
     if (pressed) {
         // Held: the press went to this element (an item of its own, or its press item) and still holds. Not while
@@ -224,7 +227,8 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
             requestFrame();
         }
     }
-    if (clicks && clicked) {
+    if (takesKeys) key_pane::sendKeys(n);
+    if (clicks && clicked && !(takesKeys && byKey)) {
         const ImVec2 at =
             byKey ? ImVec2{(rect.Min.x + rect.Max.x) * 0.5f, (rect.Min.y + rect.Max.y) * 0.5f} : ImGui::GetMousePos();
         const float s = dpiScale();

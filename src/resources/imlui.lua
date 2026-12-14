@@ -125,6 +125,8 @@ local function runModule(module)
     error(("module '%s' not found:%s"):format(module, table.concat(tried)), 2)
 end
 
+dsl.runModule = runModule -- for a feature whose part is in several files
+
 local function runPart(name) return runModule("imlui._dsl." .. name) end
 
 runPart("elements")

@@ -73,6 +73,9 @@ export namespace imlui {
 /// ImGui shows one popup per level, so of sibling dialogs (at the same popup level) open at the same time, one is
 /// shown: a dialog whose `open` turns true while another is up waits, and opens the frame after that one closes.
 /// A dialog opened from inside another (one of its children) is a level up and shows over it.
+///
+/// Internal (the DSL's own dialogs among ui.__overlays, rendered after the tree): `__overApp = true` shows the dialog
+/// over every popup the app has open, a Dialog too, as if it were opened from the top one.
 class Dialog final : public Element, public StackAlign {
 public:
     /// Where the actions sit when none of them fills (v9's DialogActions `position`).
@@ -195,10 +198,44 @@ bool otherModalAtThisLevel(ImGuiID id) {
     return open.PopupId != id && w && (w->Flags & ImGuiWindowFlags_Modal) != 0 && (w->Active || w->WasActive);
 }
 
+/// Inside the popups begun on this frame, the one on top innermost: a popup opened now is a level above them. Their
+/// windows are begun once more, which adds nothing to them. The IDs stay the current scope's.
+class OverOpenPopups {
+public:
+    OverOpenPopups() {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        const ImGuiID scope = imgui::currentIdSeed();
+        for (int level = g.BeginPopupStack.Size; level < g.OpenPopupStack.Size; ++level) {
+            const ImGuiWindow* window = g.OpenPopupStack[level].Window;
+            if (!window || window->LastFrameActive != g.FrameCount) break;
+            ImGui::Begin(window->Name, nullptr, window->Flags);
+            ++m_entered;
+        }
+        ImGui::PushOverrideID(scope);
+    }
+    ~OverOpenPopups() {
+        if (std::uncaught_exceptions() > m_exceptions) return; // the render pass's recovery ends every window
+        ImGui::PopID();
+        for (; m_entered > 0; --m_entered)
+            ImGui::EndPopup();
+    }
+    OverOpenPopups(const OverOpenPopups&) = delete;
+    OverOpenPopups& operator=(const OverOpenPopups&) = delete;
+    OverOpenPopups(OverOpenPopups&&) = delete;
+    OverOpenPopups& operator=(OverOpenPopups&&) = delete;
+
+private:
+    int m_entered = 0;
+    int m_exceptions = std::uncaught_exceptions();
+};
+
 } // namespace
 
 void Dialog::render(Frame& frame) {
     bool open = shown();
+    // Before the popups are entered: the dialog's IDs are the same over any of them, and over none.
+    std::optional<OverOpenPopups> over;
+    if (frame.node().has("__overApp")) over.emplace();
     if (const ImGuiID scope = ImGui::GetID("dlg"); m_name.empty() || scope != m_nameScope || m_title != m_nameTitle) {
         m_name = widgets::scopedWindowName(m_title, "dlg"); // its ID part is this same GetID("dlg")
         m_nameScope = scope;

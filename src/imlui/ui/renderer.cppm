@@ -38,6 +38,7 @@ import imlui.types.props;
 import imlui.types.render_host;
 import imlui.ui.context_menu;
 import imlui.ui.drag_drop;
+import imlui.ui.key_pane;
 import imlui.runtime.touch_scroll;
 import imlui.ui.pointer_props;
 import imlui.ui.scroll_link;
@@ -486,7 +487,11 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     if (focus::pending == key &&
         !(visual && (keys & pointerKeys) != 0 && n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n)))
         focused.begin();
-    m_types.renderElement(*this, n, synced);
+    {
+        std::optional<key_pane::Scope> pane;
+        if (visual && (keys & pointerKeys) != 0 && n.has(luaui::keys::onKey)) pane.emplace();
+        m_types.renderElement(*this, n, synced);
+    }
     focused.end();
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no

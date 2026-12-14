@@ -38,6 +38,7 @@ public:
         bool systemFonts = false; ///< Options::systemFonts of the harness
         std::filesystem::path storageDir{};
         bool textureBackend = false; ///< Options::textureBackend of the harness
+        bool overlays = false;       ///< Options::overlays of the harness
         /// Called inside each frame after the tree, before ImGui::Render.
         std::function<void()> afterTree{};
     };
@@ -64,6 +65,7 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
         .systemFonts = o.systemFonts,
         .storageDir = std::move(o.storageDir),
         .textureBackend = o.textureBackend,
+        .overlays = o.overlays,
         // imlui's own tests apply a theme when they mean to (applyPendingTheme()), as they always have.
         .applyThemes = false,
         .afterTree = std::move(o.afterTree),

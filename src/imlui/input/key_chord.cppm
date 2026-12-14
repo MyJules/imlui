@@ -33,6 +33,9 @@ struct ShortcutInput {
 /// modifier alone. A script's shortcutPressed() checks the integer it is given with it.
 [[nodiscard]] bool isKeyChord(std::int64_t value);
 
+/// Whether `chord` is a key of the kind that types, moves or presses: without Ctrl, Alt or Super, and not F1 to F24.
+[[nodiscard]] bool isPlainKey(ImGuiKeyChord chord);
+
 } // namespace imlui
 
 module :private;
@@ -121,6 +124,11 @@ bool isKeyChord(std::int64_t value) {
     const int key = chord & ~ImGuiMod_Mask_;
     if (key == ImGuiKey_None) return std::has_single_bit(static_cast<unsigned>(chord)); // a modifier alone
     return key >= ImGuiKey_NamedKey_BEGIN && key < ImGuiKey_NamedKey_END;
+}
+
+bool isPlainKey(ImGuiKeyChord chord) {
+    const int key = chord & ~ImGuiMod_Mask_;
+    return (chord & (ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiMod_Super)) == 0 && (key < ImGuiKey_F1 || key > ImGuiKey_F24);
 }
 
 } // namespace imlui

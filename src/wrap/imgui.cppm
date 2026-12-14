@@ -322,6 +322,7 @@ export using ::ImGuiItemFlags_NoTabStop;
 export using ::ImGuiItemFlags_NoNav;
 // internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
 export using ::ImRect;
+export using ::ImTextCharToUtf8;   // internal: a typed character (imlui.ui.key_pane)
 export using ::ImTextCharFromUtf8; // internal: the characters as ImGui reads them (rich text)
 export using ::ImGuiInputSource;
 export using ::ImGuiInputSource_Mouse;
@@ -351,6 +352,12 @@ export using ::ImGuiKey_Home;
 export using ::ImGuiKey_End;
 export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
+export using ::ImGuiKey_KeypadEnter;
+export using ::ImGuiKey_Backspace;
+export using ::ImGuiKey_Delete;
+export using ::ImGuiKey_Insert;
+export using ::ImGuiKey_F1;
+export using ::ImGuiKey_F24;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags_;
 export using ::ImGuiMouseCursor_TextInput; // selectable text
@@ -381,6 +388,7 @@ export using ::ImGuiTabBarFlags_FittingPolicyScroll;
 export using ::ImGuiTabItemFlags_Button;
 export using ::ImGuiWindowDockStyleCol_UnsavedMarker;
 // the dock look's per-frame pass and the colors it swaps in while ImGui updates floating dock nodes (NewFrame)
+export using ::ImGuiNavMoveFlags_IsTabbing;
 export using ::ImGuiNavMoveFlags_NoSetNavCursorVisible;
 export using ::ImGuiContextHook;
 export using ::ImGuiContextHookType;

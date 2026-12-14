@@ -10,6 +10,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.theme.icons;
+import imlui.ui.key_pane;
 
 export namespace imlui {
 
@@ -88,7 +89,11 @@ void ListItem::render(Frame& frame) {
     o.trailingIcon = appIcon(m_trailingIcon);
     o.selected = m_selected;
     o.width = frame.size("width");
-    if (skin().listItem("##li", o)) emit("onClicked");
+    const bool clicked = [&] {
+        const key_pane::RowScope row{m_selected};
+        return skin().listItem("##li", o);
+    }();
+    if (clicked) emit("onClicked");
 }
 
 const std::string& ListItem::text() const { return m_text; }

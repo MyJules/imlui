@@ -642,6 +642,12 @@ end
 -- with the lifecycle callbacks. A feature's part appends its lists (src/resources/imlui.lua, "The optional features").
 local callbackLists = {}
 
+-- The keys a dialog of imlui's own has while it is up (the filedialogs feature's picker), which the app's shortcuts don't
+-- see: `plain`, those that type, move and press, also while its focus is on a control that doesn't claim them; `chord`,
+-- one more (keyChord()'s).
+local takenKeys = { plain = false, chord = nil }
+ui.__takenKeys = takenKeys
+
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
 --- Ctrl+A, and any plain key while typing). "Ctrl+WheelUp" and "Ctrl+WheelDown" are the mouse wheel, fn() called once
@@ -657,7 +663,7 @@ function ui.shortcut(keys, fn)
         end)
     end
     return ui.onFrame(function()
-        if native.shortcutPressed(chord) then fn() end
+        if chord ~= takenKeys.chord and native.shortcutPressed(chord, takenKeys.plain) then fn() end
     end)
 end
 

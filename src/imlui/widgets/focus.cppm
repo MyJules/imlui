@@ -17,12 +17,19 @@ bool navButton(const char* id, ImVec2 size);
 /// Whether the last item has the keyboard nav focus and ImGui shows the nav cursor (after a key press, not after a
 /// click), and isn't disabled: a focus indicator shows for keyboard focus only.
 [[nodiscard]] bool focusVisible();
+/// The controls rendered from now on count as focused for focusVisible() (true), or as ImGui says again: the current
+/// row of a list that takes the keys itself (imlui.ui.key_pane).
+void setFocusShown(bool shown);
 
 } // namespace imlui::widgets
 
 module :private;
 
 namespace imlui::widgets {
+
+namespace {
+bool focusShown = false;
+}
 
 bool navButton(const char* id, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
@@ -31,7 +38,10 @@ bool navButton(const char* id, ImVec2 size) {
     return clicked;
 }
 
+void setFocusShown(bool shown) { focusShown = shown; }
+
 bool focusVisible() {
+    if (focusShown) return !itemDisabled();
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     return g.NavCursorVisible && g.NavId != 0 && g.NavId == ImGui::GetItemID() && !itemDisabled();
 }
