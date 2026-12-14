@@ -655,6 +655,13 @@ TEST_F(SendToImGui, KeysArePressedOnceWithTheirModifiers) {
     EXPECT_EQ(settle(), "N; ");
     send("N");
     EXPECT_EQ(settle(), "shift N; ");
+    // A US keyboard's, whatever typed them.
+    send("?");
+    EXPECT_EQ(settle(), "shift Slash; ");
+    send("+");
+    EXPECT_EQ(settle(), "shift Equal; ");
+    send("\"");
+    EXPECT_EQ(settle(), "shift Apostrophe; ");
 }
 
 TEST_F(SendToImGui, ClickTypeAndEdit) {

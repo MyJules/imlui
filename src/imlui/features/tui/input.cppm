@@ -127,7 +127,7 @@ unsigned char byteAt(std::string_view bytes, std::size_t i) { return static_cast
 /// The key `n` after `first`, in a range ImGui numbers in order (letters, digits, function keys).
 ImGuiKey keyAfter(ImGuiKey first, int n) { return static_cast<ImGuiKey>(static_cast<int>(first) + n); }
 
-/// The key that types the ASCII character `c`, None when that depends on the keyboard's layout.
+/// The key that types the ASCII character `c`, as on a US keyboard: a terminal says which character was typed, not how.
 KeyEvent typingKey(char c) {
     if (c >= 'a' && c <= 'z') return {keyAfter(ImGuiKey::ImGuiKey_A, c - 'a'), {}};
     if (c >= 'A' && c <= 'Z') return {keyAfter(ImGuiKey::ImGuiKey_A, c - 'A'), {.shift = true}};
@@ -145,8 +145,13 @@ KeyEvent typingKey(char c) {
     case '\\': return {ImGuiKey::ImGuiKey_Backslash, {}};
     case ']': return {ImGuiKey::ImGuiKey_RightBracket, {}};
     case '`': return {ImGuiKey::ImGuiKey_GraveAccent, {}};
-    default: return {};
+    default: break;
     }
+    // With Shift: the second character of each pair is typed by the key of the first.
+    constexpr std::string_view shifted = "`~1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+    for (std::size_t i = 1; i < shifted.size(); i += 2)
+        if (shifted[i] == c) return {typingKey(shifted[i - 1]).key, {.shift = true}};
+    return {};
 }
 
 /// The key of a control character.

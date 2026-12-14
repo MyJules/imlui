@@ -39,6 +39,9 @@ scrolls in terminals that report it (nearly all do). The terminal's own text sel
 shortcut("Ctrl+Q", closeWindow)
 ```
 
+A terminal says which character was typed, not with which keys, so a shortcut for one is named as on a US keyboard,
+whatever the user's: `"Shift+Slash"` is `?`, `"Shift+Semicolon"` is `:`, `"Shift+P"` is a capital P.
+
 Ctrl+C is a key too. It copies in a text field or from a selected `Text`, and runs the app's own `shortcut("Ctrl+C", ...)`.
 Where nothing takes it, it closes the app, as it ends any program in a terminal: an app whose script has an error can be
 left that way as well.
