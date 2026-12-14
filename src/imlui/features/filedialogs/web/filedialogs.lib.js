@@ -3,7 +3,7 @@
 // download of a file written. The copies of the user's files are the core's $imluiFiles (web/imlui.lib.js), which the
 // drops use too. The C++ declarations: platform.cppm and user_file.cppm in this folder's parent.
 addToLibrary({
-    // ------------------------------------------------------------ file dialogs (imlui.features.filedialogs.platform)
+    // ------------------------------------------------------------ file dialogs (imlui.features.filedialogs.backends.gui)
     // The number of the folder in /files for a file to save.
     imlui_web_new_folder__deps: ['$imluiFiles'],
     imlui_web_new_folder: () => imluiFiles.newFolder(),

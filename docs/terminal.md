@@ -121,7 +121,7 @@ The list has the focus when it opens, the name field when it saves. Tab goes fro
 
 - **The mouse**: a click selects, a second click on the row or a double click opens. In `pickFiles` a click marks.
 - **The path at the top** can be typed: a folder to go to, or a file to take; `~` is the home folder, nothing at all
-  lists the drives.
+  lists the drives. Open, Save or Choose takes a path typed without Enter; a move in the list drops it.
 - **Saving**: the name starts selected, so typing replaces it. A click on a file takes its name. It asks before a file
   is replaced, and adds no extension.
 - **A folder** is chosen from inside: go into it, then Choose.

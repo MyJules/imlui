@@ -101,3 +101,21 @@ test("50,000 files", function(t)
     at(t, "[x] file50000.txt")
     expect(t:count({ type = "ListItem" })):lt(60) -- what is built: the rows in view and a few around them
 end)
+
+test("a path can be typed while the folder is read", function(t)
+    local path = { type = "TextField", index = 1 }
+    local held = holdListings()
+    ask(pickFile, {})
+    t:frames(2)
+    steps.fill(t, path, "docs")
+    held[1].future:resolve({ path = held[1].path, entries = { { name = "one", folder = false, hidden = false } } })
+    expect(row "one"):visible()
+    expect(t:prop(path, "text")):eq("docs")
+    t:press("Enter")
+    t:frames(2)
+    expect(held[2].path):eq(files:path("docs"))
+    steps.fill(t, path, "drafts") -- in the folder on its way, not in the one before
+    t:press("Enter")
+    t:frames(2)
+    expect(held[3].path):eq(files:path("docs/drafts"))
+end)
