@@ -35,7 +35,7 @@ built-in and your own.
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
 - [Media](#media): [AudioPlayer](#audioplayer)
-- [Non-visual](#non-visual): [Timer](#timer)
+- [Non-visual](#non-visual): [Timer](#timer), [Shortcut](#shortcut)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
 
@@ -503,7 +503,8 @@ Elements that stack their children top to bottom (`ApplicationWindow`, `Window`,
 | `cull` | bool | `true` | *Raw.* `false` renders every child, also those out of view. By default a child out of view whose size is known is skipped and only its size is laid out (its bindings don't run); positions and the scroll range are the same either way. See [Culling](architecture.md#culling); `ui.setCulling(false)` turns it off everywhere. |
 
 Non-visual children are rendered in place and don't count for the spacing. Children that hold the item being edited
-or dragged, the keyboard focus, an open popup or a non-visual element (a `Dialog`, a `Timer`) are never culled.
+or dragged, the keyboard focus, an open popup or a non-visual element (a `Dialog`, a `Timer`) are never culled. A
+[`Shortcut`](#shortcut) is the exception: it goes with what holds it, and isn't active while that is culled.
 
 **Long lists belong in a `ListView`.** Culling skips the rendering of a child out of view, not the visit: a stack
 still reads each child's `visible` and lays out its cached size, every frame, so a `Column` (or a `Repeater` in
@@ -577,6 +578,7 @@ These elements take a positional string as their `text` (their default property)
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
+| `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }` |
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
@@ -3028,6 +3030,62 @@ Timer { interval = 3000, ["repeat"] = false, running = bind(s, "toast"), onTrigg
 
 For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#timers-and-frames).
 
+### Shortcut
+
+A keyboard shortcut: `onActivated` runs when its key chord is pressed. Unlike a `Timer`, it is **active only while
+it renders**: a `Shortcut` in a closed `Dialog`, on a page a `Loader` or `If` doesn't show, under a `visible = false`
+parent or in a row culled out of view doesn't fire. Put it where it applies: in the dialog, the page or the panel
+whose key it is. ([`shortcut(keys, fn)`](lua-api.md#shortcutkeys-fn---stop) is the older function form, which fires
+wherever the focus is; both work side by side.)
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `keys` | string \| string[] | `""` | The positional value. A key chord, `shortcut()`'s syntax (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: modifiers Ctrl, Shift, Alt, Super, and an ImGui key name), or a list of them, any of which fires it; the first is the one hints show. `"Ctrl+WheelUp"` / `"Ctrl+WheelDown"` are the mouse wheel, fired once per notch (a zoomable view under the mouse takes it first). `"AppBack"` is Android's Back or a keyboard's Browser Back: a `Shortcut` on it in the top layer takes the press before imlui's own Back handling (a `Dialog` doesn't close, `onBack` doesn't run). A chord it can't read is reported as a script error naming it, and left out. |
+| `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
+| `hint` | string | — | A short text for a hint line (a `KeyHints` bar). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
+| `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |
+| `keyLabel` | string | `""` | How hints show the key, instead of the chord as written (`"⌘S"`, `"Enter"`). |
+| `description` | string | `""` | A longer text, for help screens. |
+
+`enabled = false` (the [common prop](#common-props), its own or a container's) makes it inactive: it doesn't fire,
+leaves its key to another `Shortcut` on the same chord, and isn't listed by `ui.shortcuts()`. A `Shortcut` without
+`onActivated` is **hint-only**: it describes a key that imlui or a control handles itself
+(`Shortcut { "Escape", hint = "close" }` in a `Dialog`, which closes on Escape anyway) and never takes the key.
+
+**Signals:** `onActivated(self)`.
+
+**Layers.** The content of each OS window is a layer. Each open modal surface is a layer over it: a `Dialog`, a
+`BottomSheet`, a `ModalNavigationDrawer`, imlui's own dialogs (the file picker); nested ones stack. An open menu,
+`ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
+rendered inside the menu belong to it. A `Shortcut` belongs to the layer it renders in. Only the top layer's
+`Shortcut`s fire, plus those with `scope = "app"` from any layer that rendered; only the OS window with the keyboard
+focus counts (a `Window` dragged out of the app window is a window of its own). The top layer a press is matched in
+is the one on screen when the key went down, so the Escape that closes a menu doesn't also fire the window's Escape.
+
+**Who wins a press.** One press runs one `Shortcut`. Of the enabled ones with `onActivated` on its chord, a top-layer
+one beats an app-scope one; among those, the one inside the container that holds the keyboard focus wins (the one
+nearer the focused control: inside more of its containers), then the first in tree order. While a text field is
+typed in, a plain key (without Ctrl, Alt or Super; F1 to F24 aside) types instead of firing, and Escape ends the
+typing first. A chord fires once per press, not on key repeat, and its modifiers must match exactly (`"Ctrl+S"`
+doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it, as with `shortcut()`.
+
+The frame's presses are matched after the tree rendered, against the `Shortcut`s that rendered on it.
+[`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
+that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current.
+
+```lua
+Column {
+    Shortcut { "Ctrl+S", hint = "Save", onActivated = save },
+    Shortcut { keys = { "F11", "Alt+Enter" }, scope = "app", hint = "Full screen", onActivated = toggleFullscreen },
+    Shortcut { "Ctrl+F", hint = "Find", enabled = function() return s.hasDocument end, onActivated = openFind },
+    Dialog { title = "Rename", open = bind(s, "renaming"),
+        Shortcut { "Ctrl+Enter", hint = "Rename", onActivated = rename }, -- only while the dialog is up
+        Shortcut { "Escape", hint = "Cancel" },                           -- hint-only: the Dialog closes itself
+        TextField { text = bind(s, "name") },
+    },
+}
+```
+
 ---
 
 ## At a glance
@@ -3067,6 +3125,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
+| `Shortcut` | `onActivated(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
@@ -3086,7 +3145,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 ### Non-visual elements
 
 `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`,
-`Timer`.
+`Timer`, `Shortcut`.
 
 ## Custom elements
 

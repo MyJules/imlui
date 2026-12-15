@@ -19,6 +19,7 @@ import imgui;
 import imlui.controls;
 import imlui.diag.cache_registry;
 import imlui.runtime.back_press;
+import imlui.runtime.key_layers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.touch_scroll;
 import imlui.color;
@@ -193,6 +194,7 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
     windows::note(); // the sheet's window, the element's
+    if (*open) key_layers::noteModal(); // a layer of keys over the app (Shortcut elements)
     ImGui::PopStyleVar(3);
 
     BottomSheetFrame f;

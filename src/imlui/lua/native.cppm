@@ -58,6 +58,8 @@ import imlui.platform.graphics_api;
 import imlui.platform.host_loop;
 import imlui.platform.injected_pointer;
 import imlui.types.presence;
+import imlui.types.script_object;
+import imlui.ui.shortcuts;
 import imlui.ui.size_class;
 import imlui.types.transition;
 import imlui.ui.window_controls;
@@ -248,6 +250,36 @@ void mouseButton(ImGuiMouseSource source, bool down) {
 void setString(lua::State* state, const char* key, std::string_view v) {
     lua::pushstring(state, v);
     lua::setfield(state, -2, key);
+}
+
+/// Pushes native.shortcuts()' list of `list`: a table per Shortcut whose element table is still there, { keys = { as
+/// written }, hint, keyLabel, description (each nil when ""), priority, scope = "layer" | "app", hintOnly, element }.
+void pushShortcuts(lua::State* state, const std::vector<const shortcuts::Entry*>& list) {
+    lua::createtable(state, static_cast<int>(list.size()), 0);
+    lua::Integer n = 0;
+    for (const shortcuts::Entry* e : list) {
+        const ScriptObject* object = shortcuts::find(e->element);
+        if (object == nullptr) continue;
+        lua::createtable(state, 0, 8);
+        if (!object->pushSelf()) {
+            lua::pop(state);
+            continue;
+        }
+        lua::setfield(state, -2, "element");
+        lua::createtable(state, static_cast<int>(e->keys.size()), 0);
+        for (std::size_t i = 0; i < e->keys.size(); ++i) {
+            lua::pushstring(state, e->keys[i]);
+            lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+        }
+        lua::setfield(state, -2, "keys");
+        if (!e->hint.empty()) setString(state, "hint", e->hint);
+        if (!e->keyLabel.empty()) setString(state, "keyLabel", e->keyLabel);
+        if (!e->description.empty()) setString(state, "description", e->description);
+        setNumber(state, "priority", e->priority);
+        setString(state, "scope", e->scope == shortcuts::Scope::App ? "app" : "layer");
+        setBool(state, "hintOnly", e->hintOnly);
+        lua::rawseti(state, -2, ++n);
+    }
 }
 
 /// Pushes native.renderer()'s table for `info`: { api = "opengl" | "gpu", backend = "opengl" | "opengles" |
@@ -1201,6 +1233,31 @@ constexpr NativeFn nativeFns[] = {
          const bool pressed = !withheld && ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
          if (pressed && chord == ImGuiKey_AppBack) back::take();
          lua::pushboolean(state, pressed);
+         return 1;
+     }},
+    // shortcuts([element]) -> list: the Shortcut elements of the last frame rendered (imlui.ui.shortcuts), as
+    // pushShortcuts() makes them: those that would fire now, or with an element, the enabled ones of the layer it
+    // rendered in (empty until it rendered since it was first asked about).
+    {"shortcuts",
+     [](lua::State* state) -> int {
+         if (lua::isnoneornil(state, 1)) {
+             pushShortcuts(state, shortcuts::active());
+             return 1;
+         }
+         if (!lua::istable(state, 1)) lua::error(state, "shortcuts: an element or nil expected");
+         const std::uint64_t element = transition::elementKey(Node{state, 1});
+         std::optional<std::vector<const shortcuts::Entry*>> list;
+         if (element != 0) list = shortcuts::ofLayerOf(element);
+         pushShortcuts(state, list.value_or(std::vector<const shortcuts::Entry*>{}));
+         return 1;
+     }},
+    // runShortcut(element) -> bool: calls the Shortcut element's onActivated (ui.shortcuts()' `run`); false when it is
+    // gone.
+    {"runShortcut",
+     [](lua::State* state) -> int {
+         if (!lua::istable(state, 1)) lua::error(state, "runShortcut: a Shortcut element expected");
+         const std::uint64_t element = transition::elementKey(Node{state, 1});
+         lua::pushboolean(state, element != 0 && shortcuts::activate(element));
          return 1;
      }},
     {"windowMaximized",

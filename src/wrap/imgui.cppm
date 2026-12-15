@@ -704,6 +704,7 @@ using ImGui::SetNavWindow;              // internal: a focus request no control 
 using ImGui::GetTopMostPopupModal;      // internal
 using ImGui::IsWindowWithinBeginStackOf; // internal
 using ImGui::IsWindowChildOf;            // internal
+using ImGui::FindWindowDisplayIndex;     // internal: the front-most modal surface (imlui.runtime.key_layers)
 using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;

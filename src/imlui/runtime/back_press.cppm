@@ -1,7 +1,9 @@
 // Back: Android's Back button or gesture (SDL delivers it as the key AC_BACK, ImGuiKey_AppBack), or a keyboard's
 // Browser Back key on a desktop. One press does one thing, the first that applies, innermost first:
 //
-//   1. a shortcut("AppBack", fn) the app bound takes it before anything else (ui.shortcut, at the start of the frame);
+//   1. a shortcut("AppBack", fn) the app bound takes it before anything else (ui.shortcut, at the start of the frame),
+//      and so does a Shortcut element on AppBack that would fire (imlui.ui.shortcuts): it matches the press after the
+//      tree, so the frame before reserves it (reserveNext()) and the surfaces below leave it meanwhile;
 //   2. while the tree renders, the top-most surface that closes on Escape closes: a Dialog
 //   (widgets::modalCloseRequested),
 //      a ModalNavigationDrawer (widgets::beginModalDrawerWindow), a BottomSheet (widgets::beginBottomSheetWindow), each
@@ -27,8 +29,14 @@ export namespace imlui::back {
 
 /// Back went down this frame and nothing took it yet.
 [[nodiscard]] bool pending();
-/// Takes this frame's Back press: true for the first caller on the frame it went down, false for every other call.
+/// Takes this frame's Back press: true for the first caller on the frame it went down, false for every other call,
+/// and false while it is reserved for a Shortcut element (reserveNext()).
 bool take();
+/// The next frame's Back press, if there is one, is a Shortcut element's (imlui.ui.shortcuts, at the end of this
+/// frame): take() leaves it on that frame, so a Dialog or a drawer doesn't close on it.
+void reserveNext();
+/// take() for the Shortcut element that reserved the press: takes it also while reserved.
+bool takeReserved();
 /// What closes a surface that closes on Escape: Escape pressed (`repeat`: ImGui::IsKeyPressed's), or else this
 /// frame's Back, taken, unless a text field is being typed in (Back stops the typing first, finishFrame()). Call it
 /// last in a condition: it takes the press.
@@ -50,18 +58,30 @@ namespace {
 // one per harness).
 std::uint64_t takenIn = 0;
 int takenFrame = -1;
+// The frame whose Back press is reserved for a Shortcut element (reserveNext()), and its context's key.
+std::uint64_t reservedIn = 0;
+int reservedFrame = -1;
 
 bool pressed() { return ImGui::IsKeyPressed(ImGuiKey_AppBack, false); }
+
+bool reserved() { return reservedIn == contextKey() && reservedFrame == ImGui::GetFrameCount(); }
 
 } // namespace
 
 bool pending() { return pressed() && (takenIn != contextKey() || takenFrame != ImGui::GetFrameCount()); }
 
-bool take() {
+bool takeReserved() {
     if (!pending()) return false;
     takenIn = contextKey();
     takenFrame = ImGui::GetFrameCount();
     return true;
+}
+
+bool take() { return !reserved() && takeReserved(); }
+
+void reserveNext() {
+    reservedIn = contextKey();
+    reservedFrame = ImGui::GetFrameCount() + 1;
 }
 
 bool dismissPressed(bool repeat) {

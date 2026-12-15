@@ -1,0 +1,358 @@
+// The Shortcut elements of a frame, and who of them takes a key press (imlui.ui.elements.shortcut).
+//
+// Each Shortcut that renders adds itself to the frame's list (add()): its chords, its props, the layer of keys it
+// renders in (imlui.runtime.key_layers) and the elements around it. A Shortcut that doesn't render on a frame (a closed
+// dialog, a hidden page, a culled row) is not on it. After the tree and the overlays (finishFrame(), from
+// Renderer::finishFrame) the frame's presses are matched against the list: one press runs one Shortcut, the winner
+// among those that would fire:
+//
+//  * enabled (a disabled one isn't on the list), with an onActivated (one without only describes a key: hint-only),
+//  * in the top layer, or with `scope = "app"` (from any layer that rendered);
+//  * a top-layer one beats an app-scope one; then the one inside more of the elements that hold the keyboard focus
+//    (the focused control's ancestors: the Renderer's focus path); then the first in tree order.
+//
+// The top layer a press is matched in is the one at the end of the frame before: the one the user saw. ImGui closes a
+// menu on Escape before the frame renders (its nav, in NewFrame), and the window under it must not take that Escape
+// too. A key chord is pressed as ImGui::Shortcut() with a global route says (once per press, not on key repeat, the
+// modifiers exactly), so a focused route or an active item that claims the chord keeps it; and a plain key (without
+// Ctrl, Alt or Super, F-keys aside) is never pressed for a Shortcut while a text field is typed in (Escape then ends the
+// typing first). A wheel chord ("Ctrl+WheelUp") fires once per notch the wheel turned on the frame before, unless a
+// zoomable view under the mouse took it (touch::wheelNotches). A Shortcut on AppBack takes the press before imlui's own
+// Back handling: the frame before reserves it (back::reserveNext()).
+//
+// The list of the last frame is what ui.shortcuts() reads (active(), ofLayerOf()). When it changes from the frame
+// before (a dialog opened, a hint changed), another frame is asked for, so what shows the list is current.
+// Main thread only.
+export module imlui.ui.shortcuts;
+
+import std;
+
+import imgui;
+import imlui.diag.cache_registry;
+import imlui.input.key_chord;
+import imlui.platform.leak_report;
+import imlui.runtime.back_press;
+import imlui.runtime.context_key;
+import imlui.runtime.frame_request;
+import imlui.runtime.key_layers;
+import imlui.runtime.touch_scroll;
+import imlui.types.script_object;
+
+export namespace imlui::shortcuts {
+
+/// Where a Shortcut fires: in its layer only while that is on top, or whatever layer is on top.
+enum class Scope { Layer, App };
+
+/// A Shortcut as it rendered on a frame.
+struct Entry {
+    std::uint64_t element = 0;         ///< its objectId()
+    std::vector<ShortcutInput> chords; ///< its keys, read; the first is the one hints show
+    std::vector<std::string> keys;     ///< its keys as written
+    std::string hint;                  ///< "": not listed in hints
+    std::string keyLabel;              ///< "": the key's own name
+    std::string description;
+    double priority = 0.0;
+    Scope scope = Scope::Layer;
+    bool hintOnly = false;             ///< without onActivated: it takes no key
+    key_layers::Layer layer = 0;       ///< add() fills it in
+    std::vector<std::uint64_t> path;   ///< the elements it renders inside, outermost first
+};
+
+/// A Shortcut element was made: activate() can run it until died().
+void born(ScriptObject& shortcut);
+/// The Shortcut element `element` (its objectId()) is gone: off every list.
+void died(std::uint64_t element);
+
+/// While the tree renders: `entry` rendered, in the current window's layer. A second add() of the same element on one
+/// frame (one element in two places) is ignored.
+void add(Entry entry);
+/// After the tree and the overlays: matches the frame's presses against its list and runs the winners (see the module
+/// comment). `focusPath`: the elements the focused control rendered inside on this frame, outermost first (empty: no
+/// focused control rendered).
+void finishFrame(std::span<const std::uint64_t> focusPath);
+
+/// The Shortcuts that would fire now, from the last frame rendered: enabled, in its top layer or with `scope = "app"`,
+/// hint-only ones too, in tree order.
+[[nodiscard]] std::vector<const Entry*> active();
+/// The enabled Shortcuts of the layer `element` (its objectId()) rendered in, from the last frame rendered, in tree
+/// order. nullopt while that layer isn't known: the element hasn't rendered since it was first asked about (it is
+/// watched from now on, and a frame is asked for).
+[[nodiscard]] std::optional<std::vector<const Entry*>> ofLayerOf(std::uint64_t element);
+/// Runs the onActivated of the Shortcut element `element`, rendered or not. False when it is gone.
+bool activate(std::uint64_t element);
+/// The Shortcut element `element` (its objectId()), or nullptr when it is gone.
+[[nodiscard]] ScriptObject* find(std::uint64_t element);
+
+/// How many elements are watched for their layer (ofLayerOf()): while none, the Renderer doesn't call noteRendered().
+inline std::size_t watchedCount = 0;
+/// The element `element` (its objectId()) is rendering, in the current window: if it is watched, its layer is noted.
+void noteRendered(std::uint64_t element);
+
+} // namespace imlui::shortcuts
+
+module :private;
+
+namespace imlui::shortcuts {
+
+namespace {
+
+/// The list of one frame of one ImGui context.
+struct ShortcutFrame {
+    std::uint64_t context = 0;
+    int frame = -1;
+    std::vector<Entry> entries;
+    key_layers::Layer top = 0; ///< the top layer at its end
+};
+
+/// An element ofLayerOf() was asked about: the layer it rendered in.
+struct LayerWatch {
+    std::uint64_t element = 0;
+    std::uint64_t context = 0;
+    key_layers::Layer layer = 0;
+    int seen = -1;  ///< the frame it last rendered on
+    int asked = -1; ///< the frame it was last asked about
+};
+
+struct ShortcutState {
+    ShortcutFrame now;  ///< being rendered
+    ShortcutFrame last; ///< the last finished
+    std::unordered_map<std::uint64_t, ScriptObject*> live;
+    std::vector<LayerWatch> watches;
+    std::uint64_t signature = 0; ///< of the last frame's active list, to tell a change
+};
+
+/// A watched element not asked about for this many frames is forgotten.
+constexpr int watchFrames = 120;
+
+/// Never deleted: a Shortcut dies during static destruction when a host keeps its Engine in static storage.
+ShortcutState& shortcutState() {
+    static auto* const s = platform::newUntilExit<ShortcutState>();
+    return *s;
+}
+
+const bool shortcutsRegistered =
+    diag::registerCache("shortcuts.live", diag::Bound::ownedByElement(),
+                        [](const auto&) { return diag::CacheSize{.entries = shortcutState().live.size()}; }) &&
+    diag::registerCache("shortcuts.frame", diag::Bound::ownedByElement(),
+                        [](const auto&) {
+                            const ShortcutState& s = shortcutState();
+                            return diag::CacheSize{.entries = s.now.entries.size() + s.last.entries.size()};
+                        }) &&
+    diag::registerCache("shortcuts.watches", diag::Bound::age(watchFrames),
+                        [](const auto&) { return diag::CacheSize{.entries = shortcutState().watches.size()}; });
+
+/// The frame being rendered's list: one of another frame or context is emptied first.
+ShortcutFrame& frameNow() {
+    ShortcutFrame& f = shortcutState().now;
+    const int frame = ImGui::GetFrameCount();
+    if (f.context != contextKey() || f.frame != frame) {
+        f.context = contextKey();
+        f.frame = frame;
+        f.entries.clear();
+    }
+    return f;
+}
+
+/// How many of the outermost elements `path` and `focus` share: how close the Shortcut is to the focus.
+std::size_t focusDepth(std::span<const std::uint64_t> path, std::span<const std::uint64_t> focus) {
+    std::size_t n = 0;
+    while (n < path.size() && n < focus.size() && path[n] == focus[n])
+        ++n;
+    return n;
+}
+
+bool sameInput(const ShortcutInput& a, const ShortcutInput& b) { return a.chord == b.chord && a.wheel == b.wheel; }
+
+bool hasInput(const Entry& e, const ShortcutInput& input) {
+    return std::ranges::any_of(e.chords, [&](const ShortcutInput& c) { return sameInput(c, input); });
+}
+
+/// How many times `input` was pressed on this frame for a Shortcut: 0 or 1 for a key chord, the notches for the wheel.
+int timesPressed(const ShortcutInput& input) {
+    if (input.wheel != 0) return std::max(0, touch::wheelNotches(input.chord) * input.wheel);
+    // Asked every frame for every chord that may fire, so ImGui keeps its route (a route asked for on a frame holds
+    // from the next one on).
+    const bool pressed = ImGui::Shortcut(input.chord, ImGuiInputFlags_RouteGlobal);
+    if (!pressed) return 0;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput && isPlainKey(input.chord)) return 0; // typed into the text field
+    return 1;
+}
+
+std::uint64_t mix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
+
+std::uint64_t hashText(std::uint64_t h, std::string_view s) { return mix(h, std::hash<std::string_view>{}(s)); }
+
+/// What the active list shows, for telling a change from the frame before: 0 for none (an app without Shortcuts asks
+/// for no frame).
+std::uint64_t signatureOf(const ShortcutFrame& f) {
+    if (f.entries.empty()) return 0;
+    std::uint64_t h = mix(0xcbf29ce484222325ull, f.top);
+    for (const Entry& e : f.entries) {
+        h = mix(h, e.element);
+        h = mix(h, e.layer);
+        h = mix(h, static_cast<std::uint64_t>(e.scope) | (e.hintOnly ? 2u : 0u));
+        h = mix(h, std::bit_cast<std::uint64_t>(e.priority));
+        h = hashText(h, e.hint);
+        h = hashText(h, e.keyLabel);
+        h = hashText(h, e.description);
+        for (const std::string& k : e.keys)
+            h = hashText(h, k);
+    }
+    return h;
+}
+
+struct Fire {
+    std::uint64_t element = 0;
+    int times = 0;
+};
+
+} // namespace
+
+void born(ScriptObject& shortcut) { shortcutState().live[shortcut.objectId()] = &shortcut; }
+
+void died(std::uint64_t element) {
+    ShortcutState& s = shortcutState();
+    s.live.erase(element);
+    const auto drop = [&](ShortcutFrame& f) { std::erase_if(f.entries, [&](const Entry& e) { return e.element == element; }); };
+    drop(s.now);
+    drop(s.last);
+}
+
+void add(Entry entry) {
+    ShortcutFrame& f = frameNow();
+    if (std::ranges::any_of(f.entries, [&](const Entry& e) { return e.element == entry.element; })) return;
+    entry.layer = key_layers::current();
+    f.entries.push_back(std::move(entry));
+}
+
+void finishFrame(std::span<const std::uint64_t> focusPath) {
+    ShortcutState& s = shortcutState();
+    ShortcutFrame& now = frameNow();
+    now.top = key_layers::top();
+    const int frame = ImGui::GetFrameCount();
+    // The layer the user saw on top when pressing: the last frame's, unless there was none.
+    const bool continued = s.last.context == now.context && s.last.frame == frame - 1;
+    const key_layers::Layer pressedIn = continued ? s.last.top : now.top;
+
+    // The wheel's notches are counted from frame to frame, also while no Shortcut asks (touch::wheelNotches).
+    static_cast<void>(touch::wheelNotches(0));
+
+    std::vector<ShortcutInput> asked;
+    std::vector<Fire> fires;
+    for (const Entry& e : now.entries) {
+        // Only the chords that may fire are asked of ImGui: a route makes its holder the key's owner on the next
+        // frame, and a window's Escape under a menu would keep ImGui's nav from closing the menu with it.
+        if (e.hintOnly || (e.layer != pressedIn && e.layer != now.top && e.scope != Scope::App)) continue;
+        for (const ShortcutInput& input : e.chords) {
+            if (std::ranges::any_of(asked, [&](const ShortcutInput& a) { return sameInput(a, input); })) continue;
+            asked.push_back(input);
+            const int times = timesPressed(input);
+            if (times == 0) continue;
+            // The winner: in the top layer before app scope, then nearer the focus, then first in tree order.
+            const Entry* winner = nullptr;
+            std::pair<int, std::size_t> best{-1, 0};
+            for (const Entry& c : now.entries) {
+                if (c.hintOnly || !hasInput(c, input)) continue;
+                const bool inTop = c.layer == pressedIn;
+                if (!inTop && c.scope != Scope::App) continue;
+                const std::pair<int, std::size_t> rank{inTop ? 1 : 0, focusDepth(c.path, focusPath)};
+                if (rank > best) {
+                    best = rank;
+                    winner = &c;
+                }
+            }
+            if (winner == nullptr) continue;
+            if (input.wheel == 0 && input.chord == ImGuiKey_AppBack) back::takeReserved();
+            fires.push_back({winner->element, times});
+        }
+    }
+
+    s.last = std::move(now);
+    now = ShortcutFrame{};
+
+    // A Back press on the next frame is a Shortcut's when one on AppBack would fire then.
+    const key_layers::Layer top = s.last.top;
+    const ShortcutInput back{.chord = ImGuiKey_AppBack};
+    if (std::ranges::any_of(s.last.entries, [&](const Entry& e) {
+            return !e.hintOnly && (e.layer == top || e.scope == Scope::App) && hasInput(e, back);
+        }))
+        back::reserveNext();
+
+    // The watches not asked about for a while.
+    std::erase_if(s.watches, [&](const LayerWatch& w) {
+        return w.context != s.last.context || w.asked < 0 || frame - w.asked > watchFrames || w.asked > frame;
+    });
+    watchedCount = s.watches.size();
+
+    if (const std::uint64_t signature = signatureOf(s.last); signature != s.signature) {
+        s.signature = signature;
+        requestFrame(); // what shows the list (KeyHints) shows this one
+    }
+
+    // Last: a handler may change anything, these lists included (an element it drops dies: died()).
+    for (const Fire& f : fires) {
+        for (int i = 0; i < f.times; ++i) {
+            const auto it = s.live.find(f.element);
+            if (it == s.live.end()) break;
+            it->second->emit("onActivated");
+        }
+    }
+}
+
+std::vector<const Entry*> active() {
+    const ShortcutFrame& f = shortcutState().last;
+    std::vector<const Entry*> out;
+    if (f.context != contextKey()) return out;
+    for (const Entry& e : f.entries)
+        if (e.layer == f.top || e.scope == Scope::App) out.push_back(&e);
+    return out;
+}
+
+std::optional<std::vector<const Entry*>> ofLayerOf(std::uint64_t element) {
+    ShortcutState& s = shortcutState();
+    const int frame = ImGui::GetCurrentContext() != nullptr ? ImGui::GetFrameCount() : 0;
+    auto it = std::ranges::find_if(s.watches, [&](const LayerWatch& w) { return w.element == element; });
+    if (it == s.watches.end() || it->context != contextKey()) {
+        if (it == s.watches.end()) it = s.watches.insert(s.watches.end(), LayerWatch{.element = element});
+        *it = LayerWatch{.element = element, .context = contextKey(), .asked = frame};
+        watchedCount = s.watches.size();
+        requestFrame(); // where it renders
+        return std::nullopt;
+    }
+    it->asked = frame;
+    if (it->seen < 0) {
+        requestFrame();
+        return std::nullopt;
+    }
+    std::vector<const Entry*> out;
+    if (s.last.context != contextKey()) return out;
+    for (const Entry& e : s.last.entries)
+        if (e.layer == it->layer) out.push_back(&e);
+    return out;
+}
+
+bool activate(std::uint64_t element) {
+    ShortcutState& s = shortcutState();
+    const auto it = s.live.find(element);
+    if (it == s.live.end()) return false;
+    it->second->emit("onActivated");
+    return true;
+}
+
+ScriptObject* find(std::uint64_t element) {
+    const ShortcutState& s = shortcutState();
+    const auto it = s.live.find(element);
+    return it == s.live.end() ? nullptr : it->second;
+}
+
+void noteRendered(std::uint64_t element) {
+    for (LayerWatch& w : shortcutState().watches) {
+        if (w.element != element || w.context != contextKey()) continue;
+        w.layer = key_layers::current();
+        w.seen = ImGui::GetFrameCount();
+        return;
+    }
+}
+
+} // namespace imlui::shortcuts

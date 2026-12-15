@@ -714,6 +714,39 @@ TEST_F(SendToImGui, ABurstIsTypedKeyByKey) {
     EXPECT_EQ(m_frame.run("expect('cjÃ© xjjæ¼¢?JJ', s.name); expect('jjjGj!jj', keys)"), "");
 }
 
+// Shortcut elements take the terminal's keys as shortcut() does (`?` is Shift+Slash), only the top layer's, and not a
+// plain key typed into a field.
+TEST_F(SendToImGui, ShortcutElementsTakeTheKeys) {
+    ASSERT_EQ(m_frame.run(R"(
+        keys = ""
+        d = state { open = false }
+        root = Column {
+            TextField { label = "Name", text = bind(s, "name"), width = 320 },
+            Shortcut { "J", onActivated = function() keys = keys .. "j" end },
+            Shortcut { "Shift+Slash", onActivated = function() d.open = true end },
+            Dialog { title = "Help", open = bind(d, "open"),
+                     Shortcut { "J", onActivated = function() keys = keys .. "J" end } },
+        }
+    )"),
+              "");
+    settle();
+    send("jj");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jj', keys)"), "");
+    send("?");
+    settle();
+    EXPECT_EQ(m_frame.run("expect(true, d.open)"), "");
+    send("j");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjJ', keys)"), ""); // the dialog's, not the window's
+    ASSERT_EQ(m_frame.run("d.open = false"), "");
+    settle();
+    clickField();
+    send("j");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjJ', keys); expect('j', s.name)"), "");
+}
+
 TEST_F(SendToImGui, APasteIsNoKeys) {
     ASSERT_EQ(m_frame.run(R"(keys = 0; shortcut("J", function() keys = keys + 1 end))"), "");
     send("\x1b[200~j\x1b[201~\x1b[200~jjj\x1b[201~");

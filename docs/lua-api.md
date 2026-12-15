@@ -1513,7 +1513,9 @@ For a timer declared as an element, see the [`Timer` element](elements.md#timer)
 
 Calls `fn()` when the key chord `keys` is pressed: an app-level keyboard shortcut, wherever the focus is. imlui binds
 no app keys of its own (apart from the dev reload hotkeys and [Back](#onbackfn---stop)); an app
-picks its own:
+picks its own. The [`Shortcut`](elements.md#shortcut) element is the element form: it is active only while it renders,
+in the layer it renders in (a key of a dialog works only while the dialog is up and on top), can say what it does for a
+hint line, and is listed by [`shortcuts()`](#shortcutselement---list). Both work side by side:
 
 ```lua
 shortcut("F11", toggleFullscreen)
@@ -1544,6 +1546,38 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
   first: imlui's own handling of Back (closing a dialog, a menu, the app's `onBack` handlers, minimizing on Android)
   doesn't run while it is set. Prefer [`onBack`](#onbackfn---stop), which runs only when nothing in the UI took the
   press.
+
+### `shortcuts([element]) -> list`
+
+The [`Shortcut`](elements.md#shortcut) elements of the last frame rendered, in tree order, for a hint bar or a help
+screen:
+
+- **`shortcuts()`**: those that would fire now: enabled, in the top layer of keys or with `scope = "app"`. Hint-only
+  ones (without `onActivated`) are listed too, marked.
+- **`shortcuts(element)`**: the enabled ones of the layer `element` renders in (a hint bar in a dialog lists the
+  dialog's). The layer is known once the element rendered after the first call: until then (one frame, which is asked
+  for) the list is empty.
+
+Each entry is a table:
+
+| Field | What |
+|---|---|
+| `keys` | the chords as written, a list; the first is the one to show |
+| `hint`, `keyLabel`, `description` | the props, `nil` when unset (or `""`, or `hint = false`) |
+| `priority` | the prop (a number) |
+| `scope` | `"layer"` or `"app"` |
+| `hintOnly` | `true` for one without `onActivated` |
+| `element` | the `Shortcut` element |
+| `run` | a function that calls its `onActivated` (a hint bar's button that does what the key does); `nil` for a hint-only one |
+
+The list is read from the last frame, so a call during a frame sees the frame before. When it changes (a dialog
+opened, a `hint` binding changed), imlui renders one more frame, so what shows it is current.
+
+```lua
+for _, s in ipairs(shortcuts()) do
+    if s.hint then print(s.keyLabel or s.keys[1], s.hint) end
+end
+```
 
 ### `onQuit(fn) -> stop`
 
@@ -2033,6 +2067,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyChord(keys) -> chord, wheel` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. `wheel` is `nil`, or for `"Ctrl+WheelUp"` 1 and `"Ctrl+WheelDown"` -1, with the modifiers alone as `chord`. |
 | `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
+| `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
+| `native.runShortcut(element) -> bool` | Backs `shortcuts()`' `run`: calls the Shortcut element's `onActivated`; `false` when it is gone. |
 | `native.shortcutPressed(chord, noPlain?) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). With `noPlain`, never for a key without Ctrl, Alt or Super, F1 to F24 aside: a dialog of imlui's own has those. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |

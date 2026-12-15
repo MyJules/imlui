@@ -601,7 +601,7 @@ local BUILTIN = {
     -- data & feedback
     "ProgressBar", "CircularProgress", "BusyIndicator", "Canvas",
     -- non-visual / debugging
-    "Timer", "ImGuiDemo",
+    "Timer", "Shortcut", "ImGuiDemo",
 }
 for _, name in ipairs(BUILTIN) do ui[name] = ui.element(name) end
 

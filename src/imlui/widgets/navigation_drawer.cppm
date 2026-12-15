@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.runtime.back_press;
+import imlui.runtime.key_layers;
 import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
@@ -86,6 +87,7 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
     windows::note(); // the drawer's window, the element's
+    if (*open) key_layers::noteModal(); // a layer of keys over the app (Shortcut elements)
     ImGui::PopStyleVar(3);
 
     ModalDrawerFrame f;
