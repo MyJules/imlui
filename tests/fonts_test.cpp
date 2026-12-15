@@ -247,10 +247,12 @@ TEST_F(FontsTest, AFacesCompanionDrawsWhatItLacks) {
         return regularFace();
     };
     constexpr ImWchar latin = 'a', cyrillic = 0x0416;
+    ASSERT_TRUE(m_builtinRegular->IsGlyphInFont(cyrillic)); // still loaded: no theme changed its fonts yet
     EXPECT_FALSE(face("Alone.ttf")->IsGlyphInFont(cyrillic));
     EXPECT_TRUE(face("Paired.ttf")->IsGlyphInFont(cyrillic));
+    // The face itself, not the built-in one, which has Cyrillic. Not told by its address: the built-in font is freed
+    // when the theme's fonts change, and the face may be given the same address.
     ImFont* widowed = face("Widowed.ttf");
-    EXPECT_NE(widowed, m_builtinRegular);
     EXPECT_TRUE(widowed->IsGlyphInFont(latin));
     EXPECT_FALSE(widowed->IsGlyphInFont(cyrillic));
 }
