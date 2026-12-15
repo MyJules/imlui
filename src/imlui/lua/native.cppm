@@ -52,6 +52,7 @@ import imlui.types.calendar_convert;
 import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
+import imlui.input.key_label;
 import imlui.input.pointer_input;
 import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
@@ -118,6 +119,17 @@ NativeHooks& hostHooks(lua::State* state) {
     lua::pop(state);
     if (!h) lua::error(state, "imlui.native: no host hooks registered");
     return *h;
+}
+
+/// keyLabel(keys) and keyParts(keys)' chord read, or a script error naming `fn`; and the label options for where the app
+/// runs: the terminal backend or a window on this OS.
+std::pair<ShortcutInput, KeyLabelOptions> keyLabelArguments(lua::State* state, std::string_view fn) {
+    if (lua::type(state, 1) != lua::Type::String)
+        lua::error(state, std::format("{}: keys must be a string like \"Ctrl+S\"", fn));
+    const std::string_view text = lua::tostring(state, 1);
+    const auto input = tryParseShortcut(text);
+    if (!input) lua::error(state, std::format("{}: '{}': {}", fn, text, input.error()));
+    return {*input, currentKeyLabelOptions(hostHooks(state).backend == "tui")};
 }
 
 /// Main viewport size in dp (pixels / dpiScale()): last frame's size, or the display size before the first frame.
@@ -1178,6 +1190,26 @@ constexpr NativeFn nativeFns[] = {
          if (input->wheel == 0) return 1;
          lua::pushinteger(state, input->wheel);
          return 2;
+     }},
+    // keyLabel(keys) -> "Ctrl+S": the chord as the user presses it where the app runs (imlui.input.key_label): "?"
+    // for "Shift+Slash", in a terminal "r" for "R"; on a Mac "⌘S". An error when it isn't a chord.
+    {"keyLabel",
+     [](lua::State* state) -> int {
+         const auto [input, options] = keyLabelArguments(state, "keyLabel");
+         lua::pushstring(state, keyLabel(input, options));
+         return 1;
+     }},
+    // keyParts(keys) -> { "Ctrl", "S" }: keyLabel()'s keys apart, one keycap each.
+    {"keyParts",
+     [](lua::State* state) -> int {
+         const auto [input, options] = keyLabelArguments(state, "keyParts");
+         const std::vector<std::string> parts = keyLabelParts(input, options);
+         lua::createtable(state, static_cast<int>(parts.size()), 0);
+         for (std::size_t i = 0; i < parts.size(); ++i) {
+             lua::pushstring(state, parts[i]);
+             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+         }
+         return 1;
      }},
     // wheelNotches(modifiers) -> notches: how far the wheel turned with them held, up positive (touch::wheelNotches).
     {"wheelNotches",

@@ -1,5 +1,5 @@
 // What SDL knows of the system, for the core (imlui.platform.os_services): the clipboard, the app's folder, the user's
-// languages and formats, the light or dark mode; and the changes of the appearance settings SDL doesn't report.
+// languages and formats, the light or dark mode, the characters of the keyboard layout; and the changes of the appearance settings SDL doesn't report.
 //
 // In a browser SDL's clipboard is the process's own. What the app puts there goes to the system's too, and the system's
 // comes in when the user pastes with the keyboard (web/imlui.lib.js): a page can't read it at another time without the
@@ -7,6 +7,7 @@
 module;
 
 #include <SDL3/SDL.h>
+#include "imgui.h" // ImGuiKey, for keyCharacter
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -125,6 +126,45 @@ std::optional<std::filesystem::path> sdlPrefPath(const std::string& org, const s
     return folder;
 }
 
+/// The scancode of the key ImGui's SDL3 backend (imgui_impl_sdl3.cpp) reports as `key`, for a key that types a
+/// character: a digit and the US layout's punctuation, which it reads by their position (the scancode), and Comma,
+/// Period and Semicolon, which it reads by the character when a key types it without Shift.
+SDL_Scancode imguiKeyScancode(ImGuiKey key) {
+    if (key >= ImGuiKey_1 && key <= ImGuiKey_9) return static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (key - ImGuiKey_1));
+    const auto typedBy = [](SDL_Keycode character, SDL_Scancode position) {
+        SDL_Keymod modifiers = SDL_KMOD_NONE;
+        const SDL_Scancode scancode = SDL_GetScancodeFromKey(character, &modifiers);
+        return scancode != SDL_SCANCODE_UNKNOWN && modifiers == SDL_KMOD_NONE ? scancode : position;
+    };
+    switch (key) {
+    case ImGuiKey_0: return SDL_SCANCODE_0;
+    case ImGuiKey_Apostrophe: return SDL_SCANCODE_APOSTROPHE;
+    case ImGuiKey_Comma: return typedBy(SDLK_COMMA, SDL_SCANCODE_COMMA);
+    case ImGuiKey_Minus: return SDL_SCANCODE_MINUS;
+    case ImGuiKey_Period: return typedBy(SDLK_PERIOD, SDL_SCANCODE_PERIOD);
+    case ImGuiKey_Slash: return SDL_SCANCODE_SLASH;
+    case ImGuiKey_Semicolon: return typedBy(SDLK_SEMICOLON, SDL_SCANCODE_SEMICOLON);
+    case ImGuiKey_Equal: return SDL_SCANCODE_EQUALS;
+    case ImGuiKey_LeftBracket: return SDL_SCANCODE_LEFTBRACKET;
+    case ImGuiKey_Backslash: return SDL_SCANCODE_BACKSLASH;
+    case ImGuiKey_RightBracket: return SDL_SCANCODE_RIGHTBRACKET;
+    case ImGuiKey_GraveAccent: return SDL_SCANCODE_GRAVE;
+    case ImGuiKey_Oem102: return SDL_SCANCODE_NONUSBACKSLASH;
+    default: return SDL_SCANCODE_UNKNOWN;
+    }
+}
+
+std::string sdlKeyCharacter(int imguiKey, bool shift) {
+    const SDL_Scancode scancode = imguiKeyScancode(static_cast<ImGuiKey>(imguiKey));
+    if (scancode == SDL_SCANCODE_UNKNOWN) return "";
+    const SDL_Keycode key = SDL_GetKeyFromScancode(scancode, shift ? SDL_KMOD_SHIFT : SDL_KMOD_NONE, false);
+    // A keycode below SDLK_EXTENDED_MASK and SDLK_SCANCODE_MASK is the character's code point.
+    if (key <= ' ' || key == SDLK_DELETE || (key & (SDLK_EXTENDED_MASK | SDLK_SCANCODE_MASK)) != 0) return "";
+    char utf8[5]{};
+    SDL_UCS4ToUTF8(key, utf8);
+    return utf8;
+}
+
 #if defined(_WIN32)
 /// Posts the change event for the messages Windows sends every window when the user switches animations or a contrast
 /// theme. Posted, not handled here: the message may come in the middle of a frame.
@@ -149,7 +189,8 @@ OsServices sdlServices() {
                  .darkMode = sdlDarkMode,
                  .languages = sdlLanguages,
                  .dates = sdlDates,
-                 .prefPath = sdlPrefPath};
+                 .prefPath = sdlPrefPath,
+                 .keyCharacter = sdlKeyCharacter};
 #if defined(__EMSCRIPTEN__)
     s.useClipboard = imlui_web_listen;
 #endif

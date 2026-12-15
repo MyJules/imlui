@@ -869,6 +869,18 @@ function onFrame(fn) end
 ---@return fun() stop
 function shortcut(keys, fn) end
 
+---The key chord `keys` (written as for `shortcut()`) as the user presses it where the app runs: "Ctrl+S", "?" for
+---"Shift+Slash" (in a window the keyboard layout's character), "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac. A
+---chord it can't read is an error.
+---@param keys string
+---@return string
+function keyLabel(keys) end
+
+---keyLabel()'s keys apart, modifiers first, one keycap each: { "Ctrl", "Shift", "S" }, { "?" }, { "⌘", "S" }.
+---@param keys string
+---@return string[]
+function keyParts(keys) end
+
 ---Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
 ---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
 ---@param fn fun()
@@ -1223,6 +1235,8 @@ function culling() end
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
 ---@field keyChord fun(keys: string): integer, integer? Backs `shortcut()`: the chord, or an error; for the wheel its modifiers and 1 (up) or -1 (down).
+---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
+---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
 ---@field wheelNotches fun(modifiers: integer): integer Backs `shortcut()`: the notches the wheel turned with `modifiers` held, up positive.
 ---@field shortcutPressed fun(chord: integer, noPlain?: boolean): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut; an error for anything but a chord from `keyChord` (or one modifier alone).
 ---@field requestFrame fun(seconds?: number)
@@ -1339,6 +1353,8 @@ ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.shortcut = shortcut
+ui.keyLabel = keyLabel
+ui.keyParts = keyParts
 ui.onQuit = onQuit
 ui.onBack = onBack
 ui.onBackground = onBackground

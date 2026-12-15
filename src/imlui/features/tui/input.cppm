@@ -3,6 +3,7 @@ export module imlui.features.tui.input;
 
 import std;
 import imgui;
+import imlui.input.key_label;
 import imlui.platform.injected_pointer;
 import imlui.runtime.focus_request;
 import imlui.features.tui.cells;
@@ -148,9 +149,8 @@ KeyEvent typingKey(char c) {
     default: break;
     }
     // With Shift: the second character of each pair is typed by the key of the first.
-    constexpr std::string_view shifted = "`~1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
-    for (std::size_t i = 1; i < shifted.size(); i += 2)
-        if (shifted[i] == c) return {typingKey(shifted[i - 1]).key, {.shift = true}};
+    for (std::size_t i = 1; i < usShiftedPairs.size(); i += 2)
+        if (usShiftedPairs[i] == c) return {typingKey(usShiftedPairs[i - 1]).key, {.shift = true}};
     return {};
 }
 

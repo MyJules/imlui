@@ -38,6 +38,9 @@ struct OsServices {
     DatePreferences (*dates)() = nullptr; ///< the order and the clock; firstWeekday is imlui.platform.date_preferences'
     std::optional<std::filesystem::path> (*prefPath)(const std::string& org, const std::string& app,
                                                      std::string* error) = nullptr;
+    /// The character the key `imguiKey` (an ImGuiKey) types on the user's keyboard layout, with Shift held or not; ""
+    /// when it types none or the backend doesn't know (imlui.input.key_label uses the US layout's then).
+    std::string (*keyCharacter)(int imguiKey, bool shift) = nullptr;
 };
 
 /// Uses `services` from now on: a backend's when its window is created, {} when it is destroyed. Main thread only.

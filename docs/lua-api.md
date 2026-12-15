@@ -1545,6 +1545,47 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
   doesn't run while it is set. Prefer [`onBack`](#onbackfn---stop), which runs only when nothing in the UI took the
   press.
 
+### `keyLabel(keys) -> string`, `keyParts(keys) -> list`
+
+A key chord as the user presses it, where the app runs: for a hint line, a help screen, a button's tooltip. `keys` is
+written as for [`shortcut()`](#shortcutkeys-fn---stop), so an app can name a key once and both bind and show it:
+
+```lua
+local HELP = "Shift+Slash"
+shortcut(HELP, showHelp)
+Text { keyLabel(HELP) .. " help" }          -- "? help"
+keyParts("Ctrl+Shift+S")                     -- { "Ctrl", "Shift", "S" }: one keycap each
+```
+
+- **`keyLabel`** gives one string, the keys joined by `+` (on a Mac without a separator); **`keyParts`** the same keys
+  apart, modifiers first, for a look that draws each as a keycap. A chord they can't read raises an error at the call,
+  as `shortcut()` does (`keyLabel: 'Ctrl+Nope': unknown key 'Nope'`).
+- **Where the app runs** picks the style: in a terminal (the `tui` backend) the keys are what is typed there; in a
+  window keycaps; in a window on macOS the modifier symbols `⌃⌥⇧⌘` (Ctrl, Alt, Shift, Cmd), in that order, before the
+  key.
+- **Shift with a symbol key** (a digit or punctuation) is the character it types, with no Shift: `"Shift+Slash"` is
+  `?`. In a window it is the user's keyboard layout's (on a German one `"Shift+7"` is `/`); in a terminal, whose input
+  reads characters as on a US keyboard, and without a layout to ask (the test harness), the US layout's.
+- **Modifiers** come in the order Ctrl, Shift, Alt, Super; Super is `Win` on Windows and `Super` elsewhere, `⌘` on a
+  Mac.
+
+| `keys` | Terminal | Window (Windows, Linux) | Mac |
+|---|---|---|---|
+| `Shift+Slash` | `?` | the layout's shifted character (`?` on a US one) | `?` |
+| `R`, `Shift+R` | `r`, `R` | `R`, `Shift+R` | `R`, `⇧R` |
+| `Ctrl+S`, `Ctrl+Shift+S` | `Ctrl+S`, `Ctrl+Shift+S` | `Ctrl+S`, `Ctrl+Shift+S` | `⌃S`, `⌃⇧S` |
+| `Cmd+S` (`Super+S`) | `Win+S` on Windows, `Super+S` elsewhere | same | `⌘S` |
+| `Escape`, `PageUp`, `PageDown`, `Delete`, `Insert` | `Esc`, `PgUp`, `PgDn`, `Del`, `Ins` | same | same |
+| `UpArrow`, `DownArrow`, `LeftArrow`, `RightArrow` | `↑`, `↓`, `←`, `→` | same | same |
+| `Enter`, `Tab`, `Backspace` | `Enter`, `Tab`, `Backspace` | same | `↩`, `⇥`, `⌫` |
+| `Space`, `F5`, `Home` | `Space`, `F5`, `Home` | same | same |
+| `Slash`, `Ctrl+Equal` | `/`, `Ctrl+=` | the layout's character (`/`, `Ctrl+=` on a US one) | as in a window |
+| `Keypad7`, `KeypadAdd` | `Num 7`, `Num +` | same | same |
+| `Ctrl+WheelUp`, `Ctrl+WheelDown` | `Ctrl+Wheel↑`, `Ctrl+Wheel↓` | same | `⌃Wheel↑`, `⌃Wheel↓` |
+
+A letter in a terminal is the character typed, lowercase without Shift, as a capital is another key there; with Ctrl,
+Alt or Super it is a keycap again (`Ctrl+S`).
+
 ### `onQuit(fn) -> stop`
 
 Calls `fn()` once when the app is about to quit: the window's close button, `closeWindow()`, Alt+F4, the OS ending
@@ -2032,6 +2073,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyChord(keys) -> chord, wheel` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. `wheel` is `nil`, or for `"Ctrl+WheelUp"` 1 and `"Ctrl+WheelDown"` -1, with the modifiers alone as `chord`. |
+| `native.keyLabel(keys) -> string`, `native.keyParts(keys) -> list` | Back `keyLabel()` and `keyParts()`: the label in the style of where the app runs (`imlui.input.key_label`), or an error naming what it can't read, which the prelude raises at the caller's line. |
 | `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
 | `native.shortcutPressed(chord, noPlain?) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). With `noPlain`, never for a key without Ctrl, Alt or Super, F1 to F24 aside: a dialog of imlui's own has those. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |

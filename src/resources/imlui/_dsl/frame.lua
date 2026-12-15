@@ -219,6 +219,21 @@ function ui.openAppSettings(name)
     return opened
 end
 
+-- Key chords as the user presses them where the app runs, for hint lines and help screens. Raise at the caller's line
+-- for a chord they can't read.
+--- keyLabel(keys) -> string: "Ctrl+S", "?" for "Shift+Slash"; "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac.
+function ui.keyLabel(keys)
+    local ok, label = pcall(native.keyLabel, keys)
+    if not ok then error(label, 2) end
+    return label
+end
+--- keyParts(keys) -> { "Ctrl", "S" }: keyLabel()'s keys apart, one keycap each.
+function ui.keyParts(keys)
+    local ok, parts = pcall(native.keyParts, keys)
+    if not ok then error(parts, 2) end
+    return parts
+end
+
 -- The clipboard, text only.
 ui.clipboardText = native.clipboardText       -- clipboardText() -> its text, "" when it has none
 ui.hasClipboardText = native.hasClipboardText -- hasClipboardText() -> bool, without reading it: a binding may ask
