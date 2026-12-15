@@ -19,6 +19,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
 | [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
 | [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
+| [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 86 KB | all | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -123,7 +124,7 @@ belongs to one feature.
 
 ## Features and skins
 
-A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`) asks the skin for its
+A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`) asks the skin for its
 **look**: the skin's own, else its base skin's (`imlui_skin(<name> BASE material)`), else a neutral look the feature
 ships, drawn with the skin's own controls, colors and corner radius, and a selection and a hover in the shared
 `selectedFill`, `selectedContent` and `hoverFill` tokens (the scheme's colors unless the design sets them:
@@ -268,6 +269,22 @@ return ApplicationWindow { docking = true, padding = 0,
 ```
 
 `FEATURES docking`. Reference: [DockSpace](elements.md#dockspace).
+
+## keyhints
+
+`KeyHints`, a line of the keys that work now and what they do, from the [`Shortcut`](elements.md#shortcut) elements'
+`hint`s: higher `priority` first, neighbours with one text joined (`↑↓ move`), as many as fit, each key as the user
+presses it where the app runs. It goes anywhere (a status line, a dialog's footer, a side panel with
+`orientation = "vertical"`); a click on a hint does what its key does. A terminal shows keys in the accent color, Material
+and Fluent as keycaps.
+
+```lua
+Shortcut { "Ctrl+Q", hint = "quit", priority = 10, onActivated = quit }
+Shortcut { "Escape", hint = "close" } -- hint-only: clicking it presses Escape
+KeyHints {}                           -- Ctrl+Q quit  Esc close
+```
+
+`FEATURES keyhints`. Reference: [KeyHints](elements.md#keyhints).
 
 ## Backends
 

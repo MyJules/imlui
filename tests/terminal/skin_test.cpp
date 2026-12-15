@@ -401,4 +401,43 @@ TEST(TerminalTable, RowsAreWholeCellsWhateverTheirHeight) {
     EXPECT_EQ(line("three") - line("two"), 2);
 }
 
+// A hint line (the keyhints feature's terminal look): each key in the accent with a space at each side, its text in the
+// quiet color; neighbours with one text joined (↑↓); in a narrower terminal those that fit, one too wide skipped.
+TEST(TerminalKeyHints, AreKeysInTheAccentThenTheirText) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_keyhints";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << R"(return ApplicationWindow {
+        padding = 0, scrollable = false,
+        Column { spacing = 0,
+            Shortcut { "UpArrow", hint = "move", onActivated = function() end },
+            Shortcut { "DownArrow", hint = "move", onActivated = function() end },
+            Shortcut { "Space", hint = "stage", onActivated = function() end },
+            Shortcut { "Shift+Slash", hint = "help", onActivated = function() end },
+            Shortcut { "Ctrl+Q", hint = "quit", onActivated = function() end },
+            KeyHints { },
+        } })";
+    terminal::App app{folder, 60, 6};
+    for (int i = 0; i < 10; ++i)
+        app.frame(0.016f);
+    const std::string shown = app.grid().text();
+    const std::string first = shown.substr(0, shown.find('\n'));
+    EXPECT_EQ(first.substr(0, first.find_last_not_of(' ') + 1), " ↑↓ move  Space stage  ? help  Ctrl+Q quit") << shown;
+    const terminal::Grid& g = app.grid();
+    EXPECT_NE(g.at(1, 0).fg, g.at(4, 0).fg);  // the key "↑" and the text "move"
+    EXPECT_EQ(g.at(10, 0).fg, g.at(1, 0).fg); // "Space": a key again
+    // 24 columns: " ↑↓ move " (9) and " Space stage " (13) fit, " ? help " (8) doesn't, " Ctrl+Q quit " (13) neither.
+    app.resize(24, 6);
+    for (int i = 0; i < 5; ++i)
+        app.frame(0.016f);
+    const std::string narrow = app.grid().text();
+    const std::string line = narrow.substr(0, narrow.find('\n'));
+    EXPECT_EQ(line.substr(0, line.find_last_not_of(' ') + 1), " ↑↓ move  Space stage") << narrow;
+    app.resize(30, 6); // 9 + 13 + 8: the third fits too
+    for (int i = 0; i < 5; ++i)
+        app.frame(0.016f);
+    const std::string wider = app.grid().text();
+    const std::string third = wider.substr(0, wider.find('\n'));
+    EXPECT_EQ(third.substr(0, third.find_last_not_of(' ') + 1), " ↑↓ move  Space stage  ? help") << wider;
+}
+
 } // namespace

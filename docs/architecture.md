@@ -2631,7 +2631,8 @@ A **feature** is one of imlui's larger parts that a program links only when it n
 skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `charts` (the `Plot` element and its looks),
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
-`table` (`Table`, `TreeNode`, their looks) and `docking` (`DockSpace`, a Window's docking, the dock looks); the
+`table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks) and `keyhints`
+(`KeyHints` and its looks); the
 [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
@@ -2842,6 +2843,11 @@ rejected, the popup, the focus after it), `.date_props` (`date`, `min`, `max`, `
 (their `locale` over the app's), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`. The color picker's (namespace
 `imlui::colorpicker`): `imlui.features.colorpicker.look` (`ColorFieldLook`), `.neutral` (`NeutralColorFieldLook`,
 `colorFieldLook()`), `.color_picker` (`ColorPicker`), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`.
+The key hints' (namespace `imlui::keyhints`): `imlui.features.keyhints.look` (`KeyHintsLook`, `KeyHint`,
+`joinedKeys()`), `.keycaps` (`KeycapLook`: the keycaps the neutral, Material and Fluent looks share, each giving its
+`KeycapStyle`), `.neutral` (`NeutralKeyHintsLook`, `keyHintsLook()`), `.hint_list` (the order, the merging and the
+fitting), `.key_hints` (`KeyHints`, which reads `imlui.ui.shortcuts` and labels the keys with
+`imlui.input.key_label`), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`.
 
 The skin test kit draws each linked feature's controls (`LinkedFeature::controls`, each with its look's outset) in
 every drawing check, puts a sample of its elements (`LinkedFeature::sampleElements`) on the SkinSwitch page, and its

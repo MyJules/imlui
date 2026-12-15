@@ -235,7 +235,7 @@ Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dial
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
 `FEATURES calendar`; `ColorPicker`: `FEATURES colorpicker`; `Table` and `TreeNode`: `FEATURES table`; `DockSpace`:
-`FEATURES docking`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
+`FEATURES docking`; `KeyHints`: `FEATURES keyhints`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
 ### Property values
@@ -1550,7 +1550,7 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
 ### `shortcuts([element]) -> list`
 
 The [`Shortcut`](elements.md#shortcut) elements of the last frame rendered, in tree order, for a hint bar or a help
-screen:
+screen (a ready-made hint line is the [`KeyHints`](elements.md#keyhints) element, `FEATURES keyhints`):
 
 - **`shortcuts()`**: those that would fire now: enabled, in the top layer of keys or with `scope = "app"`. Hint-only
   ones (without `onActivated`) are listed too, marked.

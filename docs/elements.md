@@ -21,7 +21,8 @@ built-in and your own.
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
-  [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
+  [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem),
+  [KeyHints](#keyhints)
 - [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
   [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
   [Rectangle](#rectangle)
@@ -1850,6 +1851,72 @@ ApplicationWindow { menuBar = MenuBar {
 }, ... }
 ```
 
+
+### KeyHints
+
+A line of the keys that work now and what they do: ` ↑↓ move  Space stage  ? help  Ctrl+Q quit`. It goes anywhere
+an element goes: a status line at the bottom, a top bar, a dialog's footer, a side panel. Part of the `keyhints`
+[feature](getting-started.md#optional-features): a program has it when its build names `FEATURES keyhints`; elsewhere
+`KeyHints` raises "the keyhints feature isn't linked". Each skin draws it with its key hints look
+([Feature looks](extending.md#feature-looks)): in a terminal each key in the accent color with a space at each side,
+then its text in a quieter one; in Material and Fluent each key a small outlined keycap, then the text in the small
+body type; under a skin with no look of its own the neutral one, from the skin's colors and tokens.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"horizontal"`: one line, never wrapped. `"vertical"`: one hint per row, the keys in a column, then the Shortcut's `description` (else its `hint`). |
+| `layer` | `"top"` \| `"own"` | `"top"` | `"top"`: the [`Shortcut`](#shortcut)s of the top layer of keys, wherever the `KeyHints` is (a status line under an open `Dialog` shows the dialog's keys), and those with `scope = "app"`: what `ui.shortcuts()` lists. `"own"`: those of the layer it renders in (a dialog's footer shows the dialog's, a status line the window's), as `ui.shortcuts(self)` lists them. |
+| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", run = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
+| `width`, `height` | size | horizontal: fill, one line; vertical: natural | *Raw.* Horizontal: the width it is given, and a line as tall as a hint (32dp in Material, 24dp in Fluent, one row in a terminal); a taller `height` has the line in its middle. Vertical: as wide as its widest row and a row per hint. |
+
+**What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
+tree order. Neighbours (after that order) with the same `hint` join their keys: `↑` "move" and `↓` "move" are
+`↑↓ move` (one-character keys side by side, longer ones with a `/` between). A Shortcut with several chords shows its
+first, or its `keyLabel` when it has one. Each key is labelled as the user presses it where the app runs, as
+[`keyLabel()` and `keyParts()`](lua-api.md#keylabelkeys---string-keypartskeys---list) label it.
+
+**What fits.** In a line, the hints in that order, each one that still fits the width; one that doesn't is skipped, and
+a later, shorter one may still fit (so put the keys that must show at a higher `priority`). In a vertical list, as many
+rows as the height has, in the same order; a row whose keys are wider than the list is skipped, a text that doesn't fit
+is cut with an ellipsis.
+
+**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, a `model` entry's `run`.
+A hint-only Shortcut's hint (or a `model` entry without `run`) presses its key, so imlui and the controls handle it as
+the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A hovered hint shows the
+skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
+`enabled = false` they show and take no click. While a modal `Dialog` is up, what is behind it takes no click either:
+a hint line there shows the dialog's keys, and one in the dialog's footer can be clicked. Each hint is a
+[part](ui-tests.md) of the element named by its hint text, for UI tests: `t:click({ type = "KeyHints", part = "quit"
+})`.
+
+A status line, a dialog's footer and a side panel:
+
+```lua
+ApplicationWindow {
+    Column { height = "fill",
+        Shortcut { "Ctrl+Q", hint = "quit", priority = 10, onActivated = quit },
+        Shortcut { "Shift+Slash", hint = "help", onActivated = function() s.help = true end },
+        Shortcut { "UpArrow", hint = "move", onActivated = up },
+        Shortcut { "DownArrow", hint = "move", onActivated = down },
+        Content { height = "fill" },
+        KeyHints {},                                -- Ctrl+Q quit  ? help  ↑↓ move
+    },
+    Dialog { title = "Rename", open = bind(s, "renaming"),
+        Shortcut { "Ctrl+Enter", hint = "rename", onActivated = rename },
+        Shortcut { "Escape", hint = "cancel" },      -- hint-only: clicking it presses Escape
+        TextField { text = bind(s, "name") },
+        KeyHints { layer = "own" },                 -- the dialog's keys, clickable
+    },
+}
+
+Row {
+    Editor { width = "fill" },
+    KeyHints { orientation = "vertical", width = 220 }, -- a row per key, its description when it has one
+}
+
+KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", run = save } } }
+```
+
 ---
 
 ## Text and decoration
@@ -3042,7 +3109,7 @@ wherever the focus is; both work side by side.)
 |---|---|---|---|
 | `keys` | string \| string[] | `""` | The positional value. A key chord, `shortcut()`'s syntax (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: modifiers Ctrl, Shift, Alt, Super, and an ImGui key name), or a list of them, any of which fires it; the first is the one hints show. `"Ctrl+WheelUp"` / `"Ctrl+WheelDown"` are the mouse wheel, fired once per notch (a zoomable view under the mouse takes it first). `"AppBack"` is Android's Back or a keyboard's Browser Back: a `Shortcut` on it in the top layer takes the press before imlui's own Back handling (a `Dialog` doesn't close, `onBack` doesn't run). A chord it can't read is reported as a script error naming it, and left out. |
 | `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
-| `hint` | string | — | A short text for a hint line (a `KeyHints` bar). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
+| `hint` | string | — | A short text for a hint line (a [`KeyHints`](#keyhints)). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
 | `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |
 | `keyLabel` | string | `""` | How hints show the key, instead of the chord as written (`"⌘S"`, `"Enter"`). |
 | `description` | string | `""` | A longer text, for help screens. |

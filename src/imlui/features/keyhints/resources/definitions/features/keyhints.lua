@@ -1,0 +1,12 @@
+---@meta imlui_feature_keyhints
+-- The keyhints feature's editor definitions (imlui_add_app's FEATURES keyhints): written next to imlui.lua as
+-- feature_keyhints.lua by the Lua definitions step when the program links the feature. Shipped with the feature's
+-- files as imlui:/definitions/features/keyhints.lua. The KeyHints element's own fields and props are in types.lua,
+-- generated from the program's registered types (KeyHints among them when the feature is linked).
+
+---A hint of a KeyHints' `model`.
+---@class KeyHint
+---@field key string A chord written as a Shortcut's ("Ctrl+S", "Shift+Slash"), shown as the user presses it where the app runs; anything else ("↑↓") is a label shown as written.
+---@field hint string What it does: the text after the key. An entry without one isn't shown.
+---@field description? string The text of a vertical KeyHints instead of `hint`.
+---@field run? fun() Called when the hint is clicked; without it a click presses `key` (when it is a chord).

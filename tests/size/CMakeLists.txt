@@ -12,7 +12,7 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR IMLUI_DEV_PATHS OR NOT IMLUI_EMBED
     return()
 endif()
 
-set(features notifications charts audio filedialogs markdown calendar colorpicker table docking)
+set(features notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints)
 set(probes core ${features} all)
 set(programs "")
 foreach(probe IN LISTS probes)

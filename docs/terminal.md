@@ -107,6 +107,9 @@ The optional features' controls have a look of their own here, with the keyboard
   times; typing works too.
 - A [ColorPicker](elements.md#colorpicker) opens a track each for the hue, the saturation and the value (`H`, `S`, `V`;
   `A` is the opacity), moved with Left and Right, Page Up and Page Down (a tenth), Home and End, and the hex box.
+- A [KeyHints](elements.md#keyhints) line (`FEATURES keyhints`) is one row: each key in the accent color with a space at
+  each side, then what it does in a quieter one, ` ↑↓ move  Space stage  ? help  Ctrl+Q quit`, the keys as they are
+  typed here (`?`, `r`). A click on a hint does what its key does.
 
 ## Docking
 

@@ -618,12 +618,14 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     feature, the dock look's pass, the dock looks). A feature declared with `CONTROLS` also gets `<target>_skins`, the
     skin test kit with the feature, so its controls run under every linked skin ([The skin test
     kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
-    (the charts', the calendar's, the color picker's, the table's and the docking's Material and Fluent).
+    (the charts', the calendar's, the color picker's, the table's, the docking's and the key hints' Material and
+    Fluent).
     `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test program or is missing from
     `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
-    files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode` or `DockSpace` type
+    files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode`, `DockSpace` or
+    `KeyHints` type
     (but `dateLocale()` works), a `Window` with `dock` floating, each known feature's Lua name raising the "isn't
     linked in this program" error at the
     caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
