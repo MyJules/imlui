@@ -337,8 +337,8 @@ says: the hint only changes `SDLActivity.onBackPressed`, which a Back the views 
 alone. One press does the first
 of these that applies, innermost first (`imlui.runtime.back_press`, the press taken once per frame by `back::take()`):
 
-1. A `shortcut("AppBack", fn)` of the app takes it, at the start of the frame (`native.shortcutPressed`), before
-   anything else.
+1. A `Shortcut` element on AppBack that would fire takes it before anything else (`imlui.ui.shortcuts`): it matches
+   the press after the tree, so the frame before reserves it (`back::reserveNext()`) and the surfaces below leave it.
 2. While the tree renders, the top-most `Dialog`, `ModalNavigationDrawer` or `BottomSheet` closes, on the same
    conditions as for Escape (no popup over it, `popupOver`; not inert; the drawer focused) and not while a text field is
    being typed in: `back::dismissPressed()` where they read Escape (`widgets::modalCloseRequested`,
@@ -494,8 +494,8 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    ends here (`back::finishFrame()`, and `ui.__back` for what is left: see [Back](#back)).
 6. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
    (`ReloadControls`, `imlui.app.reload_controls`; the reload runs before the next frame). A Ctrl + wheel
-   that no zoomable `ScrollView` under the mouse took goes to the app's `shortcut("Ctrl+WheelUp")` as the next frame
-   starts (`touch::wheelNotches`).
+   that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` after the next
+   frame's tree (`touch::wheelNotches`, `imlui.ui.shortcuts`).
 7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
 8. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
    last `ui.setTitle()`, else `"imlui"`.
@@ -3041,7 +3041,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 
 | Module | Purpose |
 |---|---|
-| `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`); `tryParseShortcut`: the same for the scripts' `shortcut()`, which also takes the mouse wheel (`"Ctrl+WheelUp"`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
+| `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`); `tryParseShortcut`: the same for a `Shortcut` element's keys, which also take the mouse wheel (`"Ctrl+WheelUp"`); `isPlainKey`: a key that types, moves or presses (no Ctrl, Alt or Super, not an F-key); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
 | `imlui.input.key_label` | `keyLabel(input, options)` and `keyLabelParts`: a parsed chord as the user presses it, for the scripts' `keyLabel()` and `keyParts()`, in a `KeyLabelStyle` (`Terminal`: `r`, `R`, `?`; `Window`: keycaps, `Ctrl+S`, Shift with a symbol key the layout's character; `Mac`: `⌃⌥⇧⌘` before the key), the layout's characters an injected `KeyCharacter` (tests) or the backend's (`currentKeyLabelOptions`, from `OsServices::keyCharacter`: SDL's, the US layout's without one); `usShiftedPairs`, the US layout's shifted characters, which the terminal's input reads typed characters back with |
 | `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
 | `imlui.input.drop_input` | What another program drags over the app (namespace `imlui::drop`): `over`, `leave`, `dropped` (the platform, `native.injectDrop`), `waiting` and `take` (`DragDrop`, once a frame), `wantDrops` / `unwantDrops` / `setWantHandler` (whether the system lets the user drop) |

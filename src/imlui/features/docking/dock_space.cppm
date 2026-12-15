@@ -298,9 +298,8 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         .method("focusArea", &DockSpace::focusArea, {"to"})
         .doc("Gives the keyboard focus to the area on that side of the one that has it, or to the `\"next\"` or "
              "`\"previous\"` one, round the end; with the focus outside the DockSpace, to the area that had it last. "
-             "Returns whether there was one. For a shortcut: `shortcut(\"Alt+LeftArrow\", function() "
-             "dock:focusArea(\"left\") "
-             "end)`.")
+             "Returns whether there was one. For a shortcut: `Shortcut { \"Alt+LeftArrow\", onActivated = "
+             "function() dock:focusArea(\"left\") end }`.")
         .method("selectTab", &DockSpace::selectTab, {"to"})
         .doc("Shows the `\"next\"` or `\"previous\"` tab of the area that has the keyboard focus (or had it last), "
              "round "

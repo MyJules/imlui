@@ -1,9 +1,9 @@
 // Back: Android's Back button or gesture (SDL delivers it as the key AC_BACK, ImGuiKey_AppBack), or a keyboard's
 // Browser Back key on a desktop. One press does one thing, the first that applies, innermost first:
 //
-//   1. a shortcut("AppBack", fn) the app bound takes it before anything else (ui.shortcut, at the start of the frame),
-//      and so does a Shortcut element on AppBack that would fire (imlui.ui.shortcuts): it matches the press after the
-//      tree, so the frame before reserves it (reserveNext()) and the surfaces below leave it meanwhile;
+//   1. a Shortcut element on AppBack that would fire takes it before anything else (imlui.ui.shortcuts): it matches
+//      the press after the tree, so the frame before reserves it (reserveNext()) and the surfaces below leave it
+//      meanwhile;
 //   2. while the tree renders, the top-most surface that closes on Escape closes: a Dialog
 //   (widgets::modalCloseRequested),
 //      a ModalNavigationDrawer (widgets::beginModalDrawerWindow), a BottomSheet (widgets::beginBottomSheetWindow), each

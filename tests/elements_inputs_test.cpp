@@ -496,8 +496,9 @@ TEST_F(InputsTest, TextFieldEscapeEndsTheEditingAndTells) {
     run(R"(
         s = state { t = "before" }
         canceled, shortcuts = 0, 0
-        shortcut("Escape", function() shortcuts = shortcuts + 1 end)
-        root = Probe { TextField { id = "f", text = bind(s, "t"), onCanceled = function() canceled = canceled + 1 end } })");
+        root = Column { Probe { TextField { id = "f", text = bind(s, "t"),
+                                            onCanceled = function() canceled = canceled + 1 end } },
+                        Shortcut { "Escape", onActivated = function() shortcuts = shortcuts + 1 end } })");
     frames(2);
     run("f:focus()");
     frames(3);

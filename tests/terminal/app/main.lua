@@ -157,17 +157,16 @@ local system = Tab {
 
 -- ---- Window -------------------------------------------------------------------------------------------------------
 
-shortcut("F2", function() s.tab = 1 end)
-shortcut("F3", function() s.tab = 2 end)
-shortcut("F4", function() s.tab = 3 end)
-shortcut("Ctrl+Q", closeWindow)
-
 local function hint(keys, what)
     return Row { spacing = 8, Text { text = keys, color = "primary" }, Text { text = what, color = "onSurfaceVariant" } }
 end
 
 return ApplicationWindow {
     title = "imlui in a terminal", padding = 16, scrollable = false,
+    Shortcut { "F2", onActivated = function() s.tab = 1 end },
+    Shortcut { "F3", onActivated = function() s.tab = 2 end },
+    Shortcut { "F4", onActivated = function() s.tab = 3 end },
+    Shortcut { "Ctrl+Q", scope = "app", onActivated = closeWindow },
     Column {
         width = "fill", height = "fill", spacing = 0,
         Row {

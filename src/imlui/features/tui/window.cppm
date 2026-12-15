@@ -115,7 +115,7 @@ imlui::platform::OsServices terminalServices() {
 }
 
 /// Whether Ctrl+C was pressed on this frame and nothing took it: no text field, no selected text to copy, no
-/// `shortcut("Ctrl+C", ...)`. After the frame, when all of them have spoken.
+/// `Shortcut { "Ctrl+C", ... }`. After the frame, when all of them have spoken.
 bool unclaimedInterrupt() {
     constexpr ImGuiKeyChord interrupt = ImGuiMod_Ctrl | ImGuiKey_C;
     return ImGui::IsKeyChordPressed(interrupt) && !ImGui::GetIO().WantTextInput &&

@@ -177,7 +177,7 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .doc("Called when Enter (a phone keyboard's action key) is pressed, with the `text`.")
         .signal<>("onCanceled")
         .doc("Called when Escape is pressed while the field is edited, after the editing ended and the `text` went back "
-             "to what it was when it began. The field takes that Escape: a `shortcut(\"Escape\", fn)` doesn't see it.")
+             "to what it was when it began. The field takes that Escape: a `Shortcut { \"Escape\" }` doesn't see it.")
         .signal<>("onTrailingClicked")
         .doc("Called when the trailing icon is clicked (the password visibility toggle too).")
         .property("arrowKeys", &TextField::arrowKeys, &TextField::setArrowKeys)
