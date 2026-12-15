@@ -18,7 +18,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
 | [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
 | [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
-| [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 160 KB | all | — |
+| [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features

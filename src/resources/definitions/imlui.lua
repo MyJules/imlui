@@ -887,6 +887,17 @@ function shortcut(keys, fn) end
 ---@param element? table
 ---@return ShortcutInfo[]
 function shortcuts(element) end
+---The key chord `keys` (written as for `shortcut()`) as the user presses it where the app runs: "Ctrl+S", "?" for
+---"Shift+Slash" (in a window the keyboard layout's character), "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac. A
+---chord it can't read is an error.
+---@param keys string
+---@return string
+function keyLabel(keys) end
+
+---keyLabel()'s keys apart, modifiers first, one keycap each: { "Ctrl", "Shift", "S" }, { "?" }, { "⌘", "S" }.
+---@param keys string
+---@return string[]
+function keyParts(keys) end
 
 ---Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
 ---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
@@ -1242,6 +1253,8 @@ function culling() end
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
 ---@field keyChord fun(keys: string): integer, integer? Backs `shortcut()`: the chord, or an error; for the wheel its modifiers and 1 (up) or -1 (down).
+---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
+---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
 ---@field wheelNotches fun(modifiers: integer): integer Backs `shortcut()`: the notches the wheel turned with `modifiers` held, up positive.
 ---@field shortcuts fun(element?: table): table[] Backs `shortcuts()`: the Shortcut elements of the last frame, without `run`.
 ---@field runShortcut fun(element: table): boolean Backs `shortcuts()`' `run`: calls the element's `onActivated`; false when it is gone.
@@ -1361,6 +1374,8 @@ ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.shortcut = shortcut
 ui.shortcuts = shortcuts
+ui.keyLabel = keyLabel
+ui.keyParts = keyParts
 ui.onQuit = onQuit
 ui.onBack = onBack
 ui.onBackground = onBackground
