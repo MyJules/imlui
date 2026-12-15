@@ -162,9 +162,9 @@ The list has the focus when it opens, the name field when it saves. Tab goes fro
   is replaced, and adds no extension.
 - **A folder** is chosen from inside: go into it, then Choose.
 
-While it shows, the app's [`shortcut()`](lua-api.md#shortcutkeys-fn---stop)s for plain keys (letters, arrows, Enter,
-Esc...) and for F8 don't run, nor does its `onBack`: those keys are the picker's. `shortcut("Ctrl+Q", closeWindow)` and
-`shortcut("F5", ...)` still do.
+While it shows, the app's [`Shortcut`](elements.md#shortcut)s don't fire, nor does its `onBack`: the picker is a dialog,
+the top layer of keys. Those with `scope = "app"` still do (`Shortcut { "Ctrl+Q", scope = "app", onActivated =
+closeWindow }`), F8 aside, which is the picker's.
 
 ## What doesn't show
 

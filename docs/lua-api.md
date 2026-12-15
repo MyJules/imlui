@@ -2111,7 +2111,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
 | `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
 | `native.runShortcut(element) -> bool` | Backs `shortcuts()`' `run`: calls the Shortcut element's `onActivated`; `false` when it is gone. |
-| `native.shortcutPressed(chord, noPlain?) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). With `noPlain`, never for a key without Ctrl, Alt or Super, F1 to F24 aside: a dialog of imlui's own has those. |
+| `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.openUrl(url) -> boolean` | Backs `openUrl()`. |

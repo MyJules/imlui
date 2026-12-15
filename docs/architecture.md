@@ -2764,8 +2764,9 @@ download; `userPathProblem`; by an absolute UTF-8 path or Android's `content://`
 `injectFileDialogs`, `openFileDialog` and `answerFileDialog`), `.linked` (the entry). The picker itself is Lua,
 `resources/imlui/_features/filedialogs/picker.lua`, run (`dsl.runModule`) when the first one shows: a `Dialog` in
 `ui.__overlays` with `__overApp`, which opens it over the popups the app has open by entering them again; its list is a
-`ListView` with `__onKey` (`imlui.ui.key_pane`) and keeps the current row itself. `ui.__takenKeys` keeps the plain keys
-from the app's `shortcut()`s meanwhile. The markdown's:
+`ListView` with `__onKey` (`imlui.ui.key_pane`) and keeps the current row itself. Its F8 is a `Shortcut` in the
+`Dialog`, which is a layer of keys of its own, so the app's Shortcuts are quiet meanwhile (`imlui.ui.shortcuts`). The
+markdown's:
 `imlui.features.markdown` (`toSpans`: inline Markdown as spans, in linear time, for any input) and `.linked`.
 See [Development](development.md#testing).
 
