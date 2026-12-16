@@ -520,8 +520,8 @@ One class can be registered under several names. Each name is its own type to Lu
 instance belongs to the name it was created for.
 
 ```cpp
-types.registerType<Section>("Section");
-types.registerType<Section>("Expander");
+types.registerType<Gauge>("Gauge");
+types.registerType<Gauge>("Meter");
 ```
 
 ### Subclasses: `extends<Base>()`

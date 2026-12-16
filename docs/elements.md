@@ -16,7 +16,7 @@ built-in and your own.
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
   [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
 - [Layout](#layout): [Column](#column), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
-  [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
+  [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section](#section),
   [TreeNode](#treenode)
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
@@ -493,7 +493,7 @@ A `selectable` [Text](#text)'s right click is its own: its `menu` (or the defaul
 ### Stacking containers
 
 Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column`,
-`ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`,
+`ScrollView`, `ListView`, `Card`, `Section` (while expanded), `Tab`, `ModalNavigationDrawer`,
 `BottomSheet`) also take:
 
 | Prop | Type | Default | Notes |
@@ -569,7 +569,7 @@ These elements take a positional string as their default property, `text` unless
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
 | `Divider` | the label |
-| `Section` / `Expander` | the `title` |
+| `Section` | the `title` |
 | `TreeNode` | the label |
 | `NavigationItem` | the label |
 | `MenuItem` | the label |
@@ -1468,10 +1468,10 @@ TabBar { currentIndex = bind(s, "tab"),
 }
 ```
 
-### Section / Expander
+### Section
 
 A collapsible header (48dp, or 64dp with supporting text). The children are indented 16dp while expanded.
-`Expander` is an alias. The title and supporting text end 16dp before the expand icon (Fluent: at the end padding),
+The title and supporting text end 16dp before the expand icon (Fluent: at the end padding),
 cut with an ellipsis when longer.
 
 | Prop | Type | Default | Notes |
@@ -3189,7 +3189,7 @@ Column {
 |---|---|
 | `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
 | `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
-| `Section` / `Expander`, `TreeNode` | `expanded` |
+| `Section`, `TreeNode` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
 | `Slider`, `SpinBox` | `value` |
 | `TextField`, `TextArea` | `text` |

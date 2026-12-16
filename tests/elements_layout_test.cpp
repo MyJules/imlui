@@ -1,5 +1,5 @@
 // The layout built-ins as typed elements (Column/Item, Row, Grid, ScrollView/ListView, Card, TabBar/Tab,
-// Section/Expander, TreeNode): defaults, props reaching the layout (measured with a probe element that records
+// Section, TreeNode): defaults, props reaching the layout (measured with a probe element that records
 // where it was placed), two-way write-back through bind, signals, ScrollView keeping its scroll position
 // when it moves to another place in the tree, element identity (a recycled table address starts fresh) and the
 // once-a-frame sync seeing a write that bypassed the change count. Renders headless ImGui frames
@@ -1476,7 +1476,7 @@ TEST_F(LayoutTest, StrayTabRendersItsContent) {
     EXPECT_EQ(probe("a").renders(), 1);
 }
 
-// ------------------------------------------------------------ Section / Expander
+// ------------------------------------------------------------ Section
 
 TEST_F(LayoutTest, SectionTogglesTwoWay) {
     run(R"(
@@ -1508,8 +1508,8 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
     EXPECT_FLOAT_EQ(probe("a").pos().x, origin.x + 16.0f);
 }
 
-TEST_F(LayoutTest, ExpanderDefaultsAndPositionalTitle) {
-    run("a = Probe {} root = Expander { 'Details', a }");
+TEST_F(LayoutTest, SectionDefaultsAndPositionalTitle) {
+    run("a = Probe {} root = Section { 'Details', a }");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_TRUE(sec->expanded());

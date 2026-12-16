@@ -225,11 +225,10 @@ instance at their first render.) See [Registering C++ types](extending.md).
 
 ### `types() -> { name, ... }`
 
-The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`
-included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
+The registered element type names, sorted: every built-in (`Button`, `Column`, ..., `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Row`, `Box`,
-`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
+`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Icon`, `Image`, `Link`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,

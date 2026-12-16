@@ -290,7 +290,7 @@ const std::set<std::string, std::less<>> specialTypes{
 
 /// The types whose children may be any element.
 const std::set<std::string, std::less<>> containerTypes{
-    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "Expander", "TreeNode", "TopAppBar",
+    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "TreeNode", "TopAppBar",
 };
 
 /// Props whose valid values the type doesn't tell: "Type.prop" or "prop" -> the values (Lua literals); an empty list

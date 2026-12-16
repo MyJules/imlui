@@ -235,7 +235,7 @@ TEST_F(FluentListsTest, SelectionColorsAreTheSubtleSelectedFills) {
 
 // The header (v9's AccordionHeader): controlHeight + 12dp (its 44dp minHeight), + 28dp with supporting text; a click
 // toggles it two-way, disabled it doesn't.
-TEST_F(FluentListsTest, ExpanderFollowsTheTokensAndToggles) {
+TEST_F(FluentListsTest, SectionFollowsTheTokensAndToggles) {
     EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false, width = 250 })").y, dp(44));
     EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false, width = 250 })").x, 250.0f);
     EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", supportingText = "More", expanded = false })").y, dp(60));
