@@ -61,6 +61,12 @@ Each element has a short description, a props table, then **Signals** and **Two-
 - Signal handlers get `self` first: `onCheckedChanged = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
 - Indices (`currentIndex`, `currentRow`, ...) are 1-based.
+- **Words have one name each.** `title` heads a container of content (a `Window`, `Dialog`, `Tab`, `Section`, `Menu`,
+  `TopAppBar`, a `Plot`, a `Table`'s column). `text` is an item's own words (a `Button`'s, `Checkbox`'s, `ListItem`'s,
+  `MenuItem`'s, `TreeNode`'s, what a `Text` shows, what is typed in a `TextField`). `label` names an input field
+  (`TextField`, `ComboBox`, `SpinBox`, `DatePicker`, `TimePicker`, `ColorPicker`). `icon` is the glyph that goes with
+  the words, before the text, or above it where the design stacks them (a `Dialog`'s hero icon, a primary `Tab` in
+  Material, a `NavigationItem` in a bar or a rail); `trailingIcon` is one after the text.
 - **Names from a fixed set** (a `variant`, an `align`, `justify`, a text `style`, `fillMode`, ...) are strings,
   checked against the names the Notes list: a name that isn't one of them is reported with the names it takes
   (`Button.variant: ButtonVariant ('filled'|'tonal'|...) expected, got string "tonla"`) and the element keeps its
