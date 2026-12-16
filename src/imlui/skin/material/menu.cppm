@@ -20,9 +20,9 @@ import imlui.widgets.menu;
 
 export namespace imlui::md {
 
-/// One menu row (controlHeight + 8dp, 48dp; 64dp with a `subText` line). Must be inside a popup/menu. Returns true
-/// when chosen. Every row is as wide as the widest (layout::claimWidth in the menu's shrink-to-fit box), so the menu
-/// shrinks back when its rows get shorter. Material has no checkmark column of its own: a checkable row shows its
+/// One menu row (controlHeight + 8dp, 48dp; 64dp with a `supportingText` line). Must be inside a popup/menu. Returns
+/// true when chosen. Every row is as wide as the widest (layout::claimWidth in the menu's shrink-to-fit box), so the
+/// menu shrinks back when its rows get shorter. Material has no checkmark column of its own: a checkable row shows its
 /// check in the leading icon slot (instead of the icon while checked), and while the menu has a checkable row every
 /// row keeps that slot.
 bool menuItem(const char* id, const MenuItemOptions& o);
@@ -110,7 +110,7 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
     MenuItemOptions o;
     o.label = label;
     o.icon = leadingIcon;
-    o.shortcut = trailing;
+    o.keys = trailing;
     o.reserveIcon = reserveIcon;
     o.selected = selected;
     o.closeOnClick = closeOnClick;
@@ -120,14 +120,14 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
 bool menuItem(const char* id, const MenuItemOptions& o) {
     const Scheme& s = widgets::scheme();
     if (o.checkable) widgets::noteMenuCheck();
-    const bool two = !o.subText.empty();
+    const bool two = !o.supporting.empty();
     const float h = controlHeight(two ? 24 : 8), pad = controlPadding(12);
     const bool lead = showsIcon(o.icon) || o.reserveIcon || o.checkable || widgets::menuHasChecks();
     const std::string_view icon = o.checkable && o.checked ? std::string_view{"check"} : o.icon;
     const float textW = std::max(draw::measure(TextStyle::BodyLarge, o.label).x,
-                                 two ? draw::measure(TextStyle::BodyMedium, o.subText).x : 0.0f);
+                                 two ? draw::measure(TextStyle::BodyMedium, o.supporting).x : 0.0f);
     float natural = pad + (lead ? dp(24) + dp(12) : 0.0f) + textW + pad;
-    if (!o.shortcut.empty()) natural += dp(32) + draw::measure(TextStyle::LabelLarge, o.shortcut).x;
+    if (!o.keys.empty()) natural += dp(32) + draw::measure(TextStyle::LabelLarge, o.keys).x;
     natural = std::max(natural, dp(160));
     const float w = layout::claimWidth(natural);
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -156,13 +156,13 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
         const float l1 = lineAdvance(TextStyle::BodyLarge), l2 = lineAdvance(TextStyle::BodyMedium);
         const float top = std::round(cy - (l1 + l2) * 0.5f);
         draw::drawTextV(dl, TextStyle::BodyLarge, x, top + l1 * 0.5f, fg, o.label);
-        draw::drawTextV(dl, TextStyle::BodyMedium, x, top + l1 + l2 * 0.5f, secondary, o.subText);
+        draw::drawTextV(dl, TextStyle::BodyMedium, x, top + l1 + l2 * 0.5f, secondary, o.supporting);
     } else {
         draw::drawTextV(dl, TextStyle::BodyLarge, x, cy, fg, o.label);
     }
-    if (!o.shortcut.empty()) {
-        float tw = draw::measure(TextStyle::LabelLarge, o.shortcut).x;
-        draw::drawTextV(dl, TextStyle::LabelLarge, p.x + w - pad - tw, cy, secondary, o.shortcut);
+    if (!o.keys.empty()) {
+        float tw = draw::measure(TextStyle::LabelLarge, o.keys).x;
+        draw::drawTextV(dl, TextStyle::LabelLarge, p.x + w - pad - tw, cy, secondary, o.keys);
     }
     // Inside the row: the rows touch, and the menu has no side padding, so a ring outside it would be cut off and
     // painted over by the next row.

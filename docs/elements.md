@@ -1828,8 +1828,8 @@ width, and the menu shrinks back when its rows get shorter.
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label (`bodyLarge`). |
 | `icon` | icon | `""` | Leading icon. Having the prop at all reserves the icon slot, so labels line up. |
-| `shortcut` | string | `""` | Trailing text, e.g. `"Ctrl+S"`. Display only. |
-| `subText` | string | `""` | A second line under the label, in secondary text (Material: `bodyMedium` in `onSurfaceVariant`, the row 64dp; Fluent: caption in `neutralForeground3`, the row 16dp higher). |
+| `keys` | string | `""` | A key chord written as a [`Shortcut`](#shortcut)'s (`"Ctrl+S"`), shown at the end of the row as the user presses it where the app runs, as [`keyLabel()`](lua-api.md#keylabelkeys---string-keypartskeys---list) labels it (`⌘S` on a Mac, the typed character in a terminal). Display only: it binds nothing; a `Shortcut` element binds the key. A chord it can't read is reported (naming it) and nothing is shown. |
+| `supportingText` | string | `""` | A second line under the label, in secondary text (Material: `bodyMedium` in `onSurfaceVariant`, the row 64dp; Fluent: caption in `neutralForeground3`, the row 16dp higher). |
 | `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check mark while checked, toggles on click and keeps the menu open. Other items close the menu. While any item of a menu is checkable, every item of it (a submenu's row too) keeps the check mark's slot, so labels line up: Material shows the check in the icon slot (instead of `icon` while checked), Fluent in a checkmark column of its own before the icon (v9's MenuItemCheckbox). |
 | `group` | any value | — | *Lua side, read when the element is created.* A radio item (v9's MenuItemRadio): choosing it sets `checked` to `true` (never back to `false`) and writes `checked = false` to the other `MenuItem`s and [`RadioButton`](#radiobutton)s with the same `group` (through their `bind`s; a function binding is left alone). It is checkable without a `checked` prop. |
 
@@ -1839,18 +1839,21 @@ width, and the menu shrinks back when its rows get shorter.
 ```lua
 ApplicationWindow { menuBar = MenuBar {
     Menu { title = "File",
-        MenuItem { "Open", icon = "folder_open", shortcut = "Ctrl+O", onTriggered = open },
+        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onTriggered = open }, -- shows Ctrl+O, binds nothing
         Divider {},
         MenuItem { "Word wrap", checked = bind(settings, "wrap") },
         Menu { title = "Open recent", split = true, onTriggered = openLast,
-            MenuItem { "notes.txt", subText = "C:/Users/me/Documents" },
+            MenuItem { "notes.txt", supportingText = "C:/Users/me/Documents" },
         },
     },
     Menu { title = "View",
         MenuItem { "Small", group = "size", checked = bind(view, "small") },
         MenuItem { "Large", group = "size", checked = bind(view, "large") },
     },
-}, ... }
+},
+    Shortcut { "Ctrl+O", onActivated = open }, -- binds the key the menu shows
+    ...
+}
 ```
 
 

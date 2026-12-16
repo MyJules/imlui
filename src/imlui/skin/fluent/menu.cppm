@@ -9,7 +9,7 @@
 // menuRowHeight() is 34dp; the item's highlight is the row less 1dp at the top and the bottom and 5dp at the sides,
 // with the control radius: transparent at rest, neutralBackground1Hover / Pressed. Inside it 6dp of padding, the icon
 // slot (iconSize, 20dp, and 4dp), the label in body text 2dp further, in neutralForeground2 (Hover / Pressed); a
-// hovered row's icon turns neutralForeground2BrandSelected. The shortcut (secondary content) in the caption style and
+// hovered row's icon turns neutralForeground2BrandSelected. The keys (secondary content) in the caption style and
 // neutralForeground3, right-aligned 8dp inside the highlight. Disabled: neutralForegroundDisabled.
 //
 // The checkmark slot (MenuItemCheckbox, MenuItemRadio): while any row of the menu is checkable
@@ -17,10 +17,10 @@
 // before its icon slot; a checked row shows the 16dp `checkmark` there (v9's Checkmark16Filled; the bundled icons are
 // Regular), in the icon's color. The icon slot stays the item's own, so a checkable row can have an icon too.
 //
-// `subText` (v9's MenuItem subText): a second line under the label, in the caption style (caption1: imlui maps no
-// Regular caption2, v9's) and neutralForeground3 (Hover / Pressed; disabled neutralForegroundDisabled). The row grows
-// by the caption's line (48dp); the label keeps its place on the first line, with the checkmark and the icon beside
-// it, and the shortcut and a chevron are centered in the row (v9's multiline item).
+// `supportingText` (v9's MenuItem subText): a second line under the label, in the caption style (caption1: imlui maps
+// no Regular caption2, v9's) and neutralForeground3 (Hover / Pressed; disabled neutralForegroundDisabled). The row
+// grows by the caption's line (48dp); the label keeps its place on the first line, with the checkmark and the icon
+// beside it, and the keys and a chevron are centered in the row (v9's multiline item).
 //
 // A split row (v9's MenuSplitGroup, a Menu with `split`): the main part is a row as wide as the menu less the trigger,
 // its highlight square at the right; the trigger is 31dp: a 1dp neutralStroke1 divider 24dp high at its left (v9's
@@ -85,15 +85,15 @@ inline constexpr float menuCheckSize = 16.0f;
 inline constexpr float menuCheckGap = 4.0f;
 /// A split row's trigger, dp: the 1dp divider, 4dp, the 20dp chevron and 6dp of padding.
 inline constexpr float menuSplitTriggerWidth = 31.0f;
-/// A menu row's height with a subText line, pixels: menuRowHeight() and the caption's line.
-[[nodiscard]] float menuRowHeightWithSubText(const Look& look);
+/// A menu row's height with a supportingText line, pixels: menuRowHeight() and the caption's line.
+[[nodiscard]] float menuRowHeightWithSupporting(const Look& look);
 
 /// A menu row's colors in `state` (`selected`: neutralBackground1Selected at rest).
 struct MenuRowColors {
     Color fill;      ///< the highlight
     Color text;      ///< the label
     Color icon;      ///< the icon and a submenu's chevron
-    Color secondary; ///< the shortcut
+    Color secondary; ///< the keys
 };
 
 } // namespace imlui::fluent
@@ -108,9 +108,9 @@ namespace {
 
 constexpr float menuRowExtra = 8.0f; // dp over compactHeight: the item (32dp)
 constexpr float itemPadding = 6.0f;  // dp inside the highlight (MenuItem's padding)
-constexpr float contentPad = 2.0f;   // dp around the label and the shortcut
+constexpr float contentPad = 2.0f;   // dp around the label and the keys
 constexpr float menuIconGap = 4.0f;  // dp between the icon slot and the label
-constexpr float shortcutGap = 24.0f; // dp between the label and the shortcut, at the least
+constexpr float keysGap = 24.0f;     // dp between the label and the keys, at the least
 constexpr float chevronSize = 20.0f; // dp: a submenu's indicator
 constexpr float anchorGap = 2.0f;    // dp between the anchor and its flyout
 constexpr float splitLine = 24.0f;   // dp: a split row's divider
@@ -175,7 +175,7 @@ float menuRowHeight(const Look& look) {
     return compactHeight(look) + dp((menuRowExtra + menuRowGap) * look.tokens.density);
 }
 
-float menuRowHeightWithSubText(const Look& look) { return menuRowHeight(look) + lineAdvance(captionStyle); }
+float menuRowHeightWithSupporting(const Look& look) { return menuRowHeight(look) + lineAdvance(captionStyle); }
 
 MenuRowColors menuRowColors(const Look& look, State state, bool selected) {
     const Colors& c = look.colors;
@@ -197,17 +197,17 @@ MenuRowColors menuRowColors(const Look& look, State state, bool selected) {
 
 bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     if (o.checkable) widgets::noteMenuCheck();
-    const bool two = !o.subText.empty();
-    const float h = two ? menuRowHeightWithSubText(look) : menuRowHeight(look);
+    const bool two = !o.supporting.empty();
+    const float h = two ? menuRowHeightWithSupporting(look) : menuRowHeight(look);
     const bool lead = showsIcon(o.icon) || o.reserveIcon;
     const bool checks = o.checkable || widgets::menuHasChecks();
     const Content icon = content(look, {}, o.icon);
-    const float trailW = o.shortcut.empty() ? 0.0f : draw::measure(captionStyle, o.shortcut).x;
-    const float inner = dp(itemPadding) + dp(contentPad); // the highlight's edge to the shortcut's
+    const float trailW = o.keys.empty() ? 0.0f : draw::measure(captionStyle, o.keys).x;
+    const float inner = dp(itemPadding) + dp(contentPad); // the highlight's edge to the keys'
     const float textW =
-        std::max(draw::measure(bodyStyle, o.label).x, two ? draw::measure(captionStyle, o.subText).x : 0.0f);
+        std::max(draw::measure(bodyStyle, o.label).x, two ? draw::measure(captionStyle, o.supporting).x : 0.0f);
     float natural = 2.0f * dp(menuRowInsetX) + labelStart(look, lead, checks) + textW + inner;
-    if (trailW > 0) natural += dp(shortcutGap) + trailW;
+    if (trailW > 0) natural += dp(keysGap) + trailW;
     natural = std::max(natural, dp(menuMinWidth));
     const float w = layout::claimWidth(natural);
 
@@ -228,7 +228,7 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     const auto [a, b] = highlight(p, w, h);
     const float radius = controlRadius(look);
     draw::fillRoundRect(dl, a, b, radius, c.fill);
-    // The label's line: the row's middle, or with a subText the first line's (the single row's middle).
+    // The label's line: the row's middle, or with a supportingText the first line's (the single row's middle).
     const float cy = (a.y + b.y) * 0.5f;
     const float labelCy = two ? a.y + (menuRowHeight(look) - dp(menuRowGap)) * 0.5f : cy;
     if (o.checkable && o.checked)
@@ -239,11 +239,10 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     draw::drawText(dl, bodyStyle, {x, draw::textTop(bodyStyle, labelCy)}, c.text, o.label);
     if (two) {
         const float subCy = labelCy + lineAdvance(bodyStyle) * 0.5f + lineAdvance(captionStyle) * 0.5f;
-        draw::drawText(dl, captionStyle, {x, draw::textTop(captionStyle, subCy)}, c.secondary, o.subText);
+        draw::drawText(dl, captionStyle, {x, draw::textTop(captionStyle, subCy)}, c.secondary, o.supporting);
     }
     if (trailW > 0)
-        draw::drawText(dl, captionStyle, {b.x - inner - trailW, draw::textTop(captionStyle, cy)}, c.secondary,
-                       o.shortcut);
+        draw::drawText(dl, captionStyle, {b.x - inner - trailW, draw::textTop(captionStyle, cy)}, c.secondary, o.keys);
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
 }
@@ -271,7 +270,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
     const std::string_view text = widgets::visibleLabel(label);
     const bool checks = widgets::menuHasChecks();
     const float natural = std::max(dp(menuMinWidth), 2.0f * dp(menuRowInsetX) + labelStart(look, false, checks) +
-                                                         draw::measure(bodyStyle, text).x + dp(shortcutGap) +
+                                                         draw::measure(bodyStyle, text).x + dp(keysGap) +
                                                          dp(chevronSize) + dp(itemPadding));
     const float w = layout::claimWidth(natural);
     const ImVec2 p = ImGui::GetCursorScreenPos();
