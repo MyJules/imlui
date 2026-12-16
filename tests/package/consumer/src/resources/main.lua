@@ -3,8 +3,8 @@
 assert(ui.resource.exists("imlui:/imlui.lua"), "imlui:/imlui.lua is missing")
 assert(ui.resource.exists("imlui:/fonts/Roboto-Regular.ttf"), "imlui:/fonts/ is missing")
 -- imlui_add_app's SKINS material fluent: both registered, Fluent (imlui::skin_fluent) with its fonts.
-local skins = ui.skins()
-assert(#skins == 2 and skins[1] == "fluent" and skins[2] == "material", table.concat(skins, ", "))
+local designs = ui.designs()
+assert(#designs == 2 and designs[1].name == "fluent" and designs[2].name == "material", "designs: " .. #designs)
 assert(ui.resource.exists("imlui:/fonts/Selawik-Regular.ttf"), "imlui:/fonts/Selawik-Regular.ttf is missing")
 -- ... and both skins' icon packs: Material Icons and Fluent UI System Icons, each with its font.
 local packs = ui.iconPacks()

@@ -1953,7 +1953,6 @@ Script errors are logged at error level automatically.
 | `isHighContrast() -> bool` | Whether the current theme is a [high-contrast](theming.md#high-contrast) one: the app's own colors should be roles then. |
 | `isReducedMotion() -> bool` | Whether the UI moves [without animations](theming.md#reduced-motion): what the app draws by the clock should hold still then. |
 | `features() -> { name, ... }` | The optional features this program links ([Optional features](#optional-features)). |
-| `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts, besides the designs registered from Lua (`designs()` lists both). The skins the app's build chose (`SKINS`: `"material"`, `"fluent"`, see [Designs](theming.md#designs)) and those it registered in C++, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
 | `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` in an app built with `SKINS material fluent`, `{ "fluent" }` in one built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
 | `hasIcon(name) -> boolean` | Whether icon `name` draws: a plain name (`"home"`, looked up in the theme's `icons` map as an app's names are, then in the design's pack, then in the others, each by its own names) or a qualified one (`"fluent:dismiss"`, that pack's own glyph only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
@@ -1999,7 +1998,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.isHighContrast() -> bool`, `native.isReducedMotion() -> bool` | Back `isHighContrast()` and `isReducedMotion()`. |
 | `native.refreshDefaultTheme()` | **Native only.** Makes the theme of a script that sets none again, for the OS's contrast now (`ui.__systemColors`). |
-| `native.skins() -> { name, ... }` | Backs `skins()`. |
 | `native.features() -> { name, ... }` | Backs `features()`. |
 | `native.registerDesign(name, t, script?, source?) -> true \| false, error` | Backs `registerDesign()`: registers the design, or returns false and the error of a call that registers nothing (`registerDesign()` raises it). `script`: the full resource name relative font names resolve against; `source`: the registering script, what `designs()` reports (nil: not known). A `name` that isn't a string raises. |
 | `native.designs() -> { ... }` | Backs `designs()`. |

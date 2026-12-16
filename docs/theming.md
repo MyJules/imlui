@@ -132,13 +132,16 @@ no UI chooses `none` (`imlui_set_skins(my_tool none)`, see [Getting started](get
 How it works:
 [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
-A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
-alphabetically (`{ "fluent", "material" }` in an app built with both): the skins the app's build chose and those it
-registered in C++, so a settings page can offer exactly those:
+A script asks which designs there are with `designs()` (`ui.designs()`, see **Listing them** below): every
+registered skin (an entry without `base`: `"fluent"` and `"material"` in an app built with both, the skins the app's
+build chose and those it registered in C++) and the designs built on them, sorted by name, so a settings page can
+offer exactly those:
 
 ```lua
+local names = {}
+for _, d in ipairs(designs()) do names[#names + 1] = d.name end
 ComboBox {
-    label = "Look", model = skins(),
+    label = "Look", model = names,
     onActivated = function(self, index, name) theme { design = name } end,
 }
 ```
@@ -245,7 +248,7 @@ base, skin, dark, source }` (`base` nil for a skin): `{ { name = "fluent", label
 with no `dark` of its own (`true`, `false` or `"system"`; nil when the design has none, as Material and Fluent: a
 theme is then dark); `source` is the script that registered a Lua design (its full resource name; nil for a design
 registered in C++, or when the registering script isn't known: a tail call `return registerDesign(...)`, a chunk from
-`load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
+`load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds; the skins alone are the entries without `base`. `schemeFor { design = "ocean" }` gives the scheme a theme with it
 would have, and `tokensOf("ocean")` the tokens it takes ([Tokens](#tokens)).
 
 **Under Fluent.** A design built on `"fluent"` draws with Fluent's skin (the same instance: switching between them

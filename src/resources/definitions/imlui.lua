@@ -813,11 +813,6 @@ function isHighContrast() end
 ---@return boolean
 function isReducedMotion() end
 
----The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
----(imlui_add_app's SKINS: "material", "fluent", "terminal") and those it registered in C++.
----@return string[]
-function skins() end
-
 ---The optional features this program links, in its build's order (imlui_add_app's FEATURES: "notifications", ...).
 ---A feature's functions raise "not linked" in a program built without it.
 ---@return string[]
@@ -1354,7 +1349,6 @@ ui.color = color
 ui.isDark = isDark
 ui.isHighContrast = isHighContrast
 ui.isReducedMotion = isReducedMotion
-ui.skins = skins
 ui.features = features
 ui.iconPacks = iconPacks
 ui.hasIcon = hasIcon

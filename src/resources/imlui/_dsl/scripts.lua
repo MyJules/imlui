@@ -143,7 +143,7 @@ end
 
 --- Every name `theme { design = ... }` accepts: { { name = "fluent", label = "Fluent", skin = "fluent" }, { name =
 --- "ocean", label = "Ocean", base = "material", skin = "material", dark = "system", source = "app:/main.lua" }, ... },
---- sorted by name (skins() lists the skins). `dark`: the default mode, nil when none; `source`: a Lua design's script.
+--- sorted by name (a skin has no `base`). `dark`: the default mode, nil when none; `source`: a Lua design's script.
 ui.designs = native.designs
 
 --- The tokens a design takes (default: the theme's): the shared ones, then its skin's, each { name, kind, skin, min,

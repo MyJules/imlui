@@ -159,7 +159,6 @@ ui.fps = native.fps
 ui.isDark = native.isDark
 ui.isHighContrast = native.isHighContrast
 ui.isReducedMotion = native.isReducedMotion
-ui.skins = native.skins -- skins() -> { "fluent", "material", ... }: the names `theme { design = ... }` accepts
 ui.iconPacks = native.iconPacks -- iconPacks() -> { "material", "fluent", ... }: the linked icon packs, in order
 ui.hasIcon = native.hasIcon -- hasIcon(name) -> whether a linked pack draws `name` ("home", "fluent:dismiss")
 ui.imguiVersion = native.imguiVersion

@@ -2461,7 +2461,7 @@ fluent`, except `imlui_material_only_tests` (`material`), `imlui_fluent_only_tes
 (`cmake_skins.*`, label `cmake`).
 
 **What a program shows of the skins it left out.** Built with `SKINS material`: `hasSkin("fluent")` is false,
-`skinNames()` and `ui.skins()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
+`skinNames()` and `ui.designs()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
 `unknown design 'fluent' (registered: 'material'; ...): using 'material'` and keeps the default, and `imlui:/fonts/`
 holds no Selawik. Built with `SKINS fluent`: no `"material"` skin or design, Fluent is the default design (a theme
 with no `design` draws Fluent), no Roboto and no Material Icons, and no `md::` control nor `MaterialSkin` in the
