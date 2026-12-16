@@ -225,12 +225,12 @@ instance at their first render.) See [Registering C++ types](extending.md).
 
 ### `types() -> { name, ... }`
 
-The registered element type names, sorted: every built-in (`Button`, `Column`, ..., aliases such as `Item` and
-`Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
+The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`
+included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
-Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
+Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Row`, `Box`,
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
-`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
+`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:

@@ -133,7 +133,7 @@ TEST_F(NavigationElementsTest, TextTakesItsPropsAndPositionalTextAndLabelIsAnAli
             Text { id = "positional", "hello" },
             Text { id = "styled", text = function() return s.t end, style = "titleMedium", color = "#FF0000",
                    wrap = true, align = "center" },
-            Label { id = "label", "a label" },
+            Text { id = "label", "a label" },
         })");
     frames();
     const Text* plain = m_h.instance<Text>("plain");

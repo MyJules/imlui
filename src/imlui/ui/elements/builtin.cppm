@@ -82,7 +82,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     // Layout
     types.registerType<Box>("Box");
     types.registerType<Column>("Column");
-    types.registerType<Column>("Item");
     types.registerType<Row>("Row");
     types.registerType<Grid>("Grid");
     types.registerType<ScrollView>("ScrollView");
@@ -114,7 +113,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
 
     // Text and decoration
     types.registerType<Text>("Text");
-    types.registerType<Text>("Label");
     types.registerType<Icon>("Icon");
     types.registerType<Image>("Image");
     types.registerType<Link>("Link");

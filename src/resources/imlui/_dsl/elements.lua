@@ -589,12 +589,12 @@ local BUILTIN = {
     -- windows
     "ApplicationWindow", "Window", "Dialog", "BottomSheet",
     -- layout
-    "Column", "Item", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander",
+    "Column", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander",
     -- app bars, navigation & menus
     "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "NavigationSuite", "ModalNavigationDrawer",
     "MenuBar", "Menu", "MenuItem",
     -- text & decoration
-    "Text", "Label", "Icon", "Image", "Link", "Separator", "Divider", "Spacer", "Rectangle",
+    "Text", "Icon", "Image", "Link", "Separator", "Divider", "Spacer", "Rectangle",
     -- controls
     "Button", "IconButton", "Checkbox", "Switch", "RadioButton", "RadioGroup", "Chip", "SegmentedButton", "ListItem",
     "Slider", "SpinBox", "TextField", "TextArea", "ComboBox",

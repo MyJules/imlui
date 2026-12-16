@@ -232,7 +232,7 @@ conventions they share, and new built-ins follow them:
    round, every prop a `| Prop |` table of a type's section lists must be one the type registers (the common props
    and the Lua-side containers' props aside).
 3. **Register it** in `registerBuiltinTypes` (`builtin.cppm`) under its family comment, aliases on the next line
-   (`registerType<Column>("Column")`, then `("Item")`: Lua sees separate types).
+   (`registerType<Section>("Section")`, then `("Expander")`: Lua sees separate types).
 4. **Two-way props**: set the member, `notify("prop")`, then `emit(...)`. `notify` writes the value back and emits
    `on<Prop>Changed`; don't also `emit` a declared signal of that same name (`onTextChanged` for `text`), or the
    handler runs twice.

@@ -344,14 +344,14 @@ TEST_F(LayoutTest, TheRendererIsGivenTheStackLayout) {
 
 // ------------------------------------------------------------ Column
 
-TEST_F(LayoutTest, ColumnDefaultsAndAlias) {
-    run("col = Column {} item = Item { padding = 4, spacing = 6, align = 'center' }");
+TEST_F(LayoutTest, ColumnDefaults) {
+    run("col = Column {} item = Column { padding = 4, spacing = 6, align = 'center' }");
     Column* col = m_h.instance<Column>("col");
     ASSERT_NE(col, nullptr);
     EXPECT_FLOAT_EQ(col->padding(), 0.0f);
     EXPECT_FALSE(col->spacing().has_value());
     EXPECT_EQ(col->align(), Align::Start);
-    Column* item = m_h.instance<Column>("item"); // Item is the same class
+    Column* item = m_h.instance<Column>("item");
     ASSERT_NE(item, nullptr);
     EXPECT_FLOAT_EQ(item->padding(), 4.0f);
     EXPECT_EQ(item->spacing(), 6.0);

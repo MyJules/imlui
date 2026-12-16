@@ -15,7 +15,7 @@ built-in and your own.
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
   [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
-- [Layout](#layout): [Column / Item](#column--item), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
+- [Layout](#layout): [Column](#column), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
   [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
   [TreeNode](#treenode)
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
@@ -23,7 +23,7 @@ built-in and your own.
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
   [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem),
   [KeyHints](#keyhints)
-- [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
+- [Text and decoration](#text-and-decoration): [Text](#text), [Icon](#icon), [Image](#image),
   [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
   [Rectangle](#rectangle)
 - [Buttons and selection controls](#buttons-and-selection-controls): [Button](#button),
@@ -245,7 +245,7 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
   target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
 - **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself (not to a popup it opened: a
   `ComboBox`'s list, a `DatePicker`'s calendar), so a `Slider` in a draggable row
-  still slides. On a [selectable `Text`](#text--label) inside, dragging drags the source; a double click still selects a
+  still slides. On a [selectable `Text`](#text) inside, dragging drags the source; a double click still selects a
   word. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source after
   holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list of
   draggable rows works as ever.
@@ -488,12 +488,12 @@ ListView { model = function() return files.items end, delegate = function(file)
 end }
 ```
 
-A `selectable` [Text](#text--label)'s right click is its own: its `menu` (or the default Copy / Select all), and without a
+A `selectable` [Text](#text)'s right click is its own: its `menu` (or the default Copy / Select all), and without a
 `menu`, its `contextMenu` in place of the default one.
 
 ### Stacking containers
 
-Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column` (`Item`),
+Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column`,
 `ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`,
 `BottomSheet`) also take:
 
@@ -565,7 +565,7 @@ These elements take a positional string as their default property, `text` unless
 
 | Element | The positional string is |
 |---|---|
-| `Text` / `Label` | the text |
+| `Text` | the text |
 | `Icon` | the glyph name (after `name` and `icon`) |
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
@@ -1017,9 +1017,9 @@ the element is still there but draws nothing.
 
 ## Layout
 
-### Column / Item
+### Column
 
-A vertical stack. `Item` is an alias.
+A vertical stack.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1921,9 +1921,7 @@ KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint =
 
 ## Text and decoration
 
-### Text / Label
-
-`Label` is an alias.
+### Text
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -3213,7 +3211,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
 | `TopAppBar` | `onNavigation(self)` |
-| `Text` / `Label` | `onLinkClicked(self, link)` |
+| `Text` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |

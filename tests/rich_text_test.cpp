@@ -577,7 +577,7 @@ TEST_F(RichTextTest, AFingerScrollsTapsAndSelectsWithALongPress) {
     everyLook([&] {
         show(R"(
             root = Column { ScrollView { id = "view", width = 300, height = 200, contentY = 0,
-                Text { id = "t", "The quick brown fox jumps", selectable = true }, Item { height = 800 } } })");
+                Text { id = "t", "The quick brown fox jumps", selectable = true }, Column { height = 800 } } })");
         // A drag scrolls and selects nothing.
         const ImVec2 p = at(fox, 6);
         const float d = dp(1);
