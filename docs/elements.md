@@ -1298,8 +1298,9 @@ A `ScrollView` whose children come from `model` / `delegate` (built on the Lua s
 `Repeater`'s), **virtualized**: only the items in view, and a margin of half the view's height above and below,
 are built and rendered; the rest of the content is empty space of the right height. Without `delegate`, its own
 array children are used, like a `ScrollView`. It takes every `ScrollView` prop and method: `contentX`, `contentY`,
-`scrollTo(x, y)`, `scrollToTop()` and `scrollToBottom()` scroll it by position (the item heights it doesn't know yet
-are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView](lua-api.md#listview).
+`scrollTo(x, y)` and `scrollToTop()` scroll it by position (the item heights it doesn't know yet are estimates, so
+prefer `positionViewAtIndex` to reach an item); `scrollToBottom()` reaches the end as `positionViewAtIndex` does. See
+[ListView](lua-api.md#listview).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1314,8 +1315,8 @@ are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView]
 | Method | Notes |
 |---|---|
 | `positionViewAtIndex(index, mode)` | Scrolls so that item `index` is placed by `mode`: `"beginning"` (default), `"center"`, `"end"` or `"contain"`. Built or not; see below. Without `delegate`, `index` counts its visible children. |
-| `positionViewAtBeginning()` | Scrolls to the top. |
-| `positionViewAtEnd()` | Scrolls to the end (the last item's bottom at the view's bottom). |
+| `scrollToBottom()` | Scrolls to the end (the last item's bottom at the view's bottom), corrected as the items there are measured. |
+| `scrollToTop()` | Scrolls to the top (`ScrollView`'s). |
 
 Item heights. With `itemHeight`, finding the items in view costs the same for any length. Without it, the items
 are measured as they render, and the content height (the scroll range) is the measured heights plus the average for
@@ -1395,8 +1396,7 @@ which moves where the item really starts, so the target is computed again from w
 at it and no height changed: the item is then where it was asked to be (within the pixel ImGui rounds the scroll to).
 It usually takes two to five frames, and builds only the items near the target; it gives up after 20 frames of
 heights that keep changing (an animated item). Meanwhile it wins over `followBottom` and over keeping the view still
-when heights above it change. `positionViewAtBeginning()` and `positionViewAtEnd()` are
-`positionViewAtIndex(1, "beginning")` and `positionViewAtIndex(#model, "end")`.
+when heights above it change. `scrollToBottom()` is `positionViewAtIndex(#model, "end")`.
 
 These scroll the `ListView`'s own view only: inside a `ScrollView`, the outer view stays where it is.
 

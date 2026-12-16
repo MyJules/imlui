@@ -778,11 +778,11 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 - `list:positionViewAtIndex(index, mode)` scrolls item `index` (1-based, clamped to the model) to `"beginning"`
   (default), `"center"`, `"end"` or `"contain"` (the least scroll that shows it), also an item whose delegate was
   never built: it scrolls by the known heights and corrects over the next frames as the items there are measured.
-  `list:positionViewAtBeginning()`, `list:positionViewAtEnd()`. They work before the first render.
+  `list:scrollToBottom()` reaches the end the same way. They work before the first render.
 - `list.firstVisibleIndex` (read-only) is the first item in view, with `onFirstVisibleIndexChanged(self, index)`.
 - By position, like any `ScrollView` (see [Scrolling a ScrollView from a script](elements.md#scrolling-a-scrollview-from-a-script)):
   the two-way `contentX` / `contentY` (dp; `bind(s, "y")` follows the scroll, setting it scrolls there),
-  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`, `view:scrollToBottom()`; clamped to the range,
+  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`; clamped to the range,
   they stop a fling, and the last of them and `positionViewAtIndex` wins.
 - Without `delegate`, `followBottom` and `positionViewAtIndex` work on its own children (the visible ones, an inline
   container's spliced in, counted from 1); `firstVisibleIndex` stays 0.
@@ -790,7 +790,7 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 ```lua
 ListView { id = "chat", height = 400, followBottom = true, model = backend.messages,
     delegate = function(m) return ListItem { m.text, supportingText = m.author } end }
-Button { "Oldest", onClicked = function() chat:positionViewAtBeginning() end }
+Button { "Oldest", onClicked = function() chat:scrollToTop() end }
 Button { "Unread", onClicked = function() chat:positionViewAtIndex(s.firstUnread, "center") end }
 ```
 
