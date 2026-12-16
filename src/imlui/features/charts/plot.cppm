@@ -17,8 +17,8 @@ export namespace imlui {
 
 /// A line or bar chart with a hover readout.
 ///
-/// Props:   values = {}, kind = "lines" ("bars"; "histogram" is bars), fill = true, title = unset (the label),
-///          label = "", color = unset (primary), min = unset, max = unset (either one turns off the automatic range)
+/// Props:   values = {}, kind = "lines" ("bars"), fill = true, title = "", color = unset (primary), min = unset,
+///          max = unset (either one turns off the automatic range)
 /// Raw:     width, height
 class Plot final : public Element {
 public:
@@ -37,11 +37,8 @@ public:
     void setKind(Kind kind);
     [[nodiscard]] bool fill() const;
     void setFill(bool fill);
-    /// Wins over `label` when set.
-    [[nodiscard]] const std::optional<std::string>& title() const;
-    void setTitle(std::optional<std::string> title);
-    [[nodiscard]] const std::string& label() const;
-    void setLabel(std::string label);
+    [[nodiscard]] const std::string& title() const;
+    void setTitle(std::string title);
     /// Unset uses the theme's primary color.
     [[nodiscard]] const std::optional<Color>& color() const;
     void setColor(std::optional<Color> color);
@@ -54,8 +51,7 @@ private:
     std::vector<float> m_values;
     Kind m_kind = Kind::Lines;
     bool m_fill = true;
-    std::optional<std::string> m_title;
-    std::string m_label;
+    std::string m_title;
     std::optional<Color> m_color;
     std::optional<double> m_min;
     std::optional<double> m_max;
@@ -70,7 +66,6 @@ struct imlui::EnumNames<imlui::Plot::Kind> {
     static constexpr std::pair<imlui::Plot::Kind, std::string_view> values[] = {
         {imlui::Plot::Kind::Lines, "lines"},
         {imlui::Plot::Kind::Bars, "bars"},
-        {imlui::Plot::Kind::Bars, "histogram"},
     };
 };
 
@@ -86,13 +81,11 @@ void Plot::declare(TypeBuilder<Plot>& type) {
         .doc("The data. Non-finite values (NaN, inf) are gaps: no point, bar or readout, and the automatic range "
              "ignores them.")
         .property("kind", &Plot::kind, &Plot::setKind)
-        .doc("`\"lines\"` (default), `\"bars\"` or `\"histogram\"` (the same as bars).")
+        .doc("`\"lines\"` (default) or `\"bars\"`.")
         .property("fill", &Plot::fill, &Plot::setFill)
         .doc("A gradient area under the lines (`true`).")
         .property("title", &Plot::title, &Plot::setTitle)
-        .doc("The chart title. Unset: `label`.")
-        .property("label", &Plot::label, &Plot::setLabel)
-        .doc("The chart title when `title` isn't set.")
+        .doc("The chart title; `\"\"` (default) for none.")
         .property("color", &Plot::color, &Plot::setColor)
         .doc("The series color. Unset: `primary`.")
         .property("min", &Plot::min, &Plot::setMin)
@@ -108,7 +101,7 @@ void Plot::render(Frame& frame) {
     o.fill = m_fill;
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
-    o.title = m_title ? *m_title : m_label;
+    o.title = m_title;
     o.color = m_color;
     if (m_min || m_max) {
         o.autoRange = false;
@@ -124,10 +117,8 @@ Plot::Kind Plot::kind() const { return m_kind; }
 void Plot::setKind(Kind kind) { m_kind = kind; }
 bool Plot::fill() const { return m_fill; }
 void Plot::setFill(bool fill) { m_fill = fill; }
-const std::optional<std::string>& Plot::title() const { return m_title; }
-void Plot::setTitle(std::optional<std::string> title) { m_title = std::move(title); }
-const std::string& Plot::label() const { return m_label; }
-void Plot::setLabel(std::string label) { m_label = std::move(label); }
+const std::string& Plot::title() const { return m_title; }
+void Plot::setTitle(std::string title) { m_title = std::move(title); }
 const std::optional<Color>& Plot::color() const { return m_color; }
 void Plot::setColor(std::optional<Color> color) { m_color = color; }
 const std::optional<double>& Plot::min() const { return m_min; }

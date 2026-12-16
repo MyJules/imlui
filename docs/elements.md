@@ -2648,10 +2648,9 @@ the neutral one for a skin without; [Feature looks](extending.md#feature-looks))
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `values` | list of numbers | `{}` | Data. Non-finite values (NaN, ±inf) are gaps: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. |
-| `kind` | `"lines"` \| `"bars"` | `"lines"` | `"histogram"` is an alias of `"bars"`. An unknown name is reported. |
+| `kind` | `"lines"` \| `"bars"` | `"lines"` | An unknown name is reported. |
 | `fill` | bool | `true` | Gradient area under lines. |
-| `title` | string | — | Chart title. Unset: `label`. |
-| `label` | string | `""` | Chart title when `title` isn't set. |
+| `title` | string | `""` | Chart title; `""` for none. |
 | `color` | color | — | Series color. Unset: `primary`. |
 | `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. The axis labels have up to 3 decimals, or as many more as a smaller step needs. |
 | `width` | size | `0` (fill) | *Raw.* |
