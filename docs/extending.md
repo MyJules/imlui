@@ -551,6 +551,9 @@ public:
 A subclass must have its own `declare(TypeBuilder<Sub>&)`: one inherited unchanged from the base takes
 `TypeBuilder<Base>&`, and `registerType<Sub>` rejects it at compile time instead of silently registering a type
 without members. The inherited members keep their [docs](#docs-doctext); `docMember(name, text)` replaces one.
+A subclass that shouldn't have some of the base's members (a `TextArea` has no `onAccepted`: its Enter types a new
+line) passes a function of the base's that declares only the others: `type.extends<TextField>(&TextField::declareShared)`,
+where `TextField::declare` calls `declareShared` and adds its single-line members.
 
 ## Property sync
 
@@ -3064,7 +3067,7 @@ two-way props. Good places to start:
 | `checkbox.cppm` | A two-way prop: after a user change, the new value, `notify("checked")` and `emit("onToggled", ...)`. |
 | `row.cppm` | A custom layout with `Frame::Child` handles: last-frame sizes, fill spacers, `justify`, non-visual children. |
 | `tab_bar.cppm` | Typed children (`child.as<Tab>()`), rendering only one child's content (`frame.renderStack(child.node())`). |
-| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>()` and one constructor line. |
+| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>(&TextField::declareShared)` (all but the single-line members) and one constructor line. |
 | `navigation_rail.cppm` | An element-valued prop (`withElementProp("header")`) and a scrolling child region. |
 | `modal_navigation_drawer.cppm` | A non-visual overlay, and a two-way prop that also works under a function binding. |
 | `timer.cppm` | A [ticking element](#ticking-elements). |

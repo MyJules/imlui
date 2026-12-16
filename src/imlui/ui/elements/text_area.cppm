@@ -8,7 +8,8 @@ import imlui.ui.elements.text_field;
 
 export namespace imlui {
 
-/// A multi-line TextField: every TextField prop and signal.
+/// A multi-line TextField: every TextField prop and signal but the single-line ones (placeholderText, imeAction,
+/// arrowKeys, onAccepted, onArrowPressed), which it doesn't have.
 ///
 /// Raw:     height (default 120dp)
 class TextArea final : public TextField {
@@ -25,12 +26,11 @@ module :private;
 namespace imlui {
 
 void TextArea::declare(TypeBuilder<TextArea>& type) {
-    type.doc("A multi-line `TextField`: the same props and signals; Enter inserts a new line.\n"
+    type.doc("A multi-line `TextField`: its props and signals but the single-line ones (`placeholderText`, "
+             "`imeAction`, `arrowKeys`, `onAccepted`, `onArrowPressed`); Enter inserts a new line.\n"
              "Natural size: fills the width (`width`, raw); 120dp high (`height`, raw), plus the supporting text.")
-        .extends<TextField>()
-        .docMember("text", "**Two-way.** The content, lines separated by `\\n`.")
-        .docMember("placeholderText", "Not shown: a `TextArea` has no placeholder.")
-        .docMember("onAccepted", "Never called: Enter inserts a new line in a `TextArea`.");
+        .extends<TextField>(&TextField::declareShared)
+        .docMember("text", "**Two-way.** The content, lines separated by `\\n`.");
 }
 
 TextArea::TextArea() { m_multiline = true; }

@@ -2380,13 +2380,14 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 A text field with a label (Material: 56dp, `controlHeight` + 16dp, see [tokens](theming.md#tokens-under-material),
 the label floating; Fluent: 32dp, a terminal: one row, the label a line above). `TextArea` extends `TextField`: the same props and signals,
-multi-line. Clicking anywhere in the container (but the trailing icon) focuses the input.
+multi-line, but for the single-line ones, which it doesn't have: `placeholderText`, `imeAction`, `arrowKeys`,
+`onAccepted` and `onArrowPressed`. Clicking anywhere in the container (but the trailing icon) focuses the input.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | **two-way.** Content. |
 | `label` | string | `""` | Floating label. |
-| `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). Single-line only. |
+| `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `leadingIcon`, `trailingIcon` | icon | `""` | Icons. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
@@ -2394,21 +2395,20 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 | `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
 | `horizontal` | bool | `false` | Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. |
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
-| `echoMode` | `"normal"` \| `"password"` | `"normal"` | `"password"` does the same as `password = true`. `""` is an alias of `"normal"`. |
 | `readOnly` | bool | `false` | |
 | `inputType` | `"text"` \| `"number"` \| `"decimal"` \| `"email"` \| `"url"` \| `"phone"` | `"text"` | `InputType`: the phone's [on-screen keyboard](#the-on-screen-keyboard) for the field: a number pad (`"decimal"`: with a decimal point and a minus key), an e-mail or URL keyboard, a phone dial pad. With `password`, a password keyboard (a PIN pad for the number types), visible while the password is revealed. A hint for the keyboard only: what is typed isn't checked, and a desktop ignores it. |
 | `capitalize` | `"none"` \| `"sentences"` \| `"words"` \| `"characters"` | unset | `Capitalize`: which letters the keyboard capitalizes. Unset: `"sentences"` for `"text"`, `"none"` for the other types and passwords. |
 | `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
-| `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Single-line only:** a `TextArea`'s Enter types a new line. |
-| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Single-line only.** |
+| `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Not on a `TextArea`,** whose Enter types a new line. |
+| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Not on a `TextArea`.** |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
-(single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
+(not on a `TextArea`), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
 began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
-`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
-`"up"` or `"down"`, again as a held key repeats.
+`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys` (not on a `TextArea`): `"left"`,
+`"right"`, `"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
 the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
 as it is typed. Setting the text it already has changes nothing.
@@ -3227,7 +3227,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |
-| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
+| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`; `TextField` only: `onAccepted(self, text)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `DatePicker` | `onDateChanged(self, date)`, `onRejected(self, text)` |
 | `Calendar` | `onDateChanged(self, date)` |

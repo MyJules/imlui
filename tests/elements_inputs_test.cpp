@@ -3,12 +3,15 @@
 // signals with their arguments, driven by injected mouse, key and text input.
 #include <gtest/gtest.h>
 
+import std;
+
 import imgui;
 import imlui.lua.errors;
 import imlui.color;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.types.type_info;
 import imlui.ui.elements.slider;
 import imlui.ui.elements.spin_box;
 import imlui.ui.elements.text_field;
@@ -279,13 +282,12 @@ TEST_F(InputsTest, TextFieldPropsAndDefaults) {
     run(R"(root = Probe { TextField { id = "plain" },
                          TextField { id = "set", text = "x", label = "L", placeholderText = "P", leadingIcon = "search",
                                      trailingIcon = "clear", supportingText = "S", variant = "outlined",
-                                     echoMode = "password", readOnly = true, error = true } })");
+                                     password = true, readOnly = true, error = true } })");
     frames();
     TextField* plain = m_h.instance<TextField>("plain");
     EXPECT_EQ(plain->text(), "");
     EXPECT_EQ(plain->variant(), FieldVariant::Filled);
     EXPECT_FALSE(plain->password());
-    EXPECT_EQ(plain->echoMode(), TextField::EchoMode::Normal);
     EXPECT_FALSE(plain->readOnly());
     EXPECT_FALSE(plain->error());
     EXPECT_FALSE(plain->multiline());
@@ -297,25 +299,9 @@ TEST_F(InputsTest, TextFieldPropsAndDefaults) {
     EXPECT_EQ(set->trailingIcon(), "clear");
     EXPECT_EQ(set->supportingText(), "S");
     EXPECT_EQ(set->variant(), FieldVariant::Outlined);
-    EXPECT_EQ(set->echoMode(), TextField::EchoMode::Password);
+    EXPECT_TRUE(set->password());
     EXPECT_TRUE(set->readOnly());
     EXPECT_TRUE(set->error());
-    EXPECT_TRUE(luaui::errors().empty());
-}
-
-// echoMode is "normal" or "password"; "" (the old default) reads as normal, and Lua reads back what it wrote.
-TEST_F(InputsTest, TextFieldEchoModeNames) {
-    run(R"(root = Probe { TextField { id = "f", echoMode = "password" } })");
-    frames();
-    EXPECT_EQ(m_h.instance<TextField>("f")->echoMode(), TextField::EchoMode::Password);
-    run(R"(f.echoMode = ""; assert(f.echoMode == "", tostring(f.echoMode)))");
-    frames();
-    EXPECT_EQ(m_h.instance<TextField>("f")->echoMode(), TextField::EchoMode::Normal);
-    run(R"(f.echoMode = "password")");
-    frames();
-    run(R"(f.echoMode = "normal")");
-    frames();
-    EXPECT_EQ(m_h.instance<TextField>("f")->echoMode(), TextField::EchoMode::Normal);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -395,6 +381,24 @@ TEST_F(InputsTest, TextAreaIsAMultilineTextField) {
     run(R"(s.t = "second")");
     frames();
     EXPECT_EQ(area->text(), "second");
+}
+
+// A TextArea doesn't have the single-line members, which would do nothing on it: the editor doesn't offer them.
+TEST_F(InputsTest, TextAreaHasNoSingleLineMembers) {
+    const TypeInfo& field = *m_h.types().find("TextField");
+    const TypeInfo& area = *m_h.types().find("TextArea");
+    for (const char* name : {"placeholderText", "imeAction", "arrowKeys"}) {
+        EXPECT_NE(field.findProperty(name), nullptr) << name;
+        EXPECT_EQ(area.findProperty(name), nullptr) << name;
+    }
+    for (const std::string signal : {"onAccepted", "onArrowPressed"}) {
+        EXPECT_TRUE(std::ranges::contains(field.signals(), signal)) << signal;
+        EXPECT_FALSE(std::ranges::contains(area.signals(), signal)) << signal;
+    }
+    for (const char* name : {"text", "label", "password", "inputType", "horizontal"})
+        EXPECT_NE(area.findProperty(name), nullptr) << name;
+    EXPECT_TRUE(std::ranges::contains(area.signals(), std::string{"onTextChanged"}));
+    EXPECT_TRUE(area.fillsWidth(nullptr));
 }
 
 TEST_F(InputsTest, TextFieldFocusTakesTypingAndSelectsTheText) {
