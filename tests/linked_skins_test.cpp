@@ -1,6 +1,6 @@
 // The skins a program links (imlui.skin.linked, cmake/ImluiSkins.cmake). imlui_tests chooses both skins imlui ships,
 // Material first (imlui_set_skins(imlui_tests material fluent)): each registered before main() with its design,
-// their files mounted next to the library's, both listed by ui.skins(), and Material the default design. Programs
+// their files mounted next to the library's, both listed by ui.designs(), and Material the default design. Programs
 // that choose Material only and Fluent only are checked by their own executables (material_only/, fluent_only/).
 #include <gtest/gtest.h>
 
@@ -67,32 +67,36 @@ TEST(LinkedSkinsTest, ItsFilesAreMountedWithTheLibrarys) {
     EXPECT_TRUE(h.resources().exists("imlui:/fonts/Selawik-Regular.ttf"));
 }
 
-// ui.skins(): the registered names, sorted, as skinNames(); a Lua settings page builds its choices from it.
+// ui.designs(): the registered names, sorted, the skins (no `base`) as skinNames(); a Lua settings page builds its
+// choices from it. The skins are only listed there: there is no skins().
 TEST(LinkedSkinsTest, LuaListsTheSkins) {
     test::HeadlessFrame h;
     luaui::clearErrors();
     EXPECT_EQ(h.run(R"(
-        local names = ui.skins()
+        local list = ui.designs()
         local seen = {}
-        for i, name in ipairs(names) do
-            seen[name] = true
-            assert(i == 1 or names[i - 1] < name, "not sorted: " .. table.concat(names, ", "))
+        for i, d in ipairs(list) do
+            if d.base == nil then seen[d.name] = true end
+            assert(i == 1 or list[i - 1].name < d.name, "not sorted")
         end
-        assert(seen.material and seen.fluent, table.concat(names, ", "))
+        assert(seen.material and seen.fluent)
+        assert(ui.skins == nil)
     )"),
               "");
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// skins() lists the skins only; designs() every name a theme accepts, the Lua designs built on the skins included.
-TEST(LinkedSkinsTest, SkinsListsTheSkinsAndDesignsTheDesigns) {
+// designs() lists every name a theme accepts, the Lua designs built on the skins included; a skin has no `base`.
+TEST(LinkedSkinsTest, DesignsListsTheSkinsAndTheDesigns) {
     test::HeadlessFrame h;
     luaui::clearErrors();
     EXPECT_EQ(h.run(R"(
         registerDesign("night", { base = "fluent", label = "Night", dark = true })
         local skinsSeen, designsSeen = {}, {}
-        for _, name in ipairs(skins()) do skinsSeen[name] = true end
-        for _, d in ipairs(designs()) do designsSeen[d.name] = d end
+        for _, d in ipairs(designs()) do
+            designsSeen[d.name] = d
+            if d.base == nil then skinsSeen[d.name] = true end
+        end
         assert(skinsSeen.material and skinsSeen.fluent and not skinsSeen.night)
         assert(designsSeen.material.skin == "material" and designsSeen.material.base == nil)
         assert(designsSeen.fluent.skin == "fluent" and designsSeen.fluent.label == "Fluent")

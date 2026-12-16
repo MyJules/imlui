@@ -103,14 +103,6 @@ bool baseChainHas(std::string_view base, std::string_view name) {
     return false;
 }
 
-/// "a, b, c".
-std::string joinedNames(std::span<const std::string_view> names) {
-    std::string out;
-    for (const std::string_view n : names)
-        out += (out.empty() ? "" : ", ") + std::string{n};
-    return out;
-}
-
 /// `[%a][%w_-]*`: a letter, then letters, digits, '_' or '-'.
 bool isDesignName(std::string_view name) {
     const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
@@ -125,21 +117,6 @@ std::string_view designFieldHint(std::string_view key) {
     if (key == "light") return "; a mode's values go in modes = { light = { ... }, dark = { ... } }";
     if (key == "defaultDark") return "; the design's default mode is dark = true | false | \"system\"";
     return {};
-}
-
-/// Reports every key of the table at `idx` that isn't in `known` ("<where>: unknown field 'x' (known: ...)"), with
-/// `hint(key)` after the list when given.
-void reportUnknownFields(lua::State* state, int idx, std::span<const std::string_view> known, std::string_view where,
-                         std::string_view (*hint)(std::string_view) = nullptr) {
-    lua::pushnil(state);
-    while (lua::next(state, idx)) {
-        if (lua::type(state, -2) != lua::Type::String)
-            reportError(std::format("{}: keys must be field names, got '{}'", where, toDisplayString(state, -2)));
-        else if (const std::string_view key = lua::tostring(state, -2); !std::ranges::contains(known, key))
-            reportError(std::format("{}: unknown field '{}' (known: {}){}", where, key, joinedNames(known),
-                                    hint ? hint(key) : std::string_view{}));
-        lua::pop(state);
-    }
 }
 
 /// `entries` with `name` set to `value`, replacing an entry of that name.

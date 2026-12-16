@@ -43,7 +43,7 @@ export namespace imlui {
 void setDefaultDesign(std::string name);
 
 /// How ImGui's own style is set: by the design (Design::imguiStyle), or one of ImGui's stock styles. Its Lua names
-/// ("design", "imgui-dark", ...; "material", the old name of "design", is still read) are in imlui.ui.enum_names.
+/// ("design", "imgui-dark", ...) are in imlui.ui.enum_names.
 enum class ThemePreset { Design, ImguiDark, ImguiLight, ImguiClassic };
 
 struct Theme {

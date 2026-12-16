@@ -97,13 +97,18 @@ struct ChipResult {
     bool dismissed = false; ///< a dismissible chip's dismiss button was clicked, or Delete / Backspace pressed on it
 };
 
+/// Where a labeled field's label goes.
+enum class LabelPosition {
+    Top,  ///< above the control (Material: floating in it)
+    Side, ///< at the left of the control, in a column a third of the field's width (v9's Field
+          ///< `orientation="horizontal"`). Material's label sits in the field, so the Material skin ignores it.
+};
+
 /// A labeled field's label options, the same for every field (text field, spin box, dropdown, color field).
 struct FieldOptions {
     /// Marks the label as required: an asterisk after it (Fluent: v9's red one, Material: in the label's color).
     bool required = false;
-    /// The label at the left of the control, in a column a third of the field's width (v9's Field
-    /// `orientation="horizontal"`). Material's label sits in the field, so the Material skin ignores it.
-    bool horizontal = false;
+    LabelPosition labelPosition = LabelPosition::Top;
 };
 
 /// A text field that opens something below it (a calendar, a list of times), by its trailing icon and the Down key.
@@ -269,10 +274,11 @@ struct ListItemOptions {
 
 /// A menu row (a MenuItem): its texts, its slots, its check mark and whether choosing it closes the menu.
 struct MenuItemOptions {
-    std::string_view label, icon, shortcut;
-    std::string_view subText; ///< a second line under the label
-    bool reserveIcon = false; ///< keep the icon slot without an icon, so labels line up
-    bool checkable = false;   ///< shows `checked` with a check mark (and makes the menu keep its checkmark column)
+    std::string_view label, icon;
+    std::string_view keys;       ///< at the end: the item's keys as labelled ("Ctrl+S", "⌘S")
+    std::string_view supporting; ///< a second line under the label
+    bool reserveIcon = false;    ///< keep the icon slot without an icon, so labels line up
+    bool checkable = false;      ///< shows `checked` with a check mark (and makes the menu keep its checkmark column)
     bool checked = false;
     bool selected = false; ///< the selected row's fill (a combo box's current item)
     bool closeOnClick = true;

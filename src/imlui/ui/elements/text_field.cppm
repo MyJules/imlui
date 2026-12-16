@@ -19,19 +19,17 @@ export namespace imlui {
 
 /// A Material text field with a floating label (TextArea extends it, multi-line).
 ///
-/// Props:   text = "", label = "", placeholderText = "", leadingIcon = "", trailingIcon = "", supportingText = "",
-///          variant = "filled" ("outlined"), password = false, echoMode = "normal" ("password"; "" is normal),
-///          readOnly = false, error = false, required = false, horizontal = false, inputType = "text",
-///          capitalize = unset, autocorrect = unset, imeAction = unset (the on-screen keyboard), arrowKeys = false
+/// Props:   text = "", label = "", leadingIcon = "", trailingIcon = "", supportingText = "",
+///          variant = "filled" ("outlined"), password = false, readOnly = false, error = false, required = false,
+///          labelPosition = "top" ("side"), inputType = "text", capitalize = unset, autocorrect = unset (the
+///          on-screen keyboard);
+///          single-line only (not a TextArea's): placeholderText = "", imeAction = unset, arrowKeys = false
 /// Raw:     width, height (TextArea only)
-/// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self), onCanceled(self),
-///          onArrowPressed(self, direction)
+/// Signals: onTextChanged(self, text), onTrailingClicked(self), onCanceled(self); single-line only:
+///          onAccepted(self, text), onArrowPressed(self, direction)
 /// Two-way: text
 class TextField : public Element {
 public:
-    /// How the text shows: as typed, or masked.
-    enum class EchoMode { Normal, Password };
-
     static void declare(TypeBuilder<TextField>& type);
 
     void render(Frame& frame) override;
@@ -55,17 +53,14 @@ public:
     void setVariant(FieldVariant variant);
     [[nodiscard]] bool password() const;
     void setPassword(bool password);
-    /// Password hides the text like `password = true`.
-    [[nodiscard]] EchoMode echoMode() const;
-    void setEchoMode(EchoMode mode);
     [[nodiscard]] bool readOnly() const;
     void setReadOnly(bool readOnly);
     [[nodiscard]] bool error() const;
     void setError(bool error);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
     [[nodiscard]] bool multiline() const;
     /// The on-screen keyboard's type (a number pad, an e-mail keyboard...).
     [[nodiscard]] keyboard::InputType inputType() const;
@@ -84,6 +79,10 @@ public:
     void setArrowKeys(bool on);
 
 protected:
+    /// The members a TextArea has too: all but the single-line ones (placeholderText, imeAction, arrowKeys,
+    /// onAccepted, onArrowPressed).
+    static void declareShared(TypeBuilder<TextField>& type);
+
     bool m_multiline = false;
 
 private:
@@ -96,7 +95,6 @@ private:
     std::string m_supportingText;
     FieldVariant m_variant = FieldVariant::Filled;
     bool m_password = false;
-    EchoMode m_echoMode = EchoMode::Normal;
     bool m_readOnly = false;
     bool m_error = false;
     FieldOptions m_field;
@@ -105,17 +103,6 @@ private:
 };
 
 } // namespace imlui
-
-template <>
-struct imlui::EnumNames<imlui::TextField::EchoMode> {
-    static constexpr std::string_view name = "EchoMode";
-    static constexpr std::string_view doc = "How a TextField shows its text: as typed, or masked.";
-    static constexpr std::pair<imlui::TextField::EchoMode, std::string_view> values[] = {
-        {imlui::TextField::EchoMode::Normal, "normal"},
-        {imlui::TextField::EchoMode::Password, "password"},
-        {imlui::TextField::EchoMode::Normal, ""}, // the old default
-    };
-};
 
 module :private;
 
@@ -126,13 +113,31 @@ void TextField::declare(TypeBuilder<TextField>& type) {
              "(but the trailing icon) focuses the input. `TextArea` is the multi-line one.\n"
              "Natural size: fills the width (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
              "terminal, with a line above for a `label`, plus the supporting text.");
+    declareShared(type);
+    type.property("placeholderText", &TextField::placeholderText, &TextField::setPlaceholderText)
+        .doc("A hint, shown while the field is focused and empty (always while empty if there's no `label`).")
+        .property("imeAction", &TextField::imeAction, &TextField::setImeAction)
+        .doc("A phone keyboard's action key, which accepts the field (`onAccepted`) as Enter does: `\"done\"`, "
+             "`\"search\"`, `\"go\"`, `\"send\"` (the field stops being edited and the keyboard goes down) or "
+             "`\"next\"` (the next text field takes the focus, and the keyboard stays up; Enter does that on a desktop "
+             "too). Unset: the keyboard's own.")
+        .signal<std::string>("onAccepted", {"text"})
+        .doc("Called when Enter (a phone keyboard's action key) is pressed, with the `text`.")
+        .property("arrowKeys", &TextField::arrowKeys, &TextField::setArrowKeys)
+        .doc("The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving "
+             "the caret or the keyboard focus: a search field that moves the selection in the results under it. "
+             "Home, End, and the arrows with Shift or Ctrl still move the caret. Single-line only.")
+        .signal<std::string>("onArrowPressed", {"direction"})
+        .doc("With `arrowKeys`: called when an arrow key is pressed, and again as it repeats, with `\"left\"`, "
+             "`\"right\"`, `\"up\"` or `\"down\"`.");
+}
+
+void TextField::declareShared(TypeBuilder<TextField>& type) {
     type.fillsWidth(); // an unset width fills
     type.property("text", &TextField::text, &TextField::setText)
         .doc("**Two-way.** The content.")
         .property("label", &TextField::label, &TextField::setLabel)
         .doc("The floating label.")
-        .property("placeholderText", &TextField::placeholderText, &TextField::setPlaceholderText)
-        .doc("A hint, shown while the field is focused and empty (always while empty if there's no `label`).")
         .property("leadingIcon", &TextField::leadingIcon, &TextField::setLeadingIcon)
         .doc("A leading icon's name; `\"\"` for none.")
         .property("trailingIcon", &TextField::trailingIcon, &TextField::setTrailingIcon)
@@ -143,8 +148,6 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .doc("`\"filled\"` (default) or `\"outlined\"`.")
         .property("password", &TextField::password, &TextField::setPassword)
         .doc("Masks the input and adds a visibility toggle as the trailing icon, unless `trailingIcon` is set.")
-        .property("echoMode", &TextField::echoMode, &TextField::setEchoMode)
-        .doc("`\"normal\"` (default; `\"\"` too) or `\"password\"`, which does the same as `password = true`.")
         .property("readOnly", &TextField::readOnly, &TextField::setReadOnly)
         .doc("The text can't be edited (it can still be selected).")
         .property("error", &TextField::error, &TextField::setError)
@@ -152,9 +155,10 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .property("required", &TextField::required, &TextField::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &TextField::horizontal, &TextField::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
+        .property("labelPosition", &TextField::labelPosition, &TextField::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.")
         .property("inputType", &TextField::inputType, &TextField::setInputType)
         .doc("The kind of text, which picks a phone's on-screen keyboard: `\"text\"` (default), `\"number\"` (a "
              "number pad), `\"decimal\"` (with a decimal point and a minus key), `\"email\"`, `\"url\"` or "
@@ -166,27 +170,13 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .property("autocorrect", &TextField::autocorrect, &TextField::setAutocorrect)
         .doc("Whether a phone's keyboard corrects and suggests words. Unset: on for `\"text\"`, off for the other "
              "types and passwords.")
-        .property("imeAction", &TextField::imeAction, &TextField::setImeAction)
-        .doc("A phone keyboard's action key, which accepts the field (`onAccepted`) as Enter does: `\"done\"`, "
-             "`\"search\"`, `\"go\"`, `\"send\"` (the field stops being edited and the keyboard goes down) or "
-             "`\"next\"` (the next text field takes the focus, and the keyboard stays up; Enter does that on a desktop "
-             "too). Unset: the keyboard's own. A TextArea's Enter types a new line: it has no action key.")
         .signal<std::string>("onTextChanged", {"text"})
         .doc("Called on every edit, with the new `text` (after it was written back).")
-        .signal<std::string>("onAccepted", {"text"})
-        .doc("Called when Enter (a phone keyboard's action key) is pressed, with the `text`.")
         .signal<>("onCanceled")
         .doc("Called when Escape is pressed while the field is edited, after the editing ended and the `text` went back "
              "to what it was when it began. The field takes that Escape: a `Shortcut { \"Escape\" }` doesn't see it.")
         .signal<>("onTrailingClicked")
-        .doc("Called when the trailing icon is clicked (the password visibility toggle too).")
-        .property("arrowKeys", &TextField::arrowKeys, &TextField::setArrowKeys)
-        .doc("The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving "
-             "the caret or the keyboard focus: a search field that moves the selection in the results under it. "
-             "Home, End, and the arrows with Shift or Ctrl still move the caret. Single-line only.")
-        .signal<std::string>("onArrowPressed", {"direction"})
-        .doc("With `arrowKeys`: called when an arrow key is pressed, and again as it repeats, with `\"left\"`, "
-             "`\"right\"`, `\"up\"` or `\"down\"`.");
+        .doc("Called when the trailing icon is clicked (the password visibility toggle too).");
 }
 
 void TextField::render(Frame& frame) {
@@ -197,7 +187,7 @@ void TextField::render(Frame& frame) {
     o.trailingIcon = appIcon(m_trailingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
-    o.password = m_password || m_echoMode == EchoMode::Password;
+    o.password = m_password;
     o.multiline = m_multiline;
     o.readOnly = m_readOnly;
     o.error = m_error;
@@ -252,16 +242,14 @@ FieldVariant TextField::variant() const { return m_variant; }
 void TextField::setVariant(FieldVariant variant) { m_variant = variant; }
 bool TextField::password() const { return m_password; }
 void TextField::setPassword(bool password) { m_password = password; }
-TextField::EchoMode TextField::echoMode() const { return m_echoMode; }
-void TextField::setEchoMode(EchoMode mode) { m_echoMode = mode; }
 bool TextField::readOnly() const { return m_readOnly; }
 void TextField::setReadOnly(bool readOnly) { m_readOnly = readOnly; }
 bool TextField::error() const { return m_error; }
 void TextField::setError(bool error) { m_error = error; }
 bool TextField::required() const { return m_field.required; }
 void TextField::setRequired(bool required) { m_field.required = required; }
-bool TextField::horizontal() const { return m_field.horizontal; }
-void TextField::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition TextField::labelPosition() const { return m_field.labelPosition; }
+void TextField::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 bool TextField::multiline() const { return m_multiline; }
 keyboard::InputType TextField::inputType() const { return m_keyboard.type; }
 void TextField::setInputType(keyboard::InputType type) { m_keyboard.type = type; }
@@ -282,7 +270,7 @@ std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidt
     o.trailingIcon = appIcon(m_trailingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
-    o.password = m_password || m_echoMode == EchoMode::Password;
+    o.password = m_password;
     o.multiline = m_multiline;
     o.field = m_field;
     o.width = frame.widthIn(maxWidth);

@@ -27,7 +27,7 @@ export namespace imlui {
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
 ///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile";
-///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), radius = 0 (dp),
+///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), rounding = 0 (dp),
 ///          tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
 ///          alt = "" (the line of text a terminal shows in place of the image)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
@@ -53,8 +53,8 @@ public:
     void setSource(std::string source);
     [[nodiscard]] FillMode fillMode() const;
     void setFillMode(FillMode fillMode);
-    [[nodiscard]] float radius() const; ///< dp
-    void setRadius(float radius);
+    [[nodiscard]] float rounding() const; ///< dp: the corner radius
+    void setRounding(float rounding);
     [[nodiscard]] const std::optional<Color>& tint() const;
     void setTint(std::optional<Color> tint);
     [[nodiscard]] bool smooth() const;
@@ -98,7 +98,7 @@ private:
 
     std::string m_source;
     FillMode m_fillMode = FillMode::Stretch;
-    float m_radius = 0.0f;
+    float m_rounding = 0.0f;
     std::optional<Color> m_tint;
     bool m_smooth = true;
     std::string m_alt;
@@ -166,7 +166,7 @@ void Image::declare(TypeBuilder<Image>& type) {
         .doc("How the image fills its size when the aspect ratios differ: `\"stretch\"` (default), `\"fit\"` (inside, "
              "centered), `\"crop\"` (covers it, centered and cut off) or `\"tile\"` (repeated at its natural size). "
              "QML's `\"preserveAspectFit\"` and `\"preserveAspectCrop\"` are `\"fit\"` and `\"crop\"`.")
-        .property("radius", &Image::radius, &Image::setRadius)
+        .property("rounding", &Image::rounding, &Image::setRounding)
         .doc("The corner radius (dp); not applied to `\"tile\"`. Half the size with `\"crop\"`: a circle.")
         .property("tint", &Image::tint, &Image::setTint)
         .doc("Multiplies the pixels (`\"primary\"`, `\"#FFFFFF80\"`); its alpha multiplies the opacity (the common "
@@ -279,7 +279,7 @@ void Image::render(Frame& frame) {
     if (size.x <= 0.0f || size.y <= 0.0f) return;
 
     ImDrawList* dl = frame.drawList();
-    const float radius = frame.dp(m_radius);
+    const float radius = frame.dp(m_rounding);
     if (!ready) {
         if (!broken) return;
         skin().brokenImage(pos, {pos.x + size.x, pos.y + size.y}, radius);
@@ -346,8 +346,8 @@ const std::string& Image::source() const { return m_source; }
 void Image::setSource(std::string source) { m_source = std::move(source); }
 FillMode Image::fillMode() const { return m_fillMode; }
 void Image::setFillMode(FillMode fillMode) { m_fillMode = fillMode; }
-float Image::radius() const { return m_radius; }
-void Image::setRadius(float radius) { m_radius = radius; }
+float Image::rounding() const { return m_rounding; }
+void Image::setRounding(float rounding) { m_rounding = rounding; }
 const std::optional<Color>& Image::tint() const { return m_tint; }
 void Image::setTint(std::optional<Color> tint) { m_tint = tint; }
 bool Image::smooth() const { return m_smooth; }

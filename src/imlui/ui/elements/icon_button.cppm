@@ -18,7 +18,7 @@ export namespace imlui {
 
 /// A 40dp icon button. It is a toggle only when `checked` is present in the element table; a click then flips it.
 ///
-/// Props:   text = "" (positional; the icon when `icon` is unset), icon = unset, checkedIcon = unset,
+/// Props:   icon = "" (positional), checkedIcon = unset,
 ///          variant = "standard" ("filled", "tonal", "outlined"), checked = false, color = unset
 /// Raw:     menu (a Menu opened on click)
 /// Signals: onClicked(self)
@@ -30,10 +30,8 @@ public:
     void render(Frame& frame) override;
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] const std::string& text() const;
-    void setText(std::string text);
-    [[nodiscard]] const std::optional<std::string>& icon() const; ///< unset: `text` is the icon name
-    void setIcon(std::optional<std::string> icon);
+    [[nodiscard]] const std::string& icon() const; ///< the icon's name
+    void setIcon(std::string icon);
     [[nodiscard]] const std::optional<std::string>& checkedIcon() const; ///< the icon while checked
     void setCheckedIcon(std::optional<std::string> icon);
     [[nodiscard]] IconButtonVariant variant() const;
@@ -44,8 +42,7 @@ public:
     void setColor(std::optional<Color> color);
 
 private:
-    std::string m_text;
-    std::optional<std::string> m_icon;
+    std::string m_icon;
     std::optional<std::string> m_checkedIcon;
     IconButtonVariant m_variant = IconButtonVariant::Standard;
     bool m_checked = false;
@@ -60,13 +57,11 @@ namespace imlui {
 
 void IconButton::declare(TypeBuilder<IconButton>& type) {
     type.doc("A button that is an icon.\n"
-             "`IconButton { \"menu\" }` sets `text`, the icon name unless `icon` is set. With `checked` in the table "
+             "`IconButton { \"menu\" }` sets `icon`. With `checked` in the table "
              "(any value, even a binding that returns `nil`) it is a toggle: a click flips `checked` (two-way).\n"
              "Natural size: 48dp square in Material, 32dp in Fluent, one row in a terminal.")
-        .property("text", &IconButton::text, &IconButton::setText)
-        .doc("The icon name when `icon` isn't set. The positional value: `IconButton { \"menu\" }`.")
         .property("icon", &IconButton::icon, &IconButton::setIcon)
-        .doc("The icon's name; unset: `text`.")
+        .doc("The icon's name. The positional value: `IconButton { \"menu\" }`.")
         .property("checkedIcon", &IconButton::checkedIcon, &IconButton::setCheckedIcon)
         .doc("The icon while a toggle is checked; unset: the normal icon.")
         .property("variant", &IconButton::variant, &IconButton::setVariant)
@@ -76,7 +71,7 @@ void IconButton::declare(TypeBuilder<IconButton>& type) {
              "flips it.")
         .property("color", &IconButton::color, &IconButton::setColor)
         .doc("The icon tint; unset: the variant's.")
-        .defaultProperty("text")
+        .defaultProperty("icon")
         .signal<>("onClicked")
         .doc("Called when the button is clicked (after a toggle flipped `checked`).");
     type.rawProperty("menu", "Element|false", RawRead::ValueOnly)
@@ -87,8 +82,7 @@ void IconButton::render(Frame& frame) {
     // Presence, not value: `checked = function() return nil end` still makes a (unchecked) toggle.
     const bool checkable = frame.node().has("checked");
     const bool checked = m_checked;
-    std::string icon = m_icon.value_or(m_text);
-    if (checkable && checked && m_checkedIcon) icon = *m_checkedIcon;
+    const std::string& icon = checkable && checked && m_checkedIcon ? *m_checkedIcon : m_icon;
     const bool clicked = skin().iconButton("##ib", appIcon(icon), m_variant, checkable, checked, m_color);
     if (clicked) {
         if (checkable) {
@@ -102,10 +96,8 @@ void IconButton::render(Frame& frame) {
 
 std::optional<ImVec2> IconButton::intrinsicSize(const Frame&, float) { return skin().iconButtonSize(); }
 
-const std::string& IconButton::text() const { return m_text; }
-void IconButton::setText(std::string text) { m_text = std::move(text); }
-const std::optional<std::string>& IconButton::icon() const { return m_icon; }
-void IconButton::setIcon(std::optional<std::string> icon) { m_icon = std::move(icon); }
+const std::string& IconButton::icon() const { return m_icon; }
+void IconButton::setIcon(std::string icon) { m_icon = std::move(icon); }
 const std::optional<std::string>& IconButton::checkedIcon() const { return m_checkedIcon; }
 void IconButton::setCheckedIcon(std::optional<std::string> icon) { m_checkedIcon = std::move(icon); }
 IconButtonVariant IconButton::variant() const { return m_variant; }

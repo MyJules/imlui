@@ -15,7 +15,7 @@ export namespace imlui {
 
 /// One tab of a TabBar; a Tab outside a TabBar renders its content inline.
 ///
-/// Props:   title = "Tab", icon = "", align = "start" ("center", "end"; the content's, StackAlign)
+/// Props:   title = "Tab" (positional), icon = "", align = "start" ("center", "end"; the content's, StackAlign)
 /// Raw:     spacing, cull (the TabBar stacks the content with them and `align`)
 class Tab final : public Element, public StackAlign {
 public:
@@ -46,9 +46,10 @@ void Tab::declare(TypeBuilder<Tab>& type) {
     type.doc("One tab of a `TabBar`: its header and its content, stacked with `spacing` / `align`. "
              "`visible = false` hides the tab and its header; outside a `TabBar` it renders its content inline.")
         .property("title", &Tab::title, &Tab::setTitle)
-        .doc("The header's label, `\"Tab\"` by default.")
+        .doc("The header's label, `\"Tab\"` by default. The positional value: `Tab { \"General\" }`.")
         .property("icon", &Tab::icon, &Tab::setIcon)
-        .doc("The name of the header's icon; `\"\"` for none.");
+        .doc("The name of the header's icon; `\"\"` for none.")
+        .defaultProperty("title");
     stackProps(type);
 }
 

@@ -29,11 +29,10 @@ export namespace imlui {
 ///          dockable = true,
 ///          layoutName = unset (what a saved dock layout names the window by; unset: its title)
 /// Raw:     menuBar (a MenuBar), spacing, cull
-/// Signals: onClosed(self)
 /// Two-way: open (as BottomSheet's: a plain value, a bind(...), or a function binding the window hides under until it
-///          returned false and then true again)
+///          returned false and then true again; onOpenChanged(self, false) on a close, under a function binding too)
 ///
-/// It has a close button when the `open` prop exists (closing writes open = false, then emits onClosed). x, y,
+/// It has a close button when the `open` prop exists (closing writes open = false, emitting onOpenChanged). x, y,
 /// width and height (dp) apply when the window first appears; `autoResize` defaults to true when neither width
 /// nor height is set. An auto-resized window takes its content's size, at least width x height; a fill inside it
 /// is `width` wide (240dp when unset), never the window's current width, so the window shrinks back with its
@@ -126,8 +125,9 @@ void Window::declare(TypeBuilder<Window>& type) {
              "Each `Window` element is its own ImGui window: it keeps its position and size when the title changes.")
         .property("open", &Window::open, &Window::setOpen)
         .doc("Two-way. `false` hides the window. While the prop is present the window has a close button, which writes "
-             "`open = false` (then `onClosed`) to a plain value or a `bind(...)`. A function binding owns the value: "
-             "closing hides the window until the function has returned `false` and then `true` again.")
+             "`open = false` to a plain value or a `bind(...)`. A function binding owns the value: closing hides the "
+             "window until the function has returned `false` and then `true` again. Either way a close emits "
+             "`onOpenChanged(self, false)`.")
         .property("title", &Window::title, &Window::setTitle)
         .doc("The title bar's text, `\"Window\"` by default.")
         .property("x", &Window::x, &Window::setX)
@@ -162,8 +162,6 @@ void Window::declare(TypeBuilder<Window>& type) {
         .doc("What a saved `DockSpace` layout names the window by (in an area's `windows`, `selected`, "
              "`floating`): a stable identity, kept when the title changes. Unset: the `title`. App-wide: two "
              "windows with the same `layoutName` are reported.")
-        .signal<>("onClosed")
-        .doc("Called after the close button wrote `open = false`.")
         .rawProperty("menuBar", "Element|false")
         .doc("A `MenuBar { ... }` below the title bar.")
         .nonVisual();
@@ -287,11 +285,11 @@ void Window::render(Frame& frame) {
     lua::pop(node.state());
     if (function) {
         m_closedUnderBinding = true;
+        emit("onOpenChanged", false); // nothing is written, but the close is told as a write's would be
     } else {
         m_open = false;
-        notify("open"); // a plain value is replaced, a bind() writes through
+        notify("open"); // a plain value is replaced, a bind() writes through, onOpenChanged(false)
     }
-    emit("onClosed");
 }
 
 void Window::destroyed() { m_dockHook.reset(); }

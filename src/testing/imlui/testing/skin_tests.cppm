@@ -444,7 +444,7 @@ TextFieldOptions textFieldOptions(const Args& a, bool multiline, bool password) 
     o.leadingIcon = a.icon;
     o.trailingIcon = a.on ? a.icon : std::string_view{};
     o.supporting = a.on ? "Supporting text" : "";
-    o.field = {.required = a.on, .horizontal = a.on};
+    o.field = {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top};
     o.outlined = a.on;
     o.password = password;
     o.multiline = multiline;
@@ -459,7 +459,7 @@ DropdownOptions dropdownOptions(const Args& a) {
     o.label = visible(a.label);
     o.leadingIcon = a.icon;
     o.supporting = a.on ? "Supporting text" : "";
-    o.field = {.required = a.on, .horizontal = a.on};
+    o.field = {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top};
     o.outlined = a.on;
     o.width = a.width;
     return o;
@@ -578,10 +578,10 @@ std::vector<Control> controls() {
     out.push_back({"spinBox",
                    [](const Skin& s, Args& a) {
                        s.spinBox("##spin", &a.v.d, 0.0, 100.0, 1.0, a.on ? 2 : 0, visible(a.label), a.width, a.on,
-                                 {.required = a.on, .horizontal = a.on});
+                                 {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top});
                    },
                    [](const Skin& s, const Args& a) {
-                       return s.spinBoxSize(visible(a.label), a.width, a.on, {.required = a.on, .horizontal = a.on});
+                       return s.spinBoxSize(visible(a.label), a.width, a.on, {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top});
                    }});
     out.push_back({"dropdown",
                    [](const Skin& s, Args& a) {
@@ -679,8 +679,8 @@ std::vector<Control> controls() {
                        MenuItemOptions o;
                        o.label = visible(a.label);
                        o.icon = a.icon;
-                       o.shortcut = a.on ? "Ctrl+S" : "";
-                       o.subText = a.on ? "Second line" : "";
+                       o.keys = a.on ? "Ctrl+S" : "";
+                       o.supporting = a.on ? "Second line" : "";
                        o.reserveIcon = true;
                        o.checkable = a.on;
                        o.checked = a.on;
@@ -1236,8 +1236,8 @@ void Fixture::menusIn(bool /*dark*/) {
             MenuItemOptions o;
             o.label = i == 3 ? "" : "Item";
             o.icon = i == 1 || i == 2 ? icons[static_cast<std::size_t>(i)] : std::string_view{};
-            o.shortcut = i == 1 ? "Ctrl+N" : "";
-            o.subText = i == 2 ? "Sub text" : "";
+            o.keys = i == 1 ? "Ctrl+N" : "";
+            o.supporting = i == 2 ? "Sub text" : "";
             o.checkable = i == 0;
             o.checked = i == 0;
             o.selected = i == 1;
@@ -2059,10 +2059,10 @@ constexpr std::string_view switchPage = R"(
         TitleBar { id = "k_TitleBar", Text { "Title" } },
         TopAppBar { id = "k_TopAppBar", title = "Bar" },
         Column { id = "k_Column", spacing = 8,
-            Row { id = "k_Row", Text { id = "k_Text", "Text" }, Label { id = "k_Label", text = "Label" },
-                  Icon { id = "k_Icon", name = "home" }, Link { id = "k_Link", text = "Link" }, Spacer { id = "k_Spacer" },
-                  Rectangle { id = "k_Rectangle", width = 20, height = 20 }, Separator { id = "k_Separator" } },
-            Divider { id = "k_Divider" }, Row { Text { "a" }, Divider { vertical = true }, Text { "b" } },
+            Row { id = "k_Row", Text { id = "k_Text", "Text" },
+                  Icon { id = "k_Icon", "home" }, Link { id = "k_Link", text = "Link" }, Spacer { id = "k_Spacer" },
+                  Rectangle { id = "k_Rectangle", width = 20, height = 20 }, Divider { "Label" } },
+            Divider { id = "k_Divider" }, Row { Text { "a" }, Divider { orientation = "vertical" }, Text { "b" } },
             Row { Button { id = "k_Button", text = "Button" }, IconButton { id = "k_IconButton", icon = "add" },
                   Checkbox { id = "k_Checkbox", text = "Check" }, Switch { id = "k_Switch", text = "Switch" },
                   RadioGroup { id = "k_RadioGroup", model = { "a", "b" } }, RadioButton { id = "k_RadioButton", text = "r" },
@@ -2075,7 +2075,7 @@ constexpr std::string_view switchPage = R"(
                   BusyIndicator { id = "k_BusyIndicator" }, Timer { id = "k_Timer", interval = 1000, running = true },
                   Shortcut { id = "k_Shortcut", keys = "F5", hint = "Reload", onActivated = function() end } },
             Grid { id = "k_Grid", columns = 3, Card { id = "k_Card", width = 60, height = 30 },
-                   Box { id = "k_Box", width = 60, height = 30 }, Item { id = "k_Item", Text { "item" } } },
+                   Box { id = "k_Box", width = 60, height = 30 } },
             ScrollView { id = "k_ScrollView", height = 60, Column { height = 200, Text { "scrolled" } } },
             ListView { id = "k_ListView", height = 80, model = { 1, 2, 3 }, key = function(n) return n end,
                        delegate = function(n) return ListItem { text = tostring(n), supportingText = "row" } end },

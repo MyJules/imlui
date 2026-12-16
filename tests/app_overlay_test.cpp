@@ -63,7 +63,7 @@ TEST_P(AppOverlayTest, ShowsOverTheAppsDialogAndGivesTheFocusBack) {
     run(R"(
         s = state { a = true, b = false }
         root = Column {
-            Dialog { title = "App", open = bind(s, "a"), onClosed = function() log = log .. "closed " end,
+            Dialog { title = "App", open = bind(s, "a"), onOpenChanged = function() log = log .. "closed " end,
                      Button { "First" },
                      Button { "Pick", id = "pick", onClicked = function() log = log .. "pick "; showOver() end } },
             Dialog { title = "Sibling", open = bind(s, "b"), Text { id = "sibling", "Later" } } })");

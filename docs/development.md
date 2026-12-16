@@ -232,7 +232,7 @@ conventions they share, and new built-ins follow them:
    round, every prop a `| Prop |` table of a type's section lists must be one the type registers (the common props
    and the Lua-side containers' props aside).
 3. **Register it** in `registerBuiltinTypes` (`builtin.cppm`) under its family comment, aliases on the next line
-   (`registerType<Column>("Column")`, then `("Item")`: Lua sees separate types).
+   (`registerType<Section>("Section")`, then `("Expander")`: Lua sees separate types).
 4. **Two-way props**: set the member, `notify("prop")`, then `emit(...)`. `notify` writes the value back and emits
    `on<Prop>Changed`; don't also `emit` a declared signal of that same name (`onTextChanged` for `text`), or the
    handler runs twice.
@@ -240,8 +240,10 @@ conventions they share, and new built-ins follow them:
    checkable", a `__children` function, the `rows` table, a painter callback). Declared `std::optional<T>`
    properties distinguish "unset" from a value. Props that only the renderer reads (`visible`, `enabled`,
    `tooltip`, `id`) need nothing.
-6. **Subclasses**: `TextArea::declare(TypeBuilder<TextArea>& type)` calls `type.extends<TextField>()`, then adds
-   its own members. A subclass without its own `declare` doesn't compile.
+6. **Subclasses**: `TextArea::declare(TypeBuilder<TextArea>& type)` calls `type.extends<TextField>(...)`, then adds
+   its own members. `extends<Base>()` declares the base's members with `Base::declare`; given another function of the
+   base's (`extends<TextField>(&TextField::declareShared)`), only the members that one declares, for a subclass that
+   doesn't take the base's members that mean nothing on it (a `TextArea`'s Enter types a new line: no `onAccepted`). A subclass without its own `declare` doesn't compile.
 7. **Shared state between elements** goes through a small module of its own, like `imlui.ui.navigation_scope`
    (`NavigationScope`: the navigation containers tell `NavigationItem` which style to draw in).
 8. **Test it** with the harness (`tests/elements_<family>_test.cpp`) and **compare it in an app** built against your checkout
@@ -584,7 +586,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   icon pack imlui ships, Material first and so the default design ([Add-on skins](architecture.md#add-on-skins)): the
   Fluent tests and the leak suite's design churn always have `"fluent"`. The skin test kit's program,
   `imlui_skin_tests`, names `material fluent flat` ([The skin test kit](#the-skin-test-kit)).
-  `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
+  `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.designs()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
   Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik, Noto Sans or Fluent
   icons in its files, every control icon from the pack `material`. A third, `imlui_fluent_only_tests`

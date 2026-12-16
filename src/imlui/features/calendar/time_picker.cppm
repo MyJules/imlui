@@ -18,8 +18,8 @@ export namespace imlui {
 /// A field that shows a time of day, typed in or picked in the popup it opens.
 ///
 /// Props:   time = "", min = "", max = "", seconds = false, minuteStep = unset, label = "", placeholderText = unset,
-///          supportingText = "", variant = "filled" ("outlined"), error = false, required = false, horizontal = false,
-///          clearable = false, editable = true, locale = unset
+///          supportingText = "", variant = "filled" ("outlined"), error = false, required = false,
+///          labelPosition = "top" ("side"), clearable = false, editable = true, locale = unset
 /// Raw:     width
 /// Signals: onTimeChanged(self, time), onRejected(self, text)
 /// Two-way: time

@@ -112,7 +112,7 @@ the design changes is data the theme layer reads.
    `imlui_set_skins`), so the binary and the packed files don't grow with every skin added. The choice is explicit,
    Material included: a program registers only the skins it names, the first being its default design, and one that
    names none is a configure error. An app's or a third party's skin target plugs in the same way
-   (`imlui_add_skin`), and scripts list the skins with `skins()` ([Add-on skins](architecture.md#add-on-skins)).
+   (`imlui_add_skin`), and scripts list the skins with `designs()` ([Add-on skins](architecture.md#add-on-skins)).
 8. **Icon packs as add-ons.** *Done* ([changelog](changelog.md)): every icon font is a pack of its own
    (`imlui::icons_material`, `imlui::icons_fluent`, `imlui_add_icon_pack` for others) that a program links with its
    skins (each skin names its pack) or with `ICONS`; a Fluent-only app carries no Material Icons. Names are each
@@ -132,8 +132,8 @@ the design changes is data the theme layer reads.
 10. **Designs defined from Lua as data.** *Done* ([changelog](changelog.md)): `registerDesign(name, { base = ..., ... })`
    registers a design from a script, a snapshot of its base design (C++ or Lua) with the seed, colors (both modes and
    per mode), ImGui colors, tokens, shape, spacing, type ramp, fonts, icon aliases, style and default mode it changes,
-   drawn by its base's skin. A theme naming it starts from it and its own values win; `designs()` lists the designs,
-   `skins()` still the skins; the script owns its designs (a reload clears and, failing, restores them); the skin test
+   drawn by its base's skin. A theme naming it starts from it and its own values win; `designs()` lists the designs
+   and the skins (no `base`); the script owns its designs (a reload clears and, failing, restores them); the skin test
    kit tests Lua designs too (`DESIGNS`) ([Designs from Lua](theming.md#designs-from-lua)).
 11. **Skins declare their own tokens.** *Done* ([changelog](changelog.md)): a skin declares the tokens it reads beyond
    the shared ones as data (`TokenSchema` on its `Design`: names, kinds, ranges or choices, docs, defaults per theme),
@@ -162,8 +162,6 @@ items below. Groups 1 to 4 are done ([changelog](changelog.md)), and most of gro
    - ScrollView's overlay thumb and pull-to-refresh indicator draw on the foreground list, over dialogs and menus;
      `contentX` / `contentY` stay at the old scale after a DPI change; a view whose content fits still reports to the
      TopAppBar's scroll link.
-   - Dialog under a function-bound `open` reopens after Escape and emits `onClosed` again (BottomSheet and the modal
-     drawer stay closed until the binding goes false).
    - Fluent's `tabsSize()` gives an empty TabBar about 44 dp (Material's gives none).
 3. **Lua and hot reload.**
    - `native.shortcutPressed` passes any integer to `ImGui::Shortcut`: `nil` or `5` asserts, and the assert aborts.
@@ -237,7 +235,7 @@ Three findings, in the order the work goes:
 
    *Decided*: features are explicit like skins (an app gets only the `FEATURES` it names; none named, the core
    alone); the first round moves notifications (the pilot), calendar and pickers, docking, Table and tree, file
-   dialogs, charts, markdown and the color picker; scripts see the linked ones with `features()` (like `skins()`), and
+   dialogs, charts, markdown and the color picker; scripts see the linked ones with `features()` (like `designs()`), and
    calling an unlinked one raises an error naming the feature and the `FEATURES` line; a feature's tests run under
    every skin linked with it. Order: the mechanism, its tests and notifications first; the elements move once step 1
    has landed (both touch every element's registration); audio last.

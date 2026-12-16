@@ -225,12 +225,12 @@ instance at their first render.) See [Registering C++ types](extending.md).
 
 ### `types() -> { name, ... }`
 
-The registered element type names, sorted: every built-in (`Button`, `Column`, ..., aliases such as `Item` and
-`Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
+The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`
+included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
-Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
+Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Row`, `Box`,
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
-`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
+`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Icon`, `Image`, `Link`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
@@ -257,8 +257,8 @@ their metatables, and enums are passed as their names (`quality = "high"`). See
 ### Signals
 
 Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicked(self)`,
-`onToggled(self, checked)`, `onMoved(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
-`onActivated(self, index, text)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
+`onCheckedChanged(self, checked)`, `onReleased(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
+`onCurrentIndexChanged(self, index)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
 Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
@@ -291,7 +291,7 @@ stop() -- that listener no longer runs
 ```
 
 In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions) type the listener like the handler:
-`connect(slider, "onMoved", function(self, value) ... end)` gets `self: Slider` and `value: number`.
+`connect(slider, "onReleased", function(self, value) ... end)` gets `self: Slider` and `value: number`.
 
 - **Order.** The handler field (`onClicked = ...`) first, then the listeners in connect order.
 - **During a dispatch.** A listener may disconnect itself or others: a disconnected one that hasn't run yet doesn't.
@@ -386,11 +386,11 @@ ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on ever
 ```
 
 - **What is kept.** A `ScrollView`'s scroll position, a `ListView`'s (its first item in view and how far past it the
-  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state and a
-  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other built-in
-  elements keep nothing (an app's C++ element that implements `saveUiState` keeps its state with
-  `keepUiState = true`), and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
-  `persist`.
+  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state (written back
+  to `expanded`) and a `TabBar`'s selected tab (written back to `currentIndex`), each written back as the user's
+  change is, with its change signal. Nothing else: other built-in elements keep nothing (an app's C++ element that
+  implements `saveUiState` keeps its state with `keepUiState = true`), and docked `Window`s keep their places through
+  their `DockSpace`'s own `layout` and `persist`.
 - **An `id` is needed.** Without one the element starts fresh: there's nothing to match it by. `keepUiState = false`
   opts an element out; the prop is read when the element is built.
 - **Matching.** The new element takes the state of the old one with the same `id` in the same place: the same
@@ -778,11 +778,11 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 - `list:positionViewAtIndex(index, mode)` scrolls item `index` (1-based, clamped to the model) to `"beginning"`
   (default), `"center"`, `"end"` or `"contain"` (the least scroll that shows it), also an item whose delegate was
   never built: it scrolls by the known heights and corrects over the next frames as the items there are measured.
-  `list:positionViewAtBeginning()`, `list:positionViewAtEnd()`. They work before the first render.
+  `list:scrollToBottom()` reaches the end the same way. They work before the first render.
 - `list.firstVisibleIndex` (read-only) is the first item in view, with `onFirstVisibleIndexChanged(self, index)`.
 - By position, like any `ScrollView` (see [Scrolling a ScrollView from a script](elements.md#scrolling-a-scrollview-from-a-script)):
   the two-way `contentX` / `contentY` (dp; `bind(s, "y")` follows the scroll, setting it scrolls there),
-  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`, `view:scrollToBottom()`; clamped to the range,
+  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`; clamped to the range,
   they stop a fling, and the last of them and `positionViewAtIndex` wins.
 - Without `delegate`, `followBottom` and `positionViewAtIndex` work on its own children (the visible ones, an inline
   container's spliced in, counted from 1); `firstVisibleIndex` stays 0.
@@ -790,7 +790,7 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 ```lua
 ListView { id = "chat", height = 400, followBottom = true, model = backend.messages,
     delegate = function(m) return ListItem { m.text, supportingText = m.author } end }
-Button { "Oldest", onClicked = function() chat:positionViewAtBeginning() end }
+Button { "Oldest", onClicked = function() chat:scrollToTop() end }
 Button { "Unread", onClicked = function() chat:positionViewAtIndex(s.firstUnread, "center") end }
 ```
 
@@ -908,7 +908,7 @@ a class: it is reported (`Responsive: a size class takes an element, false or a 
 nothing; read the state in a function instead.
 
 ```lua
-Row { align = "top", spacing = 0,
+Row { align = "start", spacing = 0,
     Responsive {
         compact = false,                                     -- no side navigation on phones
         medium = NavigationRail { header = menuButton, destinations },
@@ -1165,7 +1165,7 @@ Button { "Stop", onClick = function() music:stop(0.5) end }
 
 -- A sound as an element: its props follow it (and refresh themselves while it plays), so bindings just work.
 local player = AudioPlayer { "music/track.ogg" }
-Slider { value = bind(player, "position"), to = bind(player, "duration") }  -- a seek bar
+Slider { value = bind(player, "position"), max = bind(player, "duration") }  -- a seek bar
 AudioPlayer { "podcast/episode.mp3", controls = true }                    -- or its own transport
 
 audio.volume = 0.8                      -- everything
@@ -1685,7 +1685,7 @@ prop the table doesn't name. The easings (`Easing` in the editor definitions): `
 new value while it moves bends its curve and keeps its progress; for a value that changes all the time a spring suits
 better. `spring = false` makes an entry a tween whatever else it says. Animatable: the visual props, `width`/`height`
 between fixed sizes, and a type's float, double and color props (a theme switch makes colors jump), except those an in-between value means nothing for (a
-`Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
+`Slider`'s `min`/`max`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
 widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
 eased value. Details and limits: [Transitions](elements.md#transitions).
 
@@ -1843,7 +1843,7 @@ ApplicationWindow {
 A slider works too:
 
 ```lua
-Slider { value = bind(zoom, setZoom), from = 0.5, to = 2, stepSize = 0.1 }
+Slider { value = bind(zoom, setZoom), min = 0.5, max = 2, stepSize = 0.1 }
 ```
 
 Applying the zoom on release instead avoids a jump: zooming moves the slider under the mouse while
@@ -1952,8 +1952,7 @@ Script errors are logged at error level automatically.
 | `isDark() -> bool` | Whether the current theme is dark. |
 | `isHighContrast() -> bool` | Whether the current theme is a [high-contrast](theming.md#high-contrast) one: the app's own colors should be roles then. |
 | `isReducedMotion() -> bool` | Whether the UI moves [without animations](theming.md#reduced-motion): what the app draws by the clock should hold still then. |
-| `features() -> { name, ... }` | The optional features this program links ([Optional features](#optional-features)). |
-| `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts, besides the designs registered from Lua (`designs()` lists both). The skins the app's build chose (`SKINS`: `"material"`, `"fluent"`, see [Designs](theming.md#designs)) and those it registered in C++, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
+| `features() -> { name, ... }` | See [Optional features](#optional-features). |
 | `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` in an app built with `SKINS material fluent`, `{ "fluent" }` in one built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
 | `hasIcon(name) -> boolean` | Whether icon `name` draws: a plain name (`"home"`, looked up in the theme's `icons` map as an app's names are, then in the design's pack, then in the others, each by its own names) or a qualified one (`"fluent:dismiss"`, that pack's own glyph only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
@@ -1999,7 +1998,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.isHighContrast() -> bool`, `native.isReducedMotion() -> bool` | Back `isHighContrast()` and `isReducedMotion()`. |
 | `native.refreshDefaultTheme()` | **Native only.** Makes the theme of a script that sets none again, for the OS's contrast now (`ui.__systemColors`). |
-| `native.skins() -> { name, ... }` | Backs `skins()`. |
 | `native.features() -> { name, ... }` | Backs `features()`. |
 | `native.registerDesign(name, t, script?, source?) -> true \| false, error` | Backs `registerDesign()`: registers the design, or returns false and the error of a call that registers nothing (`registerDesign()` raises it). `script`: the full resource name relative font names resolve against; `source`: the registering script, what `designs()` reports (nil: not known). A `name` that isn't a string raises. |
 | `native.designs() -> { ... }` | Backs `designs()`. |

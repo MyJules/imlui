@@ -44,7 +44,7 @@ TEST(MaterialOnlyTest, LinksMaterialAlone) {
 }
 
 // `theme { design = "fluent" }` is an unknown design, reported with the designs there are (Material alone), and the
-// theme keeps the default, Material. ui.skins() lists Material alone.
+// theme keeps the default, Material. ui.designs() lists Material alone.
 TEST(MaterialOnlyTest, AFluentThemeIsAnUnknownDesign) {
     imlui::testing::HeadlessFrame h;
     luaui::clearErrors();
@@ -56,8 +56,8 @@ TEST(MaterialOnlyTest, AFluentThemeIsAnUnknownDesign) {
     EXPECT_NE(luaui::errors()[0].find("using 'material'"), std::string::npos) << luaui::errors()[0];
     EXPECT_EQ(skin().name(), "material");
     EXPECT_EQ(h.run(R"(
-        local names = ui.skins()
-        assert(#names == 1 and names[1] == "material", table.concat(names, ", "))
+        local list = ui.designs()
+        assert(#list == 1 and list[1].name == "material" and list[1].base == nil)
     )"),
               "");
     luaui::clearErrors();

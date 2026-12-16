@@ -645,12 +645,12 @@ TEST_F(LuaAudioTest, SettingThePositionSeeks) {
 
 TEST_F(LuaAudioTest, ASliderBoundToThePlayerIsASeekBar) {
     run(R"(p = AudioPlayer { "tone.wav" }
-           s = Slider { id = "s", value = bind(p, "position"), to = bind(p, "duration") }
+           s = Slider { id = "s", value = bind(p, "position"), max = bind(p, "duration") }
            root = Column { p, Last { id = "last", s } })");
     const auto slider = [&] { return m_h.instance<Slider>("s"); };
     frames(2);
     ASSERT_NE(slider(), nullptr);
-    EXPECT_NEAR(slider()->to(), 0.25, 0.01);
+    EXPECT_NEAR(slider()->max(), 0.25, 0.01);
     EXPECT_EQ(slider()->value(), 0.0);
     run("p:play()");
     frames(1);

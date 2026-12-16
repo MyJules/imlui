@@ -252,7 +252,7 @@ TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
             a = Spot {{}}
             root = Column {{ spacing = 0, a,
                 TabBar {{ variant = "{}", width = 400, currentIndex = bind(s, "tab"),
-                          onCurrentChanged = function(self, i) changed = i end,
+                          onCurrentIndexChanged = function(self, i) changed = i end,
                           Tab {{ title = "One" }}, Tab {{ title = "Two", icon = "home" }} }} }})",
                         variant));
         frames(2);
@@ -326,7 +326,7 @@ TEST_F(FluentNavigationTest, ModalDrawerOpensAndClosesOnEscapeAndTheSmoke) {
         content = Spot {}
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = bind(s, "open"), width = 300,
-                                    onClosed = function() closed = closed + 1 end,
+                                    onOpenChanged = function() closed = closed + 1 end,
                                     content, NavigationItem { icon = "home", "Home" } } })");
     frames(3);
     EXPECT_EQ(spot("content").renders(), 0);

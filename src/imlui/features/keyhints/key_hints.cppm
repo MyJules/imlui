@@ -22,7 +22,9 @@ import imlui.runtime.frame_request;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
+import imlui.types.props;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 import imlui.ui.shortcuts;
 
 export namespace imlui {
@@ -33,8 +35,6 @@ export namespace imlui {
 /// Raw:     model (a list, or a binding that returns one), width, height
 class KeyHints final : public Element {
 public:
-    /// One hint per line, side by side, or one per row.
-    enum class Orientation { Horizontal, Vertical };
     /// Whose Shortcuts: the top layer of keys (what works now), or the layer the KeyHints renders in.
     enum class Layer { Top, Own };
 
@@ -51,6 +51,7 @@ public:
     /// widest row, a row per hint. None for a fill height.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
+    /// Horizontal: the hints side by side on one line; vertical: one per row.
     [[nodiscard]] Orientation orientation() const;
     void setOrientation(Orientation orientation);
     [[nodiscard]] Layer layer() const;
@@ -70,16 +71,6 @@ private:
 };
 
 } // namespace imlui
-
-template <>
-struct imlui::EnumNames<imlui::KeyHints::Orientation> {
-    static constexpr std::string_view name = "KeyHintsOrientation";
-    static constexpr std::string_view doc = "How a KeyHints lays out its hints.";
-    static constexpr std::pair<imlui::KeyHints::Orientation, std::string_view> values[] = {
-        {imlui::KeyHints::Orientation::Horizontal, "horizontal"},
-        {imlui::KeyHints::Orientation::Vertical, "vertical"},
-    };
-};
 
 template <>
 struct imlui::EnumNames<imlui::KeyHints::Layer> {
@@ -111,7 +102,7 @@ HintKey writtenLabel(std::string text) {
     return {.label = std::move(text), .parts = std::move(parts)};
 }
 
-/// The model's entries, from the table on top of the stack: { key, hint, description, run } each, those with a hint.
+/// The model's entries, from the table on top of the stack: { key, hint, description, onActivated } each, those with a hint.
 std::vector<HintEntry> modelEntries(lua::State* state, const KeyLabelOptions& options) {
     std::vector<HintEntry> out;
     const int t = lua::gettop(state);
@@ -119,7 +110,7 @@ std::vector<HintEntry> modelEntries(lua::State* state, const KeyLabelOptions& op
     for (lua::Integer i = 1; i <= n; ++i) {
         const lua::StackGuard guard{state};
         if (lua::rawgeti(state, t, i) != lua::Type::Table) {
-            luaui::reportError(std::format("KeyHints.model[{}]: a table {{ key, hint, run }} expected", i));
+            luaui::reportError(std::format("KeyHints.model[{}]: a table {{ key, hint, onActivated }} expected", i));
             continue;
         }
         const int e = lua::gettop(state);
@@ -254,13 +245,13 @@ void KeyHints::declare(TypeBuilder<KeyHints>& type) {
              "shows an open dialog's), and those with `scope = \"app\"`. `\"own\"`: those of the layer it renders "
              "in (a dialog's footer shows the dialog's).")
         .rawProperty("model", "KeyHint[]")
-        .doc("Instead of the Shortcuts: a list `{ { key = \"Ctrl+S\", hint = \"save\", run = fn }, ... }`, or a "
+        .doc("Instead of the Shortcuts: a list `{ { key = \"Ctrl+S\", hint = \"save\", onActivated = fn }, ... }`, or a "
              "function returning one (read every frame). `key` is a chord written as a Shortcut's (shown as the user "
              "presses it), or else a label shown as written (`\"↑↓\"`); `description` is the vertical text. A "
-             "click calls `run`, else presses `key`.");
+             "click calls `onActivated`, else presses `key`.");
 }
 
-KeyHints::Orientation KeyHints::orientation() const { return m_orientation; }
+Orientation KeyHints::orientation() const { return m_orientation; }
 void KeyHints::setOrientation(Orientation orientation) { m_orientation = orientation; }
 KeyHints::Layer KeyHints::layer() const { return m_layer; }
 void KeyHints::setLayer(Layer layer) { m_layer = layer; }
@@ -272,7 +263,7 @@ std::vector<HintEntry> KeyHints::entries(const Frame& frame) const {
     const lua::Type model = node.push("model");
     if (model == lua::Type::Table) return keyhints::orderAndMerge(modelEntries(node.state(), options));
     lua::pop(node.state(), 1);
-    if (model != lua::Type::Nil) luaui::reportError("KeyHints.model: a list of { key, hint, run } expected");
+    if (model != lua::Type::Nil) luaui::reportError("KeyHints.model: a list of { key, hint, onActivated } expected");
     if (m_layer == Layer::Own) {
         const auto list = shortcuts::ofLayerOf(objectId());
         return keyhints::orderAndMerge(list ? shortcutEntries(*list, options) : std::vector<HintEntry>{});
@@ -285,7 +276,7 @@ void KeyHints::act(const HintEntry& e, const Frame& frame, int model) const {
     if (e.modelIndex > 0 && model != 0) {
         const lua::StackGuard guard{state};
         if (lua::rawgeti(state, model, e.modelIndex) == lua::Type::Table &&
-            lua::rawgetfield(state, -1, "run") == lua::Type::Function) {
+            lua::rawgetfield(state, -1, "onActivated") == lua::Type::Function) {
             (void)luaui::safeCall(state, 0, 0);
             requestFrame();
             return;

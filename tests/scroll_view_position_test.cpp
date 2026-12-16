@@ -303,14 +303,14 @@ TEST_F(ScrollPositionTest, NoHorizontalScrollbarWhileTheRoomShrinks) {
 
 // Elements that fill the width inside a ScrollView keep its content within the view: no horizontal scrollbar, at any
 // padding, directly in the view or in a filling Column, under either design, also once the view got narrower and a
-// vertical scrollbar appeared. (A labeled Separator didn't: ImGui's SeparatorText reaches the window's work rect, which
+// vertical scrollbar appeared. (A labeled Divider didn't: ImGui's SeparatorText reaches the window's work rect, which
 // a window that may scroll sideways keeps as wide as last frame's content, so content once that wide stayed so.)
 TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
     const std::array<std::string_view, 16> elements{
-        R"(Separator { "A" })",
-        R"(Separator { "Advanced settings" })",
-        R"(Separator {})",
+        R"(Divider { "A" })",
+        R"(Divider { "Advanced settings" })",
         R"(Divider {})",
+        R"(Divider { orientation = "horizontal" })",
         R"(Divider { inset = 16, insetEnd = 16 })",
         R"(ProgressBar { value = 0.5 })",
         R"(Slider { value = 0.5 })",

@@ -317,7 +317,7 @@ TEST_F(FluentMotionTest, SurfaceExitMotion) {
     EXPECT_FLOAT_EQ(drawn(true).first, 0.0f);
 }
 
-// A Dialog leaves as v9's DialogSurfaceMotion: `open = false` is written back and onClosed runs at once, then it fades
+// A Dialog leaves as v9's DialogSurfaceMotion: `open = false` is written back (onOpenChanged) at once, then it fades
 // and shrinks out over durationGentle, drawn but inert (its actions take no click), its backdrop fading with it; then
 // it is gone. Opened again while it leaves, it comes back from where it was.
 TEST_F(FluentMotionTest, DialogExitsAtV9sDuration) {
@@ -325,7 +325,7 @@ TEST_F(FluentMotionTest, DialogExitsAtV9sDuration) {
         s = state { open = true }
         closed, clicks = 0, 0
         root = Column { Dialog { title = "Leaving", open = bind(s, "open"),
-                                 onClosed = function() closed = closed + 1 end, Text { "Body" },
+                                 onOpenChanged = function() closed = closed + 1 end, Text { "Body" },
                                  actions = { Button { "OK", onClicked = function() clicks = clicks + 1 end } } } })");
     m_h.renderFrames("root", 30);
     const ImGuiWindow* dlg = activeWindow("Leaving");

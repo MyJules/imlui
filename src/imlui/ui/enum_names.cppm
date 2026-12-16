@@ -5,9 +5,6 @@
 // (ListView::Position) has its EnumNames there. An enum several elements share that has no lower home is declared
 // here too (FieldVariant).
 //
-// Each `values` lists the canonical names first; an alias (an older or alternative spelling) after them reads as
-// the same value, and the value reads back as the canonical name.
-//
 // The groups are in delimited sections, so they are written in parallel without touching each other's lines:
 // (A) controls, (B) inputs, text and data, (C) layout and theme. Add a group's lines just above its "end" marker.
 export module imlui.ui.enum_names;
@@ -158,6 +155,17 @@ struct imlui::EnumNames<imlui::FieldVariant> {
     };
 };
 
+// -- TextField, TextArea, ComboBox, SpinBox, ColorPicker, DatePicker, TimePicker (imlui.controls)
+template <>
+struct imlui::EnumNames<imlui::LabelPosition> {
+    static constexpr std::string_view name = "LabelPosition";
+    static constexpr std::string_view doc = "Where a field's label goes: above it, or at its side.";
+    static constexpr std::pair<imlui::LabelPosition, std::string_view> values[] = {
+        {imlui::LabelPosition::Top, "top"},
+        {imlui::LabelPosition::Side, "side"},
+    };
+};
+
 // -- Image
 template <>
 struct imlui::EnumNames<imlui::FillMode> {
@@ -238,6 +246,15 @@ struct imlui::EnumNames<imlui::Align> {
         {imlui::Align::Start, "start"}, {imlui::Align::Center, "center"}, {imlui::Align::End, "end"}};
 };
 
+// -- the direction of RadioGroup, Divider and KeyHints (`orientation`)
+template <>
+struct imlui::EnumNames<imlui::Orientation> {
+    static constexpr std::string_view name = "Orientation";
+    static constexpr std::string_view doc = "The direction a layout runs in.";
+    static constexpr std::pair<imlui::Orientation, std::string_view> values[] = {
+        {imlui::Orientation::Horizontal, "horizontal"}, {imlui::Orientation::Vertical, "vertical"}};
+};
+
 // -- the theme's `preset`
 template <>
 struct imlui::EnumNames<imlui::ThemePreset> {
@@ -249,10 +266,6 @@ struct imlui::EnumNames<imlui::ThemePreset> {
         {imlui::ThemePreset::ImguiDark, "imgui-dark"},
         {imlui::ThemePreset::ImguiLight, "imgui-light"},
         {imlui::ThemePreset::ImguiClassic, "imgui-classic"},
-    };
-    /// The preset's name before the designs were add-ons, still read.
-    static constexpr std::pair<imlui::ThemePreset, std::string_view> aliases[] = {
-        {imlui::ThemePreset::Design, "material"},
     };
 };
 

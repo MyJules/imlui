@@ -80,8 +80,8 @@ TEST_P(KeyboardNavTest, FocusedSliderStepsWithKeys) {
     run(R"(
         s, clicks = state { v = 5, w = 0.5 }, 0
         root = Column {
-            Slider { value = bind(s, "v"), from = 0, to = 100, stepSize = 1, width = 300 },
-            Slider { value = bind(s, "w"), from = 0, to = 1, width = 300 },
+            Slider { value = bind(s, "v"), min = 0, max = 100, stepSize = 1, width = 300 },
+            Slider { value = bind(s, "w"), min = 0, max = 1, width = 300 },
             Button { "After", onClicked = function() clicks = clicks + 1 end } })");
     m_h.renderFrames("root", 2);
     press("Tab");
@@ -119,7 +119,7 @@ TEST_P(KeyboardNavTest, DisabledSliderIgnoresKeys) {
         s = state { v = 5 }
         root = Column {
             Button { "Before" },
-            Slider { value = bind(s, "v"), from = 0, to = 10, stepSize = 1, enabled = false } })");
+            Slider { value = bind(s, "v"), min = 0, max = 10, stepSize = 1, enabled = false } })");
     m_h.renderFrames("root", 2);
     press("Tab");
     press("Tab");

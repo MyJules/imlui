@@ -636,17 +636,17 @@ TEST_F(TransitionTest, NonAnimatablePropertiesDontEase) {
         root = Column {
             Probe { id = "p", step = 1, count = 0, value = 0, transition = { default = 500 } },
             Probe { id = "q", step = 1, transition = { step = 200, count = 300 } },
-            Slider { id = "slider", from = 0, to = 10, value = 5, transition = { default = 500 } } })");
+            Slider { id = "slider", min = 0, max = 10, value = 5, transition = { default = 500 } } })");
     frames(2);
-    run("p.step = 5; p.value = 10; q.step = 7; slider.to = 100; slider.from = 2");
+    run("p.step = 5; p.value = 10; q.step = 7; slider.max = 100; slider.min = 2");
     frames(3);
     EXPECT_EQ(probe().step(), 5.0);
     EXPECT_GT(probe().rendered, 0.0); // `value` does ease
     EXPECT_LT(probe().rendered, 10.0);
     EXPECT_EQ(probe("q").step(), 7.0);
     ASSERT_NE(m_h.instance<Slider>("slider"), nullptr);
-    EXPECT_EQ(m_h.instance<Slider>("slider")->to(), 100.0);
-    EXPECT_EQ(m_h.instance<Slider>("slider")->from(), 2.0);
+    EXPECT_EQ(m_h.instance<Slider>("slider")->max(), 100.0);
+    EXPECT_EQ(m_h.instance<Slider>("slider")->min(), 2.0);
     frames(5);
     std::vector<std::string> errors = luaui::errors();
     ASSERT_EQ(errors.size(), 2u);

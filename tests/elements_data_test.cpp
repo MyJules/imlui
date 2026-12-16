@@ -106,13 +106,13 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
         s = state { values = { 1, 2.5, 3 } }
         root = Probe { Plot { id = "plain" },
                        Plot { id = "set", values = function() return s.values end, kind = "bars", fill = false,
-                              label = "Label", color = "#FF0000", max = 10, height = 120 } })");
+                              title = "Label", color = "#FF0000", max = 10, height = 120 } })");
     frames();
     Plot* plain = m_h.instance<Plot>("plain");
     EXPECT_TRUE(plain->values().empty());
     EXPECT_EQ(plain->kind(), Plot::Kind::Lines);
     EXPECT_TRUE(plain->fill());
-    EXPECT_FALSE(plain->title().has_value());
+    EXPECT_EQ(plain->title(), "");
     EXPECT_FALSE(plain->color().has_value());
     EXPECT_FALSE(plain->min().has_value());
     EXPECT_FALSE(plain->max().has_value());
@@ -120,7 +120,7 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
     EXPECT_EQ(set->values(), (std::vector<float>{1.0f, 2.5f, 3.0f}));
     EXPECT_EQ(set->kind(), Plot::Kind::Bars);
     EXPECT_FALSE(set->fill());
-    EXPECT_EQ(set->label(), "Label");
+    EXPECT_EQ(set->title(), "Label");
     ASSERT_TRUE(set->color().has_value());
     EXPECT_EQ(toHex(*set->color()), "#FF0000");
     EXPECT_FALSE(set->min().has_value());
@@ -128,13 +128,17 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
     EXPECT_NEAR(probeSize().y, 120.0f, 1.0f);
     run(R"(set.title = "Title"; s.values = { 4 })");
     frames();
-    EXPECT_EQ(set->title(), std::optional<std::string>{"Title"});
+    EXPECT_EQ(set->title(), "Title");
     EXPECT_EQ(set->values(), (std::vector<float>{4.0f}));
-    // "histogram" is another name of bars; Lua reads back what it wrote.
-    run(R"(set.kind = "histogram"; assert(set.kind == "histogram"))");
+    EXPECT_TRUE(luaui::errors().empty());
+    // "histogram" isn't a kind: it is reported, and the plot keeps its bars.
+    run(R"(set.kind = "histogram")");
     frames();
     EXPECT_EQ(set->kind(), Plot::Kind::Bars);
-    EXPECT_TRUE(luaui::errors().empty());
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find(R"(Plot.kind: PlotKind ('lines'|'bars') expected, got string "histogram")"),
+              std::string::npos)
+        << luaui::errors()[0];
 }
 
 // ------------------------------------------------------------------ Table

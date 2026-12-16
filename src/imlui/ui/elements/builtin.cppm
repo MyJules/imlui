@@ -42,7 +42,6 @@ import imlui.ui.elements.row;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.section;
 import imlui.ui.elements.segmented_button;
-import imlui.ui.elements.separator;
 import imlui.ui.elements.slider;
 import imlui.ui.elements.snackbar;
 import imlui.ui.elements.spacer;
@@ -82,7 +81,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     // Layout
     types.registerType<Box>("Box");
     types.registerType<Column>("Column");
-    types.registerType<Column>("Item");
     types.registerType<Row>("Row");
     types.registerType<Grid>("Grid");
     types.registerType<ScrollView>("ScrollView");
@@ -114,11 +112,9 @@ void registerBuiltinTypes(TypeRegistry& types) {
 
     // Text and decoration
     types.registerType<Text>("Text");
-    types.registerType<Text>("Label");
     types.registerType<Icon>("Icon");
     types.registerType<Image>("Image");
     types.registerType<Link>("Link");
-    types.registerType<Separator>("Separator");
     types.registerType<Divider>("Divider");
     types.registerType<Spacer>("Spacer");
     types.registerType<Rectangle>("Rectangle");

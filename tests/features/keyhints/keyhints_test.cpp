@@ -204,7 +204,7 @@ TEST_F(KeyHintsTest, AModelIsShownAndItsRunCalled) {
         root = Column {
             Shortcut { "F5", hint = "reload", onActivated = function() end },
             KeyHints { id = "kh", width = 2000, model = function()
-                return { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", run = function() saves = saves + 1 end },
+                return { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", onActivated = function() saves = saves + 1 end },
                          { key = "F9", hint = "" } }
             end },
         })");

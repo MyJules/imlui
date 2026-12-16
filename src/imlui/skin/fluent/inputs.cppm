@@ -7,11 +7,11 @@
 //                 below its 20dp line; the hint below it (caption1, neutralForeground3, 2dp above its 16dp line); with
 //                 `error` the hint is the validation message: statusDanger.foreground1 after a 12dp error icon.
 //                 `required` (v9's Label): an asterisk 4dp after the label, colorPaletteRedForeground3
-//                 (neutralForegroundDisabled when disabled). `horizontal` (v9's orientation="horizontal"): the label
-//                 in a column a third of the field's width (33%, 12dp kept free at its right), its line centered on
-//                 the control's first controlHeight; the control and the hint in the rest. Without a label the column
-//                 stays empty, so horizontal fields line up. The natural width keeps the control's (280dp...) and
-//                 adds the column.
+//                 (neutralForegroundDisabled when disabled). `labelPosition = "side"` (v9's
+//                 orientation="horizontal"): the label in a column a third of the field's width (33%, 12dp kept free
+//                 at its right), its line centered on the control's first controlHeight; the control and the hint in
+//                 the rest. Without a label the column stays empty, so such fields line up. The natural width keeps
+//                 the control's (280dp...) and adds the column.
 //   the box    -> v9's Input (outline): neutralBackground1 inside a neutralStroke1 border whose bottom edge is
 //                 neutralStrokeAccessible (Hover; Pressed while focused), controlRadius corners; focused, a 2dp
 //                 compoundBrandStroke underline grows from the middle in 200ms (durationNormal) and shrinks in 50ms
@@ -440,7 +440,7 @@ float descriptionHeight(std::string_view text) {
 FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field) {
     FieldBox b;
     b.w = w;
-    if (field.horizontal) {
+    if (field.labelPosition == LabelPosition::Side) {
         // v9's grid: the label's column 33%, the control and the hint in the rest (with or without a label).
         b.labelW = std::round(w * horizontalLabelFraction);
         b.controlW = std::max(0.0f, w - b.labelW);
@@ -452,9 +452,10 @@ FieldBox fieldBox(const Look& look, float w, std::string_view label, const Field
 }
 
 float fieldWidth(float width, float natural, const FieldOptions& field) {
-    // A horizontal field's control keeps its natural width: the whole is that over the control's share.
-    return layout::itemWidth(width,
-                             field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
+    // A side label's field keeps the control's natural width: the whole is that over the control's share.
+    return layout::itemWidth(width, field.labelPosition == LabelPosition::Side
+                                        ? std::round(natural / (1.0f - horizontalLabelFraction))
+                                        : natural);
 }
 
 float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
@@ -778,7 +779,7 @@ ColorFieldLayout colorFieldLayout(const Look& look, std::string_view hex, std::s
     const float box = px + l.swatch + g + draw::measure(bodyStyle, hex).x + g + dp(iconSize(look)) + contentInset(look);
     // Above the box, the label (and its asterisk) widens a field with a short value; in the column, it doesn't.
     float header = 0;
-    if (!label.empty() && !field.horizontal) {
+    if (!label.empty() && field.labelPosition != LabelPosition::Side) {
         header = draw::measure(bodyStyle, label).x;
         if (field.required) header += dp(requiredGapDp) + draw::measure(bodyStyle, "*").x;
     }

@@ -442,12 +442,14 @@ public:
     /// Declares the members of base class `Base` (its `declare(TypeBuilder<Base>&)`) on this type, for a
     /// subclass that extends its base: `TextArea::declare` calls `type.extends<TextField>()`, then adds its
     /// own members. They keep the base's docs (docMember() replaces one); the base's type doc isn't this type's
-    /// (document the subclass with doc() before extends()).
+    /// (document the subclass with doc() before extends()). `declareBase` declares them in place of `Base::declare`,
+    /// for a subclass that takes only some of the base's members (TextArea: the members of TextField's
+    /// `declareShared`, not its single-line ones).
     template <class Base>
         requires(std::derived_from<T, Base> && !std::same_as<T, Base>)
-    TypeBuilder& extends() {
+    TypeBuilder& extends(void (*declareBase)(TypeBuilder<Base>&) = &Base::declare) {
         TypeBuilder<Base> base{m_info, typename TypeBuilder<Base>::Inherited{}};
-        Base::declare(base);
+        declareBase(base);
         m_docTarget = DocTarget::None;
         m_lastIsMethod = false;
         return *this;
@@ -469,7 +471,7 @@ public:
     }
 
     /// The same, decided per element by `predicate(const T&)` on its synced instance: `.fillsWidthWhen(&Text::wrap)`
-    /// (wrapping text takes a share of a Row), `.fillsWidthWhen(&Spacer::fill)`.
+    /// (wrapping text takes a share of a Row).
     template <class Predicate>
         requires std::is_invocable_r_v<bool, const Predicate&, const T&>
     TypeBuilder& fillsWidthWhen(Predicate predicate) {

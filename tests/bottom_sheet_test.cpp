@@ -76,14 +76,14 @@ protected:
         run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", name));
         frames(3);
     }
-    /// A sheet bound to s.open with a 200dp Box in it; closed counts onClosed.
+    /// A sheet bound to s.open with a 200dp Box in it; closed counts onOpenChanged.
     void scene(std::string_view props = "", std::string_view content = "Spacer { id = 'item', height = 200 }") {
         run(std::format(R"(
             s = state {{ open = false }}
             closed = 0
             root = Column {{
                 Spacer {{ id = "page", height = 50 }},
-                BottomSheet {{ id = "sheet", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+                BottomSheet {{ id = "sheet", open = bind(s, "open"), onOpenChanged = function() closed = closed + 1 end,
                               {} {} }},
             }})",
                         props, content));
@@ -182,7 +182,7 @@ TEST_P(BottomSheetTest, OpensAsTallAsItsContentAndCentered) {
     EXPECT_NEAR(number("ui.rectOf('sheet').width"), 640.0f, 1.0f);
     EXPECT_NEAR(number("ui.rectOf('item').y - ui.rectOf('sheet').y"), 16.0f, 1.0f);
     check("closed == 0 and s.open == true");
-    // Closed by the script: it slides out, without onClosed.
+    // Closed by the script: it slides out, without onOpenChanged.
     run("s.open = false");
     frames(60);
     check("ui.rectOf('sheet') == nil and closed == 0");
@@ -329,7 +329,8 @@ TEST_P(BottomSheetTest, FunctionBinding) {
         s = state { open = true }
         closed = 0
         root = Column { BottomSheet { id = "sheet", open = function() return s.open end,
-                                      onClosed = function() closed = closed + 1 end, Spacer { height = 100 } } })");
+                                      onOpenChanged = function() closed = closed + 1 end,
+                                      Spacer { height = 100 } } })");
     frames(60);
     check("ui.rectOf('sheet') ~= nil");
     key("Escape");
@@ -351,7 +352,7 @@ TEST_P(BottomSheetTest, OpenedAgainOnItsWayOutItTakesTheFocus) {
             s, other = state {{ open = true }}, state {{ open = false }}
             closed = 0
             root = Column {{
-                {0} {{ id = "{0}1", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+                {0} {{ id = "{0}1", open = bind(s, "open"), onOpenChanged = function() closed = closed + 1 end,
                       Spacer {{ height = 200 }} }},
                 Window {{ title = "Other", open = bind(other, "open"), x = 600, y = 20, width = 150,
                           height = 100, Spacer {{ height = 20 }} }},

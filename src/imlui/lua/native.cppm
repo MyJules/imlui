@@ -514,18 +514,6 @@ constexpr NativeFn nativeFns[] = {
          if (theme().systemContrast) setTheme(defaultTheme());
          return 0;
      }},
-    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts (the skins the program's
-    // build chose, the app's own).
-    {"skins",
-     [](lua::State* state) -> int {
-         const std::vector<std::string> names = skinNames();
-         lua::createtable(state, static_cast<int>(names.size()), 0);
-         for (std::size_t i = 0; i < names.size(); ++i) {
-             lua::pushstring(state, names[i]);
-             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
-         }
-         return 1;
-     }},
     // registerDesign(name, t, script, source) -> true, or false and the error of a call that registers nothing (a bad name,
     // not a table, an unknown base, a C++ design's name): a design built on a registered one, drawn by its base's skin
     // (imlui.lua.design_table). Argument 3: the script relative font names resolve against; 4: the script that

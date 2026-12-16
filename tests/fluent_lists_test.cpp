@@ -1,8 +1,8 @@
 // The Fluent list rows, expanders and menus: their sizes follow the tokens (density included), fixed and fill widths
 // resolve, clicks, selection, toggling and the disabled state work as under Material, the selection colors are the
 // documented ones, and the menus (a Button's anchored menu, a menu bar's menu) open, choose, keep a checkable row
-// open, close, and leave ImGui's stacks as they found them; the menu's checkmark slot, radio items, subText and split
-// rows are v9's.
+// open, close, and leave ImGui's stacks as they found them; the menu's checkmark slot, radio items, supportingText and
+// split rows are v9's.
 #include <gtest/gtest.h>
 
 import std;
@@ -249,9 +249,11 @@ TEST_F(FluentListsTest, ExpanderFollowsTheTokensAndToggles) {
         toggled = nil
         a, inside = Spot {}, Spot {}
         root = Column { spacing = 0, a,
-            Section { "Advanced", expanded = bind(s, "open"), onToggled = function(self, open) toggled = open end,
+            Section { "Advanced", expanded = bind(s, "open"),
+                      onExpandedChanged = function(self, open) toggled = open end,
                       inside },
-            Section { "Off", enabled = false, expanded = false, onToggled = function() toggled = "off" end } })");
+            Section { "Off", enabled = false, expanded = false,
+                      onExpandedChanged = function() toggled = "off" end } })");
     frames(2);
     EXPECT_GT(spot("inside").renders(), 0);
     const ImVec2 header{100.0f, spot("a").pos().y + 1.0f + dp(24)};
@@ -282,7 +284,7 @@ TEST_F(FluentListsTest, AnchoredMenuOpensChoosesAndKeepsTheStacksBalanced) {
             Button { "More", menu = Menu {
                 MenuItem { "One", icon = "add", onTriggered = function() s.picked = 1 end },
                 s1,
-                MenuItem { "Two", shortcut = "Ctrl+T", onTriggered = function() s.picked = 2 end },
+                MenuItem { "Two", keys = "Ctrl+T", onTriggered = function() s.picked = 2 end },
                 s2,
                 MenuItem { "Wrap", checked = bind(s, "wrap") } } },
             p2 })");
@@ -465,22 +467,23 @@ TEST_F(FluentListsTest, MenuWithoutCheckableRowsHasNoCheckmarkSlot) {
     expectNoErrors();
 }
 
-// A subText line under the label grows the row by the caption's line (v9's multiline item: 48dp and the 2dp gap).
-TEST_F(FluentListsTest, MenuItemSubTextGrowsTheRow) {
+// A supportingText line under the label grows the row by the caption's line (v9's multiline item: 48dp and the 2dp
+// gap).
+TEST_F(FluentListsTest, MenuItemSupportingTextGrowsTheRow) {
     run(R"(
         p1 = StackProbe {}
         s1, s2, s3 = Spot {}, Spot {}, Spot {}
         root = Column { spacing = 0, p1,
             Button { "More", menu = Menu {
-                s1, MenuItem { id = "two", "Open", subText = "Recent files" },
+                s1, MenuItem { id = "two", "Open", supportingText = "Recent files" },
                 s2, MenuItem { "Close" }, s3 } } })");
     frames(2);
     click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f, m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
     frames(10);
     ASSERT_GT(spot("s1").renders(), 0);
-    EXPECT_EQ(m_h.instance<MenuItem>("two")->subText(), "Recent files");
-    EXPECT_FLOAT_EQ(fluent::menuRowHeightWithSubText(look()), dp(32 + 2 + 16));
-    EXPECT_FLOAT_EQ(down("s1", "s2"), fluent::menuRowHeightWithSubText(look()));
+    EXPECT_EQ(m_h.instance<MenuItem>("two")->supportingText(), "Recent files");
+    EXPECT_FLOAT_EQ(fluent::menuRowHeightWithSupporting(look()), dp(32 + 2 + 16));
+    EXPECT_FLOAT_EQ(down("s1", "s2"), fluent::menuRowHeightWithSupporting(look()));
     EXPECT_FLOAT_EQ(down("s2", "s3"), fluent::menuRowHeight(look()));
     expectNoErrors();
 }

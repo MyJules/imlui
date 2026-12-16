@@ -14,7 +14,6 @@ import imlui.ui.elements.text;
 import imlui.ui.elements.icon;
 import imlui.ui.elements.link;
 import imlui.ui.elements.divider;
-import imlui.ui.elements.separator;
 import imlui.ui.elements.spacer;
 import imlui.ui.elements.top_app_bar;
 import imlui.ui.elements.navigation_item;
@@ -133,7 +132,7 @@ TEST_F(NavigationElementsTest, TextTakesItsPropsAndPositionalTextAndLabelIsAnAli
             Text { id = "positional", "hello" },
             Text { id = "styled", text = function() return s.t end, style = "titleMedium", color = "#FF0000",
                    wrap = true, align = "center" },
-            Label { id = "label", "a label" },
+            Text { id = "label", "a label" },
         })");
     frames();
     const Text* plain = m_h.instance<Text>("plain");
@@ -177,23 +176,21 @@ TEST_F(NavigationElementsTest, TextReportsAnUnknownStyle) {
         << luaui::errors()[0];
 }
 
-TEST_F(NavigationElementsTest, IconPicksNameThenIconThenText) {
+TEST_F(NavigationElementsTest, IconIsNamedByItsPositionalIcon) {
     run(R"(
         root = Probe {
-            Icon { id = "byName", name = "home", icon = "star", "search" },
-            Icon { id = "byIcon", icon = "star", "search" },
-            Icon { id = "byText", "search", size = 48, color = "#00FF00" },
+            Icon { id = "byIcon", icon = "star" },
+            Icon { id = "positional", "search", size = 48, color = "#00FF00" },
             Icon { id = "empty" },
         })");
     frames();
-    EXPECT_EQ(m_h.instance<Icon>("byName")->glyph(), "home");
-    EXPECT_EQ(m_h.instance<Icon>("byIcon")->glyph(), "star");
-    const Icon* byText = m_h.instance<Icon>("byText");
-    EXPECT_EQ(byText->glyph(), "search");
-    EXPECT_FLOAT_EQ(byText->size(), 48.0f);
-    EXPECT_EQ(byText->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
+    EXPECT_EQ(m_h.instance<Icon>("byIcon")->icon(), "star");
+    const Icon* positional = m_h.instance<Icon>("positional");
+    EXPECT_EQ(positional->icon(), "search");
+    EXPECT_FLOAT_EQ(positional->size(), 48.0f);
+    EXPECT_EQ(positional->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
     const Icon* empty = m_h.instance<Icon>("empty");
-    EXPECT_EQ(empty->glyph(), "");
+    EXPECT_EQ(empty->icon(), "");
     EXPECT_FLOAT_EQ(empty->size(), 24.0f);
     EXPECT_FALSE(empty->color().has_value());
     expectNoErrors();
@@ -234,35 +231,39 @@ TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
     expectNoErrors();
 }
 
-TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
+TEST_F(NavigationElementsTest, DividerTakesInsetsAnOrientationAndAText) {
     run(R"(
         root = Probe {
             Divider { id = "d" },
             Divider { id = "inset", inset = 16, insetEnd = 8 },
-            Separator { id = "plain", inset = 4 },
-            Separator { id = "titled", "Section" },
+            Divider { id = "plain", inset = 4 },
+            Divider { id = "titled", "Section" },
+            Divider { id = "vertical", orientation = "vertical" },
         })");
     frames();
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->inset(), 0.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->insetEnd(), 0.0f);
+    EXPECT_EQ(m_h.instance<Divider>("d")->orientation(), Orientation::Horizontal);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->inset(), 16.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->insetEnd(), 8.0f);
-    EXPECT_FLOAT_EQ(m_h.instance<Separator>("plain")->inset(), 4.0f); // inherited from Divider
-    EXPECT_EQ(m_h.instance<Separator>("plain")->text(), "");
-    EXPECT_EQ(m_h.instance<Separator>("titled")->text(), "Section");
+    EXPECT_FLOAT_EQ(m_h.instance<Divider>("plain")->inset(), 4.0f);
+    EXPECT_EQ(m_h.instance<Divider>("plain")->text(), "");
+    EXPECT_EQ(m_h.instance<Divider>("titled")->text(), "Section");
+    EXPECT_EQ(m_h.instance<Divider>("vertical")->orientation(), Orientation::Vertical);
+    EXPECT_FLOAT_EQ(rects["vertical"].width(), 1.0f);
     EXPECT_GT(rects["titled"].height(), rects["plain"].height()); // the heading line is taller than a rule
     expectNoErrors();
 }
 
 TEST_F(NavigationElementsTest, SpacerTakesItsSizeAndFill) {
-    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", fill = true } })");
+    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", width = "fill" },
+                          Spacer { id = "c" } })");
     frames();
     EXPECT_FLOAT_EQ(rects["a"].width(), 30.0f);
     EXPECT_FLOAT_EQ(rects["a"].height(), 12.0f);
-    // `fill` is the spacer's width policy: the available width here (the window's), a share in a Row.
+    // A fill width is the available width here (the window's), a share in a Row; unset, 1px.
     EXPECT_FLOAT_EQ(rects["b"].width(), 800.0f - 2.0f * ImGui::GetStyle().WindowPadding.x);
-    EXPECT_FALSE(m_h.instance<Spacer>("a")->fill());
-    EXPECT_TRUE(m_h.instance<Spacer>("b")->fill());
+    EXPECT_FLOAT_EQ(rects["c"].width(), 1.0f);
     expectNoErrors();
 }
 
@@ -448,7 +449,7 @@ TEST_F(NavigationElementsTest, NavigationRailStacksDestinationsBelowItsHeader) {
     frames(2);
     const NavigationRail* rail = m_h.instance<NavigationRail>("rail");
     EXPECT_FLOAT_EQ(rail->spacing(), 12.0f);
-    EXPECT_EQ(rail->align(), NavigationRail::Align::Top);
+    EXPECT_EQ(rail->align(), Align::Start);
     const Rect r = rects["rail"];
     EXPECT_FLOAT_EQ(r.width(), 80.0f);
     EXPECT_FLOAT_EQ(r.height(), 500.0f);
@@ -465,7 +466,7 @@ TEST_F(NavigationElementsTest, NavigationRailStacksDestinationsBelowItsHeader) {
 TEST_F(NavigationElementsTest, NavigationRailAlignsDestinations) {
     run(R"(
         root = Probe {
-            NavigationRail { id = "rail", height = 400, align = "bottom", Box { id = "d1", w = 56, h = 50 },
+            NavigationRail { id = "rail", height = 400, align = "end", Box { id = "d1", w = 56, h = 50 },
                              Box { id = "d2", w = 56, h = 50 } },
         })");
     frames(2); // aligned by the total height of the last frame
@@ -537,7 +538,7 @@ TEST_F(NavigationElementsTest, DrawerWithAPlainOpenValueWritesFalseBackWhenClose
     run(R"(
         closed = 0
         root = Column {
-            ModalNavigationDrawer { id = "drawer", open = false, onClosed = function() closed = closed + 1 end,
+            ModalNavigationDrawer { id = "drawer", open = false, onOpenChanged = function() closed = closed + 1 end,
                                     Box { id = "content" } },
         })");
     frames(3);
@@ -569,7 +570,7 @@ TEST_F(NavigationElementsTest, DrawerWithBindWritesTheStateAndClosesOnAScrimClic
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = bind(s, "open"), width = 300,
-                                    onClosed = function() closed = closed + 1 end,
+                                    onOpenChanged = function() closed = closed + 1 end,
                                     NavigationItem { id = "item", icon = "home", "Home" } },
         })");
     frames(30);
@@ -591,7 +592,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingHidesUntilTheBindingTur
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() closed = closed + 1 end, Box { id = "content" } },
+                                    onOpenChanged = function() closed = closed + 1 end, Box { id = "content" } },
         })");
     frames(30);
     EXPECT_TRUE(m_h.instance<ModalNavigationDrawer>("drawer")->shown());
@@ -621,7 +622,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingWhoseHandlerClosesTheSt
         s = state { open = true }
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() s.open = false end, Box { id = "content" } },
+                                    onOpenChanged = function() s.open = false end, Box { id = "content" } },
         })");
     frames(30);
     pressEscape();
@@ -672,6 +673,40 @@ public:
 
 } // namespace
 
+// A MenuItem's `keys` is a chord shown as keyLabel() labels it where the app runs: a window's keycaps, a terminal's
+// typed character. It binds nothing; a chord it can't read is reported and shows nothing.
+TEST_F(NavigationElementsTest, MenuItemKeysAreLabelledAsTheUserPressesThem) {
+    m_h.registerType<PopupProbe>("PopupProbe");
+    run(R"(
+        pressed = 0
+        root = PopupProbe {
+            MenuItem { id = "help", "Help", keys = "Shift+Slash" },
+            MenuItem { id = "redo", "Redo", keys = "Shift+R", onTriggered = function() pressed = pressed + 1 end },
+            MenuItem { id = "none", "None" },
+        })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<MenuItem>("help")->shownKeys(), "?");
+    EXPECT_EQ(m_h.instance<MenuItem>("redo")->shownKeys(), "Shift+R");
+    EXPECT_EQ(m_h.instance<MenuItem>("none")->shownKeys(), "");
+    run(R"(ui.native.injectKey("LeftShift", true); ui.native.injectKey("R", true))");
+    run(R"(ui.native.injectKey("R", false); ui.native.injectKey("LeftShift", false))");
+    frames(3);
+    check("pressed == 0"); // display only
+    m_h.renderer().setCharacters(true);
+    frames(1);
+    EXPECT_EQ(m_h.instance<MenuItem>("redo")->shownKeys(), "R");
+    m_h.renderer().setCharacters(false);
+    expectNoErrors();
+
+    run(R"(root = PopupProbe { MenuItem { id = "bad", "Bad", keys = "Ctrl+Nope" } })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<MenuItem>("bad")->shownKeys(), "");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("MenuItem.keys: 'Ctrl+Nope': unknown key 'Nope'"), std::string::npos)
+        << luaui::errors()[0];
+    luaui::clearErrors();
+}
+
 TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
@@ -680,12 +715,14 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
         root = PopupProbe {
             MenuItem { id = "check", text = "Wrap lines", checked = bind(s, "checked"),
                        onTriggered = function() triggered = triggered + 1 end },
-            MenuItem { id = "plain", "Plain", shortcut = "Ctrl+P", onTriggered = function() triggered = triggered + 10 end },
+            MenuItem { id = "plain", "Plain", keys = "Ctrl+P",
+                       onTriggered = function() triggered = triggered + 10 end },
         })");
     frames(2);
     const MenuItem* plain = m_h.instance<MenuItem>("plain");
     EXPECT_EQ(plain->text(), "Plain");
-    EXPECT_EQ(plain->shortcut(), "Ctrl+P");
+    EXPECT_EQ(plain->keys(), "Ctrl+P");
+    EXPECT_EQ(plain->shownKeys(), "Ctrl+P");
     EXPECT_EQ(plain->icon(), "");
     EXPECT_FALSE(plain->checked());
 
@@ -703,19 +740,20 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
 }
 
 // A MenuItem with a `group` is a radio item: choosing it sets `checked` (never back to false) and unchecks the rest of
-// its group, MenuItems and RadioButtons alike; the menu stays open. `subText` reaches the instance and grows the row
-// by Material's supporting line (48dp to 64dp).
-TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSubText) {
+// its group, MenuItems and RadioButtons alike; the menu stays open. `supportingText` reaches the instance and grows the
+// row by Material's supporting line (48dp to 64dp).
+TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSupportingText) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
         s = state { small = true, large = false, radio = false }
         root = PopupProbe {
             MenuItem { id = "small", "Small", group = "size", checked = bind(s, "small") },
-            MenuItem { id = "large", "Large", group = "size", checked = bind(s, "large"), subText = "Fits more" },
+            MenuItem { id = "large", "Large", group = "size", checked = bind(s, "large"),
+                       supportingText = "Fits more" },
             RadioButton { id = "radio", "Other", group = "size", checked = bind(s, "radio") },
         })");
     frames(2);
-    EXPECT_EQ(m_h.instance<MenuItem>("large")->subText(), "Fits more");
+    EXPECT_EQ(m_h.instance<MenuItem>("large")->supportingText(), "Fits more");
     EXPECT_FLOAT_EQ(rects["large"].height() - rects["small"].height(), md::controlHeight(24) - md::controlHeight(8));
 
     click(rects["large"].center());

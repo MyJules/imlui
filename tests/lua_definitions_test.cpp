@@ -958,7 +958,7 @@ TEST(LuaDefinitions, BuiltInsAndPreludeAreValidLua) {
     }
     EXPECT_EQ(types.find("...: any"), std::string::npos);
     // connect has an overload per signal, with the handler's parameters.
-    EXPECT_NE(types.find("---@overload fun(target: Slider, signal: \"onMoved\", fn: (fun(self: Slider, value: "
+    EXPECT_NE(types.find("---@overload fun(target: Slider, signal: \"onReleased\", fn: (fun(self: Slider, value: "
                          "number))): fun()\n"),
               std::string::npos);
     EXPECT_NE(types.find("---@overload fun(target: Button, signal: \"onClicked\", fn: (fun(self: Button))): fun()\n"),

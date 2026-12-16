@@ -60,7 +60,7 @@ public:
         [[nodiscard]] bool isVisual() const;
         /// Whether the child fills the available width: `width = "fill"`, or no `width`
         /// on a type that fills by default (TypeBuilder::fillsWidth / fillsWidthWhen: Card, TextField, wrapping or
-        /// aligned Text, Spacer { fill }, ...) or on an element that fills by its content
+        /// aligned Text, a horizontal Divider, ...) or on an element that fills by its content
         /// (Element::contentFillsWidth: a Column holding a fill, a Row with fills). Layouts that share space (Row)
         /// give such children a share, read before rendering them.
         [[nodiscard]] bool fillsWidth() const;

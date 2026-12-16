@@ -47,7 +47,7 @@ export namespace imlui {
 /// in view, and a margin of half the view's height above and below it, are built and rendered.
 ///
 /// Props:   itemHeight = unset (measured), followBottom = false, cacheSize = 256, firstVisibleIndex (read-only)
-/// Methods: positionViewAtIndex(index, mode), positionViewAtBeginning(), positionViewAtEnd()
+/// Methods: positionViewAtIndex(index, mode); ScrollView's, scrollToBottom() correcting for estimated heights
 class ListView final : public ScrollView {
 public:
     /// Where positionViewAtIndex() puts the item: its top at the view's top, its middle at the view's middle, its
@@ -94,10 +94,9 @@ public:
     /// Scrolls so that item `index` (1-based, clamped to the model) is where `mode` says (Beginning when unset),
     /// built or not: from the next render on, until it is there.
     void positionViewAtIndex(std::int64_t index, std::optional<Position> mode);
-    /// Scrolls to the top.
-    void positionViewAtBeginning();
-    /// Scrolls to the end.
-    void positionViewAtEnd();
+    /// Scrolls to the end: the last item's bottom at the view's bottom, as positionViewAtIndex() places it (corrected
+    /// as the items there are measured).
+    void scrollToBottom() override;
 
     /// ScrollView's, with the first item in view and how far the view's top is past it, and whether followBottom kept
     /// the view at the end.
@@ -367,10 +366,9 @@ void ListView::declare(TypeBuilder<ListView>& type) {
              "on the next frames as the items there are measured. Takes effect at the next render; nothing with an "
              "empty model. Without a `delegate`, `index` counts its visible children (an inline container's spliced "
              "in).")
-        .method("positionViewAtBeginning", &ListView::positionViewAtBeginning)
-        .doc("Scrolls to the top: `positionViewAtIndex(1, \"beginning\")`.")
-        .method("positionViewAtEnd", &ListView::positionViewAtEnd)
-        .doc("Scrolls to the end: the last item's bottom at the view's bottom.")
+        .docMember("scrollToBottom", "Scrolls to the end: the last item's bottom at the view's bottom, as "
+                                     "`positionViewAtIndex` places it (corrected on the next frames as the items "
+                                     "there are measured).")
         .docMember("spacing", "The gap between items (dp). Unset: ImGui's item spacing. A negative one overlaps "
                               "the items, each still at least a pixel below the one before.");
 }
@@ -418,8 +416,7 @@ void ListView::restoreUiState(const UiState& state) {
     if (state.firstVisible > 0)
         m_position = PendingPosition{state.firstVisible, Position::Beginning, 0, state.firstVisibleOffset};
 }
-void ListView::positionViewAtBeginning() { positionViewAtIndex(1, Position::Beginning); }
-void ListView::positionViewAtEnd() { positionViewAtIndex(std::numeric_limits<std::int64_t>::max(), Position::End); }
+void ListView::scrollToBottom() { positionViewAtIndex(std::numeric_limits<std::int64_t>::max(), Position::End); }
 
 void ListView::publishFirstVisible(std::int64_t index) {
     if (index == m_firstVisible) return;

@@ -19,7 +19,7 @@ return ApplicationWindow {
             spacing = 12,
             Image { source = "rgba_4x2.png", width = 96, height = 48 },
             Image { source = "rgba_4x2.png", width = 96, height = 48, smooth = false },
-            Image { source = "orange_8x8.jpg", width = 48, height = 48, radius = 24, fillMode = "crop" },
+            Image { source = "orange_8x8.jpg", width = 48, height = 48, rounding = 24, fillMode = "crop" },
             Image { source = "orange_8x8.jpg", width = 48, height = 48, smooth = false },
         },
         Canvas { height = 120, onPaint = function(_, p)

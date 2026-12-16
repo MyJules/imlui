@@ -55,6 +55,10 @@ export namespace imlui {
 /// names ("start", "center", "end") are in imlui.ui.enum_names.
 enum class Align { Start, Center, End };
 
+/// The direction a layout runs in: a RadioGroup's options, a Divider's rule, a KeyHints' hints. Its Lua names
+/// ("horizontal", "vertical") are in imlui.ui.enum_names.
+enum class Orientation { Horizontal, Vertical };
+
 /// Start -> 0, Center -> 0.5, End -> 1: the share of the free space before the item.
 [[nodiscard]] float alignFactor(Align align);
 

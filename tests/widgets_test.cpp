@@ -776,7 +776,7 @@ TEST_F(WidgetsTest, DisabledDimmedFollowsImGuisAlpha) {
 }
 
 // Escape doesn't close a Dialog or a ModalNavigationDrawer inside an inert scope (an exiting element): it takes no
-// input, and the close would write `open` and emit onClosed on an element that is going.
+// input, and the close would write `open` and emit onOpenChanged on an element that is going.
 TEST_F(WidgetsTest, EscapeDoesntCloseAnInertDialogOrDrawer) {
     for (const bool drawer : {false, true}) {
         bool open = true;

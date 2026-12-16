@@ -426,7 +426,7 @@ Every built-in documents its type and members (`tests/element_docs_test.cpp` che
 A writable float, double or color (`Color`, `std::optional<Color>`) property animates under the element's
 `transition`: the sync eases what it writes into the instance (see [Transitions](elements.md#transitions)).
 `.animatable(false)` right after the property (before or after its `doc()`) opts one out where an in-between value
-means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `from`, `to` and
+means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `min`, `max` and
 `stepSize`, `Timer`'s `interval`). `transition = { default = ... }` then skips it, and an entry that names it is
 reported. It throws `std::invalid_argument` after a member that isn't a property, and `.animatable(true)` on one that
 isn't a writable float, double or color.
@@ -448,7 +448,7 @@ type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
   controls need no default of their own (to them, 0 is their natural width). A `Row` reads it **before** rendering
   the child and gives it a share of the free width instead of letting it run to the row's edge.
   `type.fillsWidthWhen(pred)` decides it per element from the synced instance, `pred(const T&)`: `Text` declares
-  `.fillsWidthWhen(&Text::wrap)`, `Spacer` `.fillsWidthWhen(&Spacer::fill)`. A `width` prop always wins
+  `.fillsWidthWhen(&Text::wrap)`, `KeyHints` fills while it is horizontal. A `width` prop always wins
   (`Frame::Child::fillsWidth()`).
 
 ### Intrinsic sizes
@@ -520,8 +520,8 @@ One class can be registered under several names. Each name is its own type to Lu
 instance belongs to the name it was created for.
 
 ```cpp
-types.registerType<Column>("Column");
-types.registerType<Column>("Item");
+types.registerType<Section>("Section");
+types.registerType<Section>("Expander");
 ```
 
 ### Subclasses: `extends<Base>()`
@@ -551,6 +551,9 @@ public:
 A subclass must have its own `declare(TypeBuilder<Sub>&)`: one inherited unchanged from the base takes
 `TypeBuilder<Base>&`, and `registerType<Sub>` rejects it at compile time instead of silently registering a type
 without members. The inherited members keep their [docs](#docs-doctext); `docMember(name, text)` replaces one.
+A subclass that shouldn't have some of the base's members (a `TextArea` has no `onAccepted`: its Enter types a new
+line) passes a function of the base's that declares only the others: `type.extends<TextField>(&TextField::declareShared)`,
+where `TextField::declare` calls `declareShared` and adds its single-line members.
 
 ## Property sync
 
@@ -816,9 +819,7 @@ Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }
 ```
 
 - `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
-  the first, so list the canonical name first and an alias (an older spelling) after it. An alias that should no longer
-  be offered goes in an optional `aliases` list of the same shape instead: it reads, but isn't pushed, listed in the
-  definitions nor named in an error (the theme's `preset = "material"`, the old name of `"design"`). An optional `name`
+  the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
   makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
   ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
   hover text there.
@@ -1520,8 +1521,8 @@ server, never in the app, so it costs the app nothing. It reads the text, not th
   arguments and value singletons, `Input` for writable properties in the props class, parameters and raw props; a
   struct passes its flow on to the types of its fields), the second writes the declarations.
 - **`connect`** takes the signal names of the registered types (`ImluiSignal`), so a misspelled one is flagged. It has
-  an overload per signal, `fun(target: Slider, signal: "onMoved", fn: (fun(self: Slider, value: number))): fun()`,
-  so the listener's parameters are typed like the handler's: `connect(slider, "onMoved", function(self, value) ...
+  an overload per signal, `fun(target: Slider, signal: "onReleased", fn: (fun(self: Slider, value: number))): fun()`,
+  so the listener's parameters are typed like the handler's: `connect(slider, "onReleased", function(self, value) ...
   end)` gets `self: Slider` and `value: number`, and a listener with a parameter too many is flagged. That needs the
   target's type: on an untyped one (`ui.ids.x` is `any`) `fn` is an untyped function.
 
@@ -2534,7 +2535,7 @@ them too; the Material defaults are what those elements always drew:
 | `navigationRailColor()` | `NavigationRail` without `color`, a `NavigationSuite`'s rail and drawer layouts | `surface` |
 | `topAppBarChrome(variant)` (`Skin::TopAppBarChrome`: `rowHeight`, `height`, `background`, `scrolledBackground`, `title`) | `TopAppBar` | 64dp row; 64, 112 or 152dp; the current surface; `surfaceContainer` while content scrolls under it; `onSurface` |
 | `titleBarChrome()` (`Skin::TitleBarChrome`: `height`, `padding`, `button`: a caption button's size, a height of 0 for the bar's, `buttonGap`, `buttonInset`) and `captionButton(id, kind, size, active)` (draws one caption button, a `CaptionButton`, at the cursor; returns whether it was clicked; `active`: the window has the focus) | `TitleBar` | 48dp, 16dp, standard icon buttons (48dp) 4dp from the end; Fluent: 32dp, 46dp x the bar's height, Windows 11's glyphs |
-| `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
+| `separatorTextColor()` | `Divider` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 | `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
 | `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`, `divider`, `dividerSize`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions; the dividers across the dialog between content that scrolls and the title (while scrolled down) and the actions (while there is more below), `dividerSize` thick (0: none) | 24dp and 8dp, 1dp `outlineVariant` dividers (Fluent: 8dp and 8dp, v9's DIALOG_GAP; no dividers) |
@@ -2715,7 +2716,7 @@ yours (`BASE`), not later with `target_link_libraries`, so the program sees it.
 
 The build then generates the app's list of linked skins with `flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
-function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
+function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `designs()` lists it. An
 app that doesn't name it links none of its code or files; listed first, it is the app's default design. A skin
 declared without `ICONS`, chosen alone (`SKINS flat`) and with no `ICONS` of the app's, would leave the program with
 no icon pack, so every control icon would draw as a placeholder: the configure stops with an error instead
@@ -3008,8 +3009,8 @@ with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the
 feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
 values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
 A neutral look takes no tokens of its own: it reads the shared ones (`designTokens(theme())` or `skin().tokens()`),
-including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with `pressedFill(hoverFill)`
-for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
+including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with
+`pressedFill(hoverFill, pressedAlphaScale)` for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
 its colors.
 
 **A button's face without its item.** A neutral look whose cells must look like the skin's buttons but aren't each an
@@ -3061,10 +3062,10 @@ two-way props. Good places to start:
 | Module | Shows |
 |---|---|
 | `button.cppm` | A plain control: declared props, a default property (`Button { "OK" }`), a signal, raw `width`/`height` through `frame.size()`, the `menu` popup (`frame.attachMenu`). |
-| `checkbox.cppm` | A two-way prop: after a user change, the new value, `notify("checked")` and `emit("onToggled", ...)`. |
+| `checkbox.cppm` | A two-way prop: after a user change, the new value, `notify("checked")`, which writes it back and emits `onCheckedChanged`. |
 | `row.cppm` | A custom layout with `Frame::Child` handles: last-frame sizes, fill spacers, `justify`, non-visual children. |
 | `tab_bar.cppm` | Typed children (`child.as<Tab>()`), rendering only one child's content (`frame.renderStack(child.node())`). |
-| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>()` and one constructor line. |
+| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>(&TextField::declareShared)` (all but the single-line members) and one constructor line. |
 | `navigation_rail.cppm` | An element-valued prop (`withElementProp("header")`) and a scrolling child region. |
 | `modal_navigation_drawer.cppm` | A non-visual overlay, and a two-way prop that also works under a function binding. |
 | `timer.cppm` | A [ticking element](#ticking-elements). |

@@ -19,6 +19,7 @@ import imlui.lua.node;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.props;
 import imlui.types.type_builder;
 import imlui.ui.elements.row;
 import imlui.ui.elements.stack_props;
@@ -36,7 +37,7 @@ export namespace imlui {
 /// Props:   height = unset (the skin's: 32dp Fluent, 48dp Material; taller content makes it taller), buttons = true
 ///          (false: no caption buttons), color = unset (none: what is under it shows), padding = unset (the skin's
 ///          16dp, before the content and between it and the buttons), spacing = unset (ImGui item spacing),
-///          align = "center" ("top", "bottom": the children against the tallest), justify = "start" ("center",
+///          align = "center" ("start", "end": the children against the tallest), justify = "start" ("center",
 ///          "end", "spaceBetween"; ignored while there are fills)
 class TitleBar final : public Element {
 public:
@@ -56,8 +57,8 @@ public:
     void setPadding(std::optional<double> padding);
     [[nodiscard]] std::optional<double> spacing() const;
     void setSpacing(std::optional<double> spacing);
-    [[nodiscard]] Row::Align align() const;
-    void setAlign(Row::Align align);
+    [[nodiscard]] Align align() const;
+    void setAlign(Align align);
     [[nodiscard]] Justify justify() const;
     void setJustify(Justify justify);
 
@@ -109,8 +110,8 @@ void TitleBar::declare(TypeBuilder<TitleBar>& type) {
         .property("spacing", &TitleBar::spacing, &TitleBar::setSpacing)
         .doc("The horizontal gap between children (dp), as a Row's. Unset: ImGui's item spacing.")
         .property("align", &TitleBar::align, &TitleBar::setAlign)
-        .doc("The children's vertical alignment against the tallest, as a Row's: `\"center\"` (default), `\"top\"` or "
-             "`\"bottom\"`. The content as a whole is centered in the bar.")
+        .doc("The children's vertical alignment against the tallest, as a Row's: `\"center\"` (default), `\"start\"` "
+             "(the top) or `\"end\"`. The content as a whole is centered in the bar.")
         .property("justify", &TitleBar::justify, &TitleBar::setJustify)
         .doc("The horizontal distribution of the children in the content area, as a Row's: `\"start\"` (default), "
              "`\"center\"`, `\"end\"` or `\"spaceBetween\"`. Ignored while the bar has fills.");
@@ -214,8 +215,8 @@ std::optional<double> TitleBar::padding() const { return m_padding; }
 void TitleBar::setPadding(std::optional<double> padding) { m_padding = padding; }
 std::optional<double> TitleBar::spacing() const { return m_row.spacing(); }
 void TitleBar::setSpacing(std::optional<double> spacing) { m_row.setSpacing(spacing); }
-Row::Align TitleBar::align() const { return m_row.align(); }
-void TitleBar::setAlign(Row::Align align) { m_row.setAlign(align); }
+Align TitleBar::align() const { return m_row.align(); }
+void TitleBar::setAlign(Align align) { m_row.setAlign(align); }
 Justify TitleBar::justify() const { return m_row.justify(); }
 void TitleBar::setJustify(Justify justify) { m_row.setJustify(justify); }
 

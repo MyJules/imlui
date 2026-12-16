@@ -92,7 +92,7 @@ public:
     void setPadding(float padding);
     [[nodiscard]] std::optional<Color> color() const; ///< background; unset is transparent
     void setColor(std::optional<Color> color);
-    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the theme's medium shape
+    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the skin's
     void setRounding(std::optional<float> rounding);
     [[nodiscard]] bool border() const;
     void setBorder(bool border);
@@ -134,8 +134,8 @@ public:
     void scrollTo(std::optional<double> x, std::optional<double> y);
     /// Scrolls to the top left.
     void scrollToTop();
-    /// Scrolls to the bottom (the horizontal position stays).
-    void scrollToBottom();
+    /// Scrolls to the bottom (the horizontal position stays). A ListView puts its last item's bottom there.
+    virtual void scrollToBottom();
 
     /// Two-way: the refresh indicator spins (a pull set it, or the script); the script sets it false when done.
     [[nodiscard]] bool refreshing() const;
@@ -293,7 +293,8 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .property("color", &ScrollView::color, &ScrollView::setColor)
         .doc("The background, also the surface color the children draw on. Unset: transparent.")
         .property("rounding", &ScrollView::rounding, &ScrollView::setRounding)
-        .doc("The corner radius (dp). Unset: the theme's `shape.medium`.")
+        .doc("The corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `overlayRadius` "
+             "token).")
         .property("border", &ScrollView::border, &ScrollView::setBorder)
         .doc("Draws a border (`false`).")
         .property("spacing", &ScrollView::spacing, &ScrollView::setSpacing)

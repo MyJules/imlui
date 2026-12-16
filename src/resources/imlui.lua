@@ -24,8 +24,8 @@
     two-way binding  value = bind(s, "volume")              -- widget edits write s.volume
 
   Signals are on* handlers called as handler(self, ...):
-    onClicked(self)  onToggled(self, checked)  onMoved(self, value)
-    onTextChanged(self, text)  onAccepted(self, text)  onActivated(self, index, text)
+    onClicked(self)  onCheckedChanged(self, checked)  onValueChanged(self, value)
+    onTextChanged(self, text)  onAccepted(self, text)  onCurrentIndexChanged(self, index)
   connect(element, "onClicked", fn) adds more listeners (see ui.connect).
 
   Indices (currentIndex, currentRow, ...) are 1-based, like everything in Lua.
