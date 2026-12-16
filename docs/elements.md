@@ -500,7 +500,7 @@ Elements that stack their children top to bottom (`ApplicationWindow`, `Window`,
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Vertical gap between visible children, in dp. Declared by `Column`, `ScrollView`, `ListView` and `Card`; *raw* on the others. |
-| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it. A property of every stacking container: another name (a typo, the old `"right"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it. A property of every stacking container: another name (a typo, `"right"`, `"top"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
 | `cull` | bool | `true` | *Raw.* `false` renders every child, also those out of view. By default a child out of view whose size is known is skipped and only its size is laid out (its bindings don't run); positions and the scroll range are the same either way. See [Culling](architecture.md#culling); `ui.setCulling(false)` turns it off everywhere. |
 
 Non-visual children are rendered in place and don't count for the spacing. Children that hold the item being edited
@@ -1043,20 +1043,20 @@ in: a child's fill height (`height = "fill"`, at any depth) ends where it ends, 
 = 16, Row { ... } }` at the column's bottom padding. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
 the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
-them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or bottom-aligns) each child
+them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or aligns to the top or the bottom) each child
 against the tallest, by the same sizes, on whole pixels.
 
 On a child's very first frame its size may not be known yet (no intrinsic size, never rendered). When the row needs
 its **width** (the row has fills, or `justify` isn't `"start"`), a guess would shift its siblings far, so the row is
 laid out unseen for that one frame and shown in place on the next. When the row only needs its **height** (the
-default `align = "center"`, or `"bottom"`), the child is shown at the top on that frame, the others are aligned among
+default `align = "center"`, or `"end"`), the child is shown at the top on that frame, the others are aligned among
 the known heights, and the next frame (requested) aligns them all: a shift of a few pixels for one frame, much less
 noticeable than a row that blinks in.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Horizontal gap (dp). |
-| `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | Vertical alignment of the children. |
+| `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | Vertical alignment of the children against the tallest: `"start"` is the top, `"end"` the bottom, as across a stack. `"top"` and `"bottom"` are reported. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution. Ignored while the row has fills. |
 | `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
 
@@ -1576,7 +1576,7 @@ Content wider than the room before the caption buttons (fixed widths at a high z
 | `color` | color | — | Background. Unset: none, what is under the bar shows (the window's background). |
 | `padding` | number | the skin's (16) | Space (dp) before the content, and between the content and the caption buttons (or the bar's right end). |
 | `spacing` | number | ImGui item spacing | Horizontal gap between children (dp), as a `Row`'s. |
-| `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
+| `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution in the content area, as a `Row`'s. Ignored while the bar has fills. |
 
 The caption buttons per skin ([Theming](theming.md#the-fluent-design)): under Fluent, Windows 11's own, 46dp wide and

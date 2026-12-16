@@ -10,7 +10,7 @@
 //
 // A child's first frame without either size: when the row needs its width to place the others (fills share what it
 // leaves, or `justify` isn't "start"), a wrong guess would shift its siblings far, so the row renders unseen for that
-// frame. When only its height is unknown (`align` center or bottom), the child renders visibly at the top and the
+// frame. When only its height is unknown (`align` center or end), the child renders visibly at the top and the
 // others are aligned among the known heights; the requested next frame moves them by a few pixels at most, which is
 // far less noticeable than a row that blinks in.
 export module imlui.ui.elements.row;
@@ -21,21 +21,21 @@ import imgui;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
+import imlui.types.props;
 import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
+import imlui.ui.enum_names;
 import imlui.runtime.layout_box;
 
 export namespace imlui {
 
 /// Children side by side. Children that fill the width share what the others leave.
 ///
-/// Props:   spacing = unset (ImGui item spacing), align = "center" ("top", "bottom"),
+/// Props:   spacing = unset (ImGui item spacing), align = "center" ("start", "end": top, bottom),
 ///          justify = "start" ("center", "end", "spaceBetween"; ignored while there are fills)
 /// Raw:     width (unset: the available width; it bounds the children)
 class Row final : public Element {
 public:
-    /// The children's vertical alignment against the tallest.
-    enum class Align { Top, Center, Bottom };
     static void declare(TypeBuilder<Row>& type);
 
     void render(Frame& frame) override;
@@ -46,6 +46,7 @@ public:
 
     [[nodiscard]] std::optional<double> spacing() const;
     void setSpacing(std::optional<double> spacing);
+    /// The children's vertical alignment against the tallest (the cross axis): start is the top.
     [[nodiscard]] Align align() const;
     void setAlign(Align align);
     [[nodiscard]] Justify justify() const;
@@ -71,14 +72,6 @@ private:
 
 } // namespace imlui
 
-template <>
-struct imlui::EnumNames<imlui::Row::Align> {
-    static constexpr std::string_view name = "RowAlign";
-    static constexpr std::string_view doc = "A Row's vertical alignment of its children against the tallest.";
-    static constexpr std::pair<imlui::Row::Align, std::string_view> values[] = {
-        {imlui::Row::Align::Top, "top"}, {imlui::Row::Align::Center, "center"}, {imlui::Row::Align::Bottom, "bottom"}};
-};
-
 module :private;
 
 namespace imlui {
@@ -92,8 +85,8 @@ void Row::declare(TypeBuilder<Row>& type) {
         .property("spacing", &Row::spacing, &Row::setSpacing)
         .doc("The horizontal gap between children (dp). Unset: ImGui's item spacing.")
         .property("align", &Row::align, &Row::setAlign)
-        .doc("The children's vertical alignment against the tallest: `\"center\"` (default), `\"top\"` or "
-             "`\"bottom\"`.")
+        .doc("The children's vertical alignment against the tallest: `\"center\"` (default), `\"start\"` (the "
+             "top) or `\"end\"` (the bottom).")
         .property("justify", &Row::justify, &Row::setJustify)
         .doc("The horizontal distribution: `\"start\"` (default), `\"center\"`, `\"end\"` or `\"spaceBetween\"`. "
              "Ignored while the row has fills.");
@@ -199,7 +192,7 @@ void Row::render(Frame& frame) {
 
     // Pass 1: which children fill, how wide the others are, and (to align them) how tall the tallest is: their
     // intrinsic sizes, else last frame's (Frame::Child::expectedWidth / expectedHeight).
-    const bool alignsHeights = m_align != Align::Top;
+    const bool alignsHeights = m_align != Align::Start;
     Plan plan = imlui::plan(*this, frame, rowW, alignsHeights, Sizes::Expected, std::move(m_slots));
     const std::vector<Slot>& slots = plan.slots;
     const int count = static_cast<int>(slots.size());
@@ -239,7 +232,7 @@ void Row::render(Frame& frame) {
         if (i > 0) x += plan.spacing + plan.extraGap;
         float y = top;
         if (alignsHeights && plan.rowH > 0 && slot.known)
-            y = top + std::floor(std::max(0.0f, (plan.rowH - slot.h) * (m_align == Align::Center ? 0.5f : 1.0f)));
+            y = top + std::floor(std::max(0.0f, (plan.rowH - slot.h) * alignFactor(m_align)));
         ImGui::SetCursorScreenPos({x, y});
         const float right = slot.fills ? x + plan.share : std::max(x, rowRight - after[i]);
         // A child that doesn't fill is placed by its width (layout::placedBySize: an aligned stack is as wide as its
@@ -292,7 +285,7 @@ bool Row::contentFillsWidth(const Frame& frame) {
 
 std::optional<double> Row::spacing() const { return m_spacing; }
 void Row::setSpacing(std::optional<double> spacing) { m_spacing = spacing; }
-Row::Align Row::align() const { return m_align; }
+Align Row::align() const { return m_align; }
 void Row::setAlign(Align align) { m_align = align; }
 Justify Row::justify() const { return m_justify; }
 void Row::setJustify(Justify justify) { m_justify = justify; }

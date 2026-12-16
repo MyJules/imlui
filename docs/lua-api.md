@@ -908,7 +908,7 @@ a class: it is reported (`Responsive: a size class takes an element, false or a 
 nothing; read the state in a function instead.
 
 ```lua
-Row { align = "top", spacing = 0,
+Row { align = "start", spacing = 0,
     Responsive {
         compact = false,                                     -- no side navigation on phones
         medium = NavigationRail { header = menuButton, destinations },

@@ -18,7 +18,7 @@ local function emailError() return s.email ~= "" and not s.email:find("^[^@%s]+@
 local form = Tab {
     title = "Form",
     Row {
-        align = "top", spacing = 32,
+        align = "start", spacing = 32,
         Column {
             width = 288, spacing = 16,
             TextField { id = "name", label = "Name", placeholderText = "Who are you?", text = bind(s, "name") },
@@ -88,7 +88,7 @@ end
 local list = Tab {
     title = "List", spacing = 16,
     Row {
-        align = "bottom", spacing = 16,
+        align = "end", spacing = 16,
         TextField { id = "search", label = "Search", placeholderText = "a language", width = 288, text = bind(s, "query"),
                     arrowKeys = true,
                     onArrowPressed = function(_, way) step(({ up = -1, down = 1 })[way] or 0) end,

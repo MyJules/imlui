@@ -490,7 +490,7 @@ local function open(request)
         list,
         gap(),
         ui.Row {
-            align = "top", spacing = CELL_W, width = "fill", visible = kind == "save",
+            align = "start", spacing = CELL_W, width = "fill", visible = kind == "save",
             ui.Text { tr "Name", color = "onSurfaceVariant" }, nameField,
         },
         filterBox(function() return sizes.filterRow end),
