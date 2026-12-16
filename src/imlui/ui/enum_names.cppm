@@ -5,9 +5,6 @@
 // (ListView::Position) has its EnumNames there. An enum several elements share that has no lower home is declared
 // here too (FieldVariant).
 //
-// Each `values` lists the canonical names first; an alias (an older or alternative spelling) after them reads as
-// the same value, and the value reads back as the canonical name.
-//
 // The groups are in delimited sections, so they are written in parallel without touching each other's lines:
 // (A) controls, (B) inputs, text and data, (C) layout and theme. Add a group's lines just above its "end" marker.
 export module imlui.ui.enum_names;
@@ -249,10 +246,6 @@ struct imlui::EnumNames<imlui::ThemePreset> {
         {imlui::ThemePreset::ImguiDark, "imgui-dark"},
         {imlui::ThemePreset::ImguiLight, "imgui-light"},
         {imlui::ThemePreset::ImguiClassic, "imgui-classic"},
-    };
-    /// The preset's name before the designs were add-ons, still read.
-    static constexpr std::pair<imlui::ThemePreset, std::string_view> aliases[] = {
-        {imlui::ThemePreset::Design, "material"},
     };
 };
 

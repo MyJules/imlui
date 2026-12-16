@@ -418,7 +418,6 @@ TEST_F(LuaDesignTest, SchemeForAndDesigns) {
         assert(byName.material.label == "Material" and byName.material.base == nil and byName.material.skin == "material")
         assert(byName.fluent.label == "Fluent" and byName.fluent.skin == "fluent")
         assert(byName.ocean.label == "Ocean" and byName.ocean.base == "material" and byName.ocean.skin == "material")
-        for _, s in ipairs(skins()) do assert(s ~= "ocean", "skins() lists skins only") end
         -- The default mode (nil: none) and the script that registered a Lua design (nil: a C++ one).
         assert(byName.material.dark == nil and byName.fluent.dark == nil and byName.ocean.dark == nil)
         assert(byName.material.source == nil and byName.fluent.source == nil)

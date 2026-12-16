@@ -577,7 +577,7 @@ function windowNormalSize() end
 ---@class ThemeTable
 ---@field design? "material"|"fluent"|"terminal"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`, `"terminal"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's tokens: the shared metrics (control height, radii, strokes, ...) every skin draws with, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities; `tokensOf(design)` lists them).
----@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic"|"material" How ImGui's own style is set: from the design (default `"design"`; `"material"` is its old name, still read) or a stock ImGui style.
+---@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set: from the design (default `"design"`) or a stock ImGui style.
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
 ---@field dark? boolean|"system" Dark or light scheme (default: the design's `dark`, its default mode, else `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
 ---@field dynamicColor? boolean Android 12+: the scheme from the system's dynamic color palettes (the wallpaper's colors); elsewhere `seed` makes it (default `false`).
@@ -812,11 +812,6 @@ function isHighContrast() end
 ---stand still then.
 ---@return boolean
 function isReducedMotion() end
-
----The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
----(imlui_add_app's SKINS: "material", "fluent", "terminal") and those it registered in C++.
----@return string[]
-function skins() end
 
 ---The optional features this program links, in its build's order (imlui_add_app's FEATURES: "notifications", ...).
 ---A feature's functions raise "not linked" in a program built without it.
@@ -1184,7 +1179,6 @@ function culling() end
 ---@field isHighContrast fun(): boolean
 ---@field isReducedMotion fun(): boolean
 ---@field refreshDefaultTheme fun() Makes the theme of a script that sets none again, for the OS's contrast now.
----@field skins fun(): string[]
 ---@field registerDesign fun(name: string, t: DesignTable, script?: string, source?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name relative font names resolve against (its folder); `source`: the registering script, what `designs()` reports (nil: not known).
 ---@field designs fun(): DesignInfo[]
 ---@field tokensOf fun(design?: string): TokenInfo[]
@@ -1354,7 +1348,6 @@ ui.color = color
 ui.isDark = isDark
 ui.isHighContrast = isHighContrast
 ui.isReducedMotion = isReducedMotion
-ui.skins = skins
 ui.features = features
 ui.iconPacks = iconPacks
 ui.hasIcon = hasIcon

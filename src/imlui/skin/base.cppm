@@ -355,7 +355,7 @@ Color Skin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& fac
     if (outline.a > 0) draw::strokeRoundRect(dl, a, b, r, outline, std::max(1.0f, dp(1)));
     const Color hover = token(tk.hoverFill, s.onSurface.withAlpha(0.08f));
     if (!face.disabled && (face.hovered || face.pressed))
-        draw::fillRoundRect(dl, a, b, r, face.pressed ? pressedFill(hover) : hover);
+        draw::fillRoundRect(dl, a, b, r, face.pressed ? pressedFill(hover, tk.pressedAlphaScale) : hover);
     if (face.focused) focusRing(dl, a, b, r);
     return content;
 }

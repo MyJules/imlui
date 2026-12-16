@@ -56,6 +56,12 @@ void readTokens(lua::State* state, int idx, std::string_view where, const Design
                 std::string_view skinName, std::vector<TokenOverride>& tokens);
 /// `icons = { close = "dismiss" }`, appended.
 void readIcons(lua::State* state, int idx, std::string_view where, std::vector<IconAlias>& icons);
+/// Reports every key of the table at `idx` (an absolute index) that isn't in `known` ("<where>: unknown field 'x'
+/// (known: ...)"), with `hint(key)` after the list when given.
+void reportUnknownFields(lua::State* state, int idx, std::span<const std::string_view> known, std::string_view where,
+                         std::string_view (*hint)(std::string_view) = nullptr);
+/// "a, b, c".
+[[nodiscard]] std::string joinedNames(std::span<const std::string_view> names);
 
 /// What readColorSpecs() reads: color roles (`colors`) or raw ImGui colors (`imgui`).
 enum class ColorSpecKind { Roles, Imgui };
@@ -90,6 +96,19 @@ module :private;
 namespace imlui::luaui {
 
 namespace {
+
+/// The fields a theme table takes, sorted (what reportUnknownFields() lists).
+constexpr std::array<std::string_view, 16> themeFieldNames{
+    "colors", "dark",  "design",  "dynamicColor",  "fontScale", "fonts", "highContrast", "icons",
+    "imgui",  "preset", "reducedMotion", "seed", "shape", "spacing", "style", "tokens",
+};
+
+/// What an unknown field of a theme table may have meant: "" or "; ...".
+std::string_view themeFieldHint(std::string_view key) {
+    if (key == "base" || key == "label" || key == "modes" || key == "type")
+        return "; it is a design's field: registerDesign takes it, and the theme names the design";
+    return {};
+}
 
 /// A style value as a float for styleValueProblem(): narrowed by toFloat (a double beyond the float range would be
 /// undefined behavior to cast; it clamps, so 1e300 is reported as too large rather than not finite), but NaN stays
@@ -443,6 +462,7 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     idx = lua::absindex(state, idx);
     lua::StackGuard guard{state};
     Theme t;
+    reportUnknownFields(state, idx, themeFieldNames, "theme", themeFieldHint);
     readBase(state, idx, t);
     // `colors` / `imgui` role names refer to this table's generated scheme, before overrides: the design's first, then
     // the table's.
@@ -458,6 +478,26 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     const std::optional<bool> contrast = readFollowing(state, idx, "highContrast");
     applyContrast(t, !contrast ? ContrastChoice::System : *contrast ? ContrastChoice::On : ContrastChoice::Off);
     return t;
+}
+
+void reportUnknownFields(lua::State* state, int idx, std::span<const std::string_view> known, std::string_view where,
+                         std::string_view (*hint)(std::string_view)) {
+    lua::pushnil(state);
+    while (lua::next(state, idx)) {
+        if (lua::type(state, -2) != lua::Type::String)
+            reportError(std::format("{}: keys must be field names, got '{}'", where, toDisplayString(state, -2)));
+        else if (const std::string_view key = lua::tostring(state, -2); !std::ranges::contains(known, key))
+            reportError(std::format("{}: unknown field '{}' (known: {}){}", where, key, joinedNames(known),
+                                    hint ? hint(key) : std::string_view{}));
+        lua::pop(state);
+    }
+}
+
+std::string joinedNames(std::span<const std::string_view> names) {
+    std::string out;
+    for (const std::string_view n : names)
+        out += (out.empty() ? "" : ", ") + std::string{n};
+    return out;
 }
 
 void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view script, std::string_view where) {

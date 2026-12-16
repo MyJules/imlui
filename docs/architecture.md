@@ -2195,8 +2195,8 @@ checks that no source file outside `src/imlui/skin/fluent/` imports a `imlui.ski
 `FluentSkin`, or compares a design with `"fluent"`, and that none outside `src/imlui/skin/material/` imports a
 `imlui.skin.material.*` module, names `material::`, `md::` or `MaterialSkin`, or says `"material"`: the library reaches
 both only through `linkedSkins()`. The exceptions are the icon packs' own `linked.cppm`/`linked.cpp`
-(`src/imlui/icons/<pack>/`, which say the pack's name) and `imlui.ui.enum_names` (`"material"`, the Lua name of
-`ThemePreset::Material`, the design's ImGui style). Registering the design of the theme in effect applies the theme
+(`src/imlui/icons/<pack>/`, which say the pack's name) and the terminal skin, which is built on Material's.
+Registering the design of the theme in effect applies the theme
 again at the next `applyPendingTheme()`. `imlui.lua.design_table` and `imlui.theme.theme_for` name no design either
 (`DesignIsolation.LuaDesignsNameNoDesign`).
 
@@ -2461,7 +2461,7 @@ fluent`, except `imlui_material_only_tests` (`material`), `imlui_fluent_only_tes
 (`cmake_skins.*`, label `cmake`).
 
 **What a program shows of the skins it left out.** Built with `SKINS material`: `hasSkin("fluent")` is false,
-`skinNames()` and `ui.skins()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
+`skinNames()` and `ui.designs()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
 `unknown design 'fluent' (registered: 'material'; ...): using 'material'` and keeps the default, and `imlui:/fonts/`
 holds no Selawik. Built with `SKINS fluent`: no `"material"` skin or design, Fluent is the default design (a theme
 with no `design` draws Fluent), no Roboto and no Material Icons, and no `md::` control nor `MaterialSkin` in the

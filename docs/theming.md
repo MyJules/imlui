@@ -26,6 +26,7 @@ theme {
     imgui     = { WindowBg = "#101010" },                      -- override any ImGuiCol_*
     style     = { FrameRounding = 6, ItemSpacing = { 10, 6 } }, -- override ImGuiStyle fields
     fonts     = { regular = "app:/fonts/Inter-Regular.ttf", mono = "app:/fonts/JetBrainsMono.ttf" }, -- see Fonts
+    icons     = { close = "dismiss" },                         -- the app's icon aliases; see Icons
 }
 ```
 
@@ -33,7 +34,7 @@ theme {
 |---|---|---|---|
 | `design` | string | `"material"` | The design: a skin that draws and measures the controls (`"material"`, `"fluent"`, or a skin the app registered in C++), or a design registered from Lua on one ([Designs from Lua](#designs-from-lua)). The theme starts from the design's values; its own win. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material'; ...)`) and keeps `"material"`. See [Designs](#designs). |
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's tokens: the shared metrics every skin draws with (control height, radii, strokes, focus and underline styles, padding, density), the selection and hover fills of the features' neutral looks, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities and ripple; `tokensOf(design)` lists them). An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
-| `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"material"`, its name before the designs were add-ons, is still accepted. `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
+| `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | the design's `dark` (its default mode), else `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
 | `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
@@ -41,17 +42,19 @@ theme {
 | `reducedMotion` | bool or `"system"` | `"system"` | No animations: what would move is at its end at once. `"system"`: when the user turned animations off. See [Reduced motion](#reduced-motion). |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
 | `fontScale` | number | `1.0` | Multiplies every text size. Glyphs are rasterized at the final size, so text stays sharp. 0.25 to 4; text is at most 512 pixels tall whatever the scale, zoom and monitor (see [Typography](#typography)). |
-| `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. |
+| `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. Material's controls and looks read it (a card's and a scroll view's corners, menus, `overlayRadius`'s default), and so does ImGui's style under a design with no mapping of its own; Fluent's controls don't: every design's corners are the [tokens](#tokens) `controlRadius` and `overlayRadius`, which Fluent reads alone. A few parts drawn the same under every design take it too: a clickable element's focus ring (`medium`), a drag preview (`small`), a popup's offset from its anchor (`extraSmall`). |
 | `colors` | `{ role = color }` | — | Overrides generated roles. Values are [color specs](#color-specs); role names refer to the scheme generated from this table's `seed`/`dark` (before any overrides). An unknown role or invalid color reports an error. |
 | `imgui` | `{ ImGuiColName = color }` | — | Raw ImGui color overrides by name (`"WindowBg"`, `"Text"`, ...), applied after the preset. Values are [color specs](#color-specs), with roles from this table's generated scheme. An unknown name or invalid color reports an error. |
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
 | `fonts` | `{ key = resource name }` | the design's faces (Material's Roboto) | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
 | `icons` | `{ name = icon name }` | none | The app's icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the icon packs (see [Icons](#icons)). A key that isn't a plain name or a value that isn't an icon name reports an error (`theme.icons.close: expected an icon name ...`) and is left out. |
 
-The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
-error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`, `style`
-and `fonts`, a key that isn't a name (`colors = { "#FF0000" }`) reports an error (`theme.colors: keys must be role
-names`) and is skipped.
+The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`, `icons`) must be tables: another value
+reports an error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`,
+`style`, `fonts` and `icons`, a key that isn't a name (`colors = { "#FF0000" }`) reports an error (`theme.colors: keys
+must be role names`) and is skipped. A field the theme doesn't take (a typo such as `dakr`, or a design's own field
+such as `label`) reports an error with the fields it takes (`theme: unknown field 'dakr' (known: colors, dark, ...)`),
+as [`registerDesign`](#designs-from-lua) does, and the rest of the table still applies.
 
 **The window's title bar follows the theme.** On Windows the engine colors the native title bar with the theme's
 `WindowBg` and `Text` colors (whatever the preset or overrides make them): Windows 11 takes both exactly; Windows 10
@@ -132,13 +135,16 @@ no UI chooses `none` (`imlui_set_skins(my_tool none)`, see [Getting started](get
 How it works:
 [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
-A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
-alphabetically (`{ "fluent", "material" }` in an app built with both): the skins the app's build chose and those it
-registered in C++, so a settings page can offer exactly those:
+A script asks which designs there are with `designs()` (`ui.designs()`, see **Listing them** below): every
+registered skin (an entry without `base`: `"fluent"` and `"material"` in an app built with both, the skins the app's
+build chose and those it registered in C++) and the designs built on them, sorted by name, so a settings page can
+offer exactly those:
 
 ```lua
+local names = {}
+for _, d in ipairs(designs()) do names[#names + 1] = d.name end
 ComboBox {
-    label = "Look", model = skins(),
+    label = "Look", model = names,
     onActivated = function(self, index, name) theme { design = name } end,
 }
 ```
@@ -148,8 +154,9 @@ A design the app doesn't have is an error, reported with the ones it has, and th
 (registered: 'material'; ...): using 'material'`.
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
-the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fontScale`, the fonts and the ImGui
-`preset`. The design switches with the theme, at the start of the next frame, and layouts follow the new sizes on
+the color scheme and its roles (a skin draws with them), `spacing`, `fontScale`, the fonts and the ImGui `preset`.
+`shape` stays too, but it is Material's scale: Fluent's corners are the `controlRadius` and `overlayRadius` tokens,
+the radii every design takes (see `shape` in the table above). The design switches with the theme, at the start of the next frame, and layouts follow the new sizes on
 that frame. `themeState` works too (`themeState { design = "material" }`).
 
 Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Material's `#6750A4`,
@@ -245,7 +252,7 @@ base, skin, dark, source }` (`base` nil for a skin): `{ { name = "fluent", label
 with no `dark` of its own (`true`, `false` or `"system"`; nil when the design has none, as Material and Fluent: a
 theme is then dark); `source` is the script that registered a Lua design (its full resource name; nil for a design
 registered in C++, or when the registering script isn't known: a tail call `return registerDesign(...)`, a chunk from
-`load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds. `skins()` lists the skins alone. `schemeFor { design = "ocean" }` gives the scheme a theme with it
+`load()` or C++, whose relative font names resolve against `app:/`), so a page can tell the designs one file adds; the skins alone are the entries without `base`. `schemeFor { design = "ocean" }` gives the scheme a theme with it
 would have, and `tokensOf("ocean")` the tokens it takes ([Tokens](#tokens)).
 
 **Under Fluent.** A design built on `"fluent"` draws with Fluent's skin (the same instance: switching between them
@@ -464,7 +471,7 @@ The shared tokens:
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy. |
 | `selectedFill` | color | | `subtleBackgroundSelected` | `secondaryContainer` | A selected row's or item's background in the optional features' neutral looks (a Table's selected row). |
 | `selectedContent` | color | | `neutralForeground1` | `onSecondaryContainer` | Text and icons on `selectedFill`. |
-| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface/0.08` | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day); pressed, 1.5 times its alpha. |
+| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface` at `hoverOpacity` (0.08) | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day); pressed, a stronger alpha: under Material (and the designs built on it) times `pressedOpacity / hoverOpacity`, so a pressed row is as strong as a pressed control; under other designs 1.5 times. Under Material, `tokens { hoverOpacity = ... }` moves it with the controls' state layer; a `hoverFill` of the theme's wins. |
 
 The three colors are what the optional features' **neutral looks** draw a selection and a hover with: the look a
 feature's control has under a skin with no look of its own for it ([Features](features.md#features-and-skins)). Any

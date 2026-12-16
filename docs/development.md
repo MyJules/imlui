@@ -584,7 +584,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   icon pack imlui ships, Material first and so the default design ([Add-on skins](architecture.md#add-on-skins)): the
   Fluent tests and the leak suite's design churn always have `"fluent"`. The skin test kit's program,
   `imlui_skin_tests`, names `material fluent flat` ([The skin test kit](#the-skin-test-kit)).
-  `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
+  `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.designs()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
   Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik, Noto Sans or Fluent
   icons in its files, every control icon from the pack `material`. A third, `imlui_fluent_only_tests`

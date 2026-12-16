@@ -4,7 +4,7 @@
 // never in a design of its own. Each key is a keycap outlined in `outline` with the skin's border width and its control
 // radius (at most a quarter of the cap), the key's name in Label Small `onSurface`, the hint's text after it in Body
 // Small `onSurfaceVariant`; a hint is as tall as the skin's compact controls, padded by its `gap`, and a hovered hint
-// is under the shared `hoverFill` layer (pressed: pressedFill(), 1.5x its alpha); disabled, `onSurface` at 38%. The
+// is under the shared `hoverFill` layer (pressed: pressedFill(), a stronger alpha); disabled, `onSurface` at 38%. The
 // arrow keys are the skin's arrow icons when its pack has them by a well-known name.
 export module imlui.features.keyhints.neutral;
 
@@ -85,7 +85,7 @@ KeycapStyle NeutralKeyHintsLook::style() const {
     k.text = s.onSurfaceVariant;
     k.outline = s.outline;
     k.hover = tk.hoverFill;
-    k.pressed = pressedFill(tk.hoverFill);
+    k.pressed = pressedFill(tk.hoverFill, tk.pressedAlphaScale);
     k.disabled = s.onSurface.withAlpha(0.38f);
     k.capPadX = dp(neutralCapPadX);
     k.capPadY = dp(neutralCapPadY);

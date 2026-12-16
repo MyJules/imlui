@@ -708,7 +708,8 @@ imlui_add_app(<target> <source>... BACKENDS <backend>... SKINS <skin>...
               [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
               [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
               [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-              [PERMISSIONS <name>...] [ICONS <pack>...] [FEATURES <feature>...]
+              [PERMISSIONS <name>...] [ICONS <pack>...] [FEATURES <feature>...] [AUDIO_FORMATS <format>...]
+              [PWA] [BACKGROUND <color>]
               [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 ```
 
@@ -730,6 +731,9 @@ imlui_add_app(<target> <source>... BACKENDS <backend>... SKINS <skin>...
 | `SKINS` | Required: the skins the app registers, with their code, their fonts and their icon packs (`imlui_set_skins`): `material`, `fluent` or your own, the first being the default design. Without it, `IMLUI_SKINS` (default empty); no skin at all stops the configure. Like `PERMISSIONS` it matters on every platform; on Android a skin left out keeps `libmain.so` and the APK smaller. See [Designs](theming.md#designs). |
 | `ICONS` | The icon packs the app links besides its skins' packs (`imlui_set_skins`): `material`, `fluent`, `all`, or your own. Default: `IMLUI_ICONS` (none). `SKINS fluent ICONS material` adds Material Icons for the app's own icons named the Material way. On Android a pack left out keeps the APK smaller. See [Icons](theming.md#icons). |
 | `FEATURES` | The optional features the app links (`imlui_set_features`), with those they depend on: `notifications`, `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking` or your own. Default: none, the core alone ([Optional features](#optional-features)). On Android a feature's files go into the APK as its own `.pak` when packed. |
+| `AUDIO_FORMATS` | With `FEATURES audio`: the formats the app decodes (`wav`, `ogg`, ...; all four without it), so the other decoders aren't linked. See [Optional features](#optional-features). |
+| `PWA` | The web build: an app the browser offers to install, which starts without a network after the first visit. See [Web](#web-experimental). |
+| `BACKGROUND` | The web build: the page's color (`#rrggbb`) until the app draws, also an installed app's start screen; give it the theme's background. With or without `PWA`. See [Web](#web-experimental). |
 | `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's

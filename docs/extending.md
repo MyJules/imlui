@@ -816,9 +816,7 @@ Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }
 ```
 
 - `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
-  the first, so list the canonical name first and an alias (an older spelling) after it. An alias that should no longer
-  be offered goes in an optional `aliases` list of the same shape instead: it reads, but isn't pushed, listed in the
-  definitions nor named in an error (the theme's `preset = "material"`, the old name of `"design"`). An optional `name`
+  the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
   makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
   ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
   hover text there.
@@ -2715,7 +2713,7 @@ yours (`BASE`), not later with `target_link_libraries`, so the program sees it.
 
 The build then generates the app's list of linked skins with `flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
-function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
+function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `designs()` lists it. An
 app that doesn't name it links none of its code or files; listed first, it is the app's default design. A skin
 declared without `ICONS`, chosen alone (`SKINS flat`) and with no `ICONS` of the app's, would leave the program with
 no icon pack, so every control icon would draw as a placeholder: the configure stops with an error instead
@@ -3008,8 +3006,8 @@ with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the
 feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
 values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
 A neutral look takes no tokens of its own: it reads the shared ones (`designTokens(theme())` or `skin().tokens()`),
-including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with `pressedFill(hoverFill)`
-for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
+including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with
+`pressedFill(hoverFill, pressedAlphaScale)` for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
 its colors.
 
 **A button's face without its item.** A neutral look whose cells must look like the skin's buttons but aren't each an
