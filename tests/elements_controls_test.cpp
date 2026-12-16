@@ -5,6 +5,7 @@
 
 import imlui.controls;
 import imlui.lua.errors;
+import imlui.types.props;
 import imlui.ui.elements.button;
 import imlui.ui.elements.icon_button;
 import imlui.ui.elements.checkbox;
@@ -249,7 +250,7 @@ TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnActivated) {
     RadioGroup* g = m_h.instance<RadioGroup>("root");
     ASSERT_NE(g, nullptr);
     EXPECT_EQ(g->model().size(), 3u);
-    EXPECT_FALSE(g->horizontal());
+    EXPECT_EQ(g->orientation(), Orientation::Vertical);
     EXPECT_DOUBLE_EQ(g->currentIndex(), 1.0);
 
     // Rows are 40 px high with no spacing between them: the third one is centered at y = 8 + 80 + 20.
@@ -285,8 +286,8 @@ TEST_F(ControlsTest, RadioGroupHandlerMayReplaceTheModel) {
 TEST_F(ControlsTest, RadioGroupLaysOutHorizontally) {
     run(R"(
         s = state { index = 1 }
-        root = RadioGroup { model = { "A", "B" }, horizontal = true, currentIndex = bind(s, "index") })");
-    EXPECT_TRUE(m_h.instance<RadioGroup>("root")->horizontal());
+        root = RadioGroup { model = { "A", "B" }, orientation = "horizontal", currentIndex = bind(s, "index") })");
+    EXPECT_EQ(m_h.instance<RadioGroup>("root")->orientation(), Orientation::Horizontal);
     click(28, 108); // below a horizontal group: nothing
     run("assert(s.index == 1)");
     expectNoErrors();

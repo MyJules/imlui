@@ -2240,7 +2240,7 @@ A list of radio buttons from a model.
 |---|---|---|---|
 | `model` | list of strings | `{}` | Option labels. |
 | `currentIndex` | number | `1` | **two-way.** The selected option. |
-| `horizontal` | bool | `false` | Lays the options out in a row (16dp apart). |
+| `orientation` | `"vertical"` \| `"horizontal"` | `"vertical"` | `"horizontal"` lays the options out in a row (16dp apart). |
 
 **Signals:** `onActivated(self, index, text)` when another option is picked.
 **Two-way:** `currentIndex`.

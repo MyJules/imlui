@@ -22,7 +22,9 @@ import imlui.runtime.frame_request;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
+import imlui.types.props;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 import imlui.ui.shortcuts;
 
 export namespace imlui {
@@ -33,8 +35,6 @@ export namespace imlui {
 /// Raw:     model (a list, or a binding that returns one), width, height
 class KeyHints final : public Element {
 public:
-    /// One hint per line, side by side, or one per row.
-    enum class Orientation { Horizontal, Vertical };
     /// Whose Shortcuts: the top layer of keys (what works now), or the layer the KeyHints renders in.
     enum class Layer { Top, Own };
 
@@ -51,6 +51,7 @@ public:
     /// widest row, a row per hint. None for a fill height.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
+    /// Horizontal: the hints side by side on one line; vertical: one per row.
     [[nodiscard]] Orientation orientation() const;
     void setOrientation(Orientation orientation);
     [[nodiscard]] Layer layer() const;
@@ -70,16 +71,6 @@ private:
 };
 
 } // namespace imlui
-
-template <>
-struct imlui::EnumNames<imlui::KeyHints::Orientation> {
-    static constexpr std::string_view name = "KeyHintsOrientation";
-    static constexpr std::string_view doc = "How a KeyHints lays out its hints.";
-    static constexpr std::pair<imlui::KeyHints::Orientation, std::string_view> values[] = {
-        {imlui::KeyHints::Orientation::Horizontal, "horizontal"},
-        {imlui::KeyHints::Orientation::Vertical, "vertical"},
-    };
-};
 
 template <>
 struct imlui::EnumNames<imlui::KeyHints::Layer> {
@@ -260,7 +251,7 @@ void KeyHints::declare(TypeBuilder<KeyHints>& type) {
              "click calls `run`, else presses `key`.");
 }
 
-KeyHints::Orientation KeyHints::orientation() const { return m_orientation; }
+Orientation KeyHints::orientation() const { return m_orientation; }
 void KeyHints::setOrientation(Orientation orientation) { m_orientation = orientation; }
 KeyHints::Layer KeyHints::layer() const { return m_layer; }
 void KeyHints::setLayer(Layer layer) { m_layer = layer; }

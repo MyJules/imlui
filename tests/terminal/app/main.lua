@@ -44,7 +44,7 @@ local form = Tab {
                            return ("%s, volume %d%%"):format(sizes[s.size], s.volume)
                        end, color = "onSurfaceVariant", wrap = true },
             },
-            RadioGroup { model = sizes, horizontal = true, currentIndex = bind(s, "size") },
+            RadioGroup { model = sizes, orientation = "horizontal", currentIndex = bind(s, "size") },
             Row { spacing = 16, Switch { checked = bind(s, "live") }, Text { "Live updates" } },
             Column {
                 width = "fill", spacing = 0,
