@@ -29,8 +29,10 @@ struct ShortcutInput {
 /// scrolls nothing.
 [[nodiscard]] std::expected<ShortcutInput, std::string> tryParseShortcut(std::string_view text);
 
-/// Whether `chord` is a key of the kind that types, moves or presses: without Ctrl, Alt or Super, and not F1 to F24.
-[[nodiscard]] bool isPlainKey(ImGuiKeyChord chord);
+/// Whether `chord` types a character into a text field: a letter, a digit, a punctuation key, Space or a keypad digit
+/// or operator, alone or with Shift. Other keys (PageUp, F5, Ctrl+S) type none: a field that uses one of them takes
+/// it through ImGui's routing (its Escape, Home and End), and the others reach the app's Shortcuts.
+[[nodiscard]] bool typesCharacter(ImGuiKeyChord chord);
 
 } // namespace imlui
 
@@ -114,9 +116,13 @@ ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
     return *chord;
 }
 
-bool isPlainKey(ImGuiKeyChord chord) {
+bool typesCharacter(ImGuiKeyChord chord) {
+    if ((chord & (ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiMod_Super)) != 0) return false;
     const int key = chord & ~ImGuiMod_Mask_;
-    return (chord & (ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiMod_Super)) == 0 && (key < ImGuiKey_F1 || key > ImGuiKey_F24);
+    const auto within = [key](ImGuiKey first, ImGuiKey last) { return key >= first && key <= last; };
+    return key == ImGuiKey_Space || within(ImGuiKey_0, ImGuiKey_9) || within(ImGuiKey_A, ImGuiKey_Z) ||
+           within(ImGuiKey_Apostrophe, ImGuiKey_GraveAccent) || within(ImGuiKey_Keypad0, ImGuiKey_KeypadAdd) ||
+           key == ImGuiKey_KeypadEqual || key == ImGuiKey_Oem102;
 }
 
 } // namespace imlui

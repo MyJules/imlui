@@ -346,6 +346,8 @@ TEST_F(ShortcutElementTest, TypingKeepsThePlainKeys) {
             Shortcut { "Ctrl+S", onActivated = on("save") },
             Shortcut { "F5", onActivated = on("f5") },
             Shortcut { "Escape", onActivated = on("escape") },
+            Shortcut { "PageDown", onActivated = on("pagedown") },
+            Shortcut { "Home", onActivated = on("home") },
             Last { id = "last", TextField { text = bind(s, "name") } },
         })");
     frames(2);
@@ -355,13 +357,15 @@ TEST_F(ShortcutElementTest, TypingKeepsThePlainKeys) {
     press({ImGuiKey_J});
     press({ImGuiMod_Ctrl, ImGuiKey_S});
     press({ImGuiKey_F5});
-    check("table.concat(seen, ',') == 'save,f5'");
+    press({ImGuiKey_PageDown}); // types nothing: fires
+    press({ImGuiKey_Home});     // the field's own
+    check("table.concat(seen, ',') == 'save,f5,pagedown'");
     press({ImGuiKey_Escape}); // ends the typing
-    check("table.concat(seen, ',') == 'save,f5'");
+    check("table.concat(seen, ',') == 'save,f5,pagedown'");
     ASSERT_FALSE(ImGui::GetIO().WantTextInput);
     press({ImGuiKey_Escape});
     press({ImGuiKey_J});
-    check("table.concat(seen, ',') == 'save,f5,escape,j'");
+    check("table.concat(seen, ',') == 'save,f5,pagedown,escape,j'");
 }
 
 // The wheel with Ctrl: once per notch.

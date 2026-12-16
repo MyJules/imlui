@@ -175,7 +175,7 @@ int timesPressed(const ShortcutInput& input) {
     const bool pressed = ImGui::Shortcut(input.chord, ImGuiInputFlags_RouteGlobal);
     if (!pressed) return 0;
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput && isPlainKey(input.chord)) return 0; // typed into the text field
+    if (io.WantTextInput && typesCharacter(input.chord)) return 0; // typed into the text field
     return 1;
 }
 

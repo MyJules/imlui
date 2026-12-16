@@ -221,12 +221,20 @@ TEST_P(AppOverlayTest, TheAppsShortcutsAreQuietUnderIt) {
 INSTANTIATE_TEST_SUITE_P(Designs, AppOverlayTest, ::testing::Values("material", "fluent"),
                          [](const auto& test) { return std::string{test.param}; });
 
-TEST(KeyChordTest, IsPlainKey) {
-    EXPECT_TRUE(isPlainKey(ImGuiKey_A));
-    EXPECT_TRUE(isPlainKey(ImGuiMod_Shift | ImGuiKey_DownArrow));
-    EXPECT_TRUE(isPlainKey(ImGuiKey_AppBack));
-    EXPECT_FALSE(isPlainKey(ImGuiMod_Ctrl | ImGuiKey_A));
-    EXPECT_FALSE(isPlainKey(ImGuiMod_Alt | ImGuiKey_A));
-    EXPECT_FALSE(isPlainKey(ImGuiKey_F1));
-    EXPECT_FALSE(isPlainKey(ImGuiKey_F24));
+TEST(KeyChordTest, TypesCharacter) {
+    EXPECT_TRUE(typesCharacter(ImGuiKey_A));
+    EXPECT_TRUE(typesCharacter(ImGuiMod_Shift | ImGuiKey_A));
+    EXPECT_TRUE(typesCharacter(ImGuiMod_Shift | ImGuiKey_Slash));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_Space));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_0));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_Keypad7));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_KeypadAdd));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Ctrl | ImGuiKey_A));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Alt | ImGuiKey_A));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_PageDown));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Shift | ImGuiKey_DownArrow));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_Escape));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_KeypadEnter));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_F1));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_AppBack));
 }

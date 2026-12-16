@@ -3148,8 +3148,9 @@ is the one on screen when the key went down, so the Escape that closes a menu do
 **Who wins a press.** One press runs one `Shortcut`. Of the enabled ones with `onActivated` on its chord, a top-layer
 one beats an app-scope one; among those, the one inside the container that holds the keyboard focus wins (the one
 nearer the focused control: inside more of its containers), then the first in tree order. While a text field is
-typed in, a plain key (without Ctrl, Alt or Super; F1 to F24 aside) types instead of firing, and Escape ends the
-typing first: the field's [`onCanceled`](#textfield--textarea) tells, and the `Shortcut` fires for the next one. A
+typed in, a key that types a character (a letter, a digit, punctuation, Space or the keypad's, alone or with Shift)
+types instead of firing; the others still fire (PageDown, F5, Ctrl+S), unless the field uses them itself (its Home,
+End and arrows), and Escape ends the typing first: the field's [`onCanceled`](#textfield--textarea) tells, and the `Shortcut` fires for the next one. A
 chord fires once per press, on the frame the key goes down, not on key repeat, and its modifiers must match exactly
 (`"Ctrl+S"` doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it: a key is routed
 as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a text field keeps its Ctrl+A, Ctrl+C and the like.
