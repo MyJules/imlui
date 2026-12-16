@@ -64,7 +64,7 @@ TEST_F(BackTest, ClosesADialogAndNothingElse) {
         closed, backs = 0, 0
         onBack(function() backs = backs + 1; return true end)
         root = Column {
-            Dialog { title = "Confirm", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+            Dialog { title = "Confirm", open = bind(s, "open"), onOpenChanged = function() closed = closed + 1 end,
                      Text { "Really?" } },
         })");
     frames(3);
@@ -97,7 +97,7 @@ TEST_F(BackTest, ClosesAModalNavigationDrawer) {
             s = state {{ open = true }}
             closed = 0
             root = Column {{ ModalNavigationDrawer {{ open = bind(s, "open"),
-                                                    onClosed = function() closed = closed + 1 end,
+                                                    onOpenChanged = function() closed = closed + 1 end,
                                                     Text {{ "Destinations" }} }} }})",
                         design));
         frames(30); // the sheet slides in

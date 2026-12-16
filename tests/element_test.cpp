@@ -210,7 +210,7 @@ TEST_F(ElementTest, EscapeClosesADialog) {
         s = state { open = true }
         closed = 0
         root = Column {
-            Dialog { title = "Confirm", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+            Dialog { title = "Confirm", open = bind(s, "open"), onOpenChanged = function() closed = closed + 1 end,
                      Text { text = "Really?" } },
         })");
     m_h.renderFrames("root", 3);
@@ -218,7 +218,7 @@ TEST_F(ElementTest, EscapeClosesADialog) {
 
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
-    run("assert(s.open == false, 'Escape did not close the dialog'); assert(closed == 1, 'onClosed: ' .. closed)");
+    run("assert(s.open == false, 'Escape did not close the dialog'); assert(closed == 1, 'onOpenChanged: ' .. closed)");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
@@ -227,7 +227,7 @@ TEST_F(ElementTest, EscapeClosesAModalNavigationDrawer) {
         s = state { open = true }
         closed = 0
         root = Column {
-            ModalNavigationDrawer { open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+            ModalNavigationDrawer { open = bind(s, "open"), onOpenChanged = function() closed = closed + 1 end,
                                     Text { text = "Destinations" } },
         })");
     m_h.renderFrames("root", 30); // the sheet slides in
@@ -235,6 +235,6 @@ TEST_F(ElementTest, EscapeClosesAModalNavigationDrawer) {
 
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
-    run("assert(s.open == false, 'Escape did not close the drawer'); assert(closed == 1, 'onClosed: ' .. closed)");
+    run("assert(s.open == false, 'Escape did not close the drawer'); assert(closed == 1, 'onOpenChanged: ' .. closed)");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }

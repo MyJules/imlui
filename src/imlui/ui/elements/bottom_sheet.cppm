@@ -21,14 +21,13 @@ export namespace imlui {
 
 /// A sheet sliding up from the bottom edge over a scrim, above everything, with its children stacked in a scrolling
 /// region (Skin::beginBottomSheet). Dragging it down (a finger on it, the mouse on its handle), clicking the scrim or
-/// pressing Escape or Back closes it: `open` becomes false, then `onClosed` fires. Non-visual.
+/// pressing Escape or Back closes it: `open` becomes false, with onOpenChanged. Non-visual.
 ///
 /// Props:   open = false, maxWidth = 640 (dp), padding = 16 (dp), dragHandle = true, align = "start" ("center",
 ///          "end"; the children's, StackAlign)
 /// Raw:     spacing, cull
-/// Signals: onClosed(self)
 /// Two-way: open (as ModalNavigationDrawer's: a plain value, a bind(...), or a function binding the sheet hides under
-///          until it returned false and then true again)
+///          until it returned false and then true again; onOpenChanged(self, false) on a close, under one too)
 ///
 /// While it shows, rectOf finds it: the sheet's content region.
 class BottomSheet final : public Element, public StackAlign {
@@ -76,7 +75,7 @@ void BottomSheet::declare(TypeBuilder<BottomSheet>& type) {
         .property("open", &BottomSheet::open, &BottomSheet::setOpen)
         .doc("Shown while true. **Two-way**: closing writes `false` back to a plain value or a `bind(...)`. A "
              "function binding owns the value: closing hides the sheet until the function has returned `false` "
-             "and then `true` again.")
+             "and then `true` again. Either way a close emits `onOpenChanged(self, false)`.")
         .property("maxWidth", &BottomSheet::maxWidth, &BottomSheet::setMaxWidth)
         .doc("The sheet's widest (dp, 640). A narrower window has it edge to edge; a wider one centered.")
         .property("padding", &BottomSheet::padding, &BottomSheet::setPadding)
@@ -85,8 +84,6 @@ void BottomSheet::declare(TypeBuilder<BottomSheet>& type) {
         .property("dragHandle", &BottomSheet::dragHandle, &BottomSheet::setDragHandle)
         .doc("Shows the drag handle at the top (`true`); the mouse drags the sheet by its strip. A finger drags it "
              "with or without one.")
-        .signal<>("onClosed")
-        .doc("Called when a drag, the scrim, Escape or Back closes the sheet, after `open` was updated.")
         .nonVisual();
     stackProps(type);
 }
@@ -110,11 +107,11 @@ void BottomSheet::render(Frame& frame) {
     lua::pop(node.state());
     if (function) {
         m_closedUnderBinding = true;
+        emit("onOpenChanged", false); // nothing is written, but the close is told as a write's would be
     } else {
         m_open = false;
-        notify("open"); // a plain value is replaced, a bind() writes through
+        notify("open"); // a plain value is replaced, a bind() writes through, onOpenChanged(false)
     }
-    emit("onClosed");
 }
 
 bool BottomSheet::open() const { return m_open; }

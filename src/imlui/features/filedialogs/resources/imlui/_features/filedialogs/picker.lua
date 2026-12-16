@@ -477,7 +477,9 @@ local function open(request)
     local overlay = ui.Dialog {
         __overApp = true, title = request.title or titles[kind], open = ui.bind(s, "open"),
         width = function() return sizes.width * CELL_W end, spacing = 0,
-        onClosed = function() native.closeFileDialog(number, nil) end, -- Escape, a field's too
+        onOpenChanged = function(_, open) -- Escape, a field's too
+            if not open then native.closeFileDialog(number, nil) end
+        end,
         -- Wherever the focus is in it. Its layer of keys quiets the app's while it is up.
         ui.Shortcut { HIDDEN_KEY, onActivated = function()
             s.hidden = not s.hidden

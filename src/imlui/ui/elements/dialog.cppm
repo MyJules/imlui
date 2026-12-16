@@ -57,16 +57,15 @@ export namespace imlui {
 /// Raw:     actions (a list of elements: the action buttons, a row at the bottom),
 ///          width (unset: 280-560dp, fitting the content; a fill inside is the minimum or the title's width),
 ///          spacing, cull
-/// Signals: onClosed(self)
 /// Two-way: open (as BottomSheet's: a plain value, a bind(...), or a function binding the dialog hides under until it
-///          returned false and then true again)
+///          returned false and then true again; onOpenChanged(self, false) on a close, under a function binding too)
 ///
 /// While it shows, rectOf finds it: its popup window (not laid out, so it has no rect while closed).
 ///
 /// Content taller than the dialog may be (90% of the work area) scrolls between the title and the actions (see the
 /// top of this file).
 ///
-/// Escape or Back (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play
+/// Escape or Back (or anything else that closes the popup) writes open = false (onOpenChanged). A skin may play
 /// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends. A function binding
 /// owns `open`: the close is remembered here instead, and the dialog stays closed until the function returns false.
 ///
@@ -167,15 +166,13 @@ void Dialog::declare(TypeBuilder<Dialog>& type) {
         .property("open", &Dialog::open, &Dialog::setOpen)
         .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape, Back) writes `false` back to a plain "
              "value or a `bind(...)`. A function binding owns the value: closing hides the dialog until the function "
-             "has returned `false` and then `true` again.")
+             "has returned `false` and then `true` again. Either way a close emits `onOpenChanged(self, false)`.")
         .property("title", &Dialog::title, &Dialog::setTitle)
         .doc("The headline; `\"\"` for none.")
         .property("icon", &Dialog::icon, &Dialog::setIcon)
         .doc("The name of an icon shown with the title (Material: above it, the title centered); `\"\"` for none.")
         .property("actionsPosition", &Dialog::actionsPosition, &Dialog::setActionsPosition)
         .doc("Where the `actions` sit when none of them fills: `\"end\"` (default) or `\"start\"`.")
-        .signal<>("onClosed")
-        .doc("Called when the dialog closes (after `open = false` is written back).")
         .nonVisual();
     type.rawProperty("actions", "Element[]")
         .doc("The action buttons, a list of elements: a row at the bottom, below the content (Material: 24dp below, "
@@ -297,11 +294,11 @@ void Dialog::render(Frame& frame) {
     lua::pop(node.state());
     if (function) {
         m_closedUnderBinding = true;
+        emit("onOpenChanged", false); // nothing is written, but the close is told as a write's would be
     } else {
         m_open = false;
-        notify("open"); // a plain value is replaced, a bind() writes through
+        notify("open"); // a plain value is replaced, a bind() writes through, onOpenChanged(false)
     }
-    emit("onClosed");
 }
 
 float Dialog::renderScrolling(Frame& frame, float left, float height) {

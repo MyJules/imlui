@@ -691,7 +691,7 @@ when the title changes.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `"Window"` | Title bar text. |
-| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (then `onClosed`). |
+| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (`onOpenChanged(self, false)`, also under a function binding). |
 | `x`, `y` | number | `60`, `60` | Position from the app window's top-left corner, applied when the window first appears. Negative values or values past the app window's size place it outside, where it shows only with the root's `viewports = true`. |
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = "fill"`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
@@ -705,8 +705,8 @@ when the title changes.
 A docked window takes its dock area's size: `x`, `y`, `width`, `height` and `autoResize` apply only while it floats,
 and inside a docked window a fill takes the area's width.
 
-**Signals:** `onClosed(self)` after the close button closed the window (`open` was updated as above).
-**Two-way:** `open`.
+**Two-way:** `open`. A close by the close button emits `onOpenChanged(self, false)`, under a function binding too
+(which isn't written).
 
 ### DockSpace
 
@@ -871,7 +871,7 @@ shows above it, and Escape or Back closes the top-most dialog (or a menu opened 
 nested in one another) show one at a time: one whose `open` turns true while another is shown waits, still
 `open`, and shows the frame after the other closes. Under `design = "fluent"` a dialog that closes (Escape, or
 `open` set to `false`) fades and shrinks out over 250ms, with its backdrop, as Fluent UI React v9's does: `open` is
-`false` and `onClosed` has run from the start of it, its content still renders meanwhile but takes no input, and a
+`false` and `onOpenChanged` has run from the start of it, its content still renders meanwhile but takes no input, and a
 dialog opened again on the way out comes back from where it was. Under Material it closes at once.
 
 The dialog is at most 90% of the work area tall (the safe area, above the on-screen keyboard while it is up). Content
@@ -895,8 +895,8 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = "fill"`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the dialog closes (after `open` was updated as above).
-**Two-way:** `open`.
+**Two-way:** `open`. A close (Escape, Back) emits `onOpenChanged(self, false)`, under a function binding too (which
+isn't written).
 
 ```lua
 local s = state { confirm = false }
@@ -954,9 +954,8 @@ a scrolling region with `padding` around them. Non-visual: put it anywhere, for 
 | `dragHandle` | bool | `true` | Shows the drag handle and its strip; the mouse drags the sheet by the strip. A finger drags the sheet with or without it. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when a drag, the scrim, Escape or Back closes it, after `open` was updated (not when the
-script sets `open = false`).
-**Two-way:** `open`.
+**Two-way:** `open`. A close by a drag, the scrim, Escape or Back emits `onOpenChanged(self, false)`, under a function
+binding too (which isn't written); the script setting `open = false` emits nothing.
 
 While it shows, [`rectOf`](lua-api.md#element-ids) finds it: the rect of its content region.
 
@@ -1779,15 +1778,14 @@ example as a child of the `ApplicationWindow`.
 | `width` | number | `360` | Sheet width in dp, at most 80% of the window. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the scrim, Escape or Back closes it, after `open` was updated.
-**Two-way:** `open`, in three forms:
+**Two-way:** `open`, in three forms (a close by the scrim, Escape or Back emits `onOpenChanged(self, false)` in each):
 
 - **A plain value** (`open = false`, opened with `drawer.open = true` through its `id`): closing writes `false`
   back to the element.
 - **`bind(...)`**: closing writes `false` to the bound state.
 - **A function binding** (`open = function() return nav.drawer end`): the function owns the value, so the drawer
-  can't write it. Closing hides the sheet locally and fires `onClosed`; the drawer then stays hidden until the
-  function has returned `false` (the handler, or anything else, updated the state it reads) and then `true` again.
+  can't write it. Closing hides the sheet locally and emits `onOpenChanged(self, false)`; the drawer then stays hidden
+  until the function has returned `false` (the handler, or anything else, updated the state it reads) and then `true` again.
 
 ```lua
 local nav = state { drawer = false, page = 1 }
@@ -3203,13 +3201,13 @@ Column {
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |
 
-Each also emits `on<Prop>Changed(self, value)` when written back ([above](#values-that-come-back-from-c)).
+Each also emits `on<Prop>Changed(self, value)` when written back ([above](#values-that-come-back-from-c)). An
+overlay's close emits `onOpenChanged(self, false)` also under a function binding, which it can't write.
 
 ### Signals
 
 | Element | Signals |
 |---|---|
-| `Window`, `Dialog`, `ModalNavigationDrawer`, `BottomSheet` | `onClosed(self)` |
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
 | `TopAppBar` | `onNavigation(self)` |

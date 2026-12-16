@@ -537,7 +537,7 @@ TEST_F(NavigationElementsTest, DrawerWithAPlainOpenValueWritesFalseBackWhenClose
     run(R"(
         closed = 0
         root = Column {
-            ModalNavigationDrawer { id = "drawer", open = false, onClosed = function() closed = closed + 1 end,
+            ModalNavigationDrawer { id = "drawer", open = false, onOpenChanged = function() closed = closed + 1 end,
                                     Box { id = "content" } },
         })");
     frames(3);
@@ -569,7 +569,7 @@ TEST_F(NavigationElementsTest, DrawerWithBindWritesTheStateAndClosesOnAScrimClic
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = bind(s, "open"), width = 300,
-                                    onClosed = function() closed = closed + 1 end,
+                                    onOpenChanged = function() closed = closed + 1 end,
                                     NavigationItem { id = "item", icon = "home", "Home" } },
         })");
     frames(30);
@@ -591,7 +591,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingHidesUntilTheBindingTur
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() closed = closed + 1 end, Box { id = "content" } },
+                                    onOpenChanged = function() closed = closed + 1 end, Box { id = "content" } },
         })");
     frames(30);
     EXPECT_TRUE(m_h.instance<ModalNavigationDrawer>("drawer")->shown());
@@ -621,7 +621,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingWhoseHandlerClosesTheSt
         s = state { open = true }
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() s.open = false end, Box { id = "content" } },
+                                    onOpenChanged = function() s.open = false end, Box { id = "content" } },
         })");
     frames(30);
     pressEscape();
