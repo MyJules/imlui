@@ -2259,15 +2259,13 @@ A chip: a small choice, filter or action, 32dp high (one row in a terminal).
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
-| `variant` | `"filter"` \| `"assist"` \| `"suggestion"` \| `"input"` | `"filter"` | A `filter` chip toggles and shows a check while selected. The other variants only report clicks. |
-| `checked` | bool | `false` | **two-way** for a checkable `filter` chip. Selected state. |
-| `checkable` | bool | `true` | `false` stops a filter chip from toggling itself (it still reports clicks). |
+| `variant` | `"filter"` \| `"assist"` \| `"suggestion"` \| `"input"` | `"filter"` | A `filter` chip with `checked` toggles and shows a check while selected. The other variants only report clicks. |
+| `checked` | bool | `false` | **two-way** on a `filter` chip. Selected state. If the prop is present at all (a value, a binding or a `bind`), the filter chip is checkable and a click flips it, as an [`IconButton`](#iconbutton)'s; without it the chip only reports clicks. A function binding keeps the value to itself: the chip shows what it returns, and the script changes it in `onClicked`. |
 | `icon` | icon | `""` | Leading icon. |
 | `dismissible` | bool | `false` | Adds a dismiss button at the end, a button of its own (Material: the input chip's 18dp remove icon; Fluent: v9's InteractionTag dismiss button). Clicking it, or Delete / Backspace while the chip has the keyboard focus, emits `onDismissed`, not `onClicked`. The chip stays until the handler removes it. |
 
-**Signals:** `onClicked(self, checked)`, where `checked` is `not` the state before the click (for every variant);
-`onDismissed(self)`.
-**Two-way:** `checked` (checkable filter chips).
+**Signals:** `onClicked(self)` (for every variant; after a checkable chip flipped `checked`), `onDismissed(self)`.
+**Two-way:** `checked` (checkable filter chips). A click's new value reaches `onCheckedChanged(self, checked)`.
 
 ```lua
 Row { spacing = 8,
@@ -3221,7 +3219,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
-| `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
+| `Chip` | `onClicked(self)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |

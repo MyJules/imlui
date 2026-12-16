@@ -295,38 +295,50 @@ TEST_F(ControlsTest, RadioGroupLaysOutHorizontally) {
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, FilterChipTogglesAndEmitsTheNewState) {
+// A filter chip with `checked` flips it on a click: written back first, then onCheckedChanged gets the new value
+// and onClicked runs, with no argument of its own.
+TEST_F(ControlsTest, FilterChipTogglesAndEmitsOnCheckedChanged) {
     run(R"(
-        s = state { on = false, clicked = {} }
+        s = state { on = false, changed = {}, clicks = 0 }
         root = Chip { "Filter", checked = bind(s, "on"),
-                      onClicked = function(_, v) s.clicked[#s.clicked + 1] = v; s.onAtClick = s.on end })");
+                      onCheckedChanged = function(_, v) s.changed[#s.changed + 1] = v end,
+                      onClicked = function(_, arg) s.clicks = s.clicks + 1; s.arg = arg; s.onAtClick = s.on end })");
     Chip* c = m_h.instance<Chip>("root");
     ASSERT_NE(c, nullptr);
     EXPECT_EQ(c->variant(), ChipVariant::Filter);
-    EXPECT_TRUE(c->checkable());
     EXPECT_EQ(c->icon(), "");
 
     click(24, 24);
-    run("assert(s.on == true); assert(s.clicked[1] == true); assert(s.onAtClick == true)");
+    run("assert(s.on == true); assert(s.changed[1] == true); assert(s.clicks == 1); assert(s.onAtClick == true)");
+    run("assert(s.arg == nil, 'onClicked has no argument')");
     click(24, 24);
-    run("assert(s.on == false); assert(s.clicked[2] == false)");
+    run("assert(s.on == false); assert(s.changed[2] == false); assert(s.clicks == 2)");
     expectNoErrors();
 }
 
+// A chip is checkable only as a filter chip with `checked` in its table: one without it, or of another variant,
+// only reports clicks; a function binding keeps `checked` (the script controls it).
 TEST_F(ControlsTest, ChipThatIsNotCheckableOnlyEmits) {
     run(R"(
-        s = state { on = false, assist = false, clicked = {} }
-        root = Column {
-            Chip { "Fixed", checkable = false, checked = bind(s, "on"),
-                   onClicked = function(_, v) s.clicked[#s.clicked + 1] = v end },
-        })");
+        s = state { on = false, assist = false, clicks = 0, changed = 0 }
+        root = Chip { "Plain", onClicked = function() s.clicks = s.clicks + 1 end,
+                      onCheckedChanged = function() s.changed = s.changed + 1 end })");
     click(24, 24);
-    run("assert(s.on == false); assert(s.clicked[1] == true)");
+    m_h.renderFrame("root");
+    run("assert(s.clicks == 1); assert(s.changed == 0); assert(rawget(root, 'checked') == nil, 'no write-back')");
+    EXPECT_FALSE(m_h.instance<Chip>("root")->checked());
+
+    run(R"(root = Chip { "Fixed", checked = function() return s.on end,
+                         onClicked = function() s.clicks = s.clicks + 1 end })");
+    click(24, 24);
+    m_h.renderFrame("root");
+    run("assert(s.on == false); assert(s.clicks == 2)");
+    EXPECT_FALSE(m_h.instance<Chip>("root")->checked());
 
     run(R"(root = Chip { "Assist", variant = "assist", checked = bind(s, "assist"),
-                         onClicked = function(_, v) s.clicked[#s.clicked + 1] = v end })");
+                         onClicked = function() s.clicks = s.clicks + 1 end })");
     click(24, 24);
-    run("assert(s.assist == false); assert(s.clicked[2] == true)");
+    run("assert(s.assist == false); assert(s.clicks == 3)");
     expectNoErrors();
 }
 
