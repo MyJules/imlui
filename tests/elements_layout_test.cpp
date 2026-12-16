@@ -615,7 +615,7 @@ TEST_F(LayoutTest, VerticalDivider) {
 
     // A Separator's `vertical` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
     run(R"(root = Row { width = 300, spacing = 0, Separator { "Label", vertical = true },
-                        Probe { id = "mid", w = 30, h = 10 }, Spacer { fill = true } })");
+                        Probe { id = "mid", w = 30, h = 10 }, Spacer { width = "fill" } })");
     m_h.renderFrames("root", 3);
     EXPECT_NEAR(probe("mid").pos().x, ImGui::GetStyle().WindowPadding.x + (300.0f - 30.0f) / 2.0f, 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
@@ -648,7 +648,7 @@ TEST_F(LayoutTest, RowJustifyAndFillSpacers) {
         a = Probe { w = 50 } b = Probe { w = 30 } c = Probe { w = 50 } d = Probe { w = 30 }
         s = state { justify = "end" }
         justified = Row { width = 400, spacing = 0, justify = function() return s.justify end, a, b }
-        filled = Row { width = 400, c, Spacer { fill = true }, d })");
+        filled = Row { width = 400, c, Spacer { width = "fill" }, d })");
     const float x0 = ImGui::GetStyle().WindowPadding.x; // where the root starts
     m_h.renderFrames("filled", 3);
     EXPECT_FLOAT_EQ(probe("c").pos().x, x0);
@@ -818,7 +818,7 @@ TEST_F(LayoutTest, AChildThatFailsToRenderTakesNoWidthInARow) {
 // or asking for the frame that aligns them (`align`), so on-demand rendering never stopped. Its siblings, without
 // intrinsic sizes, are seen once they are measured, and the frames stop.
 TEST_F(LayoutTest, ARowWithAChildThatFailsToRenderSettles) {
-    for (const char* row : {"Row { spacing = 10, a, Broken {}, Spacer { fill = true }, c }",
+    for (const char* row : {"Row { spacing = 10, a, Broken {}, Spacer { width = 'fill' }, c }",
                             "Row { spacing = 10, justify = 'end', width = 300, a, Broken {}, c }",
                             "Row { spacing = 10, align = 'end', a, Broken {}, c }"}) {
         SCOPED_TRACE(row);
@@ -1680,7 +1680,7 @@ TEST_F(LayoutTest, FillWidthsAreTheSameForEveryElement) {
         "ProgressBar { width = W }",
         "Column { width = W }",
         "Canvas { width = W, height = 10 }",
-        "Row { width = W, Spacer { fill = true } }",
+        "Row { width = W, Spacer { width = 'fill' } }",
         "Spacer { width = W }",
         "Rectangle { width = W, height = 10 }",
         "TopAppBar { width = W }",
@@ -2134,7 +2134,7 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Button { variant = "fab", icon = "add" }, Button { "Compose", variant = "fab", icon = "edit" },
             Button { "Wide", width = 200, height = 50 }, Button { "fill", width = "fill" },
             IconButton { "menu" },
-            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { fill = true }, Spacer { width = "fill", height = 4 },
+            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { width = "fill" }, Spacer { width = "fill", height = 4 },
             Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = "fill", height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },
@@ -2166,7 +2166,7 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Column { width = 200, Text { "a" } }, Column { padding = 3, Checkbox { "c" } }, Column { TextField {} },
             Row { Text { "a" }, Button { "b" } }, Row { justify = "end", Text { "x" } },
             Row { justify = "spaceBetween", Chip { "a" }, Chip { "b" } }, Row { justify = "center", Icon { "home" } },
-            Row { Text { "a" }, Spacer { fill = true }, Button { "b" } },
+            Row { Text { "a" }, Spacer { width = "fill" }, Button { "b" } },
             Row { align = "start", spacing = 0, Icon { "home" }, Text { "x" } },
             Row { Text { "label" }, Text { "wraps in its share of the row, over a few lines", wrap = true } },
             Card { Text { "in a card" }, Button { "OK" } }, Card { width = 300, padding = 8, Column { Text { "a" } } },

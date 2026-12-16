@@ -448,7 +448,7 @@ type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
   controls need no default of their own (to them, 0 is their natural width). A `Row` reads it **before** rendering
   the child and gives it a share of the free width instead of letting it run to the row's edge.
   `type.fillsWidthWhen(pred)` decides it per element from the synced instance, `pred(const T&)`: `Text` declares
-  `.fillsWidthWhen(&Text::wrap)`, `Spacer` `.fillsWidthWhen(&Spacer::fill)`. A `width` prop always wins
+  `.fillsWidthWhen(&Text::wrap)`, `KeyHints` fills while it is horizontal. A `width` prop always wins
   (`Frame::Child::fillsWidth()`).
 
 ### Intrinsic sizes

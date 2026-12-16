@@ -522,7 +522,7 @@ TEST_F(WindowsTest, ADialogsActionsAreARowAtItsBottom) {
     EXPECT_FLOAT_EQ(rect("b").min().x, left + 68.0f);
 
     // A fill takes what the others leave: a start group and an end group, whatever the position.
-    run(R"(dlg.actions = { a, Spacer { fill = true }, b })");
+    run(R"(dlg.actions = { a, Spacer { width = "fill" }, b })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(rect("a").min().x, left);
     EXPECT_FLOAT_EQ(rect("b").max().x, right);

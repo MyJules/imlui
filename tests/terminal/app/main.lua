@@ -172,7 +172,7 @@ return ApplicationWindow {
         Row {
             width = "fill",
             Text { text = "imlui in a terminal", style = "titleLarge" },
-            Spacer { fill = true },
+            Spacer { width = "fill" },
             Text { text = "Lua " .. _VERSION:match("%d.*"), color = "onSurfaceVariant" },
         },
         Column { height = "fill", paddingBottom = 16, TabBar { currentIndex = bind(s, "tab"), form, list, system } },

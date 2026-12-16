@@ -497,7 +497,7 @@ local function open(request)
         ui.Row {
             width = "fill", spacing = CELL_W,
             filterBox(function() return #filters > 1 and sizes.wide end),
-            ui.Spacer { fill = true, visible = function() return #filters <= 1 or not sizes.wide end },
+            ui.Spacer { width = "fill", visible = function() return #filters <= 1 or not sizes.wide end },
             ui.Text { tr("{key} hidden files", { key = HIDDEN_KEY }), color = "onSurfaceVariant",
                       visible = function() return sizes.hint end },
             ui.Button { tr "Cancel", variant = "text", onClicked = function() answer(nil) end },

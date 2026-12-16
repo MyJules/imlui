@@ -1,7 +1,7 @@
 // Row: children side by side, as a typed element.
 //
 // A flex layout: children that fill (Frame::Child::fillsWidth(): a fill width, a type that fills by default, wrapping
-// or aligned Text, Spacer { fill }, a Column holding a fill, a Row with fills) share the width the others leave, each
+// or aligned Text, a Column holding a fill, a Row with fills) share the width the others leave, each
 // rendered in a layout box of its share. The others are placed by their widths (layout::placedBySize). Those widths
 // and the heights (for `align`) are their intrinsic sizes (a fill's with its share), else the ones of the previous
 // frame (Frame::Child::expectedWidth / expectedHeight, immediate mode); when a child renders at another size, the
@@ -78,9 +78,8 @@ namespace imlui {
 
 void Row::declare(TypeBuilder<Row>& type) {
     type.doc("Children side by side, as a flex row: the children that fill (`width = \"fill\"`, an "
-             "element that fills by default, wrapping text, `Spacer { fill = true }`) share in equal parts the width "
-             "the others leave.\n"
-             "`Row { Spacer { fill = true }, Button { \"OK\" } }` right-aligns the button. Raw `width`: the row's "
+             "element that fills by default, wrapping text) share in equal parts the width the others leave.\n"
+             "`Row { Spacer { width = \"fill\" }, Button { \"OK\" } }` right-aligns the button. Raw `width`: the row's "
              "width (unset: the available width).")
         .property("spacing", &Row::spacing, &Row::setSpacing)
         .doc("The horizontal gap between children (dp). Unset: ImGui's item spacing.")

@@ -255,14 +255,14 @@ TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
 }
 
 TEST_F(NavigationElementsTest, SpacerTakesItsSizeAndFill) {
-    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", fill = true } })");
+    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", width = "fill" },
+                          Spacer { id = "c" } })");
     frames();
     EXPECT_FLOAT_EQ(rects["a"].width(), 30.0f);
     EXPECT_FLOAT_EQ(rects["a"].height(), 12.0f);
-    // `fill` is the spacer's width policy: the available width here (the window's), a share in a Row.
+    // A fill width is the available width here (the window's), a share in a Row; unset, 1px.
     EXPECT_FLOAT_EQ(rects["b"].width(), 800.0f - 2.0f * ImGui::GetStyle().WindowPadding.x);
-    EXPECT_FALSE(m_h.instance<Spacer>("a")->fill());
-    EXPECT_TRUE(m_h.instance<Spacer>("b")->fill());
+    EXPECT_FLOAT_EQ(rects["c"].width(), 1.0f);
     expectNoErrors();
 }
 

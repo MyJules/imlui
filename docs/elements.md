@@ -890,7 +890,7 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the dialog stays closed under until it has returned `false` and then `true` again). Shows the dialog. Closing it (Escape, Back) writes `false` to a plain value or a `bind(...)`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
-| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `width = "fill"`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
+| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { width = "fill" }`, `width = "fill"`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { width = "fill" }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
 | `actionsPosition` | `"end"` \| `"start"` | `"end"` | Where the `actions` sit when none of them fills (v9's DialogActions `position`). |
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = "fill"`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
@@ -1036,7 +1036,7 @@ A vertical stack.
 Children side by side, as a flex row. Children that **fill** share the width the others leave, in equal parts:
 `width = "fill"`, an element that fills by default (`0 (fill)` in
 its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping or aligned text (`Text { wrap = true }`,
-`Text { align = "center" }`), `Spacer { fill = true }`, and, by their content, a `Column` (without a `width`) that
+`Text { align = "center" }`), `Spacer { width = "fill" }`, and, by their content, a `Column` (without a `width`) that
 holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it,
 wrapping text wraps at it, aligned text aligns in it. Heights are the box's the row is
 in: a child's fill height (`height = "fill"`, at any depth) ends where it ends, so in `Column { height = "fill", paddingBottom
@@ -1060,7 +1060,7 @@ noticeable than a row that blinks in.
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution. Ignored while the row has fills. |
 | `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
 
-`Row { Spacer { fill = true }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
+`Row { Spacer { width = "fill" }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
 gives the field what the button leaves; 
 `Row { Button { "A", width = "fill" }, Button { "B", width = "fill" } }` gives each button half. Non-visual children take no place in the row.
 
@@ -1592,7 +1592,7 @@ return ApplicationWindow {
     TitleBar {
         Icon { name = "sports_esports", size = 18 },
         Text { "My app", style = "bodyMedium" },
-        Spacer { fill = true },
+        Spacer { width = "fill" },
         TextField { width = 240, placeholderText = "Search" }, -- a control: presses there are the field's
     },
     Column { padding = 24, ... },
@@ -2106,8 +2106,7 @@ Empty space.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or `"fill"`. |
-| `fill` | bool | `false` | Fills the available width when `width` is unset: in a `Row`, a share of the remaining width. |
+| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or `"fill"`: in a `Row`, a fill width is a share of the remaining width (`Row { Text { "Left" }, Spacer { width = "fill" }, Text { "Right" } }`). |
 
 ### Rectangle
 
