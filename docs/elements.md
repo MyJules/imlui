@@ -85,7 +85,7 @@ drag and drop and their handlers for the visual ones only).
 | `onHoveredChanged` | function | — | `onHoveredChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
-| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
+| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`, `MenuItem`, `Menu`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
 | `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoveredChanged`: see [Drag and drop](#drag-and-drop). |
@@ -480,10 +480,10 @@ nothing. Not on a disabled element, or one inside an exiting element. Like `menu
 ```lua
 ListView { model = function() return files.items end, delegate = function(file)
     return ListItem { file.name, contextMenu = Menu {
-        MenuItem { "Open", onTriggered = function() files.open(file) end },
-        MenuItem { "Rename", onTriggered = function() files.rename(file) end },
+        MenuItem { "Open", onClicked = function() files.open(file) end },
+        MenuItem { "Rename", onClicked = function() files.rename(file) end },
         Divider {},
-        MenuItem { "Delete", onTriggered = function() files.delete(file) end } } }
+        MenuItem { "Delete", onClicked = function() files.delete(file) end } } }
 end }
 ```
 
@@ -723,7 +723,7 @@ looks](extending.md#feature-looks)). ImGui's own docking code is in every progra
 ```lua
 return ApplicationWindow {
     docking = true, padding = 0, scrollable = false,
-    menuBar = MenuBar { Menu { title = "View", MenuItem { text = "Reset layout", onTriggered = function() ds:resetLayout() end } } },
+    menuBar = MenuBar { Menu { title = "View", MenuItem { text = "Reset layout", onClicked = function() ds:resetLayout() end } } },
     DockSpace {
         id = "ds", name = "editor",
         -- the scene tree on the left (25%), the rest split: the console below (30%), the central area above
@@ -1818,9 +1818,9 @@ width, and the menu shrinks back when its rows get shorter.
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `""` | Title in a menu bar, or the submenu's label. |
-| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onTriggered`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
+| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onClicked`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
 
-**Signals (`Menu`):** `onTriggered(self)` when a `split` submenu's label part is chosen.
+**Signals (`Menu`):** `onClicked(self)` when a `split` submenu's label part is chosen.
 
 | `MenuItem` prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1831,16 +1831,16 @@ width, and the menu shrinks back when its rows get shorter.
 | `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check mark while checked, toggles on click and keeps the menu open. Other items close the menu. While any item of a menu is checkable, every item of it (a submenu's row too) keeps the check mark's slot, so labels line up: Material shows the check in the icon slot (instead of `icon` while checked), Fluent in a checkmark column of its own before the icon (v9's MenuItemCheckbox). |
 | `group` | any value | — | *Lua side, read when the element is created.* A radio item (v9's MenuItemRadio): choosing it sets `checked` to `true` (never back to `false`) and writes `checked = false` to the other `MenuItem`s and [`RadioButton`](#radiobutton)s with the same `group` (through their `bind`s; a function binding is left alone). It is checkable without a `checked` prop. |
 
-**Signals:** `onTriggered(self)` when the item is chosen (after a checkable item toggled, a radio item was set).
+**Signals:** `onClicked(self)` when the item is chosen, by a click, a tap or Enter or Space (after a checkable item toggled, a radio item was set). It has no `x`, `y`: the common `onClicked` doesn't run for a `MenuItem`.
 **Two-way:** `checked` (checkable items).
 
 ```lua
 ApplicationWindow { menuBar = MenuBar {
     Menu { title = "File",
-        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onTriggered = open }, -- shows Ctrl+O, binds nothing
+        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onClicked = open }, -- shows Ctrl+O, binds nothing
         Divider {},
         MenuItem { "Word wrap", checked = bind(settings, "wrap") },
-        Menu { title = "Open recent", split = true, onTriggered = openLast,
+        Menu { title = "Open recent", split = true, onClicked = openLast,
             MenuItem { "notes.txt", supportingText = "C:/Users/me/Documents" },
         },
     },
@@ -2025,8 +2025,8 @@ passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, s
 ```lua
 local info
 info = Text { "Build 4711, commit 1a2b3c", selectable = true, menu = Menu {
-    MenuItem { "Kopieren", onTriggered = function() info:copy() end },
-    MenuItem { "Alles markieren", onTriggered = function() info:selectAll() end } } }
+    MenuItem { "Kopieren", onClicked = function() info:copy() end },
+    MenuItem { "Alles markieren", onClicked = function() info:selectAll() end } } }
 ```
 
 ### Icon
@@ -3213,9 +3213,9 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `ScrollView`, `ListView` | `onRefresh(self)` |
 | `TopAppBar` | `onNavigationClicked(self)` |
 | `Text` | `onLinkClicked(self, link)` |
-| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
+| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem`, `MenuItem`, `Menu` (`split`) | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoveredChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
-| `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
+| `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
 | `Chip` | `onClicked(self)`, `onDismissed(self)` |
 | `Slider` | `onReleased(self, value)` |

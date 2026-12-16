@@ -315,7 +315,7 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, none);
-    const bool triggered = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {split - p.x, h});
+    const bool clicked = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {split - p.x, h});
     ImGui::PopStyleColor(4);
     const ItemState main = itemState();
     ImGui::PopID();
@@ -341,7 +341,7 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     if (part.focused) drawFocusRect(dl, {split, a.y}, b, radius, look);
 
     if (open) openSubmenu(look, a, b, minWidth);
-    return {open, triggered};
+    return {open, clicked};
 }
 
 void endMenu() {

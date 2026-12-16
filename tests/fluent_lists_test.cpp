@@ -282,9 +282,9 @@ TEST_F(FluentListsTest, AnchoredMenuOpensChoosesAndKeepsTheStacksBalanced) {
         p1, p2 = StackProbe {}, StackProbe {}
         root = Column { spacing = 0, p1,
             Button { "More", menu = Menu {
-                MenuItem { "One", icon = "add", onTriggered = function() s.picked = 1 end },
+                MenuItem { "One", icon = "add", onClicked = function() s.picked = 1 end },
                 s1,
-                MenuItem { "Two", keys = "Ctrl+T", onTriggered = function() s.picked = 2 end },
+                MenuItem { "Two", keys = "Ctrl+T", onClicked = function() s.picked = 2 end },
                 s2,
                 MenuItem { "Wrap", checked = bind(s, "wrap") } } },
             p2 })");
@@ -382,7 +382,7 @@ TEST_F(FluentListsTest, MenuBarMenuOpensAndChooses) {
         m1 = Spot {}
         p1, p2 = StackProbe {}, StackProbe {}
         host = MenuBarHost { MenuBar { Menu { title = "File", m1,
-            MenuItem { "Open", onTriggered = function() s.opened = s.opened + 1 end } } } }
+            MenuItem { "Open", onClicked = function() s.opened = s.opened + 1 end } } } }
         root = Column { spacing = 0, p1, host, p2 })");
     frames(2);
     EXPECT_EQ(stacks("p1"), stacks("p2"));
@@ -488,9 +488,9 @@ TEST_F(FluentListsTest, MenuItemSupportingTextGrowsTheRow) {
     expectNoErrors();
 }
 
-// A split row (v9's MenuSplitGroup): a row high; a click on its main part runs onTriggered and closes the menu, a
+// A split row (v9's MenuSplitGroup): a row high; a click on its main part runs onClicked and closes the menu, a
 // click on its trigger (the last 31dp) opens the submenu.
-TEST_F(FluentListsTest, SplitMenuRowTriggersOrOpensItsSubmenu) {
+TEST_F(FluentListsTest, SplitMenuRowClicksOrOpensItsSubmenu) {
     run(R"(
         s = state { opened = 0 }
         p1 = StackProbe {}
@@ -498,7 +498,7 @@ TEST_F(FluentListsTest, SplitMenuRowTriggersOrOpensItsSubmenu) {
         root = Column { spacing = 0, p1,
             Button { "More", menu = Menu {
                 s1,
-                Menu { title = "Open", split = true, onTriggered = function() s.opened = s.opened + 1 end,
+                Menu { title = "Open", split = true, onClicked = function() s.opened = s.opened + 1 end,
                        inner, MenuItem { "Inner" } },
                 s2 } } })");
     const ImVec2 button{m_h.instance<StackProbe>("p1")->pos().x + 20.0f,
@@ -514,13 +514,13 @@ TEST_F(FluentListsTest, SplitMenuRowTriggersOrOpensItsSubmenu) {
     ASSERT_NE(menu, nullptr);
     const float right = menu->Pos.x + menu->Size.x;
 
-    // The trigger opens the submenu, without triggering.
+    // The trigger opens the submenu, without running onClicked.
     click({right - dp(fluent::menuRowInsetX) - dp(10), cy});
     frames(10);
     EXPECT_GT(spot("inner").renders(), 0);
     check("s.opened == 0");
 
-    // The main part triggers and closes the menu.
+    // The main part runs onClicked and closes the menu.
     click({spot("s1").pos().x + 40.0f, cy});
     check("s.opened == 1");
     frames(3);
