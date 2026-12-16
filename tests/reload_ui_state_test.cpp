@@ -121,7 +121,10 @@ TEST_F(ReloadUiStateTest, ATreeNodeKeepsItsOpenState) {
 
 TEST_F(ReloadUiStateTest, ATabBarKeepsItsTabWhileItsTabsAreTheSame) {
     const auto script = [](std::string_view third) {
-        return std::format("tabs = TabBar {{ id = 'tabs', keepUiState = true, Tab {{ title = 'A', Text {{ 'a' }} }}, "
+        return std::format("restored = nil\n"
+                           "tabs = TabBar {{ id = 'tabs', keepUiState = true, "
+                           "onCurrentIndexChanged = function(_, i) restored = i end, "
+                           "Tab {{ title = 'A', Text {{ 'a' }} }}, "
                            "Tab {{ title = 'B', Text {{ 'b' }} }}, Tab {{ title = '{}', Text {{ 'c' }} }} }}\n"
                            "root = Column {{ tabs }}",
                            third);
@@ -131,6 +134,8 @@ TEST_F(ReloadUiStateTest, ATabBarKeepsItsTabWhileItsTabsAreTheSame) {
     m_h.renderFrames("root", 2);
     load(script("C"));
     run("assert(tabs.currentIndex == 3, tostring(tabs.currentIndex))");
+    // Written back as a pick is: with its change signal.
+    run("assert(restored == 3, tostring(restored))");
     // Other tabs: the index would select another page, so it starts as the script says.
     load(script("Renamed"));
     run("assert((tabs.currentIndex or 1) == 1, tostring(tabs.currentIndex))");

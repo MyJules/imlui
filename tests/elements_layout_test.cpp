@@ -1362,10 +1362,10 @@ TEST_F(LayoutTest, TabBarShowsTheCurrentTabAndWritesBackClicks) {
         s = state { tab = 1 }
         changed = nil
         a = Probe {} b = Probe {}
-        t1 = Tab { title = "One", a }
+        t1 = Tab { "One", a }
         t2 = Tab { title = "Two", icon = "home", b }
         root = TabBar { currentIndex = bind(s, "tab"), t1, t2,
-                        onCurrentChanged = function(self, i) changed = i end })");
+                        onCurrentIndexChanged = function(self, i) changed = i end })");
     TabBar* bar = m_h.instance<TabBar>("root");
     ASSERT_NE(bar, nullptr);
     EXPECT_EQ(bar->variant(), TabsVariant::Primary);
@@ -1484,7 +1484,7 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
         toggled = nil
         a = Probe {}
         root = Section { title = "Advanced", supportingText = "More", expanded = bind(s, "open"),
-                         onToggled = function(self, open) toggled = open end, a })");
+                         onExpandedChanged = function(self, open) toggled = open end, a })");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_EQ(sec->title(), "Advanced");
@@ -1508,13 +1508,12 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
     EXPECT_FLOAT_EQ(probe("a").pos().x, origin.x + 16.0f);
 }
 
-TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
+TEST_F(LayoutTest, ExpanderDefaultsAndPositionalTitle) {
     run("a = Probe {} root = Expander { 'Details', a }");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_TRUE(sec->expanded());
-    EXPECT_FALSE(sec->title().has_value());
-    EXPECT_EQ(sec->text(), "Details");
+    EXPECT_EQ(sec->title(), "Details");
     EXPECT_EQ(sec->supportingText(), "");
     m_h.renderFrame("root");
     EXPECT_EQ(probe("a").renders(), 1);

@@ -23,8 +23,7 @@ export namespace imlui {
 ///
 /// Props:   currentIndex = 1 (1-based), variant = "primary" ("secondary")
 /// Raw:     width; the `title` and `icon` of a child that isn't a Tab
-/// Signals: onCurrentChanged(self, index)
-/// Two-way: currentIndex
+/// Two-way: currentIndex (onCurrentIndexChanged when the user picks a tab)
 class TabBar final : public Element {
 public:
     static void declare(TypeBuilder<TabBar>& type);
@@ -43,7 +42,7 @@ public:
     /// Its selected tab and the tabs' titles, once it laid them out (`keepUiState` over a hot reload).
     [[nodiscard]] std::optional<UiState> saveUiState() const override;
     /// Selects the tab it had, on its first render or measure, when its tabs have the same titles in the same order
-    /// (else the state is dropped): `currentIndex` is written back, as a pick is (without onCurrentChanged).
+    /// (else the state is dropped): `currentIndex` is written back, as a pick is (with onCurrentIndexChanged).
     void restoreUiState(const UiState& state) override;
 
 private:
@@ -75,12 +74,11 @@ void TabBar::declare(TypeBuilder<TabBar>& type) {
              "size: fills the available width (raw `width`).");
     type.fillsWidth(); // an unset width fills
     type.property("currentIndex", &TabBar::currentIndex, &TabBar::setCurrentIndex)
-        .doc("Two-way. The selected tab among the visible ones, 1-based (1). Out of range: the nearest tab.")
+        .doc("Two-way. The selected tab among the visible ones, 1-based (1). Out of range: the nearest tab. "
+             "`onCurrentIndexChanged(self, index)` when the user picks a tab.")
         .property("variant", &TabBar::variant, &TabBar::setVariant)
         .doc("`\"primary\"` (default) or `\"secondary\"`: Material's two kinds of tabs (primary: an icon stands over "
-             "its label; secondary: the indicator is as wide as the tab).")
-        .signal<int>("onCurrentChanged", {"index"})
-        .doc("Called when the user picks a tab, with its 1-based index.");
+             "its label; secondary: the indicator is as wide as the tab).");
 }
 
 int TabBar::collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const {
@@ -111,7 +109,6 @@ void TabBar::render(Frame& frame) {
     if (skin().tabs("##tabs", tabs, &cur, m_variant == TabsVariant::Secondary, frame.size("width"))) {
         m_currentIndex = cur + 1;
         notify("currentIndex");
-        emit("onCurrentChanged", m_currentIndex);
     }
     ImGui::Dummy({0, frame.dp(8)});
     int i = 0;

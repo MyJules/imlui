@@ -560,8 +560,8 @@ the value, so the element's change only lasts until the next frame's sync).
 
 ## Positional strings
 
-These elements take a positional string as their `text` (their default property): `Button { "OK" }` is
-`Button { text = "OK" }`, and `Button "OK"` works too. An explicit `text` wins.
+These elements take a positional string as their default property, `text` unless the table says otherwise:
+`Button { "OK" }` is `Button { text = "OK" }`, and `Button "OK"` works too. An explicit value of that prop wins.
 
 | Element | The positional string is |
 |---|---|
@@ -570,7 +570,7 @@ These elements take a positional string as their `text` (their default property)
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
 | `Separator` | the label |
-| `Section` / `Expander` | the title, unless `title` is set |
+| `Section` / `Expander` | the `title` |
 | `TreeNode` | the label |
 | `NavigationItem` | the label |
 | `MenuItem` | the label |
@@ -579,6 +579,7 @@ These elements take a positional string as their `text` (their default property)
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
+| `Tab` | the `title` (`Tab { "Music", icon = "music_note", ... }`) |
 | `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }`, or a list of them: `Shortcut { { "UpArrow", "K" }, onActivated = up }` |
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
@@ -1452,12 +1453,11 @@ selected tab's content.
 | `variant` | `"primary"` \| `"secondary"` | `"primary"` | Primary tabs with icons stack the icon over the label (64dp). Secondary tabs use a full-width indicator. |
 | `width` | size | `0` (fill) | *Raw.* |
 
-**Signals:** `onCurrentChanged(self, index)` when the user picks a tab.
-**Two-way:** `currentIndex`.
+**Two-way:** `currentIndex` (`onCurrentIndexChanged(self, index)` when the user picks a tab).
 
 | `Tab` prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `"Tab"` | Header label, clipped to its tab when wider. |
+| `title` | string | `"Tab"` | Positional. Header label, clipped to its tab when wider. |
 | `icon` | icon | `""` | Header icon. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -1465,8 +1465,8 @@ selected tab's content.
 
 ```lua
 TabBar { currentIndex = bind(s, "tab"),
-    Tab { title = "Music", icon = "music_note", Text { "Songs" } },
-    Tab { title = "Videos", icon = "movie", Text { "Clips" } },
+    Tab { "Music", icon = "music_note", Text { "Songs" } },
+    Tab { "Videos", icon = "movie", Text { "Clips" } },
 }
 ```
 
@@ -1478,14 +1478,12 @@ cut with an ellipsis when longer.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | — | Header text (`titleMedium`). Unset: `text`. |
-| `text` | string | `""` | Positional. The title when `title` isn't set. |
+| `title` | string | `""` | Positional. Header text (`titleMedium`). |
 | `supportingText` | string | `""` | Second line. |
-| `expanded` | bool | `true` | **two-way.** Open state. |
+| `expanded` | bool | `true` | **two-way.** Open state; `onExpandedChanged(self, expanded)` when the user opens or closes it. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onToggled(self, expanded)`.
 **Two-way:** `expanded`.
 
 ### TreeNode
@@ -3214,8 +3212,6 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Window`, `Dialog`, `ModalNavigationDrawer`, `BottomSheet` | `onClosed(self)` |
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
-| `TabBar` | `onCurrentChanged(self, index)` |
-| `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
 | `Text` / `Label` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |

@@ -249,9 +249,11 @@ TEST_F(FluentListsTest, ExpanderFollowsTheTokensAndToggles) {
         toggled = nil
         a, inside = Spot {}, Spot {}
         root = Column { spacing = 0, a,
-            Section { "Advanced", expanded = bind(s, "open"), onToggled = function(self, open) toggled = open end,
+            Section { "Advanced", expanded = bind(s, "open"),
+                      onExpandedChanged = function(self, open) toggled = open end,
                       inside },
-            Section { "Off", enabled = false, expanded = false, onToggled = function() toggled = "off" end } })");
+            Section { "Off", enabled = false, expanded = false,
+                      onExpandedChanged = function() toggled = "off" end } })");
     frames(2);
     EXPECT_GT(spot("inside").renders(), 0);
     const ImVec2 header{100.0f, spot("a").pos().y + 1.0f + dp(24)};
