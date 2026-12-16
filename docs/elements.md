@@ -566,7 +566,7 @@ These elements take a positional string as their default property, `text` unless
 | Element | The positional string is |
 |---|---|
 | `Text` | the text |
-| `Icon` | the glyph name (after `name` and `icon`) |
+| `Icon` | the `icon` (the glyph's name) |
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
 | `Separator` | the label |
@@ -575,7 +575,7 @@ These elements take a positional string as their default property, `text` unless
 | `NavigationItem` | the label |
 | `MenuItem` | the label |
 | `Button` | the label |
-| `IconButton` | the icon name, unless `icon` is set |
+| `IconButton` | the `icon` |
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
@@ -1590,7 +1590,7 @@ squares, an X). Under Material, standard icon buttons (48dp targets, 4dp from th
 return ApplicationWindow {
     titleBar = false, padding = 0, spacing = 0,
     TitleBar {
-        Icon { name = "sports_esports", size = 18 },
+        Icon { "sports_esports", size = 18 },
         Text { "My app", style = "bodyMedium" },
         Spacer { width = "fill" },
         TextField { width = 240, placeholderText = "Search" }, -- a control: presses there are the field's
@@ -2032,9 +2032,7 @@ An icon, of the design's icon pack or another the app links ([Icons](theming.md#
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `name` | icon | — | The glyph. |
-| `icon` | icon | — | The glyph, when `name` isn't set. |
-| `text` | string | `""` | Positional. The glyph, when neither `name` nor `icon` is set. |
+| `icon` | icon | `""` | Positional. The glyph: `Icon { "home" }`. |
 | `size` | number | `24` | Size (dp). Below a pixel nothing is drawn; the glyph is drawn at most 1024 pixels tall. The item is the square drawn: at most 1024 pixels, and empty for a size that isn't positive (or NaN). |
 | `color` | color | — | Tint. Unset: `onSurfaceVariant`. |
 
@@ -2172,8 +2170,7 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `text` | string | `""` | Positional. The icon name when `icon` isn't set: `IconButton { "menu" }`. |
-| `icon` | icon | — | Icon name. Unset: `text`. |
+| `icon` | icon | `""` | Positional. Icon name: `IconButton { "menu" }`. |
 | `checkedIcon` | icon | — | Icon while checked. Unset: the normal icon. |
 | `variant` | `"standard"` \| `"filled"` \| `"tonal"` \| `"outlined"` | `"standard"` | |
 | `checked` | bool | `false` | **two-way.** If the prop is present at all, the button is a toggle with selected and unselected looks, and a click flips it. |

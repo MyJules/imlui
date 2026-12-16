@@ -2309,7 +2309,7 @@ TEST_F(LayoutTest, ComposedSizesSyncEachElementOncePerFrame) {
         root = Column { align = "center", padding = counted("outer", 0),
                         Row { justify = counted("row", "start"),
                               Column { padding = counted("inner", 2), Text { text = counted("text", "label") }, p },
-                              Icon { name = counted("icon", "home") } } })");
+                              Icon { icon = counted("icon", "home") } } })");
     m_h.renderFrames("root", 3);
     const int queries = probe("p").queries();
     run("counts = {}");

@@ -118,8 +118,7 @@ TEST_F(ControlsTest, IconButtonIsAToggleOnlyWhenCheckedIsPresent) {
     EXPECT_EQ(b->variant(), IconButtonVariant::Standard);
     EXPECT_FALSE(b->checked());
     EXPECT_FALSE(b->color().has_value());
-    ASSERT_TRUE(b->icon().has_value());
-    EXPECT_EQ(*b->icon(), "favorite");
+    EXPECT_EQ(b->icon(), "favorite");
 
     click(28, 28);
     run("assert(s.clicks == 1, s.clicks); assert(rawget(root, 'checked') == nil, 'not checkable: no write-back')");
@@ -136,8 +135,7 @@ TEST_F(ControlsTest, IconButtonWithCheckedTogglesThroughBind) {
                             onCheckedChanged = function(_, v) s.changed[#s.changed + 1] = v end })");
     IconButton* b = m_h.instance<IconButton>("root");
     ASSERT_NE(b, nullptr);
-    EXPECT_EQ(b->text(), "menu");
-    EXPECT_FALSE(b->icon().has_value()); // the positional text is the icon
+    EXPECT_EQ(b->icon(), "menu"); // the positional value is the icon
     ASSERT_TRUE(b->checkedIcon().has_value());
     EXPECT_EQ(*b->checkedIcon(), "close");
     EXPECT_TRUE(b->color().has_value());

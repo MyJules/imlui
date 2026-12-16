@@ -177,23 +177,21 @@ TEST_F(NavigationElementsTest, TextReportsAnUnknownStyle) {
         << luaui::errors()[0];
 }
 
-TEST_F(NavigationElementsTest, IconPicksNameThenIconThenText) {
+TEST_F(NavigationElementsTest, IconIsNamedByItsPositionalIcon) {
     run(R"(
         root = Probe {
-            Icon { id = "byName", name = "home", icon = "star", "search" },
-            Icon { id = "byIcon", icon = "star", "search" },
-            Icon { id = "byText", "search", size = 48, color = "#00FF00" },
+            Icon { id = "byIcon", icon = "star" },
+            Icon { id = "positional", "search", size = 48, color = "#00FF00" },
             Icon { id = "empty" },
         })");
     frames();
-    EXPECT_EQ(m_h.instance<Icon>("byName")->glyph(), "home");
-    EXPECT_EQ(m_h.instance<Icon>("byIcon")->glyph(), "star");
-    const Icon* byText = m_h.instance<Icon>("byText");
-    EXPECT_EQ(byText->glyph(), "search");
-    EXPECT_FLOAT_EQ(byText->size(), 48.0f);
-    EXPECT_EQ(byText->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
+    EXPECT_EQ(m_h.instance<Icon>("byIcon")->icon(), "star");
+    const Icon* positional = m_h.instance<Icon>("positional");
+    EXPECT_EQ(positional->icon(), "search");
+    EXPECT_FLOAT_EQ(positional->size(), 48.0f);
+    EXPECT_EQ(positional->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
     const Icon* empty = m_h.instance<Icon>("empty");
-    EXPECT_EQ(empty->glyph(), "");
+    EXPECT_EQ(empty->icon(), "");
     EXPECT_FLOAT_EQ(empty->size(), 24.0f);
     EXPECT_FALSE(empty->color().has_value());
     expectNoErrors();

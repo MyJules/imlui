@@ -2060,7 +2060,7 @@ constexpr std::string_view switchPage = R"(
         TopAppBar { id = "k_TopAppBar", title = "Bar" },
         Column { id = "k_Column", spacing = 8,
             Row { id = "k_Row", Text { id = "k_Text", "Text" },
-                  Icon { id = "k_Icon", name = "home" }, Link { id = "k_Link", text = "Link" }, Spacer { id = "k_Spacer" },
+                  Icon { id = "k_Icon", "home" }, Link { id = "k_Link", text = "Link" }, Spacer { id = "k_Spacer" },
                   Rectangle { id = "k_Rectangle", width = 20, height = 20 }, Separator { id = "k_Separator" } },
             Divider { id = "k_Divider" }, Row { Text { "a" }, Divider { vertical = true }, Text { "b" } },
             Row { Button { id = "k_Button", text = "Button" }, IconButton { id = "k_IconButton", icon = "add" },

@@ -137,7 +137,7 @@ end
 if ownTitleBar then
     root.padding = 0
     table.insert(root, 1, TitleBar {
-        Icon { name = "science", size = 18 },
+        Icon { "science", size = 18 },
         Text { text = "imlui smoke test", style = "bodyMedium" },
         Spacer { width = "fill" },
         IconButton { icon = "brightness_6", tooltip = "Not a drag area: a button" },
