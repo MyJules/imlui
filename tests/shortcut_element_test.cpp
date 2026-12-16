@@ -574,3 +574,96 @@ TEST_F(ShortcutElementTest, PositionalKeysOfAnotherKindAreReported) {
     EXPECT_NE(luaui::errors().front().find("Text.text"), std::string::npos) << luaui::errors().front();
     luaui::clearErrors();
 }
+
+// A key's action runs at the start of the next frame, before the tree renders, as an onFrame callback would: a field
+// it shows and focuses takes the focus on the frame after (focus()), and what is typed from then on. (Matched after
+// the frame rendered, the action ran a frame later, and that frame's typing was lost.)
+TEST_F(ShortcutElementTest, AFieldAnActionFocusesGetsWhatIsTypedNext) {
+    for (const char* visible : {"true", "function() return s.searching end"}) {
+        run(std::format(R"(
+            root = nil; collectgarbage()
+            s = state {{ searching = false, text = "" }}
+            root = Column {{
+                Shortcut {{ "Slash", onActivated = function() s.searching = true; search:focus() end }},
+                TextField {{ id = "search", text = bind(s, "text"), visible = {} }},
+            }})",
+                        visible));
+        frames(3);
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiKey_Slash, true);
+        frames(1); // the press: the action runs on the next frame, before it renders
+        io.AddKeyEvent(ImGuiKey_Slash, false);
+        frames(1); // the field takes the focus
+        ASSERT_NE(ImGui::GetActiveID(), 0u) << visible;
+        for (const char c : std::string_view{"abc"}) {
+            io.AddInputCharacter(static_cast<unsigned>(c));
+            frames(1);
+        }
+        frames(2);
+        EXPECT_EQ(m_h.run("assert(s.text == 'abc', s.text)"), "") << visible;
+    }
+}
+
+// The frames after Escape closed a menu: the window's Escape doesn't fire on that press, held or not.
+TEST_F(ShortcutElementTest, TheFrameAfterEscapeClosedAMenuIsQuiet) {
+    run(R"(
+        seen = {}
+        root = Column {
+            Shortcut { "Escape", onActivated = function() seen[#seen + 1] = "window" end },
+            Last { id = "last", Button { "More", menu = Menu { MenuItem { "One" }, Probe { id = "m" } } } },
+        })");
+    frames(3);
+    clickLast("last");
+    frames(4);
+    ASSERT_GE(renders("m"), 2);
+    // ImGui's nav may need a first Escape to leave the menu's item: press until it is closed, one frame at a time.
+    ImGuiIO& io = ImGui::GetIO();
+    bool closed = false;
+    for (int i = 0; i < 3 && !closed; ++i) {
+        const int before = renders("m");
+        io.AddKeyEvent(ImGuiKey_Escape, true);
+        frames(1);
+        closed = renders("m") == before;
+        check("#seen == 0");
+        frames(1); // the frame after, the key still down
+        check("#seen == 0");
+        io.AddKeyEvent(ImGuiKey_Escape, false);
+        frames(1);
+        check("#seen == 0");
+    }
+    ASSERT_TRUE(closed);
+    press({ImGuiKey_Escape});
+    check("table.concat(seen, ',') == 'window'");
+}
+
+// A key goes to what was on screen when it was pressed: a Dialog a script opened takes keys once it has shown.
+TEST_F(ShortcutElementTest, ADialogTakesKeysOnceItShowed) {
+    run(R"(
+        s = state { open = false }
+        seen = {}
+        local function on(name) return function() seen[#seen + 1] = name end end
+        root = Column {
+            Shortcut { "F5", onActivated = on("window") },
+            Dialog { title = "D", open = bind(s, "open"), Shortcut { "F5", onActivated = on("dialog") } },
+        })");
+    frames(2);
+    ImGuiIO& io = ImGui::GetIO();
+    // Opened between frames, the key down on the next one: the Dialog wasn't on screen yet.
+    run("s.open = true");
+    io.AddKeyEvent(ImGuiKey_F5, true);
+    frames(1);
+    io.AddKeyEvent(ImGuiKey_F5, false);
+    frames(1);
+    check("table.concat(seen, ',') == 'window'");
+    // On the frame after it first showed, it has the keys.
+    run("s.open = false");
+    frames(3);
+    run("s.open = true");
+    frames(1);
+    io.AddKeyEvent(ImGuiKey_F5, true);
+    frames(1);
+    io.AddKeyEvent(ImGuiKey_F5, false);
+    frames(1);
+    check("table.concat(seen, ',') == 'window,dialog'");
+}
+

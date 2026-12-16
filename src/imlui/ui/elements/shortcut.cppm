@@ -1,8 +1,8 @@
 // Shortcut: a non-visual element that binds a key chord while it renders, as a typed element.
 // Unlike a Timer it doesn't tick: it is active only on the frames it renders (a closed dialog's, a hidden page's, a
 // culled row's Shortcut is not), in the layer of keys it renders in (imlui.runtime.key_layers). Each render adds it to
-// the frame's list (imlui.ui.shortcuts), which decides after the frame which Shortcut takes a press, and which
-// ui.shortcuts() reads.
+// the frame's list (imlui.ui.shortcuts): the next frame's key presses are matched against it before that frame's tree
+// renders, and ui.shortcuts() reads it.
 export module imlui.ui.elements.shortcut;
 
 import std;

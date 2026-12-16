@@ -3134,7 +3134,7 @@ shows a chord as the user presses it.
   touchpad's fractions of a notch add up. The wheel needs Ctrl, as without it it scrolls: `"WheelUp"` is an error. A
   zoomable [`ScrollView`](#scrollview) or `ListView` under the mouse takes the wheel first, and the `Shortcut` doesn't
   fire then.
-- **`"AppBack"`** is Android's Back or a keyboard's Browser Back key: a `Shortcut` on it that would fire takes the
+- **`"AppBack"`** is Android's Back or a keyboard's Browser Back key: a `Shortcut` on it that fires takes the
   press before imlui's own handling of Back (a `Dialog` or a menu doesn't close, the app's `onBack` handlers don't
   run, Android doesn't minimize). Prefer [`onBack`](lua-api.md#onbackfn---stop), which runs only when nothing in the UI
   took the press.
@@ -3144,8 +3144,16 @@ shows a chord as the user presses it.
 `ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
 rendered inside the menu belong to it. A `Shortcut` belongs to the layer it renders in. Only the top layer's
 `Shortcut`s fire, plus those with `scope = "app"` from any layer that rendered; only the OS window with the keyboard
-focus counts (a `Window` dragged out of the app window is a window of its own). The top layer a press is matched in
-is the one on screen when the key went down, so the Escape that closes a menu doesn't also fire the window's Escape.
+focus counts (a `Window` dragged out of the app window is a window of its own).
+
+**A key goes to what was on screen when it was pressed.** A press is matched at the start of the next frame, where
+`onFrame` callbacks run, before the tree renders, against the `Shortcut`s that rendered on the frame before and its top
+layer. So the action runs before the frame renders, as an `onFrame` callback would: a search field it shows and
+focuses takes what is typed from the frame after. The Escape that closes a menu doesn't also fire the window's Escape
+(the menu was on top). And a `Dialog` a script opened (`s.open = true`) that hasn't shown yet doesn't take keys yet:
+a key pressed before its first frame goes to the `Shortcut`s behind it, as they were what the user saw. An action that
+must not run then checks in its `onActivated` (`if s.open then return end`): `enabled` is read as the `Shortcut`
+renders, so it takes effect from the frame after too.
 
 **Who wins a press.** One press runs one `Shortcut`. Of the enabled ones with `onActivated` on its chord, a top-layer
 one beats an app-scope one; among those, the one inside the container that holds the keyboard focus wins (the one
@@ -3157,7 +3165,6 @@ chord fires once per press, on the frame the key goes down, not on key repeat, a
 (`"Ctrl+S"` doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it: a key is routed
 as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a text field keeps its Ctrl+A, Ctrl+C and the like.
 
-The frame's presses are matched after the tree rendered, against the `Shortcut`s that rendered on it.
 [`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
 that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
 in `onActivated` is reported like any handler's.

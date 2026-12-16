@@ -192,9 +192,13 @@ public:
 
     void attachMenu(const luaui::Node& node, bool clicked, const lua::Key& prop) override;
 
+    /// At the start of a frame (the owner, once a frame, after ImGui's NewFrame and before the onFrame callbacks and
+    /// the tree): the key presses the Shortcut elements of the frame before take (imlui.ui.shortcuts), with the focus
+    /// it ended with.
+    void beginFrame();
     /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
     /// preview over everything and the end of a drop (imlui.ui.drag_drop); where a Tab goes (imlui.runtime.tab_focus);
-    /// and the key presses the Shortcut elements take (imlui.ui.shortcuts).
+    /// and the frame's Shortcut elements, for the next frame's presses (imlui.ui.shortcuts).
     void finishFrame(lua::State* state);
 
     /// The elements rendering now (their elementId()), outermost first: the one rendering last.
@@ -417,11 +421,15 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     });
 }
 
+void Renderer::beginFrame() {
+    const bool focused = m_focusFrame == ImGui::GetFrameCount() - 1 && m_focusContext == contextKey();
+    shortcuts::beginFrame(focused ? std::span<const std::uint64_t>{m_focusPath} : std::span<const std::uint64_t>{});
+}
+
 void Renderer::finishFrame(lua::State* state) {
     if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
     tab_focus::finishFrame();
-    const bool focused = m_focusFrame == ImGui::GetFrameCount() && m_focusContext == contextKey();
-    shortcuts::finishFrame(focused ? std::span<const std::uint64_t>{m_focusPath} : std::span<const std::uint64_t>{});
+    shortcuts::finishFrame();
 }
 
 bool Renderer::render(lua::State* state, int idx) {

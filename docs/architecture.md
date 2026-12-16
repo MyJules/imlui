@@ -337,8 +337,8 @@ says: the hint only changes `SDLActivity.onBackPressed`, which a Back the views 
 alone. One press does the first
 of these that applies, innermost first (`imlui.runtime.back_press`, the press taken once per frame by `back::take()`):
 
-1. A `Shortcut` element on AppBack that would fire takes it before anything else (`imlui.ui.shortcuts`): it matches
-   the press after the tree, so the frame before reserves it (`back::reserveNext()`) and the surfaces below leave it.
+1. A `Shortcut` element on AppBack that fires takes it before anything else (`imlui.ui.shortcuts`): the presses are
+   matched at the start of the frame, before the tree, so the surfaces below find it taken.
 2. While the tree renders, the top-most `Dialog`, `ModalNavigationDrawer` or `BottomSheet` closes, on the same
    conditions as for Escape (no popup over it, `popupOver`; not inert; the drawer focused) and not while a text field is
    being typed in: `back::dismissPressed()` where they read Escape (`widgets::modalCloseRequested`,
@@ -479,7 +479,9 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    and `setTheme` only *schedule* a theme. Applying it between frames lets a click handler change the theme without
    breaking that frame's ImGui style stack.
 2. `window.beginFrame()` starts a new ImGui frame.
-3. `ui.__tick(now)` runs, in order:
+3. `Renderer::beginFrame()`: the keys pressed go to the `Shortcut` elements of the frame before, what was on screen
+   when they went down (`imlui.ui.shortcuts`), so their actions run before the tree, as an `onFrame` callback does.
+4. `ui.__tick(now)` runs, in order:
    - due `setTimeout`/`setInterval` timers, each in `xpcall`, so one failure doesn't skip the rest;
    - the C++ ticking elements (`Timer`), rendered or not;
    - the `onFrame` callbacks.
@@ -488,16 +490,16 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    element is one of them or inside one (found through its parent links), it first runs a full garbage collection,
    so a dropped `Timer` stops now. Dropped content without one costs no collection: a full one is proportional to
    the whole heap (about 20 ms a frame on the bench's `loader` at 5000 rows, a `Loader` whose item changes every frame).
-4. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
-5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
+5. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
+6. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
    `Snackbar` driven by `snackbar()`. Overlays draw above everything else. Then a **Back** press that nothing took
    ends here (`back::finishFrame()`, and `ui.__back` for what is left: see [Back](#back)).
-6. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
+7. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
    (`ReloadControls`, `imlui.app.reload_controls`; the reload runs before the next frame). A Ctrl + wheel
-   that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` after the next
-   frame's tree (`touch::wheelNotches`, `imlui.ui.shortcuts`).
-7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
-8. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
+   that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` at the start of
+   the next frame (`touch::wheelNotches`, `imlui.ui.shortcuts`).
+8. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
+9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
    last `ui.setTitle()`, else `"imlui"`.
 
 **Live resize.** On Windows, the OS runs a modal loop while the user drags the window border, and
@@ -3308,7 +3310,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.window_controls` | The app window's controls for what draws its own title bar: `WindowState` (`windowState`, `setWindowState`: set by the Engine as each frame begins), `WindowAction` and `requestWindowAction` (handled by the Engine through `setWindowActionHandler`), `windowActionName` |
 | `imlui.ui.context_menu` | The common `contextMenu`'s request of a frame (namespace `imlui::context_menu`): `claim` (an element opened its menu on this frame: by the renderer's wrapper, and by a `selectable` Text for its own), `claimed` (so an ancestor's wrapper, which runs after, doesn't open its own too); `longPressSeconds` |
 | `imlui.ui.window_drag` | The drag areas (namespace `imlui::window_drag`): `note` (an element's rect, by the renderer for `windowDrag` and by `TitleBar`), `publish` (the frame's areas and the pointer's probe, for the hit test), `areas`, `clear` |
-| `imlui.ui.shortcuts` | The frame's `Shortcut` elements (namespace `imlui::shortcuts`): `add` (one rendered: its layer, the elements around it), `finishFrame` (after the tree, from `Renderer::finishFrame`: the presses matched against the list, one winner each: the top layer's, nearer the focus path, first in tree order; AppBack reserved for the next frame, `back::reserveNext`; a frame asked for when the list changed), `active` and `ofLayerOf` (`ui.shortcuts()`), `activate`, `born`/`died`, `noteRendered` (the layer of an element `ofLayerOf` watches) |
+| `imlui.ui.shortcuts` | The frame's `Shortcut` elements (namespace `imlui::shortcuts`): `add` (one rendered: its layer, the elements around it), `beginFrame` (at the start of the frame, from `Renderer::beginFrame`, before `ui.__tick`: the presses matched against the frame before's list and top layer, one winner each: the top layer's, nearer the focus path, first in tree order; an AppBack one takes the press, `back::take`), `finishFrame` (after the tree, from `Renderer::finishFrame`: the frame's list kept for the next one, ImGui asked for the routes of its chords that may fire, `SetShortcutRouting`; a frame asked for when the list changed), `active` and `ofLayerOf` (`ui.shortcuts()`), `activate`, `born`/`died`, `noteRendered` (the layer of an element `ofLayerOf` watches) |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer` (a `RenderHost`, `final`; `Renderer::of(host)`; made with the type registry and `imlui::stackLayout()`, `hasStackLayout`): `render` (the per-element wrapper, dispatching to `RenderHost::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `renderChildren`, `renderUnseen`, `renderShown`, `attachMenu` and the stack layout (`renderStack`, `stackSize`, through the functions passed to its constructor, `Renderer::StackLayout`; without them a stack reports an error and renders its children unplaced): the `RenderHost` overrides; culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `holdsNonVisual`, the convergence of sizes below the view (`takeConvergeRenders`, `requestConvergeFrame`, `noteProvisional`), the pointer props |
 | `imlui.ui.stack_layout` | The stack layout, free functions over a `Renderer`: `renderStack(renderer, node, spacing[, flow])` (children top to bottom, the `spacing` gap, placed by `align` in the box, its intrinsic width or the widest child of the last frame; children out of view culled, `StackFlow`: a `height` of the stack's own distributed by `justify`), `stackSize(renderer, node, maxWidth, spacing)` (the size it takes, from the children's intrinsic sizes), `stackAlign(node)`. `Frame::renderStack` and `Frame::stackSize` reach them through the `RenderHost`; `stackLayout()` gives both as a `Renderer::StackLayout`, which whoever makes a `Renderer` passes to its constructor (the `Engine`, `imlui::testing::HeadlessFrame`), since the `Renderer` can't import this module |

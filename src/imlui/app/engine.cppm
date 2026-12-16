@@ -1212,6 +1212,8 @@ double Engine::secondsUntilFileCheck() const {
 void Engine::renderTree() {
     if (!m_state || m_rootRef == lua::noRef) return;
     lua::StackGuard guard{m_state};
+    // The keys pressed for the Shortcuts on screen until now, before the onFrame callbacks and the tree.
+    m_renderer.beginFrame();
     if (m_tickRef != lua::noRef) {
         // ui.__tick runs due timers and returns the seconds until the next one.
         lua::rawgeti(m_state, lua::registryIndex, m_tickRef);

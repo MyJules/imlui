@@ -569,6 +569,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     keyboard::beginFrame();
     applySafeArea();
     const int top = lua::gettop(m_state);
+    m_renderer.beginFrame(); // the keys pressed for the Shortcuts of the frame before, as the Engine does
     if (m_tickRef != lua::noRef) {
         lua::rawgeti(m_state, lua::registryIndex, m_tickRef);
         lua::pushnumber(m_state, clockTime());

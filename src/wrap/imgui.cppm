@@ -711,6 +711,7 @@ using ImGui::IsMouseReleased;
 using ImGui::IsKeyPressed;
 using ImGui::IsKeyChordPressed;
 using ImGui::Shortcut;
+using ImGui::SetShortcutRouting;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
 using ImGui::RenderTextClipped;
