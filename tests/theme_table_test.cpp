@@ -307,6 +307,27 @@ TEST_F(ThemeTableTest, MaterialIsNoPreset) {
     EXPECT_TRUE(hasError("theme.preset: unknown preset 'material'"));
 }
 
+// A key the theme doesn't take (a typo, a design's field) is reported with the ones it takes, as registerDesign's are;
+// the rest of the table still applies.
+TEST_F(ThemeTableTest, UnknownFieldsAreReported) {
+    Theme t = parse(R"(return { dakr = true, spacing = 6 })");
+    EXPECT_TRUE(hasError("theme: unknown field 'dakr' (known: colors, dark, design, dynamicColor, fontScale, fonts, "
+                         "highContrast, icons, imgui, preset, reducedMotion, seed, shape, spacing, style, tokens)"));
+    EXPECT_FLOAT_EQ(t.spacing, 6.0f);
+    luaui::clearErrors();
+    (void)parse(R"(return { label = "Ocean" })");
+    EXPECT_TRUE(hasError("theme: unknown field 'label' (known: "));
+    EXPECT_TRUE(hasError("; it is a design's field: registerDesign takes it"));
+    luaui::clearErrors();
+    (void)parse(R"(return { [1] = "x" })");
+    EXPECT_TRUE(hasError("theme: keys must be field names, got '1'"));
+    luaui::clearErrors();
+    (void)parse(R"(return { design = "material", preset = "design", dark = false, seed = "#6750A4", spacing = 8,
+        fontScale = 1, shape = {}, colors = {}, imgui = {}, style = {}, tokens = {}, fonts = {}, icons = {},
+        reducedMotion = false, dynamicColor = false, highContrast = false })");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(ThemeTableTest, InvalidSeedIsReported) {
     Theme t = parse(R"(return { seed = "purple" })");
     EXPECT_TRUE(hasError("invalid seed color 'purple'"));

@@ -48,10 +48,12 @@ theme {
 | `fonts` | `{ key = resource name }` | the design's faces (Material's Roboto) | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
 | `icons` | `{ name = icon name }` | none | The app's icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the icon packs (see [Icons](#icons)). A key that isn't a plain name or a value that isn't an icon name reports an error (`theme.icons.close: expected an icon name ...`) and is left out. |
 
-The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
-error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`, `style`
-and `fonts`, a key that isn't a name (`colors = { "#FF0000" }`) reports an error (`theme.colors: keys must be role
-names`) and is skipped.
+The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`, `icons`) must be tables: another value
+reports an error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`,
+`style`, `fonts` and `icons`, a key that isn't a name (`colors = { "#FF0000" }`) reports an error (`theme.colors: keys
+must be role names`) and is skipped. A field the theme doesn't take (a typo such as `dakr`, or a design's own field
+such as `label`) reports an error with the fields it takes (`theme: unknown field 'dakr' (known: colors, dark, ...)`),
+as [`registerDesign`](#designs-from-lua) does, and the rest of the table still applies.
 
 **The window's title bar follows the theme.** On Windows the engine colors the native title bar with the theme's
 `WindowBg` and `Text` colors (whatever the preset or overrides make them): Windows 11 takes both exactly; Windows 10
