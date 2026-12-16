@@ -71,8 +71,7 @@ enum class Level { Low, High };
 template <>
 struct imlui::EnumNames<Level> {
     static constexpr std::string_view name = "Level";
-    static constexpr std::pair<Level, std::string_view> values[] = {
-        {Level::Low, "low"}, {Level::High, "high"}, {Level::High, "hi"}};
+    static constexpr std::pair<Level, std::string_view> values[] = {{Level::Low, "low"}, {Level::High, "high"}};
 };
 
 template <>
@@ -212,16 +211,6 @@ TEST(LuaValuesTest, EnumsConvertByName) {
     EXPECT_FALSE(s.checks<Quality>("0"));     // names only
     EXPECT_FALSE(s.checks<Quality>("nil"));
     EXPECT_EQ(s.read<std::optional<Quality>>("nil"), std::nullopt);
-    EXPECT_EQ(lua::gettop(s.get()), 0);
-}
-
-// An alias reads as its value, which pushes the first name listed for it.
-TEST(LuaValuesTest, EnumAliasesReadBackAsTheFirstName) {
-    const LuaState s;
-    EXPECT_EQ(s.read<Level>("'hi'"), Level::High);
-    LuaConvert<Level>::push(s.get(), s.read<Level>("'hi'"));
-    EXPECT_EQ(lua::tostring(s.get(), -1), "high");
-    lua::pop(s.get());
     EXPECT_EQ(lua::gettop(s.get()), 0);
 }
 
@@ -405,7 +394,7 @@ TEST(LuaValuesTest, MismatchesNameThePath) {
     EXPECT_EQ(s.why<Quality>("'medium'"), R"('low'|'high' expected, got string "medium")");
     EXPECT_EQ(s.why<Quality>("3"), "'low'|'high' expected, got number");
     // A named enum lists its names after its name.
-    EXPECT_EQ(s.why<Level>("'mid'"), R"(Level ('low'|'high'|'hi') expected, got string "mid")");
+    EXPECT_EQ(s.why<Level>("'mid'"), R"(Level ('low'|'high') expected, got string "mid")");
     EXPECT_EQ(s.why<Level>("3"), "Level expected, got number");
     EXPECT_EQ(s.why<Quality>("'" + std::string(50, 'a') + "'"),
               "'low'|'high' expected, got string \"" + std::string(40, 'a') + "...\"");

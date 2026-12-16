@@ -818,9 +818,8 @@ type.property("series", &Plot::series, &Plot::setSeries); // const Series& serie
 Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }, quality = "low" } }
 ```
 
-- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
-  the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
-  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
+- `EnumNames<E>::values` lists `{value, "name"}` pairs, one name per value (a value named twice doesn't compile). An
+  optional `name` makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
   ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
   hover text there.
 - The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`imlui::ButtonVariant`

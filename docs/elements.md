@@ -65,8 +65,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
   checked against the names the Notes list: a name that isn't one of them is reported with the names it takes
   (`Button.variant: ButtonVariant ('filled'|'tonal'|...) expected, got string "tonla"`) and the element keeps its
   previous value. Each set is an `---@alias` in the [Lua definitions](extending.md#editor-support-lua-definitions)
-  (`ButtonVariant`, `Align`, ...), so the editor completes the names. Some sets accept an older spelling too
-  (`fillMode = "preserveAspectFit"`); the Notes say which.
+  (`ButtonVariant`, `Align`, ...), so the editor completes the names.
 - **Non-visual** elements take no layout space and aren't a layout item: put them anywhere among the children,
   for example a `Dialog` or a `Timer` inside a `Row`.
 
@@ -2051,7 +2050,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 |---|---|---|---|
 | `source` | string | `""` | Positional. A resource name: `app:/img/logo.png`, or relative (`logo.png`, `../img/x.jpg`) to the folder of the script that created the `Image` (a relative name from a binding too). Empty: nothing is drawn and no space is taken. |
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
-| `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. QML's `"preserveAspectFit"` and `"preserveAspectCrop"` are aliases of `"fit"` and `"crop"`. An unknown name is reported (with the names) and the image keeps its fill mode. |
+| `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. An unknown name is reported (with the names) and the image keeps its fill mode. |
 | `rounding` | number | `0` | Corner radius (dp), as a `Rectangle`'s or a `Card`'s. With `fit`, the corners of the drawn image; not applied to `tile`. `rounding` = half the size and `crop` make a circle. |
 | `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
