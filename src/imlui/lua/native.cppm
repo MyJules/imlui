@@ -271,7 +271,7 @@ void pushShortcuts(lua::State* state, const std::vector<const shortcuts::Entry*>
         const ScriptObject* object = shortcuts::find(e->element);
         if (object == nullptr) continue;
         lua::createtable(state, 0, 8);
-        if (!object->pushSelf()) {
+        if (!object->pushSelf(state)) {
             lua::pop(state);
             continue;
         }

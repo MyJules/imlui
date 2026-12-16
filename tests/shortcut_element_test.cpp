@@ -491,3 +491,37 @@ TEST_F(ShortcutElementTest, AChangedListAsksForAFrame) {
     frames(1);
     EXPECT_FALSE(frameRequested());
 }
+
+// ui.shortcuts() from a coroutine (an async body, a UI test's): its element tables go onto the coroutine's stack.
+TEST_F(ShortcutElementTest, ShortcutsWorksFromACoroutine) {
+    run(R"(
+        n = 0
+        root = Column { Shortcut { "F5", id = "reloader", hint = "Reload", onActivated = function() n = n + 1 end },
+                        Text { "app", id = "label" } })");
+    frames(3);
+    run(R"(
+        local count, first = coroutine.wrap(function()
+            local list = shortcuts()
+            return #list, list[1]
+        end)()
+        assert(count == 1 and first.element == reloader and first.hint == "Reload")
+        first.run()
+        assert(n == 1)
+        -- Suspended in between, as a UI test's body is between its frames.
+        local co = coroutine.create(function()
+            coroutine.yield(#shortcuts(label))
+            local list = shortcuts(label)
+            list[1].run()
+            return list[1].element == reloader
+        end)
+        local ok, asked = coroutine.resume(co)
+        assert(ok and asked == 0, tostring(asked))
+        _G.co = co
+    )");
+    frames(2);
+    run(R"(
+        local ok, same = coroutine.resume(co)
+        assert(ok and same == true and n == 2, tostring(same))
+        for _ = 1, 20 do assert(#shortcuts() == 1) end
+    )");
+}
