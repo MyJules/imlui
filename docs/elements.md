@@ -1138,7 +1138,7 @@ A scrolling child region that stacks its children.
 | `width`, `height` | size | `0` (fill the remaining space) | *Raw.* |
 | `padding` | number | `0` | Inner padding (dp). |
 | `color` | color | — | Background, also the surface color the children draw on. Unset: transparent. |
-| `rounding` | number | theme `shape.medium` | Corner radius (dp). |
+| `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `overlayRadius` token). |
 | `border` | bool | `false` | Border. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 | `overscroll` | `"stretch"`, `"bounce"` or `"none"` | the skin's | How a finger pulling the view past its end shows (see **Touch** below). Unset: Material stretches, Fluent bounces. |
@@ -1428,7 +1428,7 @@ A card that stacks its children.
 | `variant` | `"elevated"` \| `"filled"` \| `"outlined"` | `"elevated"` | `elevated`: `surfaceContainerLow` with a shadow. `filled`: `surfaceContainerHighest`. `outlined`: `surface` with an `outlineVariant` border. |
 | `padding` | number | `16` | Inner padding (dp). |
 | `color` | color | — | Container color. Unset: the variant's. |
-| `rounding` | number | — | Corner radius (dp). Unset: the card shape (`shape.medium`). |
+| `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `controlRadius` token). |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (fit the content) | *Raw.* A fixed height. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |

@@ -41,7 +41,7 @@ theme {
 | `reducedMotion` | bool or `"system"` | `"system"` | No animations: what would move is at its end at once. `"system"`: when the user turned animations off. See [Reduced motion](#reduced-motion). |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
 | `fontScale` | number | `1.0` | Multiplies every text size. Glyphs are rasterized at the final size, so text stays sharp. 0.25 to 4; text is at most 512 pixels tall whatever the scale, zoom and monitor (see [Typography](#typography)). |
-| `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. |
+| `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. Material's controls and looks read it (a card's and a scroll view's corners, menus, `overlayRadius`'s default), and so does ImGui's style under a design with no mapping of its own; Fluent's controls don't: every design's corners are the [tokens](#tokens) `controlRadius` and `overlayRadius`, which Fluent reads alone. A few parts drawn the same under every design take it too: a clickable element's focus ring (`medium`), a drag preview (`small`), a popup's offset from its anchor (`extraSmall`). |
 | `colors` | `{ role = color }` | — | Overrides generated roles. Values are [color specs](#color-specs); role names refer to the scheme generated from this table's `seed`/`dark` (before any overrides). An unknown role or invalid color reports an error. |
 | `imgui` | `{ ImGuiColName = color }` | — | Raw ImGui color overrides by name (`"WindowBg"`, `"Text"`, ...), applied after the preset. Values are [color specs](#color-specs), with roles from this table's generated scheme. An unknown name or invalid color reports an error. |
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
@@ -151,8 +151,9 @@ A design the app doesn't have is an error, reported with the ones it has, and th
 (registered: 'material'; ...): using 'material'`.
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
-the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fontScale`, the fonts and the ImGui
-`preset`. The design switches with the theme, at the start of the next frame, and layouts follow the new sizes on
+the color scheme and its roles (a skin draws with them), `spacing`, `fontScale`, the fonts and the ImGui `preset`.
+`shape` stays too, but it is Material's scale: Fluent's corners are the `controlRadius` and `overlayRadius` tokens,
+the radii every design takes (see `shape` in the table above). The design switches with the theme, at the start of the next frame, and layouts follow the new sizes on
 that frame. `themeState` works too (`themeState { design = "material" }`).
 
 Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Material's `#6750A4`,

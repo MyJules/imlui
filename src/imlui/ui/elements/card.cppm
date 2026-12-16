@@ -39,7 +39,7 @@ public:
     void setPadding(float padding);
     [[nodiscard]] std::optional<Color> color() const; ///< container color; unset uses the variant's
     void setColor(std::optional<Color> color);
-    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the card shape
+    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the skin's
     void setRounding(std::optional<float> rounding);
     /// Gap between children (dp). Frame::renderStack() applies it.
     [[nodiscard]] std::optional<double> spacing() const;
@@ -89,7 +89,7 @@ void Card::declare(TypeBuilder<Card>& type) {
         .property("color", &Card::color, &Card::setColor)
         .doc("The container color. Unset: the variant's.")
         .property("rounding", &Card::rounding, &Card::setRounding)
-        .doc("The corner radius (dp). Unset: the card shape (`shape.medium`).")
+        .doc("The corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `controlRadius` token).")
         .property("spacing", &Card::spacing, &Card::setSpacing)
         .doc("The gap between visible children (dp). Unset: ImGui's item spacing.")
         .property("align", &Card::align, &Card::setAlign)

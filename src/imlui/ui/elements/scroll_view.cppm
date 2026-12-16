@@ -92,7 +92,7 @@ public:
     void setPadding(float padding);
     [[nodiscard]] std::optional<Color> color() const; ///< background; unset is transparent
     void setColor(std::optional<Color> color);
-    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the theme's medium shape
+    [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the skin's
     void setRounding(std::optional<float> rounding);
     [[nodiscard]] bool border() const;
     void setBorder(bool border);
@@ -293,7 +293,8 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .property("color", &ScrollView::color, &ScrollView::setColor)
         .doc("The background, also the surface color the children draw on. Unset: transparent.")
         .property("rounding", &ScrollView::rounding, &ScrollView::setRounding)
-        .doc("The corner radius (dp). Unset: the theme's `shape.medium`.")
+        .doc("The corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `overlayRadius` "
+             "token).")
         .property("border", &ScrollView::border, &ScrollView::setBorder)
         .doc("Draws a border (`false`).")
         .property("spacing", &ScrollView::spacing, &ScrollView::setSpacing)
