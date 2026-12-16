@@ -315,7 +315,7 @@ std::string singletonDefinitions(const std::string& name, const TypeInfo& info, 
 }
 
 /// `connect`: the alias of every signal name (`aliases`, the types' `<Name>Signal`) and an overload per signal, so
-/// `connect(slider, "onMoved", function(self, value) ... end)` gets `self: Slider` and `value: number`.
+/// `connect(slider, "onReleased", function(self, value) ... end)` gets `self: Slider` and `value: number`.
 std::string connectDefinitions(const std::vector<std::string>& aliases, const std::vector<Connectable>& connectables) {
     std::string out = "-- connect\n\n";
     out += "---Every signal name of the registered types and singletons (`connect` raises for any other).\n";

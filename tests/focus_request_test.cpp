@@ -66,8 +66,8 @@ TEST_P(FocusRequestTest, SwitchesSlidersAndSpinBoxes) {
         s = state { on = false, v = 5, n = 1, i = 1 }
         root = Column {
             Switch { "S", id = "sw", checked = bind(s, "on") },
-            Slider { id = "sl", value = bind(s, "v"), from = 0, to = 10, stepSize = 1 },
-            SpinBox { id = "sp", value = bind(s, "n"), from = 0, to = 100 } })");
+            Slider { id = "sl", value = bind(s, "v"), min = 0, max = 10, stepSize = 1 },
+            SpinBox { id = "sp", value = bind(s, "n"), min = 0, max = 100 } })");
     frames();
     run("sw:focus()");
     frames();

@@ -51,32 +51,32 @@ protected:
 TEST_F(InputsTest, SliderDefaultsAndNilReset) {
     run(R"(
         s = state { v = 0.25, to = 4 }
-        root = Probe { Slider { id = "slider", value = bind(s, "v"), to = function() return s.to end,
+        root = Probe { Slider { id = "slider", value = bind(s, "v"), max = function() return s.to end,
                                 stepSize = 0.5, format = "%.1f" } })");
     frames();
     Slider* slider = m_h.instance<Slider>("slider");
     ASSERT_NE(slider, nullptr);
     EXPECT_DOUBLE_EQ(slider->value(), 0.25);
-    EXPECT_DOUBLE_EQ(slider->from(), 0.0);
-    EXPECT_DOUBLE_EQ(slider->to(), 4.0);
+    EXPECT_DOUBLE_EQ(slider->min(), 0.0);
+    EXPECT_DOUBLE_EQ(slider->max(), 4.0);
     EXPECT_DOUBLE_EQ(slider->stepSize(), 0.5);
     EXPECT_EQ(slider->format(), std::optional<std::string>{"%.1f"});
 
     run("s.v = nil; s.to = nil; slider.stepSize = nil; slider.format = nil");
     frames();
     EXPECT_DOUBLE_EQ(slider->value(), 0.0);
-    EXPECT_DOUBLE_EQ(slider->to(), 1.0);
+    EXPECT_DOUBLE_EQ(slider->max(), 1.0);
     EXPECT_DOUBLE_EQ(slider->stepSize(), 0.0);
     EXPECT_FALSE(slider->format().has_value());
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(InputsTest, SliderClickWritesBackAndEmitsMovedThenReleased) {
+TEST_F(InputsTest, SliderClickWritesBackAndEmitsValueChangedThenReleased) {
     run(R"(
         s = state { v = 2 }
         log = {}
-        root = Probe { Slider { id = "slider", value = bind(s, "v"), from = 0, to = 10, stepSize = 1, width = 300,
-                                onMoved = function(_, v) log[#log + 1] = "moved " .. v end,
+        root = Probe { Slider { id = "slider", value = bind(s, "v"), min = 0, max = 10, stepSize = 1, width = 300,
+                                onValueChanged = function(_, v) log[#log + 1] = "changed " .. v end,
                                 onReleased = function(_, v) log[#log + 1] = "released " .. v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
@@ -84,7 +84,7 @@ TEST_F(InputsTest, SliderClickWritesBackAndEmitsMovedThenReleased) {
     click(b.x - 1.0f, (a.y + b.y) * 0.5f);
     // Whole values write back as Lua integers, like the handler did ("10", not "10.0").
     run(R"(assert(s.v == 10 and math.type(s.v) == "integer", tostring(s.v)))");
-    run(R"(assert(log[1] == "moved 10", tostring(log[1])))");
+    run(R"(assert(log[1] == "changed 10", tostring(log[1])))");
     run(R"(assert(log[#log] == "released 10", tostring(log[#log])))");
     EXPECT_DOUBLE_EQ(m_h.instance<Slider>("slider")->value(), 10.0);
 }
@@ -94,7 +94,7 @@ TEST_F(InputsTest, SliderInterruptedDragIsReleased) {
     run(R"(
         s = state { v = 0, on = true, shown = true }
         released = {}
-        root = Column { Probe { id = "probe", Slider { value = bind(s, "v"), to = 10, stepSize = 1, width = 300,
+        root = Column { Probe { id = "probe", Slider { value = bind(s, "v"), max = 10, stepSize = 1, width = 300,
                     enabled = function() return s.on end, visible = function() return s.shown end,
                     onReleased = function(_, v) released[#released + 1] = v end } } })");
     frames(2);
@@ -134,7 +134,7 @@ TEST_F(InputsTest, SliderInterruptedDragIsReleased) {
 TEST_F(InputsTest, SliderKeepsExactFractionalValues) {
     run(R"(
         s = state { v = 0.1 }
-        root = Probe { Slider { id = "slider", value = bind(s, "v"), from = 0, to = 1, stepSize = 0.1, width = 300 } })");
+        root = Probe { Slider { id = "slider", value = bind(s, "v"), min = 0, max = 1, stepSize = 0.1, width = 300 } })");
     frames(2);
     // Rendering doesn't write the value back: the bound 0.1 stays the double 0.1 (not the float 0.10000000149).
     run(R"(assert(s.v == 0.1, string.format("%.17g", s.v)))");
@@ -151,8 +151,8 @@ TEST_F(InputsTest, SliderReleasedOnlyAfterAChange) {
     run(R"(
         s = state { v = 2 }
         moved, released = 0, 0
-        root = Probe { Slider { value = bind(s, "v"), from = 0, to = 10, stepSize = 1, width = 300,
-                                onMoved = function() moved = moved + 1 end,
+        root = Probe { Slider { value = bind(s, "v"), min = 0, max = 10, stepSize = 1, width = 300,
+                                onValueChanged = function() moved = moved + 1 end,
                                 onReleased = function(_, v) released = released + 1; last = v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
@@ -167,7 +167,7 @@ TEST_F(InputsTest, SliderReleasedOnlyAfterAChange) {
 TEST_F(InputsTest, SliderStepsStopAtTheLastWholeStep) {
     run(R"(
         s = state { v = 0 }
-        root = Probe { Slider { value = bind(s, "v"), from = 0, to = 1, stepSize = 0.4, width = 300 } })");
+        root = Probe { Slider { value = bind(s, "v"), min = 0, max = 1, stepSize = 0.4, width = 300 } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click(b.x - 1.0f, (a.y + b.y) * 0.5f);
@@ -177,8 +177,8 @@ TEST_F(InputsTest, SliderStepsStopAtTheLastWholeStep) {
 // A range that isn't finite can't place the thumb: it is empty, and a click leaves the value alone (it wrote NaN or
 // an infinity). A step that isn't finite is continuous (it wrote NaN).
 TEST_F(InputsTest, SliderWithANonFiniteRangeOrStepWritesNoNaN) {
-    for (const char* range : {"from = -math.huge, to = 1", "from = 0, to = math.huge", "from = 0 / 0, to = 1",
-                              "from = 0, to = 0 / 0", "from = -1e308, to = 1e308"}) {
+    for (const char* range : {"min = -math.huge, max = 1", "min = 0, max = math.huge", "min = 0 / 0, max = 1",
+                              "min = 0, max = 0 / 0", "min = -1e308, max = 1e308"}) {
         run(std::string{"s = state { v = 0.5 }; root = Probe { Slider { value = bind(s, 'v'), width = 300, "} +
             range + " } }");
         frames(2);
@@ -188,7 +188,7 @@ TEST_F(InputsTest, SliderWithANonFiniteRangeOrStepWritesNoNaN) {
     }
     for (const char* step : {"math.huge", "0 / 0", "-math.huge"}) {
         run(std::string{"s = state { v = 0 }; root = Probe { Slider { value = bind(s, 'v'), width = 300, "} +
-            "from = 0, to = 10, stepSize = " + step + " } }");
+            "min = 0, max = 10, stepSize = " + step + " } }");
         frames(2);
         const ImVec2 a = probe().min(), b = probe().max();
         const float x0 = a.x + 10.0f, x1 = b.x - 10.0f; // the track runs between the handle radii (10 dp)
@@ -214,21 +214,21 @@ TEST_F(InputsTest, SliderRecoversFromANaNValue) {
 // ------------------------------------------------------------------ SpinBox
 
 TEST_F(InputsTest, SpinBoxPropsAndDefaults) {
-    run(R"(root = Probe { SpinBox { id = "spin" }, SpinBox { id = "set", value = 3, from = 1, to = 5, stepSize = 2,
+    run(R"(root = Probe { SpinBox { id = "spin" }, SpinBox { id = "set", value = 3, min = 1, max = 5, stepSize = 2,
                                                         decimals = 2.9, label = "Count", variant = "outlined" } })");
     frames();
     SpinBox* spin = m_h.instance<SpinBox>("spin");
     EXPECT_DOUBLE_EQ(spin->value(), 0.0);
-    EXPECT_DOUBLE_EQ(spin->from(), -1e9);
-    EXPECT_DOUBLE_EQ(spin->to(), 1e9);
+    EXPECT_DOUBLE_EQ(spin->min(), -1e9);
+    EXPECT_DOUBLE_EQ(spin->max(), 1e9);
     EXPECT_DOUBLE_EQ(spin->stepSize(), 1.0);
     EXPECT_EQ(spin->decimals(), 0);
     EXPECT_EQ(spin->label(), "");
     EXPECT_EQ(spin->variant(), FieldVariant::Filled);
     SpinBox* set = m_h.instance<SpinBox>("set");
     EXPECT_DOUBLE_EQ(set->value(), 3.0);
-    EXPECT_DOUBLE_EQ(set->from(), 1.0);
-    EXPECT_DOUBLE_EQ(set->to(), 5.0);
+    EXPECT_DOUBLE_EQ(set->min(), 1.0);
+    EXPECT_DOUBLE_EQ(set->max(), 5.0);
     EXPECT_DOUBLE_EQ(set->stepSize(), 2.0);
     EXPECT_EQ(set->decimals(), 2); // truncated, like static_cast<int>
     EXPECT_EQ(set->label(), "Count");
@@ -244,11 +244,11 @@ TEST_F(InputsTest, SpinBoxDecimalsAreClamped) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(InputsTest, SpinBoxIncrementWritesBackAndEmitsValueModified) {
+TEST_F(InputsTest, SpinBoxIncrementWritesBackAndEmitsValueChanged) {
     run(R"(
         s = state { v = 4 }
         got = nil
-        root = Probe { SpinBox { value = bind(s, "v"), to = 5, onValueModified = function(_, v) got = v end } })");
+        root = Probe { SpinBox { value = bind(s, "v"), max = 5, onValueChanged = function(_, v) got = v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     EXPECT_NEAR(b.x - a.x, 200.0f, 1.0f); // default width
@@ -256,16 +256,16 @@ TEST_F(InputsTest, SpinBoxIncrementWritesBackAndEmitsValueModified) {
     click(b.x - 2.0f - 24.0f, a.y + 28.0f);
     run(R"(assert(s.v == 5 and math.type(s.v) == "integer", tostring(s.v)))");
     run(R"(assert(got == 5, tostring(got)))");
-    // At `to` the increment button is disabled.
+    // At `max` the increment button is disabled.
     click(b.x - 2.0f - 24.0f, a.y + 28.0f);
     run(R"(assert(s.v == 5, tostring(s.v)))");
 }
 
-TEST_F(InputsTest, SpinBoxWithFromAboveToDoesntClamp) {
-    // from > to is an empty range: std::clamp(v, 5, 1) was undefined behaviour.
+TEST_F(InputsTest, SpinBoxWithMinAboveMaxDoesntClamp) {
+    // min > max is an empty range: std::clamp(v, 5, 1) was undefined behaviour.
     run(R"(
         s = state { v = 3 }
-        root = Probe { SpinBox { value = bind(s, "v"), from = 5, to = 1 } })");
+        root = Probe { SpinBox { value = bind(s, "v"), min = 5, max = 1 } })");
     frames(2);
     const ImVec2 a = probe().min();
     click(a.x + 40.0f, a.y + 28.0f); // into the number, which selects it all

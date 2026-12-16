@@ -178,7 +178,7 @@ sound waits for the user's first click.
 ```lua
 playSound("sounds/click.wav")
 local player = AudioPlayer { "music/theme.ogg", loop = true, controls = true }
-Slider { value = bind(player, "position"), to = bind(player, "duration") }
+Slider { value = bind(player, "position"), max = bind(player, "duration") }
 ```
 
 `FEATURES audio`. Every format is linked unless the app names the ones it plays: `AUDIO_FORMATS wav ogg` (or

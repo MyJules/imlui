@@ -24,7 +24,7 @@
     two-way binding  value = bind(s, "volume")              -- widget edits write s.volume
 
   Signals are on* handlers called as handler(self, ...):
-    onClicked(self)  onToggled(self, checked)  onMoved(self, value)
+    onClicked(self)  onToggled(self, checked)  onValueChanged(self, value)
     onTextChanged(self, text)  onAccepted(self, text)  onActivated(self, index, text)
   connect(element, "onClicked", fn) adds more listeners (see ui.connect).
 

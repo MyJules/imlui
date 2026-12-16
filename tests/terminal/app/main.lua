@@ -49,7 +49,7 @@ local form = Tab {
             Column {
                 width = "fill", spacing = 0,
                 Text { text = function() return ("Volume %d"):format(s.volume) end, color = "onSurfaceVariant" },
-                Slider { from = 0, to = 100, stepSize = 5, value = bind(s, "volume") },
+                Slider { min = 0, max = 100, stepSize = 5, value = bind(s, "volume") },
             },
         },
     },

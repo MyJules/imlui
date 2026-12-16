@@ -132,9 +132,9 @@ TEST_F(FluentRangesTest, SliderClicksStepAndDisabledDoesnt) {
         moved = 0
         s1, s2 = Spot {}, Spot {})");
     run(R"(root = Column { spacing = 0,
-        s1, Slider { value = bind(s, "v"), from = 0, to = 10, stepSize = 1, width = 300,
-                     onMoved = function() moved = moved + 1 end },
-        s2, Slider { value = bind(s, "off"), from = 0, to = 10, stepSize = 1, width = 300, enabled = false } })");
+        s1, Slider { value = bind(s, "v"), min = 0, max = 10, stepSize = 1, width = 300,
+                     onValueChanged = function() moved = moved + 1 end },
+        s2, Slider { value = bind(s, "off"), min = 0, max = 10, stepSize = 1, width = 300, enabled = false } })");
     m_h.renderFrames("root", 2);
     // The track runs between the thumb's radii (10dp), as md's.
     const float r = dp(fluent::sliderThumbDp(look())) * 0.5f, x0 = r, x1 = 300.0f - r;

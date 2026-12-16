@@ -17,10 +17,10 @@ export namespace imlui {
 
 /// A numeric field with decrement and increment buttons.
 ///
-/// Props:   value = 0, from = -1e9, to = 1e9, stepSize = 1, decimals = 0 (0..15), label = "",
+/// Props:   value = 0, min = -1e9, max = 1e9, stepSize = 1, decimals = 0 (0..15), label = "",
 ///          variant = "filled" ("outlined"), required = false, horizontal = false
 /// Raw:     width
-/// Signals: onValueModified(self, value)
+/// Signals: onValueChanged(self, value) when the user changes it
 /// Two-way: value
 class SpinBox final : public Element {
 public:
@@ -32,10 +32,10 @@ public:
 
     [[nodiscard]] double value() const;
     void setValue(double value);
-    [[nodiscard]] double from() const;
-    void setFrom(double from);
-    [[nodiscard]] double to() const;
-    void setTo(double to);
+    [[nodiscard]] double min() const;
+    void setMin(double min);
+    [[nodiscard]] double max() const;
+    void setMax(double max);
     [[nodiscard]] double stepSize() const;
     void setStepSize(double step);
     [[nodiscard]] int decimals() const;
@@ -51,8 +51,8 @@ public:
 
 private:
     double m_value = 0.0;
-    double m_from = -1e9;
-    double m_to = 1e9;
+    double m_min = -1e9;
+    double m_max = 1e9;
     double m_stepSize = 1.0;
     int m_decimals = 0;
     std::string m_label;
@@ -73,7 +73,7 @@ constexpr int maxDecimals = 15;
 } // namespace
 
 void SpinBox::declare(TypeBuilder<SpinBox>& type) {
-    type.doc("A numeric field with decrement and increment icon buttons, editing `value` (two-way) in `from`..`to`. "
+    type.doc("A numeric field with decrement and increment icon buttons, editing `value` (two-way) in `min`..`max`. "
              "Typed in on a phone, it brings up a number pad (with a decimal point when `decimals` > 0, and a minus "
              "key).\n"
              "Natural size: 200dp wide (`width`, raw), 56dp high in Material; 32dp in Fluent and one row in a "
@@ -81,10 +81,10 @@ void SpinBox::declare(TypeBuilder<SpinBox>& type) {
         .property("value", &SpinBox::value, &SpinBox::setValue)
         .animatable(false)
         .doc("**Two-way.** The value (default 0), clamped to the range when the user changes it.")
-        .property("from", &SpinBox::from, &SpinBox::setFrom)
+        .property("min", &SpinBox::min, &SpinBox::setMin)
         .animatable(false)
-        .doc("The low end of the range (default `-1e9`). With `from > to` the range is empty and nothing clamps.")
-        .property("to", &SpinBox::to, &SpinBox::setTo)
+        .doc("The low end of the range (default `-1e9`). With `min > max` the range is empty and nothing clamps.")
+        .property("max", &SpinBox::max, &SpinBox::setMax)
         .animatable(false)
         .doc("The high end of the range (default `1e9`).")
         .property("stepSize", &SpinBox::stepSize, &SpinBox::setStepSize)
@@ -102,9 +102,7 @@ void SpinBox::declare(TypeBuilder<SpinBox>& type) {
              "imlui doesn't check the value.")
         .property("horizontal", &SpinBox::horizontal, &SpinBox::setHorizontal)
         .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
-        .signal<double>("onValueModified", {"value"})
-        .doc("Called when the user changes the value (typing or the buttons), with the new `value`.");
+             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.");
 }
 
 void SpinBox::render(Frame& frame) {
@@ -112,23 +110,22 @@ void SpinBox::render(Frame& frame) {
     // Clamped here: the widget builds a "%.<decimals>f" format, and a double has no more than 15 significant
     // decimal digits anyway.
     const int decimals = std::clamp(m_decimals, 0, maxDecimals);
-    const bool changed = skin().spinBox("##spin", &v, m_from, m_to, m_stepSize, decimals, m_label, frame.size("width"),
+    const bool changed = skin().spinBox("##spin", &v, m_min, m_max, m_stepSize, decimals, m_label, frame.size("width"),
                                         m_variant == FieldVariant::Outlined, m_field);
     // Being typed in: the whole box stays in view above the on-screen keyboard (imlui.runtime.keyboard_reveal).
     if (ImGui::IsItemActive()) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (changed) {
         m_value = v;
-        notify("value");
-        emit("onValueModified", m_value);
+        notify("value"); // onValueChanged(value)
     }
 }
 
 double SpinBox::value() const { return m_value; }
 void SpinBox::setValue(double value) { m_value = value; }
-double SpinBox::from() const { return m_from; }
-void SpinBox::setFrom(double from) { m_from = from; }
-double SpinBox::to() const { return m_to; }
-void SpinBox::setTo(double to) { m_to = to; }
+double SpinBox::min() const { return m_min; }
+void SpinBox::setMin(double min) { m_min = min; }
+double SpinBox::max() const { return m_max; }
+void SpinBox::setMax(double max) { m_max = max; }
 double SpinBox::stepSize() const { return m_stepSize; }
 void SpinBox::setStepSize(double step) { m_stepSize = widgets::spinStepSize(step); }
 int SpinBox::decimals() const { return m_decimals; }

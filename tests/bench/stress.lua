@@ -41,7 +41,7 @@ local function controlRow(i)
         Checkbox { checked = bind(item, "done") },
         Text { text = function() return ("Row %d · %.2f"):format(i, phase(i)) end, width = 140 },
         Chip { "Tag " .. (i % 9), checked = bind(item, "picked") },
-        Slider { value = bind(item, "amount"), from = 0, to = 100, stepSize = 1 },
+        Slider { value = bind(item, "amount"), min = 0, max = 100, stepSize = 1 },
         IconButton { icon = "star", checked = bind(item, "on") },
         Switch { checked = bind(item, "on"), icons = false },
         CircularProgress { value = function() return phase(i) end, size = 24 },

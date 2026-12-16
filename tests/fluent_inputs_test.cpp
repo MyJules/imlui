@@ -233,8 +233,8 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
     run(R"(
         s = state { v = 4 }
         got = nil
-        root = Probe { SpinBox { value = bind(s, "v"), from = 3, to = 5, stepSize = 2,
-                                 onValueModified = function(_, v) got = v end } })");
+        root = Probe { SpinBox { value = bind(s, "v"), min = 3, max = 5, stepSize = 2,
+                                 onValueChanged = function(_, v) got = v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     // v9's SpinButton: a 24dp column at the right edge, the increment button over the decrement one.
@@ -255,7 +255,7 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
 TEST_F(FluentInputsTest, SpinBoxStepSizeIsChecked) {
     run(R"(
         s = state { v = 4 }
-        box = SpinBox { value = bind(s, "v"), from = 0, to = 10, stepSize = -2 }
+        box = SpinBox { value = bind(s, "v"), min = 0, max = 10, stepSize = -2 }
         root = Probe { box })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();

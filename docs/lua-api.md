@@ -291,7 +291,7 @@ stop() -- that listener no longer runs
 ```
 
 In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions) type the listener like the handler:
-`connect(slider, "onMoved", function(self, value) ... end)` gets `self: Slider` and `value: number`.
+`connect(slider, "onReleased", function(self, value) ... end)` gets `self: Slider` and `value: number`.
 
 - **Order.** The handler field (`onClicked = ...`) first, then the listeners in connect order.
 - **During a dispatch.** A listener may disconnect itself or others: a disconnected one that hasn't run yet doesn't.
@@ -1165,7 +1165,7 @@ Button { "Stop", onClick = function() music:stop(0.5) end }
 
 -- A sound as an element: its props follow it (and refresh themselves while it plays), so bindings just work.
 local player = AudioPlayer { "music/track.ogg" }
-Slider { value = bind(player, "position"), to = bind(player, "duration") }  -- a seek bar
+Slider { value = bind(player, "position"), max = bind(player, "duration") }  -- a seek bar
 AudioPlayer { "podcast/episode.mp3", controls = true }                    -- or its own transport
 
 audio.volume = 0.8                      -- everything
@@ -1685,7 +1685,7 @@ prop the table doesn't name. The easings (`Easing` in the editor definitions): `
 new value while it moves bends its curve and keeps its progress; for a value that changes all the time a spring suits
 better. `spring = false` makes an entry a tween whatever else it says. Animatable: the visual props, `width`/`height`
 between fixed sizes, and a type's float, double and color props (a theme switch makes colors jump), except those an in-between value means nothing for (a
-`Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
+`Slider`'s `min`/`max`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
 widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
 eased value. Details and limits: [Transitions](elements.md#transitions).
 
@@ -1843,7 +1843,7 @@ ApplicationWindow {
 A slider works too:
 
 ```lua
-Slider { value = bind(zoom, setZoom), from = 0.5, to = 2, stepSize = 0.1 }
+Slider { value = bind(zoom, setZoom), min = 0.5, max = 2, stepSize = 0.1 }
 ```
 
 Applying the zoom on release instead avoids a jump: zooming moves the slider under the mouse while

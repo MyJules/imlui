@@ -308,7 +308,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
     when the theme changes: the new theme's colors appear at once, not faded in.
   - Not: integer and choice props and strings, the raw props a type reads itself (an `ApplicationWindow`'s or
     `Dialog`'s `spacing`), and the number props an in-between value means nothing for: a `Slider`'s or `SpinBox`'s
-    `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
+    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
     `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`.
   - `default` covers every prop that animates and skips the others; an entry that names one that doesn't is reported
     once in the error overlay, and the prop takes its new value at once. A prop that is unset takes its default at
@@ -2336,18 +2336,18 @@ keep their size.
 
 A slider, 44dp high in Material, 32dp in Fluent, one row in a terminal. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
 or a click), Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
-of the range in whole steps, Home/End to `from`/`to`; each key press emits `onMoved` like a drag. Up/Down and Tab move
+of the range in whole steps, Home/End to `min`/`max`; each key press emits `onValueChanged` like a drag. Up/Down and Tab move
 the focus on; Space or Enter don't change the value.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `from + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`to = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
-| `from`, `to` | number | `0`, `1` | Range. An empty range (`from >= to`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
+| `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `min + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`max = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
+| `min`, `max` | number | `0`, `1` | Range. An empty range (`min >= max`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
 | `stepSize` | number | `0` | `0` (or below, or not finite) means continuous. Tick marks are drawn when there are at most 40 steps. |
 | `format` | printf string | — | Value label. Unset: `"%.0f"` if `stepSize >= 1`, else `"%.2f"`. Exactly one `%f`, `%e` or `%g` conversion (flags, width and precision allowed), plus any `%%`. Anything else is reported once and replaced by `"%.2f"`. |
 | `width` | size | `0` (fill) | *Raw.* |
 
-**Signals:** `onMoved(self, value)` while the value changes, `onReleased(self, value)` when the handle is
+**Signals:** `onValueChanged(self, value)` while the user changes the value, `onReleased(self, value)` when the handle is
 released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
 while it is dragged releases it; one hidden while it is dragged calls `onReleased` when it shows again.
 **Two-way:** `value`.
@@ -2364,8 +2364,8 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `value` | number | `0` | **two-way.** Clamped to the range when the user changes it. Typed text that isn't a finite number (`nan`, `inf`) is dropped: the value stays. `onValueModified` fires only when the value actually changed. |
-| `from`, `to` | number | `-1e9`, `1e9` | Range. With `from > to` the range is empty and the buttons don't clamp. |
+| `value` | number | `0` | **two-way.** Clamped to the range when the user changes it. Typed text that isn't a finite number (`nan`, `inf`) is dropped: the value stays. `onValueChanged` fires only when the user actually changed it. |
+| `min`, `max` | number | `-1e9`, `1e9` | Range. With `min > max` the range is empty and the buttons don't clamp. |
 | `stepSize` | number | `1` | Button step, added to the value as it is and without binary noise (ten steps of `0.1` from `0` are `1`, three down from `0.3` are `0`). A negative step is taken as its magnitude (the up button still goes up); `0`, NaN or an infinity as `1`. |
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
 | `label` | string | `""` | Floating label. |
@@ -2373,7 +2373,7 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 | `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (200dp) | *Raw.* |
 
-**Signals:** `onValueModified(self, value)`.
+**Signals:** `onValueChanged(self, value)` when the user changes the value (typing or the buttons).
 **Two-way:** `value`.
 
 ### TextField / TextArea
@@ -3053,7 +3053,7 @@ Column {
     Row {
         IconButton { icon = function() return player.playing and "pause" or "play_arrow" end,
                      onClicked = function() player.playing = not player.playing end },
-        Slider { value = bind(player, "position"), to = bind(player, "duration"), width = "fill" },
+        Slider { value = bind(player, "position"), max = bind(player, "duration"), width = "fill" },
     },
 }
 AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the transport, from the skin's controls
@@ -3225,8 +3225,8 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
-| `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
-| `SpinBox` | `onValueModified(self, value)` |
+| `Slider` | `onValueChanged(self, value)`, `onReleased(self, value)` |
+| `SpinBox` | `onValueChanged(self, value)` |
 | `TextField`, `TextArea` | `onTextChanged(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`; `TextField` only: `onAccepted(self, text)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `DatePicker` | `onDateChanged(self, date)`, `onRejected(self, text)` |
