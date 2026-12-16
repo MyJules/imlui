@@ -205,10 +205,10 @@ TEST_F(ControlsTest, SwitchTogglesThroughBindAndKeepsIcons) {
                         onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     Switch* sw = m_h.instance<Switch>("root");
     ASSERT_NE(sw, nullptr);
-    EXPECT_TRUE(sw->icons());
+    EXPECT_TRUE(sw->showIcons());
     EXPECT_TRUE(sw->checked());
-    run("root.icons = false");
-    EXPECT_FALSE(m_h.instance<Switch>("root")->icons());
+    run("root.showIcons = false");
+    EXPECT_FALSE(m_h.instance<Switch>("root")->showIcons());
 
     click(30, 28);
     run("assert(s.on == false); assert(s.toggled[1] == false)");

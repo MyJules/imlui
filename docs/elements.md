@@ -2210,7 +2210,7 @@ end, onCheckedChanged = function(_, on) s.a, s.b = on, on end }
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
 | `checked` | bool | `false` | **two-way.** |
-| `icons` | bool | `true` | The check / close icons in the handle. |
+| `showIcons` | bool | `true` | The check / close icons in the handle. |
 
 **Two-way:** `checked`. A click's new value reaches `onCheckedChanged(self, checked)`.
 

@@ -15,7 +15,7 @@ export namespace imlui {
 /// A Material switch with a label. (`switch` is a C++ keyword and can't be a module name segment, hence the
 /// module name switch_toggle.)
 ///
-/// Props:   text = "" (positional), checked = false, icons = true
+/// Props:   text = "" (positional), checked = false, showIcons = true
 /// Two-way: checked (a click's new value also reaches onCheckedChanged(self, checked))
 class Switch final : public Element {
 public:
@@ -29,13 +29,13 @@ public:
     void setText(std::string text);
     [[nodiscard]] bool checked() const;
     void setChecked(bool checked);
-    [[nodiscard]] bool icons() const; ///< the check / close icons in the handle
-    void setIcons(bool icons);
+    [[nodiscard]] bool showIcons() const; ///< the check / close icons in the handle
+    void setShowIcons(bool showIcons);
 
 private:
     std::string m_text;
     bool m_checked = false;
-    bool m_icons = true;
+    bool m_showIcons = true;
 };
 
 } // namespace imlui
@@ -52,7 +52,7 @@ void Switch::declare(TypeBuilder<Switch>& type) {
         .doc("The label. The positional value: `Switch { \"Wi-Fi\" }`.")
         .property("checked", &Switch::checked, &Switch::setChecked)
         .doc("**Two-way.** Whether the switch is on. A click's new value reaches `onCheckedChanged(self, checked)`.")
-        .property("icons", &Switch::icons, &Switch::setIcons)
+        .property("showIcons", &Switch::showIcons, &Switch::setShowIcons)
         .doc("Shows the check / close icons in the handle (default `true`).")
         .defaultProperty("text");
 }
@@ -60,7 +60,7 @@ void Switch::declare(TypeBuilder<Switch>& type) {
 void Switch::render(Frame&) {
     const std::string label = Frame::labelId(m_text, "sw");
     bool v = m_checked;
-    if (skin().switchToggle(label.c_str(), &v, m_icons)) {
+    if (skin().switchToggle(label.c_str(), &v, m_showIcons)) {
         m_checked = v;
         notify("checked");
     }
@@ -70,8 +70,8 @@ const std::string& Switch::text() const { return m_text; }
 void Switch::setText(std::string text) { m_text = std::move(text); }
 bool Switch::checked() const { return m_checked; }
 void Switch::setChecked(bool checked) { m_checked = checked; }
-bool Switch::icons() const { return m_icons; }
-void Switch::setIcons(bool icons) { m_icons = icons; }
+bool Switch::showIcons() const { return m_showIcons; }
+void Switch::setShowIcons(bool showIcons) { m_showIcons = showIcons; }
 
 std::optional<ImVec2> Switch::intrinsicSize(const Frame&, float) {
     return skin().switchSize(Frame::labelId(m_text, "sw").c_str());
