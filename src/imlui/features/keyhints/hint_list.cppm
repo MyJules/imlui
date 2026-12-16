@@ -16,7 +16,7 @@ struct HintEntry {
     std::string description; ///< shown in a vertical list instead of the text when set
     double priority = 0.0;
     std::uint64_t shortcut = 0;         ///< the Shortcut element (its objectId()) a click runs; 0: none
-    int modelIndex = 0;                 ///< the entry of the `model` list (from 1) whose run() a click calls; 0: none
+    int modelIndex = 0;                 ///< the entry of the `model` list (from 1) whose onActivated() a click calls; 0: none
     std::optional<ShortcutInput> press; ///< else the key a click presses (a hint-only Shortcut's, a model entry's)
 };
 

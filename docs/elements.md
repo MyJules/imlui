@@ -1868,7 +1868,7 @@ body type; under a skin with no look of its own the neutral one, from the skin's
 |---|---|---|---|
 | `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"horizontal"`: one line, never wrapped. `"vertical"`: one hint per row, the keys in a column, then the Shortcut's `description` (else its `hint`). |
 | `layer` | `"top"` \| `"own"` | `"top"` | `"top"`: the [`Shortcut`](#shortcut)s of the top layer of keys, wherever the `KeyHints` is (a status line under an open `Dialog` shows the dialog's keys), and those with `scope = "app"`: what `ui.shortcuts()` lists. `"own"`: those of the layer it renders in (a dialog's footer shows the dialog's, a status line the window's), as `ui.shortcuts(self)` lists them. |
-| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", run = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
+| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", onActivated = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
 | `width`, `height` | size | horizontal: fill, one line; vertical: natural | *Raw.* Horizontal: the width it is given, and a line as tall as a hint (32dp in Material, 24dp in Fluent, one row in a terminal); a taller `height` has the line in its middle. Vertical: as wide as its widest row and a row per hint. |
 
 **What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
@@ -1882,10 +1882,10 @@ a later, shorter one may still fit (so put the keys that must show at a higher `
 rows as the height has, in the same order; a row whose keys are wider than the list is skipped, a text that doesn't fit
 is cut with an ellipsis.
 
-**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, a `model` entry's `run`.
-A hint-only Shortcut's hint (or a `model` entry without `run`) presses its key, so imlui and the controls handle it as
-the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A hovered hint shows the
-skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
+**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, or a `model` entry's
+`onActivated`. A hint-only Shortcut's hint (or a `model` entry without `onActivated`) presses its key, so imlui and the
+controls handle it as the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A
+hovered hint shows the skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
 `enabled = false` they show and take no click. While a modal `Dialog` is up, what is behind it takes no click either:
 a hint line there shows the dialog's keys, and one in the dialog's footer can be clicked. Each hint is a
 [part](ui-tests.md) of the element named by its hint text, for UI tests: `t:click({ type = "KeyHints", part = "quit"
@@ -1916,7 +1916,7 @@ Row {
     KeyHints { orientation = "vertical", width = 220 }, -- a row per key, its description when it has one
 }
 
-KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", run = save } } }
+KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", onActivated = save } } }
 ```
 
 ---
