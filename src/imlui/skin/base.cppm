@@ -253,7 +253,7 @@ public:
     /// MaterialSkin (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under
     /// it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const = 0;
-    /// A Separator's label color.
+    /// A labeled Divider's label color.
     [[nodiscard]] virtual Color separatorTextColor() const = 0;
     /// A Link's text color; nullopt: the ImGui style's TextLink.
     [[nodiscard]] virtual std::optional<Color> linkColor() const = 0;

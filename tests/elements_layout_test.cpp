@@ -599,10 +599,10 @@ TEST_F(LayoutTest, CardsAndGridCellsAreTheirChildrensBox) {
 TEST_F(LayoutTest, VerticalDivider) {
     run(R"(
         root = Column {
-            Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 }, Last { id = "unset", Divider { vertical = true } },
-                  Probe { id = "b", w = 30, h = 10 } },
-            Last { id = "fixed", Divider { vertical = true, height = 40, inset = 4 } },
-            Column { height = 100, Last { id = "fill", Divider { vertical = true, height = "fill" } } },
+            Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 },
+                  Last { id = "unset", Divider { orientation = "vertical" } }, Probe { id = "b", w = 30, h = 10 } },
+            Last { id = "fixed", Divider { orientation = "vertical", height = 40, inset = 4 } },
+            Column { height = 100, Last { id = "fill", Divider { orientation = "vertical", height = "fill" } } },
         })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(lastSize("unset").x, 1.0f);
@@ -613,8 +613,8 @@ TEST_F(LayoutTest, VerticalDivider) {
     EXPECT_GT(lastSize("fill").y, 24.0f);
     EXPECT_TRUE(luaui::errors().empty());
 
-    // A Separator's `vertical` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
-    run(R"(root = Row { width = 300, spacing = 0, Separator { "Label", vertical = true },
+    // A Divider's `orientation` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
+    run(R"(root = Row { width = 300, spacing = 0, Divider { "Label", orientation = "vertical" },
                         Probe { id = "mid", w = 30, h = 10 }, Spacer { width = "fill" } })");
     m_h.renderFrames("root", 3);
     EXPECT_NEAR(probe("mid").pos().x, ImGui::GetStyle().WindowPadding.x + (300.0f - 30.0f) / 2.0f, 1.0f);
@@ -2115,7 +2115,7 @@ TEST_F(LayoutTest, AnElementAtARecycledAddressStartsFresh) {
 // An intrinsic size must be exactly what the element then renders at (or layouts would keep asking for frames):
 // every built-in leaf whose size follows from its props, the font and the theme reports its own (fills: what they take
 // of the available width), and stacks compose theirs from their children's. Checked at several zooms (the theme
-// re-applied at each), where sizes aren't whole pixels. The last ones report none: a titled Separator (ImGui draws it
+// re-applied at each), where sizes aren't whole pixels. The last ones report none: a titled Divider (ImGui draws it
 // to the window's edge), a fill height, a custom element without one, and a stack holding one.
 TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
     // A window tall enough for all of them: ImGui doesn't lay out a child window (a Card) out of view, so it would
@@ -2145,8 +2145,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             ProgressBar { value = 0.5 }, ProgressBar { width = "fill" }, ProgressBar { width = 100 },
             CircularProgress { value = 0.3 }, CircularProgress { size = 30 },
             BusyIndicator {}, BusyIndicator { running = false, size = 20 },
-            Divider {}, Divider { width = 120 }, Separator {}, Divider { vertical = true },
-            Divider { vertical = true, height = 40, inset = 4, insetEnd = 2 },
+            Divider {}, Divider { width = 120 }, Divider { "" }, Divider { orientation = "vertical" },
+            Divider { orientation = "vertical", height = 40, inset = 4, insetEnd = 2 },
             TextField { label = "Name" }, TextField { width = 200, supportingText = "Help" },
             TextField { password = true, variant = "outlined" }, TextArea { label = "Notes" }, TextArea { height = 30 },
             Slider {}, Slider { width = 150 },
@@ -2174,7 +2174,7 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Card { variant = "outlined", height = 90, Text { "fixed" } },
             Column { Row { Column { Text { "deep" }, Button { "b" } }, Icon { "home" } },
                      Card { Row { Text { "x" } } } },
-            Separator { "Titled" }, TextArea { height = "fill" }, Probe {}, Column { Probe {} },
+            Divider { "Titled" }, TextArea { height = "fill" }, Probe {}, Column { Probe {} },
             Row { Text { "a" }, Probe {} },
             Card { Probe {} } })"),
               "");

@@ -538,7 +538,7 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
     // Everything renders under Fluent, hovered too (the chart's readout).
     run(R"(
         root = Column {
-            Divider { inset = 8 }, Separator { text = "Section" }, Link { text = "Docs", url = "" },
+            Divider { inset = 8 }, Divider { text = "Section" }, Link { text = "Docs", url = "" },
             TopAppBar { title = "Title", variant = "large" },
             Plot { values = { 1, 4, 2, 0/0, 3 }, title = "Lines", width = 300 },
             Plot { values = { 1, 4, 2 }, kind = "bars", width = 300 },

@@ -491,7 +491,7 @@ constexpr std::string_view everyElement = R"(
         local gen = s.gen
         return Column {
             Row { Text { g("text") }, Text { text = g("label") }, Icon { "home" }, Link { text = g("link") },
-                  Spacer {}, Rectangle { width = 20, height = 20 }, Divider {}, Separator {} },
+                  Spacer {}, Rectangle { width = 20, height = 20 }, Divider {}, Divider { "" } },
             Row { Button { text = g("button") }, IconButton { icon = "add" }, Checkbox { text = g("check") },
                   Switch { text = "sw" }, RadioGroup { model = { "a", "b" } }, RadioButton { text = "r" },
                   Chip { text = g("chip") }, SegmentedButton { model = { "x", "y" } } },

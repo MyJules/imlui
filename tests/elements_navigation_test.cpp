@@ -14,7 +14,6 @@ import imlui.ui.elements.text;
 import imlui.ui.elements.icon;
 import imlui.ui.elements.link;
 import imlui.ui.elements.divider;
-import imlui.ui.elements.separator;
 import imlui.ui.elements.spacer;
 import imlui.ui.elements.top_app_bar;
 import imlui.ui.elements.navigation_item;
@@ -232,22 +231,26 @@ TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
     expectNoErrors();
 }
 
-TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
+TEST_F(NavigationElementsTest, DividerTakesInsetsAnOrientationAndAText) {
     run(R"(
         root = Probe {
             Divider { id = "d" },
             Divider { id = "inset", inset = 16, insetEnd = 8 },
-            Separator { id = "plain", inset = 4 },
-            Separator { id = "titled", "Section" },
+            Divider { id = "plain", inset = 4 },
+            Divider { id = "titled", "Section" },
+            Divider { id = "vertical", orientation = "vertical" },
         })");
     frames();
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->inset(), 0.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->insetEnd(), 0.0f);
+    EXPECT_EQ(m_h.instance<Divider>("d")->orientation(), Orientation::Horizontal);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->inset(), 16.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->insetEnd(), 8.0f);
-    EXPECT_FLOAT_EQ(m_h.instance<Separator>("plain")->inset(), 4.0f); // inherited from Divider
-    EXPECT_EQ(m_h.instance<Separator>("plain")->text(), "");
-    EXPECT_EQ(m_h.instance<Separator>("titled")->text(), "Section");
+    EXPECT_FLOAT_EQ(m_h.instance<Divider>("plain")->inset(), 4.0f);
+    EXPECT_EQ(m_h.instance<Divider>("plain")->text(), "");
+    EXPECT_EQ(m_h.instance<Divider>("titled")->text(), "Section");
+    EXPECT_EQ(m_h.instance<Divider>("vertical")->orientation(), Orientation::Vertical);
+    EXPECT_FLOAT_EQ(rects["vertical"].width(), 1.0f);
     EXPECT_GT(rects["titled"].height(), rects["plain"].height()); // the heading line is taller than a rule
     expectNoErrors();
 }

@@ -24,7 +24,7 @@ built-in and your own.
   [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem),
   [KeyHints](#keyhints)
 - [Text and decoration](#text-and-decoration): [Text](#text), [Icon](#icon), [Image](#image),
-  [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
+  [Link](#link), [Divider](#divider), [Spacer](#spacer),
   [Rectangle](#rectangle)
 - [Buttons and selection controls](#buttons-and-selection-controls): [Button](#button),
   [IconButton](#iconbutton), [Checkbox](#checkbox), [Switch](#switch), [RadioButton](#radiobutton),
@@ -569,7 +569,7 @@ These elements take a positional string as their default property, `text` unless
 | `Icon` | the `icon` (the glyph's name) |
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
-| `Separator` | the label |
+| `Divider` | the label |
 | `Section` / `Expander` | the `title` |
 | `TreeNode` | the label |
 | `NavigationItem` | the label |
@@ -584,7 +584,7 @@ These elements take a positional string as their default property, `text` unless
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
-`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
+`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
 
 Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
 table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
@@ -2081,21 +2081,22 @@ A clickable text link (`bodyLarge`) that opens a URL in the browser. For a link 
 | `text` | string | `""` | Positional. Label. |
 | `url` | string | — | URL to open. Unset: `text`. |
 
-### Divider / Separator
+### Divider
 
-A 1dp `outlineVariant` line across the available width (Fluent: `neutralStroke2`), or with `vertical` a 1dp wide
-line down its height, between the items of a `Row`. `Separator` extends `Divider` with an optional label.
+A 1dp `outlineVariant` line across the available width (Fluent: `neutralStroke2`), or with `orientation = "vertical"`
+a 1dp wide line down its height, between the items of a `Row`; or, with a `text`, a label followed by a rule.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
-| `vertical` | bool | `false` | A vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
+| `text` | string | `""` | Positional. With text, a labeled divider: the text in `titleSmall` `onSurfaceVariant` followed by a rule, across the width (the insets and `orientation` don't apply). |
+| `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"vertical"`: a vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
 | `width` | size | `0` (fill) | *Raw.* The plain rule's width. |
 | `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed or `"fill"` (a `Row` doesn't stretch it to its own height: give it the row's). |
-| `text` | string | `""` | **`Separator` only.** Positional. With text, a labeled separator: the text in `titleSmall` `onSurfaceVariant` followed by a rule (the insets and `vertical` don't apply). |
 
 ```lua
-Row { spacing = 12, Text { "Draft" }, Divider { vertical = true, height = 20 }, Text { "Saved" } }
+Row { spacing = 12, Text { "Draft" }, Divider { orientation = "vertical", height = 20 }, Text { "Saved" } }
+Divider { "Advanced" }
 ```
 
 ### Spacer
