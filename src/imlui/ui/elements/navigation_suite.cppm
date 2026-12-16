@@ -15,6 +15,7 @@ import imlui.ui.size_class;
 import imlui.ui.elements.navigation_bar;
 import imlui.ui.elements.navigation_rail;
 import imlui.types.element;
+import imlui.types.props;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;

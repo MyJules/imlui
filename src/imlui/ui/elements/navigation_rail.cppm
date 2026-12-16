@@ -13,6 +13,7 @@ import imlui.types.props;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
 import imlui.ui.scroll_indicator;
