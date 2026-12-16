@@ -569,7 +569,7 @@ TEST_F(TouchGestureTest, CtrlWheelZoomsAboutTheMouse) {
     const float top = m_h.instance<Probe>("probe")->min().y;
     ctrl(true);
     wheel(100.0f, 100.0f, 1.0f);
-    EXPECT_TRUE(touch::wheelZoomClaimed()); // the app's shortcut("Ctrl+WheelUp") leaves it
+    EXPECT_TRUE(touch::wheelZoomClaimed()); // the app's Shortcut on "Ctrl+WheelUp" leaves it
     check("math.abs(s.zoom - 1.2) < 1e-5 and s.changes == 1");
     frames(5);
     EXPECT_NEAR(view("view").scroll().y, (100.0f - top) * 0.2f, 1.0f); // the point under the mouse stays
@@ -648,12 +648,12 @@ TEST_F(TouchGestureTest, CtrlWheelGoesToTheInnerZoomableView) {
     run(R"(
         s = state { outer = 1, inner = 1 }
         turned = 0
-        shortcut("Ctrl+WheelUp", function() turned = turned + 1 end)
         root = ScrollView { id = "outer", height = 400, spacing = 0, zoomable = true, zoom = bind(s, "outer"),
             Column { spacing = 0,
                 ScrollView { id = "inner", height = 200, spacing = 0, zoomable = true, zoom = bind(s, "inner"),
                              Column { Spacer { height = 600 } } },
-                Spacer { height = 1000 } } })");
+                Spacer { height = 1000 },
+                Shortcut { "Ctrl+WheelUp", onActivated = function() turned = turned + 1 end } } })");
     frames(3);
     ctrl(true);
     wheel(100.0f, 100.0f, 1.0f);
@@ -666,11 +666,13 @@ TEST_F(TouchGestureTest, CtrlWheelGoesToTheInnerZoomableView) {
 }
 
 // Over a view that isn't zoomable, Ctrl + wheel is as before: no zoom, no scroll, and no view takes it (the app's
-// shortcut does).
+// Shortcut does).
 TEST_F(TouchGestureTest, CtrlWheelOverAViewThatIsntZoomable) {
     run(std::string{zoomable});
     run("sv.zoomable = false");
-    run("turned = 0; shortcut('Ctrl+WheelDown', function() turned = turned + 1 end)");
+    run(R"(turned = 0
+        root = Column { spacing = 0, root,
+                        Shortcut { "Ctrl+WheelDown", onActivated = function() turned = turned + 1 end } })");
     frames(3);
     ctrl(true);
     wheel(100.0f, 100.0f, -1.0f);

@@ -53,6 +53,7 @@ import imlui.ui.elements.tab_bar;
 import imlui.ui.elements.text;
 import imlui.ui.elements.text_area;
 import imlui.ui.elements.text_field;
+import imlui.ui.elements.shortcut;
 import imlui.ui.elements.timer;
 import imlui.ui.elements.title_bar;
 import imlui.ui.elements.top_app_bar;
@@ -148,6 +149,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
 
     // Non-visual
     types.registerType<Timer>("Timer");
+    types.registerType<Shortcut>("Shortcut");
 }
 
 } // namespace imlui

@@ -837,9 +837,6 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     if (!m_config.platform.empty())
         if (std::string error = h.run(std::format("ui.platform = {}", quote(m_config.platform))); !error.empty())
             return fail("setting the platform: " + error);
-    if (characters)
-        if (std::string error = h.run("ui.inTerminal = true"); !error.empty())
-            return fail("setting the backend: " + error);
     if (!m_config.language.empty())
         if (std::string error = h.run(std::format("ui.native.setLanguageChoice({}, true)", quote(m_config.language))); !error.empty())
             return fail("setting the language: " + error);

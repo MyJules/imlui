@@ -3049,6 +3049,7 @@ The feature looks imlui ships:
 | `colorpicker` | `colorpicker::ColorFieldLook` (`colorField`, `colorFieldSize`) | `ColorPicker` |
 | `table` | `table::TableLook` (`chrome`, `headerCell`, `cell`; `beginTree`/`endTree`, ImGui's by default) | `Table`, `TreeNode` |
 | `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`) | `DockSpace` and docked `Window`s |
+| `keyhints` | `keyhints::KeyHintsLook` (`metrics`, `keysWidth`, `textWidth`, `draw`); `keyhints::KeycapLook` draws keycaps from a `KeycapStyle` (`style()`), the base of the neutral, Material and Fluent looks | `KeyHints` |
 
 ## The built-ins as examples
 

@@ -28,7 +28,6 @@ import imlui.lua.design_table;
 import imlui.lua.theme_table;
 import imlui.lua.value;
 import imlui.types.lua_convert;
-import imlui.runtime.back_press;
 import imlui.runtime.animation;
 import imlui.runtime.clock;
 import imlui.ui.culling;
@@ -37,7 +36,6 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
-import imlui.runtime.touch_scroll;
 import imlui.skin.registry;
 import imlui.app.permissions;
 import imlui.features.linked;
@@ -52,12 +50,15 @@ import imlui.types.calendar_convert;
 import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
+import imlui.input.key_label;
 import imlui.input.pointer_input;
 import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
 import imlui.platform.host_loop;
 import imlui.platform.injected_pointer;
 import imlui.types.presence;
+import imlui.types.script_object;
+import imlui.ui.shortcuts;
 import imlui.ui.size_class;
 import imlui.types.transition;
 import imlui.ui.window_controls;
@@ -90,6 +91,10 @@ struct NativeHooks {
     std::vector<std::string> args;
     /// What the app is shown in (the backend's name: "gui", "tui"); `imlui.native` passes it on as `backend`.
     std::string backend = "gui";
+    /// Whether the app is shown in a terminal's characters: the host's Renderer's (RenderHost::characters()), the one
+    /// truth KeyHints and the elements read too. keyLabel() and keyParts() label keys for it, and `ui.inTerminal` is
+    /// what it says when the DSL loads (native.inTerminal()). Empty: a window.
+    std::function<bool()> characters;
     /// native.screenshot(path): saves the window's next presented frame as a PNG at `path` (UTF-8). Returns the
     /// request's id, for screenshotResult; empty: no window (the test harness).
     std::function<std::int64_t(std::filesystem::path)> screenshot;
@@ -118,6 +123,23 @@ NativeHooks& hostHooks(lua::State* state) {
     lua::pop(state);
     if (!h) lua::error(state, "imlui.native: no host hooks registered");
     return *h;
+}
+
+/// Whether the app is shown in a terminal's characters (NativeHooks::characters).
+bool inCharacters(lua::State* state) {
+    const NativeHooks& hooks = hostHooks(state);
+    return hooks.characters && hooks.characters();
+}
+
+/// keyLabel(keys) and keyParts(keys)' chord read, or a script error naming `fn`; and the label options for where the app
+/// runs: the terminal backend or a window on this OS.
+std::pair<ShortcutInput, KeyLabelOptions> keyLabelArguments(lua::State* state, std::string_view fn) {
+    if (lua::type(state, 1) != lua::Type::String)
+        lua::error(state, std::format("{}: keys must be a string like \"Ctrl+S\"", fn));
+    const std::string_view text = lua::tostring(state, 1);
+    const auto input = tryParseShortcut(text);
+    if (!input) lua::error(state, std::format("{}: '{}': {}", fn, text, input.error()));
+    return {*input, currentKeyLabelOptions(inCharacters(state))};
 }
 
 /// Main viewport size in dp (pixels / dpiScale()): last frame's size, or the display size before the first frame.
@@ -248,6 +270,36 @@ void mouseButton(ImGuiMouseSource source, bool down) {
 void setString(lua::State* state, const char* key, std::string_view v) {
     lua::pushstring(state, v);
     lua::setfield(state, -2, key);
+}
+
+/// Pushes native.shortcuts()' list of `list`: a table per Shortcut whose element table is still there, { keys = { as
+/// written }, hint, keyLabel, description (each nil when ""), priority, scope = "layer" | "app", hintOnly, element }.
+void pushShortcuts(lua::State* state, const std::vector<const shortcuts::Entry*>& list) {
+    lua::createtable(state, static_cast<int>(list.size()), 0);
+    lua::Integer n = 0;
+    for (const shortcuts::Entry* e : list) {
+        const ScriptObject* object = shortcuts::find(e->element);
+        if (object == nullptr) continue;
+        lua::createtable(state, 0, 8);
+        if (!object->pushSelf(state)) {
+            lua::pop(state);
+            continue;
+        }
+        lua::setfield(state, -2, "element");
+        lua::createtable(state, static_cast<int>(e->keys.size()), 0);
+        for (std::size_t i = 0; i < e->keys.size(); ++i) {
+            lua::pushstring(state, e->keys[i]);
+            lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+        }
+        lua::setfield(state, -2, "keys");
+        if (!e->hint.empty()) setString(state, "hint", e->hint);
+        if (!e->keyLabel.empty()) setString(state, "keyLabel", e->keyLabel);
+        if (!e->description.empty()) setString(state, "description", e->description);
+        setNumber(state, "priority", e->priority);
+        setString(state, "scope", e->scope == shortcuts::Scope::App ? "app" : "layer");
+        setBool(state, "hintOnly", e->hintOnly);
+        lua::rawseti(state, -2, ++n);
+    }
 }
 
 /// Pushes native.renderer()'s table for `info`: { api = "opengl" | "gpu", backend = "opengl" | "opengles" |
@@ -1165,42 +1217,56 @@ constexpr NativeFn nativeFns[] = {
          lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.y * toUnzoomed)));
          return 2;
      }},
-    // keyChord(text) -> chord, wheel: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
-    // `wheel` is nil, or for "Ctrl+WheelUp" 1 and "Ctrl+WheelDown" -1, `chord` then the modifiers: for wheelNotches().
-    {"keyChord",
+    // keyLabel(keys) -> "Ctrl+S": the chord as the user presses it where the app runs (imlui.input.key_label): "?"
+    // for "Shift+Slash", in a terminal "r" for "R"; on a Mac "⌘S". An error when it isn't a chord.
+    {"keyLabel",
      [](lua::State* state) -> int {
-         if (lua::type(state, 1) != lua::Type::String)
-             lua::error(state, "shortcut: keys must be a string like \"Ctrl+S\"");
-         const std::string_view text = lua::tostring(state, 1);
-         const auto input = tryParseShortcut(text);
-         if (!input) lua::error(state, std::format("shortcut: '{}': {}", text, input.error()));
-         lua::pushinteger(state, input->chord);
-         if (input->wheel == 0) return 1;
-         lua::pushinteger(state, input->wheel);
-         return 2;
-     }},
-    // wheelNotches(modifiers) -> notches: how far the wheel turned with them held, up positive (touch::wheelNotches).
-    {"wheelNotches",
-     [](lua::State* state) -> int {
-         if (!lua::isinteger(state, 1)) lua::error(state, "wheelNotches: the modifiers from keyChord() expected");
-         lua::pushinteger(state, touch::wheelNotches(static_cast<ImGuiKeyChord>(lua::tointeger(state, 1))));
+         const auto [input, options] = keyLabelArguments(state, "keyLabel");
+         lua::pushstring(state, keyLabel(input, options));
          return 1;
      }},
-    // shortcutPressed(chord [, noPlain]) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused
-    // window or an active item that claims the chord (a text field and its Ctrl+A, any plain key while typing) wins.
-    // A shortcut on AppBack takes the Back press: imlui's own handling of Back (imlui.runtime.back_press) leaves it.
-    // With `noPlain` true, a plain key (isPlainKey) isn't pressed for it: a dialog of imlui's own is up and has them.
-    // `chord` is checked: ImGui asserts (an abort) on one that isn't a named key or a lone modifier.
-    {"shortcutPressed",
+    // inTerminal() -> bool: whether the app is shown in a terminal's characters (NativeHooks::characters), what
+    // ui.inTerminal starts as.
+    {"inTerminal",
      [](lua::State* state) -> int {
-         if (!lua::isinteger(state, 1) || !isKeyChord(lua::tointeger(state, 1)))
-             lua::error(state, std::format("shortcutPressed: a key chord from keyChord() expected, got {}",
-                                           lua::toStringAny(state, 1)));
-         const auto chord = static_cast<ImGuiKeyChord>(lua::tointeger(state, 1));
-         const bool withheld = lua::toboolean(state, 2) && isPlainKey(chord);
-         const bool pressed = !withheld && ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
-         if (pressed && chord == ImGuiKey_AppBack) back::take();
-         lua::pushboolean(state, pressed);
+         lua::pushboolean(state, inCharacters(state));
+         return 1;
+     }},
+    // keyParts(keys) -> { "Ctrl", "S" }: keyLabel()'s keys apart, one keycap each.
+    {"keyParts",
+     [](lua::State* state) -> int {
+         const auto [input, options] = keyLabelArguments(state, "keyParts");
+         const std::vector<std::string> parts = keyLabelParts(input, options);
+         lua::createtable(state, static_cast<int>(parts.size()), 0);
+         for (std::size_t i = 0; i < parts.size(); ++i) {
+             lua::pushstring(state, parts[i]);
+             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+         }
+         return 1;
+     }},
+    // shortcuts([element]) -> list: the Shortcut elements of the last frame rendered (imlui.ui.shortcuts), as
+    // pushShortcuts() makes them: those that would fire now, or with an element, the enabled ones of the layer it
+    // rendered in (empty until it rendered since it was first asked about).
+    {"shortcuts",
+     [](lua::State* state) -> int {
+         if (lua::isnoneornil(state, 1)) {
+             pushShortcuts(state, shortcuts::active());
+             return 1;
+         }
+         if (!lua::istable(state, 1)) lua::error(state, "shortcuts: an element or nil expected");
+         const std::uint64_t element = transition::elementKey(Node{state, 1});
+         std::optional<std::vector<const shortcuts::Entry*>> list;
+         if (element != 0) list = shortcuts::ofLayerOf(element);
+         pushShortcuts(state, list.value_or(std::vector<const shortcuts::Entry*>{}));
+         return 1;
+     }},
+    // runShortcut(element) -> bool: calls the Shortcut element's onActivated (ui.shortcuts()' `run`); false when it is
+    // gone.
+    {"runShortcut",
+     [](lua::State* state) -> int {
+         if (!lua::istable(state, 1)) lua::error(state, "runShortcut: a Shortcut element expected");
+         const std::uint64_t element = transition::elementKey(Node{state, 1});
+         lua::pushboolean(state, element != 0 && shortcuts::activate(element));
          return 1;
      }},
     {"windowMaximized",

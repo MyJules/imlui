@@ -43,6 +43,7 @@ import imlui.runtime.tab_focus;
 import imlui.runtime.touch_scroll;
 import imlui.ui.pointer_props;
 import imlui.ui.scroll_link;
+import imlui.ui.shortcuts;
 import imlui.ui.tracked_states;
 
 export namespace imlui {
@@ -191,9 +192,17 @@ public:
 
     void attachMenu(const luaui::Node& node, bool clicked, const lua::Key& prop) override;
 
+    /// At the start of a frame (the owner, once a frame, after ImGui's NewFrame and before the onFrame callbacks and
+    /// the tree): the key presses the Shortcut elements of the frame before take (imlui.ui.shortcuts), with the focus
+    /// it ended with.
+    void beginFrame();
     /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
-    /// preview over everything and the end of a drop (imlui.ui.drag_drop); and where a Tab goes (imlui.runtime.tab_focus).
+    /// preview over everything and the end of a drop (imlui.ui.drag_drop); where a Tab goes (imlui.runtime.tab_focus);
+    /// and the frame's Shortcut elements, for the next frame's presses (imlui.ui.shortcuts).
     void finishFrame(lua::State* state);
+
+    /// The elements rendering now (their elementId()), outermost first: the one rendering last.
+    [[nodiscard]] std::span<const std::uint64_t> elementPath() const { return m_path; }
 
 private:
     /// The Menu element in `node`'s field `prop` as the popup `popupId`, anchored to [a, b]: opened when `open`,
@@ -205,6 +214,9 @@ private:
     void contextMenu(const luaui::Node& node);
     /// render() from the element's ID scope on, for a known type; `key` its elementId().
     bool renderElement(const luaui::Node& node, Types::Kind kind, std::uint64_t key);
+    /// ImGui met the focused item in the render of the element last on the path: the focus path, unless an element
+    /// inside it gave it already on this frame.
+    void noteFocusInside();
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -233,6 +245,12 @@ private:
     std::uint64_t m_provisional = 0; ///< noteProvisional() calls
     int m_convergeAsked = -1;        ///< the last frame requestConvergeFrame() ran on
     int m_convergeStreak = 0;        ///< consecutive frames it ran on, up to that one
+    std::vector<std::uint64_t> m_path; ///< elementPath()
+    /// The elements the focused control rendered inside on frame m_focusFrame (of context m_focusContext), outermost
+    /// first: the path of the innermost element in whose render ImGui met the focused item (its NavIdIsAlive).
+    std::vector<std::uint64_t> m_focusPath;
+    int m_focusFrame = -1;
+    std::uint64_t m_focusContext = 0;
     bool m_noSkinsReported = false;  ///< render() said the program has no skin (SKINS none)
 };
 
@@ -323,6 +341,20 @@ private:
     int m_exceptions = m_mark.window ? std::uncaught_exceptions() : 0; // asked only when marked: unset props skip it
 };
 
+/// An element on the Renderer's element path while it renders, also when an error unwinds its render.
+class PathEntry {
+public:
+    PathEntry(std::vector<std::uint64_t>& path, std::uint64_t key) : m_path{path} { m_path.push_back(key); }
+    ~PathEntry() { m_path.pop_back(); }
+    PathEntry(const PathEntry&) = delete;
+    PathEntry& operator=(const PathEntry&) = delete;
+    PathEntry(PathEntry&&) = delete;
+    PathEntry& operator=(PathEntry&&) = delete;
+
+private:
+    std::vector<std::uint64_t>& m_path;
+};
+
 /// The element's `tooltipAppearance` ("normal" when unset); another value is reported (once) and draws "normal".
 TooltipAppearance tooltipAppearance(const Node& n) {
     if (!n.has(luaui::keys::tooltipAppearance)) return TooltipAppearance::Normal;
@@ -389,9 +421,15 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     });
 }
 
+void Renderer::beginFrame() {
+    const bool focused = m_focusFrame == ImGui::GetFrameCount() - 1 && m_focusContext == contextKey();
+    shortcuts::beginFrame(focused ? std::span<const std::uint64_t>{m_focusPath} : std::span<const std::uint64_t>{});
+}
+
 void Renderer::finishFrame(lua::State* state) {
     if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
     tab_focus::finishFrame();
+    shortcuts::finishFrame();
 }
 
 bool Renderer::render(lua::State* state, int idx) {
@@ -445,6 +483,10 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     }
     const ImGuiID id = imguiId(key);
     const WidgetStacksGuard stacks;
+    const PathEntry inPath{m_path, key};
+    if (shortcuts::watchedCount != 0) shortcuts::noteRendered(key);
+    // Whether ImGui meets the focused item in its render: the Shortcuts nearer the focus win (imlui.ui.shortcuts).
+    const bool focusMet = ImGui::GetCurrentContext()->NavIdIsAlive;
     const scroll_link::Level linkLevel; // a TopAppBar's link to the view below it closes with its parent
     ImGui::PushOverrideID(id);          // what imguiId(key) is, without hashing it again
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);
@@ -495,6 +537,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         if (visual && (keys & pointerKeys) != 0 && n.has(luaui::keys::onKey)) pane.emplace();
         m_types.renderElement(*this, n, synced);
     }
+    if (!focusMet && ImGui::GetCurrentContext()->NavIdIsAlive) noteFocusInside();
     focused.end();
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
@@ -587,6 +630,14 @@ bool Renderer::renderUnseen(lua::State* state, int idx) {
 }
 
 void Renderer::noteProvisional() { ++m_provisional; }
+
+void Renderer::noteFocusInside() {
+    const int frame = ImGui::GetFrameCount();
+    if (m_focusFrame == frame && m_focusContext == contextKey()) return;
+    m_focusFrame = frame;
+    m_focusContext = contextKey();
+    m_focusPath.assign(m_path.begin(), m_path.end());
+}
 
 bool Renderer::takeConvergeRenders(int n) {
     const int frame = ImGui::GetFrameCount();

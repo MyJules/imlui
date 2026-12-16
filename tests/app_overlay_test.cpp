@@ -1,8 +1,8 @@
 // What imlui's own dialogs over the app are made of (the file picker in a terminal, filedialogs' Lua part): a Dialog
 // among ui.__overlays with `__overApp` shows over whatever popup the app has open (imlui.ui.elements.dialog), an
 // element with
-// `__onKey` takes the keys itself (imlui.ui.key_pane), and the app's shortcuts don't see plain keys meanwhile
-// (ui.__takenKeys, native.shortcutPressed).
+// `__onKey` takes the keys itself (imlui.ui.key_pane), and the Dialog is a layer of keys of its own, so the app's
+// Shortcuts are quiet meanwhile (imlui.ui.shortcuts).
 #include <gtest/gtest.h>
 
 import std;
@@ -35,6 +35,7 @@ protected:
                                   __onKey = function(_, key) keys = keys .. key .. " " end,
                                   ListItem { "One", selected = true }, ListItem { "Two" } }
             over = Dialog { __overApp = true, title = "Over", open = bind(o, "open"), pane,
+                            Shortcut { "F8", onActivated = function() keys = keys .. "F8 " end },
                             Button { "Inner", id = "openInner", onClicked = function() o.inner = true end },
                             Dialog { title = "Inner", open = bind(o, "inner"), Text { id = "innerText", "Really?" } } }
             table.insert(ui.__overlays, over)
@@ -183,15 +184,21 @@ TEST_P(AppOverlayTest, AKeyPaneIsOneTabStopThatTakesItsKeys) {
     check("keys == 'End Home '");
 }
 
-TEST_P(AppOverlayTest, TheAppsShortcutsMissThePlainKeysWhileTheyAreTaken) {
+// Its Dialog is the top layer of keys: the app's Shortcuts are quiet under it, those of scope "app" aside, and its own
+// F8 wins over the app's.
+TEST_P(AppOverlayTest, TheAppsShortcutsAreQuietUnderIt) {
     run(R"(
-        for _, key in ipairs { "Q", "Escape", "Enter", "Shift+DownArrow", "F5", "Ctrl+Q", "AppBack" } do
-            shortcut(key, function() log = log .. key .. " " end)
+        local function heard(key) return function() log = log .. key .. " " end end
+        local children = { Text { "App" } }
+        for _, key in ipairs { "Q", "Escape", "Enter", "F5", "AppBack" } do
+            children[#children + 1] = Shortcut { key, onActivated = heard(key) }
         end
-        root = Column { Text { "App" } })");
+        children[#children + 1] = Shortcut { "Ctrl+Q", scope = "app", onActivated = heard("Ctrl+Q") }
+        children[#children + 1] = Shortcut { "F8", scope = "app", onActivated = heard("F8") }
+        root = Column(children))");
     frames();
     const auto all = [&] {
-        for (const std::string_view key : {"Q", "Escape", "Enter", "F5", "AppBack"})
+        for (const std::string_view key : {"Q", "Enter", "F5", "F8"})
             press(key);
         run("ui.native.injectKey('Q', true, true); ui.native.injectKey('Q', false, true)");
         frames(2);
@@ -199,24 +206,35 @@ TEST_P(AppOverlayTest, TheAppsShortcutsMissThePlainKeysWhileTheyAreTaken) {
         frames(2);
     };
     all();
-    check("log == 'Q Escape Enter F5 AppBack Ctrl+Q '");
-    run("log = ''; ui.__takenKeys.plain = true");
+    press("Escape");
+    press("AppBack");
+    check("log == 'Q Enter F5 F8 Ctrl+Q Escape AppBack '");
+    run("log = ''; showOver()");
+    frames(30);
     all();
-    check("log == 'F5 Ctrl+Q '");
-    run("log = ''; ui.__takenKeys.chord = ui.native.keyChord('F5')");
-    all();
-    check("log == 'Ctrl+Q '");
+    check("log == 'Ctrl+Q ' and keys:find('F8') ~= nil");
+    press("AppBack"); // closes it, as Escape would
+    frames(30);
+    check("log == 'Ctrl+Q ' and not o.open");
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, AppOverlayTest, ::testing::Values("material", "fluent"),
                          [](const auto& test) { return std::string{test.param}; });
 
-TEST(KeyChordTest, IsPlainKey) {
-    EXPECT_TRUE(isPlainKey(ImGuiKey_A));
-    EXPECT_TRUE(isPlainKey(ImGuiMod_Shift | ImGuiKey_DownArrow));
-    EXPECT_TRUE(isPlainKey(ImGuiKey_AppBack));
-    EXPECT_FALSE(isPlainKey(ImGuiMod_Ctrl | ImGuiKey_A));
-    EXPECT_FALSE(isPlainKey(ImGuiMod_Alt | ImGuiKey_A));
-    EXPECT_FALSE(isPlainKey(ImGuiKey_F1));
-    EXPECT_FALSE(isPlainKey(ImGuiKey_F24));
+TEST(KeyChordTest, TypesCharacter) {
+    EXPECT_TRUE(typesCharacter(ImGuiKey_A));
+    EXPECT_TRUE(typesCharacter(ImGuiMod_Shift | ImGuiKey_A));
+    EXPECT_TRUE(typesCharacter(ImGuiMod_Shift | ImGuiKey_Slash));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_Space));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_0));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_Keypad7));
+    EXPECT_TRUE(typesCharacter(ImGuiKey_KeypadAdd));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Ctrl | ImGuiKey_A));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Alt | ImGuiKey_A));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_PageDown));
+    EXPECT_FALSE(typesCharacter(ImGuiMod_Shift | ImGuiKey_DownArrow));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_Escape));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_KeypadEnter));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_F1));
+    EXPECT_FALSE(typesCharacter(ImGuiKey_AppBack));
 }

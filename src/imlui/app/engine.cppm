@@ -453,6 +453,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
         }
     }
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
+    m_hooks.characters = [this] { return m_renderer.characters(); };
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };
     // native.injectLifecycle: the event goes through SDL as a phone's would (Window::simulateLifecycle), between
@@ -1211,6 +1212,8 @@ double Engine::secondsUntilFileCheck() const {
 void Engine::renderTree() {
     if (!m_state || m_rootRef == lua::noRef) return;
     lua::StackGuard guard{m_state};
+    // The keys pressed for the Shortcuts on screen until now, before the onFrame callbacks and the tree.
+    m_renderer.beginFrame();
     if (m_tickRef != lua::noRef) {
         // ui.__tick runs due timers and returns the seconds until the next one.
         lua::rawgeti(m_state, lua::registryIndex, m_tickRef);

@@ -81,6 +81,21 @@ using luaui::Node;
 
 namespace {
 
+/// Pushes what the default property takes from the element table at `tbl` when its own field is unset: its positional
+/// [1] (`Gauge { 0.5 }`, `Shortcut { { "Up", "K" } }`), unless that is a child element (a table with a `__type`): then
+/// nil. Raw reads: it runs no Lua.
+lua::Type pushPositionalValue(lua::State* state, int tbl) {
+    tbl = lua::absindex(state, tbl);
+    const lua::Type t = lua::rawgeti(state, tbl, 1);
+    if (t != lua::Type::Table) return t;
+    const bool element = lua::rawget(state, -1, luaui::keys::type) != lua::Type::Nil;
+    lua::pop(state);
+    if (!element) return t;
+    lua::pop(state);
+    lua::pushnil(state);
+    return lua::Type::Nil;
+}
+
 #ifdef NDEBUG
 constexpr bool reportBypassedWrites = false;
 #else
@@ -200,7 +215,14 @@ void collectDynamicFields(lua::State* state, int tbl, const TypeInfo& info, std:
         case lua::Type::Number:
         case lua::Type::String: break;
         // (The default property's positional [1] is passed on unresolved, by identity: in the fingerprint.)
-        case lua::Type::Nil: dynamic = ownMeta; break;
+        // A list there (not a child element) is read again every sync, as the same list in the field would be.
+        case lua::Type::Nil:
+            dynamic = ownMeta;
+            if (!dynamic && info.defaultPropertyIndex() == i) {
+                dynamic = pushPositionalValue(state, tbl) == lua::Type::Table;
+                lua::pop(state);
+            }
+            break;
         // A function is a binding, called every sync, unless the property takes functions: then it is the value itself,
         // as static as a string.
         case lua::Type::Function: dynamic = !p.takesFunction; break;
@@ -358,11 +380,7 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
     }
     if (lua::isnil(state, -1) && info.defaultPropertyIndex() == index) {
         lua::pop(state);
-        lua::rawgeti(state, node.index(), 1); // `Gauge { 0.5 }`: a positional value that isn't a child
-        if (lua::istable(state, -1)) {
-            lua::pop(state);
-            lua::pushnil(state);
-        }
+        pushPositionalValue(state, node.index()); // `Gauge { 0.5 }`: a positional value that isn't a child
     }
     if (lua::isnil(state, -1) && !p.nullable) {
         lua::pop(state); // unset (or a binding that returned nil): back to the default

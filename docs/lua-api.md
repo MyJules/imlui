@@ -235,7 +235,7 @@ Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dial
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
 `FEATURES calendar`; `ColorPicker`: `FEATURES colorpicker`; `Table` and `TreeNode`: `FEATURES table`; `DockSpace`:
-`FEATURES docking`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
+`FEATURES docking`; `KeyHints`: `FEATURES keyhints`). `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
 ### Property values
@@ -880,7 +880,7 @@ that wants them:
 | `windowMaximized() -> bool` | Whether it is maximized, as the frame began. While fullscreen: whether it was maximized before, which leaving fullscreen returns to. |
 | `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
 | `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
-| `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with [`shortcut`](#shortcutkeys-fn---stop), e.g. `shortcut("F11", toggleFullscreen)`. |
+| `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with a [`Shortcut`](elements.md#shortcut), e.g. `Shortcut { "F11", scope = "app", onActivated = toggleFullscreen }`. |
 | `windowFullscreen() -> bool` | Whether it is fullscreen, as the frame began. |
 | `windowNormalSize() -> w, h` | The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). What an app saves to open at the same size next time ([`onQuit`](#onquitfn---stop)). Without a window (the test harness): the current size in those units. |
 
@@ -935,7 +935,7 @@ can't change, and build the elements of every platform.
 | Name | Description |
 |---|---|
 | `platform` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, `"web"` (a browser), or `"unknown"`. A plain field: the UI test runner's `--platform macos` sets it before the app loads ([UI tests](ui-tests.md)), and a test may set it before building a UI of its own. |
-| `inTerminal` | `true` when the app runs in a [terminal](terminal.md), `false` in a window: an app made for both can lay itself out for the one it is in. A plain field, set by the UI test runner's `--backend tui`. |
+| `inTerminal` | `true` when the app runs in a [terminal](terminal.md), `false` in a window: an app made for both can lay itself out for the one it is in. It starts as what the renderer shows the app in, which `keyLabel()` and the key hints follow too, also in a UI test run with `--backend tui`. A plain field: a script that sets it changes only what reads it. |
 | `PLATFORMS` | Each platform's group: `desktop` (windows, macos, linux) or `mobile` (android, ios). `web` is in `mobile` in a phone's or a tablet's browser, else in neither (its group is `web`). |
 | `isPlatform(...) -> bool` | Whether `platform` is one of the names given, or in one of the groups (`"desktop"`, `"mobile"`). |
 | `byPlatform(t) -> value` | `t[platform]`, else `t[group]` (`desktop`, `mobile`), else `t.default`, else `nil`. `false` counts as a value. The value is returned as it is: a function stays a function, so it can be a binding. |
@@ -949,7 +949,8 @@ local saveKey = byPlatform { macos = "Cmd+S", default = "Ctrl+S" }
 
 Column {
     byPlatform { windows = MenuBar { ... }, linux = MenuBar { ... } }, -- nil on macOS: no child
-    Button { text = "Save", shortcut = saveKey },
+    Shortcut { saveKey, hint = "Save", onActivated = save },
+    Button { text = "Save", tooltip = keyLabel(saveKey), onClicked = save },
     padding = byPlatform { mobile = 16, default = 8 },
 }
 ```
@@ -1509,41 +1510,78 @@ setTimeout(function() clearTimer(id) end, 10000)
 
 For a timer declared as an element, see the [`Timer` element](elements.md#timer).
 
-### `shortcut(keys, fn) -> stop`
+### `shortcuts([element]) -> list`
 
-Calls `fn()` when the key chord `keys` is pressed: an app-level keyboard shortcut, wherever the focus is. imlui binds
-no app keys of its own (apart from the dev reload hotkeys and [Back](#onbackfn---stop)); an app
-picks its own:
+The [`Shortcut`](elements.md#shortcut) elements of the last frame rendered, in tree order, for a hint bar or a help
+screen (a ready-made hint line is the [`KeyHints`](elements.md#keyhints) element, `FEATURES keyhints`):
+
+- **`shortcuts()`**: those that would fire now: enabled, in the top layer of keys or with `scope = "app"`. Hint-only
+  ones (without `onActivated`) are listed too, marked.
+- **`shortcuts(element)`**: the enabled ones of the layer `element` renders in (a hint bar in a dialog lists the
+  dialog's). The layer is known once the element rendered after the first call: until then (one frame, which is asked
+  for) the list is empty.
+
+Each entry is a table:
+
+| Field | What |
+|---|---|
+| `keys` | the chords as written, a list; the first is the one to show |
+| `hint`, `keyLabel`, `description` | the props, `nil` when unset (or `""`, or `hint = false`) |
+| `priority` | the prop (a number) |
+| `scope` | `"layer"` or `"app"` |
+| `hintOnly` | `true` for one without `onActivated` |
+| `element` | the `Shortcut` element |
+| `run` | a function that calls its `onActivated` (a hint bar's button that does what the key does); `nil` for a hint-only one |
+
+The list is read from the last frame, so a call during a frame sees the frame before. When it changes (a dialog
+opened, a `hint` binding changed), imlui renders one more frame, so what shows it is current.
 
 ```lua
-shortcut("F11", toggleFullscreen)
-shortcut("Ctrl+S", save)
-local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
+for _, s in ipairs(shortcuts()) do
+    if s.hint then print(s.keyLabel or s.keys[1], s.hint) end
+end
 ```
 
-- **`keys`**: modifiers `Ctrl` (or `Control`), `Shift`, `Alt` and `Super` (or `Cmd`, `Win`), and one key by its
-  ImGui name (`A`, `F11`, `Escape`, `Enter`, `Space`, `Delete`, `Equal`, `LeftArrow`, ...), joined by `+`, in any
-  case and spacing. A chord it can't read raises an error at the call (`shortcut: 'Ctrl+Nope': unknown key 'Nope'`),
-  as does a `fn` that isn't a function.
-- **When it fires**: once per press, on the frame the key goes down, not on key repeat. The modifiers must match
-  exactly: `"Ctrl+S"` doesn't fire for Ctrl+Shift+S. Any number of shortcuts may be set, several on one chord too:
-  they all fire, in the order they were set.
-- **The mouse wheel**: `"Ctrl+WheelUp"` and `"Ctrl+WheelDown"` (other modifiers may join Ctrl) call `fn` once per notch;
-  a touchpad's fractions of a notch add up. The wheel needs Ctrl, as without it it scrolls: `"WheelUp"` raises an error.
-  A zoomable [`ScrollView`](elements.md#scrollview) or `ListView` under the mouse takes the wheel first, and the
-  shortcut doesn't fire then.
-- **Who wins**: a key is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
-  active item that claims the chord takes it first: a text field keeps its Ctrl+A, Ctrl+C and the like, and a chord
-  without a modifier that types a character (`"F"`, `"Shift+F"`) doesn't fire while a text field is being typed in.
-  Function keys and chords with Ctrl or Alt still do. Escape ends the editing first: the field's
-  [`onCanceled`](elements.md#textfield--textarea) tells, and the shortcut fires for the next one.
-- **Scope**: it is an [`onFrame`](#timers-and-frames) callback, so it is scoped like one: at app level it lasts until
-  `stop()` or the next reload (the script sets it up again), inside a component instance or delegate it is dropped
-  with it. An error in `fn` is reported like any frame callback's.
-- **`"AppBack"`** (Android's Back, a keyboard's Browser Back key) can be bound too, and then takes every Back press
-  first: imlui's own handling of Back (closing a dialog, a menu, the app's `onBack` handlers, minimizing on Android)
-  doesn't run while it is set. Prefer [`onBack`](#onbackfn---stop), which runs only when nothing in the UI took the
-  press.
+### `keyLabel(keys) -> string`, `keyParts(keys) -> list`
+
+A key chord as the user presses it, where the app runs: for a hint line, a help screen, a button's tooltip. `keys` is
+written as for a [`Shortcut`](elements.md#shortcut), so an app can name a key once and both bind and show it:
+
+```lua
+local HELP = "Shift+Slash"
+Shortcut { HELP, onActivated = showHelp }
+Text { keyLabel(HELP) .. " help" }          -- "? help"
+keyParts("Ctrl+Shift+S")                     -- { "Ctrl", "Shift", "S" }: one keycap each
+```
+
+- **`keyLabel`** gives one string, the keys joined by `+` (on a Mac without a separator); **`keyParts`** the same keys
+  apart, modifiers first, for a look that draws each as a keycap. A chord they can't read raises an error at the call,
+  (`keyLabel: 'Ctrl+Nope': unknown key 'Nope'`).
+- **Where the app runs** picks the style: in a terminal (the `tui` backend, and a UI test run with `--backend tui`:
+  the same as `inTerminal` and the key hints say) the keys are what is typed there; in a window keycaps; in a window on macOS the modifier symbols `⌃⌥⇧⌘` (Ctrl, Alt, Shift, Cmd), in that order, before the
+  key.
+- **Shift with a symbol key** (a digit or punctuation) is the character it types, with no Shift: `"Shift+Slash"` is
+  `?`. In a window it is the user's keyboard layout's (on a German one `"Shift+7"` is `/`); in a terminal, whose input
+  reads characters as on a US keyboard, and without a layout to ask (the test harness), the US layout's.
+- **Modifiers** come in the order Ctrl, Shift, Alt, Super; Super is `Win` on Windows and `Super` elsewhere, `⌘` on a
+  Mac.
+
+| `keys` | Terminal | Window (Windows, Linux) | Mac |
+|---|---|---|---|
+| `Shift+Slash` | `?` | the layout's shifted character (`?` on a US one) | `?` |
+| `R`, `Shift+R` | `r`, `R` | `R`, `Shift+R` | `R`, `⇧R` |
+| `Ctrl+S`, `Ctrl+Shift+S` | `Ctrl+S`, `Ctrl+Shift+S` | `Ctrl+S`, `Ctrl+Shift+S` | `⌃S`, `⌃⇧S` |
+| `Cmd+S` (`Super+S`) | `Win+S` on Windows, `Super+S` elsewhere | same | `⌘S` |
+| `Escape`, `PageUp`, `PageDown`, `Delete`, `Insert` | `Esc`, `PgUp`, `PgDn`, `Del`, `Ins` | same | same |
+| `UpArrow`, `DownArrow`, `LeftArrow`, `RightArrow` | `↑`, `↓`, `←`, `→` | same | same |
+| `Enter`, `Tab`, `Backspace` | `Enter`, `Tab`, `Backspace` | same | `↩`, `⇥`, `⌫` |
+| `Space`, `F5`, `Home` | `Space`, `F5`, `Home` | same | same |
+| `Slash`, `Ctrl+Equal` | `/`, `Ctrl+=` | the layout's character (`/`, `Ctrl+=` on a US one) | as in a window |
+| `Keypad7`, `KeypadAdd` | `Num 7`, `Num +` | same | same |
+| `Ctrl+WheelUp`, `Ctrl+WheelDown` | `Ctrl+Wheel↑`, `Ctrl+Wheel↓` | same | `⌃Wheel↑`, `⌃Wheel↓` |
+
+A letter in a terminal is the character typed, lowercase without Shift, as a capital is another key there; with Ctrl,
+Alt or Super it is a keycap again (`Ctrl+S`).
 
 ### `onQuit(fn) -> stop`
 
@@ -1596,7 +1634,7 @@ end)
 Set inside a component instance or delegate, a handler runs in its id scope and is dropped with it, so a page can
 handle Back while it is shown; at app level it lasts until `stop()` or the next reload. A handler that raises an error
 is reported and passes Back on. Escape is not Back: it closes dialogs, drawers and menus as it always did and never
-calls `onBack`. A [`shortcut("AppBack", fn)`](#shortcutkeys-fn---stop) takes every press before all of this. On
+calls `onBack`. A [`Shortcut { "AppBack" }`](elements.md#shortcut) that would fire takes the press before all of this. On
 Android the soft keyboard takes the Back that hides it: the app sees no press then. In a test, inject the key:
 `native.injectKey("AppBack", true); native.injectKey("AppBack", false)`, or `t:press("AppBack")` in a
 [UI test](ui-tests.md).
@@ -1787,16 +1825,17 @@ by the zoom) when the native window size is set. A size that isn't a finite posi
 | `zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
 
 No key zooms an app by itself. An app that wants the usual ones binds them with
-[`shortcut`](#shortcutkeys-fn---stop):
+[`Shortcut`](elements.md#shortcut)s at the top of its tree, `scope = "app"` so they work under a dialog too:
 
 ```lua
-shortcut("Ctrl+Equal", function() zoomBy(1) end)      -- the key with + on it
-shortcut("Ctrl+KeypadAdd", function() zoomBy(1) end)
-shortcut("Ctrl+WheelUp", function() zoomBy(1) end)
-shortcut("Ctrl+Minus", function() zoomBy(-1) end)
-shortcut("Ctrl+KeypadSubtract", function() zoomBy(-1) end)
-shortcut("Ctrl+WheelDown", function() zoomBy(-1) end)
-shortcut("Ctrl+0", function() setZoom(1) end)
+ApplicationWindow {
+    Shortcut { keys = { "Ctrl+Equal", "Ctrl+KeypadAdd", "Ctrl+WheelUp" }, scope = "app", -- Equal: the key with + on it
+               onActivated = function() zoomBy(1) end },
+    Shortcut { keys = { "Ctrl+Minus", "Ctrl+KeypadSubtract", "Ctrl+WheelDown" }, scope = "app",
+               onActivated = function() zoomBy(-1) end },
+    Shortcut { "Ctrl+0", scope = "app", onActivated = function() setZoom(1) end },
+    -- the app's content
+}
 ```
 
 [In a terminal](terminal.md#keys-and-the-mouse) `setZoom` and `zoomBy` do nothing: the terminal zooms by itself.
@@ -1837,7 +1876,7 @@ drags sliders, and so does a finger. What differs:
   `zoom` for its sizes, so layout and clicks stay exact (nothing is scaled as pixels). A trackpad's system pinch over
   it zooms about the mouse, unless the innermost element under the mouse takes it: a `Canvas` with `onGesture` gets
   it instead, as with fingers. Ctrl + mouse wheel over it zooms it about the mouse as well (1.2 per notch; the
-  innermost zoomable view under the mouse takes it, and the app's `shortcut("Ctrl+WheelUp", ...)` doesn't fire). Without
+  innermost zoomable view under the mouse takes it, and the app's `Shortcut { "Ctrl+WheelUp" }` doesn't fire). Without
   `zoomable`, a two-finger drag on a scroll view scrolls it with the first finger, and pinch and rotation are reported
   only to a `Canvas` (`onGesture`).
 
@@ -2031,9 +2070,10 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowFocused() -> bool` | Backs `windowFocused()`. |
 | `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
-| `native.keyChord(keys) -> chord, wheel` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. `wheel` is `nil`, or for `"Ctrl+WheelUp"` 1 and `"Ctrl+WheelDown"` -1, with the modifiers alone as `chord`. |
-| `native.wheelNotches(modifiers) -> integer` | Backs `shortcut()`: the notches the wheel turned with exactly `modifiers` held, up positive, that no zoomable view took (the last frame's). |
-| `native.shortcutPressed(chord, noPlain?) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). With `noPlain`, never for a key without Ctrl, Alt or Super, F1 to F24 aside: a dialog of imlui's own has those. |
+| `native.keyLabel(keys) -> string`, `native.keyParts(keys) -> list` | Back `keyLabel()` and `keyParts()`: the label in the style of where the app runs (`imlui.input.key_label`), or an error naming what it can't read, which the prelude raises at the caller's line. |
+| `native.inTerminal() -> bool` | Whether the host's renderer shows the app in a terminal's characters: what `inTerminal` starts as, and what `keyLabel()` follows. |
+| `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
+| `native.runShortcut(element) -> bool` | Backs `shortcuts()`' `run`: calls the Shortcut element's `onActivated`; `false` when it is gone. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.openUrl(url) -> boolean` | Backs `openUrl()`. |

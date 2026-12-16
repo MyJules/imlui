@@ -224,21 +224,23 @@ TEST_F(BackTest, OncePerPress) {
     check("backs == 1");
 }
 
-// A shortcut the app bound on AppBack takes the press before anything else: the dialog stays, no onBack handler runs,
-// no default.
+// A Shortcut of the app's on AppBack (scope "app": the dialog is the top layer) takes the press before anything else:
+// the dialog stays, no onBack handler runs, no default.
 TEST_F(BackTest, AShortcutOnAppBackTakesItFirst) {
     run(R"(
         ui.platform = "android"
-        s = state { open = true }
+        s = state { open = true, bound = true }
         shortcuts, backs = 0, 0
-        stop = shortcut("AppBack", function() shortcuts = shortcuts + 1 end)
         onBack(function() backs = backs + 1 end)
-        root = Column { Dialog { title = "D", open = bind(s, "open") } })");
+        root = Column { Shortcut { "AppBack", scope = "app", enabled = function() return s.bound end,
+                                   onActivated = function() shortcuts = shortcuts + 1 end },
+                        Dialog { title = "D", open = bind(s, "open") } })");
     frames(3);
     back();
     check("shortcuts == 1 and backs == 0 and s.open == true");
     EXPECT_EQ(minimizes(), 0);
-    run("stop()");
+    run("s.bound = false");
+    frames(2);
     back();
     check("shortcuts == 1 and s.open == false");
 }

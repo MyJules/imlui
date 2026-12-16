@@ -337,8 +337,8 @@ says: the hint only changes `SDLActivity.onBackPressed`, which a Back the views 
 alone. One press does the first
 of these that applies, innermost first (`imlui.runtime.back_press`, the press taken once per frame by `back::take()`):
 
-1. A `shortcut("AppBack", fn)` of the app takes it, at the start of the frame (`native.shortcutPressed`), before
-   anything else.
+1. A `Shortcut` element on AppBack that fires takes it before anything else (`imlui.ui.shortcuts`): the presses are
+   matched at the start of the frame, before the tree, so the surfaces below find it taken.
 2. While the tree renders, the top-most `Dialog`, `ModalNavigationDrawer` or `BottomSheet` closes, on the same
    conditions as for Escape (no popup over it, `popupOver`; not inert; the drawer focused) and not while a text field is
    being typed in: `back::dismissPressed()` where they read Escape (`widgets::modalCloseRequested`,
@@ -479,7 +479,9 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    and `setTheme` only *schedule* a theme. Applying it between frames lets a click handler change the theme without
    breaking that frame's ImGui style stack.
 2. `window.beginFrame()` starts a new ImGui frame.
-3. `ui.__tick(now)` runs, in order:
+3. `Renderer::beginFrame()`: the keys pressed go to the `Shortcut` elements of the frame before, what was on screen
+   when they went down (`imlui.ui.shortcuts`), so their actions run before the tree, as an `onFrame` callback does.
+4. `ui.__tick(now)` runs, in order:
    - due `setTimeout`/`setInterval` timers, each in `xpcall`, so one failure doesn't skip the rest;
    - the C++ ticking elements (`Timer`), rendered or not;
    - the `onFrame` callbacks.
@@ -488,16 +490,16 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    element is one of them or inside one (found through its parent links), it first runs a full garbage collection,
    so a dropped `Timer` stops now. Dropped content without one costs no collection: a full one is proportional to
    the whole heap (about 20 ms a frame on the bench's `loader` at 5000 rows, a `Loader` whose item changes every frame).
-4. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
-5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
+5. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
+6. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
    `Snackbar` driven by `snackbar()`. Overlays draw above everything else. Then a **Back** press that nothing took
    ends here (`back::finishFrame()`, and `ui.__back` for what is left: see [Back](#back)).
-6. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
+7. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
    (`ReloadControls`, `imlui.app.reload_controls`; the reload runs before the next frame). A Ctrl + wheel
-   that no zoomable `ScrollView` under the mouse took goes to the app's `shortcut("Ctrl+WheelUp")` as the next frame
-   starts (`touch::wheelNotches`).
-7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
-8. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
+   that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` at the start of
+   the next frame (`touch::wheelNotches`, `imlui.ui.shortcuts`).
+8. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
+9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
    last `ui.setTitle()`, else `"imlui"`.
 
 **Live resize.** On Windows, the OS runs a modal loop while the user drags the window border, and
@@ -1327,7 +1329,8 @@ Not culled:
 - **Pinned children.** Around each child it renders, the stack watches ImGui's state (`cull::watch` / `cull::held`):
   whether the child held the active item (a `TextField` being edited, a `Slider` being dragged), the nav focus, an
   open popup, or rendered a **non-visual** element (`Dialog`, `Window`, `Snackbar`, `ModalNavigationDrawer`,
-  `Timer`, ...). Such a child is pinned (`cull::pin`) and renders on the next frame too, wherever it is. So a field
+  `Timer`, ...; not a `Shortcut`, which takes it back with `cull::forgoNonVisual`: it is active only while what holds
+  it renders). Such a child is pinned (`cull::pin`) and renders on the next frame too, wherever it is. So a field
   being edited keeps its edit after being scrolled out of view, and a dialog declared inside a long page opens. Pins
   are per stack level, so only the path to the held item stays and its siblings are still culled.
 - **Keyboard and gamepad navigation.** While a nav move request scores items (arrow keys, Page Up / Down, Tab), the
@@ -2630,7 +2633,8 @@ A **feature** is one of imlui's larger parts that a program links only when it n
 skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `charts` (the `Plot` element and its looks),
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
-`table` (`Table`, `TreeNode`, their looks) and `docking` (`DockSpace`, a Window's docking, the dock looks); the
+`table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks) and `keyhints`
+(`KeyHints` and its looks); the
 [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
@@ -2763,8 +2767,9 @@ download; `userPathProblem`; by an absolute UTF-8 path or Android's `content://`
 `injectFileDialogs`, `openFileDialog` and `answerFileDialog`), `.linked` (the entry). The picker itself is Lua,
 `resources/imlui/_features/filedialogs/picker.lua`, run (`dsl.runModule`) when the first one shows: a `Dialog` in
 `ui.__overlays` with `__overApp`, which opens it over the popups the app has open by entering them again; its list is a
-`ListView` with `__onKey` (`imlui.ui.key_pane`) and keeps the current row itself. `ui.__takenKeys` keeps the plain keys
-from the app's `shortcut()`s meanwhile. The markdown's:
+`ListView` with `__onKey` (`imlui.ui.key_pane`) and keeps the current row itself. Its F8 is a `Shortcut` in the
+`Dialog`, which is a layer of keys of its own, so the app's Shortcuts are quiet meanwhile (`imlui.ui.shortcuts`). The
+markdown's:
 `imlui.features.markdown` (`toSpans`: inline Markdown as spans, in linear time, for any input) and `.linked`.
 See [Development](development.md#testing).
 
@@ -2841,6 +2846,11 @@ rejected, the popup, the focus after it), `.date_props` (`date`, `min`, `max`, `
 (their `locale` over the app's), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`. The color picker's (namespace
 `imlui::colorpicker`): `imlui.features.colorpicker.look` (`ColorFieldLook`), `.neutral` (`NeutralColorFieldLook`,
 `colorFieldLook()`), `.color_picker` (`ColorPicker`), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`.
+The key hints' (namespace `imlui::keyhints`): `imlui.features.keyhints.look` (`KeyHintsLook`, `KeyHint`,
+`joinedKeys()`), `.keycaps` (`KeycapLook`: the keycaps the neutral, Material and Fluent looks share, each giving its
+`KeycapStyle`), `.neutral` (`NeutralKeyHintsLook`, `keyHintsLook()`), `.hint_list` (the order, the merging and the
+fitting), `.key_hints` (`KeyHints`, which reads `imlui.ui.shortcuts` and labels the keys with
+`imlui.input.key_label`), `.looks.material`, `.looks.fluent`, `.looks.terminal`, `.linked`.
 
 The skin test kit draws each linked feature's controls (`LinkedFeature::controls`, each with its look's outset) in
 every drawing check, puts a sample of its elements (`LinkedFeature::sampleElements`) on the SkinSwitch page, and its
@@ -2862,8 +2872,8 @@ one the program links and knows no other. The core itself has no SDL.
 - **`gui`** (`src/imlui/features/gui/`) is `platform::SdlWindow` (`imlui.platform.sdl_window`), with the
   renderers, the window's icon and hit test, the drops and the on-screen keyboard. What these sections say about the
   window is about it.
-- **What the core asks the OS** outside a window (the clipboard, the app's folder, the languages, the dates, dark mode)
-  goes through `imlui.platform.os_services`: the backend sets what it has (`SdlWindow` sets SDL's), and the core's own
+- **What the core asks the OS** outside a window (the clipboard, the app's folder, the languages, the dates, dark mode,
+  the characters of the keyboard layout) goes through `imlui.platform.os_services`: the backend sets what it has (`SdlWindow` sets SDL's), and the core's own
   desktop code answers the rest.
 - **What a feature asks of a backend** is the feature's part for it ([A part for a backend](#optional-features)): the
   file dialogs' system dialogs for `gui`, their picker for `tui`.
@@ -2995,7 +3005,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`). The default sink is stderr; on Android, logcat (tag `imlui`) |
 | `imlui.platform.window` | `platform::Window` + `Window::Config`: what shows the app, an interface, and `platform::Backend`, which makes one (see [Backends](#backends)); for the UI tests, `CharacterScreen` and `CharacterWatch` |
-| `imlui.platform.os_services` | `OsServices`, `setOsServices`: what the core asks the OS outside a window (the clipboard, the app's folder, languages, dates, dark mode), from the backend or the core's own desktop code |
+| `imlui.platform.os_services` | `OsServices`, `setOsServices`: what the core asks the OS outside a window (the clipboard, the app's folder, languages, dates, dark mode, the character a key types on the keyboard layout), from the backend or the core's own desktop code |
 | `imlui.platform.sdl_window` | `platform::SdlWindow`, the `gui` backend's: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, through `imlui.platform.window_icon`; nothing on Android, which has no window icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); `vsyncPauses` (the polls that paused vsync for a live resize, for tests); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`); `captureNextFrame(done)` reads back the next presented frame (`FrameCapture`, for `screenshot()` and `--screenshot`; asked before `open()`, it waits for the renderer) |
 | `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
 | `imlui.platform.window_icon` | `WindowIcon`: the native window's icon, for `imlui.platform.window`. `SDL_SetWindowIcon`, except on Windows, where SDL leaks 3 GDI objects and 1 USER object a call (a shared icon `DestroyIcon` doesn't free) and this makes, sets (`WM_SETICON`, big and small) and destroys the `HICON` itself, and shows it again after fullscreen as SDL does for its own. An unchanged icon isn't set again |
@@ -3039,7 +3049,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 
 | Module | Purpose |
 |---|---|
-| `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`); `tryParseShortcut`: the same for the scripts' `shortcut()`, which also takes the mouse wheel (`"Ctrl+WheelUp"`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
+| `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`); `tryParseShortcut`: the same for a `Shortcut` element's keys, which also take the mouse wheel (`"Ctrl+WheelUp"`); `typesCharacter`: a key that types a character into a text field (a letter, digit, punctuation, Space or the keypad's, alone or with Shift); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
+| `imlui.input.key_label` | `keyLabel(input, options)` and `keyLabelParts`: a parsed chord as the user presses it, for the scripts' `keyLabel()` and `keyParts()`, in a `KeyLabelStyle` (`Terminal`: `r`, `R`, `?`; `Window`: keycaps, `Ctrl+S`, Shift with a symbol key the layout's character; `Mac`: `⌃⌥⇧⌘` before the key), the layout's characters an injected `KeyCharacter` (tests) or the backend's (`currentKeyLabelOptions`, from `OsServices::keyCharacter`: SDL's, the US layout's without one); `usShiftedPairs`, the US layout's shifted characters, which the terminal's input reads typed characters back with |
 | `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
 | `imlui.input.drop_input` | What another program drags over the app (namespace `imlui::drop`): `over`, `leave`, `dropped` (the platform, `native.injectDrop`), `waiting` and `take` (`DragDrop`, once a frame), `wantDrops` / `unwantDrops` / `setWantHandler` (whether the system lets the user drop) |
 | `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue; the events of frames on which nothing asked only leave their state (an element that comes into view gets no earlier input), and each contact has its number (`PenState::press`, `Finger::press`), so an element hidden during a stroke sees that it ended though the pen or a finger is down again |
@@ -3279,6 +3290,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.permissions` | The runtime permissions' rules, pure (namespace `imlui::permissions`): `Status` and `statusName`/`statusNamed`, `knownNames`, `isKnown`, the error messages, `androidMapping(name, sdk)` (`AndroidMapping`: the manifest permissions and `AndroidRule`), `combineAndroid(rule, states)` (`AndroidState`, ImluiActivity's numbers), `windowsConsentStore`, `windowsSettingsUri`; the declared list: `imlui::declarePermissions({...})` (exported by `import imlui`, called before `main` by the source `imlui_add_app` generates for its PERMISSIONS), `declared`, `isDeclared`, `setDeclared` (tests) |
 | `imlui.runtime.placement` | Placement (namespace `imlui::layout`): `itemWidth` (a requested width against the layout box), `windowWorkArea`, `bleedIntoSafeArea` + `SafeAreaEdges` (a bar's background through the safe area's insets it lies against), `reserveBottomEdge` / `overlayBottom` (snackbars above bottom navigation; see [Safe area](#safe-area)) |
 | `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()` and `keyboard::beginFrame()`: the main viewport's work rect inset by it, and at the bottom by the on-screen keyboard where it reaches higher), `safeAreaInsets` (this frame's, from the work rect, without the keyboard's part) |
+| `imlui.runtime.key_layers` | The layers of keys the `Shortcut` elements fire in (namespace `imlui::key_layers`): `Layer` (an ImGuiID: a popup's or a modal surface's window, else the viewport), `noteModal` (a `BottomSheet`'s or `ModalNavigationDrawer`'s window: modal, though ImGui doesn't know it), `current` (the layer of the current window), `top` (after the tree: the top-most popup begun, else the front-most modal surface in the focused OS window, else its content) |
 | `imlui.runtime.keyboard_reveal` | The field being typed in kept in view above the on-screen keyboard (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `fieldBounds` (a `TextField`'s or `SpinBox`'s whole field, this frame), `keepActiveInputInView` (after the tree: the active input's windows scrolled, from the one its field was drawn in, which may be a child of the one it was activated in: a `Dialog`'s content that began to scroll; right after the work rect changed, an input the frame left out held, with its keyboard request, and scrolled back to), `revealMargin` |
 | `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 
@@ -3288,7 +3300,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 |---|---|
 | `imlui.ui.window_docking` | What a `Window` asks of the docking feature (namespace `imlui::window_docking`): `WindowInfo`, `WindowDock` (`beforeBegin`: names the window for saved layouts and returns the node to dock into; `nodeNow`; `installChrome`; `pane`), `setFactory` (the feature's, set when it registers its types) and `make` (null without the feature) |
 | `imlui.ui.text_span` | `LuaConvert<text::TextSpan>`: a part of a `Text`'s `spans` (a string or a table), compared in place |
-| `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `outOfReach` (the same without the focus search's exemption: `ListView`'s range), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
+| `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `outOfReach` (the same without the focus search's exemption: `ListView`'s range), `watch`/`held`/`noteNonVisual`/`forgoNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements but a `Shortcut`), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
 | `imlui.ui.radio_peers` | `inRadioGroup`, `uncheckRadioPeers`: the `RadioButton`s and `MenuItem`s sharing a Lua-side `group` (the member set the DSL puts in `__radioGroup`) |
 | `imlui.ui.scroll_indicator` | How a scrolling window shows that it scrolls: `defaultScrollbars` / `setDefaultScrollbars` (the ApplicationWindow's `scrollbars`, set each frame before its content; bars without one: the app picks per platform in Lua), `scrollbarFlags` (`NoScrollbar` for overlay and none), `drawScrollIndicator` (inside the window, after its content: the overlay thumb while the scroll changes, held 0.5 s, faded over 0.25 s, on a `ViewOverlay` clipped to the view in sight; what it remembers is in the window's `StateStorage`). `ScrollView`, `ApplicationWindow`, `NavigationRail` and `NavigationSuite`'s drawer use it |
 | `imlui.ui.view_overlay` | `ViewOverlay`: a draw list over a scrolling window's content, the content's child windows included, and under every window over it (a dialog, a menu, a tooltip), for the overlay thumb and the pull-to-refresh indicator: a child window of the view begun after the content, without input or background, whose layout it leaves as it was (the viewport's foreground draw list they used before painted over dialogs and menus) |
@@ -3298,6 +3310,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.window_controls` | The app window's controls for what draws its own title bar: `WindowState` (`windowState`, `setWindowState`: set by the Engine as each frame begins), `WindowAction` and `requestWindowAction` (handled by the Engine through `setWindowActionHandler`), `windowActionName` |
 | `imlui.ui.context_menu` | The common `contextMenu`'s request of a frame (namespace `imlui::context_menu`): `claim` (an element opened its menu on this frame: by the renderer's wrapper, and by a `selectable` Text for its own), `claimed` (so an ancestor's wrapper, which runs after, doesn't open its own too); `longPressSeconds` |
 | `imlui.ui.window_drag` | The drag areas (namespace `imlui::window_drag`): `note` (an element's rect, by the renderer for `windowDrag` and by `TitleBar`), `publish` (the frame's areas and the pointer's probe, for the hit test), `areas`, `clear` |
+| `imlui.ui.shortcuts` | The frame's `Shortcut` elements (namespace `imlui::shortcuts`): `add` (one rendered: its layer, the elements around it), `beginFrame` (at the start of the frame, from `Renderer::beginFrame`, before `ui.__tick`: the presses matched against the frame before's list and top layer, one winner each: the top layer's, nearer the focus path, first in tree order; an AppBack one takes the press, `back::take`), `finishFrame` (after the tree, from `Renderer::finishFrame`: the frame's list kept for the next one, ImGui asked for the routes of its chords that may fire, `SetShortcutRouting`; a frame asked for when the list changed), `active` and `ofLayerOf` (`ui.shortcuts()`), `activate`, `born`/`died`, `noteRendered` (the layer of an element `ofLayerOf` watches) |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer` (a `RenderHost`, `final`; `Renderer::of(host)`; made with the type registry and `imlui::stackLayout()`, `hasStackLayout`): `render` (the per-element wrapper, dispatching to `RenderHost::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `renderChildren`, `renderUnseen`, `renderShown`, `attachMenu` and the stack layout (`renderStack`, `stackSize`, through the functions passed to its constructor, `Renderer::StackLayout`; without them a stack reports an error and renders its children unplaced): the `RenderHost` overrides; culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `holdsNonVisual`, the convergence of sizes below the view (`takeConvergeRenders`, `requestConvergeFrame`, `noteProvisional`), the pointer props |
 | `imlui.ui.stack_layout` | The stack layout, free functions over a `Renderer`: `renderStack(renderer, node, spacing[, flow])` (children top to bottom, the `spacing` gap, placed by `align` in the box, its intrinsic width or the widest child of the last frame; children out of view culled, `StackFlow`: a `height` of the stack's own distributed by `justify`), `stackSize(renderer, node, maxWidth, spacing)` (the size it takes, from the children's intrinsic sizes), `stackAlign(node)`. `Frame::renderStack` and `Frame::stackSize` reach them through the `RenderHost`; `stackLayout()` gives both as a `Renderer::StackLayout`, which whoever makes a `Renderer` passes to its constructor (the `Engine`, `imlui::testing::HeadlessFrame`), since the `Renderer` can't import this module |
@@ -3306,7 +3319,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.key_pane` | An internal prop of the visual elements, `__onKey(self, key)`: with an `onClicked`, the element is one Tab stop that is given the keys itself (arrows, Page Up, Home, Enter, Space, Backspace, typed characters...) instead of the keyboard navigation; what is inside can't be focused, and a `selected` ListItem inside looks focused while it is. The file picker's list |
 | `imlui.ui.drag_drop` | `DragDrop`: the common drag and drop props (`dragValue`, `onDropped`, ...), see [How the common props work](#how-the-common-props-work): `beginFrame`, `track`, `finishFrame`, its distances and times (`startDp`, `touchHoldSeconds`, `scrollEdgeDp`, `scrollSpeedDp`) |
 | `imlui.ui.tracked_states` | `TrackedStates`: writes an opt-in two-way bool the renderer keeps (`hovered`, `pressed`, `dropHovered`, `dragging`) when it changes, also for function bindings |
-| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
+| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `canvas`, `timer`, `shortcut`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
 

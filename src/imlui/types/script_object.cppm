@@ -326,9 +326,13 @@ public:
     /// The Lua state this object is linked to (its main thread), or nullptr.
     [[nodiscard]] lua::State* luaState() const;
 
-    /// Pushes the linked Lua value (element table or singleton userdata). Pushes nothing and returns
-    /// false without a link, or when the element table was already collected.
+    /// Pushes the linked Lua value (element table or singleton userdata) onto the main thread's stack. Pushes nothing
+    /// and returns false without a link, or when the element table was already collected.
     bool pushSelf() const;
+    /// pushSelf() onto the stack of `state`: a thread of the state it is linked to (a coroutine calling a native
+    /// function pushes its result onto its own stack, not the main thread's). False, and nothing pushed, as pushSelf()
+    /// or when `state` is another Lua state's.
+    bool pushSelf(lua::State* state) const;
 
     // ---- linking, used by TypeRegistry
 
@@ -647,13 +651,15 @@ std::string ScriptObject::asyncContext() const { return std::format(" ({})", typ
 
 lua::State* ScriptObject::luaState() const { return m_state; }
 
-bool ScriptObject::pushSelf() const {
-    if (!m_state) return false;
-    pushLinks(m_state);
-    const lua::Type t = lua::rawgeti(m_state, -1, linkKey(m_objectId));
-    lua::remove(m_state, -2);
+bool ScriptObject::pushSelf() const { return pushSelf(m_state); }
+
+bool ScriptObject::pushSelf(lua::State* state) const {
+    if (!m_state || !state || lua::mainthread(state) != m_state) return false;
+    pushLinks(state);
+    const lua::Type t = lua::rawgeti(state, -1, linkKey(m_objectId));
+    lua::remove(state, -2);
     if (t == lua::Type::Nil) {
-        lua::pop(m_state);
+        lua::pop(state);
         return false;
     }
     return true;

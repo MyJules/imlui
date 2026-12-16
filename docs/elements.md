@@ -21,7 +21,8 @@ built-in and your own.
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
-  [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
+  [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem),
+  [KeyHints](#keyhints)
 - [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
   [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
   [Rectangle](#rectangle)
@@ -35,7 +36,7 @@ built-in and your own.
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
 - [Media](#media): [AudioPlayer](#audioplayer)
-- [Non-visual](#non-visual): [Timer](#timer)
+- [Non-visual](#non-visual): [Timer](#timer), [Shortcut](#shortcut)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
 
@@ -140,7 +141,7 @@ element's control on the next frame, as if the user had reached it with Tab.
 
 ```lua
 TextField { id = "search" }
-shortcut("Ctrl+F", function() search:focus() end)
+Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
 
 Dialog { open = bind(s, "asking"), title = "Delete it?",
          actions = { Button { "Cancel", id = "cancel" }, Button { "Delete" } } }
@@ -503,7 +504,8 @@ Elements that stack their children top to bottom (`ApplicationWindow`, `Window`,
 | `cull` | bool | `true` | *Raw.* `false` renders every child, also those out of view. By default a child out of view whose size is known is skipped and only its size is laid out (its bindings don't run); positions and the scroll range are the same either way. See [Culling](architecture.md#culling); `ui.setCulling(false)` turns it off everywhere. |
 
 Non-visual children are rendered in place and don't count for the spacing. Children that hold the item being edited
-or dragged, the keyboard focus, an open popup or a non-visual element (a `Dialog`, a `Timer`) are never culled.
+or dragged, the keyboard focus, an open popup or a non-visual element (a `Dialog`, a `Timer`) are never culled. A
+[`Shortcut`](#shortcut) is the exception: it goes with what holds it, and isn't active while that is culled.
 
 **Long lists belong in a `ListView`.** Culling skips the rendering of a child out of view, not the visit: a stack
 still reads each child's `visible` and lays out its cached size, every frame, so a `Column` (or a `Repeater` in
@@ -577,12 +579,15 @@ These elements take a positional string as their `text` (their default property)
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
+| `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }`, or a list of them: `Shortcut { { "UpArrow", "K" }, onActivated = up }` |
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
 `RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
 
-Other elements ignore a positional string. Tables in the array part are always children. A `nil` among them (`cond
+Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
+table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
+a property that takes no table it is reported (`Text { { "a" } }`: a text is expected). A `nil` among them (`cond
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
 with more holes past its array part than children + 16 (`t[1000000] = X {}`) ends at that border instead.
@@ -756,7 +761,7 @@ return ApplicationWindow {
   error overlay, and an `IMLUI_EXIT_AFTER_FRAMES` run doesn't fail over it. The `layout` prop is the app's own code:
   its errors are reported.
 
-**Methods for the keyboard**, to call from a [`shortcut()`](lua-api.md#shortcutkeys-fn---stop): imlui binds no keys to
+**Methods for the keyboard**, to call from a [`Shortcut`](#shortcut): imlui binds no keys to
 them ([an example](terminal.md#docking)). Each works on the area that has the keyboard focus, or had it last, and
 returns whether it did anything.
 
@@ -1216,7 +1221,7 @@ back up first: the pull gives before the content scrolls), it goes back up and n
   **outermost** one with an `onRefresh` handler takes the pull, once every one of them is at its top. A view without
   a handler overscrolls as before.
 - **Touch only.** The mouse can't pull, nor can the wheel or a pen: on a desktop keep a refresh button (an
-  `IconButton { icon = "refresh" }` in the app bar) or a shortcut (`shortcut("F5", ...)`, `shortcut("Ctrl+R", ...)`)
+  `IconButton { icon = "refresh" }` in the app bar) or a [`Shortcut`](#shortcut) (`Shortcut { keys = { "F5", "Ctrl+R" }, onActivated = reload }`)
   that does the same thing, setting `refreshing = true` too if you want the indicator to show.
 - **`ListView`** takes the same props.
 
@@ -1244,7 +1249,7 @@ and of nested zoomable views the inner one zooms. **Ctrl + mouse wheel** over th
 by 1.2 per notch (wheel up zooms in; a high-resolution wheel's or a touchpad's fraction of a notch zooms by that power
 of 1.2), and the content under the mouse stays under it. The innermost zoomable view under the mouse takes it, and
 while Ctrl is held the wheel scrolls neither it nor the views around it (ImGui never scrolls with Ctrl held); the
-app's own [`shortcut("Ctrl+WheelUp", ...)`](lua-api.md#shortcutkeys-fn---stop) doesn't fire then, only over a view
+app's own [`Shortcut { "Ctrl+WheelUp" }`](#shortcut) doesn't fire then, only over a view
 that isn't zoomable; Ctrl + Alt (AltGr) + wheel doesn't zoom a view. The view
 doesn't scale its content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
 
@@ -1848,6 +1853,72 @@ ApplicationWindow { menuBar = MenuBar {
 }, ... }
 ```
 
+
+### KeyHints
+
+A line of the keys that work now and what they do: ` ↑↓ move  Space stage  ? help  Ctrl+Q quit`. It goes anywhere
+an element goes: a status line at the bottom, a top bar, a dialog's footer, a side panel. Part of the `keyhints`
+[feature](getting-started.md#optional-features): a program has it when its build names `FEATURES keyhints`; elsewhere
+`KeyHints` raises "the keyhints feature isn't linked". Each skin draws it with its key hints look
+([Feature looks](extending.md#feature-looks)): in a terminal each key in the accent color with a space at each side,
+then its text in a quieter one; in Material and Fluent each key a small outlined keycap, then the text in the small
+body type; under a skin with no look of its own the neutral one, from the skin's colors and tokens.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"horizontal"`: one line, never wrapped. `"vertical"`: one hint per row, the keys in a column, then the Shortcut's `description` (else its `hint`). |
+| `layer` | `"top"` \| `"own"` | `"top"` | `"top"`: the [`Shortcut`](#shortcut)s of the top layer of keys, wherever the `KeyHints` is (a status line under an open `Dialog` shows the dialog's keys), and those with `scope = "app"`: what `ui.shortcuts()` lists. `"own"`: those of the layer it renders in (a dialog's footer shows the dialog's, a status line the window's), as `ui.shortcuts(self)` lists them. |
+| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", run = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
+| `width`, `height` | size | horizontal: fill, one line; vertical: natural | *Raw.* Horizontal: the width it is given, and a line as tall as a hint (32dp in Material, 24dp in Fluent, one row in a terminal); a taller `height` has the line in its middle. Vertical: as wide as its widest row and a row per hint. |
+
+**What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
+tree order. Neighbours (after that order) with the same `hint` join their keys: `↑` "move" and `↓` "move" are
+`↑↓ move` (one-character keys side by side, longer ones with a `/` between). A Shortcut with several chords shows its
+first, or its `keyLabel` when it has one. Each key is labelled as the user presses it where the app runs, as
+[`keyLabel()` and `keyParts()`](lua-api.md#keylabelkeys---string-keypartskeys---list) label it.
+
+**What fits.** In a line, the hints in that order, each one that still fits the width; one that doesn't is skipped, and
+a later, shorter one may still fit (so put the keys that must show at a higher `priority`). In a vertical list, as many
+rows as the height has, in the same order; a row whose keys are wider than the list is skipped, a text that doesn't fit
+is cut with an ellipsis.
+
+**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, a `model` entry's `run`.
+A hint-only Shortcut's hint (or a `model` entry without `run`) presses its key, so imlui and the controls handle it as
+the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A hovered hint shows the
+skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
+`enabled = false` they show and take no click. While a modal `Dialog` is up, what is behind it takes no click either:
+a hint line there shows the dialog's keys, and one in the dialog's footer can be clicked. Each hint is a
+[part](ui-tests.md) of the element named by its hint text, for UI tests: `t:click({ type = "KeyHints", part = "quit"
+})`.
+
+A status line, a dialog's footer and a side panel:
+
+```lua
+ApplicationWindow {
+    Column { height = "fill",
+        Shortcut { "Ctrl+Q", hint = "quit", priority = 10, onActivated = quit },
+        Shortcut { "Shift+Slash", hint = "help", onActivated = function() s.help = true end },
+        Shortcut { "UpArrow", hint = "move", onActivated = up },
+        Shortcut { "DownArrow", hint = "move", onActivated = down },
+        Content { height = "fill" },
+        KeyHints {},                                -- Ctrl+Q quit  ? help  ↑↓ move
+    },
+    Dialog { title = "Rename", open = bind(s, "renaming"),
+        Shortcut { "Ctrl+Enter", hint = "rename", onActivated = rename },
+        Shortcut { "Escape", hint = "cancel" },      -- hint-only: clicking it presses Escape
+        TextField { text = bind(s, "name") },
+        KeyHints { layer = "own" },                 -- the dialog's keys, clickable
+    },
+}
+
+Row {
+    Editor { width = "fill" },
+    KeyHints { orientation = "vertical", width = 220 }, -- a row per key, its description when it has one
+}
+
+KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", run = save } } }
+```
+
 ---
 
 ## Text and decoration
@@ -2335,7 +2406,7 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
 (single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
-began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---stop) doesn't see it),
+began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
 `onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
 `"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
@@ -2348,7 +2419,7 @@ as it is typed. Setting the text it already has changes nothing.
 TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
             onArrowPressed = function(_, direction) moveSelection(direction) end,
             onAccepted = function() open(s.selected) end }
-shortcut("Ctrl+F", function() search:focus() end)
+Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
 TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
@@ -3028,6 +3099,89 @@ Timer { interval = 3000, ["repeat"] = false, running = bind(s, "toast"), onTrigg
 
 For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#timers-and-frames).
 
+### Shortcut
+
+A keyboard shortcut: `onActivated` runs when its key chord is pressed. Unlike a `Timer`, it is **active only while
+it renders**: a `Shortcut` in a closed `Dialog`, on a page a `Loader` or `If` doesn't show, under a `visible = false`
+parent or in a row culled out of view doesn't fire. Put it where it applies: in the dialog, the page or the panel
+whose key it is; an app-wide key goes at the top of the tree with `scope = "app"`. It is the only way to bind a key:
+imlui binds no app keys of its own (apart from the dev reload hotkeys and [Back](lua-api.md#onbackfn---stop)), an app
+picks its own. (It replaced the `shortcut(keys, fn)` function, which was removed.)
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `keys` | string \| string[] | `""` | The positional value: `Shortcut { "F5" }` or `Shortcut { { "UpArrow", "K" } }`, as `keys = "F5"` or `keys = { "UpArrow", "K" }` (given both ways, `keys` wins). A key chord (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: see **Keys** below), or a list of them, any of which fires it; the first is the one hints show. A chord it can't read is reported as a script error naming it (`Shortcut.keys: 'Ctrl+Nope': unknown key 'Nope'`), and left out; a value that is neither a string nor a list is reported too. |
+| `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
+| `hint` | string | — | A short text for a hint line (a [`KeyHints`](#keyhints)). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
+| `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |
+| `keyLabel` | string | `""` | How hints show the key, instead of the chord as written (`"⌘S"`, `"Enter"`). |
+| `description` | string | `""` | A longer text, for help screens. |
+
+`enabled = false` (the [common prop](#common-props), its own or a container's) makes it inactive: it doesn't fire,
+leaves its key to another `Shortcut` on the same chord, and isn't listed by `ui.shortcuts()`. A `Shortcut` without
+`onActivated` is **hint-only**: it describes a key that imlui or a control handles itself
+(`Shortcut { "Escape", hint = "close" }` in a `Dialog`, which closes on Escape anyway) and never takes the key.
+
+**Signals:** `onActivated(self)`.
+
+**Keys.** A chord is modifiers `Ctrl` (or `Control`), `Shift`, `Alt` and `Super` (or `Cmd`, `Win`), and one key by its
+ImGui name (`A`, `F11`, `Escape`, `Enter`, `Space`, `Delete`, `Equal`, `Slash`, `LeftArrow`, ...), joined by `+`, in
+any case and spacing. In a terminal a character typed with Shift is named as on a US keyboard (`"Shift+Slash"` is `?`,
+see [Keys and the mouse](terminal.md#keys-and-the-mouse)); [`keyLabel()`](lua-api.md#keylabelkeys---string-keypartskeys---list)
+shows a chord as the user presses it.
+
+- **The mouse wheel**: `"Ctrl+WheelUp"` and `"Ctrl+WheelDown"` (other modifiers may join Ctrl) fire once per notch; a
+  touchpad's fractions of a notch add up. The wheel needs Ctrl, as without it it scrolls: `"WheelUp"` is an error. A
+  zoomable [`ScrollView`](#scrollview) or `ListView` under the mouse takes the wheel first, and the `Shortcut` doesn't
+  fire then.
+- **`"AppBack"`** is Android's Back or a keyboard's Browser Back key: a `Shortcut` on it that fires takes the
+  press before imlui's own handling of Back (a `Dialog` or a menu doesn't close, the app's `onBack` handlers don't
+  run, Android doesn't minimize). Prefer [`onBack`](lua-api.md#onbackfn---stop), which runs only when nothing in the UI
+  took the press.
+
+**Layers.** The content of each OS window is a layer. Each open modal surface is a layer over it: a `Dialog`, a
+`BottomSheet`, a `ModalNavigationDrawer`, imlui's own dialogs (the file picker); nested ones stack. An open menu,
+`ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
+rendered inside the menu belong to it. A `Shortcut` belongs to the layer it renders in. Only the top layer's
+`Shortcut`s fire, plus those with `scope = "app"` from any layer that rendered; only the OS window with the keyboard
+focus counts (a `Window` dragged out of the app window is a window of its own).
+
+**A key goes to what was on screen when it was pressed.** A press is matched at the start of the next frame, where
+`onFrame` callbacks run, before the tree renders, against the `Shortcut`s that rendered on the frame before and its top
+layer. So the action runs before the frame renders, as an `onFrame` callback would: a search field it shows and
+focuses takes what is typed from the frame after. The Escape that closes a menu doesn't also fire the window's Escape
+(the menu was on top). And a `Dialog` a script opened (`s.open = true`) that hasn't shown yet doesn't take keys yet:
+a key pressed before its first frame goes to the `Shortcut`s behind it, as they were what the user saw. An action that
+must not run then checks in its `onActivated` (`if s.open then return end`): `enabled` is read as the `Shortcut`
+renders, so it takes effect from the frame after too.
+
+**Who wins a press.** One press runs one `Shortcut`. Of the enabled ones with `onActivated` on its chord, a top-layer
+one beats an app-scope one; among those, the one inside the container that holds the keyboard focus wins (the one
+nearer the focused control: inside more of its containers), then the first in tree order. While a text field is
+typed in, a key that types a character (a letter, a digit, punctuation, Space or the keypad's, alone or with Shift)
+types instead of firing; the others still fire (PageDown, F5, Ctrl+S), unless the field uses them itself (its Home,
+End and arrows), and Escape ends the typing first: the field's [`onCanceled`](#textfield--textarea) tells, and the `Shortcut` fires for the next one. A
+chord fires once per press, on the frame the key goes down, not on key repeat, and its modifiers must match exactly
+(`"Ctrl+S"` doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it: a key is routed
+as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a text field keeps its Ctrl+A, Ctrl+C and the like.
+
+[`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
+that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
+in `onActivated` is reported like any handler's.
+
+```lua
+Column {
+    Shortcut { "Ctrl+S", hint = "Save", onActivated = save },
+    Shortcut { keys = { "F11", "Alt+Enter" }, scope = "app", hint = "Full screen", onActivated = toggleFullscreen },
+    Shortcut { "Ctrl+F", hint = "Find", enabled = function() return s.hasDocument end, onActivated = openFind },
+    Dialog { title = "Rename", open = bind(s, "renaming"),
+        Shortcut { "Ctrl+Enter", hint = "Rename", onActivated = rename }, -- only while the dialog is up
+        Shortcut { "Escape", hint = "Cancel" },                           -- hint-only: the Dialog closes itself
+        TextField { text = bind(s, "name") },
+    },
+}
+```
+
 ---
 
 ## At a glance
@@ -3067,6 +3221,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
+| `Shortcut` | `onActivated(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
@@ -3086,7 +3241,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 ### Non-visual elements
 
 `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`,
-`Timer`.
+`Timer`, `Shortcut`.
 
 ## Custom elements
 

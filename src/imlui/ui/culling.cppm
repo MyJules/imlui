@@ -68,6 +68,9 @@ struct Watch {
 [[nodiscard]] bool held(const Watch& before);
 /// A non-visual element rendered (the Renderer calls it): its ancestors are pinned.
 void noteNonVisual();
+/// The non-visual element rendering now goes with what holds it (a Shortcut, active only while it renders): takes back
+/// its noteNonVisual(), so its ancestors aren't pinned for it and a row out of view that holds it is culled.
+void forgoNonVisual();
 
 /// Remembers that the child `id` must not be culled on this frame and the next.
 void pin(ImGuiID id);
@@ -190,6 +193,8 @@ bool held(const Watch& before) {
 }
 
 void noteNonVisual() { ++nonVisualCount; }
+
+void forgoNonVisual() { --nonVisualCount; }
 
 void pin(ImGuiID id) {
     auto& frames = pinFrames();

@@ -1,9 +1,10 @@
 -- An app that asks for files: imlui's own picker in a terminal, where the system has no dialog. A button for each kind, and
 -- one in a Dialog of the app's. `s.answer` is what the last one gave. Its BottomSheet and its drawer are also what
 -- sheet_test.lua uses with the keys.
--- `s.folder`: where the buttons' dialogs open.
+-- `s.folder`: where the buttons' dialogs open. `s.listen`: keys a test listens for, each { key, scope }; `s.heard`:
+-- those that came, each followed by a space.
 s = state { answer = "nothing yet", folder = nil, export = false, sheet = false, drawer = false, where = "",
-            chosen = 0 }
+            chosen = 0, listen = {}, heard = "" }
 
 images = { name = "Images", extensions = { "png", "jpg" } }
 archives = { name = "Archives", extensions = { "tar.gz" } }
@@ -19,10 +20,14 @@ function ask(pick, options)
     end, function(message) s.answer = "failed: " .. tostring(message) end)
 end
 
-shortcut("Ctrl+Q", closeWindow)
-
 return ApplicationWindow {
     title = "Files", padding = 16, spacing = 16,
+    Shortcut { "Ctrl+Q", onActivated = closeWindow },
+    Repeater { model = function() return s.listen end, delegate = function(listened)
+        return Shortcut { listened.key, scope = listened.scope, onActivated = function()
+            s.heard = s.heard .. listened.key .. " "
+        end }
+    end },
     Text { "Files", style = "titleLarge" },
     Row {
         spacing = 8,

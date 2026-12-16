@@ -219,6 +219,21 @@ function ui.openAppSettings(name)
     return opened
 end
 
+-- Key chords as the user presses them where the app runs, for hint lines and help screens. Raise at the caller's line
+-- for a chord they can't read.
+--- keyLabel(keys) -> string: "Ctrl+S", "?" for "Shift+Slash"; "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac.
+function ui.keyLabel(keys)
+    local ok, label = pcall(native.keyLabel, keys)
+    if not ok then error(label, 2) end
+    return label
+end
+--- keyParts(keys) -> { "Ctrl", "S" }: keyLabel()'s keys apart, one keycap each.
+function ui.keyParts(keys)
+    local ok, parts = pcall(native.keyParts, keys)
+    if not ok then error(parts, 2) end
+    return parts
+end
+
 -- The clipboard, text only.
 ui.clipboardText = native.clipboardText       -- clipboardText() -> its text, "" when it has none
 ui.hasClipboardText = native.hasClipboardText -- hasClipboardText() -> bool, without reading it: a binding may ask
@@ -238,8 +253,9 @@ ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", andr
 ui.platform = native.platform and native.platform() or "unknown"
 
 -- Whether the app runs in a terminal, not in a window: one made for both lays itself out for the one it is in. A plain
--- field, like ui.platform.
-ui.inTerminal = native.backend == "tui"
+-- field, like ui.platform. It starts as what the host's renderer says (native.inTerminal()), which keyLabel() and the
+-- key hints follow too (false for a stub native without it: tests' own).
+ui.inTerminal = native.inTerminal ~= nil and native.inTerminal() or false
 
 -- The program's arguments, as strings (UTF-8), but imlui's own (the script's path, --lua-defs, --screenshot...); each
 -- one after `--` is the script's. Empty for a shipped app started without any, on a phone and in a browser. A plain

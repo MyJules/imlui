@@ -377,7 +377,7 @@ export using ::ImGuiMod_Ctrl;
 export using ::ImGuiMod_Shift;
 export using ::ImGuiMod_Alt;
 export using ::ImGuiMod_Super;
-export using ::ImGuiMod_Mask_; // a chord's modifier bits (isKeyChord, imlui.input.key_chord)
+export using ::ImGuiMod_Mask_; // a chord's modifier bits (imlui.input.key_chord)
 export using ::ImGuiKeyChord; // the memory overlay's hotkey (imlui.diag.memory_overlay)
 export using ::ImGuiKey_M;
 export using ::ImGuiKey_F9;
@@ -704,12 +704,14 @@ using ImGui::SetNavWindow;              // internal: a focus request no control 
 using ImGui::GetTopMostPopupModal;      // internal
 using ImGui::IsWindowWithinBeginStackOf; // internal
 using ImGui::IsWindowChildOf;            // internal
+using ImGui::FindWindowDisplayIndex;     // internal: the front-most modal surface (imlui.runtime.key_layers)
 using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;
 using ImGui::IsKeyPressed;
 using ImGui::IsKeyChordPressed;
 using ImGui::Shortcut;
+using ImGui::SetShortcutRouting;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
 using ImGui::RenderTextClipped;

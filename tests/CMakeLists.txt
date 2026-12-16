@@ -47,7 +47,8 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
-imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking)
+imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
+                   keyhints)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -254,7 +255,7 @@ endif()
 imlui_add_skin_tests(imlui_skin_tests SKINS material fluent flat plain
                      DESIGNS designs/ocean.lua designs/high_contrast.lua designs/fluent_high_contrast.lua
                      designs/compact_type.lua
-                     FEATURES charts calendar colorpicker table docking)
+                     FEATURES charts calendar colorpicker table docking keyhints)
 get_property(declared_skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
 get_target_property(tested_skins imlui_skin_tests IMLUI_SKINS)
 foreach(skin IN LISTS declared_skins)
@@ -345,6 +346,9 @@ imlui_add_feature_tests(imlui_feature_table_tests FEATURE table SKINS material f
 imlui_add_feature_tests(imlui_feature_docking_tests FEATURE docking SKINS material fluent REQUIRE_OWN
                         SOURCES features/docking/docking_test.cpp features/docking/dock_chrome_test.cpp
                                 features/docking/looks_test.cpp LINKS imlui_test_support)
+# The key hints (KeyHints, its looks): the same, the hints' order, merging, fitting, layers and clicks in its own program.
+imlui_add_feature_tests(imlui_feature_keyhints_tests FEATURE keyhints SKINS material fluent REQUIRE_OWN
+                        SOURCES features/keyhints/keyhints_test.cpp LINKS imlui_test_support)
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -405,9 +409,10 @@ if(NOT EMSCRIPTEN)
     set(feature_patterns_colorpicker "@colorpicker@" "11colorpicker" "colorpicker::")
     set(feature_patterns_table "@table@imlui@" "5imlui5table" "imlui::table::")
     set(feature_patterns_docking "@docking@imlui@" "5imlui7docking" "imlui::docking::")
+    set(feature_patterns_keyhints "@keyhints@imlui@" "5imlui8keyhints" "imlui::keyhints::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
-    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking)
+    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -456,7 +461,8 @@ endif()
 add_executable(imlui_smoke_host smoke_host/main.cpp)
 target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
-imlui_set_features(imlui_smoke_host notifications charts filedialogs markdown calendar colorpicker table docking)
+imlui_set_features(imlui_smoke_host notifications charts filedialogs markdown calendar colorpicker table docking
+                   keyhints)
 imlui_set_skins(imlui_smoke_host material fluent)
 if(WIN32)
     target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
@@ -468,7 +474,8 @@ imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tes
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
-                   imlui_feature_table_tests imlui_feature_docking_tests imlui_audio_wav_only_tests
+                   imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
+                   imlui_audio_wav_only_tests
                    imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
@@ -594,7 +601,7 @@ imlui_add_lua_definitions(imlui_smoke_host)
 add_test(NAME lua_definitions.imlui_smoke_host
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_smoke_host>
                  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions
-                 -DFEATURES=notifications,charts,filedialogs,calendar,colorpicker,table,docking
+                 -DFEATURES=notifications,charts,filedialogs,calendar,colorpicker,table,docking,keyhints
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 

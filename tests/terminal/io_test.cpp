@@ -692,10 +692,12 @@ TEST_F(SendToImGui, ClickTypeAndEdit) {
 TEST_F(SendToImGui, ABurstIsTypedKeyByKey) {
     ASSERT_EQ(m_frame.run(R"(
         keys = ""
-        shortcut("J", function() keys = keys .. "j" end)
-        shortcut("Shift+G", function() keys = keys .. "G" end)
-        shortcut("Enter", function() keys = keys .. "!" end)
-        shortcut("Slash", function() ui.ids.name:focus() end)
+        root = Column { root,
+            Shortcut { "J", onActivated = function() keys = keys .. "j" end },
+            Shortcut { "Shift+G", onActivated = function() keys = keys .. "G" end },
+            Shortcut { "Enter", onActivated = function() keys = keys .. "!" end },
+            Shortcut { "Slash", onActivated = function() ui.ids.name:focus() end },
+        }
     )"),
               "");
     settle(); // a shortcut works from the next frame on
@@ -714,8 +716,43 @@ TEST_F(SendToImGui, ABurstIsTypedKeyByKey) {
     EXPECT_EQ(m_frame.run("expect('cjÃ© xjjæ¼¢?JJ', s.name); expect('jjjGj!jj', keys)"), "");
 }
 
+// Shortcut elements take the terminal's keys (`?` is Shift+Slash), only the top layer's, and not a plain key typed into
+// a field.
+TEST_F(SendToImGui, ShortcutElementsTakeTheKeys) {
+    ASSERT_EQ(m_frame.run(R"(
+        keys = ""
+        d = state { open = false }
+        root = Column {
+            TextField { label = "Name", text = bind(s, "name"), width = 320 },
+            Shortcut { "J", onActivated = function() keys = keys .. "j" end },
+            Shortcut { "Shift+Slash", onActivated = function() d.open = true end },
+            Dialog { title = "Help", open = bind(d, "open"),
+                     Shortcut { "J", onActivated = function() keys = keys .. "J" end } },
+        }
+    )"),
+              "");
+    settle();
+    send("jj");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jj', keys)"), "");
+    send("?");
+    settle();
+    EXPECT_EQ(m_frame.run("expect(true, d.open)"), "");
+    send("j");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjJ', keys)"), ""); // the dialog's, not the window's
+    ASSERT_EQ(m_frame.run("d.open = false"), "");
+    settle();
+    clickField();
+    send("j");
+    settle();
+    EXPECT_EQ(m_frame.run("expect('jjJ', keys); expect('j', s.name)"), "");
+}
+
 TEST_F(SendToImGui, APasteIsNoKeys) {
-    ASSERT_EQ(m_frame.run(R"(keys = 0; shortcut("J", function() keys = keys + 1 end))"), "");
+    ASSERT_EQ(m_frame.run(R"(keys = 0
+        root = Column { root, Shortcut { "J", onActivated = function() keys = keys + 1 end } })"),
+              "");
     send("\x1b[200~j\x1b[201~\x1b[200~jjj\x1b[201~");
     EXPECT_EQ(settle(), "");
     // Without the brackets: more at once than anyone types.
@@ -879,9 +916,11 @@ private:
 TEST(ScreenInAConsole, CtrlCIsTheAppsKeyWhereItWantsIt) {
     const ScriptFile script{R"(
         local s = state { copied = false }
-        shortcut("Ctrl+C", function() s.copied = true end)
-        shortcut("Ctrl+X", closeWindow)
-        return ApplicationWindow { Text { text = function() return s.copied and "TAKEN" or "ready" end } })"};
+        return ApplicationWindow {
+            Shortcut { "Ctrl+C", onActivated = function() s.copied = true end },
+            Shortcut { "Ctrl+X", onActivated = closeWindow },
+            Text { text = function() return s.copied and "TAKEN" or "ready" end },
+        })"};
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
     console.type("\x03");
@@ -897,9 +936,11 @@ TEST(ScreenInAConsole, TheAppDoesntZoom) {
     const ScriptFile script{R"(
         local s = state { shown = "ready" }
         setZoom(2)
-        shortcut("Ctrl+WheelUp", function() zoomBy(1) end)
-        shortcut("Ctrl+X", function() s.shown = "ZOOM" .. math.floor(zoom() * 100) .. "%" end)
-        return ApplicationWindow { Text { text = bind(s, "shown") } })"};
+        return ApplicationWindow {
+            Shortcut { "Ctrl+WheelUp", onActivated = function() zoomBy(1) end },
+            Shortcut { "Ctrl+X", onActivated = function() s.shown = "ZOOM" .. math.floor(zoom() * 100) .. "%" end },
+            Text { text = bind(s, "shown") },
+        })"};
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
     console.type("\x1b[<80;5;5M"); // Ctrl + wheel
@@ -912,10 +953,10 @@ TEST(ScreenInAConsole, TheAppDoesntZoom) {
 TEST(ScreenInAConsole, AHeldKeysRepeatsDontPileUp) {
     const ScriptFile script{R"(
         local s = state { count = 0 }
-        shortcut("DownArrow", function() s.count = s.count + 1 end)
-        return ApplicationWindow { Text { text = function()
-            return s.count == 0 and "ready" or s.count == 100 and "HUNDRED" or "-"
-        end } })"};
+        return ApplicationWindow {
+            Shortcut { "DownArrow", onActivated = function() s.count = s.count + 1 end },
+            Text { text = function() return s.count == 0 and "ready" or s.count == 100 and "HUNDRED" or "-" end },
+        })"};
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("ready")) << testing::PrintToString(console.output());
     std::string held;
@@ -948,9 +989,11 @@ TEST(ScreenInAConsole, AReloadTakesTheFilePickerAway) {
     const std::string_view app = R"(
         local s = state {{ text = "before" }}
         {}
-        shortcut("Z", function() s.text = "TAKEN" end)
-        shortcut("Ctrl+X", closeWindow)
-        return ApplicationWindow {{ Text {{ text = function() return s.text end }} }})";
+        return ApplicationWindow {{
+            Shortcut {{ "Z", onActivated = function() s.text = "TAKEN" end }},
+            Shortcut {{ "Ctrl+X", onActivated = closeWindow }},
+            Text {{ text = function() return s.text end }},
+        }})";
     const ScriptFile script{std::vformat(app, std::make_format_args("pickFolder { title = 'Which one' }"))};
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("Which one")) << testing::PrintToString(console.output());
@@ -969,14 +1012,14 @@ TEST(ScreenInAConsole, TheAppEndsWithItsFilePickerOpen) {
     const ScriptFile script{""};
     script.write(std::format(R"(
         pickFile {{ folder = [[{}]] }}
-        shortcut("Ctrl+X", closeWindow)
-        return ApplicationWindow {{ Text {{ "app" }} }})",
+        return ApplicationWindow {{ Shortcut {{ "Ctrl+X", scope = "app", onActivated = closeWindow }},
+                                   Text {{ "app" }} }})",
                              script.folder()));
     test::PseudoConsole console{script.command(), 80, 24};
     ASSERT_TRUE(console.waitForOutput("Open a file")) << testing::PrintToString(console.output());
     ASSERT_TRUE(console.waitForOutput("main.lua"))
         << testing::PrintToString(console.output()); // read in the background
-    console.type("\x18");                            // Ctrl+X, the app's
+    console.type("\x18");                            // Ctrl+X, the app's: of scope "app"
     EXPECT_EQ(console.waitForExit(), 0u) << testing::PrintToString(console.output());
 }
 

@@ -861,13 +861,35 @@ function clearTimer(id) end
 ---@return fun() stop
 function onFrame(fn) end
 
----Calls `fn()` when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed, unless a focused window or an
----active item claims it (a text field keeps its Ctrl+A and plain keys while typing). "Ctrl+WheelUp" and
----"Ctrl+WheelDown" are the mouse wheel, once per notch. Returns a function that removes it.
+---A Shortcut element as `shortcuts()` lists it.
+---@class ShortcutInfo
+---@field keys string[] The chords as written; the first is the one to show.
+---@field hint string? The `hint` prop; nil when unset, "" or false.
+---@field keyLabel string? The `keyLabel` prop; nil when "".
+---@field description string? The `description` prop; nil when "".
+---@field priority number
+---@field scope "layer"|"app"
+---@field hintOnly boolean True for one without `onActivated`: it takes no key.
+---@field element Shortcut
+---@field run fun()? Calls its `onActivated`; nil for a hint-only one.
+
+---The Shortcut elements of the last frame rendered, in tree order. Without `element`: those that would fire now
+---(enabled, in the top layer of keys or with scope = "app"), hint-only ones too. With an element: the enabled ones of
+---the layer it renders in (empty until it rendered once after the first call).
+---@param element? table
+---@return ShortcutInfo[]
+function shortcuts(element) end
+---The key chord `keys` (written as for a `Shortcut`) as the user presses it where the app runs: "Ctrl+S", "?" for
+---"Shift+Slash" (in a window the keyboard layout's character), "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac. A
+---chord it can't read is an error.
 ---@param keys string
----@param fn fun()
----@return fun() stop
-function shortcut(keys, fn) end
+---@return string
+function keyLabel(keys) end
+
+---keyLabel()'s keys apart, modifiers first, one keycap each: { "Ctrl", "Shift", "S" }, { "?" }, { "⌘", "S" }.
+---@param keys string
+---@return string[]
+function keyParts(keys) end
 
 ---Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
 ---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
@@ -1222,9 +1244,10 @@ function culling() end
 ---@field toggleFullscreen fun()
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
----@field keyChord fun(keys: string): integer, integer? Backs `shortcut()`: the chord, or an error; for the wheel its modifiers and 1 (up) or -1 (down).
----@field wheelNotches fun(modifiers: integer): integer Backs `shortcut()`: the notches the wheel turned with `modifiers` held, up positive.
----@field shortcutPressed fun(chord: integer, noPlain?: boolean): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut; an error for anything but a chord from `keyChord` (or one modifier alone).
+---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
+---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
+---@field shortcuts fun(element?: table): table[] Backs `shortcuts()`: the Shortcut elements of the last frame, without `run`.
+---@field runShortcut fun(element: table): boolean Backs `shortcuts()`' `run`: calls the element's `onActivated`; false when it is gone.
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
@@ -1255,7 +1278,8 @@ function culling() end
 ---@field features fun(): string[], table<string, true> Backs `features()`: the linked features' names (and those with a Lua part).
 ---@field featureNames fun(): table<string, string> Every feature declared in the build (imlui_feature's NAMES, linked or not): its Lua names, each to its feature's name. The prelude's stubs for the unlinked ones.
 ---@field args string[] The program's arguments for scripts (backs `ui.args`).
----@field backend "gui"|"tui" What the app is shown in (backs `ui.inTerminal`).
+---@field backend "gui"|"tui" What the app is shown in: the backend's name.
+---@field inTerminal fun(): boolean Whether the host's renderer shows the app in a terminal's characters (backs `ui.inTerminal`; `keyLabel()` and the key hints follow it too).
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
@@ -1338,7 +1362,9 @@ ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
-ui.shortcut = shortcut
+ui.shortcuts = shortcuts
+ui.keyLabel = keyLabel
+ui.keyParts = keyParts
 ui.onQuit = onQuit
 ui.onBack = onBack
 ui.onBackground = onBackground

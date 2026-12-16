@@ -57,7 +57,7 @@ void tickElements(lua::State* state, double now) {
         Element* e = Element::findTicking(id);
         if (!e || e->luaState() != main) continue;
         const int top = lua::gettop(state);
-        if (!e->pushSelf()) continue; // the element table is being collected
+        if (!e->pushSelf(state)) continue; // the element table is being collected
         // The table is on the stack now, so the element can't be collected while it syncs and ticks.
         Box* b = selfBox(state, top + 1);
         if (b && b->element == e) {
@@ -141,7 +141,7 @@ int libTicking(lua::State* state) {
     lua::Integer n = 0;
     for (const std::uint64_t id : scratch) {
         const Element* e = Element::findTicking(id);
-        if (!e || e->luaState() != main || !e->pushSelf()) continue;
+        if (!e || e->luaState() != main || !e->pushSelf(state)) continue;
         lua::rawseti(state, 1, ++n);
     }
     for (lua::Integer i = n + 1; lua::rawgeti(state, 1, i) != lua::Type::Nil; ++i) {

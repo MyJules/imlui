@@ -29,6 +29,8 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_EQ(resolveLook("charts", "material").source, LookSource::Neutral);
     EXPECT_EQ(linkedFeature("table"), nullptr);
     EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);
+    EXPECT_EQ(linkedFeature("keyhints"), nullptr);
+    EXPECT_EQ(resolveLook("keyhints", "material").source, LookSource::Neutral);
 }
 
 // Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,
@@ -97,16 +99,16 @@ TEST(CoreOnlyTest, ChartsAreNotLinked) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The pickers aren't types, and each name is an error naming its feature; dateLocale() and the date model it sets are
-// the core's, so a script that sets the app's date format works without them.
+// The pickers and KeyHints aren't types, and each name is an error naming its feature; dateLocale() and the date model
+// it sets are the core's, so a script that sets the app's date format works without them.
 TEST(CoreOnlyTest, PickersAreNotLinked) {
     imlui::testing::HeadlessFrame h{{.builtins = true}};
     luaui::clearErrors();
-    for (const char* type : {"DatePicker", "Calendar", "TimePicker", "ColorPicker"})
+    for (const char* type : {"DatePicker", "Calendar", "TimePicker", "ColorPicker", "KeyHints"})
         EXPECT_FALSE(std::ranges::contains(h.types().typeNames(), std::string{type})) << type;
     EXPECT_EQ(h.run(R"(
         for name, feature in pairs { DatePicker = "calendar", Calendar = "calendar", TimePicker = "calendar",
-                                     ColorPicker = "colorpicker" } do
+                                     ColorPicker = "colorpicker", KeyHints = "keyhints" } do
             local ok, err = pcall(function() return _ENV[name] {} end)
             assert(not ok, name .. " didn't raise")
             assert(err:find(name .. ": the " .. feature .. " feature isn't linked in this program", 1, true), err)
@@ -313,8 +315,8 @@ TEST(CoreOnlyTest, AnAppsOwnTypeKeepsAFeaturesName) {
 // its Lua names declared, deprecated, with the FEATURES line (unlinked_features.lua). A name the app registers itself
 // (imlui-audio's `audio` singleton) is the app's, declared by types.lua, not here.
 TEST(CoreOnlyTest, TheEditorDefinitionsListTheFeaturesToAdd) {
-    const std::array<std::string_view, 9> own{"notifications", "charts", "audio",       "filedialogs", "markdown",
-                                              "calendar",      "table",  "colorpicker", "docking"};
+    const std::array<std::string_view, 10> own{"notifications", "charts", "audio",       "filedialogs", "markdown",
+                                               "calendar",      "table",  "colorpicker", "docking",     "keyhints"};
     for (const std::string_view name : own) {
         const auto f = std::ranges::find(declaredFeatures(), name, &DeclaredFeature::name);
         ASSERT_NE(f, declaredFeatures().end()) << name;
