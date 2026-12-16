@@ -386,11 +386,11 @@ ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on ever
 ```
 
 - **What is kept.** A `ScrollView`'s scroll position, a `ListView`'s (its first item in view and how far past it the
-  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state and a
-  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other built-in
-  elements keep nothing (an app's C++ element that implements `saveUiState` keeps its state with
-  `keepUiState = true`), and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
-  `persist`.
+  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state (written back
+  to `expanded`) and a `TabBar`'s selected tab (written back to `currentIndex`), each written back as the user's
+  change is, with its change signal. Nothing else: other built-in elements keep nothing (an app's C++ element that
+  implements `saveUiState` keeps its state with `keepUiState = true`), and docked `Window`s keep their places through
+  their `DockSpace`'s own `layout` and `persist`.
 - **An `id` is needed.** Without one the element starts fresh: there's nothing to match it by. `keepUiState = false`
   opts an element out; the prop is read when the element is built.
 - **Matching.** The new element takes the state of the old one with the same `id` in the same place: the same

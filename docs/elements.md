@@ -1494,7 +1494,9 @@ feature isn't linked".
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
-| `expanded` | bool | `false` | Open when the node first appears. ImGui keeps the open state afterwards; it isn't written back. |
+| `expanded` | bool | `false` | **two-way.** Open state; `onExpandedChanged(self, expanded)` when the user opens or closes it. |
+
+**Two-way:** `expanded`.
 
 ---
 
@@ -3188,7 +3190,7 @@ Column {
 |---|---|
 | `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
 | `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
-| `Section` / `Expander` | `expanded` |
+| `Section` / `Expander`, `TreeNode` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
 | `Slider`, `SpinBox` | `value` |
 | `TextField`, `TextArea` | `text` |

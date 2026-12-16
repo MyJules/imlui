@@ -103,7 +103,7 @@ TEST_F(ReloadUiStateTest, ElementsWithoutAUiStateDontRegisterByDefault) {
 
 TEST_F(ReloadUiStateTest, ATreeNodeKeepsItsOpenState) {
     // Opened by its first script's `expanded`, it stays open under a script whose `expanded` is false: the open state
-    // is the user's (ImGui's), which `expanded` only starts.
+    // it had is written back to `expanded`, as a toggle by the user is.
     const auto script = [](bool expanded, bool keep) {
         return std::format("t = TreeNode {{ 'Files', expanded = {}, {} Text {{ 'a' }} }}\nroot = Column {{ t }}",
                            expanded, keep ? "id = 't', keepUiState = true," : "");

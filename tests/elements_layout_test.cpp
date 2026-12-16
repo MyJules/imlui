@@ -1624,6 +1624,32 @@ TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// `expanded` is two-way: a click writes it back (onExpandedChanged), and a write by the script opens or closes the node.
+TEST_F(LayoutTest, TreeNodeTogglesTwoWay) {
+    run(R"(
+        s = state { open = false }
+        seen = nil
+        a = Probe {}
+        root = TreeNode { "Files", expanded = bind(s, "open"), onExpandedChanged = function(_, v) seen = v end, a })");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(probe("a").renders(), 0);
+    const ImVec2 origin = ImGui::GetStyle().WindowPadding;
+    click("root", origin.x + 10.0f, origin.y + 8.0f);
+    check("s.open == true");
+    check("seen == true");
+    m_h.renderFrame("root");
+    EXPECT_GT(probe("a").renders(), 0);
+
+    run("s.open = false");
+    const int renders = probe("a").renders();
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(probe("a").renders(), renders);
+    run("s.open = true");
+    m_h.renderFrame("root");
+    EXPECT_EQ(probe("a").renders(), renders + 1);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // It ends where its container does, not at the window's edge: what a Row has beside it stays in view.
 TEST_F(LayoutTest, TreeNodeKeepsToItsContainer) {
     run(R"(
