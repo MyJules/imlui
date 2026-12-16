@@ -253,8 +253,9 @@ ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", andr
 ui.platform = native.platform and native.platform() or "unknown"
 
 -- Whether the app runs in a terminal, not in a window: one made for both lays itself out for the one it is in. A plain
--- field, like ui.platform.
-ui.inTerminal = native.backend == "tui"
+-- field, like ui.platform. It starts as what the host's renderer says (native.inTerminal()), which keyLabel() and the
+-- key hints follow too (false for a stub native without it: tests' own).
+ui.inTerminal = native.inTerminal ~= nil and native.inTerminal() or false
 
 -- The program's arguments, as strings (UTF-8), but imlui's own (the script's path, --lua-defs, --screenshot...); each
 -- one after `--` is the script's. Empty for a shipped app started without any, on a phone and in a browser. A plain

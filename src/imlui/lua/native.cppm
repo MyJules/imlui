@@ -91,6 +91,10 @@ struct NativeHooks {
     std::vector<std::string> args;
     /// What the app is shown in (the backend's name: "gui", "tui"); `imlui.native` passes it on as `backend`.
     std::string backend = "gui";
+    /// Whether the app is shown in a terminal's characters: the host's Renderer's (RenderHost::characters()), the one
+    /// truth KeyHints and the elements read too. keyLabel() and keyParts() label keys for it, and `ui.inTerminal` is
+    /// what it says when the DSL loads (native.inTerminal()). Empty: a window.
+    std::function<bool()> characters;
     /// native.screenshot(path): saves the window's next presented frame as a PNG at `path` (UTF-8). Returns the
     /// request's id, for screenshotResult; empty: no window (the test harness).
     std::function<std::int64_t(std::filesystem::path)> screenshot;
@@ -121,6 +125,12 @@ NativeHooks& hostHooks(lua::State* state) {
     return *h;
 }
 
+/// Whether the app is shown in a terminal's characters (NativeHooks::characters).
+bool inCharacters(lua::State* state) {
+    const NativeHooks& hooks = hostHooks(state);
+    return hooks.characters && hooks.characters();
+}
+
 /// keyLabel(keys) and keyParts(keys)' chord read, or a script error naming `fn`; and the label options for where the app
 /// runs: the terminal backend or a window on this OS.
 std::pair<ShortcutInput, KeyLabelOptions> keyLabelArguments(lua::State* state, std::string_view fn) {
@@ -129,7 +139,7 @@ std::pair<ShortcutInput, KeyLabelOptions> keyLabelArguments(lua::State* state, s
     const std::string_view text = lua::tostring(state, 1);
     const auto input = tryParseShortcut(text);
     if (!input) lua::error(state, std::format("{}: '{}': {}", fn, text, input.error()));
-    return {*input, currentKeyLabelOptions(hostHooks(state).backend == "tui")};
+    return {*input, currentKeyLabelOptions(inCharacters(state))};
 }
 
 /// Main viewport size in dp (pixels / dpiScale()): last frame's size, or the display size before the first frame.
@@ -1213,6 +1223,13 @@ constexpr NativeFn nativeFns[] = {
      [](lua::State* state) -> int {
          const auto [input, options] = keyLabelArguments(state, "keyLabel");
          lua::pushstring(state, keyLabel(input, options));
+         return 1;
+     }},
+    // inTerminal() -> bool: whether the app is shown in a terminal's characters (NativeHooks::characters), what
+    // ui.inTerminal starts as.
+    {"inTerminal",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, inCharacters(state));
          return 1;
      }},
     // keyParts(keys) -> { "Ctrl", "S" }: keyLabel()'s keys apart, one keycap each.

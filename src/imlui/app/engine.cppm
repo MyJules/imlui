@@ -453,6 +453,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
         }
     }
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
+    m_hooks.characters = [this] { return m_renderer.characters(); };
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };
     // native.injectLifecycle: the event goes through SDL as a phone's would (Window::simulateLifecycle), between

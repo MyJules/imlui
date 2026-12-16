@@ -185,3 +185,25 @@ TEST(KeyLabelTest, LuaFunctions) {
               "");
     luaui::clearErrors();
 }
+
+// A test host shown in a terminal's characters (the UI test runner's --backend tui, the terminal harness): keyLabel(),
+// keyParts() and ui.inTerminal follow its renderer, as KeyHints does.
+TEST(KeyLabelTest, ATerminalTestHostLabelsForTheTerminal) {
+    luaui::clearErrors();
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    h.renderer().setCharacters(true);
+    const auto check = [&h](std::string_view condition) {
+        EXPECT_EQ(h.run(std::format("assert({0}, [[failed: {0}]])", condition)), "");
+    };
+    check("ui.inTerminal == true and ui.native.inTerminal() == true");
+    check(R"(keyLabel("Shift+R") == "R" and keyLabel("V") == "v" and keyLabel("Escape") == "Esc")");
+    check(R"(table.concat(keyParts("Shift+R"), " ") == "R")");
+    luaui::clearErrors();
+}
+
+TEST(KeyLabelTest, AWindowTestHostIsNotInTheTerminal) {
+    luaui::clearErrors();
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    EXPECT_EQ(h.run(R"(assert(ui.inTerminal == false and keyLabel("V") == "V"))"), "");
+    luaui::clearErrors();
+}

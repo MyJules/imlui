@@ -935,7 +935,7 @@ can't change, and build the elements of every platform.
 | Name | Description |
 |---|---|
 | `platform` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, `"web"` (a browser), or `"unknown"`. A plain field: the UI test runner's `--platform macos` sets it before the app loads ([UI tests](ui-tests.md)), and a test may set it before building a UI of its own. |
-| `inTerminal` | `true` when the app runs in a [terminal](terminal.md), `false` in a window: an app made for both can lay itself out for the one it is in. A plain field, set by the UI test runner's `--backend tui`. |
+| `inTerminal` | `true` when the app runs in a [terminal](terminal.md), `false` in a window: an app made for both can lay itself out for the one it is in. It starts as what the renderer shows the app in, which `keyLabel()` and the key hints follow too, also in a UI test run with `--backend tui`. A plain field: a script that sets it changes only what reads it. |
 | `PLATFORMS` | Each platform's group: `desktop` (windows, macos, linux) or `mobile` (android, ios). `web` is in `mobile` in a phone's or a tablet's browser, else in neither (its group is `web`). |
 | `isPlatform(...) -> bool` | Whether `platform` is one of the names given, or in one of the groups (`"desktop"`, `"mobile"`). |
 | `byPlatform(t) -> value` | `t[platform]`, else `t[group]` (`desktop`, `mobile`), else `t.default`, else `nil`. `false` counts as a value. The value is returned as it is: a function stays a function, so it can be a binding. |
@@ -1557,8 +1557,8 @@ keyParts("Ctrl+Shift+S")                     -- { "Ctrl", "Shift", "S" }: one ke
 - **`keyLabel`** gives one string, the keys joined by `+` (on a Mac without a separator); **`keyParts`** the same keys
   apart, modifiers first, for a look that draws each as a keycap. A chord they can't read raises an error at the call,
   (`keyLabel: 'Ctrl+Nope': unknown key 'Nope'`).
-- **Where the app runs** picks the style: in a terminal (the `tui` backend) the keys are what is typed there; in a
-  window keycaps; in a window on macOS the modifier symbols `⌃⌥⇧⌘` (Ctrl, Alt, Shift, Cmd), in that order, before the
+- **Where the app runs** picks the style: in a terminal (the `tui` backend, and a UI test run with `--backend tui`:
+  the same as `inTerminal` and the key hints say) the keys are what is typed there; in a window keycaps; in a window on macOS the modifier symbols `⌃⌥⇧⌘` (Ctrl, Alt, Shift, Cmd), in that order, before the
   key.
 - **Shift with a symbol key** (a digit or punctuation) is the character it types, with no Shift: `"Shift+Slash"` is
   `?`. In a window it is the user's keyboard layout's (on a German one `"Shift+7"` is `/`); in a terminal, whose input
@@ -2071,6 +2071,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
 | `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyLabel(keys) -> string`, `native.keyParts(keys) -> list` | Back `keyLabel()` and `keyParts()`: the label in the style of where the app runs (`imlui.input.key_label`), or an error naming what it can't read, which the prelude raises at the caller's line. |
+| `native.inTerminal() -> bool` | Whether the host's renderer shows the app in a terminal's characters: what `inTerminal` starts as, and what `keyLabel()` follows. |
 | `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
 | `native.runShortcut(element) -> bool` | Backs `shortcuts()`' `run`: calls the Shortcut element's `onActivated`; `false` when it is gone. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |

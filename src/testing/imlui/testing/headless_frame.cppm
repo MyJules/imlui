@@ -388,6 +388,9 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
     lua::atpanic(state, &luaui::panicHandler);
     lua::openlibs(state);
     if (carried) carried->give(state);
+    // In a terminal's characters when the test says so (renderer().setCharacters(true), before the first run()), as
+    // the Engine with the terminal backend: keyLabel() and ui.inTerminal follow the renderer, as KeyHints does.
+    m_hooks.characters = [this] { return m_renderer.characters(); };
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
     // setWindowSize(w, h) resizes the display from the next frame on, as the Engine resizes the window after the frame.
     m_hooks.setWindowSize = [this](int w, int h) {
