@@ -16,8 +16,7 @@ export namespace imlui {
 /// module name switch_toggle.)
 ///
 /// Props:   text = "" (positional), checked = false, icons = true
-/// Signals: onToggled(self, checked)
-/// Two-way: checked
+/// Two-way: checked (a click's new value also reaches onCheckedChanged(self, checked))
 class Switch final : public Element {
 public:
     static void declare(TypeBuilder<Switch>& type);
@@ -52,12 +51,10 @@ void Switch::declare(TypeBuilder<Switch>& type) {
         .property("text", &Switch::text, &Switch::setText)
         .doc("The label. The positional value: `Switch { \"Wi-Fi\" }`.")
         .property("checked", &Switch::checked, &Switch::setChecked)
-        .doc("**Two-way.** Whether the switch is on.")
+        .doc("**Two-way.** Whether the switch is on. A click's new value reaches `onCheckedChanged(self, checked)`.")
         .property("icons", &Switch::icons, &Switch::setIcons)
         .doc("Shows the check / close icons in the handle (default `true`).")
-        .defaultProperty("text")
-        .signal<bool>("onToggled", {"checked"})
-        .doc("Called when a click toggles the switch, with the new `checked`.");
+        .defaultProperty("text");
 }
 
 void Switch::render(Frame&) {
@@ -66,7 +63,6 @@ void Switch::render(Frame&) {
     if (skin().switchToggle(label.c_str(), &v, m_icons)) {
         m_checked = v;
         notify("checked");
-        emit("onToggled", v);
     }
 }
 

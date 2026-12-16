@@ -684,11 +684,11 @@ bool TerminalSkin::expander(const char* id, std::string_view title, std::string_
 bool TerminalSkin::menuItem(const char* id, const MenuItemOptions& o) const {
     if (o.checkable) widgets::noteMenuCheck();
     const bool lead = showsIcon(o.icon) || o.reserveIcon || o.checkable || widgets::menuHasChecks();
-    const float textW = std::max(tui::textWidth(o.label), tui::textWidth(o.subText));
+    const float textW = std::max(tui::textWidth(o.label), tui::textWidth(o.supporting));
     const float natural = tui::cols(2) + (lead ? tui::cols(2) : 0.0f) + textW +
-                          (o.shortcut.empty() ? 0.0f : tui::cols(2) + tui::textWidth(o.shortcut));
+                          (o.keys.empty() ? 0.0f : tui::cols(2) + tui::textWidth(o.keys));
     const ImVec2 a = tui::snap(ImGui::GetCursorScreenPos());
-    const ImVec2 sz{tui::fit(layout::claimWidth(natural)), o.subText.empty() ? tui::cellH : 2.0f * tui::cellH};
+    const ImVec2 sz{tui::fit(layout::claimWidth(natural)), o.supporting.empty() ? tui::cellH : 2.0f * tui::cellH};
     // ImGui's Selectable closes the menu; its own drawing is hidden.
     for (const ImGuiCol c : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(c, tui::none.vec4());
@@ -701,8 +701,8 @@ bool TerminalSkin::menuItem(const char* id, const MenuItemOptions& o) const {
     tui::drawRow(dl, a, sz, st,
                  {.icon = check ? std::string_view{} : o.icon,
                   .label = o.label,
-                  .supporting = o.subText,
-                  .trailing = o.shortcut,
+                  .supporting = o.supporting,
+                  .trailing = o.keys,
                   .iconSlot = lead,
                   .selected = o.selected});
     if (check) tui::put(dl, a.x + tui::cellW, a.y, tui::inkIn(st, tui::plainInk()).mark, "✓");

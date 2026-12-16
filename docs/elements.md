@@ -58,7 +58,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
   (sizes, element-valued props, a few presence checks). They take the same three forms, except `menu` and `contextMenu` (the
   `Menu` itself, never a binding) and `RadioButton`'s and `MenuItem`'s `group` (read once, on the Lua side). The editor's
   [Lua definitions](extending.md#editor-support-lua-definitions) know them too.
-- Signal handlers get `self` first: `onToggled = function(self, checked) ... end`. A handler runs after the prop
+- Signal handlers get `self` first: `onCheckedChanged = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
 - Indices (`currentIndex`, `currentRow`, ...) are 1-based.
 - **Names from a fixed set** (a `variant`, an `align`, `justify`, a text `style`, `fillMode`, ...) are strings,
@@ -1828,8 +1828,8 @@ width, and the menu shrinks back when its rows get shorter.
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label (`bodyLarge`). |
 | `icon` | icon | `""` | Leading icon. Having the prop at all reserves the icon slot, so labels line up. |
-| `shortcut` | string | `""` | Trailing text, e.g. `"Ctrl+S"`. Display only. |
-| `subText` | string | `""` | A second line under the label, in secondary text (Material: `bodyMedium` in `onSurfaceVariant`, the row 64dp; Fluent: caption in `neutralForeground3`, the row 16dp higher). |
+| `keys` | string | `""` | A key chord written as a [`Shortcut`](#shortcut)'s (`"Ctrl+S"`), shown at the end of the row as the user presses it where the app runs, as [`keyLabel()`](lua-api.md#keylabelkeys---string-keypartskeys---list) labels it (`⌘S` on a Mac, the typed character in a terminal). Display only: it binds nothing; a `Shortcut` element binds the key. A chord it can't read is reported (naming it) and nothing is shown. |
+| `supportingText` | string | `""` | A second line under the label, in secondary text (Material: `bodyMedium` in `onSurfaceVariant`, the row 64dp; Fluent: caption in `neutralForeground3`, the row 16dp higher). |
 | `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check mark while checked, toggles on click and keeps the menu open. Other items close the menu. While any item of a menu is checkable, every item of it (a submenu's row too) keeps the check mark's slot, so labels line up: Material shows the check in the icon slot (instead of `icon` while checked), Fluent in a checkmark column of its own before the icon (v9's MenuItemCheckbox). |
 | `group` | any value | — | *Lua side, read when the element is created.* A radio item (v9's MenuItemRadio): choosing it sets `checked` to `true` (never back to `false`) and writes `checked = false` to the other `MenuItem`s and [`RadioButton`](#radiobutton)s with the same `group` (through their `bind`s; a function binding is left alone). It is checkable without a `checked` prop. |
 
@@ -1839,18 +1839,21 @@ width, and the menu shrinks back when its rows get shorter.
 ```lua
 ApplicationWindow { menuBar = MenuBar {
     Menu { title = "File",
-        MenuItem { "Open", icon = "folder_open", shortcut = "Ctrl+O", onTriggered = open },
+        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onTriggered = open }, -- shows Ctrl+O, binds nothing
         Divider {},
         MenuItem { "Word wrap", checked = bind(settings, "wrap") },
         Menu { title = "Open recent", split = true, onTriggered = openLast,
-            MenuItem { "notes.txt", subText = "C:/Users/me/Documents" },
+            MenuItem { "notes.txt", supportingText = "C:/Users/me/Documents" },
         },
     },
     Menu { title = "View",
         MenuItem { "Small", group = "size", checked = bind(view, "small") },
         MenuItem { "Large", group = "size", checked = bind(view, "large") },
     },
-}, ... }
+},
+    Shortcut { "Ctrl+O", onActivated = open }, -- binds the key the menu shows
+    ...
+}
 ```
 
 
@@ -1868,7 +1871,7 @@ body type; under a skin with no look of its own the neutral one, from the skin's
 |---|---|---|---|
 | `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"horizontal"`: one line, never wrapped. `"vertical"`: one hint per row, the keys in a column, then the Shortcut's `description` (else its `hint`). |
 | `layer` | `"top"` \| `"own"` | `"top"` | `"top"`: the [`Shortcut`](#shortcut)s of the top layer of keys, wherever the `KeyHints` is (a status line under an open `Dialog` shows the dialog's keys), and those with `scope = "app"`: what `ui.shortcuts()` lists. `"own"`: those of the layer it renders in (a dialog's footer shows the dialog's, a status line the window's), as `ui.shortcuts(self)` lists them. |
-| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", run = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
+| `model` | list \| function | — | *Raw.* Instead of the Shortcuts: `{ { key = "Ctrl+S", hint = "save", onActivated = save }, ... }`, or a function that returns such a list (read every frame). `key` is a chord written as a Shortcut's (`"Shift+Slash"`), shown as the user presses it; anything else (`"↑↓"`, `"j/k"`) is a label shown as written. `description` is the text of a vertical list. An entry without a `hint` isn't shown. |
 | `width`, `height` | size | horizontal: fill, one line; vertical: natural | *Raw.* Horizontal: the width it is given, and a line as tall as a hint (32dp in Material, 24dp in Fluent, one row in a terminal); a taller `height` has the line in its middle. Vertical: as wide as its widest row and a row per hint. |
 
 **What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
@@ -1882,10 +1885,10 @@ a later, shorter one may still fit (so put the keys that must show at a higher `
 rows as the height has, in the same order; a row whose keys are wider than the list is skipped, a text that doesn't fit
 is cut with an ellipsis.
 
-**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, a `model` entry's `run`.
-A hint-only Shortcut's hint (or a `model` entry without `run`) presses its key, so imlui and the controls handle it as
-the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A hovered hint shows the
-skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
+**Clicking** (or tapping) a hint does what its key does: it runs the Shortcut's `onActivated`, or a `model` entry's
+`onActivated`. A hint-only Shortcut's hint (or a `model` entry without `onActivated`) presses its key, so imlui and the
+controls handle it as the key itself: `Escape` closes the dialog. A merged hint does what its first key does. A
+hovered hint shows the skin's hover feedback. The hints take no keyboard focus (the keys they show are the keyboard's way), and inside
 `enabled = false` they show and take no click. While a modal `Dialog` is up, what is behind it takes no click either:
 a hint line there shows the dialog's keys, and one in the dialog's footer can be clicked. Each hint is a
 [part](ui-tests.md) of the element named by its hint text, for UI tests: `t:click({ type = "KeyHints", part = "quit"
@@ -1916,7 +1919,7 @@ Row {
     KeyHints { orientation = "vertical", width = 220 }, -- a row per key, its description when it has one
 }
 
-KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", run = save } } }
+KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint = "save", onActivated = save } } }
 ```
 
 ---
@@ -2195,8 +2198,8 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 | `text` | string | `""` | Positional. Label. |
 | `checked` | bool \| `"mixed"` | `false` | **two-way.** `"mixed"` is the indeterminate state (some of what the box stands for is checked): Material 3's dash in the filled box, Fluent's filled square in a brand outline. A click writes `true` from `"mixed"` (as Fluent and the web do) and from `false`, `false` from `true`. Another string is reported. |
 
-**Signals:** `onToggled(self, checked)` (`true` after a click from `"mixed"`).
-**Two-way:** `checked`.
+**Two-way:** `checked`. A click's new value (`true` after a click from `"mixed"`) reaches
+`onCheckedChanged(self, checked)`.
 
 ```lua
 -- A "select all" box: mixed while some are picked.
@@ -2204,7 +2207,7 @@ local s = state { a = true, b = false }
 Checkbox { "All", checked = function()
     if s.a and s.b then return true elseif s.a or s.b then return "mixed" end
     return false
-end, onToggled = function(_, on) s.a, s.b = on, on end }
+end, onCheckedChanged = function(_, on) s.a, s.b = on, on end }
 ```
 
 ### Switch
@@ -2215,8 +2218,7 @@ end, onToggled = function(_, on) s.a, s.b = on, on end }
 | `checked` | bool | `false` | **two-way.** |
 | `icons` | bool | `true` | The check / close icons in the handle. |
 
-**Signals:** `onToggled(self, checked)`.
-**Two-way:** `checked`.
+**Two-way:** `checked`. A click's new value reaches `onCheckedChanged(self, checked)`.
 
 ### RadioButton
 
@@ -2260,15 +2262,13 @@ A chip: a small choice, filter or action, 32dp high (one row in a terminal).
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
-| `variant` | `"filter"` \| `"assist"` \| `"suggestion"` \| `"input"` | `"filter"` | A `filter` chip toggles and shows a check while selected. The other variants only report clicks. |
-| `checked` | bool | `false` | **two-way** for a checkable `filter` chip. Selected state. |
-| `checkable` | bool | `true` | `false` stops a filter chip from toggling itself (it still reports clicks). |
+| `variant` | `"filter"` \| `"assist"` \| `"suggestion"` \| `"input"` | `"filter"` | A `filter` chip with `checked` toggles and shows a check while selected. The other variants only report clicks. |
+| `checked` | bool | `false` | **two-way** on a `filter` chip. Selected state. If the prop is present at all (a value, a binding or a `bind`), the filter chip is checkable and a click flips it, as an [`IconButton`](#iconbutton)'s; without it the chip only reports clicks. A function binding keeps the value to itself: the chip shows what it returns, and the script changes it in `onClicked`. |
 | `icon` | icon | `""` | Leading icon. |
 | `dismissible` | bool | `false` | Adds a dismiss button at the end, a button of its own (Material: the input chip's 18dp remove icon; Fluent: v9's InteractionTag dismiss button). Clicking it, or Delete / Backspace while the chip has the keyboard focus, emits `onDismissed`, not `onClicked`. The chip stays until the handler removes it. |
 
-**Signals:** `onClicked(self, checked)`, where `checked` is `not` the state before the click (for every variant);
-`onDismissed(self)`.
-**Two-way:** `checked` (checkable filter chips).
+**Signals:** `onClicked(self)` (for every variant; after a checkable chip flipped `checked`), `onDismissed(self)`.
+**Two-way:** `checked` (checkable filter chips). A click's new value reaches `onCheckedChanged(self, checked)`.
 
 ```lua
 Row { spacing = 8,
@@ -3222,8 +3222,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
-| `Checkbox`, `Switch` | `onToggled(self, checked)` |
-| `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
+| `Chip` | `onClicked(self)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |

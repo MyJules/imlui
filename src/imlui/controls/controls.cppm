@@ -269,10 +269,11 @@ struct ListItemOptions {
 
 /// A menu row (a MenuItem): its texts, its slots, its check mark and whether choosing it closes the menu.
 struct MenuItemOptions {
-    std::string_view label, icon, shortcut;
-    std::string_view subText; ///< a second line under the label
-    bool reserveIcon = false; ///< keep the icon slot without an icon, so labels line up
-    bool checkable = false;   ///< shows `checked` with a check mark (and makes the menu keep its checkmark column)
+    std::string_view label, icon;
+    std::string_view keys;       ///< at the end: the item's keys as labelled ("Ctrl+S", "⌘S")
+    std::string_view supporting; ///< a second line under the label
+    bool reserveIcon = false;    ///< keep the icon slot without an icon, so labels line up
+    bool checkable = false;      ///< shows `checked` with a check mark (and makes the menu keep its checkmark column)
     bool checked = false;
     bool selected = false; ///< the selected row's fill (a combo box's current item)
     bool closeOnClick = true;

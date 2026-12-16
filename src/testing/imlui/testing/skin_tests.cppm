@@ -679,8 +679,8 @@ std::vector<Control> controls() {
                        MenuItemOptions o;
                        o.label = visible(a.label);
                        o.icon = a.icon;
-                       o.shortcut = a.on ? "Ctrl+S" : "";
-                       o.subText = a.on ? "Second line" : "";
+                       o.keys = a.on ? "Ctrl+S" : "";
+                       o.supporting = a.on ? "Second line" : "";
                        o.reserveIcon = true;
                        o.checkable = a.on;
                        o.checked = a.on;
@@ -1236,8 +1236,8 @@ void Fixture::menusIn(bool /*dark*/) {
             MenuItemOptions o;
             o.label = i == 3 ? "" : "Item";
             o.icon = i == 1 || i == 2 ? icons[static_cast<std::size_t>(i)] : std::string_view{};
-            o.shortcut = i == 1 ? "Ctrl+N" : "";
-            o.subText = i == 2 ? "Sub text" : "";
+            o.keys = i == 1 ? "Ctrl+N" : "";
+            o.supporting = i == 2 ? "Sub text" : "";
             o.checkable = i == 0;
             o.checked = i == 0;
             o.selected = i == 1;

@@ -361,10 +361,10 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
     }
     if (openAt) ImGui::OpenPopup("##menu");
     if (skin().beginAnchoredMenu("##menu", r.menuAt, r.menuAt, dp(112))) {
-        const auto menuItem = [](const char* id, std::string_view label, std::string_view shortcut) {
+        const auto menuItem = [](const char* id, std::string_view label, std::string_view keys) {
             MenuItemOptions item;
             item.label = label;
-            item.shortcut = shortcut;
+            item.keys = keys;
             return skin().menuItem(id, item);
         };
         const bool nothing = !r.text.hasSelection();

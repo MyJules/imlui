@@ -9,4 +9,4 @@
 ---@field key string A chord written as a Shortcut's ("Ctrl+S", "Shift+Slash"), shown as the user presses it where the app runs; anything else ("↑↓") is a label shown as written.
 ---@field hint string What it does: the text after the key. An entry without one isn't shown.
 ---@field description? string The text of a vertical KeyHints instead of `hint`.
----@field run? fun() Called when the hint is clicked; without it a click presses `key` (when it is a chord).
+---@field onActivated? fun() Called when the hint is clicked; without it a click presses `key` (when it is a chord).

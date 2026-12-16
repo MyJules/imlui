@@ -21,8 +21,7 @@ enum class CheckState { Unchecked, Checked, Mixed };
 /// A Material checkbox with a label.
 ///
 /// Props:   text = "" (positional), checked = false (true, false or "mixed")
-/// Signals: onToggled(self, checked)
-/// Two-way: checked
+/// Two-way: checked (a click's new value also reaches onCheckedChanged(self, checked))
 ///
 /// A click from `"mixed"` checks the box (`true`), as Fluent's and the web's do.
 class Checkbox final : public Element {
@@ -94,10 +93,8 @@ void Checkbox::declare(TypeBuilder<Checkbox>& type) {
         .property("checked", &Checkbox::checked, &Checkbox::setChecked)
         .doc("**Two-way.** `true`, `false` or `\"mixed\"` (indeterminate: a dash in the box under Material, a filled "
              "square under Fluent, `[-]` in a terminal). A click writes `true` from `\"mixed\"` and from `false`, "
-             "`false` from `true`.")
-        .defaultProperty("text")
-        .signal<bool>("onToggled", {"checked"})
-        .doc("Called when a click toggles the box, with the new `checked` (`true` after a click from `\"mixed\"`).");
+             "`false` from `true`; `onCheckedChanged(self, checked)` gets it.")
+        .defaultProperty("text");
 }
 
 void Checkbox::render(Frame&) {
@@ -107,7 +104,6 @@ void Checkbox::render(Frame&) {
     if (skin().checkbox(label.c_str(), &v, m_checked == CheckState::Mixed)) {
         m_checked = v ? CheckState::Checked : CheckState::Unchecked;
         notify("checked");
-        emit("onToggled", v);
     }
 }
 

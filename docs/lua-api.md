@@ -257,7 +257,7 @@ their metatables, and enums are passed as their names (`quality = "high"`). See
 ### Signals
 
 Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicked(self)`,
-`onToggled(self, checked)`, `onMoved(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
+`onCheckedChanged(self, checked)`, `onMoved(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
 `onActivated(self, index, text)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 

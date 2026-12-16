@@ -672,6 +672,40 @@ public:
 
 } // namespace
 
+// A MenuItem's `keys` is a chord shown as keyLabel() labels it where the app runs: a window's keycaps, a terminal's
+// typed character. It binds nothing; a chord it can't read is reported and shows nothing.
+TEST_F(NavigationElementsTest, MenuItemKeysAreLabelledAsTheUserPressesThem) {
+    m_h.registerType<PopupProbe>("PopupProbe");
+    run(R"(
+        pressed = 0
+        root = PopupProbe {
+            MenuItem { id = "help", "Help", keys = "Shift+Slash" },
+            MenuItem { id = "redo", "Redo", keys = "Shift+R", onTriggered = function() pressed = pressed + 1 end },
+            MenuItem { id = "none", "None" },
+        })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<MenuItem>("help")->shownKeys(), "?");
+    EXPECT_EQ(m_h.instance<MenuItem>("redo")->shownKeys(), "Shift+R");
+    EXPECT_EQ(m_h.instance<MenuItem>("none")->shownKeys(), "");
+    run(R"(ui.native.injectKey("LeftShift", true); ui.native.injectKey("R", true))");
+    run(R"(ui.native.injectKey("R", false); ui.native.injectKey("LeftShift", false))");
+    frames(3);
+    check("pressed == 0"); // display only
+    m_h.renderer().setCharacters(true);
+    frames(1);
+    EXPECT_EQ(m_h.instance<MenuItem>("redo")->shownKeys(), "R");
+    m_h.renderer().setCharacters(false);
+    expectNoErrors();
+
+    run(R"(root = PopupProbe { MenuItem { id = "bad", "Bad", keys = "Ctrl+Nope" } })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<MenuItem>("bad")->shownKeys(), "");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("MenuItem.keys: 'Ctrl+Nope': unknown key 'Nope'"), std::string::npos)
+        << luaui::errors()[0];
+    luaui::clearErrors();
+}
+
 TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
@@ -680,12 +714,14 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
         root = PopupProbe {
             MenuItem { id = "check", text = "Wrap lines", checked = bind(s, "checked"),
                        onTriggered = function() triggered = triggered + 1 end },
-            MenuItem { id = "plain", "Plain", shortcut = "Ctrl+P", onTriggered = function() triggered = triggered + 10 end },
+            MenuItem { id = "plain", "Plain", keys = "Ctrl+P",
+                       onTriggered = function() triggered = triggered + 10 end },
         })");
     frames(2);
     const MenuItem* plain = m_h.instance<MenuItem>("plain");
     EXPECT_EQ(plain->text(), "Plain");
-    EXPECT_EQ(plain->shortcut(), "Ctrl+P");
+    EXPECT_EQ(plain->keys(), "Ctrl+P");
+    EXPECT_EQ(plain->shownKeys(), "Ctrl+P");
     EXPECT_EQ(plain->icon(), "");
     EXPECT_FALSE(plain->checked());
 
@@ -703,19 +739,20 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
 }
 
 // A MenuItem with a `group` is a radio item: choosing it sets `checked` (never back to false) and unchecks the rest of
-// its group, MenuItems and RadioButtons alike; the menu stays open. `subText` reaches the instance and grows the row
-// by Material's supporting line (48dp to 64dp).
-TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSubText) {
+// its group, MenuItems and RadioButtons alike; the menu stays open. `supportingText` reaches the instance and grows the
+// row by Material's supporting line (48dp to 64dp).
+TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSupportingText) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
         s = state { small = true, large = false, radio = false }
         root = PopupProbe {
             MenuItem { id = "small", "Small", group = "size", checked = bind(s, "small") },
-            MenuItem { id = "large", "Large", group = "size", checked = bind(s, "large"), subText = "Fits more" },
+            MenuItem { id = "large", "Large", group = "size", checked = bind(s, "large"),
+                       supportingText = "Fits more" },
             RadioButton { id = "radio", "Other", group = "size", checked = bind(s, "radio") },
         })");
     frames(2);
-    EXPECT_EQ(m_h.instance<MenuItem>("large")->subText(), "Fits more");
+    EXPECT_EQ(m_h.instance<MenuItem>("large")->supportingText(), "Fits more");
     EXPECT_FLOAT_EQ(rects["large"].height() - rects["small"].height(), md::controlHeight(24) - md::controlHeight(8));
 
     click(rects["large"].center());

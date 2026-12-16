@@ -63,7 +63,7 @@ TEST_F(LuaErrorsTest, WatcherErrorDuringBindWriteBackIsReported) {
         s = state { on = false, toggled = {} }
         ui.watch(s, "on", function() error("watcher exploded") end)
         root = Checkbox { "Wi-Fi", checked = bind(s, "on"),
-                          onToggled = function(_, v) s.toggled[#s.toggled + 1] = v end })");
+                          onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     m_h.renderFrame("root");
     m_h.click("root", 28, 28);
     run("assert(s.on == true); assert(s.toggled[1] == true)");
