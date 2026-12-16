@@ -11,13 +11,14 @@ import imlui.features.colorpicker.neutral;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 
 export namespace imlui {
 
 /// A color swatch with its hex value that opens a picker popup.
 ///
 /// Props:   color = unset (shows white; any color spec), label = "", alpha = false, required = false,
-///          horizontal = false
+///          labelPosition = "top" ("side")
 /// Raw:     width
 /// Signals: onColorChanged(self, hex)
 /// Two-way: color (written back as "#RRGGBB[AA]")
@@ -38,8 +39,8 @@ public:
     void setAlpha(bool alpha);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
 
 private:
     std::optional<Color> m_color;
@@ -69,9 +70,10 @@ void ColorPicker::declare(TypeBuilder<ColorPicker>& type) {
         .property("required", &ColorPicker::required, &ColorPicker::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &ColorPicker::horizontal, &ColorPicker::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
+        .property("labelPosition", &ColorPicker::labelPosition, &ColorPicker::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.")
         .signal<std::string>("onColorChanged", {"hex"})
         .doc("Called on every edit, with the new color as `\"#RRGGBB\"` (`\"#RRGGBBAA\"` with alpha).");
 }
@@ -93,8 +95,8 @@ bool ColorPicker::alpha() const { return m_alpha; }
 void ColorPicker::setAlpha(bool alpha) { m_alpha = alpha; }
 bool ColorPicker::required() const { return m_field.required; }
 void ColorPicker::setRequired(bool required) { m_field.required = required; }
-bool ColorPicker::horizontal() const { return m_field.horizontal; }
-void ColorPicker::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition ColorPicker::labelPosition() const { return m_field.labelPosition; }
+void ColorPicker::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 
 std::optional<ImVec2> ColorPicker::intrinsicSize(const Frame& frame, float maxWidth) {
     return colorpicker::colorFieldLook().colorFieldSize(m_color.value_or(Color{1, 1, 1, 1}), m_label,

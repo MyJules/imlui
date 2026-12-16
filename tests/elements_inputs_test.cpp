@@ -8,6 +8,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.color;
+import imlui.controls;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -319,6 +320,34 @@ TEST_F(InputsTest, TextFieldReportsAnUnknownVariant) {
         << luaui::errors()[0];
 }
 
+// labelPosition is "top" (default) or "side", on every labeled field; another name is reported, and the field keeps
+// its position. `horizontal` is no prop of a field.
+TEST_F(InputsTest, FieldsTakeALabelPosition) {
+    run(R"(root = Probe { Column { TextField { id = "f" }, SpinBox { id = "n", labelPosition = "side" },
+                                   ComboBox { id = "c", labelPosition = "side" } } })");
+    frames();
+    EXPECT_EQ(m_h.instance<TextField>("f")->labelPosition(), LabelPosition::Top);
+    EXPECT_EQ(m_h.instance<SpinBox>("n")->labelPosition(), LabelPosition::Side);
+    EXPECT_EQ(m_h.instance<ComboBox>("c")->labelPosition(), LabelPosition::Side);
+    run(R"(f.labelPosition = "side"; assert(f.labelPosition == "side", tostring(f.labelPosition)))");
+    frames();
+    EXPECT_EQ(m_h.instance<TextField>("f")->labelPosition(), LabelPosition::Side);
+    EXPECT_TRUE(luaui::errors().empty());
+    for (const char* type :
+         {"TextField", "TextArea", "SpinBox", "ComboBox", "ColorPicker", "DatePicker", "TimePicker"}) {
+        EXPECT_NE(m_h.types().find(type)->findProperty("labelPosition"), nullptr) << type;
+        EXPECT_EQ(m_h.types().find(type)->findProperty("horizontal"), nullptr) << type;
+    }
+    run(R"(f.labelPosition = "left")");
+    frames();
+    EXPECT_EQ(m_h.instance<TextField>("f")->labelPosition(), LabelPosition::Side);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find(
+                  R"(TextField.labelPosition: LabelPosition ('top'|'side') expected, got string "left")"),
+              std::string::npos)
+        << luaui::errors()[0];
+}
+
 TEST_F(InputsTest, TextFieldTypingWritesBackAndEmitsChangedAndAccepted) {
     run(R"(
         s = state { t = "" }
@@ -395,7 +424,7 @@ TEST_F(InputsTest, TextAreaHasNoSingleLineMembers) {
         EXPECT_TRUE(std::ranges::contains(field.signals(), signal)) << signal;
         EXPECT_FALSE(std::ranges::contains(area.signals(), signal)) << signal;
     }
-    for (const char* name : {"text", "label", "password", "inputType", "horizontal"})
+    for (const char* name : {"text", "label", "password", "inputType", "labelPosition"})
         EXPECT_NE(area.findProperty(name), nullptr) << name;
     EXPECT_TRUE(std::ranges::contains(area.signals(), std::string{"onTextChanged"}));
     EXPECT_TRUE(area.fillsWidth(nullptr));

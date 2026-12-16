@@ -21,7 +21,8 @@ export namespace imlui {
 ///
 /// Props:   text = "", label = "", leadingIcon = "", trailingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), password = false, readOnly = false, error = false, required = false,
-///          horizontal = false, inputType = "text", capitalize = unset, autocorrect = unset (the on-screen keyboard);
+///          labelPosition = "top" ("side"), inputType = "text", capitalize = unset, autocorrect = unset (the
+///          on-screen keyboard);
 ///          single-line only (not a TextArea's): placeholderText = "", imeAction = unset, arrowKeys = false
 /// Raw:     width, height (TextArea only)
 /// Signals: onTextChanged(self, text), onTrailingClicked(self), onCanceled(self); single-line only:
@@ -58,8 +59,8 @@ public:
     void setError(bool error);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
     [[nodiscard]] bool multiline() const;
     /// The on-screen keyboard's type (a number pad, an e-mail keyboard...).
     [[nodiscard]] keyboard::InputType inputType() const;
@@ -154,9 +155,10 @@ void TextField::declareShared(TypeBuilder<TextField>& type) {
         .property("required", &TextField::required, &TextField::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &TextField::horizontal, &TextField::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
+        .property("labelPosition", &TextField::labelPosition, &TextField::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.")
         .property("inputType", &TextField::inputType, &TextField::setInputType)
         .doc("The kind of text, which picks a phone's on-screen keyboard: `\"text\"` (default), `\"number\"` (a "
              "number pad), `\"decimal\"` (with a decimal point and a minus key), `\"email\"`, `\"url\"` or "
@@ -246,8 +248,8 @@ bool TextField::error() const { return m_error; }
 void TextField::setError(bool error) { m_error = error; }
 bool TextField::required() const { return m_field.required; }
 void TextField::setRequired(bool required) { m_field.required = required; }
-bool TextField::horizontal() const { return m_field.horizontal; }
-void TextField::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition TextField::labelPosition() const { return m_field.labelPosition; }
+void TextField::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 bool TextField::multiline() const { return m_multiline; }
 keyboard::InputType TextField::inputType() const { return m_keyboard.type; }
 void TextField::setInputType(keyboard::InputType type) { m_keyboard.type = type; }

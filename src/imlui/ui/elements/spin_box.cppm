@@ -18,7 +18,7 @@ export namespace imlui {
 /// A numeric field with decrement and increment buttons.
 ///
 /// Props:   value = 0, min = -1e9, max = 1e9, stepSize = 1, decimals = 0 (0..15), label = "",
-///          variant = "filled" ("outlined"), required = false, horizontal = false
+///          variant = "filled" ("outlined"), required = false, labelPosition = "top" ("side")
 /// Raw:     width
 /// Signals: onValueChanged(self, value) when the user changes it
 /// Two-way: value
@@ -46,8 +46,8 @@ public:
     void setVariant(FieldVariant variant);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
 
 private:
     double m_value = 0.0;
@@ -100,9 +100,10 @@ void SpinBox::declare(TypeBuilder<SpinBox>& type) {
         .property("required", &SpinBox::required, &SpinBox::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &SpinBox::horizontal, &SpinBox::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.");
+        .property("labelPosition", &SpinBox::labelPosition, &SpinBox::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.");
 }
 
 void SpinBox::render(Frame& frame) {
@@ -136,8 +137,8 @@ FieldVariant SpinBox::variant() const { return m_variant; }
 void SpinBox::setVariant(FieldVariant variant) { m_variant = variant; }
 bool SpinBox::required() const { return m_field.required; }
 void SpinBox::setRequired(bool required) { m_field.required = required; }
-bool SpinBox::horizontal() const { return m_field.horizontal; }
-void SpinBox::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition SpinBox::labelPosition() const { return m_field.labelPosition; }
+void SpinBox::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 
 std::optional<ImVec2> SpinBox::intrinsicSize(const Frame& frame, float maxWidth) {
     return skin().spinBoxSize(m_label, frame.widthIn(maxWidth), m_variant == FieldVariant::Outlined, m_field);

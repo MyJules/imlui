@@ -32,7 +32,7 @@ std::string_view visible(const char* label) {
 FieldOptions kitField(const FeatureControlArgs& a) {
     FieldOptions f;
     f.required = a.on;
-    f.horizontal = a.on;
+    f.labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top;
     return f;
 }
 

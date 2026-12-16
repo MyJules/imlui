@@ -2370,7 +2370,8 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
 | `label` | string | `""` | Floating label. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (200dp) | *Raw.* |
 
 **Signals:** `onValueChanged(self, value)` when the user changes the value (typing or the buttons).
@@ -2393,7 +2394,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
 | `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
-| `horizontal` | bool | `false` | Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | `LabelPosition`. `"side"`, in Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. An unknown name is reported. |
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
 | `readOnly` | bool | `false` | |
 | `inputType` | `"text"` \| `"number"` \| `"decimal"` \| `"email"` \| `"url"` \| `"phone"` | `"text"` | `InputType`: the phone's [on-screen keyboard](#the-on-screen-keyboard) for the field: a number pad (`"decimal"`: with a decimal point and a minus key), an e-mail or URL keyboard, a phone dial pad. With `password`, a password keyboard (a PIN pad for the number types), visible while the password is revealed. A hint for the keyboard only: what is typed isn't checked, and a desktop ignores it. |
@@ -2443,7 +2444,8 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `error` | bool | `false` | |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
 **Signals:** `onCurrentIndexChanged(self, index)` when an option is picked (its text: `self.model[index]`).
@@ -2462,7 +2464,8 @@ showing the hex value with the swatch at its end; [Feature looks](extending.md#f
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
 | `label` | string | `""` | |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (natural) | *Raw.* |
 
 The hex field applies a whole `#RRGGBB` or `#RRGGBBAA` as you type, and the short `#RGB` / `#RGBA` only when the edit
@@ -2499,7 +2502,8 @@ the whole field opens it and isn't typed in.
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
 | `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
 | `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
 | `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
@@ -2584,7 +2588,8 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
 | `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
 | `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
 | `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
