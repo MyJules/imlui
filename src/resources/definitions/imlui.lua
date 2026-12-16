@@ -861,10 +861,6 @@ function clearTimer(id) end
 ---@return fun() stop
 function onFrame(fn) end
 
----Removed: raises an error. Put a `Shortcut { "F5", onActivated = fn }` in the tree instead.
----@deprecated
-function shortcut(...) end
-
 ---A Shortcut element as `shortcuts()` lists it.
 ---@class ShortcutInfo
 ---@field keys string[] The chords as written; the first is the one to show.
@@ -1365,9 +1361,6 @@ ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
----Removed: raises an error. Put a `Shortcut { "F5", onActivated = fn }` in the tree instead.
----@deprecated
-function ui.shortcut(...) end
 ui.shortcuts = shortcuts
 ui.keyLabel = keyLabel
 ui.keyParts = keyParts

@@ -642,11 +642,6 @@ end
 -- with the lifecycle callbacks. A feature's part appends its lists (src/resources/imlui.lua, "The optional features").
 local callbackLists = {}
 
---- Removed: a Shortcut element in the tree binds a key. Raises an error at the caller's line that says so.
-function ui.shortcut()
-    error('shortcut() was removed: put Shortcut { "F5", onActivated = fn } in the tree (see Shortcut in elements.md)', 2)
-end
-
 --- The Shortcut elements, as the last frame rendered had them, in tree order. Without `element`: those that would
 --- fire now (enabled, in the top layer of keys or with scope = "app"), hint-only ones too. With an element: the enabled
 --- ones of the layer it renders in (empty until it rendered once after the first call). Each is a table { keys = {

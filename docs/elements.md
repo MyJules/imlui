@@ -3104,7 +3104,7 @@ it renders**: a `Shortcut` in a closed `Dialog`, on a page a `Loader` or `If` do
 parent or in a row culled out of view doesn't fire. Put it where it applies: in the dialog, the page or the panel
 whose key it is; an app-wide key goes at the top of the tree with `scope = "app"`. It is the only way to bind a key:
 imlui binds no app keys of its own (apart from the dev reload hotkeys and [Back](lua-api.md#onbackfn---stop)), an app
-picks its own. (The `shortcut(keys, fn)` function was removed: calling it raises an error that says to use this.)
+picks its own. (It replaced the `shortcut(keys, fn)` function, which was removed.)
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

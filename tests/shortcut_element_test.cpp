@@ -422,16 +422,6 @@ TEST_F(ShortcutElementTest, AppBackInTheTopLayerTakesBack) {
     check("table.concat(seen, ',') == 'dialog,window' and backs == 0");
 }
 
-// shortcut() was removed: a call raises an error at the caller's line that names the element to use instead.
-TEST_F(ShortcutElementTest, TheShortcutFunctionRaisesNamingTheElement) {
-    for (const std::string_view call : {"shortcut('F5', function() end)", "ui.shortcut('F5', function() end)"}) {
-        const std::string error = m_h.run(std::format("local x = 1\n{}", call));
-        EXPECT_NE(error.find(":2: shortcut() was removed: put Shortcut { \"F5\", onActivated = fn } in the tree"),
-                  std::string::npos)
-            << error;
-    }
-}
-
 // ui.shortcuts(): the ones that would fire now, from the last frame, in tree order; ui.shortcuts(element): the
 // enabled ones of the layer the element renders in.
 TEST_F(ShortcutElementTest, ShortcutsListsTheActiveOnes) {
