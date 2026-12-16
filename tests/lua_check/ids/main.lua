@@ -6,7 +6,7 @@ end)
 
 Text { id = "title", text = "Hello",
     -- A common handler's `self` is the element's own type (ElementProps<Text>), so `text` is a field of it.
-    onHoverChanged = function(self, hovered)
+    onHoveredChanged = function(self, hovered)
         self.text = hovered and "Hi" or "Hello"
         print(self.nope) -- expect: undefined-field
     end,

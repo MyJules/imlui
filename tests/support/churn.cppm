@@ -798,7 +798,7 @@ void Generator::addHandlers(Node& n, const TypeModel& t) {
     if (!t.declaresOnClicked && m_r.chance(8)) n.fields.push_back(textField("onClicked", "churn.hit"));
     if (m_r.chance(6)) n.fields.push_back(textField("hovered", "false"));
     if (m_r.chance(6)) n.fields.push_back(textField("pressed", "false"));
-    if (m_r.chance(4)) n.fields.push_back(textField("onHoverChanged", "churn.hit"));
+    if (m_r.chance(4)) n.fields.push_back(textField("onHoveredChanged", "churn.hit"));
     if (m_r.chance(4)) n.fields.push_back(textField("onPressedChanged", "churn.hit"));
 }
 

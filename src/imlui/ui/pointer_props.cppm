@@ -1,4 +1,4 @@
-// The common pointer props of an element (`hovered`, `onHoverChanged`, `pressed`, `onPressedChanged`, a common
+// The common pointer props of an element (`hovered`, `onHoveredChanged`, `pressed`, `onPressedChanged`, a common
 // `onClicked`): which element a press of the primary pointer button goes to, and the state each element asks for.
 // The Renderer keeps one PointerProps and calls it right after an element's group ends (Renderer::renderElement), so
 // "the last item" below is that group.
@@ -24,7 +24,7 @@ export namespace imlui {
 
 class PointerProps {
 public:
-    /// Keeps `hovered` (and calls `onHoverChanged(self, hovered)`) for the element whose group was just ended; `key`
+    /// Keeps `hovered` (and calls `onHoveredChanged(self, hovered)`) for the element whose group was just ended; `key`
     /// its elementId().
     void trackHover(const luaui::Node& node, std::uint64_t key);
     /// On a frame the primary pointer button went down: the element whose group was just ended takes the press when
@@ -113,7 +113,7 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     if (!m_hover.write(n, luaui::keys::hovered, "hovered", key, now)) return;
     // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
     // run.
-    n.emit("onHoverChanged", {luaui::Value{now}});
+    n.emit("onHoveredChanged", {luaui::Value{now}});
     requestFrame();
 }
 

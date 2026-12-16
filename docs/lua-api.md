@@ -262,7 +262,7 @@ Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicke
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
 Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
-`hovered = false` and `onHoverChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
+`hovered = false` and `onHoveredChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
 (two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
 `onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
 element that takes it: a `Button` in a clickable `Card` clicks the button only
