@@ -332,6 +332,11 @@ Three findings, in the order the work goes:
 
 Follow-ups not scheduled yet:
 
+- **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
+  windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
+  focused one's counts); on a frame where ImGui's navigation marks the focused item before rendering, there is no
+  focus path and tree order decides a shared chord; an app-scope `Shortcut` on Escape keeps ImGui's navigation from
+  closing a menu with it; the Fluent font may lack the Mac's modifier glyphs (⌘⌥⇧⌃) that `KeyHints` draws there.
 - [The terminal](terminal.md#what-doesnt-show): images (half blocks), a Plot's and a Canvas's lines (braille characters),
   a slider's value label, and the UI tests' `--watch` in it.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
