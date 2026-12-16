@@ -1952,7 +1952,7 @@ Script errors are logged at error level automatically.
 | `isDark() -> bool` | Whether the current theme is dark. |
 | `isHighContrast() -> bool` | Whether the current theme is a [high-contrast](theming.md#high-contrast) one: the app's own colors should be roles then. |
 | `isReducedMotion() -> bool` | Whether the UI moves [without animations](theming.md#reduced-motion): what the app draws by the clock should hold still then. |
-| `features() -> { name, ... }` | The optional features this program links ([Optional features](#optional-features)). |
+| `features() -> { name, ... }` | See [Optional features](#optional-features). |
 | `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` in an app built with `SKINS material fluent`, `{ "fluent" }` in one built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
 | `hasIcon(name) -> boolean` | Whether icon `name` draws: a plain name (`"home"`, looked up in the theme's `icons` map as an app's names are, then in the design's pack, then in the others, each by its own names) or a qualified one (`"fluent:dismiss"`, that pack's own glyph only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |

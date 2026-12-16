@@ -26,6 +26,7 @@ theme {
     imgui     = { WindowBg = "#101010" },                      -- override any ImGuiCol_*
     style     = { FrameRounding = 6, ItemSpacing = { 10, 6 } }, -- override ImGuiStyle fields
     fonts     = { regular = "app:/fonts/Inter-Regular.ttf", mono = "app:/fonts/JetBrainsMono.ttf" }, -- see Fonts
+    icons     = { close = "dismiss" },                         -- the app's icon aliases; see Icons
 }
 ```
 
