@@ -577,7 +577,7 @@ function windowNormalSize() end
 ---@class ThemeTable
 ---@field design? "material"|"fluent"|"terminal"|string The design: a skin the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`, `"terminal"`) or registered in C++ (`registerSkin`), or a design registered from Lua (`registerDesign`, before the theme names it). Default: the first skin SKINS names. The theme starts from the design's values; its own win. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's tokens: the shared metrics (control height, radii, strokes, ...) every skin draws with, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities; `tokensOf(design)` lists them).
----@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic"|"material" How ImGui's own style is set: from the design (default `"design"`; `"material"` is its old name, still read) or a stock ImGui style.
+---@field preset? "design"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set: from the design (default `"design"`) or a stock ImGui style.
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
 ---@field dark? boolean|"system" Dark or light scheme (default: the design's `dark`, its default mode, else `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
 ---@field dynamicColor? boolean Android 12+: the scheme from the system's dynamic color palettes (the wallpaper's colors); elsewhere `seed` makes it (default `false`).

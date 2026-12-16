@@ -816,9 +816,7 @@ Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }
 ```
 
 - `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
-  the first, so list the canonical name first and an alias (an older spelling) after it. An alias that should no longer
-  be offered goes in an optional `aliases` list of the same shape instead: it reads, but isn't pushed, listed in the
-  definitions nor named in an error (the theme's `preset = "material"`, the old name of `"design"`). An optional `name`
+  the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
   makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
   ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
   hover text there.

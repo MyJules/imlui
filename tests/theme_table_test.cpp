@@ -297,12 +297,14 @@ TEST_F(ThemeTableTest, UnknownPresetIsReported) {
     EXPECT_EQ(t.preset, ThemePreset::Design);
 }
 
-// "design" maps the theme onto ImGui's style through the design; "material", its old name, still reads as it.
-TEST_F(ThemeTableTest, MaterialIsAnAliasOfTheDesignPreset) {
+// "design" maps the theme onto ImGui's style through the design; "material", its name before the designs were
+// add-ons, is no preset (it is a design's name).
+TEST_F(ThemeTableTest, MaterialIsNoPreset) {
     EXPECT_EQ(parse(R"(return { preset = "imgui-dark" })").preset, ThemePreset::ImguiDark);
     EXPECT_EQ(parse(R"(return { preset = "design" })").preset, ThemePreset::Design);
-    EXPECT_EQ(parse(R"(return { preset = "material" })").preset, ThemePreset::Design);
     EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(parse(R"(return { preset = "material" })").preset, ThemePreset::Design);
+    EXPECT_TRUE(hasError("theme.preset: unknown preset 'material'"));
 }
 
 TEST_F(ThemeTableTest, InvalidSeedIsReported) {
