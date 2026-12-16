@@ -58,7 +58,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
   (sizes, element-valued props, a few presence checks). They take the same three forms, except `menu` and `contextMenu` (the
   `Menu` itself, never a binding) and `RadioButton`'s and `MenuItem`'s `group` (read once, on the Lua side). The editor's
   [Lua definitions](extending.md#editor-support-lua-definitions) know them too.
-- Signal handlers get `self` first: `onToggled = function(self, checked) ... end`. A handler runs after the prop
+- Signal handlers get `self` first: `onCheckedChanged = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
 - Indices (`currentIndex`, `currentRow`, ...) are 1-based.
 - **Names from a fixed set** (a `variant`, an `align`, `justify`, a text `style`, `fillMode`, ...) are strings,
@@ -2195,8 +2195,8 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 | `text` | string | `""` | Positional. Label. |
 | `checked` | bool \| `"mixed"` | `false` | **two-way.** `"mixed"` is the indeterminate state (some of what the box stands for is checked): Material 3's dash in the filled box, Fluent's filled square in a brand outline. A click writes `true` from `"mixed"` (as Fluent and the web do) and from `false`, `false` from `true`. Another string is reported. |
 
-**Signals:** `onToggled(self, checked)` (`true` after a click from `"mixed"`).
-**Two-way:** `checked`.
+**Two-way:** `checked`. A click's new value (`true` after a click from `"mixed"`) reaches
+`onCheckedChanged(self, checked)`.
 
 ```lua
 -- A "select all" box: mixed while some are picked.
@@ -2204,7 +2204,7 @@ local s = state { a = true, b = false }
 Checkbox { "All", checked = function()
     if s.a and s.b then return true elseif s.a or s.b then return "mixed" end
     return false
-end, onToggled = function(_, on) s.a, s.b = on, on end }
+end, onCheckedChanged = function(_, on) s.a, s.b = on, on end }
 ```
 
 ### Switch
@@ -2215,8 +2215,7 @@ end, onToggled = function(_, on) s.a, s.b = on, on end }
 | `checked` | bool | `false` | **two-way.** |
 | `icons` | bool | `true` | The check / close icons in the handle. |
 
-**Signals:** `onToggled(self, checked)`.
-**Two-way:** `checked`.
+**Two-way:** `checked`. A click's new value reaches `onCheckedChanged(self, checked)`.
 
 ### RadioButton
 
@@ -3222,7 +3221,6 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
-| `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |

@@ -151,11 +151,11 @@ TEST_F(ControlsTest, IconButtonWithCheckedTogglesThroughBind) {
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, CheckboxTogglesThroughBindAndEmitsOnToggled) {
+TEST_F(ControlsTest, CheckboxTogglesThroughBindAndEmitsOnCheckedChanged) {
     run(R"(
         s = state { on = false, toggled = {} }
         root = Checkbox { "Wi-Fi", checked = bind(s, "on"),
-                          onToggled = function(_, v) s.toggled[#s.toggled + 1] = v; s.onAtSignal = s.on end })");
+                          onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v; s.onAtSignal = s.on end })");
     Checkbox* c = m_h.instance<Checkbox>("root");
     ASSERT_NE(c, nullptr);
     EXPECT_EQ(c->text(), "Wi-Fi");
@@ -174,7 +174,7 @@ TEST_F(ControlsTest, CheckboxMixedIsCheckedByAClick) {
     run(R"(
         s = state { on = "mixed", toggled = {} }
         root = Checkbox { "All", checked = bind(s, "on"),
-                          onToggled = function(_, v) s.toggled[#s.toggled + 1] = v end })");
+                          onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     m_h.renderFrame("root");
     EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Mixed);
     click(28, 28);
@@ -202,7 +202,8 @@ TEST_F(ControlsTest, CheckboxMixedIsCheckedByAClick) {
 TEST_F(ControlsTest, SwitchTogglesThroughBindAndKeepsIcons) {
     run(R"(
         s = state { on = true, toggled = {} }
-        root = Switch { checked = bind(s, "on"), onToggled = function(_, v) s.toggled[#s.toggled + 1] = v end })");
+        root = Switch { checked = bind(s, "on"),
+                        onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     Switch* sw = m_h.instance<Switch>("root");
     ASSERT_NE(sw, nullptr);
     EXPECT_TRUE(sw->icons());
@@ -430,7 +431,7 @@ TEST_F(ControlsTest, ListItemPropsAndClick) {
 TEST_F(ControlsTest, DisabledControlsDoNotReact) {
     run(R"(
         s = state { on = false, clicks = 0 }
-        root = Checkbox { enabled = false, checked = bind(s, "on"), onToggled = function() s.clicks = 1 end })");
+        root = Checkbox { enabled = false, checked = bind(s, "on"), onCheckedChanged = function() s.clicks = 1 end })");
     click(28, 28);
     run("assert(s.on == false); assert(s.clicks == 0)");
     expectNoErrors();

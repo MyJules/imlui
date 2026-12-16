@@ -89,7 +89,7 @@ Use `bind(s, "wifi")`, or keep the binding and write the state in the handler:
 ```lua
 Switch { text = "Wi-Fi", checked = bind(s, "wifi") }
 Switch { text = "Wi-Fi", checked = function() return s.wifi end,
-         onToggled = function(self, on) s.wifi = on end }
+         onCheckedChanged = function(self, on) s.wifi = on end }
 ```
 
 - The value is written back **before** the signal fires, so a handler already sees the new value.
