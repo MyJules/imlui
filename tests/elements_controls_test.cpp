@@ -241,12 +241,12 @@ TEST_F(ControlsTest, RadioButtonChecksItselfAndUnchecksItsGroupPeersThroughBind)
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnActivated) {
+TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnCurrentIndexChanged) {
     run(R"(
         s = state { index = 1, activated = {} }
         root = RadioGroup { model = { "Small", "Medium", "Large" }, currentIndex = bind(s, "index"),
-                            onActivated = function(_, i, text)
-                                s.activated[#s.activated + 1] = { i = i, text = text, at = s.index }
+                            onCurrentIndexChanged = function(self, i)
+                                s.activated[#s.activated + 1] = { i = i, text = self.model[i], at = s.index }
                             end })");
     RadioGroup* g = m_h.instance<RadioGroup>("root");
     ASSERT_NE(g, nullptr);
@@ -269,13 +269,13 @@ TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnActivated) {
     expectNoErrors();
 }
 
-// The model isn't copied every frame any more: an onActivated handler that replaces it still gets the clicked text,
-// and the group shows the new model from the next frame.
+// The model isn't copied every frame any more: an onCurrentIndexChanged handler that replaces it is called once, and
+// the group shows the new model from the next frame.
 TEST_F(ControlsTest, RadioGroupHandlerMayReplaceTheModel) {
     run(R"(
         got = nil
         root = RadioGroup { model = { "Small", "Medium", "Large" },
-                            onActivated = function(self, i, text) got = text; self.model = { "Only" } end })");
+                            onCurrentIndexChanged = function(self, i) got = self.model[i]; self.model = { "Only" } end })");
     m_h.renderFrame("root");
     click(28, 108);
     run(R"(assert(got == "Large", tostring(got)))");
@@ -370,13 +370,13 @@ TEST_F(ControlsTest, DismissibleChipEmitsOnDismissed) {
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, SegmentedButtonWritesTheOneBasedIndexBackAndEmitsOnActivated) {
+TEST_F(ControlsTest, SegmentedButtonWritesTheOneBasedIndexBackAndEmitsOnCurrentIndexChanged) {
     run(R"(
         s = state { index = 1, activated = {} }
         root = SegmentedButton { model = { "Day", "Week" }, icons = { "today", "date_range" }, width = 400,
                                  currentIndex = bind(s, "index"),
-                                 onActivated = function(_, i, text)
-                                     s.activated[#s.activated + 1] = { i = i, text = text, at = s.index }
+                                 onCurrentIndexChanged = function(self, i)
+                                     s.activated[#s.activated + 1] = { i = i, text = self.model[i], at = s.index }
                                  end })");
     SegmentedButton* sb = m_h.instance<SegmentedButton>("root");
     ASSERT_NE(sb, nullptr);

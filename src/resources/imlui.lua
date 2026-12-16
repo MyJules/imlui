@@ -25,7 +25,7 @@
 
   Signals are on* handlers called as handler(self, ...):
     onClicked(self)  onToggled(self, checked)  onValueChanged(self, value)
-    onTextChanged(self, text)  onAccepted(self, text)  onActivated(self, index, text)
+    onTextChanged(self, text)  onAccepted(self, text)  onCurrentIndexChanged(self, index)
   connect(element, "onClicked", fn) adds more listeners (see ui.connect).
 
   Indices (currentIndex, currentRow, ...) are 1-based, like everything in Lua.

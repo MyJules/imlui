@@ -18,7 +18,7 @@ export namespace imlui {
 ///
 /// Props:   model = {}, icons = {}, currentIndex = 1 (1-based)
 /// Raw:     width
-/// Signals: onActivated(self, index, text)
+/// Signals: onCurrentIndexChanged(self, index) when another segment is picked
 /// Two-way: currentIndex
 class SegmentedButton final : public Element {
 public:
@@ -59,10 +59,7 @@ void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
         .doc("The segments' icon names, one each, shown on the unselected segments (the selected one shows a check).")
         .property("currentIndex", &SegmentedButton::currentIndex, &SegmentedButton::setCurrentIndex)
         .animatable(false)
-        .doc("**Two-way.** The selected segment, 1-based (default 1).")
-        .signal<int, std::string>("onActivated", {"index", "text"})
-        .doc("Called when a segment is picked, with its 1-based index and label (after `currentIndex` was written "
-             "back).");
+        .doc("**Two-way.** The selected segment, 1-based (default 1).");
 }
 
 void SegmentedButton::render(Frame& frame) {
@@ -74,11 +71,7 @@ void SegmentedButton::render(Frame& frame) {
         icons.emplace_back(appIcon(icon));
     if (skin().segmented("##seg", m_model, &cur, frame.size("width"), icons)) {
         m_currentIndex = static_cast<double>(cur + 1);
-        // Copied before notify(): its handler (onCurrentIndexChanged, a bound setter) may replace the model, and a
-        // method call on the element syncs the new one into m_model.
-        const std::string text = m_model[static_cast<std::size_t>(cur)];
-        notify("currentIndex");
-        emit("onActivated", static_cast<double>(cur + 1), text);
+        notify("currentIndex"); // onCurrentIndexChanged(index)
     }
 }
 

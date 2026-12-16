@@ -545,7 +545,7 @@ Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostr
 [`LuaConvert`](extending.md#value-conversion) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
-integral `stepSize`, `onActivated(self, index, text)`'s `index` and `Canvas.onClicked`'s whole `x`, `y` are
+integral `stepSize`, a `ComboBox`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
 integers. Fractional values stay floats. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
 plain numbers (floats).
 
@@ -2250,7 +2250,7 @@ A list of radio buttons from a model.
 | `currentIndex` | number | `1` | **two-way.** The selected option. |
 | `horizontal` | bool | `false` | Lays the options out in a row (16dp apart). |
 
-**Signals:** `onActivated(self, index, text)` when another option is picked.
+**Signals:** `onCurrentIndexChanged(self, index)` when another option is picked (its label: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### Chip
@@ -2301,7 +2301,7 @@ Row { spacing = 8,
 | `currentIndex` | number | `1` | **two-way.** The selected segment. |
 | `width` | size | `0` (natural) | *Raw.* |
 
-**Signals:** `onActivated(self, index, text)`.
+**Signals:** `onCurrentIndexChanged(self, index)` when another segment is picked (its label: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### ListItem
@@ -2446,7 +2446,7 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
-**Signals:** `onActivated(self, index, text)`.
+**Signals:** `onCurrentIndexChanged(self, index)` when an option is picked (its text: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### ColorPicker
@@ -3224,7 +3224,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Shortcut` | `onActivated(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
-| `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
+| `RadioGroup`, `SegmentedButton`, `ComboBox` | `onCurrentIndexChanged(self, index)` |
 | `Slider` | `onValueChanged(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueChanged(self, value)` |
 | `TextField`, `TextArea` | `onTextChanged(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`; `TextField` only: `onAccepted(self, text)`, `onArrowPressed(self, direction)` (`arrowKeys`) |

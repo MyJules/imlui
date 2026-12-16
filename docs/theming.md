@@ -139,7 +139,7 @@ registered in C++, so a settings page can offer exactly those:
 ```lua
 ComboBox {
     label = "Look", model = skins(),
-    onActivated = function(self, index, name) theme { design = name } end,
+    onCurrentIndexChanged = function(self, index) theme { design = self.model[index] } end,
 }
 ```
 

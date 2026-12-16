@@ -17,7 +17,7 @@ export namespace imlui {
 /// A list of radio buttons from a model.
 ///
 /// Props:   model = {}, currentIndex = 1 (1-based), horizontal = false
-/// Signals: onActivated(self, index, text)
+/// Signals: onCurrentIndexChanged(self, index) when another option is picked
 /// Two-way: currentIndex
 class RadioGroup final : public Element {
 public:
@@ -58,27 +58,21 @@ void RadioGroup::declare(TypeBuilder<RadioGroup>& type) {
         .animatable(false)
         .doc("**Two-way.** The selected option, 1-based (default 1).")
         .property("horizontal", &RadioGroup::horizontal, &RadioGroup::setHorizontal)
-        .doc("Lays the options out in a row, 16dp apart, instead of a column.")
-        .signal<int, std::string>("onActivated", {"index", "text"})
-        .doc("Called when another option is picked, with its 1-based index and label (after `currentIndex` was "
-             "written back).");
+        .doc("Lays the options out in a row, 16dp apart, instead of a column.");
 }
 
 void RadioGroup::render(Frame& frame) {
     const int cur = indexValue(m_currentIndex); // NaN, infinities and huge values are safe
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
-    // The handlers may replace the model (a sync while they run): the bound is read again for every item, and a
-    // clicked item's text is copied before they run.
+    // The handler may replace the model (a sync while it runs): the bound is read again for every item.
     for (int i = 0; i < static_cast<int>(m_model.size()); ++i) {
         if (m_horizontal && i > 0) ImGui::SameLine(0, frame.dp(16));
         ImGui::PushID(i);
         const auto idx = static_cast<std::size_t>(i);
         const std::string label = Frame::labelId(m_model[idx], "r");
         if (skin().radio(label.c_str(), cur == i + 1) && cur != i + 1) {
-            const std::string item = m_model[idx];
             m_currentIndex = static_cast<double>(i + 1);
-            notify("currentIndex");
-            emit("onActivated", static_cast<double>(i + 1), item);
+            notify("currentIndex"); // onCurrentIndexChanged(index)
         }
         ImGui::PopID();
     }

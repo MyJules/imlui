@@ -449,7 +449,7 @@ local function open(request)
     local function filterBox(visible)
         return ui.ComboBox {
             model = filterNames, currentIndex = ui.bind(s, "filter"), width = "fill", visible = visible,
-            onActivated = function() if not pending then rebuild() end end,
+            onCurrentIndexChanged = function() if not pending then rebuild() end end,
         }
     end
     local function gap() return ui.Spacer { height = CELL_H, visible = function() return sizes.roomy end } end

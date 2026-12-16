@@ -571,12 +571,12 @@ TEST_F(InputsTest, ComboBoxTakesTheSmallestIndex) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(InputsTest, ComboBoxPickingAnItemWritesBackAndEmitsActivated) {
+TEST_F(InputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChanged) {
     run(R"(
         s = state { i = 1 }
         got = nil
         root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onActivated = function(_, i, text) got = i .. " " .. text end } })");
+                                  onCurrentIndexChanged = function(self, i) got = i .. " " .. self.model[i] end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the menu
@@ -587,13 +587,16 @@ TEST_F(InputsTest, ComboBoxPickingAnItemWritesBackAndEmitsActivated) {
     run(R"(assert(got == "2 b", tostring(got)))");
 }
 
-TEST_F(InputsTest, ComboBoxActivatedGetsThePickedTextWhenTheHandlerReplacesTheModel) {
+// A handler that replaces the model (empty here) while the menu is open doesn't break the pick or the next frame.
+TEST_F(InputsTest, ComboBoxHandlerMayReplaceTheModel) {
     run(R"(
         s = state { i = 1 }
         got = nil
         root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onCurrentIndexChanged = function(self) self.model = {} end,
-                                  onActivated = function(_, i, text) got = i .. " " .. text end } })");
+                                  onCurrentIndexChanged = function(self, i)
+                                      got = i .. " " .. self.model[i]
+                                      self.model = {}
+                                  end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the menu

@@ -309,12 +309,12 @@ TEST_F(FluentInputsTest, ComboBoxSizes) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsActivated) {
+TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChanged) {
     run(R"(
         s = state { i = 1 }
         got = nil
         root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onActivated = function(_, i, text) got = i .. " " .. text end } })");
+                                  onCurrentIndexChanged = function(self, i) got = i .. " " .. self.model[i] end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the flyout

@@ -20,7 +20,7 @@ export namespace imlui {
 /// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", leadingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), error = false, required = false, horizontal = false
 /// Raw:     width
-/// Signals: onActivated(self, index, text)
+/// Signals: onCurrentIndexChanged(self, index) when an option is picked
 /// Two-way: currentIndex
 class ComboBox final : public Element {
 public:
@@ -96,10 +96,7 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
              "imlui doesn't check the value.")
         .property("horizontal", &ComboBox::horizontal, &ComboBox::setHorizontal)
         .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
-        .signal<int, std::string>("onActivated", {"index", "text"})
-        .doc("Called when an option is picked, with its 1-based index and text (after `currentIndex` was written "
-             "back).");
+             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.");
 }
 
 void ComboBox::render(Frame& frame) {
@@ -114,10 +111,7 @@ void ComboBox::render(Frame& frame) {
     int cur = indexValue(m_currentIndex) - 1; // no overflow on INT_MIN
     if (skin().dropdown("##dd", m_model, &cur, o, m_icons)) {
         m_currentIndex = cur + 1;
-        // Copied before notify(): its handler may replace the model (a method call on the element syncs it).
-        const std::string text = m_model[static_cast<std::size_t>(cur)];
-        notify("currentIndex");
-        emit("onActivated", cur + 1, text);
+        notify("currentIndex"); // onCurrentIndexChanged(index)
     }
 }
 
