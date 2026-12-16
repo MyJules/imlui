@@ -163,6 +163,12 @@ TEST_F(FluentRangesTest, ProgressSizes) {
     EXPECT_FLOAT_EQ(ring.y, dp(fluent::progressRingDp));
     EXPECT_FLOAT_EQ(laidOut(R"(CircularProgress { indeterminate = true, size = 40, thickness = 3 })").x, dp(40));
     EXPECT_FLOAT_EQ(laidOut(R"(BusyIndicator {})").y, laidOut(R"(BusyIndicator {})").x);
+    // Stopped, it keeps the space it spins in: Fluent's 32dp, not Material's 48dp.
+    const ImVec2 busy = laidOut(R"(BusyIndicator {})");
+    const ImVec2 stopped = laidOut(R"(BusyIndicator { running = false })");
+    EXPECT_FLOAT_EQ(busy.x, dp(32));
+    EXPECT_FLOAT_EQ(stopped.x, busy.x);
+    EXPECT_FLOAT_EQ(stopped.y, busy.y);
     EXPECT_TRUE(luaui::errors().empty());
 
     // Material keeps its own sizes (md's: a 12dp bar, a 48dp ring, a 44dp slider).
