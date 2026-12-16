@@ -27,7 +27,8 @@ export namespace imlui {
 /// Signals: onActivated(self)
 ///
 /// `keys` is a chord ("Ctrl+S", "F5", "Shift+Slash", "Ctrl+WheelUp", "AppBack") or a list of them, the first the one
-/// hints show; one it can't read is reported (naming it) and left out. Without an onActivated it is hint-only: it
+/// hints show, given positionally either way (`Shortcut { { "UpArrow", "K" } }`); one it can't read is reported (naming
+/// it) and left out. Without an onActivated it is hint-only: it
 /// describes a key imlui or a control handles and takes no key. `enabled = false` (its own or a container's) makes it
 /// inactive: it doesn't fire, take its key or show in ui.shortcuts(). `hint` is a string (nil, false or "": not listed
 /// in hints, it still works).
@@ -98,7 +99,8 @@ void Shortcut::declare(TypeBuilder<Shortcut>& type) {
              "before an app-wide one, then the one nearer the keyboard focus, then the first in tree order.")
         .property("keys", &Shortcut::keys, &Shortcut::setKeys)
         .doc("The key chord (`\"Ctrl+S\"`, `\"F5\"`, `\"Shift+Slash\"`, `\"Ctrl+WheelUp\"`, `\"AppBack\"`), or a list "
-             "of them; the first is the one hints show. A chord it can't read is reported.")
+             "of them; the first is the one hints show. The positional value, either one: `Shortcut { { \"UpArrow\", "
+             "\"K\" } }`. A chord it can't read is reported.")
         .property("scope", &Shortcut::scope, &Shortcut::setScope)
         .doc("`\"layer\"` (default): fires while its layer is on top. `\"app\"`: whatever layer is on top, while it "
              "renders.")

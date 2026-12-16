@@ -579,13 +579,15 @@ These elements take a positional string as their `text` (their default property)
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
-| `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }` |
+| `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }`, or a list of them: `Shortcut { { "UpArrow", "K" }, onActivated = up }` |
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
 `RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
 
-Other elements ignore a positional string. Tables in the array part are always children. A `nil` among them (`cond
+Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
+table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
+a property that takes no table it is reported (`Text { { "a" } }`: a text is expected). A `nil` among them (`cond
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
 with more holes past its array part than children + 16 (`t[1000000] = X {}`) ends at that border instead.
@@ -3108,7 +3110,7 @@ picks its own. (It replaced the `shortcut(keys, fn)` function, which was removed
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `keys` | string \| string[] | `""` | The positional value. A key chord (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: see **Keys** below), or a list of them, any of which fires it; the first is the one hints show. A chord it can't read is reported as a script error naming it (`Shortcut.keys: 'Ctrl+Nope': unknown key 'Nope'`), and left out. |
+| `keys` | string \| string[] | `""` | The positional value: `Shortcut { "F5" }` or `Shortcut { { "UpArrow", "K" } }`, as `keys = "F5"` or `keys = { "UpArrow", "K" }` (given both ways, `keys` wins). A key chord (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: see **Keys** below), or a list of them, any of which fires it; the first is the one hints show. A chord it can't read is reported as a script error naming it (`Shortcut.keys: 'Ctrl+Nope': unknown key 'Nope'`), and left out; a value that is neither a string nor a list is reported too. |
 | `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
 | `hint` | string | — | A short text for a hint line (a [`KeyHints`](#keyhints)). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
 | `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |

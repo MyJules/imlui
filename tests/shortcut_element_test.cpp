@@ -525,3 +525,52 @@ TEST_F(ShortcutElementTest, ShortcutsWorksFromACoroutine) {
         for _ = 1, 20 do assert(#shortcuts() == 1) end
     )");
 }
+
+// The keys given positionally: one chord or a list, as `keys` takes them; `keys` wins when both are given; a value that
+// is neither a string nor a list is reported, as a chord it can't read is.
+TEST_F(ShortcutElementTest, PositionalKeysTakeAListToo) {
+    run(R"(
+        positional, named = { "F6" }, { "F10" }
+        seen = {}
+        local function on(name) return function() seen[#seen + 1] = name end end
+        root = Column {
+            Shortcut { { "UpArrow", "K" }, onActivated = on("up") },
+            Shortcut { { "F7" }, keys = "F8", onActivated = on("named") },
+            Shortcut { positional, onActivated = on("positional") },
+            Shortcut { keys = named, onActivated = on("keys") },
+            Text { "app" },
+        })");
+    frames(2);
+    press({ImGuiKey_UpArrow});
+    press({ImGuiKey_K});
+    press({ImGuiKey_F7});
+    press({ImGuiKey_F8});
+    check("table.concat(seen, ',') == 'up,up,named'");
+    run(R"(
+        local list = shortcuts()
+        assert(list[1].keys[1] == "UpArrow" and list[1].keys[2] == "K" and #list[1].keys == 2)
+        assert(#list[2].keys == 1 and list[2].keys[1] == "F8")
+    )");
+    // The list is read again, as `keys = list` is: one changed in place counts.
+    run(R"(positional[1] = "F9"; named[1] = "F11")");
+    frames(2);
+    press({ImGuiKey_F6});
+    press({ImGuiKey_F10});
+    press({ImGuiKey_F9});
+    press({ImGuiKey_F11});
+    check("table.concat(seen, ',') == 'up,up,named,positional,keys'");
+}
+
+TEST_F(ShortcutElementTest, PositionalKeysOfAnotherKindAreReported) {
+    run(R"(root = Column { Shortcut { true, onActivated = function() end }, Text { "app" } })");
+    frames(2);
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find("Shortcut.keys"), std::string::npos) << luaui::errors().front();
+    luaui::clearErrors();
+    // A plain table where a text is expected is reported too, not taken as a child.
+    run(R"(root = Column { Text { { "a" } } })");
+    frames(2);
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find("Text.text"), std::string::npos) << luaui::errors().front();
+    luaui::clearErrors();
+}
