@@ -194,8 +194,8 @@ TEST_F(TableLooksTest, FluentsChromeFollowsTheTokens) {
     // A Table without its own rowHeight takes the look's.
     run(R"(
         a, b, c, d = Spot {}, Spot {}, Spot {}, Spot {}
-        root = Column { spacing = 0, a, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false }, b,
-                        c, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false, rowHeight = 30 }, d })");
+        root = Column { spacing = 0, a, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, border = false }, b,
+                        c, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, border = false, rowHeight = 30 }, d })");
     m_h.renderFrames("root", 3);
     EXPECT_NEAR(between("a", "b"), dp(32) + 2.0f * dp(44), 2.0f);
     EXPECT_NEAR(between("c", "d"), dp(32) + 2.0f * dp(30), 2.0f);

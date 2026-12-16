@@ -564,7 +564,7 @@ TEST_F(LayoutTest, ContainersInAFixedWidthColumnTakeItsWidth) {
         "ScrollView { height = 40, Probe {} }",
         "Card { Probe {} }",
         "Table { columns = { 'A' }, rows = { { 1 } } }",
-        "Table { outlined = false, columns = { 'A' }, rows = { { 1 } } }",
+        "Table { border = false, columns = { 'A' }, rows = { { 1 } } }",
         "TopAppBar { title = 'x' }",
         "NavigationBar {}",
         "Divider {}",

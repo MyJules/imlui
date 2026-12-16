@@ -1377,7 +1377,7 @@ identity across time; the id is. It identifies an element wherever something out
 - **What ImGui keeps for an element.** ImGui never deletes a window, a table or a state storage entry, and a dead
   element's IDs are never made again, so what an element made in ImGui would stay for the rest of the run: its child
   windows (a `Card`, a `ScrollView`, a `Box`'s later layers, the `NavigationRail`'s destinations, a `TextArea`'s input,
-  a scrolling or outlined `Table`), its top-level windows (a `Window`, a `Dialog`, a snackbar, a modal drawer, every
+  a scrolling `Table` or one with a `border`), its top-level windows (a `Window`, a `Dialog`, a snackbar, a modal drawer, every
   menu, combo box list, flyout or color picker popup it ever opened), its tables (`Table`, `Grid`: an `ImGuiTable`
   each) and its entries in its window's state storage (a text field's focus flag, a spin box's, an anchored popup's
   size, a `TreeNode`'s open state). A view that builds its elements again (a `ListView` whose rows are regrouped as

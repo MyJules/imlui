@@ -269,12 +269,12 @@ TEST_F(NavigationElementsTest, SpacerTakesItsSizeAndFill) {
 
 // ------------------------------------------------------------------ app bar, bar, rail
 
-TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigation) {
+TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigationClicked) {
     run(R"(
         navigations = 0
         root = Probe {
             TopAppBar { id = "bar", title = "Inbox", navigationIcon = "menu", width = 500,
-                        onNavigation = function(self) navigations = navigations + 1; assert(self == bar) end,
+                        onNavigationClicked = function(self) navigations = navigations + 1; assert(self == bar) end,
                         Box { id = "a1", w = 48, h = 48 }, Box { id = "a2", w = 40, h = 30 } },
             TopAppBar { id = "large", variant = "large", title = "Large" },
         })");

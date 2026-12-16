@@ -1537,7 +1537,7 @@ the status bar, while its title and actions stay below it.
 | `liftOnScroll` | bool | `true` | Whether the bar takes `scrolledColor` while the content below it is scrolled (below). |
 | `width` | size | `0` (available width) | *Raw.* |
 
-**Signals:** `onNavigation(self)` when the navigation icon is clicked.
+**Signals:** `onNavigationClicked(self)` when the navigation icon is clicked.
 
 **On scroll.** Material 3's top app bar rests in the surface color and takes the on-scroll container color while
 content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it that
@@ -1548,7 +1548,7 @@ it, doesn't count, nor one whose content fits (it doesn't hide a page after it),
 `scrollable = false`; a bar with no such view after it rests.
 
 ```lua
-TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,
+TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigationClicked = function() nav.drawer = true end,
     IconButton { "search" },
     IconButton { "more_vert", menu = Menu { MenuItem { "Settings" }, MenuItem { "About" } } },
 }
@@ -1792,7 +1792,7 @@ example as a child of the `ApplicationWindow`.
 
 ```lua
 local nav = state { drawer = false, page = 1 }
-TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end }
+TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigationClicked = function() nav.drawer = true end }
 ModalNavigationDrawer { open = bind(nav, "drawer"), spacing = 0,
     Repeater { model = pages, delegate = function(p, i)
         return NavigationItem { p.name, icon = p.icon, selected = function() return nav.page == i end,
@@ -2674,7 +2674,7 @@ looks](extending.md#feature-looks)).
 | `selectedRows` | list of integers | `{}` | **two-way.** The selected rows with `selection = "multiple"`, ascending. |
 | `key` | `function(row, index) -> key` | — | *Optional, raw.* Keeps the elements the columns' `cell` functions built by key instead of by the row's index, as a [ListView](#listview)'s `key` does. |
 | `rowHeight` | number | `52` | Row height (dp). Below 1 it is reported and `1` is used (`52` for NaN or infinity). Unset, the skin may pick its own: Fluent's rows are 44dp (Fluent 2's Table). |
-| `outlined` | bool | `true` | Wraps the table in an outlined card. |
+| `border` | bool | `true` | Wraps the table in an outlined card. |
 
 **Signals:** `onRowClicked(self, row)`, after the rows are drawn: the handler may change `rows`.
 **Two-way:** `currentRow`, `selectedRows`, `sortColumn`, `sortDescending`.
@@ -3212,7 +3212,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 |---|---|
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
-| `TopAppBar` | `onNavigation(self)` |
+| `TopAppBar` | `onNavigationClicked(self)` |
 | `Text` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoveredChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
