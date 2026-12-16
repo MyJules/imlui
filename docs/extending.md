@@ -3006,8 +3006,8 @@ with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the
 feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
 values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
 A neutral look takes no tokens of its own: it reads the shared ones (`designTokens(theme())` or `skin().tokens()`),
-including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with `pressedFill(hoverFill)`
-for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
+including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with
+`pressedFill(hoverFill, pressedAlphaScale)` for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
 its colors.
 
 **A button's face without its item.** A neutral look whose cells must look like the skin's buttons but aren't each an

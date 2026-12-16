@@ -60,7 +60,10 @@ struct SkinTokens {
     /// sets them to what its controls draw with, so a look built from scratch on it matches.
     Color selectedFill = schemeTokenColor;    ///< a selected row's or item's background (`secondaryContainer`)
     Color selectedContent = schemeTokenColor; ///< text and icons on selectedFill (`onSecondaryContainer`)
-    Color hoverFill = schemeTokenColor; ///< the layer over a hovered row or item (`onSurface/0.08`); pressed, 1.5x its alpha
+    Color hoverFill = schemeTokenColor; ///< the layer over a hovered row or item (`onSurface/0.08`)
+    /// Not a token: what a pressed item's layer multiplies hoverFill's alpha by (pressedFill()). The design's: 1.5,
+    /// Material's pressedOpacity / hoverOpacity, so a pressed row is as strong as a pressed control.
+    float pressedAlphaScale = 1.5f;
 
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
@@ -238,11 +241,12 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// `tokens` with each color still schemeTokenColor set to the scheme's: selectedFill `secondaryContainer`,
 /// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%.
 [[nodiscard]] SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme);
-/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at 1.5 times its alpha, the alpha as drawn (8
-/// bits), so the default (`onSurface` at 8%) and the same written as "#RRGGBB14" press alike.
-[[nodiscard]] constexpr Color pressedFill(Color hover) {
+/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at `scale` (SkinTokens::pressedAlphaScale) times
+/// its alpha, the alpha as drawn (8 bits), so the default (`onSurface` at 8%) and the same written as "#RRGGBB14" press
+/// alike.
+[[nodiscard]] constexpr Color pressedFill(Color hover, float scale) {
     const float drawn = static_cast<float>(static_cast<int>(hover.a * 255.0f + 0.5f)) / 255.0f;
-    return hover.withAlpha(std::min(1.0f, drawn * 1.5f));
+    return hover.withAlpha(std::clamp(drawn * scale, 0.0f, 1.0f));
 }
 
 } // namespace imlui
@@ -326,7 +330,8 @@ constexpr std::array<TokenField<SkinTokens>, 17> sharedFields{
         {.name = "hoverFill",
          .kind = TokenKind::Color,
          .doc = "The layer over a hovered row or item in the features' neutral looks (a sorting header, a dock tab, a "
-                "day); pressed, 1.5 times its alpha. Default: the scheme's `onSurface/0.08`.",
+                "day); pressed, a stronger alpha (Material: its `pressedOpacity`, else 1.5 times). Default: the "
+                "scheme's `onSurface/0.08`; Material's `onSurface` at its `hoverOpacity`.",
          .unchecked = neutralLooksOnly}),
 };
 

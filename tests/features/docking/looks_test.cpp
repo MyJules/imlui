@@ -179,7 +179,7 @@ TEST_F(DockLooksTest, TheNeutralLookDrawsUnderEachSkin) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A tab's hover and press layer, and its close button's, are the shared `hoverFill` token (pressed: 1.5x its alpha):
+// A tab's hover and press layer, and its close button's, are the shared `hoverFill` token (pressed: a stronger alpha):
 // a theme's `tokens` restyle them; a tab at rest draws none.
 TEST_F(DockLooksTest, TheNeutralLookTakesTheHoverToken) {
     applyTheme(R"(theme { design = "material", tokens = { hoverFill = "#123456" } })");

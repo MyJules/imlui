@@ -467,7 +467,7 @@ The shared tokens:
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy. |
 | `selectedFill` | color | | `subtleBackgroundSelected` | `secondaryContainer` | A selected row's or item's background in the optional features' neutral looks (a Table's selected row). |
 | `selectedContent` | color | | `neutralForeground1` | `onSecondaryContainer` | Text and icons on `selectedFill`. |
-| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface/0.08` | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day); pressed, 1.5 times its alpha. |
+| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface` at `hoverOpacity` (0.08) | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day); pressed, a stronger alpha: under Material (and the designs built on it) times `pressedOpacity / hoverOpacity`, so a pressed row is as strong as a pressed control; under other designs 1.5 times. Under Material, `tokens { hoverOpacity = ... }` moves it with the controls' state layer; a `hoverFill` of the theme's wins. |
 
 The three colors are what the optional features' **neutral looks** draw a selection and a hover with: the look a
 feature's control has under a skin with no look of its own for it ([Features](features.md#features-and-skins)). Any

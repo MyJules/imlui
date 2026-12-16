@@ -144,10 +144,14 @@ const TokenSchema materialTokenSchema{
 
 /// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
 /// `shape.extraLarge` and the selection and hover fills of its scheme (a list's: secondaryContainer, its content
-/// onSecondaryContainer, an onSurface state layer at 8%).
+/// onSecondaryContainer, an onSurface state layer at the look's hoverOpacity, pressed at its pressedOpacity), so the
+/// neutral looks' rows press and hover as Material's controls do.
 SkinTokens underTheme(const Theme& t) {
     SkinTokens base = tokens();
     base.overlayRadius = t.shape.extraLarge;
+    const MaterialLook look = lookFor(t);
+    base.hoverFill = t.scheme.onSurface.withAlpha(look.hoverOpacity);
+    base.pressedAlphaScale = look.hoverOpacity > 0.0f ? look.pressedOpacity / look.hoverOpacity : 1.0f;
     return schemeTokenColors(base, t.scheme);
 }
 
@@ -169,6 +173,7 @@ SkinTokens tokens() {
     t.gap = 8.0f;
     t.iconSize = 18.0f;
     t.density = 1.0f;
+    t.pressedAlphaScale = MaterialLook{}.pressedOpacity / MaterialLook{}.hoverOpacity;
     return t;
 }
 

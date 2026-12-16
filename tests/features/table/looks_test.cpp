@@ -233,7 +233,8 @@ TEST_F(TableLooksTest, TheNeutralLookDrawsUnderEachSkin) {
 
 // The neutral look's selected row and hovered header are the shared selection and hover tokens: the scheme's by
 // default (secondaryContainer, onSecondaryContainer, onSurface at 8%), Fluent's subtle fills under Fluent, and a
-// theme's `tokens` restyle them (pressed: the hover fill at 1.5x its alpha).
+// theme's `tokens` restyle them (pressed under Material: the hover fill at pressedOpacity / hoverOpacity, 1.25x, its
+// alpha).
 TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     applyTheme(R"(theme { design = "material" })");
     const auto chrome = [&] {
@@ -246,7 +247,7 @@ TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     EXPECT_EQ(c.header, s.secondaryContainer);
     EXPECT_EQ(c.selectedText, s.onSecondaryContainer);
     EXPECT_EQ(c.headerHovered, s.onSurface.withAlpha(0.08f));
-    EXPECT_NEAR(c.headerPressed.a, 30.0f / 255.0f, 1e-6f); // 1.5 x the 8% hover as drawn (20/255)
+    EXPECT_NEAR(c.headerPressed.a, 25.0f / 255.0f, 1e-6f); // 1.25 x the 8% hover as drawn (20/255): Material's 10%
 
     applyTheme(R"(theme { design = "fluent" })");
     const fluent::Colors f = fluent::colorsFor(theme());
@@ -261,6 +262,6 @@ TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     EXPECT_EQ(c.header, *parseHex("#FF0000"));
     EXPECT_EQ(c.selectedText, widgets::scheme().primary);
     EXPECT_EQ(c.headerHovered, widgets::scheme().error.withAlpha(0.2f));
-    EXPECT_NEAR(c.headerPressed.a, 0.3f, 1e-6f);
+    EXPECT_NEAR(c.headerPressed.a, 0.25f, 1e-6f);
     EXPECT_TRUE(luaui::errors().empty());
 }
