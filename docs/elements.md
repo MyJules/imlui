@@ -211,7 +211,7 @@ Card { dropHovered = false,
        color = function(self) return self.dropHovered and "primaryContainer" or nil end,
        onDragOver = function(self, drop) return drop.external or drop.value.kind == "photo" end,
        onDropped = function(self, drop)
-           if drop.files then for _, path in ipairs(drop.files) do import(path) end
+           if drop.files then for _, path in ipairs(drop.files) do importPhoto(path) end
            elseif drop.value then album:add(drop.value) end
        end,
        Text { "Drop photos here" } }

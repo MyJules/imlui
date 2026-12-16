@@ -465,7 +465,7 @@ Inside a UI script, `require "Name"` first looks for the file `Name.lua` (then `
 (`app:/` for `app:/main.lua`) and runs it in the UI environment, the way QML files work as components. `a.b` is
 `a/b.lua`. Module names are global (one `package.loaded` entry per name), so `require "pages.home"` means
 `app:/pages/home.lua` from every script; relative resource names *inside* `pages/home.lua` (`ui.resource`, `Image`,
-theme fonts) resolve against `app:/pages/`. Results are cached in `package.loaded` like any `require`. `import` is an alias of `require`. If the
+theme fonts) resolve against `app:/pages/`. Results are cached in `package.loaded` like any `require`. If the
 module isn't there, it's looked up in `imlui:/` (in the global environment), and nowhere else: `require` never reads
 files from disk or loads DLLs (`package.path` and `package.cpath` are `""`, `package.loadlib` is nil, and only
 `package.preload` is searched besides the resources), so a plain Lua library goes into the app's resources too. A
@@ -1239,7 +1239,7 @@ terminal](terminal.md#file-dialogs), imlui's own. Each returns a
 ```lua
 local images = { name = "Images", extensions = { "png", "jpg" } }
 
-local import = async(function()
+local importPicture = async(function()
     local path = await(pickFile { title = "Import a picture", filters = { images, { name = "All files", extensions = { "*" } } } })
     if path == nil then return end -- cancelled
     local bytes, err = readFile(path)
@@ -1254,7 +1254,7 @@ local export = async(function()
     end
 end)
 
-Button { text = "Import...", onClicked = function() import() end }
+Button { text = "Import...", onClicked = function() importPicture() end }
 ```
 
 | Function | Description |

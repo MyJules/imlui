@@ -331,9 +331,6 @@ function bind(t, key) end
 ---@return fun(props?: P): Element
 function component(fn) end
 
----`require`: `require "Name"` in a UI script loads `Name.lua` from the entry script's folder as a component.
-import = require
-
 -------------------------------------------------------------------------------
 -- Resources
 -------------------------------------------------------------------------------
@@ -1298,7 +1295,6 @@ ui.watch = watch
 ui.raw = raw
 ui.bind = bind
 ui.component = component
-ui.import = import
 ui.SIZE_CLASSES = SIZE_CLASSES
 ui.pickSizeClass = pickSizeClass
 ui.windowSize = windowSize
