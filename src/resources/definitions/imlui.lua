@@ -1179,7 +1179,6 @@ function culling() end
 ---@field isHighContrast fun(): boolean
 ---@field isReducedMotion fun(): boolean
 ---@field refreshDefaultTheme fun() Makes the theme of a script that sets none again, for the OS's contrast now.
----@field skins fun(): string[]
 ---@field registerDesign fun(name: string, t: DesignTable, script?: string, source?: string): boolean, string? Registers a design; false and the error of a call that registers nothing. `script`: the full resource name relative font names resolve against (its folder); `source`: the registering script, what `designs()` reports (nil: not known).
 ---@field designs fun(): DesignInfo[]
 ---@field tokensOf fun(design?: string): TokenInfo[]
