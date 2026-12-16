@@ -141,7 +141,7 @@ element's control on the next frame, as if the user had reached it with Tab.
 
 ```lua
 TextField { id = "search" }
-shortcut("Ctrl+F", function() search:focus() end)
+Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
 
 Dialog { open = bind(s, "asking"), title = "Delete it?",
          actions = { Button { "Cancel", id = "cancel" }, Button { "Delete" } } }
@@ -759,7 +759,7 @@ return ApplicationWindow {
   error overlay, and an `IMLUI_EXIT_AFTER_FRAMES` run doesn't fail over it. The `layout` prop is the app's own code:
   its errors are reported.
 
-**Methods for the keyboard**, to call from a [`shortcut()`](lua-api.md#shortcutkeys-fn---stop): imlui binds no keys to
+**Methods for the keyboard**, to call from a [`Shortcut`](#shortcut): imlui binds no keys to
 them ([an example](terminal.md#docking)). Each works on the area that has the keyboard focus, or had it last, and
 returns whether it did anything.
 
@@ -1219,7 +1219,7 @@ back up first: the pull gives before the content scrolls), it goes back up and n
   **outermost** one with an `onRefresh` handler takes the pull, once every one of them is at its top. A view without
   a handler overscrolls as before.
 - **Touch only.** The mouse can't pull, nor can the wheel or a pen: on a desktop keep a refresh button (an
-  `IconButton { icon = "refresh" }` in the app bar) or a shortcut (`shortcut("F5", ...)`, `shortcut("Ctrl+R", ...)`)
+  `IconButton { icon = "refresh" }` in the app bar) or a [`Shortcut`](#shortcut) (`Shortcut { keys = { "F5", "Ctrl+R" }, onActivated = reload }`)
   that does the same thing, setting `refreshing = true` too if you want the indicator to show.
 - **`ListView`** takes the same props.
 
@@ -1247,7 +1247,7 @@ and of nested zoomable views the inner one zooms. **Ctrl + mouse wheel** over th
 by 1.2 per notch (wheel up zooms in; a high-resolution wheel's or a touchpad's fraction of a notch zooms by that power
 of 1.2), and the content under the mouse stays under it. The innermost zoomable view under the mouse takes it, and
 while Ctrl is held the wheel scrolls neither it nor the views around it (ImGui never scrolls with Ctrl held); the
-app's own [`shortcut("Ctrl+WheelUp", ...)`](lua-api.md#shortcutkeys-fn---stop) doesn't fire then, only over a view
+app's own [`Shortcut { "Ctrl+WheelUp" }`](#shortcut) doesn't fire then, only over a view
 that isn't zoomable; Ctrl + Alt (AltGr) + wheel doesn't zoom a view. The view
 doesn't scale its content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
 
@@ -2404,7 +2404,7 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
 (single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
-began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---stop) doesn't see it),
+began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
 `onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
 `"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
@@ -2417,7 +2417,7 @@ as it is typed. Setting the text it already has changes nothing.
 TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
             onArrowPressed = function(_, direction) moveSelection(direction) end,
             onAccepted = function() open(s.selected) end }
-shortcut("Ctrl+F", function() search:focus() end)
+Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
 TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
@@ -3102,12 +3102,13 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 A keyboard shortcut: `onActivated` runs when its key chord is pressed. Unlike a `Timer`, it is **active only while
 it renders**: a `Shortcut` in a closed `Dialog`, on a page a `Loader` or `If` doesn't show, under a `visible = false`
 parent or in a row culled out of view doesn't fire. Put it where it applies: in the dialog, the page or the panel
-whose key it is. ([`shortcut(keys, fn)`](lua-api.md#shortcutkeys-fn---stop) is the older function form, which fires
-wherever the focus is; both work side by side.)
+whose key it is; an app-wide key goes at the top of the tree with `scope = "app"`. It is the only way to bind a key:
+imlui binds no app keys of its own (apart from the dev reload hotkeys and [Back](lua-api.md#onbackfn---stop)), an app
+picks its own. (The `shortcut(keys, fn)` function was removed: calling it raises an error that says to use this.)
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `keys` | string \| string[] | `""` | The positional value. A key chord, `shortcut()`'s syntax (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: modifiers Ctrl, Shift, Alt, Super, and an ImGui key name), or a list of them, any of which fires it; the first is the one hints show. `"Ctrl+WheelUp"` / `"Ctrl+WheelDown"` are the mouse wheel, fired once per notch (a zoomable view under the mouse takes it first). `"AppBack"` is Android's Back or a keyboard's Browser Back: a `Shortcut` on it in the top layer takes the press before imlui's own Back handling (a `Dialog` doesn't close, `onBack` doesn't run). A chord it can't read is reported as a script error naming it, and left out. |
+| `keys` | string \| string[] | `""` | The positional value. A key chord (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: see **Keys** below), or a list of them, any of which fires it; the first is the one hints show. A chord it can't read is reported as a script error naming it (`Shortcut.keys: 'Ctrl+Nope': unknown key 'Nope'`), and left out. |
 | `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
 | `hint` | string | — | A short text for a hint line (a [`KeyHints`](#keyhints)). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
 | `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |
@@ -3121,6 +3122,21 @@ leaves its key to another `Shortcut` on the same chord, and isn't listed by `ui.
 
 **Signals:** `onActivated(self)`.
 
+**Keys.** A chord is modifiers `Ctrl` (or `Control`), `Shift`, `Alt` and `Super` (or `Cmd`, `Win`), and one key by its
+ImGui name (`A`, `F11`, `Escape`, `Enter`, `Space`, `Delete`, `Equal`, `Slash`, `LeftArrow`, ...), joined by `+`, in
+any case and spacing. In a terminal a character typed with Shift is named as on a US keyboard (`"Shift+Slash"` is `?`,
+see [Keys and the mouse](terminal.md#keys-and-the-mouse)); [`keyLabel()`](lua-api.md#keylabelkeys---string-keypartskeys---list)
+shows a chord as the user presses it.
+
+- **The mouse wheel**: `"Ctrl+WheelUp"` and `"Ctrl+WheelDown"` (other modifiers may join Ctrl) fire once per notch; a
+  touchpad's fractions of a notch add up. The wheel needs Ctrl, as without it it scrolls: `"WheelUp"` is an error. A
+  zoomable [`ScrollView`](#scrollview) or `ListView` under the mouse takes the wheel first, and the `Shortcut` doesn't
+  fire then.
+- **`"AppBack"`** is Android's Back or a keyboard's Browser Back key: a `Shortcut` on it that would fire takes the
+  press before imlui's own handling of Back (a `Dialog` or a menu doesn't close, the app's `onBack` handlers don't
+  run, Android doesn't minimize). Prefer [`onBack`](lua-api.md#onbackfn---stop), which runs only when nothing in the UI
+  took the press.
+
 **Layers.** The content of each OS window is a layer. Each open modal surface is a layer over it: a `Dialog`, a
 `BottomSheet`, a `ModalNavigationDrawer`, imlui's own dialogs (the file picker); nested ones stack. An open menu,
 `ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
@@ -3133,12 +3149,15 @@ is the one on screen when the key went down, so the Escape that closes a menu do
 one beats an app-scope one; among those, the one inside the container that holds the keyboard focus wins (the one
 nearer the focused control: inside more of its containers), then the first in tree order. While a text field is
 typed in, a plain key (without Ctrl, Alt or Super; F1 to F24 aside) types instead of firing, and Escape ends the
-typing first. A chord fires once per press, not on key repeat, and its modifiers must match exactly (`"Ctrl+S"`
-doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it, as with `shortcut()`.
+typing first: the field's [`onCanceled`](#textfield--textarea) tells, and the `Shortcut` fires for the next one. A
+chord fires once per press, on the frame the key goes down, not on key repeat, and its modifiers must match exactly
+(`"Ctrl+S"` doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it: a key is routed
+as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a text field keeps its Ctrl+A, Ctrl+C and the like.
 
 The frame's presses are matched after the tree rendered, against the `Shortcut`s that rendered on it.
 [`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
-that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current.
+that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
+in `onActivated` is reported like any handler's.
 
 ```lua
 Column {

@@ -7,15 +7,17 @@ local dock = DockSpace {
     },
 }
 
+-- Each { keys, what it does }.
+local keys = { { "F6", function() dock:selectTab("next") end } }
 for side, key in pairs { left = "LeftArrow", right = "RightArrow", up = "UpArrow", down = "DownArrow" } do
-    shortcut("Alt+" .. key, function() dock:focusArea(side) end)
-    shortcut("Alt+Shift+" .. key, function() dock:moveWindow(side) end)
-    shortcut("Alt+Ctrl+" .. key, function() dock:resizeArea(side) end)
+    keys[#keys + 1] = { "Alt+" .. key, function() dock:focusArea(side) end }
+    keys[#keys + 1] = { "Alt+Shift+" .. key, function() dock:moveWindow(side) end }
+    keys[#keys + 1] = { "Alt+Ctrl+" .. key, function() dock:resizeArea(side) end }
 end
-shortcut("F6", function() dock:selectTab("next") end)
 
 return ApplicationWindow {
     title = "Dock", docking = true, padding = 0, scrollable = false,
+    Repeater { model = keys, delegate = function(key) return Shortcut { key[1], onActivated = key[2] } end },
     dock,
     Window { title = "Files", dock = "files", Button { "Open" } },
     Window { title = "Main", dock = "main", Text { "first" }, Button { "Go" } },

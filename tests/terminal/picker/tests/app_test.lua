@@ -50,18 +50,19 @@ test("from a menu and from a sheet", function(t)
     expect(s.sheet):eq(true)
 end)
 
-test("the picker's keys don't reach the app, its others do", function(t)
-    local presses = ""
-    local function record(key)
-        return function()
-            presses = presses .. key .. " "
-            return true
-        end
+test("the app's keys are quiet under the picker, but for those of scope app", function(t)
+    local backs = 0
+    local stop = onBack(function()
+        backs = backs + 1
+        return true
+    end)
+    local listen = {}
+    for _, key in ipairs { "Q", "Space", "Enter", "Escape", "Backspace", "DownArrow" } do
+        listen[#listen + 1] = { key = key, scope = "layer" }
     end
-    for _, key in ipairs { "Q", "Space", "Enter", "Escape", "Backspace", "DownArrow", "F8", "Ctrl+P" } do
-        shortcut(key, record(key))
-    end
-    onBack(record "back")
+    listen[#listen + 1] = { key = "F8", scope = "app" } -- the picker's own F8 comes first
+    listen[#listen + 1] = { key = "Ctrl+P", scope = "app" }
+    s.listen, s.heard = listen, ""
     t:click("openSeveral")
     at(t, "    albums/")
     t:type("q")
@@ -69,17 +70,20 @@ test("the picker's keys don't reach the app, its others do", function(t)
     at(t, "    drafts/")
     t:press("Backspace")
     at(t, "    docs/")
-    expect(presses):eq("")
+    expect(s.heard):eq("")
     t:press("Ctrl+P")
     t:frames(1)
-    expect(presses):eq("Ctrl+P ")
+    expect(s.heard):eq("Ctrl+P ")
     t:press("Escape")
     steps.cancelled(t)
-    expect(presses):eq("Ctrl+P ")
+    expect(s.heard):eq("Ctrl+P ")
+    expect(backs):eq(0)
     t:press("DownArrow", "Escape") -- the app's again
     t:frames(1)
-    expect(presses):contains("DownArrow")
-    expect(presses):contains("Escape")
+    expect(s.heard):contains("DownArrow")
+    expect(s.heard):contains("Escape")
+    stop()
+    s.listen = {}
 end)
 
 test("a resize while it is open", function(t)

@@ -642,29 +642,9 @@ end
 -- with the lifecycle callbacks. A feature's part appends its lists (src/resources/imlui.lua, "The optional features").
 local callbackLists = {}
 
--- The keys a dialog of imlui's own has while it is up (the filedialogs feature's picker), which the app's shortcuts don't
--- see: `plain`, those that type, move and press, also while its focus is on a control that doesn't claim them; `chord`,
--- one more (keyChord()'s).
-local takenKeys = { plain = false, chord = nil }
-ui.__takenKeys = takenKeys
-
---- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
---- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
---- Ctrl+A, and any plain key while typing). "Ctrl+WheelUp" and "Ctrl+WheelDown" are the mouse wheel, fn() called once
---- per notch, unless a zoomable view under the mouse took it. Raises an error at the call for a chord it can't read. Scoped like
---- onFrame (it is one): inside a component instance or delegate, dropped with it. Returns a function that removes it.
-function ui.shortcut(keys, fn)
-    if type(fn) ~= "function" then error("shortcut: a function expected, got " .. type(fn), 2) end
-    local ok, chord, wheel = pcall(native.keyChord, keys)
-    if not ok then error(chord, 2) end
-    if wheel then
-        return ui.onFrame(function()
-            for _ = 1, native.wheelNotches(chord) * wheel do fn() end
-        end)
-    end
-    return ui.onFrame(function()
-        if chord ~= takenKeys.chord and native.shortcutPressed(chord, takenKeys.plain) then fn() end
-    end)
+--- Removed: a Shortcut element in the tree binds a key. Raises an error at the caller's line that says so.
+function ui.shortcut()
+    error('shortcut() was removed: put Shortcut { "F5", onActivated = fn } in the tree (see Shortcut in elements.md)', 2)
 end
 
 --- The Shortcut elements, as the last frame rendered had them, in tree order. Without `element`: those that would

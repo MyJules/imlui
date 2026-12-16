@@ -155,8 +155,8 @@ TEST_F(DragDropTest, AnErrorInOnDragOverRefuses) {
 }
 
 TEST_F(DragDropTest, EscapeCancelsAndReachesNothingElse) {
-    build();
-    run("shortcut('Escape', function() say('shortcut') end)");
+    build(std::string{scene} +
+          R"(root = Column { root, Shortcut { "Escape", onActivated = function() say("shortcut") end } })");
     press("'source'");
     mouse("'inner'");
     key("Escape");

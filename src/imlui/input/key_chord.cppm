@@ -1,6 +1,6 @@
 // Key chords written as text, for the dev hotkeys (the memory overlay's "Ctrl+Shift+M", the fresh reload's
-// "Ctrl+Shift+R") and the scripts' shortcut(): modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win), and one
-// ImGui key name, joined by "+" in any case and spacing. A shortcut() may have the mouse wheel in the key's place
+// "Ctrl+Shift+R") and the scripts' Shortcut elements: modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win),
+// and one ImGui key name, joined by "+" in any case and spacing. A Shortcut may have the mouse wheel in the key's place
 // ("Ctrl+WheelUp").
 export module imlui.input.key_chord;
 
@@ -19,7 +19,7 @@ export namespace imlui {
 /// `what`: the hotkey's owner, "memory overlay").
 [[nodiscard]] ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what);
 
-/// What a script's shortcut() waits for: a key chord, or the mouse wheel turned with modifiers held.
+/// What a Shortcut element waits for: a key chord, or the mouse wheel turned with modifiers held.
 struct ShortcutInput {
     ImGuiKeyChord chord = 0; ///< the key chord; for the wheel its modifiers alone
     int wheel = 0;           ///< 1: the wheel turned up, -1: down, 0: a key
@@ -28,10 +28,6 @@ struct ShortcutInput {
 /// tryParseKeyChord() that reads "WheelUp" and "WheelDown" in the key's place too. They need Ctrl, with which the wheel
 /// scrolls nothing.
 [[nodiscard]] std::expected<ShortcutInput, std::string> tryParseShortcut(std::string_view text);
-
-/// Whether `value` is a chord ImGui::Shortcut takes without asserting: a named key with any modifiers, or one
-/// modifier alone. A script's shortcutPressed() checks the integer it is given with it.
-[[nodiscard]] bool isKeyChord(std::int64_t value);
 
 /// Whether `chord` is a key of the kind that types, moves or presses: without Ctrl, Alt or Super, and not F1 to F24.
 [[nodiscard]] bool isPlainKey(ImGuiKeyChord chord);
@@ -116,14 +112,6 @@ ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
         return 0;
     }
     return *chord;
-}
-
-bool isKeyChord(std::int64_t value) {
-    if (value <= 0 || value > std::numeric_limits<ImGuiKeyChord>::max()) return false;
-    const auto chord = static_cast<ImGuiKeyChord>(value);
-    const int key = chord & ~ImGuiMod_Mask_;
-    if (key == ImGuiKey_None) return std::has_single_bit(static_cast<unsigned>(chord)); // a modifier alone
-    return key >= ImGuiKey_NamedKey_BEGIN && key < ImGuiKey_NamedKey_END;
 }
 
 bool isPlainKey(ImGuiKeyChord chord) {

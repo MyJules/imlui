@@ -39,7 +39,7 @@
 // down it may take the press (takePress()), which stops a drag and holds the active item like one.
 //
 // Ctrl + the mouse wheel zooms a zoomable view about the mouse (wheelZoom()), the innermost one under it
-// (claimWheelZoom()); what is left goes to the app's shortcut("Ctrl+WheelUp") and its like (wheelNotches()). ImGui
+// (claimWheelZoom()); what is left goes to the app's Shortcut { "Ctrl+WheelUp" } and its like (wheelNotches()). ImGui
 // itself never scrolls with Ctrl held.
 //
 // The plain mouse wheel over a view that scrolls only sideways (a row of cards, chips, hours) scrolls it sideways

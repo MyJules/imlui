@@ -28,7 +28,6 @@ import imlui.lua.design_table;
 import imlui.lua.theme_table;
 import imlui.lua.value;
 import imlui.types.lua_convert;
-import imlui.runtime.back_press;
 import imlui.runtime.animation;
 import imlui.runtime.clock;
 import imlui.ui.culling;
@@ -37,7 +36,6 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
-import imlui.runtime.touch_scroll;
 import imlui.skin.registry;
 import imlui.app.permissions;
 import imlui.features.linked;
@@ -1209,20 +1207,6 @@ constexpr NativeFn nativeFns[] = {
          lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.y * toUnzoomed)));
          return 2;
      }},
-    // keyChord(text) -> chord, wheel: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
-    // `wheel` is nil, or for "Ctrl+WheelUp" 1 and "Ctrl+WheelDown" -1, `chord` then the modifiers: for wheelNotches().
-    {"keyChord",
-     [](lua::State* state) -> int {
-         if (lua::type(state, 1) != lua::Type::String)
-             lua::error(state, "shortcut: keys must be a string like \"Ctrl+S\"");
-         const std::string_view text = lua::tostring(state, 1);
-         const auto input = tryParseShortcut(text);
-         if (!input) lua::error(state, std::format("shortcut: '{}': {}", text, input.error()));
-         lua::pushinteger(state, input->chord);
-         if (input->wheel == 0) return 1;
-         lua::pushinteger(state, input->wheel);
-         return 2;
-     }},
     // keyLabel(keys) -> "Ctrl+S": the chord as the user presses it where the app runs (imlui.input.key_label): "?"
     // for "Shift+Slash", in a terminal "r" for "R"; on a Mac "⌘S". An error when it isn't a chord.
     {"keyLabel",
@@ -1241,30 +1225,6 @@ constexpr NativeFn nativeFns[] = {
              lua::pushstring(state, parts[i]);
              lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
          }
-         return 1;
-     }},
-    // wheelNotches(modifiers) -> notches: how far the wheel turned with them held, up positive (touch::wheelNotches).
-    {"wheelNotches",
-     [](lua::State* state) -> int {
-         if (!lua::isinteger(state, 1)) lua::error(state, "wheelNotches: the modifiers from keyChord() expected");
-         lua::pushinteger(state, touch::wheelNotches(static_cast<ImGuiKeyChord>(lua::tointeger(state, 1))));
-         return 1;
-     }},
-    // shortcutPressed(chord [, noPlain]) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused
-    // window or an active item that claims the chord (a text field and its Ctrl+A, any plain key while typing) wins.
-    // A shortcut on AppBack takes the Back press: imlui's own handling of Back (imlui.runtime.back_press) leaves it.
-    // With `noPlain` true, a plain key (isPlainKey) isn't pressed for it: a dialog of imlui's own is up and has them.
-    // `chord` is checked: ImGui asserts (an abort) on one that isn't a named key or a lone modifier.
-    {"shortcutPressed",
-     [](lua::State* state) -> int {
-         if (!lua::isinteger(state, 1) || !isKeyChord(lua::tointeger(state, 1)))
-             lua::error(state, std::format("shortcutPressed: a key chord from keyChord() expected, got {}",
-                                           lua::toStringAny(state, 1)));
-         const auto chord = static_cast<ImGuiKeyChord>(lua::tointeger(state, 1));
-         const bool withheld = lua::toboolean(state, 2) && isPlainKey(chord);
-         const bool pressed = !withheld && ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
-         if (pressed && chord == ImGuiKey_AppBack) back::take();
-         lua::pushboolean(state, pressed);
          return 1;
      }},
     // shortcuts([element]) -> list: the Shortcut elements of the last frame rendered (imlui.ui.shortcuts), as

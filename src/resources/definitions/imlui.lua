@@ -861,13 +861,9 @@ function clearTimer(id) end
 ---@return fun() stop
 function onFrame(fn) end
 
----Calls `fn()` when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed, unless a focused window or an
----active item claims it (a text field keeps its Ctrl+A and plain keys while typing). "Ctrl+WheelUp" and
----"Ctrl+WheelDown" are the mouse wheel, once per notch. Returns a function that removes it.
----@param keys string
----@param fn fun()
----@return fun() stop
-function shortcut(keys, fn) end
+---Removed: raises an error. Put a `Shortcut { "F5", onActivated = fn }` in the tree instead.
+---@deprecated
+function shortcut(...) end
 
 ---A Shortcut element as `shortcuts()` lists it.
 ---@class ShortcutInfo
@@ -887,7 +883,7 @@ function shortcut(keys, fn) end
 ---@param element? table
 ---@return ShortcutInfo[]
 function shortcuts(element) end
----The key chord `keys` (written as for `shortcut()`) as the user presses it where the app runs: "Ctrl+S", "?" for
+---The key chord `keys` (written as for a `Shortcut`) as the user presses it where the app runs: "Ctrl+S", "?" for
 ---"Shift+Slash" (in a window the keyboard layout's character), "r" for "R" in a terminal, "⌘S" for "Cmd+S" on a Mac. A
 ---chord it can't read is an error.
 ---@param keys string
@@ -1252,13 +1248,10 @@ function culling() end
 ---@field toggleFullscreen fun()
 ---@field windowFullscreen fun(): boolean
 ---@field windowNormalSize fun(): integer, integer
----@field keyChord fun(keys: string): integer, integer? Backs `shortcut()`: the chord, or an error; for the wheel its modifiers and 1 (up) or -1 (down).
 ---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
 ---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
----@field wheelNotches fun(modifiers: integer): integer Backs `shortcut()`: the notches the wheel turned with `modifiers` held, up positive.
 ---@field shortcuts fun(element?: table): table[] Backs `shortcuts()`: the Shortcut elements of the last frame, without `run`.
 ---@field runShortcut fun(element: table): boolean Backs `shortcuts()`' `run`: calls the element's `onActivated`; false when it is gone.
----@field shortcutPressed fun(chord: integer, noPlain?: boolean): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut; an error for anything but a chord from `keyChord` (or one modifier alone).
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
@@ -1372,7 +1365,9 @@ ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
-ui.shortcut = shortcut
+---Removed: raises an error. Put a `Shortcut { "F5", onActivated = fn }` in the tree instead.
+---@deprecated
+function ui.shortcut(...) end
 ui.shortcuts = shortcuts
 ui.keyLabel = keyLabel
 ui.keyParts = keyParts

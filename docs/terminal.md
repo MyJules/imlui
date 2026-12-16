@@ -33,10 +33,14 @@ Tab and the arrows move the focus, Space and Enter press, Esc closes a menu, a d
 one of these is open the focus stays in it, and goes back to what opened it when it closes. The mouse clicks, drags and
 scrolls in terminals that report it (nearly all do). The terminal's own text selection then needs Shift held.
 
-**The app's keys are the app's**: nothing is bound by itself, so give it a way out, and say so on the screen:
+**The app's keys are the app's**: nothing is bound by itself, so give it a way out, and say so on the screen. A
+[`Shortcut`](elements.md#shortcut) at the top of the tree, with `scope = "app"` so it works under a dialog too:
 
 ```lua
-shortcut("Ctrl+Q", closeWindow)
+ApplicationWindow {
+    Shortcut { "Ctrl+Q", scope = "app", hint = "quit", onActivated = closeWindow },
+    -- the app's content
+}
 ```
 
 A terminal says which character was typed, not with which keys, so a shortcut for one is named as on a US keyboard,
@@ -44,12 +48,12 @@ whatever the user's: `"Shift+Slash"` is `?`, `"Shift+Semicolon"` is `:`, `"Shift
 [`keyLabel()`](lua-api.md#keylabelkeys---string-keypartskeys---list) shows them so in a hint: `keyLabel("Shift+Slash")`
 is `?` and `keyLabel("Shift+P")` is `P`, `keyLabel("P")` is `p`.
 
-Ctrl+C is a key too. It copies in a text field or from a selected `Text`, and runs the app's own `shortcut("Ctrl+C", ...)`.
+Ctrl+C is a key too. It copies in a text field or from a selected `Text`, and runs the app's own `Shortcut { "Ctrl+C" }`.
 Where nothing takes it, it closes the app, as it ends any program in a terminal: an app whose script has an error can be
 left that way as well.
 
 Characters that arrive together, typed fast or over a slow connection, are keys one after the other: in `/cat`, a
-`shortcut("Slash", ...)` can focus a search field and `cat` is typed there. A paste is text only and runs no shortcut. A
+`Shortcut { "Slash" }` can focus a search field and `cat` is typed there. A paste is text only and runs no shortcut. A
 terminal that doesn't mark pastes sends one as if it were typed, so more than 16 characters at once count as a paste.
 
 A few combinations never arrive, as a terminal sends the same bytes for both: Ctrl+I is Tab, Ctrl+M is Enter. Others are
@@ -76,7 +80,7 @@ OS's light or dark mode. A key can switch it:
 
 ```lua
 local look = themeState { dark = true }
-shortcut("F6", function() look.dark = not look.dark end)
+Shortcut { "F6", scope = "app", onActivated = function() look.dark = not look.dark end } -- in the tree
 ```
 
 The theme's colors show as they are in terminals with all 16 million, which most have. Others get the nearest of their
@@ -121,17 +125,25 @@ the keyboard focus is.
 The mouse does what it does in a window: click a tab, drag the line between two areas, drag a tab to another area (the
 blocks that appear are where it can go) or out of them all, where it floats.
 
-The keyboard has no keys of its own for it. Bind the ones you like:
+The keyboard has no keys of its own for it. Bind the ones you like with [`Shortcut`](elements.md#shortcut)s:
 
 ```lua
 local dock = DockSpace { layout = { split = "left", ratio = 0.25, "files", "editor" } }
 
+-- Each { keys, what it does }.
+local keys = { { "F6", function() dock:selectTab("next") end } }
 for side, key in pairs { left = "LeftArrow", right = "RightArrow", up = "UpArrow", down = "DownArrow" } do
-    shortcut("Alt+" .. key, function() dock:focusArea(side) end)
-    shortcut("Alt+Shift+" .. key, function() dock:moveWindow(side) end)
-    shortcut("Ctrl+Alt+" .. key, function() dock:resizeArea(side) end)
+    keys[#keys + 1] = { "Alt+" .. key, function() dock:focusArea(side) end }
+    keys[#keys + 1] = { "Alt+Shift+" .. key, function() dock:moveWindow(side) end }
+    keys[#keys + 1] = { "Ctrl+Alt+" .. key, function() dock:resizeArea(side) end }
 end
-shortcut("F6", function() dock:selectTab("next") end)
+
+ApplicationWindow {
+    docking = true, padding = 0,
+    Repeater { model = keys, delegate = function(key) return Shortcut { key[1], onActivated = key[2] } end },
+    dock,
+    -- its Windows
+}
 ```
 
 Tab stays inside the area that has the focus, so an app needs `focusArea` at least. `resizeArea` moves a border by two
@@ -165,9 +177,9 @@ The list has the focus when it opens, the name field when it saves. Tab goes fro
   is replaced, and adds no extension.
 - **A folder** is chosen from inside: go into it, then Choose.
 
-While it shows, the app's [`shortcut()`](lua-api.md#shortcutkeys-fn---stop)s for plain keys (letters, arrows, Enter,
-Esc...) and for F8 don't run, nor does its `onBack`: those keys are the picker's. `shortcut("Ctrl+Q", closeWindow)` and
-`shortcut("F5", ...)` still do.
+While it shows, the app's [`Shortcut`](elements.md#shortcut)s don't fire, nor does its `onBack`: the picker is a dialog,
+the top layer of keys. Those with `scope = "app"` still do (`Shortcut { "Ctrl+Q", scope = "app", onActivated =
+closeWindow }`), F8 aside, which is the picker's.
 
 ## What doesn't show
 

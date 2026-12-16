@@ -478,6 +478,11 @@ local function open(request)
         __overApp = true, title = request.title or titles[kind], open = ui.bind(s, "open"),
         width = function() return sizes.width * CELL_W end, spacing = 0,
         onClosed = function() native.closeFileDialog(number, nil) end, -- Escape, a field's too
+        -- Wherever the focus is in it. Its layer of keys quiets the app's while it is up.
+        ui.Shortcut { HIDDEN_KEY, onActivated = function()
+            s.hidden = not s.hidden
+            if not pending then rebuild() end
+        end },
         pathField,
         gap(),
         list,
@@ -503,22 +508,14 @@ local function open(request)
     }
     table.insert(ui.__overlays, overlay)
 
-    local hiddenKey = native.keyChord(HIDDEN_KEY)
-    local taken = ui.__takenKeys
-    taken.plain, taken.chord = true, hiddenKey
-
     load(native.startFolder(request.folder))
     if kind == "save" then nameField:focus() else list:focus() end
 
     local picker = { number = number }
 
-    --- Before each frame: the key that works wherever the focus is, and the sizes.
+    --- Before each frame: the sizes.
     function picker.update()
         if not s.open then return end
-        if native.shortcutPressed(hiddenKey) then
-            s.hidden = not s.hidden
-            if not pending then rebuild() end
-        end
         local before = sizes
         sizes = layout()
         if sizes.listRows ~= before.listRows then list:positionViewAtIndex(math.max(cursor, 1), "contain") end
@@ -529,7 +526,6 @@ local function open(request)
     function picker.close()
         stopListing()
         s.open, s.confirm = false, false
-        taken.plain, taken.chord = false, nil
         local at = native.time()
         native.requestFrame(0)
         return function()
