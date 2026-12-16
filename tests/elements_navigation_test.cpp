@@ -449,7 +449,7 @@ TEST_F(NavigationElementsTest, NavigationRailStacksDestinationsBelowItsHeader) {
     frames(2);
     const NavigationRail* rail = m_h.instance<NavigationRail>("rail");
     EXPECT_FLOAT_EQ(rail->spacing(), 12.0f);
-    EXPECT_EQ(rail->align(), NavigationRail::Align::Top);
+    EXPECT_EQ(rail->align(), Align::Start);
     const Rect r = rects["rail"];
     EXPECT_FLOAT_EQ(r.width(), 80.0f);
     EXPECT_FLOAT_EQ(r.height(), 500.0f);
@@ -466,7 +466,7 @@ TEST_F(NavigationElementsTest, NavigationRailStacksDestinationsBelowItsHeader) {
 TEST_F(NavigationElementsTest, NavigationRailAlignsDestinations) {
     run(R"(
         root = Probe {
-            NavigationRail { id = "rail", height = 400, align = "bottom", Box { id = "d1", w = 56, h = 50 },
+            NavigationRail { id = "rail", height = 400, align = "end", Box { id = "d1", w = 56, h = 50 },
                              Box { id = "d2", w = 56, h = 50 } },
         })");
     frames(2); // aligned by the total height of the last frame

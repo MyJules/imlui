@@ -184,7 +184,7 @@ void NavigationSuite::render(Frame& frame) {
         break;
     case Layout::Rail:
         NavigationRail::renderRail(frame, h, m_color.value_or(skin().navigationRailColor()), frame.dp(12),
-                                   NavigationRail::Align::Top);
+                                   Align::Start);
         contentMin.x = std::min(contentMax.x, p.x + frame.dp(80));
         break;
     case Layout::Drawer: {

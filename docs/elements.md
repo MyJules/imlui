@@ -1688,7 +1688,7 @@ header With the ApplicationWindow's `scrollbars = "overlay"` it is a thin thumb 
 | `header` | element | — | *Raw.* Rendered centered at the top and not scrolled, e.g. a menu `IconButton` or a FAB (`Button { variant = "fab" }`). It's laid out in the rail's width: a header that fills is as wide as the rail, and an aligned `Column` (`Column { align = "center", ... }`) is as wide as its widest child, centered. It's in drawer style, not a rail destination. |
 | `color` | color | — | Container color. Unset: `surface`. |
 | `spacing` | number | `12` | Gap between destinations (dp). |
-| `align` | `"top"` \| `"center"` \| `"bottom"` | `"top"` | Vertical position of the destinations below the header, while they fit. |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Vertical position of the destinations below the header, while they fit: `"start"` is the top, `"end"` the bottom. |
 | `height` | size | `0` (available height) | *Raw.* |
 
 ```lua

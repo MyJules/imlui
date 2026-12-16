@@ -9,6 +9,7 @@ import imlui.skin;
 import imlui.widgets;
 import imlui.ui.navigation_scope;
 import imlui.types.element;
+import imlui.types.props;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
@@ -24,12 +25,11 @@ export namespace imlui {
 /// left inset: its background reaches under a display cutout or a system bar on that side (and through the top and
 /// bottom insets it touches), while its destinations stay inside.
 ///
-/// Props:   color = unset (surface), spacing = 12, align = "top" ("center", "bottom")
+/// Props:   color = unset (surface), spacing = 12, align = "start" ("center", "end")
 /// Raw:     header (an element), height
 class NavigationRail final : public Element {
 public:
     /// Where the destinations sit in the height below the header while they fit.
-    enum class Align { Top, Center, Bottom };
 
     static void declare(TypeBuilder<NavigationRail>& type);
 
@@ -50,21 +50,11 @@ public:
 private:
     std::optional<Color> m_color;
     float m_spacing = 12.0f;
-    Align m_align = Align::Top;
+    Align m_align = Align::Start;
 };
 
 } // namespace imlui
 
-template <>
-struct imlui::EnumNames<imlui::NavigationRail::Align> {
-    static constexpr std::string_view name = "RailAlign";
-    static constexpr std::string_view doc = "Where a NavigationRail's destinations sit in the height below its header.";
-    static constexpr std::pair<imlui::NavigationRail::Align, std::string_view> values[] = {
-        {imlui::NavigationRail::Align::Top, "top"},
-        {imlui::NavigationRail::Align::Center, "center"},
-        {imlui::NavigationRail::Align::Bottom, "bottom"},
-    };
-};
 
 module :private;
 
@@ -106,8 +96,8 @@ void NavigationRail::declare(TypeBuilder<NavigationRail>& type) {
         .property("spacing", &NavigationRail::spacing, &NavigationRail::setSpacing)
         .doc("The gap between destinations (dp).")
         .property("align", &NavigationRail::align, &NavigationRail::setAlign)
-        .doc("Where the destinations sit in the height below the header while they fit: `\"top\"` (default), "
-             "`\"center\"` or `\"bottom\"`.");
+        .doc("Where the destinations sit in the height below the header while they fit: `\"start\"` (default, the top), "
+             "`\"center\"` or `\"end\"` (the bottom).");
     type.rawProperty("header", "Element|false")
         .doc("An element fixed at the top, centered and not scrolled (a menu `IconButton`, a FAB: "
              "`Button { variant = \"fab\" }`). It's in drawer style, not a rail destination.");
@@ -158,7 +148,7 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     if (visible) {
         const ImVec2 q = ImGui::GetCursorScreenPos();
         // The children's IDs are in the region's ID scope: read their sizes in it too.
-        const float factor = align == Align::Center ? 0.5f : align == Align::Bottom ? 1.0f : 0.0f;
+        const float factor = align == Align::Center ? 0.5f : align == Align::End ? 1.0f : 0.0f;
         // The destinations' scope, also while they are measured: a NavigationItem's size depends on it.
         const NavigationScope scope{{NavigationScope::Style::Rail, w}};
         float total = 0.0f;
@@ -196,7 +186,7 @@ const std::optional<Color>& NavigationRail::color() const { return m_color; }
 void NavigationRail::setColor(std::optional<Color> color) { m_color = color; }
 float NavigationRail::spacing() const { return m_spacing; }
 void NavigationRail::setSpacing(float spacing) { m_spacing = spacing; }
-NavigationRail::Align NavigationRail::align() const { return m_align; }
+Align NavigationRail::align() const { return m_align; }
 void NavigationRail::setAlign(Align align) { m_align = align; }
 
 } // namespace imlui
