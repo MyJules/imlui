@@ -1,6 +1,6 @@
 // Fluent element chrome: the looks elements draw themselves around the controls (Skin's chrome hooks), Fluent's.
 // The backgrounds at an app's root (the ApplicationWindow, a Window, a ScrollView's corners), the NavigationBar and
-// NavigationRail containers, the TopAppBar, the Separator's label and the Link (the Table's is the table feature's
+// NavigationRail containers, the TopAppBar, a Divider's label and the Link (the Table's is the table feature's
 // Fluent look).
 export module imlui.skin.fluent.chrome;
 

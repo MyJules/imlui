@@ -471,7 +471,7 @@ public:
     }
 
     /// The same, decided per element by `predicate(const T&)` on its synced instance: `.fillsWidthWhen(&Text::wrap)`
-    /// (wrapping text takes a share of a Row), `.fillsWidthWhen(&Spacer::fill)`.
+    /// (wrapping text takes a share of a Row).
     template <class Predicate>
         requires std::is_invocable_r_v<bool, const Predicate&, const T&>
     TypeBuilder& fillsWidthWhen(Predicate predicate) {

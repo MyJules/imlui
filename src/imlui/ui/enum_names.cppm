@@ -246,6 +246,15 @@ struct imlui::EnumNames<imlui::Align> {
         {imlui::Align::Start, "start"}, {imlui::Align::Center, "center"}, {imlui::Align::End, "end"}};
 };
 
+// -- the direction of RadioGroup, Divider and KeyHints (`orientation`)
+template <>
+struct imlui::EnumNames<imlui::Orientation> {
+    static constexpr std::string_view name = "Orientation";
+    static constexpr std::string_view doc = "The direction a layout runs in.";
+    static constexpr std::pair<imlui::Orientation, std::string_view> values[] = {
+        {imlui::Orientation::Horizontal, "horizontal"}, {imlui::Orientation::Vertical, "vertical"}};
+};
+
 // -- the theme's `preset`
 template <>
 struct imlui::EnumNames<imlui::ThemePreset> {

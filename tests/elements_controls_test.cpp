@@ -5,6 +5,7 @@
 
 import imlui.controls;
 import imlui.lua.errors;
+import imlui.types.props;
 import imlui.ui.elements.button;
 import imlui.ui.elements.icon_button;
 import imlui.ui.elements.checkbox;
@@ -118,8 +119,7 @@ TEST_F(ControlsTest, IconButtonIsAToggleOnlyWhenCheckedIsPresent) {
     EXPECT_EQ(b->variant(), IconButtonVariant::Standard);
     EXPECT_FALSE(b->checked());
     EXPECT_FALSE(b->color().has_value());
-    ASSERT_TRUE(b->icon().has_value());
-    EXPECT_EQ(*b->icon(), "favorite");
+    EXPECT_EQ(b->icon(), "favorite");
 
     click(28, 28);
     run("assert(s.clicks == 1, s.clicks); assert(rawget(root, 'checked') == nil, 'not checkable: no write-back')");
@@ -136,8 +136,7 @@ TEST_F(ControlsTest, IconButtonWithCheckedTogglesThroughBind) {
                             onCheckedChanged = function(_, v) s.changed[#s.changed + 1] = v end })");
     IconButton* b = m_h.instance<IconButton>("root");
     ASSERT_NE(b, nullptr);
-    EXPECT_EQ(b->text(), "menu");
-    EXPECT_FALSE(b->icon().has_value()); // the positional text is the icon
+    EXPECT_EQ(b->icon(), "menu"); // the positional value is the icon
     ASSERT_TRUE(b->checkedIcon().has_value());
     EXPECT_EQ(*b->checkedIcon(), "close");
     EXPECT_TRUE(b->color().has_value());
@@ -252,7 +251,7 @@ TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnCurrentIndexC
     RadioGroup* g = m_h.instance<RadioGroup>("root");
     ASSERT_NE(g, nullptr);
     EXPECT_EQ(g->model().size(), 3u);
-    EXPECT_FALSE(g->horizontal());
+    EXPECT_EQ(g->orientation(), Orientation::Vertical);
     EXPECT_DOUBLE_EQ(g->currentIndex(), 1.0);
 
     // Rows are 40 px high with no spacing between them: the third one is centered at y = 8 + 80 + 20.
@@ -288,8 +287,8 @@ TEST_F(ControlsTest, RadioGroupHandlerMayReplaceTheModel) {
 TEST_F(ControlsTest, RadioGroupLaysOutHorizontally) {
     run(R"(
         s = state { index = 1 }
-        root = RadioGroup { model = { "A", "B" }, horizontal = true, currentIndex = bind(s, "index") })");
-    EXPECT_TRUE(m_h.instance<RadioGroup>("root")->horizontal());
+        root = RadioGroup { model = { "A", "B" }, orientation = "horizontal", currentIndex = bind(s, "index") })");
+    EXPECT_EQ(m_h.instance<RadioGroup>("root")->orientation(), Orientation::Horizontal);
     click(28, 108); // below a horizontal group: nothing
     run("assert(s.index == 1)");
     expectNoErrors();

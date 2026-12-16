@@ -109,7 +109,7 @@ TEST(ThemeStyleOverrides, EveryAcceptedValueRendersAtTheZoomLimits) {
     ASSERT_EQ(h.run(R"(
         root = Column { Text { "a" }, Button { "b" }, TextField {}, Slider {}, Card { Text { "c" } },
                         Row { Checkbox { "d" }, Switch {} }, ScrollView { height = 50, Text { "e" } },
-                        TabBar { Tab { "t", Text { "f" } } }, Separator { "g" } })"),
+                        TabBar { Tab { "t", Text { "f" } } }, Divider { "g" } })"),
               "");
     int applied = 0;
     for (const float zoom : {minZoom, maxZoom}) {

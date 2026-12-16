@@ -225,12 +225,12 @@ instance at their first render.) See [Registering C++ types](extending.md).
 
 ### `types() -> { name, ... }`
 
-The registered element type names, sorted: every built-in (`Button`, `Column`, ..., aliases such as `Item` and
-`Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
+The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`
+included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
-Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
+Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Row`, `Box`,
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
-`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
+`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Icon`, `Image`, `Link`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Canvas`, `Timer`, `ImGuiDemo`; a linked feature's (`Plot`: `FEATURES charts`; `DatePicker`, `Calendar`, `TimePicker`:
@@ -386,11 +386,11 @@ ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on ever
 ```
 
 - **What is kept.** A `ScrollView`'s scroll position, a `ListView`'s (its first item in view and how far past it the
-  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state and a
-  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other built-in
-  elements keep nothing (an app's C++ element that implements `saveUiState` keeps its state with
-  `keepUiState = true`), and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
-  `persist`.
+  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state (written back
+  to `expanded`) and a `TabBar`'s selected tab (written back to `currentIndex`), each written back as the user's
+  change is, with its change signal. Nothing else: other built-in elements keep nothing (an app's C++ element that
+  implements `saveUiState` keeps its state with `keepUiState = true`), and docked `Window`s keep their places through
+  their `DockSpace`'s own `layout` and `persist`.
 - **An `id` is needed.** Without one the element starts fresh: there's nothing to match it by. `keepUiState = false`
   opts an element out; the prop is read when the element is built.
 - **Matching.** The new element takes the state of the old one with the same `id` in the same place: the same
@@ -778,11 +778,11 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 - `list:positionViewAtIndex(index, mode)` scrolls item `index` (1-based, clamped to the model) to `"beginning"`
   (default), `"center"`, `"end"` or `"contain"` (the least scroll that shows it), also an item whose delegate was
   never built: it scrolls by the known heights and corrects over the next frames as the items there are measured.
-  `list:positionViewAtBeginning()`, `list:positionViewAtEnd()`. They work before the first render.
+  `list:scrollToBottom()` reaches the end the same way. They work before the first render.
 - `list.firstVisibleIndex` (read-only) is the first item in view, with `onFirstVisibleIndexChanged(self, index)`.
 - By position, like any `ScrollView` (see [Scrolling a ScrollView from a script](elements.md#scrolling-a-scrollview-from-a-script)):
   the two-way `contentX` / `contentY` (dp; `bind(s, "y")` follows the scroll, setting it scrolls there),
-  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`, `view:scrollToBottom()`; clamped to the range,
+  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`; clamped to the range,
   they stop a fling, and the last of them and `positionViewAtIndex` wins.
 - Without `delegate`, `followBottom` and `positionViewAtIndex` work on its own children (the visible ones, an inline
   container's spliced in, counted from 1); `firstVisibleIndex` stays 0.
@@ -790,7 +790,7 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
 ```lua
 ListView { id = "chat", height = 400, followBottom = true, model = backend.messages,
     delegate = function(m) return ListItem { m.text, supportingText = m.author } end }
-Button { "Oldest", onClicked = function() chat:positionViewAtBeginning() end }
+Button { "Oldest", onClicked = function() chat:scrollToTop() end }
 Button { "Unread", onClicked = function() chat:positionViewAtIndex(s.firstUnread, "center") end }
 ```
 
@@ -908,7 +908,7 @@ a class: it is reported (`Responsive: a size class takes an element, false or a 
 nothing; read the state in a function instead.
 
 ```lua
-Row { align = "top", spacing = 0,
+Row { align = "start", spacing = 0,
     Responsive {
         compact = false,                                     -- no side navigation on phones
         medium = NavigationRail { header = menuButton, destinations },

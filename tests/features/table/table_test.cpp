@@ -293,7 +293,8 @@ TEST_F(TableTest, WithoutSelectionAClickOnlyTells) {
 // would open again on the next frame, without its focus.
 TEST_F(TableTest, AClickOnARowLeavesTheDialogItIsInOpen) {
     run(R"(s, closed = state { open = true }, 0
-           root = Column { Dialog { title = "Files", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+           root = Column { Dialog { title = "Files", open = bind(s, "open"),
+                                    onOpenChanged = function() closed = closed + 1 end,
                Table { id = "t", columns = { "N" }, rows = { { 1 }, { 2 } }, outlined = false, width = 300,
                        onRowClicked = function(_, row) got = row end } } })");
     frames(5);

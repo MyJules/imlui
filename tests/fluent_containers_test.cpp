@@ -235,7 +235,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
         closed = 0
         inner = Block {}
         root = Column { Dialog { title = "Delete?", icon = "delete", open = bind(s, "open"),
-                                 onClosed = function() closed = closed + 1 end, inner } })");
+                                 onOpenChanged = function() closed = closed + 1 end, inner } })");
     m_h.renderFrames("root", 2);
     EXPECT_EQ(block("inner")->renders(), 0);
     run("s.open = true");
@@ -250,7 +250,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     EXPECT_GE(dlg->Size.x, dp(fluent::dialogMinWidth));
     EXPECT_LE(dlg->Size.x, dp(fluent::dialogMaxWidth));
 
-    // Escape closes it: open = false is written back, onClosed runs; it renders while it exits (250ms), then not.
+    // Escape closes it: open = false is written back, onOpenChanged runs; it renders while it exits (250ms), then not.
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
     run("assert(s.open == false and closed == 1, 'closed ' .. closed)");
@@ -538,7 +538,7 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
     // Everything renders under Fluent, hovered too (the chart's readout).
     run(R"(
         root = Column {
-            Divider { inset = 8 }, Separator { text = "Section" }, Link { text = "Docs", url = "" },
+            Divider { inset = 8 }, Divider { text = "Section" }, Link { text = "Docs", url = "" },
             TopAppBar { title = "Title", variant = "large" },
             Plot { values = { 1, 4, 2, 0/0, 3 }, title = "Lines", width = 300 },
             Plot { values = { 1, 4, 2 }, kind = "bars", width = 300 },

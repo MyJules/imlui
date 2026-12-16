@@ -11,7 +11,7 @@ end
 return ApplicationWindow {
     title = "Data", padding = 16, scrollable = false,
     Row {
-        align = "top", spacing = 24,
+        align = "start", spacing = 24,
         Column {
             width = "fill", spacing = 0,
             Table {

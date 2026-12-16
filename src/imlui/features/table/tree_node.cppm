@@ -19,7 +19,8 @@ export namespace imlui {
 
 /// An ImGui tree node whose children render inside it.
 ///
-/// Props:   text = "" (positional), expanded = false (open when it first appears; not written back)
+/// Props:   text = "" (positional), expanded = false
+/// Two-way: expanded (onExpandedChanged when the user opens or closes it)
 class TreeNode final : public Element {
 public:
     static void declare(TypeBuilder<TreeNode>& type);
@@ -28,13 +29,13 @@ public:
 
     [[nodiscard]] const std::string& text() const;
     void setText(std::string text);
-    /// Open when the node first appears; ImGui keeps the open state afterwards.
+    /// Whether it is open; written back when the user opens or closes it.
     [[nodiscard]] bool expanded() const;
     void setExpanded(bool expanded);
 
     /// Its open state, once it rendered (`keepUiState` over a hot reload).
     [[nodiscard]] std::optional<UiState> saveUiState() const override;
-    /// Opens or closes it on its first render as it was.
+    /// Opens or closes it on its first render as it was (`expanded` is written back, as a toggle is).
     void restoreUiState(const UiState& state) override;
 
 private:
@@ -56,19 +57,23 @@ void TreeNode::declare(TypeBuilder<TreeNode>& type) {
         .property("text", &TreeNode::text, &TreeNode::setText)
         .doc("The label. The positional value: `TreeNode { \"Files\" }`.")
         .property("expanded", &TreeNode::expanded, &TreeNode::setExpanded)
-        .doc("Open when the node first appears (`false`). ImGui keeps the open state afterwards; it isn't written "
-             "back.")
+        .doc("Two-way. Whether it is open (`false`); `onExpandedChanged` when the user opens or closes it.")
         .defaultProperty("text");
 }
 
 void TreeNode::render(Frame& frame) {
-    ImGuiTreeNodeFlags f = ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (m_expanded) f |= ImGuiTreeNodeFlags_DefaultOpen;
+    constexpr ImGuiTreeNodeFlags f = ImGuiTreeNodeFlags_SpanAvailWidth;
     const FontScope fs{TextStyle::BodyLarge};
     if (m_restoreOpen) {
-        ImGui::SetNextItemOpen(*m_restoreOpen, ImGuiCond_Always);
+        const bool restored = *m_restoreOpen;
         m_restoreOpen.reset();
+        if (restored != m_expanded) {
+            m_expanded = restored;
+            notify("expanded");
+        }
     }
+    // `expanded` is the open state: ImGui's follows it, and a toggle by the user is written back below.
+    ImGui::SetNextItemOpen(m_expanded, ImGuiCond_Always);
     const table::TableLook& look = table::tableLook();
     // As wide as the space its container gives it: ImGui's item goes on to the window's edge, over what a Row has
     // beside it.
@@ -79,6 +84,10 @@ void TreeNode::render(Frame& frame) {
     window->WorkRect.Max.x = workRight;
     windows::noteStorage(ImGui::GetItemID()); // where ImGui keeps whether it was toggled open
     m_open = open;
+    if (open != m_expanded) {
+        m_expanded = open;
+        notify("expanded");
+    }
     if (open) {
         frame.renderChildren();
         look.endTree();

@@ -40,7 +40,6 @@ export import imlui.ui.elements.row;
 export import imlui.ui.elements.scroll_view;
 export import imlui.ui.elements.section;
 export import imlui.ui.elements.segmented_button;
-export import imlui.ui.elements.separator;
 export import imlui.ui.elements.slider;
 export import imlui.ui.elements.snackbar;
 export import imlui.ui.elements.spacer;

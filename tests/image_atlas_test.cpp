@@ -542,8 +542,8 @@ TEST_F(ImageAtlasElement, DrawsItsPartOfThePageInEveryFillMode) {
     expectRange(tile, {0, 0}, {1, 1}, "tile");
     EXPECT_GT(tile.vertices, 6) << "several quads";
     // Rounded: the rounded rect's texture coordinates map linearly into the image's part and stay inside it.
-    expectRange(draw(R"(width = 64, height = 32, radius = 8)"), {0, 0}, {1, 1}, "rounded");
-    expectRange(draw(R"(width = 64, height = 64, radius = 32, fillMode = "crop")"), {0.25f, 0}, {0.75f, 1},
+    expectRange(draw(R"(width = 64, height = 32, rounding = 8)"), {0, 0}, {1, 1}, "rounded");
+    expectRange(draw(R"(width = 64, height = 64, rounding = 32, fillMode = "crop")"), {0.25f, 0}, {0.75f, 1},
                 "rounded crop");
     EXPECT_TRUE(luaui::errors().empty());
 }

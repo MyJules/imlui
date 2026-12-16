@@ -18,17 +18,16 @@ import imlui.ui.enum_names;
 export namespace imlui {
 
 /// A sheet over a scrim, above everything, with its children stacked in a scrolling region. Clicking the scrim
-/// or pressing Escape or Back closes it: `open` becomes false, then `onClosed` fires. Non-visual.
+/// or pressing Escape or Back closes it: `open` becomes false, with onOpenChanged. Non-visual.
 ///
 /// Props:   open = false, width = 360 (dp), align = "start" ("center", "end"; the children's, StackAlign)
 /// Raw:     spacing, cull
-/// Signals: onClosed(self)
-/// Two-way: open
+/// Two-way: open (onOpenChanged(self, false) on a close, under a function binding too)
 ///
 /// `open` may be a plain value (`open = false`, opened with `drawer.open = true`: closing writes false back to
 /// the element), a `bind(...)` (closing writes the bound state) or a function binding. A function owns the value,
-/// so the drawer can't set it: closing hides the sheet and fires `onClosed`, and the drawer stays hidden until
-/// the function has returned false (the handler updated the state it reads) and then true again.
+/// so the drawer can't set it: closing hides the sheet and emits `onOpenChanged(self, false)`, and the drawer stays
+/// hidden until the function has returned false (the handler updated the state it reads) and then true again.
 ///
 /// While it shows, rectOf finds it: the sheet's content region.
 class ModalNavigationDrawer final : public Element, public StackAlign {
@@ -67,11 +66,9 @@ void ModalNavigationDrawer::declare(TypeBuilder<ModalNavigationDrawer>& type) {
         .property("open", &ModalNavigationDrawer::open, &ModalNavigationDrawer::setOpen)
         .doc("Shown while true. **Two-way**: closing writes `false` back to a plain value or a `bind(...)`. A "
              "function binding owns the value: closing hides the sheet until the function has returned `false` "
-             "and then `true` again.")
+             "and then `true` again. Either way a close emits `onOpenChanged(self, false)`.")
         .property("width", &ModalNavigationDrawer::width, &ModalNavigationDrawer::setWidth)
         .doc("The sheet's width (dp), at most 80% of the window.")
-        .signal<>("onClosed")
-        .doc("Called when the scrim, Escape or Back closes the drawer, after `open` was updated.")
         .nonVisual();
     stackProps(type);
 }
@@ -95,11 +92,11 @@ void ModalNavigationDrawer::render(Frame& frame) {
     lua::pop(node.state());
     if (function) {
         m_closedUnderBinding = true;
+        emit("onOpenChanged", false); // nothing is written, but the close is told as a write's would be
     } else {
         m_open = false;
-        notify("open"); // a plain value is replaced, a bind() writes through
+        notify("open"); // a plain value is replaced, a bind() writes through, onOpenChanged(false)
     }
-    emit("onClosed");
 }
 
 bool ModalNavigationDrawer::open() const { return m_open; }

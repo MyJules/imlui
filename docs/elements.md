@@ -15,7 +15,7 @@ built-in and your own.
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
   [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
-- [Layout](#layout): [Column / Item](#column--item), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
+- [Layout](#layout): [Column](#column), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
   [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
   [TreeNode](#treenode)
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
@@ -23,8 +23,8 @@ built-in and your own.
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
   [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem),
   [KeyHints](#keyhints)
-- [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
-  [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
+- [Text and decoration](#text-and-decoration): [Text](#text), [Icon](#icon), [Image](#image),
+  [Link](#link), [Divider](#divider), [Spacer](#spacer),
   [Rectangle](#rectangle)
 - [Buttons and selection controls](#buttons-and-selection-controls): [Button](#button),
   [IconButton](#iconbutton), [Checkbox](#checkbox), [Switch](#switch), [RadioButton](#radiobutton),
@@ -245,7 +245,7 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
   target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
 - **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself (not to a popup it opened: a
   `ComboBox`'s list, a `DatePicker`'s calendar), so a `Slider` in a draggable row
-  still slides. On a [selectable `Text`](#text--label) inside, dragging drags the source; a double click still selects a
+  still slides. On a [selectable `Text`](#text) inside, dragging drags the source; a double click still selects a
   word. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source after
   holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list of
   draggable rows works as ever.
@@ -488,19 +488,19 @@ ListView { model = function() return files.items end, delegate = function(file)
 end }
 ```
 
-A `selectable` [Text](#text--label)'s right click is its own: its `menu` (or the default Copy / Select all), and without a
+A `selectable` [Text](#text)'s right click is its own: its `menu` (or the default Copy / Select all), and without a
 `menu`, its `contextMenu` in place of the default one.
 
 ### Stacking containers
 
-Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column` (`Item`),
+Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column`,
 `ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`,
 `BottomSheet`) also take:
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Vertical gap between visible children, in dp. Declared by `Column`, `ScrollView`, `ListView` and `Card`; *raw* on the others. |
-| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it. A property of every stacking container: another name (a typo, the old `"right"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child in the available width, by its width (see below). A child that fills is as wide as the stack, so `align` doesn't move it. A property of every stacking container: another name (a typo, `"right"`, `"top"` or `"bottom"`) is reported, once, when it is written, with the names it takes, and the children are placed at the start meanwhile. |
 | `cull` | bool | `true` | *Raw.* `false` renders every child, also those out of view. By default a child out of view whose size is known is skipped and only its size is laid out (its bindings don't run); positions and the scroll range are the same either way. See [Culling](architecture.md#culling); `ui.setCulling(false)` turns it off everywhere. |
 
 Non-visual children are rendered in place and don't count for the spacing. Children that hold the item being edited
@@ -560,30 +560,31 @@ the value, so the element's change only lasts until the next frame's sync).
 
 ## Positional strings
 
-These elements take a positional string as their `text` (their default property): `Button { "OK" }` is
-`Button { text = "OK" }`, and `Button "OK"` works too. An explicit `text` wins.
+These elements take a positional string as their default property, `text` unless the table says otherwise:
+`Button { "OK" }` is `Button { text = "OK" }`, and `Button "OK"` works too. An explicit value of that prop wins.
 
 | Element | The positional string is |
 |---|---|
-| `Text` / `Label` | the text |
-| `Icon` | the glyph name (after `name` and `icon`) |
+| `Text` | the text |
+| `Icon` | the `icon` (the glyph's name) |
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
-| `Separator` | the label |
-| `Section` / `Expander` | the title, unless `title` is set |
+| `Divider` | the label |
+| `Section` / `Expander` | the `title` |
 | `TreeNode` | the label |
 | `NavigationItem` | the label |
 | `MenuItem` | the label |
 | `Button` | the label |
-| `IconButton` | the icon name, unless `icon` is set |
+| `IconButton` | the `icon` |
 | `Checkbox`, `Switch`, `RadioButton` | the label |
 | `Chip` | the label |
 | `ListItem` | the headline |
+| `Tab` | the `title` (`Tab { "Music", icon = "music_note", ... }`) |
 | `Shortcut` | its key chord (`keys`, not a text): `Shortcut { "Ctrl+S", onActivated = save }`, or a list of them: `Shortcut { { "UpArrow", "K" }, onActivated = up }` |
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
-`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Separator`, `Menu`, `Dialog`, `Window`, ...).
+`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
 
 Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
 table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
@@ -690,7 +691,7 @@ when the title changes.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `"Window"` | Title bar text. |
-| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (then `onClosed`). |
+| `open` | bool | `true` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the window hides under until it has returned `false` and then `true` again). `false` hides the window. When the prop is present the window has a close button, which closes it (`onOpenChanged(self, false)`, also under a function binding). |
 | `x`, `y` | number | `60`, `60` | Position from the app window's top-left corner, applied when the window first appears. Negative values or values past the app window's size place it outside, where it shows only with the root's `viewports = true`. |
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = "fill"`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
@@ -704,8 +705,8 @@ when the title changes.
 A docked window takes its dock area's size: `x`, `y`, `width`, `height` and `autoResize` apply only while it floats,
 and inside a docked window a fill takes the area's width.
 
-**Signals:** `onClosed(self)` after the close button closed the window (`open` was updated as above).
-**Two-way:** `open`.
+**Two-way:** `open`. A close by the close button emits `onOpenChanged(self, false)`, under a function binding too
+(which isn't written).
 
 ### DockSpace
 
@@ -870,7 +871,7 @@ shows above it, and Escape or Back closes the top-most dialog (or a menu opened 
 nested in one another) show one at a time: one whose `open` turns true while another is shown waits, still
 `open`, and shows the frame after the other closes. Under `design = "fluent"` a dialog that closes (Escape, or
 `open` set to `false`) fades and shrinks out over 250ms, with its backdrop, as Fluent UI React v9's does: `open` is
-`false` and `onClosed` has run from the start of it, its content still renders meanwhile but takes no input, and a
+`false` and `onOpenChanged` has run from the start of it, its content still renders meanwhile but takes no input, and a
 dialog opened again on the way out comes back from where it was. Under Material it closes at once.
 
 The dialog is at most 90% of the work area tall (the safe area, above the on-screen keyboard while it is up). Content
@@ -889,13 +890,13 @@ content starts to scroll, and is scrolled into view above the keyboard.
 | `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the dialog stays closed under until it has returned `false` and then `true` again). Shows the dialog. Closing it (Escape, Back) writes `false` to a plain value or a `bind(...)`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
-| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `width = "fill"`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
+| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { width = "fill" }`, `width = "fill"`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { width = "fill" }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
 | `actionsPosition` | `"end"` \| `"start"` | `"end"` | Where the `actions` sit when none of them fills (v9's DialogActions `position`). |
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = "fill"`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the dialog closes (after `open` was updated as above).
-**Two-way:** `open`.
+**Two-way:** `open`. A close (Escape, Back) emits `onOpenChanged(self, false)`, under a function binding too (which
+isn't written).
 
 ```lua
 local s = state { confirm = false }
@@ -953,9 +954,8 @@ a scrolling region with `padding` around them. Non-visual: put it anywhere, for 
 | `dragHandle` | bool | `true` | Shows the drag handle and its strip; the mouse drags the sheet by the strip. A finger drags the sheet with or without it. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when a drag, the scrim, Escape or Back closes it, after `open` was updated (not when the
-script sets `open = false`).
-**Two-way:** `open`.
+**Two-way:** `open`. A close by a drag, the scrim, Escape or Back emits `onOpenChanged(self, false)`, under a function
+binding too (which isn't written); the script setting `open = false` emits nothing.
 
 While it shows, [`rectOf`](lua-api.md#element-ids) finds it: the rect of its content region.
 
@@ -1017,9 +1017,9 @@ the element is still there but draws nothing.
 
 ## Layout
 
-### Column / Item
+### Column
 
-A vertical stack. `Item` is an alias.
+A vertical stack.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1036,31 +1036,31 @@ A vertical stack. `Item` is an alias.
 Children side by side, as a flex row. Children that **fill** share the width the others leave, in equal parts:
 `width = "fill"`, an element that fills by default (`0 (fill)` in
 its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping or aligned text (`Text { wrap = true }`,
-`Text { align = "center" }`), `Spacer { fill = true }`, and, by their content, a `Column` (without a `width`) that
+`Text { align = "center" }`), `Spacer { width = "fill" }`, and, by their content, a `Column` (without a `width`) that
 holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it,
 wrapping text wraps at it, aligned text aligns in it. Heights are the box's the row is
 in: a child's fill height (`height = "fill"`, at any depth) ends where it ends, so in `Column { height = "fill", paddingBottom
 = 16, Row { ... } }` at the column's bottom padding. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
 the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
-them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or bottom-aligns) each child
+them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or aligns to the top or the bottom) each child
 against the tallest, by the same sizes, on whole pixels.
 
 On a child's very first frame its size may not be known yet (no intrinsic size, never rendered). When the row needs
 its **width** (the row has fills, or `justify` isn't `"start"`), a guess would shift its siblings far, so the row is
 laid out unseen for that one frame and shown in place on the next. When the row only needs its **height** (the
-default `align = "center"`, or `"bottom"`), the child is shown at the top on that frame, the others are aligned among
+default `align = "center"`, or `"end"`), the child is shown at the top on that frame, the others are aligned among
 the known heights, and the next frame (requested) aligns them all: a shift of a few pixels for one frame, much less
 noticeable than a row that blinks in.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Horizontal gap (dp). |
-| `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | Vertical alignment of the children. |
+| `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | Vertical alignment of the children against the tallest: `"start"` is the top, `"end"` the bottom, as across a stack. `"top"` and `"bottom"` are reported. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution. Ignored while the row has fills. |
 | `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
 
-`Row { Spacer { fill = true }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
+`Row { Spacer { width = "fill" }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
 gives the field what the button leaves; 
 `Row { Button { "A", width = "fill" }, Button { "B", width = "fill" } }` gives each button half. Non-visual children take no place in the row.
 
@@ -1298,8 +1298,9 @@ A `ScrollView` whose children come from `model` / `delegate` (built on the Lua s
 `Repeater`'s), **virtualized**: only the items in view, and a margin of half the view's height above and below,
 are built and rendered; the rest of the content is empty space of the right height. Without `delegate`, its own
 array children are used, like a `ScrollView`. It takes every `ScrollView` prop and method: `contentX`, `contentY`,
-`scrollTo(x, y)`, `scrollToTop()` and `scrollToBottom()` scroll it by position (the item heights it doesn't know yet
-are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView](lua-api.md#listview).
+`scrollTo(x, y)` and `scrollToTop()` scroll it by position (the item heights it doesn't know yet are estimates, so
+prefer `positionViewAtIndex` to reach an item); `scrollToBottom()` reaches the end as `positionViewAtIndex` does. See
+[ListView](lua-api.md#listview).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1314,8 +1315,8 @@ are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView]
 | Method | Notes |
 |---|---|
 | `positionViewAtIndex(index, mode)` | Scrolls so that item `index` is placed by `mode`: `"beginning"` (default), `"center"`, `"end"` or `"contain"`. Built or not; see below. Without `delegate`, `index` counts its visible children. |
-| `positionViewAtBeginning()` | Scrolls to the top. |
-| `positionViewAtEnd()` | Scrolls to the end (the last item's bottom at the view's bottom). |
+| `scrollToBottom()` | Scrolls to the end (the last item's bottom at the view's bottom), corrected as the items there are measured. |
+| `scrollToTop()` | Scrolls to the top (`ScrollView`'s). |
 
 Item heights. With `itemHeight`, finding the items in view costs the same for any length. Without it, the items
 are measured as they render, and the content height (the scroll range) is the measured heights plus the average for
@@ -1395,8 +1396,7 @@ which moves where the item really starts, so the target is computed again from w
 at it and no height changed: the item is then where it was asked to be (within the pixel ImGui rounds the scroll to).
 It usually takes two to five frames, and builds only the items near the target; it gives up after 20 frames of
 heights that keep changing (an animated item). Meanwhile it wins over `followBottom` and over keeping the view still
-when heights above it change. `positionViewAtBeginning()` and `positionViewAtEnd()` are
-`positionViewAtIndex(1, "beginning")` and `positionViewAtIndex(#model, "end")`.
+when heights above it change. `scrollToBottom()` is `positionViewAtIndex(#model, "end")`.
 
 These scroll the `ListView`'s own view only: inside a `ScrollView`, the outer view stays where it is.
 
@@ -1452,12 +1452,11 @@ selected tab's content.
 | `variant` | `"primary"` \| `"secondary"` | `"primary"` | Primary tabs with icons stack the icon over the label (64dp). Secondary tabs use a full-width indicator. |
 | `width` | size | `0` (fill) | *Raw.* |
 
-**Signals:** `onCurrentChanged(self, index)` when the user picks a tab.
-**Two-way:** `currentIndex`.
+**Two-way:** `currentIndex` (`onCurrentIndexChanged(self, index)` when the user picks a tab).
 
 | `Tab` prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `"Tab"` | Header label, clipped to its tab when wider. |
+| `title` | string | `"Tab"` | Positional. Header label, clipped to its tab when wider. |
 | `icon` | icon | `""` | Header icon. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -1465,8 +1464,8 @@ selected tab's content.
 
 ```lua
 TabBar { currentIndex = bind(s, "tab"),
-    Tab { title = "Music", icon = "music_note", Text { "Songs" } },
-    Tab { title = "Videos", icon = "movie", Text { "Clips" } },
+    Tab { "Music", icon = "music_note", Text { "Songs" } },
+    Tab { "Videos", icon = "movie", Text { "Clips" } },
 }
 ```
 
@@ -1478,14 +1477,12 @@ cut with an ellipsis when longer.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | — | Header text (`titleMedium`). Unset: `text`. |
-| `text` | string | `""` | Positional. The title when `title` isn't set. |
+| `title` | string | `""` | Positional. Header text (`titleMedium`). |
 | `supportingText` | string | `""` | Second line. |
-| `expanded` | bool | `true` | **two-way.** Open state. |
+| `expanded` | bool | `true` | **two-way.** Open state; `onExpandedChanged(self, expanded)` when the user opens or closes it. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onToggled(self, expanded)`.
 **Two-way:** `expanded`.
 
 ### TreeNode
@@ -1497,7 +1494,9 @@ feature isn't linked".
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
-| `expanded` | bool | `false` | Open when the node first appears. ImGui keeps the open state afterwards; it isn't written back. |
+| `expanded` | bool | `false` | **two-way.** Open state; `onExpandedChanged(self, expanded)` when the user opens or closes it. |
+
+**Two-way:** `expanded`.
 
 ---
 
@@ -1577,7 +1576,7 @@ Content wider than the room before the caption buttons (fixed widths at a high z
 | `color` | color | — | Background. Unset: none, what is under the bar shows (the window's background). |
 | `padding` | number | the skin's (16) | Space (dp) before the content, and between the content and the caption buttons (or the bar's right end). |
 | `spacing` | number | ImGui item spacing | Horizontal gap between children (dp), as a `Row`'s. |
-| `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
+| `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution in the content area, as a `Row`'s. Ignored while the bar has fills. |
 
 The caption buttons per skin ([Theming](theming.md#the-fluent-design)): under Fluent, Windows 11's own, 46dp wide and
@@ -1591,9 +1590,9 @@ squares, an X). Under Material, standard icon buttons (48dp targets, 4dp from th
 return ApplicationWindow {
     titleBar = false, padding = 0, spacing = 0,
     TitleBar {
-        Icon { name = "sports_esports", size = 18 },
+        Icon { "sports_esports", size = 18 },
         Text { "My app", style = "bodyMedium" },
-        Spacer { fill = true },
+        Spacer { width = "fill" },
         TextField { width = 240, placeholderText = "Search" }, -- a control: presses there are the field's
     },
     Column { padding = 24, ... },
@@ -1781,15 +1780,15 @@ example as a child of the `ApplicationWindow`.
 | `width` | number | `360` | Sheet width in dp, at most 80% of the window. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the scrim, Escape or Back closes it, after `open` was updated.
-**Two-way:** `open`, in three forms:
+**Two-way:** `open`, in three forms (a close by the scrim, Escape or Back emits `onOpenChanged(self, false)` in each):
 
 - **A plain value** (`open = false`, opened with `drawer.open = true` through its `id`): closing writes `false`
   back to the element.
 - **`bind(...)`**: closing writes `false` to the bound state.
 - **A function binding** (`open = function() return nav.drawer end`): the function owns the value, so the drawer
-  can't write it. Closing hides the sheet locally and fires `onClosed`; the drawer then stays hidden until the
-  function has returned `false` (the handler, or anything else, updated the state it reads) and then `true` again.
+  can't write it. Closing hides the sheet locally and emits `onOpenChanged(self, false)`; the drawer then stays hidden
+  until the function has returned `false` (the handler, or anything else, updated the state it reads) and then `true`
+  again.
 
 ```lua
 local nav = state { drawer = false, page = 1 }
@@ -1926,9 +1925,7 @@ KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint =
 
 ## Text and decoration
 
-### Text / Label
-
-`Label` is an alias.
+### Text
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2039,9 +2036,7 @@ An icon, of the design's icon pack or another the app links ([Icons](theming.md#
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `name` | icon | — | The glyph. |
-| `icon` | icon | — | The glyph, when `name` isn't set. |
-| `text` | string | `""` | Positional. The glyph, when neither `name` nor `icon` is set. |
+| `icon` | icon | `""` | Positional. The glyph: `Icon { "home" }`. |
 | `size` | number | `24` | Size (dp). Below a pixel nothing is drawn; the glyph is drawn at most 1024 pixels tall. The item is the square drawn: at most 1024 pixels, and empty for a size that isn't positive (or NaN). |
 | `color` | color | — | Tint. Unset: `onSurfaceVariant`. |
 
@@ -2057,7 +2052,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `source` | string | `""` | Positional. A resource name: `app:/img/logo.png`, or relative (`logo.png`, `../img/x.jpg`) to the folder of the script that created the `Image` (a relative name from a binding too). Empty: nothing is drawn and no space is taken. |
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
 | `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. QML's `"preserveAspectFit"` and `"preserveAspectCrop"` are aliases of `"fit"` and `"crop"`. An unknown name is reported (with the names) and the image keeps its fill mode. |
-| `radius` | number | `0` | Corner radius (dp). With `fit`, the corners of the drawn image; not applied to `tile`. `radius` = half the size and `crop` make a circle. |
+| `rounding` | number | `0` | Corner radius (dp), as a `Rectangle`'s or a `Card`'s. With `fit`, the corners of the drawn image; not applied to `tile`. `rounding` = half the size and `crop` make a circle. |
 | `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
 | `alt` | string | `""` | The line of text a [terminal](terminal.md#what-doesnt-show) shows in place of the image, cut at `width` when that is set; without it the image takes no space there. A window doesn't show it. |
@@ -2075,8 +2070,8 @@ moment (no memory for it) is tried again after 1, 5 and 25 s; its `status` turns
 **Signals:** `onStatusChanged(self, status)`, `onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
 
 ```lua
-Image { source = "img/avatar.jpg", width = 96, height = 96, fillMode = "crop", radius = 48 }
-Image { source = "app:/banner.png", width = "fill", height = 160, fillMode = "crop", radius = 12,
+Image { source = "img/avatar.jpg", width = 96, height = 96, fillMode = "crop", rounding = 48 }
+Image { source = "app:/banner.png", width = "fill", height = 160, fillMode = "crop", rounding = 12,
         onStatusChanged = function(self, status) if status == "error" then print("no banner") end end }
 ```
 
@@ -2090,21 +2085,22 @@ A clickable text link (`bodyLarge`) that opens a URL in the browser. For a link 
 | `text` | string | `""` | Positional. Label. |
 | `url` | string | — | URL to open. Unset: `text`. |
 
-### Divider / Separator
+### Divider
 
-A 1dp `outlineVariant` line across the available width (Fluent: `neutralStroke2`), or with `vertical` a 1dp wide
-line down its height, between the items of a `Row`. `Separator` extends `Divider` with an optional label.
+A 1dp `outlineVariant` line across the available width (Fluent: `neutralStroke2`), or with `orientation = "vertical"`
+a 1dp wide line down its height, between the items of a `Row`; or, with a `text`, a label followed by a rule.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
+| `text` | string | `""` | Positional. With text, a labeled divider: the text in `titleSmall` `onSurfaceVariant` followed by a rule, across the width (the insets and `orientation` don't apply). |
 | `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
-| `vertical` | bool | `false` | A vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
+| `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"vertical"`: a vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
 | `width` | size | `0` (fill) | *Raw.* The plain rule's width. |
 | `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed or `"fill"` (a `Row` doesn't stretch it to its own height: give it the row's). |
-| `text` | string | `""` | **`Separator` only.** Positional. With text, a labeled separator: the text in `titleSmall` `onSurfaceVariant` followed by a rule (the insets and `vertical` don't apply). |
 
 ```lua
-Row { spacing = 12, Text { "Draft" }, Divider { vertical = true, height = 20 }, Text { "Saved" } }
+Row { spacing = 12, Text { "Draft" }, Divider { orientation = "vertical", height = 20 }, Text { "Saved" } }
+Divider { "Advanced" }
 ```
 
 ### Spacer
@@ -2113,8 +2109,7 @@ Empty space.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or `"fill"`. |
-| `fill` | bool | `false` | Fills the available width when `width` is unset: in a `Row`, a share of the remaining width. |
+| `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or `"fill"`: in a `Row`, a fill width is a share of the remaining width (`Row { Text { "Left" }, Spacer { width = "fill" }, Text { "Right" } }`). |
 
 ### Rectangle
 
@@ -2180,8 +2175,7 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `text` | string | `""` | Positional. The icon name when `icon` isn't set: `IconButton { "menu" }`. |
-| `icon` | icon | — | Icon name. Unset: `text`. |
+| `icon` | icon | `""` | Positional. Icon name: `IconButton { "menu" }`. |
 | `checkedIcon` | icon | — | Icon while checked. Unset: the normal icon. |
 | `variant` | `"standard"` \| `"filled"` \| `"tonal"` \| `"outlined"` | `"standard"` | |
 | `checked` | bool | `false` | **two-way.** If the prop is present at all, the button is a toggle with selected and unselected looks, and a click flips it. |
@@ -2250,7 +2244,7 @@ A list of radio buttons from a model.
 |---|---|---|---|
 | `model` | list of strings | `{}` | Option labels. |
 | `currentIndex` | number | `1` | **two-way.** The selected option. |
-| `horizontal` | bool | `false` | Lays the options out in a row (16dp apart). |
+| `orientation` | `"vertical"` \| `"horizontal"` | `"vertical"` | `"horizontal"` lays the options out in a row (16dp apart). |
 
 **Signals:** `onCurrentIndexChanged(self, index)` when another option is picked (its label: `self.model[index]`).
 **Two-way:** `currentIndex`.
@@ -3196,7 +3190,7 @@ Column {
 |---|---|
 | `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
 | `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
-| `Section` / `Expander` | `expanded` |
+| `Section` / `Expander`, `TreeNode` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
 | `Slider`, `SpinBox` | `value` |
 | `TextField`, `TextArea` | `text` |
@@ -3209,19 +3203,17 @@ Column {
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |
 
-Each also emits `on<Prop>Changed(self, value)` when written back ([above](#values-that-come-back-from-c)).
+Each also emits `on<Prop>Changed(self, value)` when written back ([above](#values-that-come-back-from-c)). An
+overlay's close emits `onOpenChanged(self, false)` also under a function binding, which it can't write.
 
 ### Signals
 
 | Element | Signals |
 |---|---|
-| `Window`, `Dialog`, `ModalNavigationDrawer`, `BottomSheet` | `onClosed(self)` |
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
-| `TabBar` | `onCurrentChanged(self, index)` |
-| `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
-| `Text` / `Label` | `onLinkClicked(self, link)` |
+| `Text` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |

@@ -477,7 +477,9 @@ local function open(request)
     local overlay = ui.Dialog {
         __overApp = true, title = request.title or titles[kind], open = ui.bind(s, "open"),
         width = function() return sizes.width * CELL_W end, spacing = 0,
-        onClosed = function() native.closeFileDialog(number, nil) end, -- Escape, a field's too
+        onOpenChanged = function(_, open) -- Escape, a field's too
+            if not open then native.closeFileDialog(number, nil) end
+        end,
         -- Wherever the focus is in it. Its layer of keys quiets the app's while it is up.
         ui.Shortcut { HIDDEN_KEY, onActivated = function()
             s.hidden = not s.hidden
@@ -488,14 +490,14 @@ local function open(request)
         list,
         gap(),
         ui.Row {
-            align = "top", spacing = CELL_W, width = "fill", visible = kind == "save",
+            align = "start", spacing = CELL_W, width = "fill", visible = kind == "save",
             ui.Text { tr "Name", color = "onSurfaceVariant" }, nameField,
         },
         filterBox(function() return sizes.filterRow end),
         ui.Row {
             width = "fill", spacing = CELL_W,
             filterBox(function() return #filters > 1 and sizes.wide end),
-            ui.Spacer { fill = true, visible = function() return #filters <= 1 or not sizes.wide end },
+            ui.Spacer { width = "fill", visible = function() return #filters <= 1 or not sizes.wide end },
             ui.Text { tr("{key} hidden files", { key = HIDDEN_KEY }), color = "onSurfaceVariant",
                       visible = function() return sizes.hint end },
             ui.Button { tr "Cancel", variant = "text", onClicked = function() answer(nil) end },

@@ -134,8 +134,8 @@ public:
     void scrollTo(std::optional<double> x, std::optional<double> y);
     /// Scrolls to the top left.
     void scrollToTop();
-    /// Scrolls to the bottom (the horizontal position stays).
-    void scrollToBottom();
+    /// Scrolls to the bottom (the horizontal position stays). A ListView puts its last item's bottom there.
+    virtual void scrollToBottom();
 
     /// Two-way: the refresh indicator spins (a pull set it, or the script); the script sets it false when done.
     [[nodiscard]] bool refreshing() const;

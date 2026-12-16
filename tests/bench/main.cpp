@@ -354,7 +354,7 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
     start = Clock::now();
     h.renderFrame("root");
     r.firstMs = msSince(start);
-    if (atEnd) check(h, "root:positionViewAtEnd()");
+    if (atEnd) check(h, "root:scrollToBottom()");
     h.renderFrames("root", options.warmup);
     check(h, "collectgarbage()");
     r.steady = summarize(timeFrames(h, options.frames));

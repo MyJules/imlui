@@ -344,14 +344,14 @@ TEST_F(LayoutTest, TheRendererIsGivenTheStackLayout) {
 
 // ------------------------------------------------------------ Column
 
-TEST_F(LayoutTest, ColumnDefaultsAndAlias) {
-    run("col = Column {} item = Item { padding = 4, spacing = 6, align = 'center' }");
+TEST_F(LayoutTest, ColumnDefaults) {
+    run("col = Column {} item = Column { padding = 4, spacing = 6, align = 'center' }");
     Column* col = m_h.instance<Column>("col");
     ASSERT_NE(col, nullptr);
     EXPECT_FLOAT_EQ(col->padding(), 0.0f);
     EXPECT_FALSE(col->spacing().has_value());
     EXPECT_EQ(col->align(), Align::Start);
-    Column* item = m_h.instance<Column>("item"); // Item is the same class
+    Column* item = m_h.instance<Column>("item");
     ASSERT_NE(item, nullptr);
     EXPECT_FLOAT_EQ(item->padding(), 4.0f);
     EXPECT_EQ(item->spacing(), 6.0);
@@ -361,7 +361,7 @@ TEST_F(LayoutTest, ColumnDefaultsAndAlias) {
 TEST_F(LayoutTest, ColumnPaddingSpacingWidthAndAlign) {
     run(R"(
         a = Probe {} b = Probe {} c = Probe {} d = Probe { w = 40 }
-        root = Row { align = "top",
+        root = Row { align = "start",
                      Column { a },
                      Column { padding = 10, spacing = 20, width = 200, b, c },
                      Column { width = 100, align = "end", d } })");
@@ -417,14 +417,14 @@ TEST_F(LayoutTest, RowReportsAnUnknownJustify) {
         << luaui::errors()[0];
     EXPECT_EQ(m_h.instance<Row>("root")->justify(), Justify::End);
     EXPECT_FLOAT_EQ(probe("a").pos().x, x0 + 320.0f);
-    // `end` isn't a vertical alignment (it used to place the children at the top).
+    // `bottom` is no longer a name of the vertical alignment: `end` is.
     // (A full sync, after any write to the element, reports a field still wrong again: set right first.)
     run(R"(root.justify = "end")");
     luaui::clearErrors();
-    run(R"(root.align = "end")");
+    run(R"(root.align = "bottom")");
     m_h.renderFrame("root");
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_NE(luaui::errors()[0].find(R"(Row.align: RowAlign ('top'|'center'|'bottom') expected, got string "end")"),
+    EXPECT_NE(luaui::errors()[0].find(R"(Row.align: Align ('start'|'center'|'end') expected, got string "bottom")"),
               std::string::npos)
         << luaui::errors()[0];
 }
@@ -434,7 +434,7 @@ TEST_F(LayoutTest, AFixedWidthColumnConstrainsAlignAndFills) {
     m_h.registerType<test::LastItemProbe>("Last");
     run(R"(
         start = Probe { w = 0, h = 0 } d = Probe { w = 30 } e = Probe { w = 30 }
-        root = Row { spacing = 0, align = "top", start,
+        root = Row { spacing = 0, align = "start", start,
                      Column { width = 100, align = "end", d },
                      Column { width = 200, align = "center", e },
                      Column { width = 120, Last { id = "fill", ProgressBar { width = "fill" } } },
@@ -507,7 +507,7 @@ TEST_F(LayoutTest, APaddedColumnsSizeIncludesThePaddingOnBothSides) {
         measure = Measure { Column { padding = 10, a },
                             Column { padding = 10, width = 200, b },
                             Column { padding = 8, width = "fill", Probe { w = 10, intrinsic = true } } }
-        row = Row { spacing = 0, align = "top", Column { padding = 12, c }, d })");
+        row = Row { spacing = 0, align = "start", Column { padding = 12, c }, d })");
     m_h.renderFrames("measure", 2);
     Measure* m = m_h.instance<Measure>("measure");
     ASSERT_NE(m, nullptr);
@@ -599,10 +599,10 @@ TEST_F(LayoutTest, CardsAndGridCellsAreTheirChildrensBox) {
 TEST_F(LayoutTest, VerticalDivider) {
     run(R"(
         root = Column {
-            Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 }, Last { id = "unset", Divider { vertical = true } },
-                  Probe { id = "b", w = 30, h = 10 } },
-            Last { id = "fixed", Divider { vertical = true, height = 40, inset = 4 } },
-            Column { height = 100, Last { id = "fill", Divider { vertical = true, height = "fill" } } },
+            Row { id = "row", spacing = 8, Probe { id = "a", w = 30, h = 10 },
+                  Last { id = "unset", Divider { orientation = "vertical" } }, Probe { id = "b", w = 30, h = 10 } },
+            Last { id = "fixed", Divider { orientation = "vertical", height = 40, inset = 4 } },
+            Column { height = 100, Last { id = "fill", Divider { orientation = "vertical", height = "fill" } } },
         })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(lastSize("unset").x, 1.0f);
@@ -613,9 +613,9 @@ TEST_F(LayoutTest, VerticalDivider) {
     EXPECT_GT(lastSize("fill").y, 24.0f);
     EXPECT_TRUE(luaui::errors().empty());
 
-    // A Separator's `vertical` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
-    run(R"(root = Row { width = 300, spacing = 0, Separator { "Label", vertical = true },
-                        Probe { id = "mid", w = 30, h = 10 }, Spacer { fill = true } })");
+    // A Divider's `orientation` is its plain rule's: with a text it fills, sharing a Row's width with a fill Spacer.
+    run(R"(root = Row { width = 300, spacing = 0, Divider { "Label", orientation = "vertical" },
+                        Probe { id = "mid", w = 30, h = 10 }, Spacer { width = "fill" } })");
     m_h.renderFrames("root", 3);
     EXPECT_NEAR(probe("mid").pos().x, ImGui::GetStyle().WindowPadding.x + (300.0f - 30.0f) / 2.0f, 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
@@ -629,16 +629,16 @@ TEST_F(LayoutTest, RowSpacingAlignAndDefaults) {
         root = Row { id = "row", spacing = 10, a, b })");
     Row* row = m_h.instance<Row>("root");
     ASSERT_NE(row, nullptr);
-    EXPECT_EQ(row->align(), Row::Align::Center);
+    EXPECT_EQ(row->align(), Align::Center);
     EXPECT_EQ(row->justify(), Justify::Start);
     EXPECT_EQ(row->spacing(), 10.0);
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(probe("b").pos().x - probe("a").pos().x, 60.0f);
     EXPECT_FLOAT_EQ(probe("a").pos().y - probe("b").pos().y, 10.0f); // centered on the 40 high row
-    run("root.align = 'bottom'");
+    run("root.align = 'end'");
     m_h.renderFrames("root", 2);
     EXPECT_FLOAT_EQ(probe("a").pos().y - probe("b").pos().y, 20.0f);
-    run("root.align = 'top'");
+    run("root.align = 'start'");
     m_h.renderFrames("root", 2);
     EXPECT_FLOAT_EQ(probe("a").pos().y, probe("b").pos().y);
 }
@@ -648,7 +648,7 @@ TEST_F(LayoutTest, RowJustifyAndFillSpacers) {
         a = Probe { w = 50 } b = Probe { w = 30 } c = Probe { w = 50 } d = Probe { w = 30 }
         s = state { justify = "end" }
         justified = Row { width = 400, spacing = 0, justify = function() return s.justify end, a, b }
-        filled = Row { width = 400, c, Spacer { fill = true }, d })");
+        filled = Row { width = 400, c, Spacer { width = "fill" }, d })");
     const float x0 = ImGui::GetStyle().WindowPadding.x; // where the root starts
     m_h.renderFrames("filled", 3);
     EXPECT_FLOAT_EQ(probe("c").pos().x, x0);
@@ -818,9 +818,9 @@ TEST_F(LayoutTest, AChildThatFailsToRenderTakesNoWidthInARow) {
 // or asking for the frame that aligns them (`align`), so on-demand rendering never stopped. Its siblings, without
 // intrinsic sizes, are seen once they are measured, and the frames stop.
 TEST_F(LayoutTest, ARowWithAChildThatFailsToRenderSettles) {
-    for (const char* row : {"Row { spacing = 10, a, Broken {}, Spacer { fill = true }, c }",
+    for (const char* row : {"Row { spacing = 10, a, Broken {}, Spacer { width = 'fill' }, c }",
                             "Row { spacing = 10, justify = 'end', width = 300, a, Broken {}, c }",
-                            "Row { spacing = 10, align = 'bottom', a, Broken {}, c }"}) {
+                            "Row { spacing = 10, align = 'end', a, Broken {}, c }"}) {
         SCOPED_TRACE(row);
         run(std::string{"a = Probe { w = 50, h = 10 } c = Probe { w = 30, h = 20 } root = "} + row);
         m_h.renderFrame("root");
@@ -1362,10 +1362,10 @@ TEST_F(LayoutTest, TabBarShowsTheCurrentTabAndWritesBackClicks) {
         s = state { tab = 1 }
         changed = nil
         a = Probe {} b = Probe {}
-        t1 = Tab { title = "One", a }
+        t1 = Tab { "One", a }
         t2 = Tab { title = "Two", icon = "home", b }
         root = TabBar { currentIndex = bind(s, "tab"), t1, t2,
-                        onCurrentChanged = function(self, i) changed = i end })");
+                        onCurrentIndexChanged = function(self, i) changed = i end })");
     TabBar* bar = m_h.instance<TabBar>("root");
     ASSERT_NE(bar, nullptr);
     EXPECT_EQ(bar->variant(), TabsVariant::Primary);
@@ -1484,7 +1484,7 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
         toggled = nil
         a = Probe {}
         root = Section { title = "Advanced", supportingText = "More", expanded = bind(s, "open"),
-                         onToggled = function(self, open) toggled = open end, a })");
+                         onExpandedChanged = function(self, open) toggled = open end, a })");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_EQ(sec->title(), "Advanced");
@@ -1508,13 +1508,12 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
     EXPECT_FLOAT_EQ(probe("a").pos().x, origin.x + 16.0f);
 }
 
-TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
+TEST_F(LayoutTest, ExpanderDefaultsAndPositionalTitle) {
     run("a = Probe {} root = Expander { 'Details', a }");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_TRUE(sec->expanded());
-    EXPECT_FALSE(sec->title().has_value());
-    EXPECT_EQ(sec->text(), "Details");
+    EXPECT_EQ(sec->title(), "Details");
     EXPECT_EQ(sec->supportingText(), "");
     m_h.renderFrame("root");
     EXPECT_EQ(probe("a").renders(), 1);
@@ -1625,6 +1624,32 @@ TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// `expanded` is two-way: a click writes it back (onExpandedChanged), and the script's write opens or closes the node.
+TEST_F(LayoutTest, TreeNodeTogglesTwoWay) {
+    run(R"(
+        s = state { open = false }
+        seen = nil
+        a = Probe {}
+        root = TreeNode { "Files", expanded = bind(s, "open"), onExpandedChanged = function(_, v) seen = v end, a })");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(probe("a").renders(), 0);
+    const ImVec2 origin = ImGui::GetStyle().WindowPadding;
+    click("root", origin.x + 10.0f, origin.y + 8.0f);
+    check("s.open == true");
+    check("seen == true");
+    m_h.renderFrame("root");
+    EXPECT_GT(probe("a").renders(), 0);
+
+    run("s.open = false");
+    const int renders = probe("a").renders();
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(probe("a").renders(), renders);
+    run("s.open = true");
+    m_h.renderFrame("root");
+    EXPECT_EQ(probe("a").renders(), renders + 1);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // It ends where its container does, not at the window's edge: what a Row has beside it stays in view.
 TEST_F(LayoutTest, TreeNodeKeepsToItsContainer) {
     run(R"(
@@ -1655,7 +1680,7 @@ TEST_F(LayoutTest, FillWidthsAreTheSameForEveryElement) {
         "ProgressBar { width = W }",
         "Column { width = W }",
         "Canvas { width = W, height = 10 }",
-        "Row { width = W, Spacer { fill = true } }",
+        "Row { width = W, Spacer { width = 'fill' } }",
         "Spacer { width = W }",
         "Rectangle { width = W, height = 10 }",
         "TopAppBar { width = W }",
@@ -1997,7 +2022,7 @@ TEST_F(LayoutTest, ADelegateThatReturnsNilLeavesNoHole) {
 TEST_F(LayoutTest, AChangeMadeMidFrameIsSyncedBeforeTheChildRenders) {
     run(R"(
         label = Probe { w = 10 } after = Probe { w = 10 }
-        root = Row { align = "top", spacing = 0,
+        root = Row { align = "start", spacing = 0,
                      Writer { onRender = function() if grow then label.w = 50 end end }, label, after })");
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(probe("after").pos().x - probe("label").pos().x, 10.0f);
@@ -2090,7 +2115,7 @@ TEST_F(LayoutTest, AnElementAtARecycledAddressStartsFresh) {
 // An intrinsic size must be exactly what the element then renders at (or layouts would keep asking for frames):
 // every built-in leaf whose size follows from its props, the font and the theme reports its own (fills: what they take
 // of the available width), and stacks compose theirs from their children's. Checked at several zooms (the theme
-// re-applied at each), where sizes aren't whole pixels. The last ones report none: a titled Separator (ImGui draws it
+// re-applied at each), where sizes aren't whole pixels. The last ones report none: a titled Divider (ImGui draws it
 // to the window's edge), a fill height, a custom element without one, and a stack holding one.
 TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
     // A window tall enough for all of them: ImGui doesn't lay out a child window (a Card) out of view, so it would
@@ -2109,18 +2134,20 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Button { variant = "fab", icon = "add" }, Button { "Compose", variant = "fab", icon = "edit" },
             Button { "Wide", width = 200, height = 50 }, Button { "fill", width = "fill" },
             IconButton { "menu" },
-            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { fill = true }, Spacer { width = "fill", height = 4 },
+            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { width = "fill" },
+            Spacer { width = "fill", height = 4 },
             Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = "fill", height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },
-            RadioGroup { model = { "a", "bb", "ccc" } }, RadioGroup { model = { "a", "bb" }, horizontal = true },
+            RadioGroup { model = { "a", "bb", "ccc" } },
+            RadioGroup { model = { "a", "bb" }, orientation = "horizontal" },
             Chip { "Filter" }, Chip { "Selected", checked = true },
             Chip { "Assist", variant = "assist", icon = "event" },
             ProgressBar { value = 0.5 }, ProgressBar { width = "fill" }, ProgressBar { width = 100 },
             CircularProgress { value = 0.3 }, CircularProgress { size = 30 },
             BusyIndicator {}, BusyIndicator { running = false, size = 20 },
-            Divider {}, Divider { width = 120 }, Separator {}, Divider { vertical = true },
-            Divider { vertical = true, height = 40, inset = 4, insetEnd = 2 },
+            Divider {}, Divider { width = 120 }, Divider { "" }, Divider { orientation = "vertical" },
+            Divider { orientation = "vertical", height = 40, inset = 4, insetEnd = 2 },
             TextField { label = "Name" }, TextField { width = 200, supportingText = "Help" },
             TextField { password = true, variant = "outlined" }, TextArea { label = "Notes" }, TextArea { height = 30 },
             Slider {}, Slider { width = 150 },
@@ -2141,14 +2168,14 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Column { width = 200, Text { "a" } }, Column { padding = 3, Checkbox { "c" } }, Column { TextField {} },
             Row { Text { "a" }, Button { "b" } }, Row { justify = "end", Text { "x" } },
             Row { justify = "spaceBetween", Chip { "a" }, Chip { "b" } }, Row { justify = "center", Icon { "home" } },
-            Row { Text { "a" }, Spacer { fill = true }, Button { "b" } },
-            Row { align = "top", spacing = 0, Icon { "home" }, Text { "x" } },
+            Row { Text { "a" }, Spacer { width = "fill" }, Button { "b" } },
+            Row { align = "start", spacing = 0, Icon { "home" }, Text { "x" } },
             Row { Text { "label" }, Text { "wraps in its share of the row, over a few lines", wrap = true } },
             Card { Text { "in a card" }, Button { "OK" } }, Card { width = 300, padding = 8, Column { Text { "a" } } },
             Card { variant = "outlined", height = 90, Text { "fixed" } },
             Column { Row { Column { Text { "deep" }, Button { "b" } }, Icon { "home" } },
                      Card { Row { Text { "x" } } } },
-            Separator { "Titled" }, TextArea { height = "fill" }, Probe {}, Column { Probe {} },
+            Divider { "Titled" }, TextArea { height = "fill" }, Probe {}, Column { Probe {} },
             Row { Text { "a" }, Probe {} },
             Card { Probe {} } })"),
               "");
@@ -2284,7 +2311,7 @@ TEST_F(LayoutTest, ComposedSizesSyncEachElementOncePerFrame) {
         root = Column { align = "center", padding = counted("outer", 0),
                         Row { justify = counted("row", "start"),
                               Column { padding = counted("inner", 2), Text { text = counted("text", "label") }, p },
-                              Icon { name = counted("icon", "home") } } })");
+                              Icon { icon = counted("icon", "home") } } })");
     m_h.renderFrames("root", 3);
     const int queries = probe("p").queries();
     run("counts = {}");
@@ -2419,7 +2446,7 @@ TEST_F(LayoutTest, AnAlignedColumnInARowIsAsWideAsItsWidestChild) {
         a1 = Probe { w = 20, h = 10, intrinsic = true } a2 = Probe { w = 40, h = 30, intrinsic = true }
         b1 = Probe { w = 30, h = 10, intrinsic = true } b2 = Probe { w = 10, h = 50, intrinsic = true }
         after = Probe { w = 10, h = 10, intrinsic = true }
-        root = Row { spacing = 10, align = "bottom",
+        root = Row { spacing = 10, align = "end",
                      Column { align = "center", spacing = 0, a1, a2 },
                      Column { align = "end", spacing = 0, b1, b2 }, after })");
     const float x0 = ImGui::GetStyle().WindowPadding.x;
@@ -2477,7 +2504,7 @@ TEST_F(LayoutTest, AChartOfAlignedColumnsInARowSettles) {
                 _ENV["label" .. i] }
         end
         root = ScrollView { Card {
-            Row { spacing = 10, align = "bottom", justify = "center", table.unpack(bars) } } })");
+            Row { spacing = 10, align = "end", justify = "center", table.unpack(bars) } } })");
     m_h.renderFrame("root");
     EXPECT_LE(renderWhileRequested("root"), 3);
     const auto label = [&](int i) { return probe("label" + std::to_string(i)).pos(); };
@@ -2504,7 +2531,7 @@ TEST_F(LayoutTest, ANavigationRailHeaderIsLaidOutInTheRailsWidth) {
         g1 = Probe { w = 20, intrinsic = true } g2 = Probe { w = 40, intrinsic = true }
         after = Probe { w = 10, intrinsic = true }
         root = Column {
-            Row { spacing = 0, align = "top",
+            Row { spacing = 0, align = "start",
                   NavigationRail { height = 300, header = Column { align = "center", h1, h2 },
                                    NavigationItem { "Home", icon = "home" } },
                   after },
@@ -2658,7 +2685,7 @@ TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
              "Column { height = 'fill', paddingBottom = 16, " + list + " }",                      // no Row: as before
              "Column { height = 'fill', paddingBottom = 16, Row { " + list + " } }",              // in a Row
              "Column { height = 'fill', paddingBottom = 16, Row { height = 'fill', " + list + " } }", // a filling Row
-             "Column { height = 'fill', paddingBottom = 16, Row { align = 'top', Column { width = 200, "
+             "Column { height = 'fill', paddingBottom = 16, Row { align = 'start', Column { width = 200, "
              "Loader { item = function() return l end } }, Card { width = 100, height = 'fill' } } }", // imlui-steam's
          }) {
         imlui::testing::HeadlessFrame h{{.width = 400.0f, .height = 300.0f, .builtins = true, .rootWindow = false}};

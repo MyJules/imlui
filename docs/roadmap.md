@@ -162,8 +162,6 @@ items below. Groups 1 to 4 are done ([changelog](changelog.md)), and most of gro
    - ScrollView's overlay thumb and pull-to-refresh indicator draw on the foreground list, over dialogs and menus;
      `contentX` / `contentY` stay at the old scale after a DPI change; a view whose content fits still reports to the
      TopAppBar's scroll link.
-   - Dialog under a function-bound `open` reopens after Escape and emits `onClosed` again (BottomSheet and the modal
-     drawer stay closed until the binding goes false).
    - Fluent's `tabsSize()` gives an empty TabBar about 44 dp (Material's gives none).
 3. **Lua and hot reload.**
    - `native.shortcutPressed` passes any integer to `ImGui::Shortcut`: `nil` or `5` asserts, and the assert aborts.

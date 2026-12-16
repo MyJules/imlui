@@ -18,7 +18,7 @@ local function emailError() return s.email ~= "" and not s.email:find("^[^@%s]+@
 local form = Tab {
     title = "Form",
     Row {
-        align = "top", spacing = 32,
+        align = "start", spacing = 32,
         Column {
             width = 288, spacing = 16,
             TextField { id = "name", label = "Name", placeholderText = "Who are you?", text = bind(s, "name") },
@@ -44,7 +44,7 @@ local form = Tab {
                            return ("%s, volume %d%%"):format(sizes[s.size], s.volume)
                        end, color = "onSurfaceVariant", wrap = true },
             },
-            RadioGroup { model = sizes, horizontal = true, currentIndex = bind(s, "size") },
+            RadioGroup { model = sizes, orientation = "horizontal", currentIndex = bind(s, "size") },
             Row { spacing = 16, Switch { checked = bind(s, "live") }, Text { "Live updates" } },
             Column {
                 width = "fill", spacing = 0,
@@ -88,7 +88,7 @@ end
 local list = Tab {
     title = "List", spacing = 16,
     Row {
-        align = "bottom", spacing = 16,
+        align = "end", spacing = 16,
         TextField { id = "search", label = "Search", placeholderText = "a language", width = 288, text = bind(s, "query"),
                     arrowKeys = true,
                     onArrowPressed = function(_, way) step(({ up = -1, down = 1 })[way] or 0) end,
@@ -172,7 +172,7 @@ return ApplicationWindow {
         Row {
             width = "fill",
             Text { text = "imlui in a terminal", style = "titleLarge" },
-            Spacer { fill = true },
+            Spacer { width = "fill" },
             Text { text = "Lua " .. _VERSION:match("%d.*"), color = "onSurfaceVariant" },
         },
         Column { height = "fill", paddingBottom = 16, TabBar { currentIndex = bind(s, "tab"), form, list, system } },

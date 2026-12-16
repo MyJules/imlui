@@ -14,7 +14,6 @@ import imlui.ui.elements.text;
 import imlui.ui.elements.icon;
 import imlui.ui.elements.link;
 import imlui.ui.elements.divider;
-import imlui.ui.elements.separator;
 import imlui.ui.elements.spacer;
 import imlui.ui.elements.top_app_bar;
 import imlui.ui.elements.navigation_item;
@@ -133,7 +132,7 @@ TEST_F(NavigationElementsTest, TextTakesItsPropsAndPositionalTextAndLabelIsAnAli
             Text { id = "positional", "hello" },
             Text { id = "styled", text = function() return s.t end, style = "titleMedium", color = "#FF0000",
                    wrap = true, align = "center" },
-            Label { id = "label", "a label" },
+            Text { id = "label", "a label" },
         })");
     frames();
     const Text* plain = m_h.instance<Text>("plain");
@@ -177,23 +176,21 @@ TEST_F(NavigationElementsTest, TextReportsAnUnknownStyle) {
         << luaui::errors()[0];
 }
 
-TEST_F(NavigationElementsTest, IconPicksNameThenIconThenText) {
+TEST_F(NavigationElementsTest, IconIsNamedByItsPositionalIcon) {
     run(R"(
         root = Probe {
-            Icon { id = "byName", name = "home", icon = "star", "search" },
-            Icon { id = "byIcon", icon = "star", "search" },
-            Icon { id = "byText", "search", size = 48, color = "#00FF00" },
+            Icon { id = "byIcon", icon = "star" },
+            Icon { id = "positional", "search", size = 48, color = "#00FF00" },
             Icon { id = "empty" },
         })");
     frames();
-    EXPECT_EQ(m_h.instance<Icon>("byName")->glyph(), "home");
-    EXPECT_EQ(m_h.instance<Icon>("byIcon")->glyph(), "star");
-    const Icon* byText = m_h.instance<Icon>("byText");
-    EXPECT_EQ(byText->glyph(), "search");
-    EXPECT_FLOAT_EQ(byText->size(), 48.0f);
-    EXPECT_EQ(byText->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
+    EXPECT_EQ(m_h.instance<Icon>("byIcon")->icon(), "star");
+    const Icon* positional = m_h.instance<Icon>("positional");
+    EXPECT_EQ(positional->icon(), "search");
+    EXPECT_FLOAT_EQ(positional->size(), 48.0f);
+    EXPECT_EQ(positional->color(), (Color{0.0f, 1.0f, 0.0f, 1.0f}));
     const Icon* empty = m_h.instance<Icon>("empty");
-    EXPECT_EQ(empty->glyph(), "");
+    EXPECT_EQ(empty->icon(), "");
     EXPECT_FLOAT_EQ(empty->size(), 24.0f);
     EXPECT_FALSE(empty->color().has_value());
     expectNoErrors();
@@ -234,35 +231,39 @@ TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
     expectNoErrors();
 }
 
-TEST_F(NavigationElementsTest, DividerAndSeparatorTakeInsetsAndSeparatorText) {
+TEST_F(NavigationElementsTest, DividerTakesInsetsAnOrientationAndAText) {
     run(R"(
         root = Probe {
             Divider { id = "d" },
             Divider { id = "inset", inset = 16, insetEnd = 8 },
-            Separator { id = "plain", inset = 4 },
-            Separator { id = "titled", "Section" },
+            Divider { id = "plain", inset = 4 },
+            Divider { id = "titled", "Section" },
+            Divider { id = "vertical", orientation = "vertical" },
         })");
     frames();
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->inset(), 0.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("d")->insetEnd(), 0.0f);
+    EXPECT_EQ(m_h.instance<Divider>("d")->orientation(), Orientation::Horizontal);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->inset(), 16.0f);
     EXPECT_FLOAT_EQ(m_h.instance<Divider>("inset")->insetEnd(), 8.0f);
-    EXPECT_FLOAT_EQ(m_h.instance<Separator>("plain")->inset(), 4.0f); // inherited from Divider
-    EXPECT_EQ(m_h.instance<Separator>("plain")->text(), "");
-    EXPECT_EQ(m_h.instance<Separator>("titled")->text(), "Section");
+    EXPECT_FLOAT_EQ(m_h.instance<Divider>("plain")->inset(), 4.0f);
+    EXPECT_EQ(m_h.instance<Divider>("plain")->text(), "");
+    EXPECT_EQ(m_h.instance<Divider>("titled")->text(), "Section");
+    EXPECT_EQ(m_h.instance<Divider>("vertical")->orientation(), Orientation::Vertical);
+    EXPECT_FLOAT_EQ(rects["vertical"].width(), 1.0f);
     EXPECT_GT(rects["titled"].height(), rects["plain"].height()); // the heading line is taller than a rule
     expectNoErrors();
 }
 
 TEST_F(NavigationElementsTest, SpacerTakesItsSizeAndFill) {
-    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", fill = true } })");
+    run(R"(root = Probe { Spacer { id = "a", width = 30, height = 12 }, Spacer { id = "b", width = "fill" },
+                          Spacer { id = "c" } })");
     frames();
     EXPECT_FLOAT_EQ(rects["a"].width(), 30.0f);
     EXPECT_FLOAT_EQ(rects["a"].height(), 12.0f);
-    // `fill` is the spacer's width policy: the available width here (the window's), a share in a Row.
+    // A fill width is the available width here (the window's), a share in a Row; unset, 1px.
     EXPECT_FLOAT_EQ(rects["b"].width(), 800.0f - 2.0f * ImGui::GetStyle().WindowPadding.x);
-    EXPECT_FALSE(m_h.instance<Spacer>("a")->fill());
-    EXPECT_TRUE(m_h.instance<Spacer>("b")->fill());
+    EXPECT_FLOAT_EQ(rects["c"].width(), 1.0f);
     expectNoErrors();
 }
 
@@ -537,7 +538,7 @@ TEST_F(NavigationElementsTest, DrawerWithAPlainOpenValueWritesFalseBackWhenClose
     run(R"(
         closed = 0
         root = Column {
-            ModalNavigationDrawer { id = "drawer", open = false, onClosed = function() closed = closed + 1 end,
+            ModalNavigationDrawer { id = "drawer", open = false, onOpenChanged = function() closed = closed + 1 end,
                                     Box { id = "content" } },
         })");
     frames(3);
@@ -569,7 +570,7 @@ TEST_F(NavigationElementsTest, DrawerWithBindWritesTheStateAndClosesOnAScrimClic
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = bind(s, "open"), width = 300,
-                                    onClosed = function() closed = closed + 1 end,
+                                    onOpenChanged = function() closed = closed + 1 end,
                                     NavigationItem { id = "item", icon = "home", "Home" } },
         })");
     frames(30);
@@ -591,7 +592,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingHidesUntilTheBindingTur
         closed = 0
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() closed = closed + 1 end, Box { id = "content" } },
+                                    onOpenChanged = function() closed = closed + 1 end, Box { id = "content" } },
         })");
     frames(30);
     EXPECT_TRUE(m_h.instance<ModalNavigationDrawer>("drawer")->shown());
@@ -621,7 +622,7 @@ TEST_F(NavigationElementsTest, DrawerWithAFunctionBindingWhoseHandlerClosesTheSt
         s = state { open = true }
         root = Column {
             ModalNavigationDrawer { id = "drawer", open = function() return s.open end,
-                                    onClosed = function() s.open = false end, Box { id = "content" } },
+                                    onOpenChanged = function() s.open = false end, Box { id = "content" } },
         })");
     frames(30);
     pressEscape();

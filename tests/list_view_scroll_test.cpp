@@ -2,7 +2,7 @@
 // there, with a growing Lua list and a C++ model, fixed and measured heights; stops when scrolled up, resumes at the
 // end; no frames while nothing changes), positionViewAtIndex() to items that were never built (fixed and variable
 // heights, every mode, out-of-range indices, a bad mode, before the first render, inside a ScrollView),
-// positionViewAtBeginning() / positionViewAtEnd() and `firstVisibleIndex`, and requests made while the list isn't
+// scrollToTop() / scrollToBottom() and `firstVisibleIndex`, and requests made while the list isn't
 // rendered, and the chunked rendering staying finite: while a nav move scores items (which widens the view), and with
 // a negative `spacing` that cancels `itemHeight`; the step tree (positions right as the model shrinks and grows) and
 // long runs of hidden items probed, not walked, on every frame; a model longer than ListView::maxItems capped, one
@@ -390,11 +390,11 @@ TEST_F(ListViewScrollTest, PositionViewAtIndexWithFixedHeights) {
     settle("list");
     EXPECT_NEAR(bar(3000)->y(), top, 1.0f);
 
-    run("list:positionViewAtEnd()");
+    run("list:scrollToBottom()");
     settle("list");
     EXPECT_NEAR(l.scroll().y, maxScroll(l, 200.0f), 1.0f);
     EXPECT_NEAR(bar(10000)->y() + 20.0f, top + 200.0f, 1.0f);
-    run("list:positionViewAtBeginning()");
+    run("list:scrollToTop()");
     settle("list");
     EXPECT_EQ(l.scroll().y, 0.0f);
     EXPECT_NEAR(bar(1)->y(), top, 1.0f);
@@ -469,7 +469,7 @@ TEST_F(ListViewScrollTest, PositionViewAtIndexClampsAndChecksItsArguments) {
     run("items = {}; list:positionViewAtIndex(5)");
     settle("root");
     EXPECT_EQ(l.scroll().y, 0.0f);
-    run("plain:positionViewAtIndex(1); plain:positionViewAtEnd()");
+    run("plain:positionViewAtIndex(1); plain:scrollToBottom()");
     settle("root");
     check("plain.firstVisibleIndex == 0");
     EXPECT_TRUE(luaui::errors().empty());
@@ -679,7 +679,7 @@ TEST_F(ListViewScrollTest, AnAbsurdlyTallItemLeavesTheOthersTheirPlace) {
     check("made[1000] == nil");
     run("made[3].h = 20");
     settle("list");
-    run("list:positionViewAtBeginning()");
+    run("list:scrollToTop()");
     settle("list");
     EXPECT_FLOAT_EQ(l.contentHeight(), 200000.0f);
     check("made[4] ~= nil and made[1000] == nil");
@@ -827,7 +827,7 @@ TEST_F(ListViewScrollTest, MeasuredHeightsFollowAZoom) {
         list = ListView { height = 200, spacing = 0, model = 1000,
                           delegate = function(i) return DpBar { h = 20 } end })");
     settle("list");
-    run("list:positionViewAtEnd()");
+    run("list:scrollToBottom()");
     settle("list"); // every item from the top to the end was assumed 20px, those near the end measured
     ListView& l = list();
     EXPECT_NEAR(l.contentHeight(), 1000.0f * 20.0f, 1.0f);
@@ -913,7 +913,7 @@ TEST_F(ListViewScrollTest, MeasuredHeightsFollowTheRowsOfAModel) {
     run(R"(list = ListView { height = 200, spacing = 0, model = feed.rows,
                              delegate = function(h) return Bar { h = h } end })");
     settle("list");
-    run("list:positionViewAtEnd()");
+    run("list:scrollToBottom()");
     settle("list");
     ListView& l = list();
     // Every measured height among the first rows is its row's value.
@@ -970,7 +970,7 @@ TEST_F(ListViewScrollTest, AHeldDelegateOfACppModelRendersOutOfView) {
     const int held = m_h.instance<Bar>("held")->renders();
     m_h.renderFrames("list", 3);
     EXPECT_EQ(m_h.instance<Bar>("held")->renders(), held + 3); // pinned, rendered every frame
-    run("list:positionViewAtBeginning()");
+    run("list:scrollToTop()");
     settle("list");
     EXPECT_TRUE(luaui::errors().empty());
 }
@@ -1030,7 +1030,7 @@ TEST_F(ListViewScrollTest, MeasuredHeightsStayPerIndexWhenTheLogIsGone) {
     run(R"(list = ListView { height = 200, spacing = 0, model = feed.rows,
                              delegate = function(h) return Bar { h = h } end })");
     settle("list");
-    run("list:positionViewAtEnd()");
+    run("list:scrollToBottom()");
     settle("list");
     ListView& l = list();
     const std::optional<float> first = l.measuredHeight(1);
@@ -1106,10 +1106,10 @@ TEST_F(ListViewScrollTest, PositionViewAtIndexWorksWithItsOwnChildren) {
     run("list:positionViewAtIndex(1000)"); // clamped: the last child, as far as the scroll range goes
     settle("list");
     EXPECT_NEAR(l.scroll().y, maxScroll(l, 200.0f), 1.0f);
-    run("list:positionViewAtBeginning()");
+    run("list:scrollToTop()");
     settle("list");
     EXPECT_EQ(l.scroll().y, 0.0f);
-    run("list:positionViewAtEnd()");
+    run("list:scrollToBottom()");
     settle("list");
     EXPECT_NEAR(bar(100)->y() + bar(100)->h(), top + 200.0f, 1.0f);
     check("list.firstVisibleIndex == 0"); // a delegate's index only
