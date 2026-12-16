@@ -23,7 +23,8 @@ import imlui.ui.enum_names;
 export namespace imlui {
 
 /// Props:   label = "", placeholderText = unset (what to type), supportingText = "", variant = "filled" ("outlined"),
-///          error = false, required = false, horizontal = false, clearable = false, editable = true, locale = unset
+///          error = false, required = false, labelPosition = "top" ("side"), clearable = false, editable = true,
+///          locale = unset
 /// Raw:     width
 /// Signals: onRejected(self, text)
 class PickerField : public Element, public PickerLocale {
@@ -47,8 +48,8 @@ public:
     void setError(bool error);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
     [[nodiscard]] bool clearable() const;
     void setClearable(bool clearable);
     [[nodiscard]] bool editable() const;
@@ -126,9 +127,10 @@ void PickerField::declare(TypeBuilder<PickerField>& type) {
         .property("required", &PickerField::required, &PickerField::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &PickerField::horizontal, &PickerField::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
+        .property("labelPosition", &PickerField::labelPosition, &PickerField::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.")
         .property("clearable", &PickerField::clearable, &PickerField::setClearable)
         .doc("The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text "
              "goes back to the value.")
@@ -259,8 +261,8 @@ bool PickerField::error() const { return m_error; }
 void PickerField::setError(bool error) { m_error = error; }
 bool PickerField::required() const { return m_field.required; }
 void PickerField::setRequired(bool required) { m_field.required = required; }
-bool PickerField::horizontal() const { return m_field.horizontal; }
-void PickerField::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition PickerField::labelPosition() const { return m_field.labelPosition; }
+void PickerField::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 bool PickerField::clearable() const { return m_clearable; }
 void PickerField::setClearable(bool clearable) { m_clearable = clearable; }
 bool PickerField::editable() const { return m_editable; }

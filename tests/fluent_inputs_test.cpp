@@ -118,7 +118,7 @@ TEST_F(FluentInputsTest, TextFieldSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, supportingText = "Help" })").y, dp(32) + description());
     // Icons and the password toggle stay inside the box.
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, leadingIcon = "search", trailingIcon = "clear" })").y, dp(32));
-    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, echoMode = "password" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, password = true })").y, dp(32));
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, density = 1.5 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300 })").y, dp(60));
@@ -233,8 +233,8 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
     run(R"(
         s = state { v = 4 }
         got = nil
-        root = Probe { SpinBox { value = bind(s, "v"), from = 3, to = 5, stepSize = 2,
-                                 onValueModified = function(_, v) got = v end } })");
+        root = Probe { SpinBox { value = bind(s, "v"), min = 3, max = 5, stepSize = 2,
+                                 onValueChanged = function(_, v) got = v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     // v9's SpinButton: a 24dp column at the right edge, the increment button over the decrement one.
@@ -255,7 +255,7 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
 TEST_F(FluentInputsTest, SpinBoxStepSizeIsChecked) {
     run(R"(
         s = state { v = 4 }
-        box = SpinBox { value = bind(s, "v"), from = 0, to = 10, stepSize = -2 }
+        box = SpinBox { value = bind(s, "v"), min = 0, max = 10, stepSize = -2 }
         root = Probe { box })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
@@ -309,12 +309,12 @@ TEST_F(FluentInputsTest, ComboBoxSizes) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsActivated) {
+TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChanged) {
     run(R"(
         s = state { i = 1 }
         got = nil
         root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onActivated = function(_, i, text) got = i .. " " .. text end } })");
+                                  onCurrentIndexChanged = function(self, i) got = i .. " " .. self.model[i] end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the flyout
@@ -462,34 +462,38 @@ TEST_F(FluentInputsTest, RequiredFieldsMarkTheirLabel) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// v9's horizontal Field: the label in a column a third of the width, the control and the hint in the rest, no header
-// above. The natural width is the control's and the column.
-TEST_F(FluentInputsTest, HorizontalFieldsPutTheLabelInAColumn) {
+// labelPosition = "side", v9's horizontal Field: the label in a column a third of the width, the control and the
+// hint in the rest, no header above. The natural width is the control's and the column.
+TEST_F(FluentInputsTest, SideLabelsGoInAColumn) {
     EXPECT_FLOAT_EQ(fluent::horizontalLabelFraction, 0.33f);
-    const ImVec2 tf = laidOut(R"(TextField { width = 300, label = "Name", horizontal = true })");
+    const ImVec2 tf = laidOut(R"(TextField { width = 300, label = "Name", labelPosition = "side" })");
     EXPECT_FLOAT_EQ(tf.x, 300.0f);
     EXPECT_FLOAT_EQ(tf.y, dp(32));
     EXPECT_FLOAT_EQ(
-        laidOut(R"(TextField { width = 300, label = "Name", horizontal = true, supportingText = "Help" })").y,
+        laidOut(R"(TextField { width = 300, label = "Name", labelPosition = "side", supportingText = "Help" })").y,
         dp(32) + description());
-    EXPECT_FLOAT_EQ(laidOut(R"(TextArea { width = 300, label = "Notes", horizontal = true })").y, dp(120));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", horizontal = true })").x,
+    EXPECT_FLOAT_EQ(laidOut(R"(TextArea { width = 300, label = "Notes", labelPosition = "side" })").y, dp(120));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", labelPosition = "side" })").x,
                     std::round(dp(240) / 0.67f));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", horizontal = true })").y, dp(32));
-    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true })").x, std::round(dp(200) / 0.67f));
-    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true })").y, dp(32));
-    const fluent::FieldBox box = fluent::fieldBox(fluentLook(), 300.0f, "Name", {.horizontal = true});
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", labelPosition = "side" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", labelPosition = "side" })").x, std::round(dp(200) / 0.67f));
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", labelPosition = "side" })").y, dp(32));
+    const fluent::FieldBox box = fluent::fieldBox(fluentLook(), 300.0f, "Name", {.labelPosition = LabelPosition::Side});
     EXPECT_FLOAT_EQ(box.labelW, 99.0f);
     EXPECT_FLOAT_EQ(box.controlW, 201.0f);
     EXPECT_FLOAT_EQ(box.headerH, 0.0f);
-    // Without a label the column stays, so horizontal fields line up.
-    EXPECT_FLOAT_EQ(fluent::fieldBox(fluentLook(), 300.0f, "", {.horizontal = true}).labelW, 99.0f);
-    EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed", horizontal = true })").y, dp(32));
+    // Without a label the column stays, so such fields line up.
+    EXPECT_FLOAT_EQ(fluent::fieldBox(fluentLook(), 300.0f, "", {.labelPosition = LabelPosition::Side}).labelW, 99.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed", labelPosition = "side" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(DatePicker { width = 300, label = "Day", labelPosition = "side" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(TimePicker { width = 300, label = "At", labelPosition = "side" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name", labelPosition = "top" })").y,
+                    header() + dp(32));
 
     // A click in the label's column doesn't focus the input; one in the box does.
     run(R"(
         s = state { t = "" }
-        root = Probe { TextField { text = bind(s, "t"), width = 300, label = "Name", horizontal = true } })");
+        root = Probe { TextField { text = bind(s, "t"), width = 300, label = "Name", labelPosition = "side" } })");
     frames(2);
     const ImVec2 a = probe().min();
     click(a.x + 20.0f, a.y + dp(16));
@@ -506,14 +510,14 @@ TEST_F(FluentInputsTest, HorizontalFieldsPutTheLabelInAColumn) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// Material's label is in the field: `horizontal` doesn't change it, `required` puts the asterisk in the label.
+// Material's label is in the field: `labelPosition` doesn't change it, `required` puts the asterisk in the label.
 TEST_F(FluentInputsTest, MaterialFieldsTakeTheFieldProps) {
     applyTheme(R"(theme { design = "material" })");
     const ImVec2 plain = laidOut(R"(TextField { width = 300, label = "Name" })");
-    const ImVec2 horizontal = laidOut(R"(TextField { width = 300, label = "Name", horizontal = true })");
-    EXPECT_FLOAT_EQ(horizontal.x, plain.x);
-    EXPECT_FLOAT_EQ(horizontal.y, plain.y);
-    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true, required = true })").x,
+    const ImVec2 side = laidOut(R"(TextField { width = 300, label = "Name", labelPosition = "side" })");
+    EXPECT_FLOAT_EQ(side.x, plain.x);
+    EXPECT_FLOAT_EQ(side.y, plain.y);
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", labelPosition = "side", required = true })").x,
                     laidOut(R"(SpinBox { label = "Count" })").x);
     EXPECT_GT(laidOut(R"(ColorPicker { color = "#336699", label = "A long label for a color", required = true })").x,
               laidOut(R"(ColorPicker { color = "#336699", label = "A long label for a color" })").x);

@@ -370,7 +370,7 @@ TEST_F(EnterExitTest, ASpinBoxKeepsItsLookWhileExiting) {
         s = state { on = true }
         root = Column { Column { visible = function() return s.on end, exit = { offsetX = 1 },
                                  transition = { offsetX = 2000 },
-                                 SpinBox { value = 5, from = 0, to = 10 } } })");
+                                 SpinBox { value = 5, min = 0, max = 10 } } })");
     const auto colors = [] {
         std::multiset<ImU32> out;
         const ImDrawData* d = ImGui::GetDrawData();

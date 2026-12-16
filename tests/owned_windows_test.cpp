@@ -352,7 +352,7 @@ TEST_P(DeadElementStateTest, ElementsBuiltAgainLeaveNothingBehind) {
 INSTANTIATE_TEST_SUITE_P(
     Elements, DeadElementStateTest,
     ::testing::Values(Churn{"material", R"(TextField { width = 100 })"},
-                      Churn{"material", R"(TextField { width = 100, echoMode = "password" })"},
+                      Churn{"material", R"(TextField { width = 100, password = true })"},
                       Churn{"material", R"(TextArea { height = 60 })"}, Churn{"material", R"(SpinBox { value = 1 })"},
                       Churn{"material", R"(ComboBox { model = { "a", "b" } })"},
                       Churn{"material", R"(Button { "b", menu = Menu { MenuItem { "m" } } })"},

@@ -19,8 +19,8 @@ export namespace imlui {
 /// A field that shows a date, typed in or picked in the calendar it opens.
 ///
 /// Props:   date = "", min = "", max = "", dateEnabled = unset (a function), label = "", placeholderText = unset,
-///          supportingText = "", variant = "filled" ("outlined"), error = false, required = false, horizontal = false,
-///          clearable = false, editable = true, locale = unset
+///          supportingText = "", variant = "filled" ("outlined"), error = false, required = false,
+///          labelPosition = "top" ("side"), clearable = false, editable = true, locale = unset
 /// Raw:     width
 /// Signals: onDateChanged(self, date), onRejected(self, text)
 /// Two-way: date

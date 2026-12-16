@@ -17,13 +17,13 @@ export namespace imlui {
 /// An indeterminate circular indicator. While not running it keeps its space.
 ///
 /// Props:   running = true, thickness = 4 (dp; unset: the design's, 3dp under Fluent)
-/// Raw:     size (the diameter, default 48dp)
+/// Raw:     size (the diameter; default the design's, 48dp in Material, 32dp in Fluent)
 class BusyIndicator final : public Element {
 public:
     static void declare(TypeBuilder<BusyIndicator>& type);
 
     void render(Frame& frame) override;
-    /// Its diameter (`size`, else 48dp) squared, running or not.
+    /// Its diameter (`size`, else the design's) squared, running or not.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
     [[nodiscard]] bool running() const;
@@ -66,12 +66,10 @@ void BusyIndicator::declare(TypeBuilder<BusyIndicator>& type) {
 
 void BusyIndicator::render(Frame& frame) {
     const float size = frame.size("size");
-    if (m_running) {
+    if (m_running)
         skin().circularProgress(-1.0f, size, thicknessFor(frame, m_thickness));
-    } else {
-        const float side = size > 0 ? size : frame.dp(48);
-        ImGui::Dummy({side, side});
-    }
+    else
+        ImGui::Dummy(skin().circularProgressSize(size)); // the square it spins in, as intrinsicSize() measures it
 }
 
 bool BusyIndicator::running() const { return m_running; }

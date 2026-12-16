@@ -426,7 +426,7 @@ Every built-in documents its type and members (`tests/element_docs_test.cpp` che
 A writable float, double or color (`Color`, `std::optional<Color>`) property animates under the element's
 `transition`: the sync eases what it writes into the instance (see [Transitions](elements.md#transitions)).
 `.animatable(false)` right after the property (before or after its `doc()`) opts one out where an in-between value
-means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `from`, `to` and
+means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `min`, `max` and
 `stepSize`, `Timer`'s `interval`). `transition = { default = ... }` then skips it, and an entry that names it is
 reported. It throws `std::invalid_argument` after a member that isn't a property, and `.animatable(true)` on one that
 isn't a writable float, double or color.
@@ -551,6 +551,9 @@ public:
 A subclass must have its own `declare(TypeBuilder<Sub>&)`: one inherited unchanged from the base takes
 `TypeBuilder<Base>&`, and `registerType<Sub>` rejects it at compile time instead of silently registering a type
 without members. The inherited members keep their [docs](#docs-doctext); `docMember(name, text)` replaces one.
+A subclass that shouldn't have some of the base's members (a `TextArea` has no `onAccepted`: its Enter types a new
+line) passes a function of the base's that declares only the others: `type.extends<TextField>(&TextField::declareShared)`,
+where `TextField::declare` calls `declareShared` and adds its single-line members.
 
 ## Property sync
 
@@ -1518,8 +1521,8 @@ server, never in the app, so it costs the app nothing. It reads the text, not th
   arguments and value singletons, `Input` for writable properties in the props class, parameters and raw props; a
   struct passes its flow on to the types of its fields), the second writes the declarations.
 - **`connect`** takes the signal names of the registered types (`ImluiSignal`), so a misspelled one is flagged. It has
-  an overload per signal, `fun(target: Slider, signal: "onMoved", fn: (fun(self: Slider, value: number))): fun()`,
-  so the listener's parameters are typed like the handler's: `connect(slider, "onMoved", function(self, value) ...
+  an overload per signal, `fun(target: Slider, signal: "onReleased", fn: (fun(self: Slider, value: number))): fun()`,
+  so the listener's parameters are typed like the handler's: `connect(slider, "onReleased", function(self, value) ...
   end)` gets `self: Slider` and `value: number`, and a listener with a parameter too many is flagged. That needs the
   target's type: on an untyped one (`ui.ids.x` is `any`) `fn` is an untyped function.
 
@@ -3062,7 +3065,7 @@ two-way props. Good places to start:
 | `checkbox.cppm` | A two-way prop: after a user change, the new value, `notify("checked")`, which writes it back and emits `onCheckedChanged`. |
 | `row.cppm` | A custom layout with `Frame::Child` handles: last-frame sizes, fill spacers, `justify`, non-visual children. |
 | `tab_bar.cppm` | Typed children (`child.as<Tab>()`), rendering only one child's content (`frame.renderStack(child.node())`). |
-| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>()` and one constructor line. |
+| `text_area.cppm` | A subclass: `TextArea` extends `TextField` with `type.extends<TextField>(&TextField::declareShared)` (all but the single-line members) and one constructor line. |
 | `navigation_rail.cppm` | An element-valued prop (`withElementProp("header")`) and a scrolling child region. |
 | `modal_navigation_drawer.cppm` | A non-visual overlay, and a two-way prop that also works under a function binding. |
 | `timer.cppm` | A [ticking element](#ticking-elements). |

@@ -444,7 +444,7 @@ TextFieldOptions textFieldOptions(const Args& a, bool multiline, bool password) 
     o.leadingIcon = a.icon;
     o.trailingIcon = a.on ? a.icon : std::string_view{};
     o.supporting = a.on ? "Supporting text" : "";
-    o.field = {.required = a.on, .horizontal = a.on};
+    o.field = {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top};
     o.outlined = a.on;
     o.password = password;
     o.multiline = multiline;
@@ -459,7 +459,7 @@ DropdownOptions dropdownOptions(const Args& a) {
     o.label = visible(a.label);
     o.leadingIcon = a.icon;
     o.supporting = a.on ? "Supporting text" : "";
-    o.field = {.required = a.on, .horizontal = a.on};
+    o.field = {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top};
     o.outlined = a.on;
     o.width = a.width;
     return o;
@@ -578,10 +578,10 @@ std::vector<Control> controls() {
     out.push_back({"spinBox",
                    [](const Skin& s, Args& a) {
                        s.spinBox("##spin", &a.v.d, 0.0, 100.0, 1.0, a.on ? 2 : 0, visible(a.label), a.width, a.on,
-                                 {.required = a.on, .horizontal = a.on});
+                                 {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top});
                    },
                    [](const Skin& s, const Args& a) {
-                       return s.spinBoxSize(visible(a.label), a.width, a.on, {.required = a.on, .horizontal = a.on});
+                       return s.spinBoxSize(visible(a.label), a.width, a.on, {.required = a.on, .labelPosition = a.on ? LabelPosition::Side : LabelPosition::Top});
                    }});
     out.push_back({"dropdown",
                    [](const Skin& s, Args& a) {

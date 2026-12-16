@@ -97,13 +97,18 @@ struct ChipResult {
     bool dismissed = false; ///< a dismissible chip's dismiss button was clicked, or Delete / Backspace pressed on it
 };
 
+/// Where a labeled field's label goes.
+enum class LabelPosition {
+    Top,  ///< above the control (Material: floating in it)
+    Side, ///< at the left of the control, in a column a third of the field's width (v9's Field
+          ///< `orientation="horizontal"`). Material's label sits in the field, so the Material skin ignores it.
+};
+
 /// A labeled field's label options, the same for every field (text field, spin box, dropdown, color field).
 struct FieldOptions {
     /// Marks the label as required: an asterisk after it (Fluent: v9's red one, Material: in the label's color).
     bool required = false;
-    /// The label at the left of the control, in a column a third of the field's width (v9's Field
-    /// `orientation="horizontal"`). Material's label sits in the field, so the Material skin ignores it.
-    bool horizontal = false;
+    LabelPosition labelPosition = LabelPosition::Top;
 };
 
 /// A text field that opens something below it (a calendar, a list of times), by its trailing icon and the Down key.

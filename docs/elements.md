@@ -308,7 +308,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
     when the theme changes: the new theme's colors appear at once, not faded in.
   - Not: integer and choice props and strings, the raw props a type reads itself (an `ApplicationWindow`'s or
     `Dialog`'s `spacing`), and the number props an in-between value means nothing for: a `Slider`'s or `SpinBox`'s
-    `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
+    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
     `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`.
   - `default` covers every prop that animates and skips the others; an entry that names one that doesn't is reported
     once in the error overlay, and the prop takes its new value at once. A prop that is unset takes its default at
@@ -545,7 +545,7 @@ Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostr
 [`LuaConvert`](extending.md#value-conversion) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
-integral `stepSize`, `onActivated(self, index, text)`'s `index` and `Canvas.onClicked`'s whole `x`, `y` are
+integral `stepSize`, a `ComboBox`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
 integers. Fractional values stay floats. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
 plain numbers (floats).
 
@@ -2252,7 +2252,7 @@ A list of radio buttons from a model.
 | `currentIndex` | number | `1` | **two-way.** The selected option. |
 | `horizontal` | bool | `false` | Lays the options out in a row (16dp apart). |
 
-**Signals:** `onActivated(self, index, text)` when another option is picked.
+**Signals:** `onCurrentIndexChanged(self, index)` when another option is picked (its label: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### Chip
@@ -2301,7 +2301,7 @@ Row { spacing = 8,
 | `currentIndex` | number | `1` | **two-way.** The selected segment. |
 | `width` | size | `0` (natural) | *Raw.* |
 
-**Signals:** `onActivated(self, index, text)`.
+**Signals:** `onCurrentIndexChanged(self, index)` when another segment is picked (its label: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### ListItem
@@ -2336,18 +2336,18 @@ keep their size.
 
 A slider, 44dp high in Material, 32dp in Fluent, one row in a terminal. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
 or a click), Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
-of the range in whole steps, Home/End to `from`/`to`; each key press emits `onMoved` like a drag. Up/Down and Tab move
+of the range in whole steps, Home/End to `min`/`max`; each key press emits `onValueChanged` like a drag. Up/Down and Tab move
 the focus on; Space or Enter don't change the value.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `from + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`to = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
-| `from`, `to` | number | `0`, `1` | Range. An empty range (`from >= to`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
+| `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `min + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`max = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
+| `min`, `max` | number | `0`, `1` | Range. An empty range (`min >= max`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
 | `stepSize` | number | `0` | `0` (or below, or not finite) means continuous. Tick marks are drawn when there are at most 40 steps. |
 | `format` | printf string | — | Value label. Unset: `"%.0f"` if `stepSize >= 1`, else `"%.2f"`. Exactly one `%f`, `%e` or `%g` conversion (flags, width and precision allowed), plus any `%%`. Anything else is reported once and replaced by `"%.2f"`. |
 | `width` | size | `0` (fill) | *Raw.* |
 
-**Signals:** `onMoved(self, value)` while the value changes, `onReleased(self, value)` when the handle is
+**Signals:** `onValueChanged(self, value)` while the user changes the value, `onReleased(self, value)` when the handle is
 released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
 while it is dragged releases it; one hidden while it is dragged calls `onReleased` when it shows again.
 **Two-way:** `value`.
@@ -2364,51 +2364,52 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `value` | number | `0` | **two-way.** Clamped to the range when the user changes it. Typed text that isn't a finite number (`nan`, `inf`) is dropped: the value stays. `onValueModified` fires only when the value actually changed. |
-| `from`, `to` | number | `-1e9`, `1e9` | Range. With `from > to` the range is empty and the buttons don't clamp. |
+| `value` | number | `0` | **two-way.** Clamped to the range when the user changes it. Typed text that isn't a finite number (`nan`, `inf`) is dropped: the value stays. `onValueChanged` fires only when the user actually changed it. |
+| `min`, `max` | number | `-1e9`, `1e9` | Range. With `min > max` the range is empty and the buttons don't clamp. |
 | `stepSize` | number | `1` | Button step, added to the value as it is and without binary noise (ten steps of `0.1` from `0` are `1`, three down from `0.3` are `0`). A negative step is taken as its magnitude (the up button still goes up); `0`, NaN or an infinity as `1`. |
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
 | `label` | string | `""` | Floating label. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (200dp) | *Raw.* |
 
-**Signals:** `onValueModified(self, value)`.
+**Signals:** `onValueChanged(self, value)` when the user changes the value (typing or the buttons).
 **Two-way:** `value`.
 
 ### TextField / TextArea
 
 A text field with a label (Material: 56dp, `controlHeight` + 16dp, see [tokens](theming.md#tokens-under-material),
 the label floating; Fluent: 32dp, a terminal: one row, the label a line above). `TextArea` extends `TextField`: the same props and signals,
-multi-line. Clicking anywhere in the container (but the trailing icon) focuses the input.
+multi-line, but for the single-line ones, which it doesn't have: `placeholderText`, `imeAction`, `arrowKeys`,
+`onAccepted` and `onArrowPressed`. Clicking anywhere in the container (but the trailing icon) focuses the input.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | **two-way.** Content. |
 | `label` | string | `""` | Floating label. |
-| `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). Single-line only. |
+| `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `leadingIcon`, `trailingIcon` | icon | `""` | Icons. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
 | `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
-| `horizontal` | bool | `false` | Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | `LabelPosition`. `"side"`, in Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. An unknown name is reported. |
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
-| `echoMode` | `"normal"` \| `"password"` | `"normal"` | `"password"` does the same as `password = true`. `""` is an alias of `"normal"`. |
 | `readOnly` | bool | `false` | |
 | `inputType` | `"text"` \| `"number"` \| `"decimal"` \| `"email"` \| `"url"` \| `"phone"` | `"text"` | `InputType`: the phone's [on-screen keyboard](#the-on-screen-keyboard) for the field: a number pad (`"decimal"`: with a decimal point and a minus key), an e-mail or URL keyboard, a phone dial pad. With `password`, a password keyboard (a PIN pad for the number types), visible while the password is revealed. A hint for the keyboard only: what is typed isn't checked, and a desktop ignores it. |
 | `capitalize` | `"none"` \| `"sentences"` \| `"words"` \| `"characters"` | unset | `Capitalize`: which letters the keyboard capitalizes. Unset: `"sentences"` for `"text"`, `"none"` for the other types and passwords. |
 | `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
-| `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Single-line only:** a `TextArea`'s Enter types a new line. |
-| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Single-line only.** |
+| `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Not on a `TextArea`,** whose Enter types a new line. |
+| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Not on a `TextArea`.** |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
-(single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
+(not on a `TextArea`), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
 began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
-`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
-`"up"` or `"down"`, again as a held key repeats.
+`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys` (not on a `TextArea`): `"left"`,
+`"right"`, `"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
 the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
 as it is typed. Setting the text it already has changes nothing.
@@ -2443,10 +2444,11 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `error` | bool | `false` | |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
-**Signals:** `onActivated(self, index, text)`.
+**Signals:** `onCurrentIndexChanged(self, index)` when an option is picked (its text: `self.model[index]`).
 **Two-way:** `currentIndex`.
 
 ### ColorPicker
@@ -2462,7 +2464,8 @@ showing the hex value with the swatch at its end; [Feature looks](extending.md#f
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
 | `label` | string | `""` | |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (natural) | *Raw.* |
 
 The hex field applies a whole `#RRGGBB` or `#RRGGBBAA` as you type, and the short `#RGB` / `#RGBA` only when the edit
@@ -2499,7 +2502,8 @@ the whole field opens it and isn't typed in.
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
 | `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
 | `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
 | `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
@@ -2584,7 +2588,8 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
 | `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
-| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
+| `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
 | `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
 | `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
@@ -2619,7 +2624,7 @@ A bar that shows how far something is (Material: with a gap and a stop indicator
 |---|---|---|---|
 | `value` | number | `0` | 0..1. Clamped; NaN shows 0. |
 | `indeterminate` | bool | `false` | Spinning. |
-| `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
+| `size` | number | `0` (the design's) | *Raw.* Diameter (dp); not > 0 is the design's: 48dp in Material, 32dp in Fluent, one character in a terminal, running or not. Not a size: `"fill"` doesn't apply. |
 | `thickness` | number | `4` | Stroke width (dp). Unset: the design's, 4dp under Material and 3dp under Fluent (v9's medium Spinner). |
 
 ### BusyIndicator
@@ -2629,7 +2634,7 @@ An indeterminate circular indicator.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `running` | bool | `true` | While `false`, the space is still reserved. |
-| `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
+| `size` | number | `0` (the design's) | *Raw.* Diameter (dp); not > 0 is the design's: 48dp in Material, 32dp in Fluent, one character in a terminal, running or not. Not a size: `"fill"` doesn't apply. |
 | `thickness` | number | `4` | Stroke width (dp). Unset: the design's, 4dp under Material and 3dp under Fluent (v9's medium Spinner). |
 
 ### Plot
@@ -2643,10 +2648,9 @@ the neutral one for a skin without; [Feature looks](extending.md#feature-looks))
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `values` | list of numbers | `{}` | Data. Non-finite values (NaN, ±inf) are gaps: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. |
-| `kind` | `"lines"` \| `"bars"` | `"lines"` | `"histogram"` is an alias of `"bars"`. An unknown name is reported. |
+| `kind` | `"lines"` \| `"bars"` | `"lines"` | An unknown name is reported. |
 | `fill` | bool | `true` | Gradient area under lines. |
-| `title` | string | — | Chart title. Unset: `label`. |
-| `label` | string | `""` | Chart title when `title` isn't set. |
+| `title` | string | `""` | Chart title; `""` for none. |
 | `color` | color | — | Series color. Unset: `primary`. |
 | `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. The axis labels have up to 3 decimals, or as many more as a smaller step needs. |
 | `width` | size | `0` (fill) | *Raw.* |
@@ -3053,7 +3057,7 @@ Column {
     Row {
         IconButton { icon = function() return player.playing and "pause" or "play_arrow" end,
                      onClicked = function() player.playing = not player.playing end },
-        Slider { value = bind(player, "position"), to = bind(player, "duration"), width = "fill" },
+        Slider { value = bind(player, "position"), max = bind(player, "duration"), width = "fill" },
     },
 }
 AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the transport, from the skin's controls
@@ -3223,10 +3227,8 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
 | `Chip` | `onClicked(self)`, `onDismissed(self)` |
-| `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
-| `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
-| `SpinBox` | `onValueModified(self, value)` |
-| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
+| `Slider` | `onReleased(self, value)` |
+| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`; `TextField` only: `onAccepted(self, text)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `DatePicker` | `onDateChanged(self, date)`, `onRejected(self, text)` |
 | `Calendar` | `onDateChanged(self, date)` |

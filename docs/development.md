@@ -240,8 +240,10 @@ conventions they share, and new built-ins follow them:
    checkable", a `__children` function, the `rows` table, a painter callback). Declared `std::optional<T>`
    properties distinguish "unset" from a value. Props that only the renderer reads (`visible`, `enabled`,
    `tooltip`, `id`) need nothing.
-6. **Subclasses**: `TextArea::declare(TypeBuilder<TextArea>& type)` calls `type.extends<TextField>()`, then adds
-   its own members. A subclass without its own `declare` doesn't compile.
+6. **Subclasses**: `TextArea::declare(TypeBuilder<TextArea>& type)` calls `type.extends<TextField>(...)`, then adds
+   its own members. `extends<Base>()` declares the base's members with `Base::declare`; given another function of the
+   base's (`extends<TextField>(&TextField::declareShared)`), only the members that one declares, for a subclass that
+   doesn't take the base's members that mean nothing on it (a `TextArea`'s Enter types a new line: no `onAccepted`). A subclass without its own `declare` doesn't compile.
 7. **Shared state between elements** goes through a small module of its own, like `imlui.ui.navigation_scope`
    (`NavigationScope`: the navigation containers tell `NavigationItem` which style to draw in).
 8. **Test it** with the harness (`tests/elements_<family>_test.cpp`) and **compare it in an app** built against your checkout

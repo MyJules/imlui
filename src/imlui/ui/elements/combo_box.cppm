@@ -18,9 +18,9 @@ export namespace imlui {
 /// A Material exposed dropdown menu.
 ///
 /// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", leadingIcon = "", supportingText = "",
-///          variant = "filled" ("outlined"), error = false, required = false, horizontal = false
+///          variant = "filled" ("outlined"), error = false, required = false, labelPosition = "top" ("side")
 /// Raw:     width
-/// Signals: onActivated(self, index, text)
+/// Signals: onCurrentIndexChanged(self, index) when an option is picked
 /// Two-way: currentIndex
 class ComboBox final : public Element {
 public:
@@ -49,8 +49,8 @@ public:
     void setError(bool error);
     [[nodiscard]] bool required() const;
     void setRequired(bool required);
-    [[nodiscard]] bool horizontal() const;
-    void setHorizontal(bool horizontal);
+    [[nodiscard]] LabelPosition labelPosition() const;
+    void setLabelPosition(LabelPosition position);
 
 private:
     std::vector<std::string> m_model;
@@ -94,12 +94,10 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
         .property("required", &ComboBox::required, &ComboBox::setRequired)
         .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
              "imlui doesn't check the value.")
-        .property("horizontal", &ComboBox::horizontal, &ComboBox::setHorizontal)
-        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
-             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
-        .signal<int, std::string>("onActivated", {"index", "text"})
-        .doc("Called when an option is picked, with its 1-based index and text (after `currentIndex` was written "
-             "back).");
+        .property("labelPosition", &ComboBox::labelPosition, &ComboBox::setLabelPosition)
+        .doc("`\"top\"` (default) or `\"side\"`: Fluent puts the `label` at the left, in a column a third of the "
+             "field's width, the control and its text in the rest (v9's horizontal Field). Material keeps its label "
+             "in the field and ignores it.");
 }
 
 void ComboBox::render(Frame& frame) {
@@ -114,10 +112,7 @@ void ComboBox::render(Frame& frame) {
     int cur = indexValue(m_currentIndex) - 1; // no overflow on INT_MIN
     if (skin().dropdown("##dd", m_model, &cur, o, m_icons)) {
         m_currentIndex = cur + 1;
-        // Copied before notify(): its handler may replace the model (a method call on the element syncs it).
-        const std::string text = m_model[static_cast<std::size_t>(cur)];
-        notify("currentIndex");
-        emit("onActivated", cur + 1, text);
+        notify("currentIndex"); // onCurrentIndexChanged(index)
     }
 }
 
@@ -139,8 +134,8 @@ bool ComboBox::error() const { return m_error; }
 void ComboBox::setError(bool error) { m_error = error; }
 bool ComboBox::required() const { return m_field.required; }
 void ComboBox::setRequired(bool required) { m_field.required = required; }
-bool ComboBox::horizontal() const { return m_field.horizontal; }
-void ComboBox::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
+LabelPosition ComboBox::labelPosition() const { return m_field.labelPosition; }
+void ComboBox::setLabelPosition(LabelPosition position) { m_field.labelPosition = position; }
 
 std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth) {
     // The options render() draws with: the label too (a Fluent field's header is above the box).

@@ -213,7 +213,7 @@ TEST_F(PointerTest, TouchDragScrollsAListView) {
 TEST_F(PointerTest, SliderInAScrollViewWaitsForTheTouchToDecide) {
     run(R"(
         s = state { v = 0 }
-        local rows = { Probe { id = "probe", Slider { value = bind(s, "v"), from = 0, to = 100, width = 300 } } }
+        local rows = { Probe { id = "probe", Slider { value = bind(s, "v"), min = 0, max = 100, width = 300 } } }
         for i = 1, 30 do rows[#rows + 1] = Spacer { height = 40 } end
         root = ScrollView { id = "view", height = 200, spacing = 0, Column { spacing = 0, table.unpack(rows) } })");
     frames(3);
@@ -282,7 +282,7 @@ TEST_F(PointerTest, PenDrivesOrdinaryWidgets) {
     run(R"(
         s = state { v = 0, clicks = 0 }
         root = Column {
-            Probe { id = "probe", Slider { value = bind(s, "v"), from = 0, to = 100, width = 300 } },
+            Probe { id = "probe", Slider { value = bind(s, "v"), min = 0, max = 100, width = 300 } },
             Probe { id = "button", Button { "Go", onClicked = function() s.clicks = s.clicks + 1 end } },
         })");
     frames(2);

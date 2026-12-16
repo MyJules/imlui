@@ -132,9 +132,9 @@ TEST_F(FluentRangesTest, SliderClicksStepAndDisabledDoesnt) {
         moved = 0
         s1, s2 = Spot {}, Spot {})");
     run(R"(root = Column { spacing = 0,
-        s1, Slider { value = bind(s, "v"), from = 0, to = 10, stepSize = 1, width = 300,
-                     onMoved = function() moved = moved + 1 end },
-        s2, Slider { value = bind(s, "off"), from = 0, to = 10, stepSize = 1, width = 300, enabled = false } })");
+        s1, Slider { value = bind(s, "v"), min = 0, max = 10, stepSize = 1, width = 300,
+                     onValueChanged = function() moved = moved + 1 end },
+        s2, Slider { value = bind(s, "off"), min = 0, max = 10, stepSize = 1, width = 300, enabled = false } })");
     m_h.renderFrames("root", 2);
     // The track runs between the thumb's radii (10dp), as md's.
     const float r = dp(fluent::sliderThumbDp(look())) * 0.5f, x0 = r, x1 = 300.0f - r;
@@ -163,6 +163,12 @@ TEST_F(FluentRangesTest, ProgressSizes) {
     EXPECT_FLOAT_EQ(ring.y, dp(fluent::progressRingDp));
     EXPECT_FLOAT_EQ(laidOut(R"(CircularProgress { indeterminate = true, size = 40, thickness = 3 })").x, dp(40));
     EXPECT_FLOAT_EQ(laidOut(R"(BusyIndicator {})").y, laidOut(R"(BusyIndicator {})").x);
+    // Stopped, it keeps the space it spins in: Fluent's 32dp, not Material's 48dp.
+    const ImVec2 busy = laidOut(R"(BusyIndicator {})");
+    const ImVec2 stopped = laidOut(R"(BusyIndicator { running = false })");
+    EXPECT_FLOAT_EQ(busy.x, dp(32));
+    EXPECT_FLOAT_EQ(stopped.x, busy.x);
+    EXPECT_FLOAT_EQ(stopped.y, busy.y);
     EXPECT_TRUE(luaui::errors().empty());
 
     // Material keeps its own sizes (md's: a 12dp bar, a 48dp ring, a 44dp slider).

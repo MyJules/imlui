@@ -134,7 +134,7 @@ std::string shownBy(terminal::App& app) {
 }
 
 TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
-    terminal::App app = appOf("slider", R"(Slider { width = 160, from = 0, to = 100, stepSize = 10, value = 20 })");
+    terminal::App app = appOf("slider", R"(Slider { width = 160, min = 0, max = 100, stepSize = 10, value = 20 })");
     EXPECT_TRUE(shownBy(app).starts_with("━━━━●───────────────")) << shownBy(app);
     terminal::play(app, "Tab");
     EXPECT_TRUE(shownBy(app).starts_with("━━━━●──────────── 20")) << shownBy(app);

@@ -288,7 +288,7 @@ TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
         s1, s2 = Spot {}, Spot {})");
     column(R"(
         s1, SegmentedButton { model = { "A", "B", "C" }, width = 300, currentIndex = bind(s, "i"),
-                              onActivated = function(_, i, text) picked = i .. text end },
+                              onCurrentIndexChanged = function(self, i) picked = i .. self.model[i] end },
         s2, SegmentedButton { model = { "A", "B", "C" }, width = 300, currentIndex = bind(s, "j"), enabled = false })");
     clickAfter("s1", 250.0f, dp(16));
     clickAfter("s2", 250.0f, dp(16));

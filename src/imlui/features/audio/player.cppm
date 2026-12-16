@@ -165,7 +165,7 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
         .property("position", &AudioPlayer::position, &AudioPlayer::setPosition)
         .animatable(false)
         .doc("**Two-way.** Seconds played, read about 15 times a second while playing; setting it seeks (clamped to "
-             "the sound). Back to `0` at the end. `Slider { value = bind(player, \"position\"), to = bind(player, "
+             "the sound). Back to `0` at the end. `Slider { value = bind(player, \"position\"), max = bind(player, "
              "\"duration\") }` is a seek bar.")
         .property("duration", &AudioPlayer::duration)
         .doc("Read-only: the sound's length in seconds, `0` without a sound (or while a stream's length is unknown).")

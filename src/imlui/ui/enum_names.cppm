@@ -155,6 +155,17 @@ struct imlui::EnumNames<imlui::FieldVariant> {
     };
 };
 
+// -- TextField, TextArea, ComboBox, SpinBox, ColorPicker, DatePicker, TimePicker (imlui.controls)
+template <>
+struct imlui::EnumNames<imlui::LabelPosition> {
+    static constexpr std::string_view name = "LabelPosition";
+    static constexpr std::string_view doc = "Where a field's label goes: above it, or at its side.";
+    static constexpr std::pair<imlui::LabelPosition, std::string_view> values[] = {
+        {imlui::LabelPosition::Top, "top"},
+        {imlui::LabelPosition::Side, "side"},
+    };
+};
+
 // -- Image
 template <>
 struct imlui::EnumNames<imlui::FillMode> {
