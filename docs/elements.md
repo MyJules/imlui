@@ -1787,7 +1787,8 @@ example as a child of the `ApplicationWindow`.
 - **`bind(...)`**: closing writes `false` to the bound state.
 - **A function binding** (`open = function() return nav.drawer end`): the function owns the value, so the drawer
   can't write it. Closing hides the sheet locally and emits `onOpenChanged(self, false)`; the drawer then stays hidden
-  until the function has returned `false` (the handler, or anything else, updated the state it reads) and then `true` again.
+  until the function has returned `false` (the handler, or anything else, updated the state it reads) and then `true`
+  again.
 
 ```lua
 local nav = state { drawer = false, page = 1 }
@@ -2088,8 +2089,8 @@ a 1dp wide line down its height, between the items of a `Row`; or, with a `text`
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
 | `text` | string | `""` | Positional. With text, a labeled divider: the text in `titleSmall` `onSurfaceVariant` followed by a rule, across the width (the insets and `orientation` don't apply). |
+| `inset`, `insetEnd` | number | `0`, `0` | Start and end insets (dp), on the plain rule; vertical: the top and bottom ones. |
 | `orientation` | `"horizontal"` \| `"vertical"` | `"horizontal"` | `"vertical"`: a vertical rule, 1dp wide, `height` high; `width` doesn't apply. It doesn't fill a `Row`'s width as a horizontal one does. |
 | `width` | size | `0` (fill) | *Raw.* The plain rule's width. |
 | `height` | size | `0` (24dp) | *Raw.* A vertical rule's height: fixed or `"fill"` (a `Row` doesn't stretch it to its own height: give it the row's). |

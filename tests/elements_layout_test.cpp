@@ -1624,7 +1624,7 @@ TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// `expanded` is two-way: a click writes it back (onExpandedChanged), and a write by the script opens or closes the node.
+// `expanded` is two-way: a click writes it back (onExpandedChanged), and the script's write opens or closes the node.
 TEST_F(LayoutTest, TreeNodeTogglesTwoWay) {
     run(R"(
         s = state { open = false }
@@ -2134,7 +2134,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Button { variant = "fab", icon = "add" }, Button { "Compose", variant = "fab", icon = "edit" },
             Button { "Wide", width = 200, height = 50 }, Button { "fill", width = "fill" },
             IconButton { "menu" },
-            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { width = "fill" }, Spacer { width = "fill", height = 4 },
+            Spacer {}, Spacer { width = 30, height = 12 }, Spacer { width = "fill" },
+            Spacer { width = "fill", height = 4 },
             Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = "fill", height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },

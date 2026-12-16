@@ -321,7 +321,8 @@ TEST_F(TitleBarTest, PropsSizeTheBar) {
     run(R"(root = Column { spacing = 0,
                TitleBar { id = "tall", Pad { id = "t", w = 40, h = 70 } },
                TitleBar { id = "high", height = 60, padding = 8, buttons = false, windowDrag = false,
-                          Pad { id = "h", w = 40, h = 20 }, Spacer { width = "fill" }, Pad { id = "end", w = 30, h = 20 } } })");
+                          Pad { id = "h", w = 40, h = 20 }, Spacer { width = "fill" },
+                          Pad { id = "end", w = 30, h = 20 } } })");
     frames(3);
     const TitleBar* high = m_h.instance<TitleBar>("high");
     ASSERT_NE(high, nullptr);
