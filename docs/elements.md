@@ -2383,7 +2383,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 | `label` | string | `""` | Floating label. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
-| `leadingIcon`, `trailingIcon` | icon | `""` | Icons. The trailing icon is clickable. |
+| `icon`, `trailingIcon` | icon | `""` | The icons before and after the text. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
 | `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
@@ -2410,11 +2410,11 @@ as it is typed. Setting the text it already has changes nothing.
 
 ```lua
 -- A search field that keeps the focus while the arrows and Enter work on the results.
-TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
+TextField { id = "search", icon = "search", text = bind(s, "query"), arrowKeys = true,
             onArrowPressed = function(_, direction) moveSelection(direction) end,
             onAccepted = function() open(s.selected) end }
 Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
-TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
+TextField { id = "nameField", label = "Name", icon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
 -- A sign-in form on a phone: an e-mail keyboard with Next, then a password keyboard with Done.
@@ -2433,7 +2433,7 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `icons` | list of strings | `{}` | Per-option menu icons. |
 | `currentIndex` | integer | `1` | **two-way.** The selected option. |
 | `label` | string | `""` | Floating label. |
-| `leadingIcon` | icon | `""` | |
+| `icon` | icon | `""` | The icon before the selected option. |
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `error` | bool | `false` | |

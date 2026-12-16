@@ -281,7 +281,7 @@ TEST_F(InputsTest, SpinBoxWithMinAboveMaxDoesntClamp) {
 
 TEST_F(InputsTest, TextFieldPropsAndDefaults) {
     run(R"(root = Probe { TextField { id = "plain" },
-                         TextField { id = "set", text = "x", label = "L", placeholderText = "P", leadingIcon = "search",
+                         TextField { id = "set", text = "x", label = "L", placeholderText = "P", icon = "search",
                                      trailingIcon = "clear", supportingText = "S", variant = "outlined",
                                      password = true, readOnly = true, error = true } })");
     frames();
@@ -296,7 +296,7 @@ TEST_F(InputsTest, TextFieldPropsAndDefaults) {
     EXPECT_EQ(set->text(), "x");
     EXPECT_EQ(set->label(), "L");
     EXPECT_EQ(set->placeholderText(), "P");
-    EXPECT_EQ(set->leadingIcon(), "search");
+    EXPECT_EQ(set->icon(), "search");
     EXPECT_EQ(set->trailingIcon(), "clear");
     EXPECT_EQ(set->supportingText(), "S");
     EXPECT_EQ(set->variant(), FieldVariant::Outlined);
@@ -576,7 +576,7 @@ TEST_F(InputsTest, TextFieldArrowKeysStayTheCaretsByDefault) {
 TEST_F(InputsTest, ComboBoxPropsAndDefaults) {
     run(R"(root = Probe { ComboBox { id = "plain" },
                          ComboBox { id = "set", model = { "a", 2 }, icons = { "home" }, currentIndex = 2, label = "L",
-                                    leadingIcon = "search", supportingText = "S", variant = "outlined", error = true } })");
+                                    icon = "search", supportingText = "S", variant = "outlined", error = true } })");
     frames();
     ComboBox* plain = m_h.instance<ComboBox>("plain");
     EXPECT_TRUE(plain->model().empty());
@@ -588,7 +588,7 @@ TEST_F(InputsTest, ComboBoxPropsAndDefaults) {
     EXPECT_EQ(set->icons(), (std::vector<std::string>{"home"}));
     EXPECT_EQ(set->currentIndex(), 2);
     EXPECT_EQ(set->label(), "L");
-    EXPECT_EQ(set->leadingIcon(), "search");
+    EXPECT_EQ(set->icon(), "search");
     EXPECT_EQ(set->supportingText(), "S");
     EXPECT_EQ(set->variant(), FieldVariant::Outlined);
     EXPECT_TRUE(set->error());
