@@ -118,3 +118,36 @@ TEST(LuaPreludeRequire, LoadsAComponentNextToTheEntryScript) {
     )"),
               "");
 }
+
+// The linked features' Lua parts (native.features()): each feature the second list names has a part, which imlui.lua
+// runs with ui; one it leaves out (twemoji's files are a font: LinkedFeature::luaPart false) has none looked for. A
+// part that isn't there is an error naming it, not a feature silently missing its functions.
+TEST(LuaPreludeFeatures, RunsEachPartAndAMissingOneIsAnError) {
+    for (const bool withPart : {true, false}) {
+        SCOPED_TRACE(withPart);
+        lua::State* state = lua::newstate();
+        lua::openlibs(state);
+        std::string boot = std::string{"package.path = '"} + IMLUI_RESOURCES_DIR + "/?.lua;' .. package.path\n" +
+                           R"(package.preload['imlui.native'] = function() return { time = function() return 0 end,
+                               log = function() end, reportError = function() end,
+                               features = function() return { "tea", "font" }, { tea = true } end } end
+                           )";
+        if (withPart)
+            boot += "package.preload['imlui._features.tea'] = function(ui) ui.tea = function() return 'hot' end end\n";
+        boot += R"(
+            local ok, ui = pcall(require, "imlui")
+            if WITH_PART then
+                assert(ok, ui)
+                assert(ui.tea() == "hot")
+                local names = ui.features()
+                assert(#names == 2 and names[1] == "tea" and names[2] == "font")
+            else
+                assert(not ok and ui:find("module 'imlui._features.tea' not found", 1, true), ui)
+            end)";
+        lua::pushboolean(state, withPart);
+        lua::setglobal(state, "WITH_PART");
+        ASSERT_EQ(lua::loadbuffer(state, boot, "=test"), lua::ok) << lua::tostring(state, -1);
+        EXPECT_EQ(lua::pcall(state, 0, 0, 0), lua::ok) << lua::tostring(state, -1);
+        lua::close(state);
+    }
+}

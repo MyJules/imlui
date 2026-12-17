@@ -24,6 +24,7 @@ inline constexpr LinkedFeature linkedFeature{
     .permissions = {},
     .packages = &packages,
     .mount = &mount,
+    .luaPart = false,
     .emojiFont = "imlui:/fonts/Twemoji.Mozilla.ttf",
 };
 

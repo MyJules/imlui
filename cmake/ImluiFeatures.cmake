@@ -13,8 +13,8 @@
 #       configure's list and the docs. BACKEND: it is what the app is shown in (gui, tui): its
 #       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends(). A program
 #       chooses it with BACKENDS (imlui_set_backends), not FEATURES. SKIN: the skin made for it, which
-#       the configure asks for. ONLY_IN: the backends it does something in; naming it in a program shown in none of
-#       them is an error (twemoji's gui: a terminal draws emoji with its own font).
+#       the configure asks for. ONLY_IN: the backends (declared before it) it does something in; a program shown in
+#       none of them that links it is an error (twemoji's gui: a terminal draws emoji with its own font).
 #   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
@@ -67,6 +67,16 @@ function(imlui_add_feature name)
             list(JOIN declared ", " known)
             message(FATAL_ERROR "${caller}: DEPENDS ${dependency}, which isn't declared (yet): declare a feature's "
                                 "dependencies before it (declared: ${known})")
+        endif()
+    endforeach()
+    if(arg_ONLY_IN AND arg_BACKEND)
+        message(FATAL_ERROR "${caller}: ONLY_IN is for a feature, and ${name} is a BACKEND")
+    endif()
+    _imlui_split_backends(backends unused)
+    foreach(backend IN LISTS arg_ONLY_IN)
+        if(NOT backend IN_LIST backends)
+            list(JOIN backends ", " known)
+            message(FATAL_ERROR "${caller}: ONLY_IN ${backend}, which isn't a declared backend (declared: ${known})")
         endif()
     endforeach()
     foreach(lua_name IN LISTS arg_NAMES)
@@ -611,9 +621,11 @@ function(_imlui_feature_units target folder targets_out sources_out)
         set(features "")
     endif()
     _imlui_split_backends(declared_backends declared_features)
+    set(no_ui OFF)
     if(skins STREQUAL "none")
         set(skins "") # a program that draws no UI: no backend to draw it in either
         set(backends "")
+        set(no_ui ON)
     elseif(NOT backends)
         set(backends "")
         if("gui" IN_LIST declared_backends)
@@ -626,14 +638,27 @@ function(_imlui_feature_units target folder targets_out sources_out)
         if(only_in AND shown)
             list(REMOVE_ITEM shown ${only_in})
         endif()
-        if(only_in AND shown STREQUAL backends)
+        if(only_in AND "${shown}" STREQUAL "${backends}")
+            # Named, or brought in by a feature that depends on it: name that one.
+            set(named "${feature}")
+            foreach(other IN LISTS features)
+                _imlui_feature_with_depends(needs ${other} "")
+                if(NOT other STREQUAL feature AND feature IN_LIST needs)
+                    set(named "${other} (which needs ${feature})")
+                    break()
+                endif()
+            endforeach()
             list(JOIN only_in ", " only_in)
             list(JOIN backends ", " shown)
-            if(NOT shown)
-                set(shown "nothing (SKINS none)")
+            if(no_ui)
+                set(shown "draws no UI (SKINS none)")
+            elseif(NOT backends)
+                set(shown "has no backend")
+            else()
+                set(shown "is shown in ${shown}")
             endif()
-            message(FATAL_ERROR "${target}: FEATURES ${feature} does something only in ${only_in}, and ${target} is "
-                                "shown in ${shown}: leave ${feature} out, it would only make the program larger")
+            message(FATAL_ERROR "${target}: FEATURES ${named}: ${feature} does something only in ${only_in}, and "
+                                "${target} ${shown}: leave it out, it would only make the program larger")
         endif()
     endforeach()
     set(chains "")

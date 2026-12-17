@@ -135,8 +135,9 @@ R noThrow(R failed, F f) {
 }
 
 /// The deferred fonts there are, by their id (makeDeferredSource() puts it in a source's FontData): a source can
-/// outlive its font, and find by its id that it is gone. One or two at a time (the font library's). Main thread only,
-/// like the atlas.
+/// outlive its font, and find by its id that it is gone. A few at a time: the font library's emoji fonts (one per
+/// setEmojiFonts() name), and those still kept by fonts loaded before a resetFontLibrary(). Main thread only, like the
+/// atlas.
 std::vector<std::pair<std::uintptr_t, DeferredColorFont*>>& deferredFonts() {
     static std::vector<std::pair<std::uintptr_t, DeferredColorFont*>> fonts;
     return fonts;

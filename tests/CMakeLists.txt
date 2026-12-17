@@ -217,7 +217,12 @@ Add terminal to its SKINS."
     "error_backend_in_features|imlui_add_app(app): 'tui' is what the app is shown in, not a feature: name it in \
 BACKENDS"
     "error_option_without_feature|app: audio formats wav without the audio feature: add audio to its FEATURES"
-    "error_feature_only_in|app: FEATURES emoji does something only in gui, and app is shown in tui: leave emoji out"
+    "error_feature_only_in|app: FEATURES emoji: emoji does something only in gui, and app is shown in tui: leave it out"
+    "error_feature_only_in_depends|app: FEATURES chat (which needs emoji): emoji does something only in gui, and app is \
+shown in tui"
+    "error_feature_only_in_no_ui|app: FEATURES emoji: emoji does something only in gui, and app draws no UI (SKINS none)"
+    "error_only_in_unknown|imlui_add_feature(emoji): ONLY_IN gpu, which isn't a declared backend (declared: gui, tui)"
+    "error_only_in_backend|imlui_add_feature(web): ONLY_IN is for a feature, and web is a BACKEND"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
 if(NOT WIN32)

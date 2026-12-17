@@ -16,6 +16,7 @@ import imlui.theme.font_check;
 import imlui.theme.font_library;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
+import stb_truetype;
 
 using namespace imlui;
 
@@ -27,6 +28,13 @@ constexpr float glyphPixels = 40.0f;
 
 const ImFontGlyph* glyphOf(ImFont* face, char32_t c) {
     return face->GetFontBaked(glyphPixels)->FindGlyph(static_cast<ImWchar>(c));
+}
+
+/// Whether the font file `bytes` has a glyph for `c`.
+bool fontHas(const ResourceData& bytes, char32_t c) {
+    stbtt::stbtt_fontinfo info{};
+    return stbtt::initFont(&info, reinterpret_cast<const unsigned char*>(bytes.data()), 0) != 0 &&
+           stbtt::findGlyphIndex(&info, static_cast<int>(c)) != 0;
 }
 
 } // namespace
@@ -77,10 +85,12 @@ TEST(TwemojiTest, DrawsEmojiInColorWithoutSystemFonts) {
     EXPECT_TRUE(emojiFontRead(segoeEmoji));
 }
 
-// With system fonts on: Segoe UI Emoji draws only what Twemoji lacks, and is read only then.
+// With system fonts on: Segoe UI Emoji draws only what Twemoji lacks, and is read only then. Windows 11's has U+1FA77
+// (Emoji 15), Windows 10's doesn't.
 TEST(TwemojiTest, TheSystemsEmojiFontOnlyForWhatTwemojiLacks) {
     test::HeadlessFrame h{{.builtins = true, .systemFonts = true}};
-    if (!systemFont("seguiemj.ttf")) GTEST_SKIP() << "no Segoe UI Emoji on this system";
+    const std::optional<ResourceData> segoe = readSystemFont(segoeEmoji);
+    if (!segoe || !fontHas(*segoe, U'\U0001FA77')) GTEST_SKIP() << "no Segoe UI Emoji with U+1FA77 on this system";
     EXPECT_TRUE(glyphOf(regularFace(), U'\U0001F600')->Colored);
     EXPECT_TRUE(emojiFontRead(twemojiFont));
     EXPECT_FALSE(emojiFontRead(segoeEmoji));
@@ -88,6 +98,19 @@ TEST(TwemojiTest, TheSystemsEmojiFontOnlyForWhatTwemojiLacks) {
     EXPECT_TRUE(emojiFontRead(segoeEmoji));
     ASSERT_NE(newer, nullptr);
     EXPECT_TRUE(newer->Colored);
+}
+
+// Twemoji's files hold no Lua part (LinkedFeature::luaPart false): none is looked for, so the app loads, and the
+// feature is still listed.
+TEST(TwemojiTest, HasNoLuaPart) {
+    EXPECT_FALSE(linkedFeature("twemoji")->luaPart);
+    test::HeadlessFrame h{{.builtins = true}};
+    ASSERT_EQ(h.run(R"(
+        local names, parts = ui.native.features()
+        assert(names[1] == "twemoji" and parts.twemoji == nil)
+        assert(ui.features()[1] == "twemoji")
+    )"),
+              "");
 }
 
 // A theme's fallback comes before both: a font with the character draws it, and no emoji font is read for it.

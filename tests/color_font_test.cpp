@@ -324,6 +324,7 @@ protected:
                 {"emoji.ttf", test::buildFont(spec)},
                 {"color.ttf", test::buildFont(test::colorFontSpec())},
                 {"first.ttf", test::buildFont(onlyColorCharacter())},
+                {"broken.ttf", "not a font at all"},
             }));
     }
 
@@ -648,3 +649,27 @@ TEST_F(TwoEmojiFontsTest, EachIsReadOnlyForWhatTheOnesBeforeItLack) {
     EXPECT_EQ(m_fonts->reads("emoji.ttf"), 1);
     EXPECT_EQ(m_fonts->reads("first.ttf"), 1);
 }
+
+namespace {
+
+/// The first of two emoji fonts missing or broken: `first` (in app:/fonts/), then emoji.ttf.
+class FirstEmojiFontUnusableTest : public ColorGlyphsTest, public ::testing::WithParamInterface<const char*> {
+protected:
+    FirstEmojiFontUnusableTest() : ColorGlyphsTest{{std::string{"app:/fonts/"} + GetParam(), std::string{testEmoji}}} {}
+};
+
+} // namespace
+
+// The first emoji font can't be used (missing, or not a font): the emoji come from the second, read once. (That the
+// first is logged is AMissingFontTheAppNamesIsLogged's: both go through the same read.)
+TEST_P(FirstEmojiFontUnusableTest, TheSecondDrawsTheEmoji) {
+    EXPECT_TRUE(glyphOf(test::colorCharacter)->Colored);
+    EXPECT_TRUE(glyphOf(test::mixedCharacter)->Colored);
+    EXPECT_TRUE(emojiFontRead(std::string{"app:/fonts/"} + GetParam()));
+    EXPECT_TRUE(emojiFontRead(testEmoji));
+    EXPECT_EQ(m_fonts->reads(GetParam()), 1);
+    EXPECT_EQ(m_fonts->reads("emoji.ttf"), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(MissingOrBroken, FirstEmojiFontUnusableTest,
+                         ::testing::Values("no-such-emoji.ttf", "broken.ttf"));

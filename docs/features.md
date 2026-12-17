@@ -311,7 +311,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES twemoji)
   README, an About screen or the store page. A line to copy:
 
   ```text
-  Emoji artwork: Twemoji (https://github.com/twitter/twemoji), © Twitter, Inc and other contributors, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Emoji artwork: Twemoji (https://github.com/twitter/twemoji) via Mozilla's twemoji-colr (https://github.com/mozilla/twemoji-colr), © Twitter, Inc and other contributors, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   ```
 
   The license text ships with the font (`imlui:/fonts/LICENSE-Twemoji.txt`, and `share/imlui/licenses/` of an
