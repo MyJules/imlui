@@ -575,64 +575,62 @@ TEST_F(InputsTest, TextFieldArrowKeysStayTheCaretsByDefault) {
 
 TEST_F(InputsTest, ComboBoxPropsAndDefaults) {
     run(R"(root = Probe { ComboBox { id = "plain" },
-                         ComboBox { id = "set", model = { "a", 2 }, icons = { "home" }, currentIndex = 2, label = "L",
-                                    icon = "search", supportingText = "S", variant = "outlined", error = true } })");
+                         ComboBox { id = "set", options = { "a", { "B", value = 2, icon = "home" } }, value = 2,
+                                    label = "L", icon = "search", supportingText = "S", variant = "outlined",
+                                    error = true } })");
     frames();
     ComboBox* plain = m_h.instance<ComboBox>("plain");
-    EXPECT_TRUE(plain->model().empty());
-    EXPECT_EQ(plain->currentIndex(), 1);
+    EXPECT_TRUE(plain->options().empty());
+    EXPECT_FALSE(plain->value().has_value());
     EXPECT_EQ(plain->variant(), FieldVariant::Filled);
     EXPECT_FALSE(plain->error());
     ComboBox* set = m_h.instance<ComboBox>("set");
-    EXPECT_EQ(set->model(), (std::vector<std::string>{"a", "2"}));
-    EXPECT_EQ(set->icons(), (std::vector<std::string>{"home"}));
-    EXPECT_EQ(set->currentIndex(), 2);
+    ASSERT_EQ(set->options().size(), 2u);
+    EXPECT_EQ(set->options()[0], (ChoiceOption{.text = "a", .value = {std::string{"a"}}, .icon = ""}));
+    EXPECT_EQ(set->options()[1], (ChoiceOption{.text = "B", .value = {std::int64_t{2}}, .icon = "home"}));
+    EXPECT_EQ(set->value(), ChoiceValue{std::int64_t{2}});
     EXPECT_EQ(set->label(), "L");
     EXPECT_EQ(set->icon(), "search");
     EXPECT_EQ(set->supportingText(), "S");
     EXPECT_EQ(set->variant(), FieldVariant::Outlined);
     EXPECT_TRUE(set->error());
-}
-
-TEST_F(InputsTest, ComboBoxTakesTheSmallestIndex) {
-    run("root = Probe { ComboBox { model = { 'a', 'b' }, currentIndex = math.mininteger } }"); // no overflow
-    frames(2);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(InputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChanged) {
+TEST_F(InputsTest, ComboBoxPickingAnItemWritesBackAndEmitsValueChanged) {
     run(R"(
-        s = state { i = 1 }
+        s = state { size = "s" }
         got = nil
-        root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onCurrentIndexChanged = function(self, i) got = i .. " " .. self.model[i] end } })");
+        root = Probe { ComboBox { options = { { "Small", value = "s" }, { "Medium", value = "m" }, "Large" },
+                                  value = bind(s, "size"),
+                                  onValueChanged = function(self, v) got = v .. " " .. tostring(s.size) end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the menu
     frames(3);                                     // laid out hidden on its first frame
     // Menu items are 48 dp tall below the field, after a small gap and 8 dp of padding: the second one.
     click(a.x + 40.0f, b.y + 84.0f);
-    run(R"(assert(s.i == 2 and math.type(s.i) == "integer", tostring(s.i)))");
-    run(R"(assert(got == "2 b", tostring(got)))");
+    run(R"(assert(s.size == "m", tostring(s.size)))");
+    run(R"(assert(got == "m m", tostring(got)))");
 }
 
-// A handler that replaces the model (empty here) while the menu is open doesn't break the pick or the next frame.
-TEST_F(InputsTest, ComboBoxHandlerMayReplaceTheModel) {
+// A handler that replaces the options (empty here) while the menu is open doesn't break the pick or the next frame.
+TEST_F(InputsTest, ComboBoxHandlerMayReplaceTheOptions) {
     run(R"(
-        s = state { i = 1 }
+        s = state { v = "a" }
         got = nil
-        root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onCurrentIndexChanged = function(self, i)
-                                      got = i .. " " .. self.model[i]
-                                      self.model = {}
+        root = Probe { ComboBox { options = { "a", "b", "c" }, value = bind(s, "v"),
+                                  onValueChanged = function(self, v)
+                                      got = v
+                                      self.options = {}
                                   end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the menu
     frames(3);
     click(a.x + 40.0f, b.y + 84.0f); // the second item
-    run(R"(assert(got == "2 b", tostring(got)))");
-    frames(2); // the empty model renders
+    run(R"(assert(got == "b", tostring(got)))");
+    frames(2); // the empty options render
     EXPECT_TRUE(luaui::errors().empty());
 }
 

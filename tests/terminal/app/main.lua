@@ -3,7 +3,7 @@
 
 local s = state {
     tab = 1,
-    name = "", email = "", agree = true, live = true, size = 2, volume = 40, color = 1,
+    name = "", email = "", agree = true, live = true, size = "Medium", volume = 40, color = "Blue",
     query = "", selected = "Lua",
     cpu = { 0.3, 0.5, 0.2, 0.7 }, memory = 0.46, download = 0, seconds = 0, paused = false,
     dialog = false,
@@ -24,8 +24,8 @@ local form = Tab {
             TextField { id = "name", label = "Name", placeholderText = "Who are you?", text = bind(s, "name") },
             TextField { label = "E-mail", required = true, text = bind(s, "email"), error = emailError,
                         supportingText = function() return emailError() and "name@example.com" or "" end },
-            ComboBox { label = "Color", model = { "Blue", "Green", "Orange", "Violet" }, width = "fill",
-                       currentIndex = bind(s, "color") },
+            ComboBox { label = "Color", options = { "Blue", "Green", "Orange", "Violet" }, width = "fill",
+                       value = bind(s, "color") },
             Checkbox { text = "I agree to the terms", checked = bind(s, "agree") },
             Row {
                 spacing = 16,
@@ -41,10 +41,10 @@ local form = Tab {
                 Text { text = function() return "Hello, " .. (s.name == "" and "you" or s.name) .. "!" end,
                        style = "titleMedium" },
                 Text { text = function()
-                           return ("%s, volume %d%%"):format(sizes[s.size], s.volume)
+                           return ("%s, volume %d%%"):format(s.size, s.volume)
                        end, color = "onSurfaceVariant", wrap = true },
             },
-            RadioGroup { model = sizes, orientation = "horizontal", currentIndex = bind(s, "size") },
+            RadioGroup { options = sizes, orientation = "horizontal", value = bind(s, "size") },
             Row { spacing = 16, Switch { checked = bind(s, "live") }, Text { "Live updates" } },
             Column {
                 width = "fill", spacing = 0,
@@ -184,7 +184,7 @@ return ApplicationWindow {
         actions = {
             Button { "Cancel", variant = "text", onClicked = function() s.dialog = false end },
             Button { "Reset", onClicked = function()
-                s.name, s.email, s.agree, s.size, s.volume, s.color = "", "", true, 2, 40, 1
+                s.name, s.email, s.agree, s.size, s.volume, s.color = "", "", true, "Medium", 40, "Blue"
                 s.dialog = false
                 snackbar("The form is empty again.")
             end },

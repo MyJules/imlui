@@ -270,26 +270,27 @@ TEST_F(FluentTogglesTest, DismissibleTagHasADismissButton) {
 }
 
 TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
-    const ImVec2 seg = laidOut(R"(SegmentedButton { model = { "Day", "Week", "Month" } })");
+    const ImVec2 seg = laidOut(R"(SegmentedButton { options = { "Day", "Week", "Month" } })");
     const auto strongW = [](std::string_view t) { return draw::measure(fluent::strongStyle, t).x; };
     const float widest = std::max({strongW("Day"), strongW("Week"), strongW("Month")});
     EXPECT_FLOAT_EQ(seg.y, dp(32));
     // Joined toggle buttons: each paddingX, an icon's room, 6dp, the widest Semibold label, paddingX.
     EXPECT_NEAR(seg.x, 3.0f * (widest + dp(20) + dp(6) + 2.0f * dp(12)), 0.01f);
-    EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" }, width = 300 })").x, 300.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { options = { "A", "B" }, width = 300 })").x, 300.0f);
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 44 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" } })").y, dp(44));
+    EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { options = { "A", "B" } })").y, dp(44));
 
-    // A click on the third segment selects it (1-based, two-way) and reports it; disabled nothing changes.
+    // A click on the third segment selects it (two-way) and reports its value; disabled nothing changes.
     applyTheme(R"(theme { design = "fluent" })");
     run(R"(
         s = state { i = 1, j = 1 }
+        abc = { { "A", value = 1 }, { "B", value = 2 }, { "C", value = 3 } }
         picked = nil
         s1, s2 = Spot {}, Spot {})");
     column(R"(
-        s1, SegmentedButton { model = { "A", "B", "C" }, width = 300, currentIndex = bind(s, "i"),
-                              onCurrentIndexChanged = function(self, i) picked = i .. self.model[i] end },
-        s2, SegmentedButton { model = { "A", "B", "C" }, width = 300, currentIndex = bind(s, "j"), enabled = false })");
+        s1, SegmentedButton { options = abc, width = 300, value = bind(s, "i"),
+                              onValueChanged = function(self, v) picked = v .. self.options[v][1] end },
+        s2, SegmentedButton { options = abc, width = 300, value = bind(s, "j"), enabled = false })");
     clickAfter("s1", 250.0f, dp(16));
     clickAfter("s2", 250.0f, dp(16));
     check(R"(assert(s.i == 3 and picked == "3C" and s.j == 1, s.i .. " " .. tostring(picked) .. " " .. s.j))");

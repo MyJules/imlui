@@ -1,5 +1,4 @@
-// RadioGroup: a column (or row) of Material 3 radio buttons for a list of strings, as a typed element
-//.
+// RadioGroup: a column (or row) of Material 3 radio buttons for a list of options, as a typed element.
 export module imlui.ui.elements.radio_group;
 
 import std;
@@ -12,14 +11,15 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.props;
 import imlui.ui.enum_names;
+export import imlui.ui.choice_option;
 
 export namespace imlui {
 
-/// A list of radio buttons from a model.
+/// A list of radio buttons, one per option.
 ///
-/// Props:   model = {}, currentIndex = 1 (1-based), orientation = "vertical" ("horizontal")
-/// Signals: onCurrentIndexChanged(self, index) when another option is picked
-/// Two-way: currentIndex
+/// Props:   options = {}, value = nil, orientation = "vertical" ("horizontal")
+/// Signals: onValueChanged(self, value) when another option is picked
+/// Two-way: value
 class RadioGroup final : public Element {
 public:
     static void declare(TypeBuilder<RadioGroup>& type);
@@ -28,17 +28,17 @@ public:
     /// Its radio buttons, stacked (or side by side when horizontal).
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] const std::vector<std::string>& model() const;
-    void setModel(std::vector<std::string> model);
-    /// 1-based. Whole numbers reach Lua as integers (see LuaConvert).
-    [[nodiscard]] double currentIndex() const;
-    void setCurrentIndex(double index);
+    [[nodiscard]] const std::vector<ChoiceOption>& options() const;
+    void setOptions(std::vector<ChoiceOption> options);
+    /// The selected option's value; nullopt (nil) or a value no option has selects none.
+    [[nodiscard]] const std::optional<ChoiceValue>& value() const;
+    void setValue(std::optional<ChoiceValue> value);
     [[nodiscard]] Orientation orientation() const;
     void setOrientation(Orientation orientation);
 
 private:
-    std::vector<std::string> m_model;
-    double m_currentIndex = 1.0;
+    std::vector<ChoiceOption> m_options;
+    std::optional<ChoiceValue> m_value;
     Orientation m_orientation = Orientation::Vertical;
 };
 
@@ -49,41 +49,42 @@ module :private;
 namespace imlui {
 
 void RadioGroup::declare(TypeBuilder<RadioGroup>& type) {
-    type.doc("A list of radio buttons from a `model` of labels; the selected one is `currentIndex` (1-based, "
-             "two-way).\n"
+    type.doc("A list of radio buttons, one per option; the one whose value is `value` (two-way) is selected.\n"
              "Natural size: the buttons stacked (40dp each in Material, 32dp in Fluent, a row in a terminal), or side "
              "by side 16dp apart when `orientation = \"horizontal\"`.")
-        .property("model", &RadioGroup::model, &RadioGroup::setModel)
-        .doc("The option labels.")
-        .property("currentIndex", &RadioGroup::currentIndex, &RadioGroup::setCurrentIndex)
-        .animatable(false)
-        .doc("**Two-way.** The selected option, 1-based (default 1).")
+        .property("options", &RadioGroup::options, &RadioGroup::setOptions)
+        .doc("The options: each a string (its text and its value) or `{ \"Text\", value = v }`. A radio button shows "
+             "no icon: an option's `icon` is not drawn.")
+        .property("value", &RadioGroup::value, &RadioGroup::setValue)
+        .doc("**Two-way.** The selected option's value (the first option with it). nil, or a value no option has: "
+             "no button is selected.")
         .property("orientation", &RadioGroup::orientation, &RadioGroup::setOrientation)
         .doc("`\"vertical\"` (default): the options in a column. `\"horizontal\"`: in a row, 16dp apart.");
 }
 
 void RadioGroup::render(Frame& frame) {
-    const int cur = indexValue(m_currentIndex); // NaN, infinities and huge values are safe
+    const int cur = indexOfValue(m_options, m_value);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
-    // The handler may replace the model (a sync while it runs): the bound is read again for every item.
-    for (int i = 0; i < static_cast<int>(m_model.size()); ++i) {
+    // The handler may replace the options (a sync while it runs): the bound is read again for every item.
+    for (int i = 0; i < static_cast<int>(m_options.size()); ++i) {
         if (m_orientation == Orientation::Horizontal && i > 0) ImGui::SameLine(0, frame.dp(16));
         ImGui::PushID(i);
         const auto idx = static_cast<std::size_t>(i);
-        const std::string label = Frame::labelId(m_model[idx], "r");
-        if (skin().radio(label.c_str(), cur == i + 1) && cur != i + 1) {
-            m_currentIndex = static_cast<double>(i + 1);
-            notify("currentIndex"); // onCurrentIndexChanged(index)
+        const std::string label = Frame::labelId(m_options[idx].text, "r");
+        if (skin().radio(label.c_str(), cur == i) && cur != i &&
+            m_value != m_options[idx].value) { // not a later option with the same value
+            m_value = m_options[idx].value;
+            notify("value"); // onValueChanged(value)
         }
         ImGui::PopID();
     }
     ImGui::PopStyleVar();
 }
 
-const std::vector<std::string>& RadioGroup::model() const { return m_model; }
-void RadioGroup::setModel(std::vector<std::string> model) { m_model = std::move(model); }
-double RadioGroup::currentIndex() const { return m_currentIndex; }
-void RadioGroup::setCurrentIndex(double index) { m_currentIndex = index; }
+const std::vector<ChoiceOption>& RadioGroup::options() const { return m_options; }
+void RadioGroup::setOptions(std::vector<ChoiceOption> options) { m_options = std::move(options); }
+const std::optional<ChoiceValue>& RadioGroup::value() const { return m_value; }
+void RadioGroup::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }
 Orientation RadioGroup::orientation() const { return m_orientation; }
 void RadioGroup::setOrientation(Orientation orientation) { m_orientation = orientation; }
 
@@ -92,8 +93,8 @@ std::optional<ImVec2> RadioGroup::intrinsicSize(const Frame& frame, float) {
     // side by side 16dp apart.
     ImVec2 size{0.0f, 0.0f};
     float y = 0.0f;
-    for (std::size_t i = 0; i < m_model.size(); ++i) {
-        const ImVec2 radio = skin().radioSize(Frame::labelId(m_model[i], "r").c_str());
+    for (std::size_t i = 0; i < m_options.size(); ++i) {
+        const ImVec2 radio = skin().radioSize(Frame::labelId(m_options[i].text, "r").c_str());
         if (m_orientation == Orientation::Horizontal) {
             size.x += (i > 0 ? frame.dp(16) : 0.0f) + radio.x;
             size.y = std::max(size.y, radio.y);
