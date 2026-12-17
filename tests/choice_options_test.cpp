@@ -95,11 +95,13 @@ TEST_F(ChoiceOptionsTest, StringsAndTablesConvertInEveryControl) {
         root = Column { ComboBox { id = "c", options = opts }, SegmentedButton { id = "s", options = opts },
                         RadioGroup { id = "r", options = opts } })");
     frames();
-    const std::vector<ChoiceOption> want{
-        {.text = "Plain", .value = text("Plain"), .icon = ""},  {.text = "Name", .value = text("name"), .icon = "sort"},
-        {.text = "Two", .value = integer(2), .icon = ""},       {.text = "Half", .value = number(0.5), .icon = ""},
-        {.text = "Yes", .value = boolean(true), .icon = ""},    {.text = "No", .value = boolean(false), .icon = ""},
-        {.text = "Text only", .value = text("Text only"), .icon = ""}};
+    const std::vector<ChoiceOption> want{{.text = "Plain", .value = text("Plain"), .icon = ""},
+                                         {.text = "Name", .value = text("name"), .icon = "sort"},
+                                         {.text = "Two", .value = integer(2), .icon = ""},
+                                         {.text = "Half", .value = number(0.5), .icon = ""},
+                                         {.text = "Yes", .value = boolean(true), .icon = ""},
+                                         {.text = "No", .value = boolean(false), .icon = ""},
+                                         {.text = "Text only", .value = text("Text only"), .icon = ""}};
     EXPECT_EQ(m_h.instance<ComboBox>("c")->options(), want);
     EXPECT_EQ(m_h.instance<SegmentedButton>("s")->options(), want);
     EXPECT_EQ(m_h.instance<RadioGroup>("r")->options(), want);

@@ -110,7 +110,8 @@ void ComboBox::render(Frame& frame) {
     o.field = m_field;
     o.width = frame.size("width");
     int cur = indexOfValue(m_options, m_value);
-    if (skin().dropdown("##dd", m_texts, &cur, o, m_icons.of(m_options)) && cur >= 0 && cur < static_cast<int>(m_options.size()) &&
+    if (skin().dropdown("##dd", m_texts, &cur, o, m_icons.of(m_options)) && cur >= 0 &&
+        cur < static_cast<int>(m_options.size()) &&
         m_value != m_options[static_cast<std::size_t>(cur)].value) { // not a later option with the same value
         m_value = m_options[static_cast<std::size_t>(cur)].value;
         notify("value"); // onValueChanged(value)

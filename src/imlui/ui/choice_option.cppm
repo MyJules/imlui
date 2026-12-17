@@ -253,8 +253,10 @@ ChoiceOption LuaConvert<ChoiceOption>::get(lua::State* s, int idx) {
     lua::rawgeti(s, idx, 1);
     v.text = lua::tostring(s, -1);
     lua::pop(s, 1);
-    if (lua::rawget(s, idx, valueKey()) == lua::Type::Nil) v.value.value = v.text;
-    else v.value = LuaConvert<ChoiceValue>::get(s, -1);
+    if (lua::rawget(s, idx, valueKey()) == lua::Type::Nil)
+        v.value.value = v.text;
+    else
+        v.value = LuaConvert<ChoiceValue>::get(s, -1);
     lua::pop(s, 1);
     if (lua::rawget(s, idx, iconKey()) == lua::Type::String) v.icon = lua::tostring(s, -1);
     lua::pop(s, 1);
