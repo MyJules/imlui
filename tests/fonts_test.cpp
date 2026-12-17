@@ -239,8 +239,8 @@ TEST_F(FontsTest, AFacesCompanionDrawsWhatItLacks) {
     m_dir.write("Alone.ttf", selawik);
     m_dir.write("Paired.ttf", selawik);
     m_dir.write("Widowed.ttf", selawik);
-    setFaceCompanion("app:/Paired.ttf", "imlui:/fonts/Roboto-Regular.ttf");
-    setFaceCompanion("app:/Widowed.ttf", "app:/absent.ttf");
+    setFaceCompanions("app:/Paired.ttf", {{"imlui:/fonts/Roboto-Regular.ttf"}, {"imlui:/fonts/Selawik-Semibold.ttf"}});
+    setFaceCompanions("app:/Widowed.ttf", {{"app:/absent.ttf", 'a', 'z'}}); // replaces nothing: it isn't there
     const auto face = [&](std::string_view name) {
         apply(std::format(R"(theme {{ fonts = {{ regular = "app:/{}" }} }})", name));
         EXPECT_TRUE(luaui::errors().empty()) << name;

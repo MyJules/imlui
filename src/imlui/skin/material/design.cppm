@@ -30,6 +30,11 @@ inline constexpr Color seed{0x67 / 255.0f, 0x50 / 255.0f, 0xA4 / 255.0f, 1.0f};
 /// draws with before the first theme. A face a theme sets in `fonts` wins.
 inline constexpr std::string_view regularFont = "imlui:/fonts/Roboto-Regular.ttf";
 inline constexpr std::string_view mediumFont = "imlui:/fonts/Roboto-Medium.ttf";
+/// What they draw the arrows with (←, →, ↑, ↓, ↔, ↵ and so on), from Inter at the same weights: Roboto has two, up and
+/// down, and narrow, so they come from here too (setFaceCompanions(); tools/fonts/subset_inter_arrows.py makes the
+/// files).
+inline constexpr std::string_view regularArrows = "imlui:/fonts/Inter-Arrows-Roboto-Regular.ttf";
+inline constexpr std::string_view mediumArrows = "imlui:/fonts/Inter-Arrows-Roboto-Medium.ttf";
 
 /// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
 /// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).

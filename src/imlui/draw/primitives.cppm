@@ -28,7 +28,8 @@ inline constexpr float hugeExtent = 3.4e38f;
 
 [[nodiscard]] ImVec2 measure(TextStyle style, std::string_view s);
 void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_view s);
-/// What text in `style` that is cut ends in: the font's ellipsis.
+/// What text in `style` that is cut ends in: the font's ellipsis, or three periods when the font's box for that glyph
+/// is too small for its dots, which are drawn no larger than it (one the font library can't correct: withWholeBoxes()).
 [[nodiscard]] std::string ellipsis(TextStyle style);
 /// `s` cut to `maxWidth` pixels in `style`: unchanged when it fits, else its longest prefix (cut between code points,
 /// trailing spaces dropped) followed by ellipsis(). Empty when not even the ellipsis fits.
@@ -121,6 +122,8 @@ std::string ellipsis(TextStyle style) {
     // ImGui bakes U+2026 from three dots when the font lacks it.
     const auto ch = static_cast<std::uint32_t>(f->EllipsisChar != 0 ? f->EllipsisChar : 0x2026);
     if (ch < 0x80) return "...";
+    const ImFontGlyph* glyph = f->GetFontBaked(fontPixels(style))->FindGlyph(static_cast<ImWchar>(ch));
+    if (!glyph || glyph->X1 < glyph->AdvanceX * 0.5f) return "..."; // three dots fill their advance
     if (ch < 0x800) return {static_cast<char>(0xC0 | (ch >> 6)), static_cast<char>(0x80 | (ch & 0x3F))};
     return {static_cast<char>(0xE0 | (ch >> 12)), static_cast<char>(0x80 | ((ch >> 6) & 0x3F)),
             static_cast<char>(0x80 | (ch & 0x3F))};

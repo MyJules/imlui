@@ -113,6 +113,7 @@ install(FILES ${_imlui_ext}/miniaudio/LICENSE DESTINATION ${_imlui_licenses} REN
 install(FILES ${_imlui_ext}/fonts/LICENSE-Roboto.txt ${_imlui_ext}/fonts/LICENSE-MaterialIcons.txt
               ${_imlui_ext}/fonts/LICENSE-Selawik.txt ${_imlui_ext}/fonts/LICENSE-NotoSans.txt
               ${_imlui_ext}/fonts/LICENSE-FluentSystemIcons.txt ${_imlui_ext}/fonts/LICENSE-Twemoji.txt
+              ${_imlui_ext}/fonts/LICENSE-Inter.txt
         DESTINATION ${_imlui_licenses})
 
 # ------------------------------------------------------------------ the package

@@ -1676,7 +1676,7 @@ allocate reads as missing and is logged, without an exception.
 1. **Embedded:** the files of every `ResourcePackage` (module `imlui.resources.package`: a mount point, the files, a
    dev source folder and its selection). The library's come first: `imlui:/` (`src/resources/`; no fonts). Then the
    packages of the add-on skins the program links (`linkedSkinPackages()`, [Add-on skins](#add-on-skins): Material's
-   Roboto and Fluent's Selawik and Noto Sans, each with its license, at `imlui:/fonts/`), and those of the icon packs it links
+   Roboto and Fluent's Selawik and Noto Sans, and the arrows of both, each with its license, at `imlui:/fonts/`), and those of the icon packs it links
    (`linkedIconPackPackages()`, [Icon packs](#icon-packs): each pack's font, codepoints and license, at
    `imlui:/fonts/`). Then the host's packages, the `app` argument, such as
    `imlui::embedded::my_app::packages()`. A package built with `IMLUI_EMBED_RESOURCES=OFF` has no files here.
@@ -1967,8 +1967,8 @@ executable icon `icon/icon.ico`. It has no fonts: every text face is a skin's, e
 
 Each add-on skin has a manifest of its own, embedded into the skin's target, so a program that doesn't link the skin
 carries none of its files ([Add-on skins](#add-on-skins)). Material's is `src/imlui/skin/material/resources.lua`:
-Roboto Regular and Medium and their license; Fluent's is `src/imlui/skin/fluent/resources.lua`: Selawik Regular and
-Semibold, their Noto Sans companions and the licenses. Both come from `external/fonts/` and go to `imlui:/fonts/`, the names their designs use (two
+Roboto Regular and Medium, their arrows and the licenses; Fluent's is `src/imlui/skin/fluent/resources.lua`: Selawik Regular and
+Semibold, their companions (Noto Sans, arrows) and the licenses. Both come from `external/fonts/` and go to `imlui:/fonts/`, the names their designs use (two
 packages at one mount point are two mounts: each serves its own files). Material Icons and Fluent UI System Icons are
 the icon packs `material`'s and `fluent`'s, in manifests of their own ([Icon packs](#icon-packs)). A skin's manifest
 lists its files (`files`, no pattern), so the modules next to it are never picked up.
@@ -2393,13 +2393,18 @@ them as it does any design's ([Designs](#skins)).
   than its box. The font library gives the atlas a copy with such boxes corrected, for any TrueType text font that has
   them (`withWholeBoxes()`, `imlui.theme.glyph_boxes`); a font without is used as it is, uncopied.
 - Selawik has Latin alone (and its license reserves its name, so it ships unmodified). The letters it lacks come from a
-  companion per weight, `NotoSans-Regular.ttf` and `NotoSans-Semibold.ttf` (`fluent::regularCompanion`,
-  `fluent::mediumCompanion`): `fluent::addSkin()` gives each face its own with `setFaceCompanion(face, companion)`
+  companion per weight, `NotoSans-Regular.ttf` and `NotoSans-Semibold.ttf` (`fluent::regularLetters`,
+  `fluent::mediumLetters`): `fluent::addSkin()` gives each face its own with `setFaceCompanions(face, companions)`
   (`imlui.theme.font_library`), which merges it wherever the face is loaded, after the theme's `fallback`s, so those win.
   A `FontSet`'s fallbacks are shared by every face, so they can't give a bold face bold letters. Each companion holds
   only characters its face lacks (about 1400: the rest of Latin, Vietnamese, Greek, Cyrillic, currency signs), at the
   weight whose stems match the face's, scaled to its letter heights; `tools/fonts/subset_noto_sans.py` makes them
-  ([Fonts made for Fluent](development.md#fonts-made-for-fluent)).
+  ([Fonts made for the skins](development.md#fonts-made-for-the-skins)).
+- The arrows are a second companion of each face, 4 KB of Inter at its weight and letter heights
+  (`fluent::regularArrows`, `mediumArrows`; `tools/fonts/subset_inter_arrows.py`). Material's faces have one of their own
+  (`material::regularArrows`, `mediumArrows`). Roboto has up and down alone, half as wide, so Material's companion draws
+  the whole range in Roboto's place (`FaceCompanion::replacesFrom`, ImGui's `GlyphExcludeRanges` on the face): `↑↓←→`, as
+  key hints write them, look alike. A theme's `fallback` that has an arrow still goes before a companion.
 - `applyPendingTheme()` also switches the type scale (`useTypeScale`, `imlui.theme.typography`): Fluent 2's ramp
   (`fluent::typeScale()`) on the same `TextStyle`s under Fluent, Material 3's otherwise.
 - The Fluent design's `iconPack` is `"fluent"`: Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf`
@@ -3169,7 +3174,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color), `schemeFromContrast(colors)` and `isDarkContrast` (high contrast) |
 | `imlui.theme.system_colors` | What the OS says about the app's look: `SystemColors` (`dark`, `palettes`, `highContrast`, `contrast`, `reducedMotion`), `ContrastColors`, `contrastColors(dark)` (imlui's own contrast themes), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
 | `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `TypeScale` (+ `TextStyleInfo`), `baseTypeScale()` (the neutral one), `useTypeScale`/`typeScale`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize` (the style's, or a `TextSizeScope`'s: a `Text`'s `size`), `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont`, `lineAdvance` (a line height), `lineOverhang` (how far letters reach outside a line), `pushMultilineFont`/`multilinePixels` (the font of a multi-line input, on its line height) |
-| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `setFaceCompanion(face, companion)` (a font merged into one face for the letters it lacks, after the theme's fallbacks; for skins), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `setEmojiFonts`/`emojiFonts`/`emojiFontRead(name)` (the fonts merged last into every text face, in order, each read on the first emoji the ones before it lack), `libraryFontCount`, `fontCheckCount` |
+| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `setFaceCompanions(face, companions)` (fonts merged into one face for what it lacks, after the theme's fallbacks, or in place of a range of its characters; for skins), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `setEmojiFonts`/`emojiFonts`/`emojiFontRead(name)` (the fonts merged last into every text face, in order, each read on the first emoji the ones before it lack), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.color_tables` | `ColorTables::read(bytes)`: a font's COLR version 0 records and first CPAL palette, every offset and count checked (an error when broken, empty when absent); `layersOf(glyph)`, `layerGlyphs()`, `color(index)`, `foregroundColor`, `maxColorLayers` |
 | `imlui.theme.color_font` | The color glyph `ImFontLoader` (`colorFontLoader(atlas)`: nullptr when the atlas has another loader than stb_truetype's), `hasColorGlyphs(bytes)`, the deferred font (`deferColorFont(read)`, `makeDeferredSource(cfg, font, atlas)`, `wasRead`), `isEmoji`, `isInvisibleJoiner`, `invisibleJoinerRanges` |
 | `imlui.theme.glyph_boxes` | `withWholeBoxes(bytes)`: a copy of a TrueType font whose composite glyphs' boxes hold their parts, where the file has them too small (Selawik's `…` and `„`). |
@@ -3791,6 +3796,7 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   (`ext::zstd`); the build-time tools also link the compressor (`ext::zstd_compress`).
 - **Fonts**: for the Material skin, Roboto Regular and Medium, and for its icon pack Material Icons Round with its
   `.codepoints` file (Apache 2.0); for the Fluent skin, Selawik Regular and Semibold 1.01 (SIL OFL 1.1,
-  `LICENSE-Selawik.txt`), the letters it lacks from Noto Sans 2.015 (SIL OFL 1.1, `LICENSE-NotoSans.txt`) and a subset
+  `LICENSE-Selawik.txt`), the letters it lacks from Noto Sans 2.015 (SIL OFL 1.1, `LICENSE-NotoSans.txt`), for both the arrows
+  from Inter 4.001 (SIL OFL 1.1, `LICENSE-Inter.txt`), and for Fluent a subset
   of Fluent UI System Icons Regular with its `.codepoints` file (MIT,
   `LICENSE-FluentSystemIcons.txt`; see [Fluent fonts and icons](#fluent-fonts-and-icons)).

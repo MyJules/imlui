@@ -1449,7 +1449,17 @@ libraries, on demand). `-DIMLUI_HOST_TOOLS_DIR=<folder>` takes copies built else
 install's `bin/`); a cross-compiled install, which has no source to build them from, needs it. It works in a native
 build too (one set of tools for several build trees).
 
-#### Fonts made for Fluent
+#### Fonts made for the skins
+
+**The arrows.** `external/fonts/Inter-Arrows-<face>.ttf`, one for each face of Material and Fluent, are made by
+`tools/fonts/subset_inter_arrows.py` from the variable Inter of [google/fonts](https://github.com/google/fonts)
+(`ofl/inter/`, version 4.001), in the same way as Selawik's companions below:
+
+```sh
+python tools/fonts/subset_inter_arrows.py "<download>/Inter[opsz,wght].ttf" external/fonts
+```
+
+`FluentFontsTest.BothDesignsDrawTheArrows` checks the result.
 
 **Selawik's companions.** `external/fonts/NotoSans-Regular.ttf` and `NotoSans-Semibold.ttf`, the letters the Fluent
 faces lack, are made by `tools/fonts/subset_noto_sans.py` from the variable Noto Sans of
