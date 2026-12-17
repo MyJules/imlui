@@ -178,11 +178,11 @@ public:
     ImVec2 navigationRailItemSize(float, std::string_view) const override { return {}; }
     bool beginModalDrawer(const char*, bool*, float) const override { return false; }
     void endModalDrawer() const override {}
-    bool beginCard(const char*, CardVariant, float, float, float, std::optional<Color>, float) const override {
+    bool beginCard(const char*, CardVariant, float, const Insets&, float, std::optional<Color>, float) const override {
         return false;
     }
     void endCard() const override {}
-    ImVec2 cardSize(float, float, float, float) const override { return {}; }
+    ImVec2 cardSize(float, const Insets&, float, float) const override { return {}; }
     bool beginDialog(const char*, bool*, float, std::string_view) const override { return false; }
     void endDialog() const override {}
     bool beginBottomSheet(const char*, bool*, const BottomSheetOptions&) const override { return false; }

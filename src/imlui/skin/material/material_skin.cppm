@@ -117,10 +117,10 @@ public:
     [[nodiscard]] ImVec2 navigationRailItemSize(float width, std::string_view label) const override;
     bool beginModalDrawer(const char* id, bool* open, float width) const override;
     void endModalDrawer() const override;
-    bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+    bool beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                    std::optional<Color> color, float rounding) const override;
     void endCard() const override;
-    [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
+    [[nodiscard]] ImVec2 cardSize(float width, const Insets& padding, float height, float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
     bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const override;
@@ -497,7 +497,7 @@ void MaterialSkin::endModalDrawer() const {
     widgets::endModalDrawer();
 }
 
-bool MaterialSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+bool MaterialSkin::beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                              std::optional<Color> color, float rounding) const {
     const TokenScope scope{tokens(), look()};
     return md::beginCard(id, variant, width, padding, height, color, rounding);
@@ -506,7 +506,7 @@ void MaterialSkin::endCard() const {
     const TokenScope scope{tokens(), look()};
     widgets::endCard();
 }
-ImVec2 MaterialSkin::cardSize(float width, float padding, float height, float contentHeight) const {
+ImVec2 MaterialSkin::cardSize(float width, const Insets& padding, float height, float contentHeight) const {
     const TokenScope scope{tokens(), look()};
     return widgets::cardSize(width, padding, height, contentHeight);
 }

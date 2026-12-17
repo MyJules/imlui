@@ -72,6 +72,9 @@ export using ::ImHashData;
 export using ::ImGuiInputTextCallbackData;
 // internal: a text field being edited reloads a text set by the script, its caret kept (imlui.widgets.text_field)
 export using ::ImGuiInputTextState;
+// internal: a card's first-frame content height (SetNextWindowContentSize) grows by the padding inside its window
+// (imlui.widgets.card)
+export using ::ImGuiNextWindowDataFlags_HasContentSize;
 
 // flag typedefs
 export using ::ImGuiCol;

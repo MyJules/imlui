@@ -183,10 +183,12 @@ public:
     virtual void endModalDrawer() const = 0;
 
     // Containers and messages
-    virtual bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+    /// A card's window, its content `padding` (dp, a side each) in from its edges.
+    virtual bool beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                            std::optional<Color> color, float rounding) const = 0;
     virtual void endCard() const = 0;
-    [[nodiscard]] virtual ImVec2 cardSize(float width, float padding, float height, float contentHeight) const = 0;
+    [[nodiscard]] virtual ImVec2 cardSize(float width, const Insets& padding, float height,
+                                          float contentHeight) const = 0;
     virtual bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const = 0;
     virtual void endDialog() const = 0;
     /// A modal bottom sheet (BottomSheet): returns true while its content renders, then

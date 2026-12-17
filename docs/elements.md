@@ -301,8 +301,8 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
     size to ease from).
   - The element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
     `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
-    or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
-    type's default) it jumps).
+    or `ScrollView`'s `spacing`, a layout container's `paddingLeft`, ...: between two values it eases, to or from unset
+    (the type's default) it jumps).
   - Its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s `tint`: each channel eased; a role, a
     hex or a table alike). A color that becomes or was unset (the theme's default) jumps, and so does every color
     when the theme changes: the new theme's colors appear at once, not faded in.
@@ -435,8 +435,8 @@ element and control, so a fill is exactly the available width (or height) everyw
 | `"fill"` | All the space that's left. |
 | `0` (or unset) | Automatic: the element's own default, given in its table: its natural size, or `0 (fill)` for the elements that fill by default (`Card`, `TextField`, `Slider`, `Grid`, `ScrollView`, `TopAppBar`, ...). |
 
-The available width is the space the parent gives: the width of a `Column` with `width` (less its `padding`), a
-`Grid` cell, the content of a `Card` or `ScrollView`, else the window's. A fill is at least 1px. Heights fill the
+The available width is the space the parent gives: the width of a `Column` with `width` (less its
+[padding](#padding)), a `Grid` cell, the content of a `Card` or `ScrollView`, else the window's. A fill is at least 1px. Heights fill the
 space left below the element in its window or scroll region.
 
 Anything else is reported. The numbers `-1` (fill) and `-16` (fill, less 16dp) that older scripts have, and
@@ -1017,6 +1017,35 @@ the element is still there but draws nothing.
 
 ## Layout
 
+### Padding
+
+The layout containers, `Column`, `Row`, `Box`, `Grid`, `Card`, `ScrollView` and `ListView`, take the same five padding
+props, with the same meaning in each:
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `padding` | number | `0` (`Card`: `16`) | The inset on every side, in dp. |
+| `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `padding` | One side's inset, overriding `padding` there: `Row { paddingLeft = 72, ... }` starts its children 72dp in. |
+
+- **The element's size includes its padding.** A fixed `width` or `height`, a fill, or the natural size (what a `Row`
+  or a stack places it by, its content's): `Row { width = 300, padding = 10, ... }` is 300dp wide and its children
+  share 280dp; `Column { padding = 16, Text "Hi" }` is the text and 16dp on each side.
+- **The children are laid out in what the padding leaves.** They fill it (`width = "fill"` and the elements that fill
+  by default), `align` and `justify` in it, wrap text at it, and a fill height (`height = "fill"`, at any depth) ends at
+  the bottom padding. A `Box` anchors its children in the box less its padding (a child's margins add to it); a
+  `Grid`'s padding is around its table (`spacing` is between the cells).
+- **The padding is the element's.** Hovering it hovers the element, a common `onClicked` takes a click on it, and
+  [`rectOf`](lua-api.md#element-ids) covers it.
+- **In a `ScrollView` or `ListView` it scrolls with the content**: the top padding is above the first child, the
+  bottom one below the last, and the scroll range ends there (`scrollToBottom()` shows it). Content wider than the
+  view scrolls to its right padding too.
+- Negative values are taken as 0. Each side can be animated
+  ([`transition = { paddingTop = 200 }`](#transitions)). In a terminal a `Card`'s padding is whole rows on each side
+  (at least one: its border is inside it).
+
+The windows (`ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`) and bars (`TitleBar`) have a `padding` of their
+own, the same on every side: put a padded `Column` inside for anything else.
+
 ### Column
 
 A vertical stack.
@@ -1025,8 +1054,7 @@ A vertical stack.
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Gap between visible children (dp). |
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child, by its width ([how it knows it](#stacking-containers)). |
-| `padding` | number | `0` | Inset on every side: the children start `padding` in and fill up to `padding` from the column's right edge. The column's size (what a `Row` places it by) includes the padding on both sides. |
-| `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `padding` | One side's inset, overriding `padding` there: `Column { paddingTop = 80, ... }` starts its children 80dp down. (A `Card`'s and the `ApplicationWindow`'s padding is the same on every side: give them `padding = 0` and put a `Column` with the sides you need inside.) |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | The inset on every side, and on one side overriding it: `Column { paddingTop = 80, ... }` starts its children 80dp down. See [Padding](#padding). |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | With a `height`: the children's vertical distribution in it (`spaceBetween` puts the free space in the gaps). Ignored while a child fills the height. |
 | `height` | size | `0` (auto) | *Raw.* The column's own height, padding included: fixed, or `"fill"` for the height left below it. The children with a fill height (`height = "fill"`; a `Spacer { height = "fill" }` too) share in equal parts what the others leave (their intrinsic heights, else last frame's); without such a child, `justify` places them in it. The column is that tall even when its children are shorter; taller children overflow it. `Column { height = "fill", justify = "center", align = "center", Text "Hi" }` centers the text in what is left of the window. |
 | `width` | size | `0` (auto) | *Raw.* A fixed or fill width: the column's own, padding included (like a `Card`'s), so `Column { padding = 16, width = "fill" }` fills the available width and its children get that less 16dp on each side. The children's available width is the width less the padding: they fill it (`width = "fill"`, the elements that fill by default), `align` within it and wrap text at it (`Text { wrap = true }`, raw `ImGui::TextWrapped`), also inside a `Row`. Unset, a column that holds a child that fills is as wide as the available width, so it fills itself: a `Row` gives it a share. |
@@ -1058,7 +1086,8 @@ noticeable than a row that blinks in.
 | `spacing` | number | ImGui item spacing | Horizontal gap (dp). |
 | `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | Vertical alignment of the children against the tallest: `"start"` is the top, `"end"` the bottom, as across a stack. `"top"` and `"bottom"` are reported. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution. Ignored while the row has fills. |
-| `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Around the children: the row's size includes it, the children share the width it leaves. See [Padding](#padding). |
+| `width` | size | `0` (available width) | *Raw.* The row's width, padding included: the children share it less the padding, and `justify` distributes in that. |
 
 `Row { Spacer { width = "fill" }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
 gives the field what the button leaves; 
@@ -1077,8 +1106,9 @@ showing or hiding a child doesn't move the others to another window (where ImGui
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width` | size | `0 (fill)` | *Raw.* Unset, the box fills the available width (in a `Row`, a share). |
-| `height` | size | `0` (auto) | *Raw.* Fixed, `"fill"` for the height left below it, or unset for the tallest child with its top and bottom margins. A child's fill height (`height = "fill"`) fills the box's height less its margins when the box has a height. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | The children are anchored in the box less its padding, their margins inside it. See [Padding](#padding). |
+| `width` | size | `0 (fill)` | *Raw.* Unset, the box fills the available width (in a `Row`, a share). Padding included. |
+| `height` | size | `0` (auto) | *Raw.* Fixed, `"fill"` for the height left below it, or unset for the tallest child with its top and bottom margins; padding included. A child's fill height (`height = "fill"`) fills the box's height less its padding and margins when the box has a height. |
 
 Each child takes these props (any element; elsewhere they do nothing):
 
@@ -1107,7 +1137,8 @@ over a card's corner. The overhang doesn't count for layout (the box is as large
 doesn't move), and it takes the mouse where it shows. It is cut by the clip rect of the window the box is in (the
 app window's, a `Card`'s, a `ScrollView`'s), so it shows only where that window has room around the box: ImGui clips
 a window's content half its padding in from its edge. Give the box room in its parent (a `Column`'s `padding`, a
-`Spacer`) for an overhang at the edge of a window or a card.
+`Spacer`) for an overhang at the edge of a window or a card, or a `padding` of its own: a margin as negative as the
+padding puts a child at the box's edge, inside it.
 
 ```lua
 Column { padding = 8, Box { width = 200, Card { height = 80, Text "Inbox" },
@@ -1126,7 +1157,8 @@ non-visual children take no cell.
 | `spacing` | number | `8` | Gap between cells (dp). A negative one is reported and `0` is used (`8` for NaN or infinity). |
 | `border` | bool | `false` | Cell borders. |
 | `clip` | bool | `true` | Clips each cell to its column. `false` lets what a cell draws reach past it, into the gap and the next cell: a card that grows on hover (`scale`), a shadow. The view the grid is in still clips it. |
-| `width` | size | `0` (fill) | *Raw.* |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Around the table: the columns share the width it leaves. See [Padding](#padding). |
+| `width` | size | `0` (fill) | *Raw.* Padding included. |
 | `cull` | bool | `true` | *Raw.* `false` renders every cell; by default a row of cells out of view is skipped like a [stack's](#stacking-containers) child (its height is kept; the last row always renders). |
 
 ### ScrollView
@@ -1135,8 +1167,8 @@ A scrolling child region that stacks its children.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (fill the remaining space) | *Raw.* |
-| `padding` | number | `0` | Inner padding (dp). |
+| `width`, `height` | size | `0` (fill the remaining space) | *Raw.* Padding included. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Inside the view, scrolling with the content: the scroll range reaches the padding at both ends. See [Padding](#padding). |
 | `color` | color | — | Background, also the surface color the children draw on. Unset: transparent. |
 | `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `overlayRadius` token). |
 | `border` | bool | `false` | Border. |
@@ -1171,8 +1203,8 @@ the view's content (cards and nested views too) and under what opens over the vi
 is the pull-to-refresh indicator. `"none"` shows
 nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
-less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
-the padding is in whole pixels (truncated, like ImGui's own sizes). When the view gets less room (a vertical scrollbar
+less its padding (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
+each side's padding is in whole pixels (truncated, like ImGui's own sizes). When the view gets less room (a vertical scrollbar
 appears, it is made narrower), the content is laid out in it before a horizontal scrollbar shows. The mouse wheel
 scrolls vertically, Shift + wheel (or a horizontal wheel, a touchpad) horizontally. A view that scrolls **only
 sideways** (a row of cards, chips or hours) takes the plain wheel too, while the mouse is over it: a notch down scrolls
@@ -1426,11 +1458,11 @@ A card that stacks its children.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `variant` | `"elevated"` \| `"filled"` \| `"outlined"` | `"elevated"` | `elevated`: `surfaceContainerLow` with a shadow. `filled`: `surfaceContainerHighest`. `outlined`: `surface` with an `outlineVariant` border. |
-| `padding` | number | `16` | Inner padding (dp). |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `16`, `padding` | Inside the card, between its edges and its children. See [Padding](#padding). |
 | `color` | color | — | Container color. Unset: the variant's. |
 | `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `controlRadius` token). |
-| `width` | size | `0` (fill) | *Raw.* |
-| `height` | size | `0` (fit the content) | *Raw.* A fixed height. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
+| `width` | size | `0` (fill) | *Raw.* Padding included. |
+| `height` | size | `0` (fit the content) | *Raw.* A fixed height, padding included. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 
 Tab and the arrow keys go straight on to what is in the card: it isn't a stop of its own.

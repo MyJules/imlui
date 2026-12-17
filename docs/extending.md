@@ -488,7 +488,8 @@ std::optional<ImVec2> Badge::intrinsicSize(const imlui::Frame& frame, float) {
 
 A container whose size follows from its children's composes its intrinsic size from theirs, like the built-in
 stacks: `Column` (its stack, padding and `width`), `Row` (the same plan its render uses: widths side by side, fills
-sharing the rest, the tallest height), `Card` (its stack plus padding; a fixed `height`), `Section` (header and,
+sharing the rest, the tallest height, and the padding around them), `Box` (its tallest child with its margins, and
+its padding), `Card` (its stack plus padding; a fixed `height`), `Section` (header and,
 expanded, the stack), `TopAppBar` and `NavigationBar` (their fixed heights). `frame.stackSize(maxWidth)` composes a
 `renderStack()` (the children's intrinsic sizes, `spacing`, `align` and ImGui's whole-pixel lines). As soon as one
 visual child has no intrinsic size (a custom element without one, a `ScrollView`), return `std::nullopt`: the
@@ -2233,7 +2234,10 @@ theme { design = "square" }
 - **Override a draw function together with its size function** (`button` + `buttonSize`, `checkbox` +
   `checkboxSize`, ...). Layouts place a control by its size before it draws ([intrinsic sizes](#intrinsic-sizes)),
   so the two must agree; have the draw function call the size function, as above. Containers come as begin/end pairs
-  (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both.
+  (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both. A card's `padding`
+  is an `Insets` (dp, a side each, the Card element's `padding` and `paddingLeft`, ...): a card drawn on
+  `widgets::beginCard` pads each side by it (`widgets::window_padding` where the two sides of an axis differ), and its
+  `cardSize` adds the top and bottom ones.
 - **The parameters are the same for every skin**: the vocabulary types (`ButtonVariant`, `TextFieldOptions`, ..., module
   `imlui.controls`, namespace `imlui`: they belong to no skin) and the same meaning (a width of 0 is the natural size,
   -1 fills: resolve it with `layout::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call

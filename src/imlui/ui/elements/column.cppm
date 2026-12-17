@@ -4,6 +4,7 @@ export module imlui.ui.elements.column;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
@@ -20,7 +21,8 @@ export namespace imlui {
 
 /// A vertical stack (also registered as Item).
 ///
-/// Props:   padding = 0 (dp on every side), paddingLeft, paddingTop, paddingRight, paddingBottom (unset: `padding`),
+/// Props:   padding = 0 (dp on every side), paddingLeft, paddingTop, paddingRight, paddingBottom (unset: `padding`;
+///          Padding),
 ///          spacing = unset (ImGui item spacing), align = "start" ("center", "end"; without a width, in the available
 ///          width, or in its widest child's where the parent places it by its width: layout::placedBySize),
 ///          justify = "start" ("center", "end", "spaceBetween"; with a `height`, while no child fills the height)
@@ -30,7 +32,7 @@ export namespace imlui {
 ///          height (the column's height, padding included: fixed, or -1 for the height left below; the children with a
 ///          fill height share what the others leave, else `justify` distributes it; unset: its content's)
 ///          cull (default true: children out of view are skipped, Renderer::skipOutOfView)
-class Column final : public Element {
+class Column final : public Element, public Padding {
 public:
     static void declare(TypeBuilder<Column>& type);
 
@@ -41,17 +43,6 @@ public:
     /// It holds a child that fills (and has no `width`): it is as wide as the available width.
     [[nodiscard]] bool contentFillsWidth(const Frame& frame) override;
 
-    [[nodiscard]] float padding() const; ///< dp around the content
-    void setPadding(float padding);
-    /// One side's padding (dp); unset: `padding`.
-    [[nodiscard]] std::optional<double> paddingLeft() const;
-    void setPaddingLeft(std::optional<double> v);
-    [[nodiscard]] std::optional<double> paddingTop() const;
-    void setPaddingTop(std::optional<double> v);
-    [[nodiscard]] std::optional<double> paddingRight() const;
-    void setPaddingRight(std::optional<double> v);
-    [[nodiscard]] std::optional<double> paddingBottom() const;
-    void setPaddingBottom(std::optional<double> v);
     /// Gap between children (dp); unset uses ImGui's item spacing. Frame::renderStack() applies it.
     [[nodiscard]] std::optional<double> spacing() const;
     void setSpacing(std::optional<double> spacing);
@@ -62,18 +53,10 @@ public:
     void setJustify(Justify justify);
 
 private:
-    /// The padding on each side, in pixels.
-    struct Insets {
-        float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-        [[nodiscard]] bool any() const { return left > 0 || top > 0 || right > 0 || bottom > 0; }
-    };
-    [[nodiscard]] Insets insets(const Frame& frame) const;
     /// How the stack distributes a content height `contentH` among the children (expected heights, read before they
     /// render: the layout cache gets another frame when one was stale).
     [[nodiscard]] StackFlow flow(const Frame& frame, float contentH) const;
 
-    float m_padding = 0.0f;
-    std::optional<double> m_paddingLeft, m_paddingTop, m_paddingRight, m_paddingBottom;
     std::optional<double> m_spacing;
     Align m_align = Align::Start;
     Justify m_justify = Justify::Start;
@@ -91,17 +74,8 @@ void Column::declare(TypeBuilder<Column>& type) {
              "column holding a child that fills fills the available width itself. Raw `height`: the column's own "
              "height, padding included, fixed or `-1` for the height left below; the children with a fill height "
              "(`height = \"fill\"`) share what the others leave, else `justify` places them in it. Natural size: its "
-             "children's, stacked, plus the padding.")
-        .property("padding", &Column::padding, &Column::setPadding)
-        .doc("The inset on every side (dp), 0 by default; the column's size includes it on both sides.")
-        .property("paddingLeft", &Column::paddingLeft, &Column::setPaddingLeft)
-        .doc("The left inset (dp). Unset: `padding`.")
-        .property("paddingTop", &Column::paddingTop, &Column::setPaddingTop)
-        .doc("The top inset (dp). Unset: `padding`.")
-        .property("paddingRight", &Column::paddingRight, &Column::setPaddingRight)
-        .doc("The right inset (dp). Unset: `padding`.")
-        .property("paddingBottom", &Column::paddingBottom, &Column::setPaddingBottom)
-        .doc("The bottom inset (dp). Unset: `padding`.")
+             "children's, stacked, plus the padding.");
+    paddingProps(type, "0")
         .property("spacing", &Column::spacing, &Column::setSpacing)
         .doc("The gap between visible children (dp). Unset: ImGui's item spacing.")
         .property("align", &Column::align, &Column::setAlign)
@@ -112,13 +86,6 @@ void Column::declare(TypeBuilder<Column>& type) {
         .doc("With a `height`: the children's vertical distribution in it, `\"start\"` (default), `\"center\"`, "
              "`\"end\"` or `\"spaceBetween\"`. Ignored while a child fills the height.");
     rawCullProp(type);
-}
-
-Column::Insets Column::insets(const Frame& frame) const {
-    const auto side = [&](const std::optional<double>& v) {
-        return std::max(0.0f, frame.dp(v ? static_cast<float>(*v) : m_padding));
-    };
-    return {side(m_paddingLeft), side(m_paddingTop), side(m_paddingRight), side(m_paddingBottom)};
 }
 
 StackFlow Column::flow(const Frame& frame, float contentH) const {
@@ -159,19 +126,11 @@ void Column::render(Frame& frame) {
     }
     // The width and height are the column's own, padding included: resolved from its top-left, before the padding.
     const float left = ImGui::GetCursorScreenPos().x;
-    const float top = ImGui::GetCursorScreenPos().y;
     const float width = sized ? frame.resolvedWidth(0.0f) : 0.0f;
     const float height = tall ? frame.resolvedHeight(0.0f) : 0.0f;
     const float lineGap = ImGui::GetStyle().ItemSpacing.y;
-    if (in.any()) {
-        // The top padding: the children start `top` below. Not a Dummy `top - lineGap` high, which can't be negative
-        // (a padding below the item spacing would pad by the spacing): an empty one starts a line (and ends a
-        // SameLine), then the cursor moves to a whole pixel `top` below the column's top.
-        ImGui::Dummy({0, 0});
-        if (in.left > 0) ImGui::Indent(in.left);
-        ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, std::trunc(top + in.top)});
-    }
-    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const std::optional<float> bottom = paddedBottom(in); // read at the column's top
+    const ImVec2 p = beginInlinePadding(in);
     float right = p.x; // the content's right edge
     {
         layout::Box inner = layout::insetBox(in.right); // the padding on the right (still shrink-to-fit in a Dialog)
@@ -185,6 +144,7 @@ void Column::render(Frame& frame) {
             right = p.x + content;
         }
         const float contentH = std::max(0.0f, height - in.top - in.bottom);
+        if (bottom) inner.bottom = bottom; // a fill height ends at the bottom padding
         if (tall) inner.bottom = p.y + contentH;
         const layout::BoxScope box{inner};
         const StackFlow stackFlow = tall ? flow(frame, contentH) : StackFlow{};
@@ -196,15 +156,7 @@ void Column::render(Frame& frame) {
             ImGui::Dummy({0, 0});
         }
     }
-    if (in.any()) {
-        if (in.left > 0) ImGui::Unindent(in.left);
-        // The bottom padding, `bottom` below the last child (the cursor is the item spacing below it) or below the
-        // top padding without one, and as wide as the content and the padding on its right: the column's group (its
-        // size) covers the padding on every side.
-        const ImVec2 c = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos({c.x, std::max(p.y, c.y - lineGap)});
-        ImGui::Dummy({right + in.right - left, in.bottom});
-    }
+    endInlinePadding(in, left, p.y, right);
 }
 
 std::optional<ImVec2> Column::intrinsicSize(const Frame& frame, float maxWidth) {
@@ -237,16 +189,6 @@ bool Column::contentFillsWidth(const Frame& frame) {
     return fills;
 }
 
-float Column::padding() const { return m_padding; }
-void Column::setPadding(float padding) { m_padding = padding; }
-std::optional<double> Column::paddingLeft() const { return m_paddingLeft; }
-void Column::setPaddingLeft(std::optional<double> v) { m_paddingLeft = v; }
-std::optional<double> Column::paddingTop() const { return m_paddingTop; }
-void Column::setPaddingTop(std::optional<double> v) { m_paddingTop = v; }
-std::optional<double> Column::paddingRight() const { return m_paddingRight; }
-void Column::setPaddingRight(std::optional<double> v) { m_paddingRight = v; }
-std::optional<double> Column::paddingBottom() const { return m_paddingBottom; }
-void Column::setPaddingBottom(std::optional<double> v) { m_paddingBottom = v; }
 std::optional<double> Column::spacing() const { return m_spacing; }
 void Column::setSpacing(std::optional<double> spacing) { m_spacing = spacing; }
 Align Column::align() const { return m_align; }

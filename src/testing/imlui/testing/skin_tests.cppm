@@ -1131,41 +1131,44 @@ void Fixture::statesIn(bool dark) {
         }
 }
 
-// A card's footprint is cardSize() around its content; the begin/end pair balances whether the card shows or not.
+// A card's footprint is cardSize() around its content, with the same padding on every side or another on each; the
+// begin/end pair balances whether the card shows or not.
 void Fixture::cards() {
     constexpr float content = 40.0f;
     for (const bool dark : {false, true}) {
         apply({.dark = dark});
         for (const CardVariant variant : {CardVariant::Elevated, CardVariant::Filled, CardVariant::Outlined})
             for (const float width : {0.0f, 240.0f, -1.0f})
-                for (const float height : {0.0f, 120.0f}) {
-                    const std::string what =
-                        std::format("card {} width {} height {}", static_cast<int>(variant), width, height);
-                    ImVec2 size{}, drawn{};
-                    const auto body = [&](const Skin& s) {
-                        const ImVec2 at = ImGui::GetCursorScreenPos();
-                        size = s.cardSize(width, 16.0f, height, content);
-                        balanced(what, [&] {
-                            if (s.beginCard("##card", variant, width, 16.0f, height,
-                                            dark ? std::optional{Color{0.3f, 0.3f, 0.3f, 1.0f}} : std::nullopt,
-                                            dark ? 4.0f : -1.0f))
-                                ImGui::Dummy({50.0f, content});
-                            s.endCard();
-                        });
-                        drawn = ImGui::GetItemRectSize();
-                        expectNear(ImGui::GetItemRectMin().x, at.x, footprintTolerance, what);
-                        // Clipped away (begin returns false): balanced as well.
-                        ImGui::SetCursorScreenPos({at.x, displayH + 500.0f});
-                        balanced(what + " clipped", [&] {
-                            if (s.beginCard("##clipped", variant, width, 16.0f, height, std::nullopt, -1.0f))
-                                ImGui::Dummy({50.0f, content});
-                            s.endCard();
-                        });
-                    };
-                    render(body, 3);
-                    expectNear(drawn.x, size.x, footprintTolerance, what + ": width");
-                    expectNear(drawn.y, size.y, footprintTolerance, what + ": height");
-                }
+                for (const float height : {0.0f, 120.0f})
+                    for (const Insets padding : {Insets::all(16.0f), Insets{4.0f, 24.0f, 32.0f, 8.0f}}) {
+                        const std::string what =
+                            std::format("card {} width {} height {} padding {} {} {} {}", static_cast<int>(variant),
+                                        width, height, padding.left, padding.top, padding.right, padding.bottom);
+                        ImVec2 size{}, drawn{};
+                        const auto body = [&](const Skin& s) {
+                            const ImVec2 at = ImGui::GetCursorScreenPos();
+                            size = s.cardSize(width, padding, height, content);
+                            balanced(what, [&] {
+                                if (s.beginCard("##card", variant, width, padding, height,
+                                                dark ? std::optional{Color{0.3f, 0.3f, 0.3f, 1.0f}} : std::nullopt,
+                                                dark ? 4.0f : -1.0f))
+                                    ImGui::Dummy({50.0f, content});
+                                s.endCard();
+                            });
+                            drawn = ImGui::GetItemRectSize();
+                            expectNear(ImGui::GetItemRectMin().x, at.x, footprintTolerance, what);
+                            // Clipped away (begin returns false): balanced as well.
+                            ImGui::SetCursorScreenPos({at.x, displayH + 500.0f});
+                            balanced(what + " clipped", [&] {
+                                if (s.beginCard("##clipped", variant, width, padding, height, std::nullopt, -1.0f))
+                                    ImGui::Dummy({50.0f, content});
+                                s.endCard();
+                            });
+                        };
+                        render(body, 3);
+                        expectNear(drawn.x, size.x, footprintTolerance, what + ": width");
+                        expectNear(drawn.y, size.y, footprintTolerance, what + ": height");
+                    }
     }
 }
 
@@ -1691,7 +1694,7 @@ void Fixture::textContrast() {
                         ImGui::SetCursorScreenPos({origin.x, y});
                         ImGui::PushID(static_cast<int>(variant));
                         balanced("card", [&] {
-                            if (s.beginCard("##card", variant, 400.0f, 16.0f, 0.0f, std::nullopt, -1.0f))
+                            if (s.beginCard("##card", variant, 400.0f, Insets::all(16.0f), 0.0f, std::nullopt, -1.0f))
                                 ImGui::TextUnformatted("Body text in a card");
                             s.endCard();
                         });

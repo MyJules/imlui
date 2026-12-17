@@ -170,10 +170,10 @@ public:
     [[nodiscard]] Color navigationBarColor() const override;
     [[nodiscard]] Color navigationRailColor() const override;
     // -- (C2) containers, messages, tables, chrome
-    bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+    bool beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                    std::optional<Color> color, float rounding) const override;
     void endCard() const override;
-    [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
+    [[nodiscard]] ImVec2 cardSize(float width, const Insets& padding, float height, float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
     bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const override;
@@ -358,12 +358,12 @@ void FluentSkin::endModalDrawer() const { fluent::endModalDrawer(); }
 Color FluentSkin::navigationBarColor() const { return fluent::navigationBarColor(look()); }
 Color FluentSkin::navigationRailColor() const { return fluent::navigationRailColor(look()); }
 // -- (C2) containers, messages, tables, chrome
-bool FluentSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+bool FluentSkin::beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                            std::optional<Color> color, float rounding) const {
     return fluent::beginCard(look(), id, variant, width, padding, height, color, rounding);
 }
 void FluentSkin::endCard() const { fluent::endCard(look()); }
-ImVec2 FluentSkin::cardSize(float width, float padding, float height, float contentHeight) const {
+ImVec2 FluentSkin::cardSize(float width, const Insets& padding, float height, float contentHeight) const {
     return fluent::cardSize(look(), width, padding, height, contentHeight);
 }
 bool FluentSkin::beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const {

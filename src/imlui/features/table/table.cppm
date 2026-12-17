@@ -328,7 +328,8 @@ void Table::render(Frame& frame) {
     Input input;
     float rounding = 0.0f;
     if (m_outlined) {
-        skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, height, std::nullopt, -1.0f);
+        skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), Insets{}, height, std::nullopt,
+                         -1.0f);
         windows::note(); // the card's child window, current until endCard()
         rounding = ImGui::GetCurrentWindow()->WindowRounding;
     }
