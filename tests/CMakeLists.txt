@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints)
+                   keyhints twemoji)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -217,6 +217,7 @@ Add terminal to its SKINS."
     "error_backend_in_features|imlui_add_app(app): 'tui' is what the app is shown in, not a feature: name it in \
 BACKENDS"
     "error_option_without_feature|app: audio formats wav without the audio feature: add audio to its FEATURES"
+    "error_feature_only_in|app: FEATURES emoji does something only in gui, and app is shown in tui: leave emoji out"
     "error_feature_typo|no feature 'chart'. Did you mean 'charts'? The features this build has (docs/features.md): \
 charts the Plot element calendar picking dates")
 if(NOT WIN32)
@@ -364,6 +365,9 @@ imlui_add_feature_tests(imlui_feature_docking_tests FEATURE docking SKINS materi
 # The key hints (KeyHints, its looks): the same, the hints' order, merging, fitting, layers and clicks in its own program.
 imlui_add_feature_tests(imlui_feature_keyhints_tests FEATURE keyhints SKINS material fluent REQUIRE_OWN
                         SOURCES features/keyhints/keyhints_test.cpp LINKS imlui_test_support)
+# Twemoji (no controls): the first emoji font, its files, and each emoji font read only when needed.
+imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS material fluent
+                        SOURCES features/twemoji/twemoji_test.cpp LINKS imlui_test_support)
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -425,9 +429,11 @@ if(NOT EMSCRIPTEN)
     set(feature_patterns_table "@table@imlui@" "5imlui5table" "imlui::table::")
     set(feature_patterns_docking "@docking@imlui@" "5imlui7docking" "imlui::docking::")
     set(feature_patterns_keyhints "@keyhints@imlui@" "5imlui8keyhints" "imlui::keyhints::")
+    # Its files' module too: the font's bytes are its data.
+    set(feature_patterns_twemoji "@twemoji@imlui@" "5imlui7twemoji" "imlui::twemoji::" "imlui_feature_twemoji")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
-    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints)
+    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -491,7 +497,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
-                   imlui_audio_wav_only_tests
+                   imlui_feature_twemoji_tests imlui_audio_wav_only_tests
                    imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an

@@ -625,8 +625,10 @@ std::string linkedFeatureSources(std::string_view folder) {
     std::string text;
     for (const LinkedFeature& feature : linkedFeatures()) {
         if (!feature.packages) continue; // C++ alone (markdown): no files
-        const std::filesystem::path file = std::filesystem::path{IMLUI_SOURCE_DIR} / "imlui" / "features" /
-                                           feature.name / "resources" / folder / (std::string{feature.name} + ".lua");
+        const std::filesystem::path resources =
+            std::filesystem::path{IMLUI_SOURCE_DIR} / "imlui" / "features" / feature.name / "resources";
+        if (!std::filesystem::is_directory(resources)) continue; // files without Lua (twemoji's font)
+        const std::filesystem::path file = resources / folder / (std::string{feature.name} + ".lua");
         std::string source = readSource(file);
         EXPECT_FALSE(source.empty()) << file;
         std::erase(source, '\r');

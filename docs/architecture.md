@@ -1742,13 +1742,16 @@ the font size as well, below). Its transparent pixels take their neighbours' col
 has no dark rim, and none is pure white, which an ordinary glyph's pixels always are. That tells a color glyph's quad
 from the rest in a draw list: a disabled element's are faded to ImGui's disabled alpha at most after it drew
 (`draw::fadeColorGlyphs`, `imlui.runtime.draw_transform`), since a disabled text color without alpha (Fluent's gray)
-would leave them in full color. No exception leaves the loader's callbacks. The font library merges an **emoji font** into every text face as its last source (`setEmojiFont()`, Segoe UI
-Emoji by default), as a *deferred* source (`deferColorFont`, `makeDeferredSource`): no font data, so adding it reads
+would leave them in full color. No exception leaves the loader's callbacks. The font library merges the **emoji fonts** into every text face as its last sources, in order (`setEmojiFonts()`:
+the linked features' `LinkedFeature::emojiFont`, Twemoji with `FEATURES twemoji`, added at static initialization by
+`imlui.features.linked`, then Segoe UI Emoji), each as a *deferred* source (`deferColorFont`, `makeDeferredSource`): no font data, so adding it reads
 nothing. It is named for the source by an id, not a pointer (`DeferredColorFont::find`): a source ImGui sets up again
 after the font is gone draws only the empty glyphs below. `clearFontLibrary` stops the font being read
-(`stopReading`), as the faces still in the atlas outlive the resources it would be read through. ImGui asks a face's sources for a missing character in order; the deferred source answers only for emoji
+(`stopReading`), as the faces still in the atlas outlive the resources it would be read through. ImGui asks a face's sources for a missing character in order; a deferred source answers only for emoji
 code points (`isEmoji`), and the first such question reads the file through the library (`readFont`: the resource,
-then `checkFont`), once for all faces, which share it. The other characters never reach the file, so whether one
+then `checkFont`), once for all faces, which share it. A second emoji font is asked only for what the first lacks, so
+it is read only for such an emoji: Segoe UI Emoji behind Twemoji for Emoji 15 and later. With no emoji font one
+deferred source without a file is still added, for the empty glyphs below. The other characters never reach the file, so whether one
 shows doesn't depend on an emoji drawn before. The deferred source also answers for the variation selectors, joiners
 and tag characters (`isInvisibleJoiner`) with an empty glyph of no width, file or not; the faces and fallbacks before
 it exclude those (`ImFontConfig::GlyphExcludeRanges`), since some text fonts draw a mark for them (Roboto's zero width
@@ -1758,7 +1761,7 @@ loads, in the terminal's window and in the UI test runner's terminal frames (`He
 cost, measured in a Release build: startup and memory are the same with and without the emoji font (it isn't read);
 the first emoji takes 13 to 15 ms, most of a 60 Hz frame (reading the 13 MB file about 8 ms, `checkFont` 5 to 7 ms,
 the color tables 0.05 ms; a Debug build 55 ms) and keeps about 13 MB, the file, for the rest of the run; a later new
-emoji takes about 0.1 ms. The worst color glyph `checkFont` accepts takes about 1 ms at 64 pixels and 25 ms at 512.
+emoji takes about 0.1 ms. With Twemoji (1.47 MB) the first emoji takes 3 to 5 ms (the first in a run 5 ms) and keeps about 1 to 2 MB; an emoji Twemoji lacks still reads Segoe. The worst color glyph `checkFont` accepts takes about 1 ms at 64 pixels and 25 ms at 512.
 
 **Font validation.** ImGui parses fonts with stb_truetype, which trusts the data and aborts on what it doesn't expect.
 So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`) checks it:
@@ -2742,8 +2745,10 @@ tests with `APP` follow the app's choice even when the app makes it later.
 every Lua state's `imlui.native` (`openNative`, each a closure over the feature's and the function's index);
 `newState` runs when `registerNative` starts a state (clearing injected platforms); `shutdown` and `appIcon` from the
 Engine; `permissionBlocked` from `imlui.app.permissions`; `packages` and `mount` with the library's own files (embedded,
-`.pak` or dev folders). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs after the DSL's parts with `(ui, dsl)`
-(only for a feature with `packages`: `native.features()` also returns which; `markdown` is C++ alone),
+`.pak` or dev folders); `emojiFont`, a font in those files, goes before the system's emoji font (`setEmojiFonts()`, at
+static initialization). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs after the DSL's parts with `(ui, dsl)`
+(only for a feature with `packages`: `native.features()` also returns which; `markdown` is C++ alone; files without a
+part, as `twemoji`'s, are no error),
 and uses the DSL's extension points: `dsl.tickHooks` (run at the start of each frame) and `dsl.callbackLists` (handler
 lists that a reload clears). Its editor definitions, `imlui:/definitions/features/<name>.lua`, are written as
 `feature_<name>.lua` by `--lua-defs`, and a stale one of an unlinked feature is removed.
@@ -3161,7 +3166,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color), `schemeFromContrast(colors)` and `isDarkContrast` (high contrast) |
 | `imlui.theme.system_colors` | What the OS says about the app's look: `SystemColors` (`dark`, `palettes`, `highContrast`, `contrast`, `reducedMotion`), `ContrastColors`, `contrastColors(dark)` (imlui's own contrast themes), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
 | `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `TypeScale` (+ `TextStyleInfo`), `baseTypeScale()` (the neutral one), `useTypeScale`/`typeScale`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize` (the style's, or a `TextSizeScope`'s: a `Text`'s `size`), `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont`, `lineAdvance` (a line height), `lineOverhang` (how far letters reach outside a line), `pushMultilineFont`/`multilinePixels` (the font of a multi-line input, on its line height) |
-| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `setFaceCompanion(face, companion)` (a font merged into one face for the letters it lacks, after the theme's fallbacks; for skins), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `setEmojiFont`/`emojiFont`/`emojiFontRead` (the font merged last into every text face, read on the first emoji), `libraryFontCount`, `fontCheckCount` |
+| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `setFaceCompanion(face, companion)` (a font merged into one face for the letters it lacks, after the theme's fallbacks; for skins), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `setEmojiFonts`/`emojiFonts`/`emojiFontRead(name)` (the fonts merged last into every text face, in order, each read on the first emoji the ones before it lack), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.color_tables` | `ColorTables::read(bytes)`: a font's COLR version 0 records and first CPAL palette, every offset and count checked (an error when broken, empty when absent); `layersOf(glyph)`, `layerGlyphs()`, `color(index)`, `foregroundColor`, `maxColorLayers` |
 | `imlui.theme.color_font` | The color glyph `ImFontLoader` (`colorFontLoader(atlas)`: nullptr when the atlas has another loader than stb_truetype's), `hasColorGlyphs(bytes)`, the deferred font (`deferColorFont(read)`, `makeDeferredSource(cfg, font, atlas)`, `wasRead`), `isEmoji`, `isInvisibleJoiner`, `invisibleJoinerRanges` |
 | `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype. `fitsAtlas(w, h, size)`: the glyph boxes it accepts, which the `font` fuzz target checks bitmaps against |

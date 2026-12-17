@@ -226,17 +226,22 @@ TEST(ColorFont, TheCharacterSets) {
 
 namespace {
 
-/// Sets the emoji font for the harnesses made while it lives, and the default one back after.
+/// Sets the emoji fonts for the harnesses made while it lives, and the default ones back after.
 class EmojiFontScope {
 public:
-    explicit EmojiFontScope(std::string name) : m_previous{emojiFont()} { setEmojiFont(std::move(name)); }
-    ~EmojiFontScope() { setEmojiFont(m_previous); }
+    explicit EmojiFontScope(std::vector<std::string> names) : m_previous{emojiFonts()} {
+        setEmojiFonts(std::move(names));
+    }
+    ~EmojiFontScope() { setEmojiFonts(m_previous); }
     EmojiFontScope(const EmojiFontScope&) = delete;
     EmojiFontScope& operator=(const EmojiFontScope&) = delete;
 
 private:
-    std::string m_previous;
+    std::vector<std::string> m_previous;
 };
+
+/// The test's emoji font (ColorGlyphsTest).
+constexpr std::string_view testEmoji = "app:/fonts/emoji.ttf";
 
 constexpr float glyphPixels = 40.0f;
 
@@ -281,10 +286,10 @@ private:
     mutable std::map<std::string, int, std::less<>> m_reads;
 };
 
-/// A harness whose emoji font is the test's color font (`app:/fonts/emoji.ttf`), or none.
+/// A harness whose emoji font is the test's color font (`app:/fonts/emoji.ttf`), or the fonts given.
 class ColorGlyphsTest : public ::testing::Test {
 protected:
-    explicit ColorGlyphsTest(std::string emoji = "app:/fonts/emoji.ttf") : m_emoji{std::move(emoji)} {}
+    explicit ColorGlyphsTest(std::vector<std::string> emoji = {std::string{testEmoji}}) : m_emoji{std::move(emoji)} {}
 
     void SetUp() override {
         m_h.resources().mount("app:/fonts/", m_fonts);
@@ -303,6 +308,13 @@ protected:
         return regularFace()->GetFontBaked(glyphPixels)->FindGlyph(static_cast<ImWchar>(c));
     }
 
+    /// colorFontSpec() with colorCharacter alone: an emoji font that lacks the others.
+    static test::FontSpec onlyColorCharacter() {
+        test::FontSpec spec = test::colorFontSpec();
+        std::erase_if(spec.characters, [](const auto& c) { return c.first != test::colorCharacter; });
+        return spec;
+    }
+
     static std::shared_ptr<ReadCountingMount> fonts() {
         test::FontSpec spec = test::colorFontSpec();
         // A character Roboto has: its own glyph is drawn, never the emoji font's.
@@ -311,6 +323,7 @@ protected:
             std::make_shared<test::MemoryMount>(std::initializer_list<std::pair<const std::string, std::string>>{
                 {"emoji.ttf", test::buildFont(spec)},
                 {"color.ttf", test::buildFont(test::colorFontSpec())},
+                {"first.ttf", test::buildFont(onlyColorCharacter())},
             }));
     }
 
@@ -331,7 +344,7 @@ protected:
 
 class NoEmojiFontTest : public ColorGlyphsTest {
 protected:
-    NoEmojiFontTest() : ColorGlyphsTest{""} {}
+    NoEmojiFontTest() : ColorGlyphsTest{{}} {}
 };
 
 } // namespace
@@ -408,7 +421,7 @@ TEST_F(NoEmojiFontTest, JoinersAndVariationSelectorsDrawNothing) {
     EXPECT_EQ(wrapAt(withJoiners), "lorem\u200D ipsum\uFE0F");
     EXPECT_EQ(wrapAt(without), "lorem ipsum");
     // No emoji was asked for: no font was looked for.
-    EXPECT_FALSE(emojiFontRead());
+    EXPECT_FALSE(emojiFontRead(testEmoji));
 }
 
 TEST_F(ColorGlyphsTest, TheEmojiFontIsReadForTheFirstEmojiOnly) {
@@ -416,13 +429,13 @@ TEST_F(ColorGlyphsTest, TheEmojiFontIsReadForTheFirstEmojiOnly) {
               "");
     m_h.renderFrame("root");
     m_h.renderFrame("root");
-    EXPECT_FALSE(emojiFontRead()); // text without emoji: never read
+    EXPECT_FALSE(emojiFontRead(testEmoji)); // text without emoji: never read
     EXPECT_FALSE(glyphOf(0xA9)->Colored); // Roboto's copyright sign, not the emoji font's
-    EXPECT_FALSE(emojiFontRead());
+    EXPECT_FALSE(emojiFontRead(testEmoji));
 
     const std::size_t checks = fontCheckCount();
     const ImFontGlyph* color = glyphOf(test::colorCharacter);
-    EXPECT_TRUE(emojiFontRead());
+    EXPECT_TRUE(emojiFontRead(testEmoji));
     EXPECT_EQ(m_fonts->reads("emoji.ttf"), 1);
     EXPECT_EQ(fontCheckCount(), checks + 1);
     ASSERT_NE(color, nullptr);
@@ -553,14 +566,14 @@ TEST_F(ColorGlyphsTest, TheThemesFallbacksComeFirst) {
     const ImFontGlyph* glyph = glyphOf(test::colorCharacter);
     EXPECT_TRUE(glyph->Visible);
     EXPECT_FALSE(glyph->Colored);
-    EXPECT_FALSE(emojiFontRead());
+    EXPECT_FALSE(emojiFontRead(testEmoji));
 }
 
 namespace {
 
 class MissingEmojiFontTest : public ColorGlyphsTest {
 protected:
-    MissingEmojiFontTest() : ColorGlyphsTest{"system:/fonts/no-such-emoji.ttf"} {}
+    MissingEmojiFontTest() : ColorGlyphsTest{{"system:/fonts/no-such-emoji.ttf"}} {}
 };
 
 } // namespace
@@ -572,7 +585,7 @@ TEST_F(MissingEmojiFontTest, NoEmojiFontMeansMissingGlyphs) {
     ::testing::internal::CaptureStderr();
     const ImFontGlyph* glyph = glyphOf(test::colorCharacter);
     EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
-    EXPECT_TRUE(emojiFontRead());
+    EXPECT_TRUE(emojiFontRead("system:/fonts/no-such-emoji.ttf"));
     EXPECT_EQ(glyph, &baked->Glyphs[baked->FallbackGlyphIndex]);
     EXPECT_EQ(glyphOf(0xFE0F)->AdvanceX, 0.0f);
 }
@@ -581,7 +594,7 @@ namespace {
 
 class MissingAppEmojiFontTest : public ColorGlyphsTest {
 protected:
-    MissingAppEmojiFontTest() : ColorGlyphsTest{"app:/fonts/no-such-emoji.ttf"} {}
+    MissingAppEmojiFontTest() : ColorGlyphsTest{{"app:/fonts/no-such-emoji.ttf"}} {}
 };
 
 } // namespace
@@ -597,9 +610,41 @@ TEST_F(MissingAppEmojiFontTest, AMissingFontTheAppNamesIsLogged) {
     EXPECT_EQ(printed.find("emoji font"), printed.rfind("emoji font")) << printed;
 }
 
-// setEmojiFont() applies from the next resetFontLibrary(): the fonts loaded before read the one named then.
+// setEmojiFonts() applies from the next resetFontLibrary(): the fonts loaded before read the ones named then.
 TEST_F(ColorGlyphsTest, TheEmojiFontNamedLaterIsReadAfterTheNextReset) {
-    setEmojiFont("app:/fonts/no-such-emoji.ttf");
+    setEmojiFonts({"app:/fonts/no-such-emoji.ttf"});
     EXPECT_TRUE(glyphOf(test::colorCharacter)->Colored);
     EXPECT_EQ(m_fonts->reads("emoji.ttf"), 1);
+}
+
+namespace {
+
+/// Two emoji fonts: first.ttf has colorCharacter alone, emoji.ttf (after it) all of colorFontSpec()'s.
+class TwoEmojiFontsTest : public ColorGlyphsTest {
+protected:
+    TwoEmojiFontsTest() : ColorGlyphsTest{{"app:/fonts/first.ttf", std::string{testEmoji}}} {}
+};
+
+} // namespace
+
+// An emoji comes from the first font that has it; each font is read when it is first asked for one, so the second only
+// for an emoji the first lacks.
+TEST_F(TwoEmojiFontsTest, EachIsReadOnlyForWhatTheOnesBeforeItLack) {
+    ASSERT_EQ(m_h.run("root = Column { Text { text = 'Hello \\u{FE0F}' } }"), "");
+    m_h.renderFrame("root");
+    EXPECT_FALSE(emojiFontRead("app:/fonts/first.ttf"));
+    EXPECT_FALSE(emojiFontRead(testEmoji));
+
+    EXPECT_TRUE(glyphOf(test::colorCharacter)->Colored);
+    EXPECT_TRUE(emojiFontRead("app:/fonts/first.ttf"));
+    EXPECT_FALSE(emojiFontRead(testEmoji));
+    EXPECT_EQ(m_fonts->reads("first.ttf"), 1);
+    EXPECT_EQ(m_fonts->reads("emoji.ttf"), 0);
+
+    // One the first lacks: from the second, which is read now, once.
+    EXPECT_TRUE(glyphOf(test::mixedCharacter)->Colored);
+    EXPECT_TRUE(mediumFace()->GetFontBaked(glyphPixels)->FindGlyph(static_cast<ImWchar>(test::mixedCharacter))->Colored);
+    EXPECT_TRUE(emojiFontRead(testEmoji));
+    EXPECT_EQ(m_fonts->reads("emoji.ttf"), 1);
+    EXPECT_EQ(m_fonts->reads("first.ttf"), 1);
 }

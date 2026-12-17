@@ -76,9 +76,11 @@ Follow-ups not scheduled yet:
   joiner sequences, flags, skin tones, keycaps) show as their parts, and a variation selector doesn't choose between a
   character's text and emoji look: both need text shaping. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji
   fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
-  (Apple Color Emoji is sbix) and the web have none, so an app there names a COLR version 0 font in `fallback`. The
-  first emoji on Windows reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see
-  [Architecture](architecture.md#resources)); a background read would hide that pause.
+  (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
+  whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
+  first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see
+  [Architecture](architecture.md#resources)); a background read would hide that pause. The size budget
+  (`tests/size/`) has no probe for `twemoji` yet.
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the

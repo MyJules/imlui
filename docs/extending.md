@@ -2838,8 +2838,9 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES sensors) # li
 Its defaults are the targets `imlui_feature_<name>_core` (the modules) and `imlui_feature_<name>` (what a program
 links; a feature with no `*.cpp` and no files, like `markdown`, has the second alone, holding the modules), the entry module `<name>.feature` and the entry `::<name>::linkedFeature` (imlui's own:
 `imlui.features.<name>.linked`, `imlui::<name>::linkedFeature`); `MODULE` and `ENTRY` name others, and
-`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS] [BACKEND [SKIN <skin>]])` declares one
-built some other way. The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
+`imlui_add_feature(<name> TARGET <target> MODULE <module> ENTRY <expression> [DEPENDS ...] [NAMES ...] [CONTROLS] [BACKEND [SKIN <skin>]] [ONLY_IN <backend>...])` declares one
+built some other way. `ONLY_IN gui` says the feature does something only in those backends: a program shown in none of
+them that names it is a configure error (imlui's `twemoji`, a font a terminal doesn't draw with). The files are embedded as `imlui.embedded.imlui_feature_<name>` (or packed into
 `imlui_feature_<name>.pak`).
 
 A feature declared with `BACKEND` is what an app is shown in: its entry is a `platform::Backend`,
@@ -2860,6 +2861,7 @@ every field of a designated initializer):
 | `appIcon(png)` | when the window's icon is known (empty: none) |
 | `permissionBlocked(name) -> bool` | from `permission(name)` on the desktop: the feature knows the OS blocks it |
 | `packages()`, `mount(resources)` | with the library's own files: `imlui::embedded::imlui_feature_<name>::packages()` and `mount(resources)` |
+| `emojiFont` | not called: a color emoji font in its files (a full resource name), which every text face draws emoji from before the system's; the features' come first in their order (`setEmojiFonts()`). imlui's `twemoji` is one: `.emojiFont = "imlui:/fonts/Twemoji.Mozilla.ttf"` |
 
 ```cpp
 // features/sensors/sensors_feature.cppm (module sensors.feature)
@@ -2886,7 +2888,13 @@ of every frame, e.g. to deliver events) and `dsl.callbackLists` (handler lists, 
 definitions are `resources/definitions/features/<name>.lua` (`---@meta`), which `--lua-defs` writes as
 `feature_<name>.lua`. Its `NAMES` give programs of the same build without the feature the "isn't linked" error for
 those functions, an app's features as imlui's. A feature that is C++ alone (imlui's `markdown`) has no
-`resources.lua` and leaves `packages` and `mount` null: no Lua part runs for it.
+`resources.lua` and leaves `packages` and `mount` null: no Lua part runs for it. Nor for one whose files hold no part
+(imlui's `twemoji`: a font and its license).
+
+**An emoji font of your own** is a feature too: a COLR version 0 font and its license in its `resources.lua` (at
+`app:/fonts/`, say), and the font's name in its entry's `emojiFont`. A program that names it draws emoji from it before
+Twemoji (when it names both, in its `FEATURES` order) and the system's font, each read only for an emoji the fonts
+before it lack. `src/imlui/features/twemoji/` is the whole of one: four short files.
 
 **A core hook.** A feature that changes what a core element does instead of adding one (imlui's `markdown`: a
 `Text`'s `format = "markdown"`) sets a hook the core declares, from its `registerTypes`; the core checks the hook and,

@@ -46,6 +46,8 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #   error_backend_unknown     BACKENDS with a name that isn't a backend
 #   error_backend_in_features FEATURES with a backend's name
 #   error_option_without_feature  an option chosen for a program that doesn't link the feature
+#   error_feature_only_in a feature declared ONLY_IN gui (twemoji) named by an app shown only in tui; one shown in gui
+#                         and tui takes it
 set(CMAKE_CXX_STANDARD 23)
 set(IMLUI_CMAKE_SKINS_CASE "" CACHE STRING "The case to configure")
 set(IMLUI_SOURCE_DIR "" CACHE PATH "imlui's source folder")
@@ -350,6 +352,11 @@ elseif(case STREQUAL "error_backend_unknown")
     imlui_add_app(app ${main} BACKENDS browser SKINS alpha)
 elseif(case STREQUAL "error_backend_in_features")
     imlui_add_app(app ${main} BACKENDS gui SKINS alpha FEATURES tui)
+elseif(case STREQUAL "error_feature_only_in")
+    add_library(feature_emoji INTERFACE)
+    imlui_add_feature(emoji TARGET feature_emoji MODULE emoji.feature ENTRY ::emoji::linkedFeature ONLY_IN gui)
+    imlui_add_app(both ${main} BACKENDS gui tui SKINS alpha FEATURES emoji)
+    imlui_add_app(app ${main} BACKENDS tui SKINS alpha FEATURES emoji)
 elseif(case STREQUAL "features_listed" OR case STREQUAL "error_feature_typo")
     add_library(feature_charts INTERFACE)
     imlui_add_feature(charts TARGET feature_charts MODULE charts.feature ENTRY ::charts::linkedFeature

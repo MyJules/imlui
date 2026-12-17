@@ -8,6 +8,7 @@ import std;
 import imlui.platform.window;
 import imlui.resources;
 import imlui.resources.package;
+import imlui.theme.font_library;
 import imlui.theme.theme;
 import imlui.types.registry;
 
@@ -108,6 +109,19 @@ namespace {
 [[maybe_unused]] const bool featureTokensRegistered = [] {
     for (const LinkedFeature& f : linkedFeatures())
         if (f.tokens) registerFeatureTokens(f.name, f.tokens(), f.tokenValues);
+    return true;
+}();
+
+/// The linked features' emoji fonts, before the system's (setEmojiFonts()): at static initialization too, so every
+/// harness's first resetFontLibrary() has them.
+[[maybe_unused]] const bool featureEmojiFontsRegistered = [] {
+    std::vector<std::string> fonts;
+    for (const LinkedFeature& f : linkedFeatures())
+        if (!f.emojiFont.empty()) fonts.emplace_back(f.emojiFont);
+    if (fonts.empty()) return true;
+    for (const std::string& f : emojiFonts())
+        fonts.push_back(f);
+    setEmojiFonts(std::move(fonts));
     return true;
 }();
 

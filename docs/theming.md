@@ -1128,7 +1128,14 @@ theme {
   merged in last, after `fallback` and the design's own extra fonts, so a character a text font has (digits, `©`,
   arrows) keeps its text look. The file (13 MB) is read the first time a text needs an emoji, once for every face, so
   an app that shows none never reads it; that first emoji takes the read and a check of the file (see
-  [Architecture](architecture.md#resources) for the cost). Fading, `opacity` and disabled text apply to an emoji as to
+  [Architecture](architecture.md#resources) for the cost).
+- **The same emoji everywhere: `FEATURES twemoji`.** An app that names the [`twemoji` feature](features.md#twemoji)
+  carries Twemoji, a color emoji font (1.47 MB), and draws its emoji with it on every platform, Windows included, so
+  they look the same on Windows, Android, Linux, macOS and the web. An emoji Twemoji lacks (it has Emoji 14, so
+  🩷 U+1FA77 and later ones are missing) comes from the system's emoji font where there is one (Segoe UI Emoji on
+  Windows). Each file is read only when first needed: Twemoji on the first emoji, the system's only for an emoji
+  Twemoji lacks. The theme's fonts and `fallback` still come first. UI tests run with system fonts off, so with the
+  feature an app's emoji draw the same in its tests on every machine. Fading, `opacity` and disabled text apply to an emoji as to
   text, and a disabled control's emoji is faded in every design; its colors don't follow the text color. A symbol
   that has an emoji form but is usually text (`▶` U+25B6, `☺` U+263A, `✔` U+2714) comes from the emoji font too when the
   theme's fonts lack it, and may then be in color. Variation selectors (U+FE0E, U+FE0F) and zero width joiners draw
@@ -1142,7 +1149,8 @@ theme {
   sequences, flags (two regional indicator letters), skin tones (the tone after the emoji), keycaps. That needs text
   shaping, which imlui doesn't do. Neither do a variation selector's choice between a text and an emoji look, COLR
   version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an emoji font by default: on
-  Android, Linux, macOS and the web an app that wants emoji names a COLR version 0 font in `fallback`.
+  Android, Linux, macOS and the web an app that wants emoji names `FEATURES twemoji`, or a COLR version 0 font of its
+  own in `fallback`.
 - **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
   once.
 - **Reuse and hot reload.** Each fallback file is read once per set applied, for all its faces. Each face (with its

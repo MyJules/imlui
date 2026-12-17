@@ -31,6 +31,12 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     EXPECT_EQ(resolveLook("table", "fluent").source, LookSource::Neutral);
     EXPECT_EQ(linkedFeature("keyhints"), nullptr);
     EXPECT_EQ(resolveLook("keyhints", "material").source, LookSource::Neutral);
+    // No Twemoji: the system's emoji font alone, and none of the font's files.
+    EXPECT_EQ(linkedFeature("twemoji"), nullptr);
+    EXPECT_EQ(emojiFonts(), std::vector<std::string>{"system:/fonts/seguiemj.ttf"});
+    imlui::testing::HeadlessFrame h;
+    EXPECT_FALSE(h.resources().exists("imlui:/fonts/Twemoji.Mozilla.ttf"));
+    EXPECT_FALSE(h.resources().exists("imlui:/fonts/LICENSE-Twemoji.txt"));
 }
 
 // Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,

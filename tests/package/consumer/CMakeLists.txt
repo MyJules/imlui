@@ -101,10 +101,11 @@ endif()
 # others raise; `notifications` is the notifications feature's, so FEATURES names it (the installed feature, with its
 # permission and Lua names as imluiAddons.cmake declares them). `audio` with AUDIO_FORMATS wav: the program's generated
 # formats unit against the installed feature's module. `filedialogs`: with its part for gui, the system's dialogs.
+# `twemoji`: the emoji font, a file of the feature's own (embedded, or its .pak).
 # PWA and BACKGROUND only matter in a web build.
 imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png
               BACKENDS gui SKINS material fluent
-              FEATURES notifications audio filedialogs AUDIO_FORMATS wav PERMISSIONS camera notifications PWA
+              FEATURES notifications audio filedialogs twemoji AUDIO_FORMATS wav PERMISSIONS camera notifications PWA
               BACKGROUND "#101418")
 if(IMLUI_CONSUMER_OWN_DEPS)
     target_link_libraries(consumer PRIVATE SDL3::SDL3 spdlog::spdlog) # one SDL in the executable: the app's

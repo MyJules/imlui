@@ -116,13 +116,15 @@ ui.native = native
 -- state (a hot reload makes a new one) runs them anew.
 local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex, publicUi = publicUi }
 
-local function runModule(module)
+-- `optional`: a module that isn't there is no error.
+local function runModule(module, optional)
     local tried = {}
     for _, searcher in ipairs(package.searchers) do
         local loader, data = searcher(module)
         if type(loader) == "function" then return loader(ui, dsl, data) end
         if type(loader) == "string" then tried[#tried + 1] = loader end
     end
+    if optional then return end
     error(("module '%s' not found:%s"):format(module, table.concat(tried)), 2)
 end
 
@@ -144,14 +146,13 @@ runPart("language")
 -------------------------------------------------------------------------------
 --  The features the program links (imlui_add_app's FEATURES; native.features(), absent from a stand-in `imlui.native`:
 -- none), each with files with its part, imlui:/imlui/_features/<name>.lua, run like the core's parts (with ui and dsl,
--- after them, in the build's order) to add its functions to ui; a feature without files (C++ alone) has none. What the
--- parts share for them: dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and
--- the
--- record functions.
+-- after them, in the build's order) to add its functions to ui; a feature without files (C++ alone), or whose files
+-- hold no part (twemoji's are a font and its license), has none. What the parts share for them: dsl.tickHooks (run by
+-- ui.__tick each frame), dsl.callbackLists (counted by ui.__memory), and the record functions.
 local linkedFeatures, featureParts = {}, {}
 if native.features then linkedFeatures, featureParts = native.features() end
 for _, name in ipairs(linkedFeatures) do
-    if featureParts[name] then runModule("imlui._features." .. name) end
+    if featureParts[name] then runModule("imlui._features." .. name, true) end
 end
 
 --- features() -> { name, ... }: the optional features this program links, in its build's order (a new table each call).

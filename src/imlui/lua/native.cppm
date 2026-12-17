@@ -969,8 +969,8 @@ constexpr NativeFn nativeFns[] = {
          return 1;
      }},
     // features() -> { name, ... }, { [name] = true }: the optional features this program links (imlui_add_app's
-    // FEATURES, imlui.features.linked), in its build's order, and those with files (a Lua part). The DSL runs each one's
-    // part and passes the list on as features().
+    // FEATURES, imlui.features.linked), in its build's order, and those with files (a Lua part, if they hold one). The
+    // DSL runs each one's part and passes the list on as features().
     {"features",
      [](lua::State* state) -> int {
          const std::span<const LinkedFeature> features = linkedFeatures();

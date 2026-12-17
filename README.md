@@ -119,4 +119,5 @@ ctest --preset clang-debug
 ## License
 
 [MIT](LICENSE). The vendored dependencies in `external/` keep their own licenses (MIT, zlib, BSD, Apache-2.0,
-SIL OFL 1.1), and an install puts all of them in `share/imlui/licenses/`.
+SIL OFL 1.1), and an install puts all of them in `share/imlui/licenses/`. The optional Twemoji emoji font
+(`FEATURES twemoji`) is CC BY 4.0: an app that ships it credits it ([twemoji](docs/features.md#twemoji)).
