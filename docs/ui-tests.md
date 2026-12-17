@@ -36,7 +36,11 @@ ImGui's (see [Development](development.md#building-and-testing) for the tests th
 For every test the runner:
 
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
-   temporary folder, removed afterwards;
+   temporary folder, removed afterwards. The folder is empty when the app loads, so each test sees the app's first
+   run: its [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s have their defaults. What one saved can be
+   read with `ui.storage.read("settings.lua")` after `t:wait(1100)` (a change is saved 1 second after the last one)
+   or after `native.injectLifecycle("background")` and `t:frames(1)`. `ApplicationWindow { persist = true }` does
+   nothing: the harness has no window;
 2. mounts the app's files and the test files (in a packed build their own archives next to the executable, the
    `ResourcePackage::archive` of each package, and no other `.pak` there: another test program's archives are not
    mounted);

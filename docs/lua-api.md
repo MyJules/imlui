@@ -429,6 +429,55 @@ ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on ever
 - **`EngineConfig::keepState = false`** turns it off for the whole app, with the `state {}` values. A shipped build
   never reloads, so it never applies there.
 
+### `savedState(file, defaults) -> proxy`
+
+A `state` whose values are kept between runs, in the file `file` of the app's [storage](#storage). Everything a
+`state` does works on it: `bind`, `watch`, function props, `raw`, `pairs`.
+
+```lua
+ui.app { org = "MyCompany", app = "MyApp" }
+local settings = savedState("settings.lua", { dark = false, size = 14, tabs = { "home" } })
+...
+Switch { checked = bind(settings, "dark") }
+```
+
+- **Loading.** The values in the file replace the defaults. Without a file, the defaults. A value whose type isn't
+  its default's is the default, with a warning in the log; an integer and a float are both numbers (`14` and
+  `14.5`). A key the file has and `defaults` doesn't is kept, in the state and in the file, so an older version of the
+  app run after a newer one doesn't lose the newer one's settings. To drop a key, set it to `nil`.
+- **The file** is a Lua table of literals, one key a line:
+
+  ```lua
+  {
+      dark = false,
+      size = 14,
+      tabs = { "home" },
+  }
+  ```
+
+  It is read without running any code: only tables, strings, numbers, booleans and `nil`, nested at most 32 deep,
+  `--` comments allowed. A file an app wrote by hand in this form (`{ dark = true, size = 16 }`) loads as it is.
+  Values that aren't plain data (a function, a table with a metatable or a cycle, `math.huge`) aren't saved; the log
+  says so once per key.
+- **A malformed file** (or one that holds no table) is copied to `<file>.broken` (`settings.lua.broken`), and the
+  state starts from the defaults, with a warning. A file that exists but can't be read leaves the defaults, a warning,
+  and no saves in this run, so the file isn't replaced.
+- **Saving.** A change is saved 1 second after the last change (a slider that is dragged is saved once it stops), and
+  at most 5 seconds after the first change not saved yet. A pending change is also saved when the app quits (after the
+  [`onQuit`](#onquitfn---stop) callbacks), when it goes to the [background](#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop)
+  (after the `onBackground` callbacks) and before a hot reload. Nothing is written when the text it would write is
+  the same as the file's: setting a value it has, or changing one and back, writes nothing. Writes are
+  [atomic](#storage). A write that fails is logged, the app goes on, and the next change tries again.
+- **Only top-level writes start the delay**, as only they call watchers: `table.insert(settings.tabs, x)` is saved at
+  quit, in the background, or with the next write of a key. Write a new table (`settings.tabs = newTabs`) to have it
+  saved at once.
+- **Waiting doesn't render.** The delay is a timer: an idle app renders one frame when it comes due, and none before.
+- **The same file twice** in one Lua state gives the same state. The second call's `defaults` are ignored.
+- **Hot reload.** It keeps its values as a [`state`](#state-across-a-hot-reload) does (matched by its file within the
+  script that makes it). Before the reload, a change still waiting is saved, so a fresh reload reads it from the file.
+- **Errors.** A `file` that [storage](#storage) refuses, no app named yet, or `defaults` that aren't a plain table
+  (a `state` isn't) raise an error at the caller's line.
+
 ### `watch(state, key, fn) -> stop`
 
 Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Raises an error at the call when
@@ -592,12 +641,14 @@ the script names the app, imlui finds the folder.
 | `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |
 | `ui.storage.folder()` | The folder as an OS path, to show the user (where a file went), or `nil` and a message. |
 
+For settings, [`savedState`](#savedstatefile-defaults---proxy) reads a file into a state and saves it when it
+changes, and [`ApplicationWindow { persist = true }`](elements.md#applicationwindow) remembers the window. Files of
+the app's own go through these functions:
+
 ```lua
-local saved = ui.storage.read("settings.lua")
-local chunk = saved and load("return " .. saved, "settings", "t", {}) -- data only: no globals
-local settings = chunk and chunk() or { dark = false }
+local recent = ui.storage.read("recent.txt") or ""
 ...
-ui.storage.write("settings.lua", ("{ dark = %s }"):format(settings.dark))
+ui.storage.write("recent.txt", recent .. path .. "\n")
 ```
 
 **Names** are plain file names in that folder: `"settings.lua"`, `"recent.json"`, `"layout v2.lua"`. No folders and
@@ -623,12 +674,16 @@ one load (`ui.app` twice, or `ui.app` and the window) must give the same names, 
 one (`ApplicationWindow { app = "B" } doesn't match the app already named { app = "A" } (by ui.app)`). Each load (a hot
 reload too, and a failed one leaves the running script's) starts with no app named.
 
+**imlui's own files** in the folder start with `imlui-`: `imlui-window.lua` (`ApplicationWindow { persist = true }`).
+Don't give an app's files such names.
+
 **Tests and CI.** The environment variable `IMLUI_STORAGE_DIR=<dir>` (`EngineConfig::storageDir`) puts the files in
 `<dir>` instead, whatever `org` and `app` say (`app` is still required): a test runs with fresh, throwaway storage,
 and never touches the user's.
 
 The native side is `require "imlui.storage"` (`setApp`, `problem`, `read`, `write`, `remove`, `exists`, `list`,
-`folder`), which the prelude wraps; scripts use `ui.storage`.
+`folder`, and `decode`, `maxDepth`: the reader of `savedState`'s files), which the prelude wraps; scripts use
+`ui.storage`.
 
 ## Dynamic children
 
@@ -1612,12 +1667,15 @@ the session. It runs after the last frame, with the window and the Lua state sti
 and save what it wants kept:
 
 ```lua
+local doc = state { text = "" }
 onQuit(function()
-    local w, h = windowNormalSize()
-    ui.storage.write("window.lua", ("{ width = %d, height = %d, maximized = %s, zoom = %.4g }")
-        :format(w, h, tostring(windowMaximized()), zoom()))
+    ui.storage.write("draft.txt", doc.text)
 end)
 ```
+
+A [`savedState`](#savedstatefile-defaults---proxy) saves itself after these callbacks, with what they changed, and
+[`ApplicationWindow { persist = true }`](elements.md#applicationwindow) saves the window's size, maximized, fullscreen
+and zoom: neither needs an `onQuit`.
 
 The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
 on a hot reload (the app goes on), and not when the process is killed or crashes. On a phone, save in
@@ -1667,7 +1725,7 @@ A phone's OS runs an app through a lifecycle a desktop doesn't have. These call 
 
 | Function | When |
 |---|---|
-| `onBackground(fn)` | The app left the screen (the home button, another app in front, the screen turned off). **Android may kill a backgrounded app without any quit event**, so `onQuit` may never run: save what must survive here. It runs at once, before the OS gets to block or kill the app; `ui.storage` writes are synchronous, so what it writes is on the disk when it returns. Then imlui saves what it held back itself (a `DockSpace`'s [arrangement](elements.md#saving-the-arrangement)). From then on no frame is rendered, whatever asks for one: timers, `onFrame` and animations wait. |
+| `onBackground(fn)` | The app left the screen (the home button, another app in front, the screen turned off). **Android may kill a backgrounded app without any quit event**, so `onQuit` may never run: save what must survive here. It runs at once, before the OS gets to block or kill the app; `ui.storage` writes are synchronous, so what it writes is on the disk when it returns. Then imlui saves what it held back itself (the [`savedState`](#savedstatefile-defaults---proxy)s, a `DockSpace`'s [arrangement](elements.md#saving-the-arrangement), the window of `ApplicationWindow { persist = true }`). From then on no frame is rendered, whatever asks for one: timers, `onFrame` and animations wait. |
 | `onForeground(fn)` | The app is back on the screen; a frame follows (the whole UI laid out again: the screen may have rotated meanwhile). Timers that came due meanwhile fire on it. |
 | `onLowMemory(fn)` | The OS is short of memory (it may kill the app next). Drop what the app can rebuild: caches of its own, data it can load again. imlui then trims its own caches (the [layout cache](architecture.md#layout), images not on screen, ...), compacts the font atlas and runs a full Lua collection, and logs what that freed. |
 

@@ -439,7 +439,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.no_tick.opengl`,
-`smoke.maximized`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
+`smoke.maximized`, `smoke.persist`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
@@ -724,6 +724,13 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a load that
   fails puts back the title, zoom, window size, culling, date locale and theme it set.
+- `saved_state_test.cpp` covers `savedState`: the defaults without a file, a hand-written file, values of another
+  type, keys the defaults lack, a malformed file set aside, the save after the delay on the simulated clock, quit,
+  the background and a hot reload (fresh or not), nothing written without a change, a failed write tried again, and
+  the literals it writes read back. `window_memory_test.cpp` covers `ApplicationWindow { persist }`'s file and saves
+  (`imlui.app.window_memory`): which saved sizes make sense, the zoom clamped, a save only after the window settled or
+  at quit, none without a change. The Engine's part (the saved size applied before the window shows, the file left
+  alone when nothing changed) is `smoke.persist` (label `gl`).
 - `renderer_info_test.cpp` covers `native.renderer()` / `renderer()` over a `NativeHooks::renderer` that stands in
   for the window: desktop OpenGL, OpenGL ES after Vulkan fell back, SDL_GPU by its driver's name (also one imlui has no
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The

@@ -511,6 +511,21 @@ How it works:
 - To reuse a piece of UI, put it in its own file next to the script and `require` it. See
   [components](lua-api.md#components-and-require).
 
+To keep the user's choices between runs, name the app (its [storage](lua-api.md#storage) folder) and make the
+state a [`savedState`](lua-api.md#savedstatefile-defaults---proxy): it starts from the file the last run saved and
+saves itself when it changes. `persist = true` reopens the window at the size, zoom and maximized state it was
+left in:
+
+```lua
+ui.app { app = "Hello" }
+local s = savedState("settings.lua", { name = "", clicks = 0 })
+...
+return ApplicationWindow {
+    title = "Hello", width = 480, height = 320, persist = true,
+    ...
+}
+```
+
 Next: [Elements](elements.md) for all props, and [Theming](theming.md) for colors and typography.
 
 ## Building imlui on its own
@@ -1053,8 +1068,9 @@ addEventListener('activate', (event) => event.waitUntil(registration.unregister(
 What works differently:
 
 - **Storage**: `ui.storage` keeps its files in the browser (IndexedDB), for this site and this user. A write reaches it a
-  moment later, so one made as the page closes may be lost. In a private window the files last as long as the page.
-  A file the browser can't store is a warning in its console.
+  moment later, so one made as the page closes may be lost. A [`savedState`](lua-api.md#savedstatefile-defaults---proxy)
+  saves a second after a change, so it doesn't wait for the page to close. In a private window the files last as long
+  as the page. A file the browser can't store is a warning in its console.
 - **Graphics**: a browser may take them from a page (a GPU reset, too many pages with WebGL). The app draws again once it
   gets them back; after three seconds without them the page asks the user to reload it.
 - **Clipboard**: copying works as elsewhere (on `https` and `localhost`). A page can't read the system's clipboard when
