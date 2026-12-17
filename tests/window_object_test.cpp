@@ -98,6 +98,14 @@ TEST_F(WindowObjectTest, ReadsTheWindow) {
     check("window.normalWidth == 1000 and window.normalHeight == 700");
 }
 
+// A script that writes one of them as it loads, before the window opens: the other stays as the window has it.
+TEST_F(WindowObjectTest, OneSideWrittenBeforeTheFirstFrame) {
+    run("root = Column {}; window.width = 400");
+    check("window.width == 400");
+    frames();
+    check("window.width == 400 and window.height == 600");
+}
+
 // What you write is what you then read, in the same units: the layout's dp at the zoom the window has. The display
 // takes the size from the next frame on; a width and a height written one after the other are one resize.
 TEST_F(WindowObjectTest, WritingTheSizeResizesTheDisplay) {

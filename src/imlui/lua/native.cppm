@@ -72,9 +72,9 @@ struct NativeHooks {
     std::function<float()> zoom;        ///< current or pending zoom (the `window` object's, imlui.lua.window_object)
     std::function<void(float)> setZoom; ///< schedules a zoom change for the next frame
     /// Resizes the native window to w x h dp, the layout's (pixels / dpiScale(), at the zoom it will have), after the
-    /// current frame.
+    /// current frame. 0: that one stays as it is.
     std::function<void(float, float)> setWindowSize;
-    /// The size setWindowSize asked for that the host hasn't applied yet, in its dp; nullopt: none.
+    /// The size setWindowSize asked for that the host hasn't applied yet, in its dp (0: not asked for); nullopt: none.
     std::function<std::optional<std::pair<float, float>>()> pendingWindowSize;
     /// native.injectLifecycle(event, seconds): simulates the OS's lifecycle event named `event` ("background",
     /// "foreground", "lowMemory", "terminating") after `seconds` (0: as soon as the current Lua call is over), for UI

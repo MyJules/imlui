@@ -100,6 +100,7 @@ TEST_F(HostSettingsTest, WindowSizeWritesCombine) {
     const std::optional<std::pair<float, float>> size = m_settings.takePendingWindowSize();
     ASSERT_TRUE(size);
     EXPECT_FLOAT_EQ(size->first, 100000.0f);
+    EXPECT_EQ(size->second, 0.0f); // not written: the host keeps it
 }
 
 TEST_F(HostSettingsTest, FailedLoadLeavesTheSettingsAsTheyWere) {

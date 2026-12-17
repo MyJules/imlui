@@ -67,7 +67,9 @@ private:
         int normalWidth = 0;
         int normalHeight = 0;
     };
-    /// The size the host is to give the window (dp): what was written since it last took it, else the current one.
+    /// What was written since the host last took it (dp), 0 for what wasn't.
+    [[nodiscard]] std::pair<float, float> pendingSize() const;
+    /// The size the host is to give the window (dp): what was written, else the current one (0 before the window opens).
     [[nodiscard]] std::pair<float, float> size() const;
     void resize(float width, float height);
     /// The normal size (WindowState), or without a host the current size at 100 % zoom.
@@ -88,6 +90,8 @@ namespace {
 /// The largest window width or height, in dp: bigger than any screen and far from overflowing an int in pixels.
 constexpr float maxWindowExtent = 100000.0f;
 
+bool isExtent(float v) { return std::isfinite(v) && v > 0.0f; }
+
 } // namespace
 
 WindowObject::WindowObject(NativeHooks& hooks) : m_hooks{hooks} {}
@@ -97,7 +101,7 @@ void WindowObject::declare(TypeBuilder<WindowObject>& type) {
              "the current frame; until then the property reads what was written.")
         .property("width", &WindowObject::width, &WindowObject::setWidth, 0.0f)
         .doc("The window's width in dp, as the layout measures it (pixels / `dpiScale()`, so zooming in makes it "
-             "smaller). Writing resizes the window after the frame (a value that isn't a finite positive number is "
+             "smaller); 0 while the script first loads, before the window opens. Writing resizes the window after the frame (a value that isn't a finite positive number is "
              "ignored, one above 100000 is clamped to it).")
         .property("height", &WindowObject::height, &WindowObject::setHeight, 0.0f)
         .doc("The window's height in dp, like `width`.")
@@ -149,23 +153,31 @@ void WindowObject::frameBegan() {
     if (now.normalHeight != before->normalHeight) notifyBeforeRender("normalHeight");
 }
 
+std::pair<float, float> WindowObject::pendingSize() const {
+    const std::optional<std::pair<float, float>> pending =
+        m_hooks.pendingWindowSize ? m_hooks.pendingWindowSize() : std::nullopt;
+    return pending.value_or(std::pair{0.0f, 0.0f});
+}
+
 std::pair<float, float> WindowObject::size() const {
-    if (m_hooks.pendingWindowSize)
-        if (const std::optional<std::pair<float, float>> pending = m_hooks.pendingWindowSize()) return *pending;
-    const ImVec2 dp = windowSizeDp();
-    return {dp.x, dp.y};
+    const auto [width, height] = pendingSize();
+    const ImVec2 dp = windowSizeDp(); // negative before ImGui's first frame
+    return {width > 0.0f ? width : std::max(dp.x, 0.0f), height > 0.0f ? height : std::max(dp.y, 0.0f)};
 }
 
 void WindowObject::resize(float width, float height) {
-    if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0f || height <= 0.0f) return;
     if (m_hooks.setWindowSize)
         m_hooks.setWindowSize(std::min(width, maxWindowExtent), std::min(height, maxWindowExtent));
 }
 
 float WindowObject::width() const { return size().first; }
-void WindowObject::setWidth(float width) { resize(width, size().second); }
+void WindowObject::setWidth(float width) {
+    if (isExtent(width)) resize(width, pendingSize().second);
+}
 float WindowObject::height() const { return size().second; }
-void WindowObject::setHeight(float height) { resize(size().first, height); }
+void WindowObject::setHeight(float height) {
+    if (isExtent(height)) resize(pendingSize().first, height);
+}
 
 float WindowObject::zoom() const { return m_hooks.zoom ? m_hooks.zoom() : imlui::zoom(); }
 

@@ -411,7 +411,7 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
     m_hooks.setWindowSize = [this](float w, float h) {
         m_pendingWindowSize = std::pair{w, h};
         const float scale = dpiScale();
-        setSize(w * scale, h * scale);
+        setSize(w > 0.0f ? w * scale : m_options.width, h > 0.0f ? h * scale : m_options.height); // 0: not written
     };
     m_hooks.pendingWindowSize = [this] { return m_pendingWindowSize; };
     // native.injectLifecycle: the app's part of the event (imlui.app.lifecycle, as the Engine does it) before the next

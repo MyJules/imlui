@@ -1152,9 +1152,11 @@ void Engine::applyPendingWindowSize() {
     if (!size) return;
     // The layout's dp at the zoom the next frame has: dp at 100 % (scaled by the monitor content scale, like the root
     // window's width/height) times that zoom.
+    // What wasn't written (0) stays as the window has it.
     const float z = m_settings.zoom();
-    m_window->setScaledSize(static_cast<int>(std::lround(size->first * z)),
-                            static_cast<int>(std::lround(size->second * z)));
+    const auto [width, height] = m_window->scaledSize();
+    m_window->setScaledSize(size->first > 0.0f ? static_cast<int>(std::lround(size->first * z)) : width,
+                            size->second > 0.0f ? static_cast<int>(std::lround(size->second * z)) : height);
     m_window->keepInWorkArea(); // a "phone preview" toggle must not push the window off-screen
     requestFramesFor(settleSeconds);
 }

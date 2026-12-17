@@ -920,7 +920,7 @@ its properties like a table's fields, and call its methods with `:`.
 
 | Property | Description |
 |---|---|
-| `width`, `height` | The window's size in dp, as the layout measures it: pixels / `dpiScale()`, so zooming in makes it smaller. The last rendered frame's size (the display size before the first frame). Writing resizes the native window. A value that isn't a finite positive number is ignored; one above 100000 is clamped to it. |
+| `width`, `height` | The window's size in dp, as the layout measures it: pixels / `dpiScale()`, so zooming in makes it smaller. The last rendered frame's size (0 while the script first loads, before the window opens; read it in a function prop or a handler). Writing resizes the native window. A value that isn't a finite positive number is ignored; one above 100000 is clamped to it. Writing one leaves the other as it is. |
 | `zoom` | The user zoom, 1 = 100 % (see [Scaling and zoom](#scaling-and-zoom)). Clamped to 0.5..3; `nil` sets 1. |
 | `maximized` | Whether the window is maximized (to the monitor's work area). While fullscreen: whether it was maximized before, which leaving fullscreen returns to. `true` maximizes it, `false` restores it to its normal size. |
 | `fullscreen` | Whether the window fills its monitor (borderless, at the desktop's resolution: no mode change). `false` puts it back as it was (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
