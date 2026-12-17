@@ -21,6 +21,7 @@ import imlui.resources;
 import imlui.resources.name;
 import imlui.theme.color_font;
 import imlui.theme.font_check;
+import imlui.theme.glyph_boxes;
 import imlui.theme.system_fonts;
 import imlui.diag.cache_registry;
 
@@ -170,12 +171,21 @@ std::map<std::string, ImFont*, std::less<>> currentNamed;
 ImFont* currentOverride = nullptr;
 std::set<std::string> loggedErrors; ///< useFontSet() logs each failure once
 
+/// A font's bytes with its glyph boxes corrected (withWholeBoxes()), and the ones they were made from: kept alive with
+/// them, so a newer read of a changed file can't land at the same address.
+struct CorrectedFont {
+    ResourceData original;
+    std::vector<std::byte> bytes;
+};
+
 /// checkFont()'s verdict on bytes that are still alive. Keyed by their address and size: while they live, no other
 /// bytes can be at that address.
 struct CheckedFont {
     std::weak_ptr<const void> owner; ///< the bytes' owner; once it expired, the address may hold other bytes
     bool owned = false;              ///< false: memory of an immutable mount, valid for as long as it is mounted
     std::optional<std::string> problem;
+    bool wholeBoxes = false;                ///< atlasBytes() found no glyph box to correct
+    std::weak_ptr<const CorrectedFont> corrected{}; ///< atlasBytes()'s copy, while a font uses it
 };
 std::map<std::pair<const std::byte*, std::size_t>, CheckedFont> checked;
 std::size_t checks = 0;
@@ -189,6 +199,24 @@ std::optional<std::string> checkOnce(const ResourceData& bytes) {
     auto problem = checkFont(bytes.bytes());
     checked.emplace(key, CheckedFont{bytes.owner(), bytes.owner() != nullptr, problem});
     return problem;
+}
+
+/// The bytes the atlas draws `bytes` from, which checkOnce() passed: `bytes`, or a copy with the glyph boxes the file
+/// has wrong corrected, the same copy for as long as a font uses it.
+ResourceData atlasBytes(const ResourceData& bytes) {
+    const auto it = checked.find({bytes.data(), bytes.size()});
+    if (it == checked.end() || it->second.wholeBoxes) return bytes;
+    auto corrected = it->second.corrected.lock();
+    if (!corrected) {
+        auto whole = withWholeBoxes(bytes.bytes());
+        if (!whole) {
+            it->second.wholeBoxes = true;
+            return bytes;
+        }
+        corrected = std::make_shared<const CorrectedFont>(bytes, std::move(*whole));
+        it->second.corrected = corrected;
+    }
+    return ResourceData{corrected->bytes, corrected};
 }
 
 /// The face and its fallbacks by their normalized names (an invalid one as given), so `app:/fonts/Inter.ttf` and
@@ -226,6 +254,13 @@ std::optional<ResourceData> readFont(std::string_view name, std::string& error) 
                                      : "font '" + *canonical + "' is damaged: " + *problem;
         return std::nullopt;
     }
+    return bytes;
+}
+
+/// readFont() of a text font: its atlasBytes().
+std::optional<ResourceData> readTextFont(std::string_view name, std::string& error) {
+    auto bytes = readFont(name, error);
+    if (bytes) bytes = atlasBytes(*bytes);
     return bytes;
 }
 
@@ -308,7 +343,7 @@ Fallbacks readFallbacks(const FontSet& set) {
     if (!library) return f; // fontFor() loads nothing then
     for (const auto& name : set.fallback) {
         std::string error;
-        auto bytes = readFont(name, error);
+        auto bytes = readTextFont(name, error);
         if (!bytes) f.errors.push_back("fallback: " + error);
         f.bytes.push_back(bytes ? std::move(*bytes) : ResourceData{});
     }
@@ -327,7 +362,7 @@ std::optional<ResourceData> readCompanion(std::string_view name) {
     const auto it = canonical ? companions().find(*canonical) : companions().end();
     if (it == companions().end()) return std::nullopt;
     std::string error;
-    auto bytes = readFont(it->second, error);
+    auto bytes = readTextFont(it->second, error);
     if (!bytes && loggedErrors.insert(error).second) log::warn("the companion of {}: {}", *canonical, error);
     return bytes;
 }
@@ -337,7 +372,7 @@ std::optional<ResourceData> readCompanion(std::string_view name) {
 /// once, in Fallbacks::errors).
 ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& error) {
     if (!library) return nullptr;
-    auto face = readFont(name, error);
+    auto face = readTextFont(name, error);
     if (!face) return nullptr;
     FontEntry entry;
     entry.sources.push_back({face->data(), face->size()});
