@@ -516,7 +516,7 @@ constexpr std::string_view everyElement = R"(
             TopAppBar { title = g("bar") },
             NavigationBar { NavigationItem { text = "a", icon = "home" }, NavigationItem { text = "b", icon = "add" } },
             Row { NavigationRail { NavigationItem { text = "a", icon = "home" } },
-                  MenuBar { Menu { text = g("file"), MenuItem { text = "open" } } } },
+                  MenuBar { Menu { title = g("file"), MenuItem { text = "open" } } } },
             Plot { height = 60, values = { gen % 7, 3, 1, 4, 1, 5 } },
             Table { columns = { "A", "B" }, rows = { { g("a"), 1 }, { g("b"), 2 } }, height = 100 },
             Canvas { width = 100, height = 40, onPaint = function(_, p) p:line(0, 0, 100, 40, "primary", 1) end },

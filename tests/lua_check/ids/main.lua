@@ -20,7 +20,7 @@ local wrong = title.wrap -- expect: assign-type-mismatch
 return Column {
     title,
     Card { id = "card", title = "x" },
-    Button { text = "Go", onClick = function() title.text = "clicked" end },
+    Button { text = "Go", onClicked = function() title.text = "clicked" end },
     Text { text = status.text },
     Text { text = cardTitle.text }, -- expect: undefined-global
     Text { text = missing.text }, -- expect: undefined-global

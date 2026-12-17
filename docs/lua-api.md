@@ -1182,8 +1182,8 @@ bytes. A sound is loaded at its first use and kept for the Lua state (a reload f
 local click = function() playSound("sounds/click.wav", { volume = 0.6 }) end
 
 local music = playSound("music/theme.ogg", { loop = true, fadeIn = 2 })
-Button { "Quiet", onClick = function() music:fade(0.2, 1) end }
-Button { "Stop", onClick = function() music:stop(0.5) end }
+Button { "Quiet", onClicked = function() music:fade(0.2, 1) end }
+Button { "Stop", onClicked = function() music:stop(0.5) end }
 
 -- A sound as an element: its props follow it (and refresh themselves while it plays), so bindings just work.
 local player = AudioPlayer { "music/track.ogg" }

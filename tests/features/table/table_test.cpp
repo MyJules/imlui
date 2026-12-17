@@ -494,10 +494,7 @@ TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
 
 TEST_F(TableTest, ResizableColumnsFollowADrag) {
     run(R"(
-        widths = {}
-        local function cell(name) return function()
-            return Rectangle { height = 10, width = "fill", onHoveredChanged = function() widths.last = name end }
-        end end
+        local function cell() return function() return Rectangle { height = 10, width = "fill" } end end
         root = Probe { Table { id = "t", width = 400, outlined = false, resizable = true, rows = { { 1 } }, columns = {
             { title = "A", width = 100, cell = cell "A" }, { title = "B", cell = cell "B" } } } })");
     frames(3);

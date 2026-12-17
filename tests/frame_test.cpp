@@ -80,7 +80,7 @@ public:
 /// anything): what each pass saw (type and whether it fills), then renders them.
 class TwoPass final : public Element {
 public:
-    static void declare(TypeBuilder<TwoPass>&) {}
+    static void declare(TypeBuilder<TwoPass>& type) { type.signal("onBetween"); }
     void render(Frame& frame) override {
         passes.clear();
         for (int pass = 0; pass < 2; ++pass) {
@@ -117,7 +117,9 @@ struct Seen {
 /// A horizontal layout written against Frame only: places visible visual children side by side.
 class Row final : public Element {
 public:
-    static void declare(TypeBuilder<Row>& type) { type.property("gap", &Row::gap, &Row::setGap); }
+    static void declare(TypeBuilder<Row>& type) {
+        type.property("gap", &Row::gap, &Row::setGap).rawProperty("header", "Element|false");
+    }
 
     void render(Frame& frame) override {
         seen.clear();

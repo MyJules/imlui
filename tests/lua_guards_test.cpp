@@ -82,7 +82,9 @@ private:
 class Recycled final : public Element {
 public:
     static void declare(TypeBuilder<Recycled>& type) {
-        type.property("ticking", &Recycled::ticking, &Recycled::setTickingProp).method("ticks", &Recycled::ticks);
+        type.property("ticking", &Recycled::ticking, &Recycled::setTickingProp)
+            .method("ticks", &Recycled::ticks)
+            .signal("onTick");
     }
 
     Recycled() { m_addresses.push_back(this); }
