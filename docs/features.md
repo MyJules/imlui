@@ -343,5 +343,9 @@ that any app is a leak detector while it is developed, and in a release build wi
 `memoryStats()` read it. If the 25 KB ever matter, the cut is a ship build without the overlay
 (`IMLUI_DEV_PATHS=OFF`), at the cost of `IMLUI_MEMORY_OVERLAY=1` there.
 
+[Color emoji](theming.md#fonts) are in the core too, though they add 50.5 KB, just over the line: they are part of
+showing text right, with no element and no Lua name of their own, and an app that forgot to name them would show
+missing characters.
+
 By this rule `markdown` (13 KB, no library) would stay in the core today. It is a feature because it moved before the
 rule was written, and it stays one: moving it back would break apps that name it.
