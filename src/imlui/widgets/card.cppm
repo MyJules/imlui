@@ -14,6 +14,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.widgets.common;
 import imlui.widgets.surface;
+import imlui.widgets.window_padding;
 
 export namespace imlui::widgets {
 
@@ -25,16 +26,17 @@ struct CardStyle {
     float borderSize = 0;  ///< the outline's thickness, pixels; 0: none
 };
 
-/// Begins a card container (auto-height unless `height` > 0) in `style`. Pair with endCard(), also when it returns
-/// false. `width` follows resolveSize (itemWidth): 0 is the natural 320dp, -1 fills (the Card element passes -1 when
-/// its width is unset). Returns false when the card is clipped away (ImGui's BeginChild): its content would render
-/// under SkipItems at near-zero sizes, so skip it (ImGui keeps an auto-height card's last content height meanwhile). A
-/// shadow is the skin's, drawn before (the height an auto-height card has on this frame: lastCardHeight()).
+/// Begins a card container (auto-height unless `height` > 0) in `style`, its content `padding` (dp, a side each) in
+/// from its edges. Pair with endCard(), also when it returns false. `width` follows resolveSize (itemWidth): 0 is the
+/// natural 320dp, -1 fills (the Card element passes -1 when its width is unset). Returns false when the card is clipped
+/// away (ImGui's BeginChild): its content would render under SkipItems at near-zero sizes, so skip it (ImGui keeps an
+/// auto-height card's last content height meanwhile). A shadow is the skin's, drawn before (the height an auto-height
+/// card has on this frame: lastCardHeight()).
 ///
 /// ImGui fits an auto-height card to its content a frame later, and hides a new one for its first frame: endCard() asks
 /// for the frame that fits it. A caller that knows the height its content takes passes the card's (cardSize) as
 /// `height` on the first frame, with ImGui::SetNextWindowContentSize() for the content's, and 0 from then on.
-bool beginCard(const char* id, const CardStyle& style, float width, float padding, float height);
+bool beginCard(const char* id, const CardStyle& style, float width, const Insets& padding, float height);
 /// The height card `id` (in the current ID scope) has on this frame: `height` when positive, else what endCard()
 /// recorded for this frame; 0 on an auto-height card's first frame, where ImGui hides it.
 [[nodiscard]] float lastCardHeight(const char* id, float height);
@@ -47,7 +49,7 @@ void endCard();
 void restoreCardDepth(std::size_t depth);
 /// The size beginCard() .. endCard() takes with the same `width`, `padding` and `height`, around content
 /// `contentHeight` tall (an auto-height card: ImGui fits it to its content, in whole pixels, plus the padding).
-[[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight);
+[[nodiscard]] ImVec2 cardSize(float width, const Insets& padding, float height, float contentHeight);
 
 } // namespace imlui::widgets
 
@@ -60,6 +62,7 @@ namespace {
 struct CardFrame {
     ImGuiID sizeKey; ///< the size the card has on the next frame, in the layout cache, for that frame's shadow
     int frame;       ///< the ImGui frame it was opened in
+    Insets padding;  ///< pixels (cardPadding())
 };
 
 std::vector<CardFrame> cards; // main thread only, like all ImGui code
@@ -70,14 +73,17 @@ void dropStale() {
     if (!cards.empty() && cards.front().frame != ImGui::GetFrameCount()) cards.clear();
 }
 
-/// ImGui's auto-fit height of a child window: its content's whole pixels plus the padding, at least its minimum.
+/// ImGui's auto-fit height of a child window: its content's whole pixels plus the padding above and below it, at
+/// least its minimum.
 float fitHeight(float contentHeight, float padding) {
-    return std::max({std::trunc(contentHeight) + 2.0f * padding, 4.0f, ImGui::GetStyle().WindowRounding - 1.0f});
+    return std::max({std::trunc(contentHeight) + padding, 4.0f, ImGui::GetStyle().WindowRounding - 1.0f});
 }
 
-/// The padding above and below the content, in whole pixels: so is a fitted card's height then, as ImGui sizes a child
-/// window with a height of its own (a card's first frame), and its top and bottom edges are on pixels.
-float verticalPadding(float padding) { return std::round(dp(padding)); }
+/// `padding` (dp) in pixels: above and below the content in whole pixels, so is a fitted card's height then, as ImGui
+/// sizes a child window with a height of its own (a card's first frame), and its top and bottom edges are on pixels.
+Insets cardPadding(const Insets& padding) {
+    return {dp(padding.left), std::round(dp(padding.top)), dp(padding.right), std::round(dp(padding.bottom))};
+}
 
 /// The height the open card `window` has on the next frame: what ImGui fits to the content it holds now.
 float nextHeight(const ImGuiWindow& window) {
@@ -86,7 +92,8 @@ float nextHeight(const ImGuiWindow& window) {
     const bool fitted = (window.ChildFlags & ImGuiChildFlags_AutoResizeY) != 0 || window.ContentSizeExplicit.y != 0.0f;
     if (!fitted || window.SkipItems) return window.Size.y;
     const auto& dc = window.DC;
-    return fitHeight(std::max(dc.CursorMaxPos.y, dc.IdealMaxPos.y) - dc.CursorStartPos.y, window.WindowPadding.y);
+    return fitHeight(std::max(dc.CursorMaxPos.y, dc.IdealMaxPos.y) - dc.CursorStartPos.y,
+                     2.0f * window.WindowPadding.y);
 }
 
 } // namespace
@@ -95,14 +102,23 @@ float lastCardHeight(const char* id, float height) {
     return height > 0 ? std::trunc(height) : layout::lastSize(ImGui::GetID(id)).value_or(ImVec2{}).y;
 }
 
-bool beginCard(const char* id, const CardStyle& style, float width, float padding, float height) {
+bool beginCard(const char* id, const CardStyle& style, float width, const Insets& padding, float height) {
     const ImGuiID key = ImGui::GetID(id);
     const float w = cardSize(width, padding, height, 0.0f).x;
+    const Insets px = cardPadding(padding);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, style.fill.vec4());
     ImGui::PushStyleColor(ImGuiCol_Border, style.border.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.rounding);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, style.borderSize);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(padding), verticalPadding(padding)});
+    // Each axis's smaller side; the rest of a side is padded inside the window (beginWindowPadding).
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, windowPadding(px));
+    if (ImGuiContext& g = *ImGui::GetCurrentContext();
+        g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasContentSize) {
+        // A content height given for the first frame (SetNextWindowContentSize) is the content's: padded inside the
+        // window, its extent is that much taller.
+        const ImVec2 outer = windowPadding(px);
+        g.NextWindowData.ContentSizeVal.y += px.top + px.bottom - 2.0f * outer.y;
+    }
     // Flattened: Tab and the arrows go on to what is in the card, which isn't a stop of its own to enter with Enter.
     ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened;
     if (height <= 0) cf |= ImGuiChildFlags_AutoResizeY;
@@ -113,17 +129,19 @@ bool beginCard(const char* id, const CardStyle& style, float width, float paddin
                                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
+    beginWindowPadding(px);
     pushSurface(style.fill);
     dropStale();
-    cards.push_back({key, ImGui::GetFrameCount()});
+    cards.push_back({key, ImGui::GetFrameCount(), px});
     return visible;
 }
 
-ImVec2 cardSize(float width, float padding, float height, float contentHeight) {
+ImVec2 cardSize(float width, const Insets& padding, float height, float contentHeight) {
     // ImGui sizes a child window in whole pixels.
     const float w = std::trunc(layout::itemWidth(width, dp(320)));
     if (height > 0) return {w, std::trunc(height)};
-    return {w, fitHeight(contentHeight, verticalPadding(padding))};
+    const Insets px = cardPadding(padding);
+    return {w, fitHeight(contentHeight, px.top + px.bottom)};
 }
 
 std::size_t cardDepth() {
@@ -137,6 +155,7 @@ void restoreCardDepth(std::size_t depth) {
 
 void endCard() {
     popSurface();
+    if (!cards.empty()) endWindowPadding(cards.back().padding);
     const ImGuiWindow& window = *ImGui::GetCurrentContext()->CurrentWindow;
     const ImVec2 at = window.Pos;
     const ImVec2 size = window.Size;

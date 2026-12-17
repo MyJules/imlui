@@ -47,7 +47,7 @@ public:
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
 
     // A card keeps Material's size, its endCard() and cardSize(): only its paint changes.
-    bool beginCard(const char* id, imlui::CardVariant variant, float width, float padding, float height,
+    bool beginCard(const char* id, imlui::CardVariant variant, float width, const imlui::Insets& padding, float height,
                    std::optional<imlui::Color> color, float rounding) const override;
     void tooltip(std::string_view s, imlui::TooltipAppearance appearance) const override;
 
@@ -298,7 +298,7 @@ bool FlatSkin::switchToggle(const char* label, bool* v, bool) const {
 
 // Every card is an outlined rectangle with no shadow. Material's card (MaterialSkin) does the work: its child
 // window, its size, its card stack and endCard(); only the variant, the fill and the corners passed to it change.
-bool FlatSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+bool FlatSkin::beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                          std::optional<Color> color, float rounding) const {
     const Scheme& s = widgets::scheme();
     const Color fill = color.value_or(variant == CardVariant::Filled ? s.surfaceContainerHigh : s.surface);

@@ -5,6 +5,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.controls;
 import imlui.runtime.owned_windows;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -13,6 +14,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.culling;
+import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 
@@ -23,9 +25,10 @@ export namespace imlui {
 /// are culled by whole rows unless `cull = false`. A negative spacing is reported and taken as 0 (NaN or infinity:
 /// 8).
 ///
-/// Props:   columns = 2, spacing = 8, border = false, clip = true
-/// Raw:     width, cull (default true)
-class Grid final : public Element {
+/// Props:   columns = 2, spacing = 8, border = false, clip = true, padding = 0, paddingLeft, paddingTop, paddingRight,
+///          paddingBottom (Padding: around the table)
+/// Raw:     width (padding included), cull (default true)
+class Grid final : public Element, public Padding {
 public:
     static void declare(TypeBuilder<Grid>& type);
 
@@ -69,9 +72,11 @@ constexpr float defaultSpacing = 8.0f;
 void Grid::declare(TypeBuilder<Grid>& type) {
     type.doc("A table-based grid: the children fill the cells left to right, `columns` per row, in columns of equal "
              "width. A hidden child keeps its empty cell; non-visual children take none.\n"
-             "Natural size: fills the available width (raw `width`).");
+             "Natural size: fills the available width (raw `width`, padding included: the cells share it less the "
+             "padding).");
     type.fillsWidth(); // an unset width fills
-    type.property("columns", &Grid::columns, &Grid::setColumns)
+    paddingProps(type, "0")
+        .property("columns", &Grid::columns, &Grid::setColumns)
         .doc("The column count (2), 1 to 511 (ImGui's table limit): a larger value is reported and capped.")
         .property("spacing", &Grid::spacing, &Grid::setSpacing)
         .doc("The gap between cells (dp), 8 by default. A negative one is reported and 0 is used (8 for NaN or "
@@ -79,8 +84,8 @@ void Grid::declare(TypeBuilder<Grid>& type) {
         .property("border", &Grid::border, &Grid::setBorder)
         .doc("Draws cell borders (`false`).")
         .property("clip", &Grid::clip, &Grid::setClip)
-        .doc("Clips each cell to its column (`true`). `false` lets what a cell draws reach past it, into the gap and the "
-             "next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
+        .doc("Clips each cell to its column (`true`). `false` lets what a cell draws reach past it, into the gap and "
+             "the next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
         .rawProperty<bool>("cull")
         .doc("`false` renders every cell. By default (`true`) a row of cells out of view is skipped like a stack's "
              "child: its height is kept, and the last row always renders.");
@@ -100,8 +105,14 @@ void Grid::render(Frame& frame) {
     if (m_border) f |= ImGuiTableFlags_Borders;
     if (!m_clip) f |= ImGuiTableFlags_NoClip;
     const float pad = frame.dp(spacingToUse(m_spacing)) * 0.5f;
+    // The grid's own width, padding included: the table is that less the padding, inside it.
+    const Insets in = insets(frame);
+    const float left = ImGui::GetCursorScreenPos().x;
+    const float outerWidth = frame.resolvedWidth();
+    const float width = in.any() ? std::max(1.0f, outerWidth - in.left - in.right) : outerWidth;
+    const std::optional<float> bottom = paddedBottom(in); // read at the grid's top
+    const ImVec2 content = beginInlinePadding(in);
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {pad, pad});
-    const float width = frame.resolvedWidth();
     Renderer& r = Renderer::of(frame.renderer());
     if (ImGui::BeginTable("##grid", cols, f, {width, 0.0f})) {
         windows::noteTable(); // its ImGui table: removed once it is gone
@@ -196,13 +207,16 @@ void Grid::render(Frame& frame) {
             } else {
                 ImGui::TableNextColumn();
             }
-            const layout::BoxScope box{layout::regionBox()}; // the cell is the child's box
+            layout::Box cellBox = layout::regionBox(); // the cell is the child's box
+            if (bottom) cellBox.bottom = *bottom - pad; // a fill height and its cell's padding end at the bottom one
+            const layout::BoxScope box{cellBox};
             r.render(child);
         });
         if (culling.pins()) endRow();
         ImGui::EndTable();
     }
     ImGui::PopStyleVar();
+    endInlinePadding(in, left, content.y, content.x + width);
 }
 
 int Grid::columns() const { return m_columns; }

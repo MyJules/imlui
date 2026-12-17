@@ -24,8 +24,8 @@ export namespace imlui::md {
 /// ImGui fits an auto-height card to its content a frame later, and hides a new one for its first frame: endCard() asks
 /// for the frame that fits it. A caller that knows the height its content takes passes the card's (cardSize) as
 /// `height` on the first frame, with ImGui::SetNextWindowContentSize() for the content's, and 0 from then on.
-bool beginCard(const char* id, CardVariant v, float width = 0.0f, float padding = 16.0f, float height = 0.0f,
-               std::optional<Color> color = std::nullopt, float rounding = -1.0f);
+bool beginCard(const char* id, CardVariant v, float width = 0.0f, const Insets& padding = Insets::all(16.0f),
+               float height = 0.0f, std::optional<Color> color = std::nullopt, float rounding = -1.0f);
 
 } // namespace imlui::md
 
@@ -33,8 +33,8 @@ module :private;
 
 namespace imlui::md {
 
-bool beginCard(const char* id, CardVariant v, float width, float padding, float height, std::optional<Color> color,
-               float rounding) {
+bool beginCard(const char* id, CardVariant v, float width, const Insets& padding, float height,
+               std::optional<Color> color, float rounding) {
     const Scheme& s = widgets::scheme();
     const float rnd = rounding >= 0 ? dp(rounding) : dp(widgets::shape().medium);
     if (v == CardVariant::Elevated) {

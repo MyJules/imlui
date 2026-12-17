@@ -166,7 +166,7 @@ TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
                         card.y)
             << variant;
     ImVec2 sized{};
-    inFrame([&] { sized = fluentSkin().cardSize(200.0f, 16.0f, 0.0f, 40.0f); });
+    inFrame([&] { sized = fluentSkin().cardSize(200.0f, Insets::all(16.0f), 0.0f, 40.0f); });
     EXPECT_FLOAT_EQ(sized.x, card.x);
     EXPECT_FLOAT_EQ(sized.y, card.y);
 

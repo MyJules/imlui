@@ -326,6 +326,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
          {R"("side")", R"({ split = "up", ratio = 0.4, "side", "main" })", R"("{ broken")"}},
         // Valid values only.
         {"source", {R"("imlui:/icon/icon.png")", R"("")"}},
+        {"AudioPlayer.source", {R"("")"}}, // an image is no sound (a script error)
         {"font", {R"("")", R"("regular")", R"("medium")"}},
         {"Text.format", {R"("plain")", R"("markdown")"}},
         {"Text.spans",
