@@ -10,7 +10,6 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.props;
-import imlui.theme.icons;
 export import imlui.ui.choice_option;
 
 export namespace imlui {
@@ -38,6 +37,7 @@ public:
 private:
     std::vector<ChoiceOption> m_options;
     std::vector<std::string> m_texts; ///< the options' texts, as the skin takes them
+    ChoiceIcons m_icons;
     std::optional<ChoiceValue> m_value;
 };
 
@@ -62,14 +62,7 @@ void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
 
 void SegmentedButton::render(Frame& frame) {
     int cur = indexOfValue(m_options, m_value);
-    // The app's icon names, through the theme's `icons` map.
-    std::vector<std::string> icons;
-    if (std::ranges::any_of(m_options, [](const ChoiceOption& o) { return !o.icon.empty(); })) {
-        icons.reserve(m_options.size());
-        for (const ChoiceOption& o : m_options)
-            icons.emplace_back(appIcon(o.icon));
-    }
-    if (skin().segmented("##seg", m_texts, &cur, frame.size("width"), icons) && cur >= 0 &&
+    if (skin().segmented("##seg", m_texts, &cur, frame.size("width"), m_icons.of(m_options)) && cur >= 0 &&
         cur < static_cast<int>(m_options.size()) &&
         m_value != m_options[static_cast<std::size_t>(cur)].value) { // not a later option with the same value
         m_value = m_options[static_cast<std::size_t>(cur)].value;
@@ -83,6 +76,7 @@ void SegmentedButton::setOptions(std::vector<ChoiceOption> options) {
     m_texts.clear();
     for (const ChoiceOption& o : m_options)
         m_texts.push_back(o.text);
+    m_icons.reset();
 }
 const std::optional<ChoiceValue>& SegmentedButton::value() const { return m_value; }
 void SegmentedButton::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }

@@ -13,6 +13,7 @@ built-in and your own.
 - [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `tooltipAppearance`, `contextMenu`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
+- [Choosing by value](#choosing-by-value): the `options` and `value` of `ComboBox`, `SegmentedButton`, `RadioGroup`
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
   [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
 - [Layout](#layout): [Column](#column), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
@@ -61,6 +62,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 - Signal handlers get `self` first: `onCheckedChanged = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
 - Indices (`currentIndex`, `currentRow`, ...) are 1-based.
+- **A choice is made by value.** `ComboBox`, `SegmentedButton` and `RadioGroup` take `options` and a two-way `value`
+  that is one option's value, not its position ([choosing by value](#choosing-by-value)).
 - **Words have one name each.** `title` heads a container of content (a `Window`, `Dialog`, `Tab`, `Section`, `Menu`,
   `TopAppBar`, a `Plot`, a `Table`'s column). `text` is an item's own words (a `Button`'s, `Checkbox`'s, `ListItem`'s,
   `MenuItem`'s, `TreeNode`'s, what a `Text` shows, what is typed in a `TextField`). `label` names an input field
@@ -315,7 +318,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
     when the theme changes: the new theme's colors appear at once, not faded in.
   - Not: integer and choice props and strings, the raw props a type reads itself (an `ApplicationWindow`'s or
     `Dialog`'s `spacing`), and the number props an in-between value means nothing for: a `Slider`'s or `SpinBox`'s
-    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
+    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a
     `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`.
   - `default` covers every prop that animates and skips the others; an entry that names one that doesn't is reported
     once in the error overlay, and the prop takes its new value at once. A prop that is unset takes its default at
@@ -552,8 +555,9 @@ Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostr
 [`LuaConvert`](extending.md#value-conversion) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
-integral `stepSize`, a `ComboBox`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
-integers. Fractional values stay floats. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
+integral `stepSize`, a `TabBar`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
+integers. Fractional values stay floats. The `value` of a `ComboBox`, `SegmentedButton` or `RadioGroup` is the
+exception: it comes back as the option holds it, so a float option value stays a float. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
 plain numbers (floats).
 
 Every write-back also emits **`on<Prop>Changed(self, value)`** if the element table has that handler (for example
@@ -591,7 +595,7 @@ These elements take a positional string as their default property, `text` unless
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
-`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
+`RadioButton`, `RadioGroup`'s options, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
 
 Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
 table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
@@ -599,6 +603,40 @@ a property that takes no table it is reported (`Text { { "a" } }`: a text is exp
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
 with more holes past its array part than children + 16 (`t[1000000] = X {}`) ends at that border instead.
+
+## Choosing by value
+
+`ComboBox`, `SegmentedButton` and `RadioGroup` show a list of `options` and select the one whose value is `value`.
+
+```lua
+local s = state { size = "Medium", sort = "name" }
+ComboBox { label = "Size", options = { "Small", "Medium", "Large" }, value = bind(s, "size") }
+SegmentedButton {
+    options = { { "Name", value = "name", icon = "sort" }, { "Date", value = "date" } },
+    value = bind(s, "sort"),
+    onValueChanged = function(self, sort) refresh(sort) end,
+}
+```
+
+- **An option** is a string, which is both its text and its value, or a table: the text first, then an optional
+  `value` and an optional `icon` (`{ "Name", value = "name", icon = "sort" }`). Without `value`, the text is the
+  value.
+- **A value** is a string, a number or a boolean, and keeps its Lua type: a pick writes back exactly what the option
+  holds, so an integer stays an integer and a float stays a float. Values compare as in Lua: `2` and `2.0` are the
+  same value, `2` and `"2"` are not.
+- **`value` is two-way.** A pick writes it (a `bind()` writes its source) and then calls `onValueChanged(self, value)`.
+  Without a `value` prop the control works on its own: it starts with nothing selected and shows what the user picks.
+- **Nothing selected.** With `value = nil`, or a value no option has, nothing is selected: a `ComboBox` shows its
+  empty field, a `SegmentedButton` no selected segment, a `RadioGroup` no selected button. Nothing is written back
+  and no handler runs until the user picks.
+- **Two options with the same value:** the first one is the selected one, and a pick of the other changes nothing.
+- **`options` changes** (a new list, a list edited in place, a binding that returns another list): the selection
+  follows `value`, wherever its option now is.
+- **A malformed option** (no text first, a `value` that isn't a string, number or boolean, an `icon` that isn't a
+  string) or such a `value` is reported in the error overlay with its place, for example
+  `ComboBox.options[2][1]: the option's text (a string) expected, got nil`. The control keeps its last good options.
+- **A translated app** gives each option an explicit `value`: the text changes with the language, the value doesn't,
+  so the state and the saved settings stay valid (`{ tr("Small"), value = "small" }`).
 
 ---
 
@@ -2277,16 +2315,24 @@ RadioButton { "Medium", checked = function() return s.size == "m" end, onClicked
 
 ### RadioGroup
 
-A list of radio buttons from a model.
+A list of radio buttons, one per option.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Option labels. |
-| `currentIndex` | number | `1` | **two-way.** The selected option. |
+| `options` | list of options | `{}` | The options ([choosing by value](#choosing-by-value)). An option's `icon` isn't drawn. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected option's value. `nil`, or a value no option has: no button is selected. |
 | `orientation` | `"vertical"` \| `"horizontal"` | `"vertical"` | `"horizontal"` lays the options out in a row (16dp apart). |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when another option is picked (its label: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another option is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { size = "m" }
+RadioGroup {
+    options = { { "Small", value = "s" }, { "Medium", value = "m" }, { "Large", value = "l" } },
+    value = bind(s, "size"),
+}
+```
 
 ### Chip
 
@@ -2329,13 +2375,25 @@ Row { spacing = 8,
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Segment labels. |
-| `icons` | list of strings | `{}` | Per-segment icons, shown on unselected segments. The selected segment shows a check instead. |
-| `currentIndex` | number | `1` | **two-way.** The selected segment. |
+A row of joined buttons, one per option, one of them selected.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `options` | list of options | `{}` | The segments ([choosing by value](#choosing-by-value)). An option's `icon` shows on its segment while it isn't selected; the selected segment shows a check instead. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected segment's value. `nil`, or a value no option has: no segment is selected. |
 | `width` | size | `0` (natural) | *Raw.* |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when another segment is picked (its label: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another segment is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { sort = "name" }
+SegmentedButton {
+    options = { { "Name", value = "name", icon = "sort" }, { "Date", value = "date", icon = "calendar" } },
+    value = bind(s, "sort"),
+    onValueChanged = function(self, sort) refresh(sort) end,
+}
+```
 
 ### ListItem
 
@@ -2469,9 +2527,8 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Options. |
-| `icons` | list of strings | `{}` | Per-option menu icons. |
-| `currentIndex` | integer | `1` | **two-way.** The selected option. |
+| `options` | list of options | `{}` | The options ([choosing by value](#choosing-by-value)). An option's `icon` shows in the menu. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected option's value. `nil`, or a value no option has: nothing is selected and the field is empty. |
 | `label` | string | `""` | Floating label. |
 | `icon` | icon | `""` | The icon before the selected option. |
 | `supportingText` | string | `""` | |
@@ -2481,8 +2538,13 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when an option is picked (its text: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another option is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { size = "Medium" }
+ComboBox { label = "Size", options = { "Small", "Medium", "Large" }, value = bind(s, "size") }
+```
 
 ### ColorPicker
 
@@ -3228,7 +3290,8 @@ Column {
 | Element | Two-way props |
 |---|---|
 | `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
-| `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
+| `TabBar` | `currentIndex` |
+| `RadioGroup`, `SegmentedButton`, `ComboBox` | `value` |
 | `Section`, `TreeNode` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
 | `Slider`, `SpinBox` | `value` |

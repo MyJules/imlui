@@ -11,6 +11,8 @@ export module imlui.ui.choice_option;
 import std;
 
 import lua;
+import imlui.theme.icons;
+import imlui.theme.theme;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
 
@@ -35,6 +37,19 @@ struct ChoiceOption {
 
 /// The index of the first of `options` whose value is `value`; -1 for none (also for nullopt).
 [[nodiscard]] int indexOfValue(const std::vector<ChoiceOption>& options, const std::optional<ChoiceValue>& value);
+
+/// The options' icon names through the theme's `icons` map (appIcon()), as a skin takes them: one per option, or none
+/// when no option has an icon. Made again only after reset() (the options changed) or a theme change.
+class ChoiceIcons {
+public:
+    void reset() { m_made = false; }
+    [[nodiscard]] const std::vector<std::string>& of(const std::vector<ChoiceOption>& options);
+
+private:
+    std::vector<std::string> m_icons;
+    std::uint64_t m_generation = 0; ///< the themeGeneration() they were made at
+    bool m_made = false;
+};
 
 template <>
 struct LuaConvert<ChoiceValue> {
@@ -121,6 +136,17 @@ int indexOfValue(const std::vector<ChoiceOption>& options, const std::optional<C
     for (std::size_t i = 0; i < options.size(); ++i)
         if (options[i].value == *value) return static_cast<int>(i);
     return -1;
+}
+
+const std::vector<std::string>& ChoiceIcons::of(const std::vector<ChoiceOption>& options) {
+    if (m_made && m_generation == themeGeneration()) return m_icons;
+    m_icons.clear();
+    if (std::ranges::any_of(options, [](const ChoiceOption& o) { return !o.icon.empty(); }))
+        for (const ChoiceOption& o : options)
+            m_icons.emplace_back(appIcon(o.icon));
+    m_generation = themeGeneration();
+    m_made = true;
+    return m_icons;
 }
 
 std::string LuaConvert<ChoiceValue>::luaType(LuaTypes& types) {

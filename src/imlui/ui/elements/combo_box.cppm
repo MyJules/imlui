@@ -53,8 +53,8 @@ public:
 
 private:
     std::vector<ChoiceOption> m_options;
-    std::vector<std::string> m_texts; ///< the options' texts and icon names, as the skin takes them
-    std::vector<std::string> m_icons;
+    std::vector<std::string> m_texts; ///< the options' texts, as the skin takes them
+    ChoiceIcons m_icons;
     std::optional<ChoiceValue> m_value;
     std::string m_label;
     std::string m_icon;
@@ -110,7 +110,7 @@ void ComboBox::render(Frame& frame) {
     o.field = m_field;
     o.width = frame.size("width");
     int cur = indexOfValue(m_options, m_value);
-    if (skin().dropdown("##dd", m_texts, &cur, o, m_icons) && cur >= 0 && cur < static_cast<int>(m_options.size()) &&
+    if (skin().dropdown("##dd", m_texts, &cur, o, m_icons.of(m_options)) && cur >= 0 && cur < static_cast<int>(m_options.size()) &&
         m_value != m_options[static_cast<std::size_t>(cur)].value) { // not a later option with the same value
         m_value = m_options[static_cast<std::size_t>(cur)].value;
         notify("value"); // onValueChanged(value)
@@ -121,12 +121,9 @@ const std::vector<ChoiceOption>& ComboBox::options() const { return m_options; }
 void ComboBox::setOptions(std::vector<ChoiceOption> options) {
     m_options = std::move(options);
     m_texts.clear();
-    m_icons.clear();
-    const bool icons = std::ranges::any_of(m_options, [](const ChoiceOption& o) { return !o.icon.empty(); });
-    for (const ChoiceOption& o : m_options) {
+    for (const ChoiceOption& o : m_options)
         m_texts.push_back(o.text);
-        if (icons) m_icons.push_back(o.icon);
-    }
+    m_icons.reset();
 }
 const std::optional<ChoiceValue>& ComboBox::value() const { return m_value; }
 void ComboBox::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }

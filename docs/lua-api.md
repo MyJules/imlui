@@ -280,7 +280,7 @@ their metatables, and enums are passed as their names (`quality = "high"`). See
 
 Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicked(self)`,
 `onCheckedChanged(self, checked)`, `onReleased(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
-`onCurrentIndexChanged(self, index)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
+`onValueChanged(self, value)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
 Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
@@ -1464,6 +1464,9 @@ manifest must include them (`"**/*.lua"` does).
   rules of Unicode CLDR for the language (Ukrainian: `one` 1, 21; `few` 2-4, 22; `many` 0, 5-20; `other` 1.5). A form left
   out falls back to `other`, then `many`. English has its own in `translations/en.lua`:
   `["{n} files"] = { one = "{n} file", other = "{n} files" }`.
+- **Choices.** The options of a `ComboBox`, `SegmentedButton` or `RadioGroup` get an explicit `value`, so a state or
+  a saved setting doesn't depend on the language: `options = { { tr "Small", value = "small" } }`
+  ([choosing by value](elements.md#choosing-by-value)).
 - **A word with two meanings** ("Open", a button and a status): give one a key of its own, `tr "Open (status)"`, and say
   in `en.lua` too what it shows: `["Open (status)"] = "Open"`.
 - **imlui's own texts** are translated by the same file, with the app's: `Copy`, `Select all` (a selectable `Text`'s
