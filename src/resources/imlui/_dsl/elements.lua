@@ -459,14 +459,14 @@ function ui.__checkPlainPathKeys(keys)
 end
 if types ~= nil then ui.__checkPlainPathKeys(types.plainPathKeys()) end
 
--- A dev build (the whole debug library, as for the names an app hides: scripts.lua) reports each prop a
--- constructor's table gives that its element's type doesn't take, which would do nothing and say nothing (a typo,
--- `Text { colr = "error" }`; another type's prop; a handler the type doesn't have, `Button { onClick = f }`): a
--- warning in the log with the line of the constructor's call, once per line, type and prop. The registry finds them
+-- A dev build and a UI test run (native.checkProps) report each prop a constructor's table gives that its element's
+-- type doesn't take, which would do nothing and say nothing (a typo, `Text { colr = "error" }`; another type's prop; a
+-- handler the type doesn't have, `Button { onClick = f }`): a warning in the log with the line of the constructor's
+-- call, once per line, type and prop (and once per run of UI tests: native.firstWarning). The registry finds them
 -- (types.checkedBuild on the constructors' short path, types.checkProps on the general one, see
 -- src/imlui/types/prop_check.cppm) and calls reportProp. Only the constructor's table is checked: fields a script
 -- sets on the element later are its own. A shipped build checks nothing.
-local checkProps = types ~= nil and native.fullDebug ~= false
+local checkProps = types ~= nil and native.checkProps ~= false
 local reportedProps = {} -- ["where\0type\0prop"] = true: said already (as many as the scripts have such lines)
 
 -- Where the constructor checking its props was called: "file:line" of the first frame outside imlui's own Lua (the
@@ -497,7 +497,7 @@ local function reportProp(typeName, key, closest)
     local msg = ("%s has no prop '%s'"):format(typeName, key)
     if closest ~= nil then msg = msg .. (" (did you mean '%s'?)"):format(closest) end
     if where ~= nil then msg = (tailCall and "%s (...tail calls...): %s" or "%s: %s"):format(where, msg) end
-    native.log("warn", msg)
+    if native.firstWarning(msg) then native.log("warn", msg) end
 end
 if checkProps then types.setPropReporter(reportProp) end
 

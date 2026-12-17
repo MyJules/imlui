@@ -1272,6 +1272,8 @@ function culling() end
 ---@field backend "gui"|"tui" What the app is shown in: the backend's name.
 ---@field inTerminal fun(): boolean Whether the host's renderer shows the app in a terminal's characters (backs `ui.inTerminal`; `keyLabel()` and the key hints follow it too).
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
+---@field checkProps boolean Internal: whether a prop an element's type doesn't take is warned about (dev builds, UI tests); read once by the prelude.
+---@field firstWarning fun(message: string): boolean Internal: whether a warning about a prop is to be logged (a UI test run says each once).
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
 ---@field presenceGone fun(el: Element): boolean Internal: whether the exit of an element presenceLeave kept has ended.

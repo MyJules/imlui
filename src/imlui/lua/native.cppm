@@ -87,6 +87,12 @@ struct NativeHooks {
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
+    /// Whether the DSL warns about the props an element's type doesn't take (imlui.types.prop_check): in a dev build
+    /// (with fullDebug) and in a UI test run. `imlui.native` passes it on as `checkProps`.
+    bool checkProps = false;
+    /// Whether `warning` (checkProps') is to be logged: a UI test run's states load the same scripts again and again,
+    /// and say each once (the DSL keeps its own list, per state). Empty: always.
+    std::function<bool(std::string_view warning)> firstWarning;
     /// The program's arguments for scripts (EngineConfig::scriptArguments): `imlui.native` passes them on as `args`.
     std::vector<std::string> args;
     /// What the app is shown in (the backend's name: "gui", "tui"); `imlui.native` passes it on as `backend`.
@@ -1213,6 +1219,13 @@ constexpr NativeFn nativeFns[] = {
          lua::pushstring(state, keyLabel(input, options));
          return 1;
      }},
+    // firstWarning(message) -> bool: whether the DSL's warning about a prop is to be logged (NativeHooks::firstWarning).
+    {"firstWarning",
+     [](lua::State* state) -> int {
+         const auto& first = hostHooks(state).firstWarning;
+         lua::pushboolean(state, !first || first(lua::toStringAny(state, 1)));
+         return 1;
+     }},
     // inTerminal() -> bool: whether the app is shown in a terminal's characters (NativeHooks::characters), what
     // ui.inTerminal starts as.
     {"inTerminal",
@@ -1677,6 +1690,8 @@ int openNative(lua::State* state) {
     // Read once, by the DSL as it loads (before any script runs): a script that changes it later changes nothing.
     lua::pushboolean(state, hostHooks(state).fullDebug);
     lua::setfield(state, -2, "fullDebug");
+    lua::pushboolean(state, hostHooks(state).checkProps);
+    lua::setfield(state, -2, "checkProps");
     const std::vector<std::string>& args = hostHooks(state).args;
     lua::createtable(state, static_cast<int>(args.size()), 0);
     for (std::size_t i = 0; i < args.size(); ++i) {

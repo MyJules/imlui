@@ -108,6 +108,11 @@ public:
         /// EngineConfig::fullDebugLibrary does for an app); without it they get debug.traceback alone, as shipped. For
         /// tests that use it to reach what the DSL and C++ hide.
         bool fullDebug = false;
+        /// Warns about the props an element's type doesn't take (NativeHooks::checkProps), as a dev build of an app does;
+        /// on with fullDebug too. The UI test runner turns it on.
+        bool checkProps = false;
+        /// Whether such a warning is to be logged (NativeHooks::firstWarning). Unset: always.
+        std::function<bool(std::string_view warning)> firstWarning{};
         /// Lets a theme read the OS's fonts by `system:/fonts/<file>` (setSystemFontsEnabled()). Off by default, so
         /// text measures the same on every machine.
         bool systemFonts = false;
@@ -392,6 +397,8 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
     // the Engine with the terminal backend: keyLabel() and ui.inTerminal follow the renderer, as KeyHints does.
     m_hooks.characters = [this] { return m_renderer.characters(); };
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
+    m_hooks.checkProps = m_options.checkProps || m_options.fullDebug;
+    m_hooks.firstWarning = m_options.firstWarning;
     // setWindowSize(w, h) resizes the display from the next frame on, as the Engine resizes the window after the frame.
     m_hooks.setWindowSize = [this](int w, int h) {
         const float scale = dpiScale();

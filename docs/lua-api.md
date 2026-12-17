@@ -243,6 +243,7 @@ app:/views/section.lua:91: Button has no prop 'onClick' (did you mean 'onClicked
 - **A warning, once** per line, type and prop: not an error (no error overlay, a UI test doesn't fail), and the element
   is built as before. A line with `(...tail calls...)` after it is the caller of a function that built the element in
   a tail call (`return Text { ... }`), which hides the line of the call itself.
+- **In [UI tests](ui-tests.md) too**, whatever the build: each is logged once per run, in the first test that meets it.
 - **A shipped build** (`IMLUI_DEV_PATHS=OFF`, an installed imlui, `EngineConfig::fullDebugLibrary` off) checks nothing.
 
 ### `types() -> { name, ... }`

@@ -205,7 +205,28 @@ TEST_F(PropCheckTest, AComponentsPropsAndLaterFieldsAreNotChecked) {
     )lua");
 }
 
-// A shipped build (scripts get debug.traceback alone, NativeHooks::fullDebug off) checks nothing.
+// A UI test run checks without the debug library (Options::checkProps), and its host says which warnings are new.
+TEST(PropCheckUiTests, WarnsOncePerRunWithoutTheDebugLibrary) {
+    std::set<std::string> said;
+    const auto load = [&said] {
+        test::HeadlessFrame h{test::HeadlessFrame::Options{
+            .builtins = true, .checkProps = true, .firstWarning = [&said](std::string_view warning) {
+                return said.emplace(warning).second;
+            }}};
+        EXPECT_EQ(h.run(R"lua(
+            assert(debug.getinfo == nil)
+            Text { "x", colr = 1 }
+        )lua"),
+                  "");
+    };
+    load();
+    ASSERT_EQ(said.size(), 1u);
+    EXPECT_NE(said.begin()->find("Text has no prop 'colr' (did you mean 'color'?)"), std::string::npos);
+    load();
+    EXPECT_EQ(said.size(), 1u);
+}
+
+// A shipped build (NativeHooks::checkProps off) checks nothing.
 TEST(PropCheckShipped, AShippedBuildChecksNothing) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     EXPECT_EQ(h.run(R"lua(

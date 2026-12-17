@@ -237,6 +237,7 @@ private:
     [[nodiscard]] int runWatched(const std::vector<Test>& tests);
 
     UiTestsConfig m_config;
+    std::set<std::string> m_warned; ///< the warnings about props said in this run: every test loads the app again
     std::vector<std::function<void(TypeRegistry&)>> m_registrars;
     std::vector<std::function<void(TestHost&)>> m_setUps;
     /// The golden images the run compared so far: two tests never share one.
@@ -787,6 +788,8 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         .width = m_config.width * (characters ? characters->cellWidth : 1.0f),
         .height = m_config.height * (characters ? characters->cellHeight : 1.0f),
         .builtins = true,
+        .checkProps = true,
+        .firstWarning = [this](std::string_view warning) { return m_warned.emplace(warning).second; },
         .storageDir = storage.path(),
         .rootWindow = false, // the app's root opens its own window, as in the Engine
         .overlays = true,

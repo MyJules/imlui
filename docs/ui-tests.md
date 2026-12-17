@@ -57,6 +57,10 @@ A test fails when an expectation fails, when it raises an error, when the **app*
 test (a handler that raises, a binding that fails) or on the frame after it (a test that leaves the app broken), unless
 the test expects it (`t:expectError`), or when it renders more than 100 000 frames.
 
+A prop an element's type doesn't take (`Button { onClick = f }`) fails no test, but the run logs it as a dev build of the
+app does, with the line of the constructor's call, whatever the build: each once per run, though every test loads the
+app again ([`element`](lua-api.md#elementname---constructor)). The watch mode logs none.
+
 **Time.** The app's clock is simulated: every frame advances it by 1/60 s, and `t:wait(ms)` advances it without
 rendering, but for a frame the app asked for right away (a handler changed its state, the settle period after input, an
 animation under way), which a wait of a frame or more renders first, within the wait, as the app's loop does before

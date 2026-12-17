@@ -1472,7 +1472,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     the DSL loads only when the two lists are the same keys (`ui.__checkPlainPathKeys(types.plainPathKeys())` at the
     load of `src/resources/imlui/_dsl/elements.lua`, which raises naming the keys missing and extra), so a child key
     added on one side only fails every test instead of leaving children without their parent.
-  - In a dev build (`native.fullDebug`, as for the [names an app hides](lua-api.md#names)) the constructors also check
+  - In a dev build and in a UI test run (`native.checkProps`) the constructors also check
     the keys of their table (`src/imlui/types/prop_check.cppm`): the short path calls `types.checkedBuild` in
     `types.build`'s place, which checks before it attaches, and `finishElement` calls `types.checkProps(props, extra)`
     once the constructor's own `__*` fields are set (`extra`: a Lua-side container's own props). A walk of the table in

@@ -1,5 +1,5 @@
-// The names an element's constructor table may give, for the dev builds' check of its props (imlui.types.registry:
-// `types.build` with a reporter set, `types.checkProps`): a key its type doesn't take (a typo, another type's prop, a
+// The names an element's constructor table may give, for the check of its props in dev builds and UI tests
+// (imlui.types.registry: `types.build` with a reporter set, `types.checkProps`): a key its type doesn't take (a typo, another type's prop, a
 // handler the type doesn't have: `Button { onClick = f }`) would do nothing and say nothing, so the DSL reports it
 // (src/resources/imlui/_dsl/elements.lua) with the closest name, when one is close.
 //

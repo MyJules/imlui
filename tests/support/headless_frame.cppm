@@ -35,6 +35,8 @@ public:
         /// instead of src/resources/ and external/fonts from the source tree, like a release build running without it.
         bool embedded = false;
         bool fullDebug = false;   ///< Options::fullDebug of the harness
+        bool checkProps = false;  ///< Options::checkProps of the harness
+        std::function<bool(std::string_view warning)> firstWarning{}; ///< Options::firstWarning of the harness
         bool systemFonts = false; ///< Options::systemFonts of the harness
         std::filesystem::path storageDir{};
         bool textureBackend = false; ///< Options::textureBackend of the harness
@@ -62,6 +64,8 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
         .deltaTime = o.deltaTime,
         .builtins = o.builtins,
         .fullDebug = o.fullDebug,
+        .checkProps = o.checkProps,
+        .firstWarning = std::move(o.firstWarning),
         .systemFonts = o.systemFonts,
         .storageDir = std::move(o.storageDir),
         .textureBackend = o.textureBackend,
