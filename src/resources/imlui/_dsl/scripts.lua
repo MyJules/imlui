@@ -484,8 +484,8 @@ end
 -- ui.savedState(file, defaults): a ui.state whose values are kept in a storage file, as a Lua table constructor of
 -- literals (`{ dark = false, size = 14 }`), the form apps write by hand: storage.decode reads it without running code.
 -- A change is saved SAVE_DELAY_MS after the last one (a slider being dragged is saved once it stops), and at most
--- SAVE_MAX_DELAY_MS after the first one not saved yet (a value that never stops changing is still saved). Only top-level
--- writes are seen (as by watch); quit, the background and a reload save whatever the text says changed.
+-- SAVE_MAX_DELAY_MS after the first one not saved yet (a value that never stops changing is still saved). Only
+-- top-level writes are seen (as by watch); quit, the background and a reload save whatever the text says changed.
 local SAVE_DELAY_MS, SAVE_MAX_DELAY_MS = 1000, 5000
 -- [file] = { proxy, data, file, saved = the text the file holds (as this state writes it), timer, dirtySince,
 -- writable = false when the file couldn't be read: it isn't replaced, warned = { [key] = true } }. One per file this

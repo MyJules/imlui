@@ -59,9 +59,10 @@ TEST(SavedWindow, SizesThatMakeNoSenseAreNone) {
     EXPECT_EQ(savedWindowSize(limit, limit, limit), (std::pair{100000, 100000}));
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    for (const auto& [w, h] : std::vector<std::pair<double, double>>{
-             {0, 600}, {800, 0}, {-800, 600}, {800, -1}, {0.5, 600}, {nan, 600}, {800, nan}, {inf, 600},
-             {800, -inf}, {limit + 1, 600}, {800, 1e300}})
+    const std::pair<double, double> wrong[] = {{0, 600},    {800, 0},         {-800, 600}, {800, -1},
+                                               {0.5, 600},  {nan, 600},       {800, nan},  {inf, 600},
+                                               {800, -inf}, {limit + 1, 600}, {800, 1e300}};
+    for (const auto& [w, h] : wrong)
         EXPECT_EQ(savedWindowSize(w, h, limit), std::nullopt) << w << " x " << h;
 }
 

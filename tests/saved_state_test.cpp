@@ -166,7 +166,7 @@ TEST_F(SavedStateTest, AnIdleAppGetsItsSaveWithoutRenderingOnAndOn) {
 TEST_F(SavedStateTest, NothingIsWrittenWithoutAChange) {
     write("settings.lua", "{ size = 14 }");
     run(R"(s = savedState("settings.lua", { size = 12 }))");
-    run("s.size = 14"); // the value it has
+    run("s.size = 14");              // the value it has
     run("s.size = 15; s.size = 14"); // and back before the save
     wait(saveDelay * 2);
     run("ui.__quit()");
@@ -329,7 +329,8 @@ TEST(SavedStateReload, TwoLuaStatesDontShareTheirStates) {
     test::HeadlessFrame ha{test::HeadlessFrame::Options{.builtins = true, .storageDir = a.path()}};
     test::HeadlessFrame hb{test::HeadlessFrame::Options{.builtins = true, .storageDir = b.path()}};
     ASSERT_EQ(ha.run(R"(ui.app { app = "A" }; s = savedState("settings.lua", { n = 1 }); s.n = 2; ui.__quit())"), "");
-    ASSERT_EQ(hb.run(R"(ui.app { app = "B" }; s = savedState("settings.lua", { n = 1 }); assert(s.n == 1); ui.__quit())"),
+    ASSERT_EQ(hb.run(R"(ui.app { app = "B" }; s = savedState("settings.lua", { n = 1 })
+                        assert(s.n == 1); ui.__quit())"),
               "");
     EXPECT_TRUE(fs::exists(a.path() / "settings.lua"));
     EXPECT_FALSE(fs::exists(b.path() / "settings.lua"));

@@ -15,9 +15,9 @@ inline constexpr int literalMaxDepth = 32;
 
 /// Pushes the value `text` writes: a table constructor of literals, a string, a number (an integer when written without
 /// a point or an exponent and in range), `true`, `false` or `nil`, optionally after `return`. Keys are names
-/// (`dark = ...`), `[literal] = ...` (a string, number or boolean) or positions; `--` comments are skipped. Strings take
-/// the escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\'` and `\ddd`. False (nothing pushed, `error` says where) when it is
-/// malformed.
+/// (`dark = ...`), `[literal] = ...` (a string, number or boolean) or positions; `--` comments are skipped. Strings
+/// take the escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\'` and `\ddd`. False (nothing pushed, `error` says where) when
+/// it is malformed.
 [[nodiscard]] bool pushLiteral(lua::State* state, std::string_view text, std::string& error);
 
 } // namespace imlui::luaui

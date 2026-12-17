@@ -95,8 +95,7 @@ std::optional<std::pair<int, int>> savedWindowSize(double w, double h, double li
     return std::pair{static_cast<int>(w), static_cast<int>(h)};
 }
 
-std::optional<SavedWindow> readSavedWindow(lua::State* state, std::string_view text, double limit,
-                                           std::string& error) {
+std::optional<SavedWindow> readSavedWindow(lua::State* state, std::string_view text, double limit, std::string& error) {
     const int top = lua::gettop(state);
     if (!luaui::pushLiteral(state, text, error)) return std::nullopt;
     if (lua::type(state, -1) != lua::Type::Table) {
@@ -165,10 +164,11 @@ void WindowMemory::note(const SavedWindow& now) {
     m_noted = now;
     if (!m_saved) m_saved = now; // the window as it first showed: no change yet
     cancelTimer();
-    if (now != m_saved) m_timer = addMainTimer(saveDelaySeconds, [this] {
-        m_timer = 0;
-        save();
-    });
+    if (now != m_saved)
+        m_timer = addMainTimer(saveDelaySeconds, [this] {
+            m_timer = 0;
+            save();
+        });
 }
 
 void WindowMemory::save() {

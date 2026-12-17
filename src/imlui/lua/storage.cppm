@@ -176,9 +176,9 @@ constexpr struct {
     const char* name;
     lua::CFunction fn;
 } libraryFns[] = {
-    {"setApp", &setAppFn}, {"problem", &problemFn},      {"read", &storageReadFn}, {"write", &writeFn},
-    {"remove", &removeFn}, {"exists", &storageExistsFn}, {"list", &listFn},        {"folder", &folderFn},
-    {"decode", &decodeFn},
+    {"setApp", &setAppFn}, {"problem", &problemFn}, {"read", &storageReadFn},
+    {"write", &writeFn},   {"remove", &removeFn},   {"exists", &storageExistsFn},
+    {"list", &listFn},     {"folder", &folderFn},   {"decode", &decodeFn},
 };
 
 int openStorageLibrary(lua::State* state) {
