@@ -478,6 +478,239 @@ function ui.ApplicationWindow(props)
 end
 
 -------------------------------------------------------------------------------
+-- Saved states
+-------------------------------------------------------------------------------
+
+-- ui.savedState(file, defaults): a ui.state whose values are kept in a storage file, as a Lua table constructor of
+-- literals (`{ dark = false, size = 14 }`), the form apps write by hand: storage.decode reads it without running code.
+-- A change is saved SAVE_DELAY_MS after the last one (a slider being dragged is saved once it stops), and at most
+-- SAVE_MAX_DELAY_MS after the first one not saved yet (a value that never stops changing is still saved). Only top-level
+-- writes are seen (as by watch); quit, the background and a reload save whatever the text says changed.
+local SAVE_DELAY_MS, SAVE_MAX_DELAY_MS = 1000, 5000
+-- [file] = { proxy, data, file, saved = the text the file holds (as this state writes it), timer, dirtySince,
+-- writable = false when the file couldn't be read: it isn't replaced, warned = { [key] = true } }. One per file this
+-- Lua state uses, for its whole life.
+local savedStates = {}
+local addTimer = dsl.addTimer
+
+local LUA_KEYWORDS = {}
+for word in ([[and break do else elseif end false for function global goto if in local nil not or repeat return then
+    true until while]]):gmatch("%a+") do LUA_KEYWORDS[word] = true end
+
+local function encodeString(s)
+    return '"' .. s:gsub('[%c"\\]', function(c)
+        if c == "\n" then return "\\n" end
+        if c == '"' or c == "\\" then return "\\" .. c end
+        return ("\\%03d"):format(c:byte())
+    end) .. '"'
+end
+
+-- A float that reads back as the same float, and as a float (`14.0`, not `14`); nil for one that isn't finite.
+local function encodeNumber(n)
+    if math.type(n) == "integer" then return ("%d"):format(n) end
+    if n ~= n or n == math.huge or n == -math.huge then return nil end
+    local s = ("%.15g"):format(n)
+    if tonumber(s) ~= n then s = ("%.17g"):format(n) end
+    if not s:find("[.e]") then s = s .. ".0" end
+    return s
+end
+
+-- Booleans, then numbers, then strings, each in their order: the same file for the same values.
+local function keyOrder(a, b)
+    local ta, tb = type(a), type(b)
+    if ta ~= tb then return ta < tb end
+    if ta == "boolean" then return b and not a end
+    return a < b
+end
+
+local encodeValue
+local function encodeKey(k, depth, path)
+    if type(k) == "string" and k:match("^[%a_][%w_]*$") and not LUA_KEYWORDS[k] then return k end
+    local s, why = encodeValue(k, depth, path)
+    if s == nil then return nil, why end
+    return "[" .. s .. "]"
+end
+
+-- The parts of table `t`: its list (1..n) by position, then its other keys, sorted. nil and why when a key or value
+-- isn't plain data (see encodeValue).
+local function encodeParts(t, depth, path)
+    local parts, n = {}, 0
+    while rawget(t, n + 1) ~= nil do
+        n = n + 1
+        local s, why = encodeValue(t[n], depth + 1, path)
+        if s == nil then return nil, why end
+        parts[n] = s
+    end
+    local keys = {}
+    for k in next, t do
+        if not (math.type(k) == "integer" and k >= 1 and k <= n) then keys[#keys + 1] = k end
+    end
+    table.sort(keys, keyOrder)
+    for _, k in ipairs(keys) do
+        local key, why = encodeKey(k, depth + 1, path)
+        if key == nil then return nil, why end
+        local s
+        s, why = encodeValue(t[k], depth + 1, path)
+        if s == nil then return nil, why end
+        parts[#parts + 1] = key .. " = " .. s
+    end
+    return parts
+end
+
+-- `v` as a literal: a boolean, a finite number, a string, or a table of those without a metatable or a cycle, nested
+-- at most storage.maxDepth deep (as deep as storage.decode reads). nil and why for anything else.
+function encodeValue(v, depth, path)
+    local tv = type(v)
+    if tv == "boolean" then return tostring(v) end
+    if tv == "string" then return encodeString(v) end
+    if tv == "number" then
+        local s = encodeNumber(v)
+        if s == nil then return nil, "a number that isn't finite" end
+        return s
+    end
+    if tv ~= "table" then return nil, "a " .. tv end
+    if getmetatable(v) ~= nil then return nil, "a table with a metatable" end
+    if path[v] then return nil, "a table that contains itself" end
+    if depth >= storage.maxDepth then return nil, ("tables nested deeper than %d"):format(storage.maxDepth) end
+    path[v] = true
+    local parts, why = encodeParts(v, depth, path)
+    path[v] = nil
+    if parts == nil then return nil, why end
+    if parts[1] == nil then return "{}" end
+    return "{ " .. table.concat(parts, ", ") .. " }"
+end
+
+-- The file's text for the state's values now: one key a line. A value that isn't plain data is left out (warned once
+-- per key).
+local function encodeState(entry)
+    local lines, keys = {}, {}
+    for k in next, entry.data do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b)
+        local ia, ib = math.type(a) == "integer", math.type(b) == "integer"
+        if ia ~= ib then return ia end
+        return keyOrder(a, b)
+    end)
+    for _, k in ipairs(keys) do
+        local key, why = encodeKey(k, 1, {})
+        local s
+        if key ~= nil then s, why = encodeValue(entry.data[k], 1, {}) end
+        if s ~= nil then
+            lines[#lines + 1] = ("    %s = %s,\n"):format(key, s)
+        elseif not entry.warned[k] then
+            entry.warned[k] = true
+            native.log("warn", ("savedState %q: %s isn't saved: it holds %s"):format(entry.file, tostring(k), why))
+        end
+    end
+    return "{\n" .. table.concat(lines) .. "}\n"
+end
+
+-- Writes the state when its text differs from the file's. A write that fails is logged and tried again at the next
+-- change (and at quit).
+local function saveEntry(entry)
+    if entry.timer ~= nil then ui.clearTimer(entry.timer) end
+    entry.timer, entry.dirtySince = nil, nil
+    if not entry.writable then return end
+    local text = encodeState(entry)
+    if text == entry.saved then return end
+    local ok, err = storage.write(entry.file, text)
+    if ok then
+        entry.saved = text
+    else
+        native.log("warn", ("savedState %q: can't save it: %s"):format(entry.file, tostring(err)))
+    end
+end
+
+local function saveAll()
+    for _, entry in next, savedStates do saveEntry(entry) end
+end
+
+-- A change: the save waits for SAVE_DELAY_MS without one, SAVE_MAX_DELAY_MS since the first at most. An app-level
+-- timer, whoever made the state.
+local function scheduleSave(entry)
+    local now = native.time()
+    if entry.dirtySince == nil then entry.dirtySince = now end
+    if entry.timer ~= nil then ui.clearTimer(entry.timer) end
+    local wait = math.max(0, math.min(SAVE_DELAY_MS, SAVE_MAX_DELAY_MS - (now - entry.dirtySince) * 1000))
+    entry.timer = addTimer(function()
+        entry.timer = nil
+        saveEntry(entry)
+    end, wait, false, false)
+end
+
+-- The values `file` holds, checked against `defaults`: a key of `defaults` keeps its default when the file has none
+-- or one of another type (warned); a key the file has that `defaults` doesn't is kept (a newer version of the app
+-- wrote it). Returns them and whether the file may be replaced. A file that isn't a table of literals is set aside
+-- as `<file>.broken` first; one that can't be read isn't replaced this run.
+local function readSaved(file, defaults)
+    local values = {}
+    for k, v in next, defaults do values[k] = v end
+    local text, readError = storage.read(file)
+    if text == nil then
+        if readError == nil then return values, true end
+        native.log("warn", ("savedState %q: can't read it (%s): the defaults are used, and it isn't saved this run")
+            :format(file, readError))
+        return values, false
+    end
+    local saved, why = storage.decode(text)
+    if type(saved) ~= "table" then
+        why = why or ("it holds a %s, not a table"):format(type(saved))
+        local copy = file .. ".broken"
+        local kept = storage.problem(copy) == nil and storage.write(copy, text)
+        native.log("warn", ("savedState %q is malformed (%s): the defaults are used, %s"):format(file, why,
+            kept and ("the file was kept as %q"):format(copy) or "and it isn't saved this run (no copy could be kept)"))
+        return values, kept == true
+    end
+    for k, v in next, saved do
+        local default = defaults[k]
+        if default == nil or type(v) == type(default) then
+            values[k] = v
+        else
+            native.log("warn", ("savedState %q: %s is a %s, not a %s like its default: the default is used")
+                :format(file, tostring(k), type(v), type(default)))
+        end
+    end
+    return values, true
+end
+
+--- savedState(file, defaults) -> proxy: a ui.state whose values are kept in the app's storage file `file`
+--- (ui.storage's names) between runs, starting from `defaults` the first time. Saved shortly after a change, at
+--- quit, when the app goes to the background and before a hot reload. The same file again gives the same state.
+function ui.savedState(file, defaults)
+    if storage == nil then error("savedState: no storage (the library runs without an engine)", 2) end
+    if type(file) ~= "string" then error("savedState: the file must be a storage name, got " .. type(file), 2) end
+    local problem = storage.problem(file)
+    if problem then error("savedState: " .. problem, 2) end
+    if type(defaults) ~= "table" or stores[defaults] ~= nil then
+        error("savedState: the defaults must be a plain table, got " .. type(defaults), 2)
+    end
+    local entry = savedStates[file]
+    if entry ~= nil then return entry.proxy end
+    local values, writable = readSaved(file, defaults)
+    local info = debug.getinfo(2, "S")
+    local proxy = newState(values, "savedState " .. file, info and info.source or "?")
+    entry = { proxy = proxy, data = stores[proxy], file = file, writable = writable, warned = {} }
+    entry.saved = encodeState({ data = values, file = file, warned = entry.warned })
+    savedStates[file] = entry
+    addWatcher(watchers[proxy], "*", appRecord(function() scheduleSave(entry) end))
+    -- A hot reload carried values the file doesn't have yet.
+    if encodeState(entry) ~= entry.saved then scheduleSave(entry) end
+    return proxy
+end
+
+-- Quit and the background save the saved states after the app's own callbacks, which may change them.
+local runQuit, runLifecycle = ui.__quit, ui.__lifecycle
+function ui.__quit()
+    runQuit()
+    saveAll()
+end
+function ui.__lifecycle(event)
+    runLifecycle(event)
+    if event == "background" then saveAll() end
+end
+-- Before a hot reload (imlui.lua.carried_states' saveStates): the new state reads the files.
+debug.getregistry()["imlui.saveStates"] = saveAll
+
+-------------------------------------------------------------------------------
 -- Script loading
 -------------------------------------------------------------------------------
 

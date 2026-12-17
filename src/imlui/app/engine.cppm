@@ -1304,6 +1304,7 @@ void Engine::stopScanThread() {
 
 void Engine::reloadNow() {
     luaui::clearErrors();
+    luaui::saveStates(m_state);
     // The old script's states, carried over to the new one (taken before the new state's setup relinks the
     // singletons), unless this reload starts them fresh. A failed load leaves the old state as it was: taking the
     // snapshot only reads it, and a fresh request stays for the next attempt (cleared once a load succeeds).

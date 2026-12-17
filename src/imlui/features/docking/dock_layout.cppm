@@ -8,13 +8,14 @@
 //   { split = "left"|"right"|"up"|"down", ratio = 0.5, first, second }
 //
 // and the root may also have `floating = { "C" }`: Windows the layout leaves floating. A saved layout's text form is
-// the same value written as a Lua table constructor; readDockLayoutText reads it back without running Lua (a small
-// parser of literals: tables, strings, numbers, booleans, nil).
+// the same value written as a Lua table constructor; readDockLayoutText reads it back without running Lua
+// (imlui.lua.literal).
 export module imlui.features.docking.dock_layout;
 
 import std;
 
 import lua;
+import imlui.lua.literal;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
 
@@ -207,222 +208,6 @@ DockLayout::Node readNode(lua::State* state, int idx, const std::string& path, i
     return node;
 }
 
-/// The text form's parser: a Lua table constructor of literals, pushed as the Lua value it describes.
-class TextParser {
-public:
-    TextParser(lua::State* state, std::string_view text) : m_state{state}, m_text{text} {}
-
-    /// Pushes the value the whole text is. False (nothing pushed, `error` set) when it is malformed.
-    bool parse(std::string& error) {
-        const int top = lua::gettop(m_state);
-        if (value(0)) {
-            skipSpace();
-            if (m_pos == m_text.size()) return true;
-            fail("unexpected text after the layout");
-        }
-        lua::settop(m_state, top);
-        error = std::move(m_error);
-        return false;
-    }
-
-private:
-    void fail(std::string_view what) {
-        if (m_error.empty()) m_error = std::format("{} at character {}", what, m_pos + 1);
-    }
-
-    void skipSpace() {
-        while (m_pos < m_text.size()) {
-            const char c = m_text[m_pos];
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-                ++m_pos;
-            } else if (m_text.substr(m_pos, 2) == "--") {
-                while (m_pos < m_text.size() && m_text[m_pos] != '\n')
-                    ++m_pos;
-            } else {
-                return;
-            }
-        }
-    }
-
-    [[nodiscard]] static bool nameStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
-    [[nodiscard]] static bool nameChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
-
-    std::string_view name() {
-        const std::size_t start = m_pos;
-        while (m_pos < m_text.size() && nameChar(m_text[m_pos]))
-            ++m_pos;
-        return m_text.substr(start, m_pos - start);
-    }
-
-    /// Pushes one value. False on an error.
-    bool value(int depth) {
-        skipSpace();
-        if (m_pos >= m_text.size()) {
-            fail("a value is missing");
-            return false;
-        }
-        const char c = m_text[m_pos];
-        if (c == '{') return table(depth);
-        if (c == '"' || c == '\'') return string();
-        if (c == '-' || c == '.' || std::isdigit(static_cast<unsigned char>(c))) return number();
-        if (nameStart(c)) {
-            const std::size_t at = m_pos;
-            const std::string_view word = name();
-            if (word == "nil") {
-                lua::pushnil(m_state);
-            } else if (word == "true" || word == "false") {
-                lua::pushboolean(m_state, word == "true");
-            } else {
-                m_pos = at;
-                fail("a value (a table, string, number, boolean or nil) expected");
-                return false;
-            }
-            return true;
-        }
-        fail("a value (a table, string, number, boolean or nil) expected");
-        return false;
-    }
-
-    bool number() {
-        const char* first = m_text.data() + m_pos;
-        const char* last = m_text.data() + m_text.size();
-        double d = 0.0;
-        const auto [end, ec] = std::from_chars(first, last, d);
-        if (ec != std::errc{} || !std::isfinite(d)) {
-            fail("a malformed number");
-            return false;
-        }
-        m_pos += static_cast<std::size_t>(end - first);
-        lua::pushnumber(m_state, d);
-        return true;
-    }
-
-    bool string() {
-        const char quote = m_text[m_pos++];
-        std::string s;
-        while (true) {
-            if (m_pos >= m_text.size() || m_text[m_pos] == '\n') {
-                fail("an unfinished string");
-                return false;
-            }
-            const char c = m_text[m_pos++];
-            if (c == quote) break;
-            if (c != '\\') {
-                s += c;
-                continue;
-            }
-            if (m_pos >= m_text.size()) {
-                fail("an unfinished string");
-                return false;
-            }
-            const char e = m_text[m_pos++];
-            switch (e) {
-            case 'n': s += '\n'; break;
-            case 't': s += '\t'; break;
-            case 'r': s += '\r'; break;
-            case '\\':
-            case '"':
-            case '\'': s += e; break;
-            default:
-                if (std::isdigit(static_cast<unsigned char>(e))) {
-                    // \ddd: up to three decimal digits, a byte
-                    int code = e - '0';
-                    for (int i = 0;
-                         i < 2 && m_pos < m_text.size() && std::isdigit(static_cast<unsigned char>(m_text[m_pos])); ++i)
-                        code = code * 10 + (m_text[m_pos++] - '0');
-                    if (code > 255) {
-                        fail("an escape past 255 in a string");
-                        return false;
-                    }
-                    s += static_cast<char>(code);
-                } else {
-                    fail("an unknown escape in a string");
-                    return false;
-                }
-            }
-        }
-        lua::pushstring(m_state, s);
-        return true;
-    }
-
-    bool table(int depth) {
-        if (depth >= maxDepth) {
-            fail("tables nested too deep");
-            return false;
-        }
-        ++m_pos; // '{'
-        lua::checkstack(m_state, 4);
-        lua::newtable(m_state);
-        const int t = lua::gettop(m_state);
-        lua::Integer n = 0;
-        while (true) {
-            skipSpace();
-            if (m_pos >= m_text.size()) {
-                fail("an unfinished table ('}' missing)");
-                return false;
-            }
-            if (m_text[m_pos] == '}') {
-                ++m_pos;
-                return true;
-            }
-            // `name = value`, `["key"] = value` or a positional value
-            const std::size_t at = m_pos;
-            bool keyed = false;
-            if (nameStart(m_text[m_pos])) {
-                const std::string_view key = name();
-                skipSpace();
-                if (m_pos < m_text.size() && m_text[m_pos] == '=' && m_text.substr(m_pos, 2) != "==") {
-                    ++m_pos;
-                    lua::pushstring(m_state, key);
-                    keyed = true;
-                } else {
-                    m_pos = at;
-                }
-            } else if (m_text[m_pos] == '[') {
-                ++m_pos;
-                skipSpace();
-                if (m_pos >= m_text.size() || (m_text[m_pos] != '"' && m_text[m_pos] != '\'')) {
-                    fail("a string key expected after '['");
-                    return false;
-                }
-                if (!string()) return false;
-                skipSpace();
-                if (m_text.substr(m_pos, 1) != "]") {
-                    fail("']' expected");
-                    return false;
-                }
-                ++m_pos;
-                skipSpace();
-                if (m_text.substr(m_pos, 1) != "=") {
-                    fail("'=' expected");
-                    return false;
-                }
-                ++m_pos;
-                keyed = true;
-            }
-            if (!value(depth + 1)) return false;
-            if (keyed) {
-                lua::rawset(m_state, t);
-            } else {
-                ++n;
-                lua::rawseti(m_state, t, n);
-            }
-            skipSpace();
-            if (m_pos < m_text.size() && (m_text[m_pos] == ',' || m_text[m_pos] == ';')) {
-                ++m_pos;
-            } else if (m_pos >= m_text.size() || m_text[m_pos] != '}') {
-                fail("',' or '}' expected");
-                return false;
-            }
-        }
-    }
-
-    lua::State* m_state;
-    std::string_view m_text;
-    std::size_t m_pos = 0;
-    std::string m_error;
-};
-
 } // namespace
 
 DockLayout readDockLayout(lua::State* state, int idx, std::string_view path) {
@@ -440,8 +225,7 @@ DockLayout readDockLayout(lua::State* state, int idx, std::string_view path) {
 DockLayout readDockLayoutText(lua::State* state, std::string_view text, std::string_view path) {
     lua::checkstack(state, 8);
     std::string error;
-    TextParser parser{state, text};
-    if (!parser.parse(error)) {
+    if (!luaui::pushLiteral(state, text, error)) {
         DockLayout layout;
         layout.errors.push_back(std::format("{}: malformed layout text: {}", path, error));
         return layout;
@@ -458,10 +242,8 @@ DockLayout readDockLayoutText(lua::State* state, std::string_view text, std::str
 }
 
 void pushDockLayoutText(lua::State* state, std::string_view text) {
-    lua::checkstack(state, 8);
     std::string error;
-    TextParser parser{state, text};
-    if (!parser.parse(error)) lua::pushnil(state);
+    if (!luaui::pushLiteral(state, text, error)) lua::pushnil(state);
 }
 
 void appendLuaString(std::string& out, std::string_view s) {

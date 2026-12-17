@@ -443,6 +443,7 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
 std::string HeadlessFrame::reload(std::string_view code) {
     start();
     m_loaded.clear(); // what the new script reads
+    luaui::saveStates(m_state);
     const luaui::CarriedStates carried =
         m_options.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{}; // as the Engine
     (m_options.keepState && !carried.fresh() ? CarriedUiStates::take(m_state) : CarriedUiStates{}).give();
