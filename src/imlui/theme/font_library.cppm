@@ -276,10 +276,10 @@ std::string& emojiFontName() {
     return name;
 }
 
-/// The emoji font's bytes, checked; nullopt when there is none or it can't be loaded (logged once, but for a system
-/// font the OS doesn't have).
-std::optional<ResourceData> readEmojiFont() {
-    const std::string& name = emojiFontName();
+/// The bytes of emoji font `name`, checked; nullopt when there is none or it can't be loaded (logged once, but for a
+/// system font the OS doesn't have). Through the library's resources, the ones it had when it was named: clearFontLibrary()
+/// stops a font being read after.
+std::optional<ResourceData> readEmojiFont(const std::string& name) {
     if (name.empty() || (!library && !isSystemFont(name))) return std::nullopt;
     if (isSystemFont(name) && !fontFileExists(name)) return std::nullopt;
     std::string error;
@@ -429,12 +429,14 @@ bool fontFileExists(std::string_view name) {
 void resetFontLibrary(const Resources& resources) {
     clearFontLibrary();
     library = &resources;
-    emojiSource = deferColorFont(readEmojiFont);
+    emojiSource = deferColorFont([name = emojiFontName()] { return readEmojiFont(name); });
 }
 
 void clearFontLibrary() {
     library = nullptr;
-    emojiSource = nullptr; // the fonts still in the atlas keep theirs
+    // The fonts still in the atlas keep theirs, never read from now on: the resources it would be read through may go.
+    if (emojiSource) stopReading(*emojiSource);
+    emojiSource = nullptr;
     cache.clear();
     replaced.clear();
     defaultFont = nullptr;

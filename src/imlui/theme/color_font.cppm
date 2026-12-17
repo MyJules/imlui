@@ -4,8 +4,12 @@
 // The loader stands in for ImGui's own stb_truetype loader on the font sources that need it, and hands that loader
 // everything that isn't a color glyph, so ordinary glyphs look exactly as they do without it. A color glyph's layers
 // are rasterized with imlui's copy of stb_truetype (module stb_truetype) and laid over each other into one RGBA bitmap,
-// which ImGui draws untinted (ImFontGlyph::Colored) but with the text's alpha, so fading and disabled text still apply.
-// The font bytes were checked by checkFont(), layers included.
+// which ImGui draws untinted (ImFontGlyph::Colored) but with the text's alpha, so fading still applies (disabled text:
+// imlui.runtime.draw_transform's fadeColorGlyphs(), which finds them by their texels: never pure white, as an ordinary
+// glyph's always are). The font bytes were checked by checkFont(), layers included, which keeps a color glyph's layers
+// together within a few areas of the font size; the bitmap is bounded here too, whatever the size: one larger than
+// maxColorGlyphPixels a side, or whose layers together would cover more than maxColorLayerPixels, is drawn at a lower
+// resolution and stretched to its size. No exception leaves the loader's callbacks, which ImGui calls.
 //
 // A deferred font (deferColorFont()) is a source whose file isn't read when it is added: the first time ImGui asks it
 // for a character it serves (isEmoji()), it reads the font through the function it was made with, once for all the
@@ -38,6 +42,9 @@ using ColorFontReader = std::function<std::optional<ResourceData>()>;
 
 /// Whether `font` was read yet (also when the read found nothing). For tests and measurements.
 [[nodiscard]] bool wasRead(const DeferredColorFont& font);
+/// `font` is never read from now on, if it wasn't yet: its sources draw only the invisible characters. For a font whose
+/// reader would read through what is going away (the font library's resources) while sources in the atlas still have it.
+void stopReading(DeferredColorFont& font);
 
 /// The loader of color glyphs for the sources of `atlas`; nullptr when the atlas doesn't load fonts with ImGui's
 /// stb_truetype loader (a terminal's cells: imlui.features.tui.cell_font), which the color loader can't stand in for.
@@ -48,8 +55,9 @@ using ColorFontReader = std::function<std::optional<ResourceData>()>;
 
 /// Makes `cfg` a source of deferred font `font`: no font data until it is read, loaded by colorFontLoader(`atlas`)
 /// (false, and `cfg` unchanged, when there is none). `cfg`'s ExtraSizeScale must leave out the font's em scale
-/// (FontMetrics::emScale), which isn't known until it is read: the loader applies it then. `font` must live as long as
-/// the source; the loader keeps it alive once the source is added.
+/// (FontMetrics::emScale), which isn't known until it is read: the loader applies it then. The source keeps `font`
+/// alive once it is added; a source set up again after `font` is gone (ImGui does, when the atlas' loader changes)
+/// draws only the invisible characters.
 bool makeDeferredSource(ImFontConfig& cfg, DeferredColorFont& font, const ImFontAtlas& atlas);
 
 /// The characters a deferred font is read for: emoji and the pictographs, arrows and dingbats that have an emoji form.
@@ -107,15 +115,59 @@ constexpr int invisibleGlyph = -1;
 /// dark backgrounds alike. A glyph whose layers all take the text's color is drawn as ordinary text instead.
 constexpr PaletteColor foregroundStandIn{.r = 128, .g = 128, .b = 128, .a = 255};
 
-/// The largest bitmap side a color glyph gets, in pixels: half ImGui's atlas. checkFont() keeps the layers together
-/// within a few sizes of the font, so only text larger than any the library draws would reach it.
-constexpr int maxColorGlyphPixels = 4096;
+/// The largest bitmap side a color glyph gets, in pixels: larger (Segoe UI Emoji's at about 850 pixel text), it is
+/// drawn at a lower resolution and stretched. Keeps the compositing buffer (4 floats a pixel) at 16 MB at most.
+constexpr int maxColorGlyphPixels = 1024;
+/// The most pixels a color glyph's layers may cover together (each layer's box), the work of rasterizing and
+/// compositing them: more, it is drawn at a lower resolution. Segoe UI Emoji's busiest glyph covers about 5 of its
+/// areas (em by em), so it reaches this at about 1800 pixel text; checkFont() allows a font 32.
+constexpr std::int64_t maxColorLayerPixels = std::int64_t{16} << 20;
+
+/// What a callback of the loader returns when an exception (an allocation that failed) would leave it: ImGui calls
+/// them, and can't unwind.
+template <class R, class F>
+R noThrow(R failed, F f) {
+    try {
+        return f();
+    } catch (...) {
+        return failed;
+    }
+}
+
+/// The deferred fonts there are, by their id (makeDeferredSource() puts it in a source's FontData): a source can
+/// outlive its font, and find by its id that it is gone. One or two at a time (the font library's). Main thread only,
+/// like the atlas.
+std::vector<std::pair<std::uintptr_t, DeferredColorFont*>>& deferredFonts() {
+    static std::vector<std::pair<std::uintptr_t, DeferredColorFont*>> fonts;
+    return fonts;
+}
+std::uintptr_t nextDeferredId = 1; // not 0: FontData isn't null
 
 } // namespace
 
 class DeferredColorFont : public std::enable_shared_from_this<DeferredColorFont> {
 public:
-    explicit DeferredColorFont(ColorFontReader read) : m_read{std::move(read)} {}
+    explicit DeferredColorFont(ColorFontReader read) : m_read{std::move(read)}, m_id{nextDeferredId++} {
+        deferredFonts().emplace_back(m_id, this);
+    }
+    ~DeferredColorFont() {
+        std::erase_if(deferredFonts(), [&](const auto& f) { return f.first == m_id; });
+    }
+    DeferredColorFont(const DeferredColorFont&) = delete;
+    DeferredColorFont& operator=(const DeferredColorFont&) = delete;
+    DeferredColorFont(DeferredColorFont&&) = delete;
+    DeferredColorFont& operator=(DeferredColorFont&&) = delete;
+
+    /// The font made with `id`, if it is still there.
+    static std::shared_ptr<DeferredColorFont> find(std::uintptr_t id) {
+        const auto it = std::ranges::find(deferredFonts(), id, &std::pair<std::uintptr_t, DeferredColorFont*>::first);
+        return it != deferredFonts().end() ? it->second->weak_from_this().lock() : nullptr;
+    }
+    [[nodiscard]] std::uintptr_t id() const { return m_id; }
+
+    void stopReading() {
+        if (!m_tried) m_read = nullptr;
+    }
 
     /// The font, read on the first call; nullptr when there is none.
     const ColorFace* face() {
@@ -132,6 +184,7 @@ public:
 
 private:
     ColorFontReader m_read;
+    std::uintptr_t m_id;
     bool m_tried = false;
     std::shared_ptr<const ColorFace> m_face;
 };
@@ -184,9 +237,48 @@ const ColorFace* deferredFace(ImFontConfig* src) {
     return data->face.get();
 }
 
+/// A layer's bitmap box, in pixels.
+struct LayerBox {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    [[nodiscard]] bool empty() const { return x0 >= x1 || y0 >= y1; }
+};
+
+/// The boxes of `layers` at `raster` pixels a font unit, their union (nullopt: nothing to draw), and the pixels they
+/// cover together.
+struct LayerBoxes {
+    std::vector<LayerBox> boxes;
+    std::optional<LayerBox> all;
+    std::int64_t pixels = 0;
+};
+
+LayerBoxes layerBoxes(const ColorFace& face, std::span<const ColorLayer> layers, float raster) {
+    LayerBoxes r;
+    r.boxes.resize(layers.size());
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        LayerBox& b = r.boxes[i];
+        stbtt::getGlyphBitmapBox(&face.info, layers[i].glyph, raster, raster, &b.x0, &b.y0, &b.x1, &b.y1);
+        if (b.empty()) continue;
+        r.pixels += std::int64_t{b.x1 - b.x0} * std::int64_t{b.y1 - b.y0};
+        if (!r.all) r.all = b;
+        *r.all = {std::min(r.all->x0, b.x0), std::min(r.all->y0, b.y0), std::max(r.all->x1, b.x1),
+                  std::max(r.all->y1, b.y1)};
+    }
+    return r;
+}
+
+/// How much more than the bounds (maxColorGlyphPixels, maxColorLayerPixels) the layers in `r` take: above 1, they
+/// are drawn that much smaller.
+float overBounds(const LayerBoxes& r) {
+    const int w = r.all->x1 - r.all->x0, h = r.all->y1 - r.all->y0;
+    const float side = static_cast<float>(std::max(w, h)) / static_cast<float>(maxColorGlyphPixels);
+    const float area = std::sqrt(static_cast<float>(r.pixels) / static_cast<float>(maxColorLayerPixels));
+    return std::max(side, area);
+}
+
 /// `layers` of `face`'s glyph `glyph` rasterized together into the atlas as the bitmap of `out` (or only its advance
-/// into `advance`). A bitmap in color, drawn untinted, unless every layer takes the text's color: then the coverage
-/// alone, drawn in the text's color as an ordinary glyph is.
+/// into `advance`, which the full load then agrees with: it fails only when the atlas has no room). A bitmap in color,
+/// drawn untinted, unless every layer takes the text's color: then the coverage alone, drawn in the text's color as an
+/// ordinary glyph is.
 bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, const ColorFace& face, float scale,
                       int glyph, std::span<const ColorLayer> layers, ImFontGlyph* out, float* advance) {
     int advanceUnits = 0, bearing = 0;
@@ -197,24 +289,23 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
         return true;
     }
     out->AdvanceX = static_cast<float>(advanceUnits) * layout;
-    const float density = src->RasterizerDensity * baked->RasterizerDensity;
-    const float raster = layout * density;
-
-    struct LayerBox {
-        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    };
-    std::vector<LayerBox> boxes(layers.size());
-    std::optional<LayerBox> all;
-    for (std::size_t i = 0; i < layers.size(); ++i) {
-        LayerBox& b = boxes[i];
-        stbtt::getGlyphBitmapBox(&face.info, layers[i].glyph, raster, raster, &b.x0, &b.y0, &b.x1, &b.y1);
-        if (b.x0 >= b.x1 || b.y0 >= b.y1) continue;
-        if (!all) all = b;
-        *all = {std::min(all->x0, b.x0), std::min(all->y0, b.y0), std::max(all->x1, b.x1), std::max(all->y1, b.y1)};
+    // Pixels of the bitmap a layout pixel: the density, less when the bitmap would be too large.
+    float density = src->RasterizerDensity * baked->RasterizerDensity;
+    LayerBoxes boxes = layerBoxes(face, layers, layout * density);
+    if (!boxes.all) return true; // nothing to draw: a space
+    // The boxes are rounded out to whole pixels, so smaller by the factor may still be a pixel over: again, a little
+    // smaller each time.
+    for (int tries = 0; tries < 8; ++tries) {
+        const float over = overBounds(boxes);
+        if (over <= 1.0f) break;
+        density /= over * (1.0f + 0.01f * static_cast<float>(tries + 1));
+        boxes = layerBoxes(face, layers, layout * density);
+        if (!boxes.all) return true;
     }
-    if (!all) return true; // nothing to draw: a space
-    const int w = all->x1 - all->x0, h = all->y1 - all->y0;
-    if (w > maxColorGlyphPixels || h > maxColorGlyphPixels) return false;
+    if (overBounds(boxes) > 1.0f) return true; // can't happen: drawn as nothing, at the advance measured
+    const float raster = layout * density;
+    const LayerBox all = *boxes.all;
+    const int w = all.x1 - all.x0, h = all.y1 - all.y0;
 
     const bool colored = std::ranges::any_of(layers, [](const ColorLayer& l) { return l.palette != foregroundColor; });
     // Composited premultiplied, bottom layer first; then made straight alpha, as the atlas keeps text.
@@ -222,8 +313,8 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
     std::vector<float> premultiplied(4 * pixels, 0.0f);
     std::vector<unsigned char> coverage;
     for (std::size_t i = 0; i < layers.size(); ++i) {
-        const LayerBox& b = boxes[i];
-        if (b.x0 >= b.x1 || b.y0 >= b.y1) continue;
+        const LayerBox& b = boxes.boxes[i];
+        if (b.empty()) continue;
         const int lw = b.x1 - b.x0, lh = b.y1 - b.y0;
         coverage.assign(static_cast<std::size_t>(lw) * static_cast<std::size_t>(lh), 0);
         stbtt::makeGlyphBitmap(&face.info, coverage.data(), lw, lh, lw, raster, raster, layers[i].glyph);
@@ -236,8 +327,8 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
             for (int x = 0; x < lw; ++x) {
                 const float a = alpha * static_cast<float>(coverage[static_cast<std::size_t>(y * lw + x)]) / 255.0f;
                 if (a <= 0.0f) continue;
-                const auto at = 4 * (static_cast<std::size_t>(y + b.y0 - all->y0) * static_cast<std::size_t>(w) +
-                                     static_cast<std::size_t>(x + b.x0 - all->x0));
+                const auto at = 4 * (static_cast<std::size_t>(y + b.y0 - all.y0) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x + b.x0 - all.x0));
                 for (std::size_t k = 0; k < 3; ++k)
                     premultiplied[at + k] = rgb[k] * a + premultiplied[at + k] * (1.0f - a);
                 premultiplied[at + 3] = a + premultiplied[at + 3] * (1.0f - a);
@@ -252,13 +343,36 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
             bitmap[i] = byte(a);
             continue;
         }
+        std::array<float, 3> straight{};
+        if (a > 0.0f) {
+            for (std::size_t k = 0; k < 3; ++k)
+                straight[k] = premultiplied[4 * i + k] / a;
+        } else {
+            // A transparent pixel takes its neighbours' color: sampled between pixels (a fractional scale), its own
+            // would darken the glyph's edge.
+            const std::size_t px = i % static_cast<std::size_t>(w), py = i / static_cast<std::size_t>(w);
+            float weight = 0.0f;
+            for (std::size_t ny = py == 0 ? 0 : py - 1; ny <= std::min(py + 1, static_cast<std::size_t>(h - 1)); ++ny)
+                for (std::size_t nx = px == 0 ? 0 : px - 1; nx <= std::min(px + 1, static_cast<std::size_t>(w - 1));
+                     ++nx) {
+                    const std::size_t n = 4 * (ny * static_cast<std::size_t>(w) + nx);
+                    weight += premultiplied[n + 3];
+                    for (std::size_t k = 0; k < 3; ++k)
+                        straight[k] += premultiplied[n + k];
+                }
+            if (weight > 0.0f)
+                for (float& v : straight)
+                    v /= weight;
+        }
         for (std::size_t k = 0; k < 3; ++k)
-            bitmap[4 * i + k] = a > 0.0f ? byte(premultiplied[4 * i + k] / a) : 0;
+            bitmap[4 * i + k] = byte(straight[k]);
+        // Never pure white, which an ordinary glyph's pixels are: fadeColorGlyphs() tells them apart by it.
+        if (bitmap[4 * i] == 255 && bitmap[4 * i + 1] == 255 && bitmap[4 * i + 2] == 255) bitmap[4 * i + 2] = 254;
         bitmap[4 * i + 3] = byte(a);
     }
 
     const ImFontAtlasRectId place = ImFontAtlasPackAddRect(atlas, w, h);
-    if (place == imgui::invalidAtlasRect) return false;
+    if (place == imgui::invalidAtlasRect) return false; // as the stb_truetype loader: the atlas is full
     ImTextureRect* r = ImFontAtlasPackGetRect(atlas, place);
     // Placed as the stb_truetype loader places a glyph: the source's offset scaled to the size, on the baseline.
     const float reference = baked->OwnerFont->Sources[0]->SizePixels;
@@ -266,10 +380,10 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
     const float offsetX = std::floor(src->GlyphOffset.x * offsetScale + 0.5f);
     const float offsetY = std::floor(src->GlyphOffset.y * offsetScale + 0.5f) + std::floor(baked->Ascent + 0.5f);
     const float perPixel = 1.0f / density;
-    out->X0 = static_cast<float>(all->x0) * perPixel + offsetX;
-    out->Y0 = static_cast<float>(all->y0) * perPixel + offsetY;
-    out->X1 = static_cast<float>(all->x0 + static_cast<int>(r->w)) * perPixel + offsetX;
-    out->Y1 = static_cast<float>(all->y0 + static_cast<int>(r->h)) * perPixel + offsetY;
+    out->X0 = static_cast<float>(all.x0) * perPixel + offsetX;
+    out->Y0 = static_cast<float>(all.y0) * perPixel + offsetY;
+    out->X1 = static_cast<float>(all.x0 + static_cast<int>(r->w)) * perPixel + offsetX;
+    out->Y1 = static_cast<float>(all.y0 + static_cast<int>(r->h)) * perPixel + offsetY;
     out->Visible = true;
     out->Colored = colored;
     out->PackId = place;
@@ -280,22 +394,28 @@ bool loadLayeredGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
 
 // ---------------------------------------------------------------- the loader's callbacks
 
-bool colorSourceInit(ImFontAtlas* atlas, ImFontConfig* src) {
+bool colorSourceInitUnsafe(ImFontAtlas* atlas, ImFontConfig* src) {
     auto data = std::make_unique<ColorSource>();
-    if (src->FontDataSize == 0) { // deferred (makeDeferredSource())
+    if (src->FontDataSize == 0) { // deferred (makeDeferredSource()): FontData is the font's id
         if (src->MergeMode && src->SizePixels == 0.0f) src->SizePixels = src->DstFont->Sources[0]->SizePixels;
-        if (src->FontData) data->deferred = static_cast<DeferredColorFont*>(src->FontData)->shared_from_this();
+        // Gone (the source outlived it, and ImGui set its sources up again): only the invisible characters.
+        data->deferred = DeferredColorFont::find(reinterpret_cast<std::uintptr_t>(src->FontData));
         src->FontLoaderData = data.release();
         return true;
     }
-    if (!stbFontLoader()->FontSrcInit(atlas, src)) return false;
-    data->stbData = std::exchange(src->FontLoaderData, nullptr);
-    // The bytes stay alive as long as the source (ImFontConfig::FontData): no owner needed.
+    // The bytes stay alive as long as the source (ImFontConfig::FontData): no owner needed. Opened before the stb
+    // loader's data is made, which nothing would free if it threw.
     data->face = openColorFace(ResourceData{
         std::span{static_cast<const std::byte*>(src->FontData), static_cast<std::size_t>(src->FontDataSize)}});
     if (data->face) data->scale = colorScaleOf(src, *data->face, 1.0f);
+    if (!stbFontLoader()->FontSrcInit(atlas, src)) return false;
+    data->stbData = std::exchange(src->FontLoaderData, nullptr);
     src->FontLoaderData = data.release();
     return true;
+}
+
+bool colorSourceInit(ImFontAtlas* atlas, ImFontConfig* src) {
+    return noThrow(false, [&] { return colorSourceInitUnsafe(atlas, src); });
 }
 
 void colorSourceDestroy(ImFontAtlas* atlas, ImFontConfig* src) {
@@ -309,7 +429,7 @@ void colorSourceDestroy(ImFontAtlas* atlas, ImFontConfig* src) {
     src->FontLoaderData = nullptr;
 }
 
-int colorGlyphIndex(ImFontAtlas* atlas, ImFontConfig* src, ImWchar codepoint) {
+int colorGlyphIndexUnsafe(ImFontAtlas* atlas, ImFontConfig* src, ImWchar codepoint) {
     ColorSource* data = colorSourceOf(src);
     if (data->stbData)
         return asStb(src, [&] { return stbFontLoader()->FontSrcGetGlyphIndexFromCodepoint(atlas, src, codepoint); });
@@ -318,6 +438,10 @@ int colorGlyphIndex(ImFontAtlas* atlas, ImFontConfig* src, ImWchar codepoint) {
     if (!isEmoji(c)) return 0; // never read for other characters, so whether one shows doesn't depend on an emoji
     const ColorFace* face = deferredFace(src);
     return face ? stbtt::findGlyphIndex(&face->info, static_cast<int>(codepoint)) : 0;
+}
+
+int colorGlyphIndex(ImFontAtlas* atlas, ImFontConfig* src, ImWchar codepoint) {
+    return noThrow(0, [&] { return colorGlyphIndexUnsafe(atlas, src, codepoint); });
 }
 
 bool colorContainsGlyph(ImFontAtlas* atlas, ImFontConfig* src, int glyph) {
@@ -332,7 +456,7 @@ bool colorBakedInit(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, v
     return asStb(src, [&] { return stbFontLoader()->FontBakedInit(atlas, src, baked, loaderData); });
 }
 
-bool colorLoadGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void* loaderData, int glyph,
+bool colorLoadGlyphUnsafe(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void* loaderData, int glyph,
                     ImFontGlyph* out, float* advance) {
     ColorSource* data = colorSourceOf(src);
     if (glyph == invisibleGlyph && !data->stbData) {
@@ -357,6 +481,11 @@ bool colorLoadGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, v
         layers.push_back({glyph, foregroundColor});
     }
     return loadLayeredGlyph(atlas, src, baked, *data->face, data->scale, glyph, layers, out, advance);
+}
+
+bool colorLoadGlyph(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void* loaderData, int glyph,
+                    ImFontGlyph* out, float* advance) {
+    return noThrow(false, [&] { return colorLoadGlyphUnsafe(atlas, src, baked, loaderData, glyph, out, advance); });
 }
 
 struct EmojiRange {
@@ -398,6 +527,8 @@ std::shared_ptr<DeferredColorFont> deferColorFont(ColorFontReader read) {
 
 bool wasRead(const DeferredColorFont& font) { return font.tried(); }
 
+void stopReading(DeferredColorFont& font) { font.stopReading(); }
+
 const ImFontLoader* colorFontLoader(const ImFontAtlas& atlas) {
     static const ImFontLoader loader = [] {
         ImFontLoader l;
@@ -423,7 +554,7 @@ bool makeDeferredSource(ImFontConfig& cfg, DeferredColorFont& font, const ImFont
     const ImFontLoader* loader = colorFontLoader(atlas);
     if (!loader) return false;
     cfg.FontLoader = loader;
-    cfg.FontData = &font;
+    cfg.FontData = reinterpret_cast<void*>(font.id()); // DeferredColorFont::find()
     cfg.FontDataSize = 0;
     cfg.FontDataOwnedByAtlas = false;
     return true;

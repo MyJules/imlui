@@ -38,3 +38,11 @@ test("a snapshot is a text file", function(t)
     t:snapshot("list")
     t:snapshot("search", { target = "search" })
 end)
+
+test("a tag character takes a cell, as in the terminal", function(t)
+    t:click("name")
+    t:type("ab")
+    local plain = t:rect({ type = "Text", textContains = "Hello" }).width
+    t:type("\u{E0067}")
+    expect(t:rect({ type = "Text", textContains = "Hello" }).width > plain):eq(true)
+end)

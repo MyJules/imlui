@@ -1736,19 +1736,29 @@ font with color glyphs (COLR version 0 records and CPAL: each glyph a stack of o
 `imlui.theme.color_font`. It hands everything but the color glyphs to ImGui's loader (its data swapped into the source
 for the call), so ordinary glyphs look the same; a color glyph's layers are rasterized by the `stb_truetype` wrapper and
 laid over each other into one RGBA bitmap marked `ImFontGlyph::Colored`, which ImGui draws untinted but with the text's
-alpha. The font library merges an **emoji font** into every text face as its last source (`setEmojiFont()`, Segoe UI
+alpha. The bitmap is at most 1024 pixels a side and its layers may cover 16 M pixels together: past that it is drawn at
+a lower resolution and stretched, so neither memory nor time grows with the size (`checkFont` bounds the layers by
+the font size as well, below). Its transparent pixels take their neighbours' color, so a glyph drawn between pixels
+has no dark rim, and none is pure white, which an ordinary glyph's pixels always are. That tells a color glyph's quad
+from the rest in a draw list: a disabled element's are faded to ImGui's disabled alpha at most after it drew
+(`draw::fadeColorGlyphs`, `imlui.runtime.draw_transform`), since a disabled text color without alpha (Fluent's gray)
+would leave them in full color. No exception leaves the loader's callbacks. The font library merges an **emoji font** into every text face as its last source (`setEmojiFont()`, Segoe UI
 Emoji by default), as a *deferred* source (`deferColorFont`, `makeDeferredSource`): no font data, so adding it reads
-nothing. ImGui asks a face's sources for a missing character in order; the deferred source answers only for emoji
+nothing. It is named for the source by an id, not a pointer (`DeferredColorFont::find`): a source ImGui sets up again
+after the font is gone draws only the empty glyphs below. `clearFontLibrary` stops the font being read
+(`stopReading`), as the faces still in the atlas outlive the resources it would be read through. ImGui asks a face's sources for a missing character in order; the deferred source answers only for emoji
 code points (`isEmoji`), and the first such question reads the file through the library (`readFont`: the resource,
 then `checkFont`), once for all faces, which share it. The other characters never reach the file, so whether one
 shows doesn't depend on an emoji drawn before. The deferred source also answers for the variation selectors, joiners
 and tag characters (`isInvisibleJoiner`) with an empty glyph of no width, file or not; the faces and fallbacks before
 it exclude those (`ImFontConfig::GlyphExcludeRanges`), since some text fonts draw a mark for them (Roboto's zero width
-joiner). An empty glyph is one ImGui measures, wraps, places the caret over and draws alike. In a terminal the atlas
-has the cells' loader, which the color loader can't stand in for: no deferred source and no color loader then. The
-cost, measured in a Debug build: startup and memory are the same with and without the emoji font (it isn't read);
-the first emoji takes about 55 ms (reading the 13 MB file about 10 ms, `checkFont` about 44 ms, the color tables
-1.4 ms) and keeps about 13 MB, the file, for the rest of the run; a later new emoji takes about 0.2 ms.
+joiner). An empty glyph is one ImGui measures, wraps and draws alike. In a terminal the atlas has the cells' loader,
+which the color loader can't stand in for: no deferred source and no color loader then. It is set before any font
+loads, in the terminal's window and in the UI test runner's terminal frames (`HeadlessFrame::Options::useFonts`). The
+cost, measured in a Release build: startup and memory are the same with and without the emoji font (it isn't read);
+the first emoji takes 13 to 15 ms, most of a 60 Hz frame (reading the 13 MB file about 8 ms, `checkFont` 5 to 7 ms,
+the color tables 0.05 ms; a Debug build 55 ms) and keeps about 13 MB, the file, for the rest of the run; a later new
+emoji takes about 0.1 ms. The worst color glyph `checkFont` accepts takes about 1 ms at 64 pixels and 25 ms at 512.
 
 **Font validation.** ImGui parses fonts with stb_truetype, which trusts the data and aborts on what it doesn't expect.
 So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`) checks it:
@@ -1763,7 +1773,8 @@ So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`
 - a font's color tables (COLR and CPAL, `ColorTables::read`) whole: every offset and count inside its table, every
   glyph in the font, every palette index in the palette, base glyphs in order, at most `maxColorLayers` layers. The
   layers of the color glyphs ImGui can draw count as drawn glyphs (their outlines are checked like the others'), and
-  each color glyph's layers together must fit the atlas and take no more work than a few large glyphs.
+  each color glyph's layers together must fit the atlas, take no more work than a few large glyphs and cover at most 32
+  font sizes squared, their boxes' areas added (Segoe UI Emoji's busiest glyph covers 4.8): drawing them costs that.
 
 The verdict is cached per font data. A damaged font is reported like a missing one and the built-in face is used.
 Details, including why it mirrors stb_truetype's parser rather than sandboxing it, are in `imlui.theme.font_check`.
@@ -3367,7 +3378,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()` and `keyboard::beginFrame()`: the main viewport's work rect inset by it, and at the bottom by the on-screen keyboard where it reaches higher), `safeAreaInsets` (this frame's, from the work rect, without the keyboard's part) |
 | `imlui.runtime.key_layers` | The layers of keys the `Shortcut` elements fire in (namespace `imlui::key_layers`): `Layer` (an ImGuiID: a popup's or a modal surface's window, else the viewport), `noteModal` (a `BottomSheet`'s or `ModalNavigationDrawer`'s window: modal, though ImGui doesn't know it), `current` (the layer of the current window), `top` (after the tree: the top-most popup begun, else the front-most modal surface in the focused OS window, else its content) |
 | `imlui.runtime.keyboard_reveal` | The field being typed in kept in view above the on-screen keyboard (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `fieldBounds` (a `TextField`'s or `SpinBox`'s whole field, this frame), `keepActiveInputInView` (after the tree: the active input's windows scrolled, from the one its field was drawn in, which may be a child of the one it was activated in: a `Dialog`'s content that began to scroll; right after the work rect changed, an input the frame left out held, with its keyboard request, and scrolled back to), `revealMargin` |
-| `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
+| `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound), `fadeColorGlyphs` (a disabled element's emoji) |
 
 ### UI (`src/imlui/ui/`)
 

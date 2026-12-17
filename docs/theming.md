@@ -1129,7 +1129,9 @@ theme {
   arrows) keeps its text look. The file (13 MB) is read the first time a text needs an emoji, once for every face, so
   an app that shows none never reads it; that first emoji takes the read and a check of the file (see
   [Architecture](architecture.md#resources) for the cost). Fading, `opacity` and disabled text apply to an emoji as to
-  text; its colors don't follow the text color. Variation selectors (U+FE0E, U+FE0F) and zero width joiners draw
+  text, and a disabled control's emoji is faded in every design; its colors don't follow the text color. A symbol
+  that has an emoji form but is usually text (`▶` U+25B6, `☺` U+263A, `✔` U+2714) comes from the emoji font too when the
+  theme's fonts lack it, and may then be in color. Variation selectors (U+FE0E, U+FE0F) and zero width joiners draw
   nothing and take no width, also where no emoji font is found.
 - **Color fonts.** A font with color glyphs in the COLR format, version 0 (layers of flat colors, the format Segoe UI
   Emoji also carries), draws them in color wherever a theme names it, for example in `fallback` on a system without

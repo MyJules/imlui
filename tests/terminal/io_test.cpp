@@ -1084,13 +1084,13 @@ TEST(WatchedInAConsole, ReportsWhenTheScreenIsGivenBack) {
     test::PseudoConsole console{
         std::format("\"{}\" --backend tui --watch --slow 0 --no-pause", IMLUI_TERMINAL_UI_TESTS), 80, 24};
     EXPECT_EQ(console.waitForExit(std::chrono::seconds{60}), 0u);
-    const std::string report = reportOf(console, "] 6 tests.");
+    const std::string report = reportOf(console, "] 7 tests.");
     const std::string output = console.output();
     EXPECT_EQ(output.substr(0, output.find(screenGivenBack)).find("[ RUN"), std::string::npos);
     std::size_t at = 0;
     for (const std::string_view line :
          {"[ RUN      ] app_test.lua::the form greets", "[       OK ] app_test.lua::the form",
-          "[ RUN      ] screen_test.lua::a snapshot", "6 UI tests ran.", "] 6 tests."}) {
+          "[ RUN      ] screen_test.lua::a snapshot", "7 UI tests ran.", "] 7 tests."}) {
         at = report.find(line, at);
         ASSERT_NE(at, std::string::npos) << line << "\n" << report;
     }

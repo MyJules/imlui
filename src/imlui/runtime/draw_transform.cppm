@@ -28,6 +28,12 @@
 // Commands cost a draw call each, so once moved, the commands of an element nothing of which a clip rect cuts join the
 // one before them (joinCommands()): many small elements moving are drawn in one call, like ones that stay.
 //
+// A disabled element's color glyphs (emoji: ImFontGlyph::Colored, imlui.theme.color_font) are faded too
+// (fadeColorGlyphs()): ImGui draws one untinted, with the text color's alpha alone, so in a design whose disabled text
+// is an opaque gray (Fluent) an emoji would keep its full colors beside it. They are told from the rest by what they
+// are: a quad drawn in white from the font atlas, over texels that aren't white (an ordinary glyph's are white, only
+// their alpha is the coverage; a color glyph's never are).
+//
 // ImGui's own clipping (an item outside the clip rect isn't drawn, a font skips the lines outside it) and imlui's
 // culling look at the layout, not at where the drawing goes: mark() widens the clip rect while a moved element renders
 // to what lands inside its bound once moved (by its size on the last frame), so a shrunk column shows its lower
@@ -74,6 +80,10 @@ struct DrawTransform {
 /// change, as a table inside may still have another of its draw channels in the draw list, whose commands aren't the
 /// ones marked; a widened clip rect stays pushed (ImGui's error recovery ends the windows).
 void transform(const DrawMark& m, const DrawTransform& t, bool unwinding = false);
+
+/// Makes the color glyphs (emoji) drawn since `m`, where draw::transform() reaches, at most `alpha` (0..1) opaque:
+/// a disabled element's, as its text looks disabled. Before transform(), whose opacity then applies to them as well.
+void fadeColorGlyphs(const DrawMark& m, float alpha);
 
 /// The bound of element `element` (a Box's later layer, in a child window cut to its rect) when it is moved: `bound`
 /// (the box window's clip rect), not the clip rect in force, so it shows past its rect, as the box's first layer
@@ -209,6 +219,64 @@ void transformChildren(const ImGuiWindow& window, int from, const DrawTransform&
     }
 }
 
+/// Whether the quad of vertices `v` (ImGui's order: top left, top right, bottom right, bottom left), from `texture`,
+/// is a color glyph: drawn in white (with any alpha), over a rect of texels whose middle one isn't white.
+bool colorGlyphQuad(const ImDrawVert* v, const ImTextureData& texture) {
+    constexpr ImU32 rgbMask = ~(ImU32{0xFF} << imgui::colAlphaShift);
+    for (int i = 0; i < 4; ++i)
+        if ((v[i].col & rgbMask) != rgbMask) return false;
+    const ImVec2 a = v[0].uv, c = v[2].uv;
+    if (v[1].uv.x != c.x || v[1].uv.y != a.y || v[3].uv.x != a.x || v[3].uv.y != c.y || a.x == c.x || a.y == c.y)
+        return false; // not a glyph's rect of texels (a fill samples one white texel)
+    const int x = std::clamp(static_cast<int>((a.x + c.x) * 0.5f * static_cast<float>(texture.Width)), 0,
+                             texture.Width - 1);
+    const int y = std::clamp(static_cast<int>((a.y + c.y) * 0.5f * static_cast<float>(texture.Height)), 0,
+                             texture.Height - 1);
+    const auto* texel = static_cast<const unsigned char*>(texture.Pixels) +
+                        (static_cast<std::size_t>(y) * static_cast<std::size_t>(texture.Width) +
+                         static_cast<std::size_t>(x)) * 4;
+    return !(texel[0] == 255 && texel[1] == 255 && texel[2] == 255);
+}
+
+/// fadeColorGlyphs() in the vertices from `vertex` on of `list`, in its commands from the one before `command` on
+/// (the element's first vertices may have joined it).
+void fadeColorGlyphsIn(ImDrawList& list, int vertex, int command, const ImTextureData& texture, ImU32 most) {
+    constexpr ImU32 alphaMask = ImU32{0xFF} << imgui::colAlphaShift;
+    for (int c = std::max(command - 1, 0); c < list.CmdBuffer.Size; ++c) {
+        const ImDrawCmd& cmd = list.CmdBuffer.Data[c];
+        if (cmd.UserCallback || cmd.TexRef._TexData != &texture) continue;
+        using Index = decltype(list.IdxBuffer)::value_type;
+        const Index* idx = list.IdxBuffer.Data + cmd.IdxOffset;
+        // Triangles, and a glyph is two of them: (a, a+1, a+2), (a, a+2, a+3).
+        for (unsigned int k = 0; k + 6 <= cmd.ElemCount; k += 3) {
+            const Index* t = idx + k;
+            const unsigned int first = t[0];
+            if (t[1] != first + 1 || t[2] != first + 2 || t[3] != first || t[4] != first + 2 || t[5] != first + 3)
+                continue;
+            const auto at = static_cast<int>(cmd.VtxOffset + first);
+            if (at < vertex || at + 4 > list.VtxBuffer.Size) continue;
+            ImDrawVert* v = list.VtxBuffer.Data + at;
+            if (colorGlyphQuad(v, texture))
+                for (int i = 0; i < 4; ++i)
+                    if (((v[i].col & alphaMask) >> imgui::colAlphaShift) > most)
+                        v[i].col = (v[i].col & ~alphaMask) | (most << imgui::colAlphaShift);
+            k += 3; // past the quad's second triangle
+        }
+    }
+}
+
+/// fadeColorGlyphs() in the child windows of `window` from `from` on, as transformChildren() reaches them.
+void fadeColorGlyphsInChildren(const ImGuiWindow& window, int from, const ImTextureData& texture, ImU32 most) {
+    for (int i = from; i < window.DC.ChildWindows.Size; ++i) {
+        const ImGuiWindow* child = window.DC.ChildWindows.Data[i];
+        if (!(child->Flags & ImGuiWindowFlags_ChildWindow) ||
+            (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)))
+            continue;
+        fadeColorGlyphsIn(*child->DrawList, 0, 0, texture, most);
+        fadeColorGlyphsInChildren(*child, 0, texture, most);
+    }
+}
+
 /// Widens the current window's clip rect (ImGui's culling and the draw list's) to also hold what `t` takes into
 /// `bound`; whether it pushed one.
 bool widen(ImGuiWindow& window, ImVec4 bound, const DrawTransform& t) {
@@ -279,5 +347,17 @@ void transform(const DrawMark& m, const DrawTransform& t, bool unwinding) {
 }
 
 void setLayerBound(ImGuiID element, ImVec4 bound) { layer = {element, ImGui::GetFrameCount(), bound}; }
+
+void fadeColorGlyphs(const DrawMark& m, float alpha) {
+    if (!m.window) return;
+    const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    const ImTextureData* texture = atlas ? atlas->TexData : nullptr;
+    // A glyph in color is in an RGBA atlas only.
+    if (!texture || !texture->Pixels || texture->Format != ImTextureFormat_RGBA32) return;
+    const auto most = static_cast<ImU32>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+    fadeColorGlyphsIn(*m.window->DrawList, m.vertices, m.commands, *texture, most);
+    fadeColorGlyphsInChildren(*m.window, m.children, *texture, most);
+    if (m.foreground) fadeColorGlyphsIn(*m.foreground, m.foregroundVertices, 0, *texture, most);
+}
 
 } // namespace imlui::draw

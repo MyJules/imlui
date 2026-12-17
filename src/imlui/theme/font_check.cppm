@@ -16,8 +16,11 @@
 // failure instead of aborting (module stb_truetype). Before that it counts their work, which nested subroutines could
 // multiply without end (checkCharstringWork()). A font with color glyphs (COLR and CPAL, imlui.theme.color_tables) has
 // its tables checked whole, and the layers of the color glyphs ImGui can draw count as glyphs it draws: the color font
-// loader (imlui.theme.color_font) rasterizes each of them, with all of them together no larger and no slower than a
-// few ordinary glyphs (checkColorGlyphs()).
+// loader (imlui.theme.color_font) rasterizes each of them and lays them over each other, every time it draws the glyph,
+// so their outlines together may take no more work than a few large glyphs, their union must fit the atlas as one
+// glyph's box does, and the areas of their boxes together may be at most maxColorLayerArea font sizes squared
+// (checkColorGlyphs()): what drawing them costs, rasterizing and compositing, grows with that. The loader bounds its
+// bitmaps and that work at any size too.
 export module imlui.theme.font_check;
 
 import std;
@@ -877,10 +880,15 @@ std::vector<int> withLayers(std::span<const int> drawable, const ColorTables& co
     return glyphs;
 }
 
+/// The most a color glyph's layers may cover together, their boxes' areas added, in font sizes squared (the em
+/// squared, or the height's where that is the size): 1024 layers of the font's size each took seconds to draw at 64
+/// pixels. Segoe UI Emoji's busiest glyph (U+1F993, 27 layers) covers 4.8 em squared, its median one 1.2.
+constexpr std::int64_t maxColorLayerArea = 32;
+
 /// The color glyphs among `drawable`, whose layers withLayers() added and their checks found sound: the loader gives
 /// one a bitmap of all its layers' boxes together, which must fit ImGui's atlas as one glyph's does (fitsAtlas(),
 /// `size` too), and rasterizes every layer each time it draws one, which together may take `maxWork` (the work of
-/// a few of the largest ordinary glyphs, by `work`).
+/// a few of the largest ordinary glyphs, by `work`) and cover at most maxColorLayerArea.
 Problem checkColorGlyphs(const stbtt::stbtt_fontinfo& info, const ColorTables& colors, std::span<const int> drawable,
                          std::int64_t size, std::uint64_t maxWork,
                          const std::function<std::uint64_t(int)>& work) {
@@ -889,15 +897,18 @@ Problem checkColorGlyphs(const stbtt::stbtt_fontinfo& info, const ColorTables& c
         const std::vector<ColorLayer> layers = colors.layersOf(glyph);
         std::optional<std::array<std::int64_t, 4>> box;
         std::uint64_t total = 0;
+        std::int64_t area = 0; // at most 1024 layers of 65536 by 65536 units: no overflow
         for (const ColorLayer& layer : layers) {
             total += work(layer.glyph);
             int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             if (!stbtt::getGlyphBox(&info, layer.glyph, &x0, &y0, &x1, &y1)) continue; // an empty glyph
+            area += std::max<std::int64_t>(0, std::int64_t{x1} - x0) * std::max<std::int64_t>(0, std::int64_t{y1} - y0);
             if (!box) box = std::array<std::int64_t, 4>{x0, y0, x1, y1};
             *box = {std::min<std::int64_t>((*box)[0], x0), std::min<std::int64_t>((*box)[1], y0),
                     std::max<std::int64_t>((*box)[2], x1), std::max<std::int64_t>((*box)[3], y1)};
         }
-        if (total > maxWork) return "the color glyph " + std::to_string(glyph) + " is too complex";
+        if (total > maxWork || area > maxColorLayerArea * size * size)
+            return "the color glyph " + std::to_string(glyph) + " is too complex";
         if (box && !fitsAtlas((*box)[2] - (*box)[0], (*box)[3] - (*box)[1], size))
             return "the color glyph " + std::to_string(glyph) + " is far larger than the font";
     }
