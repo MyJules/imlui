@@ -232,6 +232,17 @@ TEST_F(PaddingTest, ABoxWithoutAHeightIsItsTallestChildAndThePadding) {
 
 // ------------------------------------------------------------ Grid
 
+// A fill height in a cell ends at the grid's bottom padding: the grid then ends where its column does.
+TEST_F(PaddingTest, AGridsFillHeightEndsAtItsBottomPadding) {
+    run(R"(
+        root = Column { height = 200, spacing = 0,
+            Last { id = "grid", Grid { columns = 2, spacing = 8, width = 300, paddingTop = 10, paddingBottom = 30,
+                Probe { id = "fill", width = "fill", height = "fill" }, Probe { w = 10, h = 10 } } } })");
+    renderWhileRequested("root");
+    EXPECT_FLOAT_EQ(lastSize("grid").y, 200.0f);
+    EXPECT_FLOAT_EQ(probe("fill").size().y, 200.0f - 10.0f - 30.0f - 8.0f); // the cell's 4 above and below
+}
+
 TEST_F(PaddingTest, AGridsTableIsInsideItsPadding) {
     // The same grid with and without padding: the cells move by the left and top padding and share the width less the
     // padding; the grid is the padding taller.

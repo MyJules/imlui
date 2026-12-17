@@ -85,8 +85,7 @@ void Grid::declare(TypeBuilder<Grid>& type) {
         .doc("Draws cell borders (`false`).")
         .property("clip", &Grid::clip, &Grid::setClip)
         .doc("Clips each cell to its column (`true`). `false` lets what a cell draws reach past it, into the gap and "
-             "the "
-             "next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
+             "the next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
         .rawProperty<bool>("cull")
         .doc("`false` renders every cell. By default (`true`) a row of cells out of view is skipped like a stack's "
              "child: its height is kept, and the last row always renders.");
@@ -111,6 +110,7 @@ void Grid::render(Frame& frame) {
     const float left = ImGui::GetCursorScreenPos().x;
     const float outerWidth = frame.resolvedWidth();
     const float width = in.any() ? std::max(1.0f, outerWidth - in.left - in.right) : outerWidth;
+    const std::optional<float> bottom = paddedBottom(in); // read at the grid's top
     const ImVec2 content = beginInlinePadding(in);
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {pad, pad});
     Renderer& r = Renderer::of(frame.renderer());
@@ -207,7 +207,9 @@ void Grid::render(Frame& frame) {
             } else {
                 ImGui::TableNextColumn();
             }
-            const layout::BoxScope box{layout::regionBox()}; // the cell is the child's box
+            layout::Box cellBox = layout::regionBox(); // the cell is the child's box
+            if (bottom) cellBox.bottom = *bottom - pad; // a fill height and its cell's padding end at the bottom one
+            const layout::BoxScope box{cellBox};
             r.render(child);
         });
         if (culling.pins()) endRow();

@@ -77,7 +77,7 @@ export namespace imlui {
 /// else. ListView extends it.
 ///
 /// Props:   padding = 0, paddingLeft, paddingTop, paddingRight, paddingBottom (Padding), color = unset (transparent),
-/// rounding = unset (theme shape.medium), border = false,
+///          rounding = unset (theme shape.medium), border = false,
 ///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollbars = unset (the
 ///          ApplicationWindow's), scrollable = true, zoomable = false, zoom = 1,
 ///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0, refreshing = false
