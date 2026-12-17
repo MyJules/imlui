@@ -1814,6 +1814,94 @@ A frame here is ImGui's `NewFrame`, `ui.__tick`, the render pass and `ImGui::Ren
 backend or a swap. It exits with 1 when a scenario failed or reported a script error. Add a scenario as a builder in
 `stress.lua` and its name to `stress.scenarios` and to the default list in `main.cpp`.
 
+### Tried and measured
+
+Changes that were measured and not kept, and costs that were looked at and left, so they aren't tried again blind.
+Release builds of `imlui_bench`, interleaved runs pinned to one core, medians; times in ms unless said.
+
+**Steady frames move with code layout.** The `RenderHost` merge measured steady frames 0 to 3% slower, which is real
+but code layout, not work: 21 interleaved runs of 300 frames each, median `anim`, the commit before it (07effd7) / the
+merge (0435cbf) / a later master (03ec64c): `controls` 5000 0.782 / 0.828 / 0.802, `nested` 5000 1.469 / 1.508 /
+1.505, `eager` 5000 0.815 / 0.852 / 0.823, `loader` 5000 0.851 / 0.885 / 0.867 (all ten scenario rows 2 to 6% and 1
+to 3% slower, in 13 to 21 of 21 paired runs). A sampling profile of `controls` 5000's steady frames (07effd7 / master)
+has the same functions with the same inclusive shares; the exclusive differences are scattered over unchanged code
+(`ImGui::GetCursorPosY`, `lua_getmetatable`, `layout::settledSize` up, the key reads `imlui_lua_rawgetkey` and
+`lua_type` down), and the `RenderHost` virtual calls don't show. Built both with functions and loops aligned to 64
+bytes (`-falign-functions=64 -falign-loops=64`), the difference is gone: master / 07effd7 -2.1 to +0.7% per row,
+faster in about half the paired runs. So where the linker puts the hot loops moves steady frames by a few percent
+either way; a change that measures within that needs the aligned build (or more scenarios) to tell.
+
+**The per-child skip check.** Each question that reaches the `TypeRegistry` pays for the skip check's frame of calls
+(`instanceBox`'s `__native` read, a stamp scan of the element table). A stamp once a frame is not enough: a write
+that bypasses `luaui::changes()` (a raw `lua_setfield` from C++, a binding that writes) can land between two
+questions of the same frame and must reach the render, and a `__newindex` can't see it (element tables are plain
+tables: a write to a field they hold is a raw store). No gain from: a per-element memo of
+`Frame::size("width"/"height")`; keeping a render pass's `__type`/`__inline` facts across frames (even unchecked, the
+upper bound, it was within noise on `tiles`/`controls` at 5000; a safe version would also need to tell a recycled
+table address apart); a `bind(t, k)` read without the pcall for a plain table or `__index` table (a protected call is
+a try/catch here).
+
+**What an element's build costs.** Profiled on `eager` 5000 (40 000 elements, 4.5 GHz; a sampling profiler of the
+bench's main thread, and cycle counters around each step of `attachInstance`) before a constructor became one C++
+call (`types.build`): 1.26 µs per element, of which `types.attach` 0.42 µs (the instance's own constructor 9 ns, its
+`sharedDefaults` 1 ns; the userdata 52 ns; inserting into `imlui.anchors` 37 ns and the `imlui.objects` link 11 ns;
+the type's name looked up in a `std::map` 37 ns; `__type` with the hash part resized 38 ns; the type's metatable
+15 ns; the registry tables found by their names 25 ns), and `ui.element`'s Lua path around it 0.29 µs (Lua function
+calls, about 40 ns each). Since then `types.build` is about 60% of the `eager` build (the instances' constructors
+4%), the Lua around it (the rows' `state`s, `bind`s, closures and the constructors' own calls) the rest. What is left
+per element is in the design rather than in code: the three weak side tables every element is entered in
+(`imlui.anchors`, so the box outlives a dropped `__native`; `imlui.objects`, so C++ finds the table from the
+instance; `parents`), about 100 ns together plus their share of every collector cycle (`imlui.anchors` is an
+ephemeron table); the userdata; and `__type` and `__native` in the table's hash part.
+
+**The box in the element table (taken back out: it patches Lua).** Lua stays stock (the upstream sources,
+unchanged), so a gain has to come without patching them. Tried, measured and removed:
+
+- *Step 1*, the box in the element table itself, under a key no script sees (a patch to `luaH_next` that skips it),
+  so `imlui.anchors` was gone. 21 runs, master / hidden key: the first frames of `tiles`, `controls`, `nested` and
+  `loader` 5000 4 to 6% shorter (42.8 / 41.3, 57.8 / 54.4, 63.7 / 60.5, 56.7 / 54.6), `eager` 5000's build about 5%
+  (a bimodal measure: its lower mode 34.7 / 33.1), steady frames the same; memory (`drop --count 10000`) a little up,
+  the element tables' hash parts sized for one more key against the side table they no longer fill: Lua heap peak
+  76.3 / 77.3 MiB, private peak 91.3 / 93.3.
+- *Step 2*, the instance finding its table through its box (`lua::pushuserdata` from the box's address, its user
+  value the table; a second patch, in `lgc.c`'s `separatetobefnz`, marked the boxes the collector found
+  unreachable, so a table being collected is never handed back; without it nothing tells C++ the box is doomed
+  before its `__gc` runs), so elements no longer entered `imlui.objects` either. 21 runs, step 1 / step 2: first
+  frames 5000 `tiles` 43.5 / 42.8, `controls` 56.1 / 54.5, `nested` 60.7 / 57.0, `loader` 57.0 / 53.9 (faster in 13
+  to 21 of the 21 paired runs), `eager` 5000's build (lower mode) 35.3 / 32.6, steady frames of `loader` 5000 (a
+  dropped item per frame) 0.865 / 0.810; memory 77.3 / 76.8 MiB Lua peak, 93.3 / 92.1 private peak (master 76.3,
+  91.3), the Lua heap after the drop 5.2 / 4.0 MiB.
+- Both together against master: first frames 5000 3 to 12% shorter (`nested` 65.6 / 57.0), `eager` 5000's build 8%
+  (lower mode 35.6 / 32.6). Without the first patch the key shows in `pairs` over an element table. Even with both
+  the parent had to stay in a side table: a hidden slot holds its value strongly, and a child a script keeps, moved
+  out of its parent without a relink, would keep the whole old parent alive (`parent` must stay weak).
+- Options weighed for the slot: a `Table` field (8 bytes more for every table, 16 in the pool's 16-byte classes, and
+  the collector's traversal, barriers and weak-table clearing patched for it; the field alone, unused, measured
+  `drop --count 10000` at 78.4 MiB Lua peak and 96.1 private against 76.8 and 92.1 with both changes), a key in the
+  hash part (only element tables pay; the collector needs no change; the one tried), a per-table metatable (the
+  shared metatables are what makes element tables cheap).
+
+**No gain on the build**, measured: `types.build` checking its eight not-plain keys in one pass over a small hash
+part's slots instead of eight lookups (`eager` 5000's build 34.6 → 35.7, `tiles` 5000's first frame 46.2 → 43.8,
+median of 9: noise either way); on the Lua side of a delegate, one shared metatable for the scopes' `ids`, a scope
+named without a closure per scope (`what`), a state's watcher and write-count tables made by its first watch or
+write, and its `__pairs`/`__len` shared instead of a closure each (`tiles` 64.4 → 69.8, `eager` 81.3 → 83.1, median of
+20, within noise); Lua's generational collector (under Lua 5.4; the states now run a tuned incremental mode, which
+costs a large Lua list's build about a fifth more: [Lua memory](architecture.md#lua-memory)). A lazily built
+`Repeater` would change what it means (all its children exist), so long lists stay `ListView`'s job.
+
+**Standard globals in bindings.** A free name like `math`, `string` or `tostring` in an app script's binding goes
+through its environment's lookup (`chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`: a function call, then a
+script global, the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached.
+Tried: caching the standard names found in `_G` in that cache, invalidated by a script global's assignment
+(`ui.env`'s `__newindex`, as today). On the bench's `stdlib` (15 runs, median `anim`): 1.37 → 1.14 at 5000, the upper
+bound, since it doesn't keep the semantics. Not adopted, because no write hook can see every shadowing: a `ui.x` of
+the same name needs a `__newindex` on `ui` (and `rawset(ui, ...)` bypasses it), and replacing a standard function in
+`_G` (`_G.tostring = f`, `_G.print = logger`, `lua_setglobal` from C++) assigns an existing key, which no metamethod
+sees, so scripts would keep the old value. A cheaper exact miss (a plain table for the bound functions instead of
+`rawget`) measured no gain (1.34): the miss's cost is the `__index` call itself. Worth it only if "standard globals
+are read once per script; replace one before the UI scripts load" becomes acceptable.
+
 ## Fuzzing
 
 The code that reads bytes it can't trust has fuzz targets in `tests/fuzz/`. Each is one file, `<name>.cpp`,

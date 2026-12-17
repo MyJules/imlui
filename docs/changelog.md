@@ -438,12 +438,6 @@ The `master` branch, newest first:
   entirely in Lua and applied between frames.
 - Hot reload of any `.lua` file, an in-app error overlay, logging through spdlog, and live redraw during resize.
 
-## In progress
-
-The work happens in separate worktrees and branches, which merge into `material-ui`.
-
-The module refactor (phases A–C) and the unit tests have landed; see the table above.
-
 ## Planned
 
-See the [Roadmap](roadmap.md).
+Work lands on `master`, one commit or merge per step; what is still open is in the [Roadmap](roadmap.md).

@@ -3627,6 +3627,14 @@ with full `ICF`, 8.73 MB with no folding. The audio feature adds 440 KB to a pro
 doesn't ([Audio feature](#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)). The other eight
 features together add 971 KB (`imlui_smoke_host` with them 8.35 MB, relinked with none 7.35 MB).
 
+Where the work started (December 2026, imlui-hello's `clang-ship` build on Windows, Material only): 10.07 MB, of
+which imlui's core 5.35 MB, SDL 1.69 MB, Dear ImGui 0.97 MB, the Material skin and icons 0.79 MB (mostly font and
+icon data), Lua 0.35 MB, spdlog with its fmt 0.32 MB. 1.85 MB was `TypeBuilder<T>::property<...>`: each of the 738
+element properties instantiated its own functions, about 2.5 KB each (Spacer, 62 lines of source, was 9.7 KB; the
+median element 34 KB), which properties as data took to about 215 KB. With that, SDL without its dynamic API and a
+section per function, `imlui_smoke_host` went from 11.07 to 8.23 MB (-26%), and relinked with no feature it is
+7.35 MB, a third smaller than the start ([changelog](changelog.md)).
+
 How to measure: relink a program with `-Xlinker /LLDMAP:<file>` (the size of every input section) and
 `-Xlinker /MAP:<file>` (the library each public symbol came from), and join the two by address. A build folder can
 hold object files of sources that no longer exist; take the current ones from `build.ninja`.

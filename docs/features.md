@@ -331,7 +331,17 @@ A part of imlui moves out of the core into a feature when either of these holds:
 It also needs a clear edge: it is something an app offers to its users (elements or Lua functions a script calls), and
 the core can work without it (at most behind a small hook, like docking's `imlui.ui.window_docking`). Tools for the
 app's developer stay in the core, whatever their size: they are on in every dev build so that any app gets them
-(the memory overlay, [roadmap](roadmap.md#smaller-binaries-and-optional-features)).
+(the memory overlay).
+
+So `imlui.diag` is not a feature. The memory overlay and its leak warnings (`memory_overlay`, `memory_watch`) are
+about 25 KB of `imlui_smoke_host` (`clang-ship`: the overlay 14 KB, the warnings 12 KB; the ImGui calls they make are
+the core's anyway). They are a tool for the app's developer, with no element and no Lua name, on in every dev build so
+that any app is a leak detector while it is developed, and in a release build with `IMLUI_MEMORY_OVERLAY=1`
+([Memory stats, the overlay and leak warnings](development.md#memory-stats-the-overlay-and-leak-warnings)); behind
+`FEATURES` they would be off unless each app asked for them. The rest of `imlui.diag` (`memory_stats`,
+`cache_registry`, 33 KB) is the core's: the caches register with it, and the lifecycle's trim and Lua's
+`memoryStats()` read it. If the 25 KB ever matter, the cut is a ship build without the overlay
+(`IMLUI_DEV_PATHS=OFF`), at the cost of `IMLUI_MEMORY_OVERLAY=1` there.
 
 By this rule `markdown` (13 KB, no library) would stay in the core today. It is a feature because it moved before the
 rule was written, and it stays one: moving it back would break apps that name it.
