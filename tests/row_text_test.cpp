@@ -199,19 +199,14 @@ TEST_P(RowTextTest, LongTrailingTextIsCut) {
     EXPECT_GE(head.back().x1 - head.front().x0, dp(40)) << textOf(head);
 }
 
-// Three dots show at the end of cut text, whatever the font's ellipsis glyph: Selawik's (Fluent) has a box as wide as
-// one dot, and ImGui draws no more than that. A Text with a width ends the same way.
-TEST_P(RowTextTest, CutTextEndsInThreeDots) {
-    const RowDesign d = design();
-    EXPECT_EQ(draw::ellipsis(d.headline) == "...", GetParam() == "fluent");
+// Cut text ends in the font's ellipsis, drawn whole (tests/fluent_fonts_test.cpp: Selawik's box for it is corrected).
+TEST_P(RowTextTest, CutTextEndsInTheEllipsis) {
     const auto [lo, hi] = layOut(R"(Text { "A long name that has no room here", width = 100 })", 300);
     const auto glyphs = glyphsIn(TextStyle::BodyLarge, lo, hi);
     ASSERT_GT(glyphs.size(), 4u);
     const std::string shown = textOf(glyphs);
-    if (GetParam() == "fluent")
-        EXPECT_TRUE(shown.ends_with("...") && !shown.ends_with("....")) << shown;
-    else
-        EXPECT_EQ(glyphs.back().codepoint, ellipsisOf(TextStyle::BodyLarge)) << shown;
+    EXPECT_EQ(glyphs.back().codepoint, ellipsisOf(TextStyle::BodyLarge)) << shown;
+    EXPECT_GT(glyphs.back().x1 - glyphs.back().x0, fontPixels(TextStyle::BodyLarge) * 0.45f); // all three dots
     EXPECT_LE(glyphs.back().x1, lo.x + 100.5f);
 }
 
