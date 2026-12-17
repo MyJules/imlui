@@ -306,6 +306,17 @@ function ListModel:set(i, v) end
 ---@overload fun(name: string, init?: table): table<string, any>
 function state(init) end
 
+---A state() kept between runs in the app's storage file `file` (`ui.storage`'s names; the app must be named): the
+---file's values replace `defaults` (one of another type is the default), keys the file has and `defaults` doesn't are
+---kept. Saved 1 s after the last change (5 s after the first at most), at quit, in the background and before a hot
+---reload, only when the text changed. The file is Lua literals, read without running code; a malformed one is kept as
+---`<file>.broken`. The same file again gives the same state.
+---@generic T: table
+---@param file string
+---@param defaults T
+---@return T
+function savedState(file, defaults) end
+
 ---Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). `state` may also be a C++ singleton such as
 ---`window`: then `key` is a property's name, and `fn` runs when its `on<Key>Changed` does. Returns a function that removes
 ---it.
@@ -1256,6 +1267,7 @@ ui.checkId = checkId
 ui.ids = ids
 ui.env = env
 ui.state = state
+ui.savedState = savedState
 ui.watch = watch
 ui.raw = raw
 ui.bind = bind

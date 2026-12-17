@@ -6,6 +6,7 @@ import std;
 
 import lua;
 import imlui.lua.errors;
+import imlui.lua.literal;
 import imlui.storage;
 
 export namespace imlui::luaui {
@@ -20,6 +21,8 @@ export namespace imlui::luaui {
 ///  * `write(name, bytes)` -> true, or false and a message. `remove(name)` -> the same.
 ///  * `exists(name)` -> boolean. `list()` -> sorted names, or nil and a message. `folder()` -> the folder (UTF-8), or
 ///    nil and a message.
+///  * `decode(text)` -> the value a saved file's text writes (imlui.lua.literal: Lua literals, no code run), or nil
+///    and where it is malformed. `maxDepth`: how deep its tables may nest.
 /// A function given a name that problem() refuses raises it as an error.
 void registerStorage(lua::State* state, Storage* storage);
 
@@ -161,12 +164,21 @@ int folderFn(lua::State* state) {
     return 1;
 }
 
+int decodeFn(lua::State* state) {
+    if (lua::type(state, 1) != lua::Type::String)
+        lua::error(state, std::format("the text must be a string, got {}", lua::typeName(state, 1)));
+    std::string error;
+    if (pushLiteral(state, lua::tostring(state, 1), error)) return 1;
+    return nilAnd(state, error);
+}
+
 constexpr struct {
     const char* name;
     lua::CFunction fn;
 } libraryFns[] = {
-    {"setApp", &setAppFn}, {"problem", &problemFn},      {"read", &storageReadFn}, {"write", &writeFn},
-    {"remove", &removeFn}, {"exists", &storageExistsFn}, {"list", &listFn},        {"folder", &folderFn},
+    {"setApp", &setAppFn}, {"problem", &problemFn}, {"read", &storageReadFn},
+    {"write", &writeFn},   {"remove", &removeFn},   {"exists", &storageExistsFn},
+    {"list", &listFn},     {"folder", &folderFn},   {"decode", &decodeFn},
 };
 
 int openStorageLibrary(lua::State* state) {
@@ -177,6 +189,8 @@ int openStorageLibrary(lua::State* state) {
         lua::pushcclosure(state, f.fn, 1);
         lua::setfield(state, -2, f.name);
     }
+    lua::pushinteger(state, literalMaxDepth);
+    lua::setfield(state, -2, "maxDepth");
     return 1;
 }
 

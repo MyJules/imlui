@@ -38,7 +38,9 @@ export namespace imlui {
 ///          set; unset: imlui's own), renderer ("auto", "opengl", "gpu", "direct3d12", "vulkan", "metal": what the
 ///          window renders with, from the first load only), titleBar (false: the OS window has no system title bar and
 ///          frame; the app draws its own, a TitleBar; from the first load only), maximized, fullscreen (how the window
-///          first shows; not applied again on a reload); the last nine read by the engine at load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
+///          first shows; not applied again on a reload), persist (true: the window's normal size, maximized,
+///          fullscreen and zoom remembered between runs, imlui.app.window_memory); the last ten read by the engine at
+///          load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
 ///
 /// Without a `title` prop, the host's configured title ("imlui") shows.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -156,11 +158,18 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .rawProperty<bool>("maximized")
         .doc("`true`: the window opens maximized (from its `width` x `height`, which a restore returns to). Read by "
              "the engine when the window first shows; a reload doesn't apply it again. To reopen as the user left it, "
-             "save `window.maximized` in `onQuit` and pass it here.")
+             "set `persist = true`.")
         .rawProperty<bool>("fullscreen")
         .doc("`true`: the window opens fullscreen (filling its monitor, no mode change; leaving it returns to "
              "`maximized` or `width` x `height`). Read by the engine when the window first shows; a reload doesn't "
              "apply it again. `window.fullscreen` changes it while the app runs.")
+        .rawProperty<bool>("persist")
+        .doc("`true`: the window opens as the user left it the last time: its normal size (the one a restore returns "
+             "to), maximized or not, fullscreen or not, and the zoom. `width`, `height`, `maximized` and `fullscreen` "
+             "are then the first run's. Kept in the file `imlui-window.lua` of the app's `ui.storage` folder (needs "
+             "the app's name), saved a second after the window last changed and at quit. Not the position. Read by "
+             "the engine when the script first loads, before the window shows; a reload doesn't apply it again. "
+             "Nothing in a terminal. Default `false`.")
         .rawProperty<bool>("viewports")
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "

@@ -5,7 +5,7 @@
 // name, and the new state's DSL takes the copy from its registry ("imlui.carriedStates") when it runs. In between the
 // two states are separate heaps, so the snapshot is copied out of the old one into C++ (booleans, numbers, strings and
 // tables of those) and pushed into the new one. It lives for the reload only: Engine::reloadNow and
-// HeadlessFrame::reload hold it in a local.
+// HeadlessFrame::reload hold it in a local. Before it, saveStates has the old state's `savedState`s write their files.
 export module imlui.lua.carried_states;
 
 import std;
@@ -49,6 +49,11 @@ private:
     bool m_fresh = false;
 };
 
+/// Has `from`'s saved states (`savedState`) write what they hold unsaved (the registry's "imlui.saveStates"), before a
+/// reload replaces the state, fresh or not: the new script reads their files. Runs Lua in `from`, which must be idle
+/// (between frames); a failure is logged. Nothing without a state.
+void saveStates(lua::State* from);
+
 } // namespace imlui::luaui
 
 module :private;
@@ -61,6 +66,7 @@ namespace {
 constexpr int maxDepth = 128;
 constexpr const char* snapshotKey = "imlui.stateSnapshot";
 constexpr const char* carriedKey = "imlui.carriedStates";
+constexpr const char* saveStatesKey = "imlui.saveStates";
 
 } // namespace
 
@@ -79,6 +85,15 @@ CarriedStates CarriedStates::take(lua::State* from) {
     }
     lua::settop(from, top);
     return out;
+}
+
+void saveStates(lua::State* from) {
+    if (from == nullptr || !lua::checkstack(from, 2)) return;
+    const int top = lua::gettop(from);
+    if (lua::getfield(from, lua::registryIndex, saveStatesKey) == lua::Type::Function &&
+        lua::pcall(from, 0, 0, 0) != lua::ok)
+        log::warn("hot reload: saving the saved states failed: {}", lua::toStringAny(from, -1));
+    lua::settop(from, top);
 }
 
 CarriedStates::Token& CarriedStates::add(Kind kind) {
