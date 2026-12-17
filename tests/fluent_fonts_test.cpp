@@ -10,7 +10,11 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.resources;
+import imlui.resources.data;
+import imlui.theme.font_check;
 import imlui.theme.font_library;
+import imlui.theme.glyph_boxes;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
@@ -53,6 +57,54 @@ TEST(SystemFonts, NamesAreFilesOfTheFontFolder) {
     EXPECT_FALSE(systemFont("sub/x.ttf").has_value());
     EXPECT_FALSE(systemFont("no-such-font-here.ttf").has_value());
     EXPECT_FALSE(readSystemFont("app:/fonts/Roboto-Regular.ttf").has_value());
+}
+
+// Selawik's file gives "…" and "„" the box of one of their parts; ImGui draws no more of a glyph than its box.
+TEST_F(FluentFontsTest, GlyphsMadeOfOthersAreDrawnWhole) {
+    applyTheme(R"(ui.theme { design = "fluent" })");
+    for (ImFont* face : {regularFace(), mediumFace()}) {
+        ASSERT_NE(face, nullptr);
+        ImFontBaked* baked = face->GetFontBaked(64.0f);
+        const auto width = [&](ImWchar c) {
+            const ImFontGlyph* g = baked->FindGlyph(c);
+            return g->X1 - g->X0;
+        };
+        const float dot = width('.'), dots = width(0x2026);
+        EXPECT_GT(dots, 3.0f * dot);
+        EXPECT_NEAR(width(0x201E), width(0x201D), 0.15f * width(0x201D)); // „ as wide as ”
+    }
+}
+
+TEST(GlyphBoxes, OnlyAFontWithWrongBoxesIsCopied) {
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    const auto read = [&](std::string_view name) { return h.resources().read(name).value(); };
+    for (std::string_view name : {"imlui:/fonts/Selawik-Regular.ttf", "imlui:/fonts/Selawik-Semibold.ttf"}) {
+        const ResourceData original = read(name);
+        const auto whole = withWholeBoxes(original.bytes());
+        ASSERT_TRUE(whole.has_value()) << name;
+        EXPECT_EQ(whole->size(), original.size());
+        EXPECT_FALSE(checkFont(*whole).has_value()) << name;
+        EXPECT_FALSE(withWholeBoxes(*whole).has_value()) << name; // nothing left to correct
+    }
+    for (std::string_view name : {"imlui:/fonts/Roboto-Regular.ttf", "imlui:/fonts/Roboto-Medium.ttf",
+                                  "imlui:/fonts/NotoSans-Regular.ttf", "imlui:/fonts/NotoSans-Semibold.ttf"})
+        EXPECT_FALSE(withWholeBoxes(read(name).bytes()).has_value()) << name;
+}
+
+// Cut short anywhere, or with any byte of its tables wrong, a font is read inside its bytes (the ASan build checks).
+TEST(GlyphBoxes, DamagedFontsAreReadInsideTheirBytes) {
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    const ResourceData data = h.resources().read("imlui:/fonts/Selawik-Regular.ttf").value();
+    const std::vector<std::byte> font{data.bytes().begin(), data.bytes().end()};
+    for (std::size_t size = 0; size < font.size(); size += size < 400 ? 1 : 97) {
+        const std::vector<std::byte> cut{font.begin(), font.begin() + static_cast<std::ptrdiff_t>(size)};
+        (void)withWholeBoxes(cut);
+    }
+    for (std::size_t at = 0; at < font.size(); at += at < 400 ? 1 : 211) {
+        std::vector<std::byte> wrong = font;
+        wrong[at] = std::byte{0xFF};
+        (void)withWholeBoxes(wrong);
+    }
 }
 
 TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
