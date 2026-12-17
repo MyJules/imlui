@@ -73,7 +73,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 ## Common props
 
 Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`,
-drag and drop and their handlers for the visual ones only).
+drag and drop and their handlers for the visual ones only). Any other prop is one of the element's type, listed with
+it below; a dev build warns about a prop its type doesn't take ([`element`](lua-api.md#elementname---constructor)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

@@ -255,6 +255,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "lua.objects",
              "lua.anchors",
              "lua.parents",
+             "lua.propNames",
              "scriptObjects",
              "element.ticking",
              "element.tickingOrder",

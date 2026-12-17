@@ -223,6 +223,28 @@ long as the table, even if a script clears the field or copies another element's
 `gauge:reset()`. Singleton globals hide their metatable the same way. (`Repeater`, `ListView`, `If`, `Loader` and `Responsive` get the metatable at once and their
 instance at their first render.) See [Registering C++ types](extending.md).
 
+**A prop the type doesn't take** does nothing, so a dev build (the build tree's imlui with `IMLUI_DEV_PATHS=ON`, whose
+scripts get the whole `debug` library) logs a warning for it, with the line of the constructor's call and the name it
+most likely meant, when one is close (the same but for case, or a letter or two off):
+
+```
+app:/views/section.lua:85: Text has no prop 'paddingLeft'
+app:/views/section.lua:91: Button has no prop 'onClick' (did you mean 'onClicked'?)
+```
+
+- **What a type takes:** its declared properties and the `on<Name>Changed` handler of each, its raw properties, signals
+  and methods ([Registering C++ types](extending.md#declaring-members), the app's types too), the
+  [common props](elements.md#common-props) (`width`, `height` and a `Box` child's `anchor` and `margin*` among them),
+  and for a Lua-side container its own (`model`, `delegate` and `key`; `condition` and `otherwise`; `item`; the size
+  classes). Positional children and the internal `__*` fields aren't looked at.
+- **Only the constructor's table, when it is built.** Fields a script sets on the element later are its own, and so are
+  a [component](#componentfn---constructor)'s props (`MyCard { caption = ... }` is the component's table, not an
+  element's).
+- **A warning, once** per line, type and prop: not an error (no error overlay, a UI test doesn't fail), and the element
+  is built as before. A line with `(...tail calls...)` after it is the caller of a function that built the element in
+  a tail call (`return Text { ... }`), which hides the line of the call itself.
+- **A shipped build** (`IMLUI_DEV_PATHS=OFF`, an installed imlui, `EngineConfig::fullDebugLibrary` off) checks nothing.
+
 ### `types() -> { name, ... }`
 
 The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`

@@ -459,9 +459,53 @@ function ui.__checkPlainPathKeys(keys)
 end
 if types ~= nil then ui.__checkPlainPathKeys(types.plainPathKeys()) end
 
--- The end of every constructor, once `__type` is set: the shared metatable (a `parent` prop is reported and
--- dropped), the children's parent links, the scope the element is built in (see scopeOf) and the id.
-local function finishElement(props)
+-- A dev build (the whole debug library, as for the names an app hides: scripts.lua) reports each prop a
+-- constructor's table gives that its element's type doesn't take, which would do nothing and say nothing (a typo,
+-- `Text { colr = "error" }`; another type's prop; a handler the type doesn't have, `Button { onClick = f }`): a
+-- warning in the log with the line of the constructor's call, once per line, type and prop. The registry finds them
+-- (types.checkedBuild on the constructors' short path, types.checkProps on the general one, see
+-- src/imlui/types/prop_check.cppm) and calls reportProp. Only the constructor's table is checked: fields a script
+-- sets on the element later are its own. A shipped build checks nothing.
+local checkProps = types ~= nil and native.fullDebug ~= false
+local reportedProps = {} -- ["where\0type\0prop"] = true: said already (as many as the scripts have such lines)
+
+-- Where the constructor checking its props was called: "file:line" of the first frame outside imlui's own Lua (the
+-- DSL's parts, imlui.lua, the features' parts), and whether a tail call hid the frame of the call itself (`return
+-- Text { ... }` in a function): the line is then the one that called that function. nil when there is none.
+-- imlui's own constructors call on without a tail call, so a tail call below the script's frame is always the script's.
+local function constructorCall()
+    for level = 3, 64 do -- 1: this function, 2: reportProp
+        local info = debug.getinfo(level, "Sl")
+        if info == nil then break end
+        local source = info.source
+        if info.what ~= "C" and source ~= "@imlui:/imlui.lua" and not source:find("^@imlui:/imlui/_") then
+            local below = debug.getinfo(level - 1, "t")
+            local file = source:sub(1, 1) == "@" and source:sub(2) or info.short_src
+            return file .. ":" .. info.currentline, below ~= nil and below.istailcall
+        end
+    end
+    return nil, false
+end
+
+-- The registry's report of prop `key` of an element of type `typeName`, which the type doesn't take; `closest`: the
+-- name it most likely meant (nil: none close). Logged as a warning (not an error: the element works without it).
+local function reportProp(typeName, key, closest)
+    local where, tailCall = constructorCall()
+    local seen = (where or "?") .. "\0" .. typeName .. "\0" .. key
+    if reportedProps[seen] then return end
+    reportedProps[seen] = true
+    local msg = ("%s has no prop '%s'"):format(typeName, key)
+    if closest ~= nil then msg = msg .. (" (did you mean '%s'?)"):format(closest) end
+    if where ~= nil then msg = (tailCall and "%s (...tail calls...): %s" or "%s: %s"):format(where, msg) end
+    native.log("warn", msg)
+end
+if checkProps then types.setPropReporter(reportProp) end
+
+-- The end of every constructor, once `__type` is set: the check of its props (dev builds; `extra`: a set of the names
+-- a Lua-side container takes besides its type's), the shared metatable (a `parent` prop is reported and dropped), the
+-- children's parent links, the scope the element is built in (see scopeOf) and the id.
+local function finishElement(props, extra)
+    if checkProps then types.checkProps(props, extra) end
     if rawget(props, "parent") ~= nil then
         ui.reportError(("%s: 'parent' is read-only (the element's container sets it); the value is ignored"):format(
             tostring(rawget(props, "__type"))))
@@ -553,7 +597,7 @@ function ui.element(name)
     -- one it can't link in C++ with linkChild). Same result. build returns false for any other table, having changed
     -- nothing.
     local plainPath = typed and name ~= "Responsive"
-    local build = plainPath and types.build or nil
+    local build = plainPath and (checkProps and types.checkedBuild or types.build) or nil
     return function(props)
         if bulkElements then -- noteBuilt, without a call for most elements
             local n = bulkBuilt + 1
@@ -575,7 +619,7 @@ function ui.element(name)
         end
         props.__type = name
         if typed then types.attach(props) end
-        return finishElement(props)
+        return (finishElement(props)) -- not a tail call: the check of its props looks for the caller's frame
     end
 end
 
@@ -662,3 +706,4 @@ dsl.display, dsl.callReporting = display, callReporting
 dsl.parents, dsl.isElement, dsl.holder, dsl.setParent, dsl.finishElement = parents, isElement, holder, setParent,
     finishElement
 dsl.beginBulk, dsl.noteDelegate = beginBulk, noteDelegate
+dsl.reportedProps = reportedProps -- (counted by ui.__memory)

@@ -304,6 +304,10 @@ type.rawProperty<double>("size")                                // type from Lua
 - A raw property is **declaration only**: no getter, no setter, never synced, reset or written back, no change
   signal, nothing in `TypeInfo::properties()` (it's in `rawProperties()`). The element keeps reading it however it
   did, and runtime behavior doesn't change.
+- **Declare every prop your element reads from its table** (but the [common props](elements.md#common-props)): a dev
+  build checks a constructor's table against the type's members and reports any other key as a prop the type doesn't
+  take (`Gauge has no prop 'knob'`, [in the log](lua-api.md#elementname---constructor)). A prop you read but didn't
+  declare works the same, but scripts that give it get that warning.
 - Its type is `luaTypeOf<V>` (`rawProperty<V>(name)`, any `LuaConvert` type) or the LuaLS expression you give
   (`rawProperty(name, luaType)`), for values no C++ type describes. Type an element prop `Element` (a component's
   result is an `Element`, so `Menu` would flag `menu = FileMenu {}`), and add `|false` when `false` turns it off.
@@ -334,9 +338,11 @@ A signal has one handler slot (`onPeak = fn`) and any number of **listeners**, w
 [`connect(obj, "onPeak", fn)`](lua-api.md#connecttarget-signal-fn---disconnect). `emit` and `notify` call the slot
 first, then the listeners in connect order, with the same arguments. `connect` takes only the declared signals and
 the `on<Name>Changed` signals of declared properties (a typo raises `Gauge has no signal 'onPaek'`): an undeclared
-name you `emit` still reaches the slot, but can't be connected. This holds for every type, the built-ins too
-(`Button`'s `onClicked`, `Slider`'s `onValueChanged`): all of them emit through `ScriptObject`. Listeners live in
-the Lua state: there is no C++ `connect` (yet); C++ that wants to observe an object calls into it directly.
+name you `emit` still reaches the slot, but can't be connected, and a dev build warns about its handler in a
+constructor's table (`Gauge has no prop 'onPaek'`), as about any prop the type doesn't take. This holds for every
+type, the built-ins too (`Button`'s `onClicked`, `Slider`'s `onValueChanged`): all of them emit through
+`ScriptObject`. Listeners live in the Lua state: there is no C++ `connect` (yet); C++ that wants to observe an object
+calls into it directly.
 
 ### Methods
 

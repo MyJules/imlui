@@ -4,7 +4,8 @@
 //
 //  * `require("imlui.types")`: { names(), isType(name), attach(element), build(props, name, linkChild),
 //    plainPathKeys(), meta(name), tick(now), ticking(out), listen(target, signal), setDispatch(fn),
-//    keepUiState(element, key), parents }. The DSL's constructors call build()
+//    keepUiState(element, key), checkedBuild(props, name, linkChild), checkProps(element, extra), setPropReporter(fn),
+//    parents }. The DSL's constructors call build()
 //    for most elements (a fresh table: it attaches the instance and links the positional children in one call) and
 //    attach() for the others of registered types,
 //    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
@@ -20,6 +21,10 @@
 //    table's own at the next query too, so two tables never share an instance.
 //    Its metatable is hidden (`__metatable = false`), so `getmetatable(el.__native).__gc` can't reach the finalizer,
 //    and a finalizer that a script calls anyway (debug.getmetatable) on an instance in use does nothing.
+//  * in dev builds, the check of a constructor's props (imlui.types.prop_check): the DSL's constructors call
+//    checkedBuild() in build()'s place and checkProps() on the general path, which report each key of the element's
+//    table its type doesn't take to the DSL's function setPropReporter() gave (it says where and logs it). A shipped
+//    build calls neither, so build() has no check in it.
 //  * one global per singleton: a userdata whose __index reads properties (getters) and methods, and
 //    whose __newindex writes properties (setters) and stores `on*` signal handlers.
 //  * a sentinel whose __gc detaches the singletons when the state closes.
@@ -78,6 +83,7 @@ import imlui.types.property_sync;
 import imlui.types.instances;
 import imlui.types.ticking;
 import imlui.types.carried_ui_states;
+import imlui.types.prop_check;
 import imlui.diag.cache_registry;
 
 export namespace imlui {
@@ -383,6 +389,84 @@ int libPlainPathKeys(lua::State* state) {
 }
 const lua::Key parentsSlot{parentsKey};
 
+/// Where setPropReporter() keeps the DSL's function, in the Lua registry.
+constexpr const char* propReporterKey = "imlui.propReporter";
+/// { [TypeInfo*] = { [name] = true } }, in the Lua registry: pushPropNames()'s sets.
+const lua::Key propNamesSlot{"imlui.propNames"};
+
+/// Pushes the names an element of `info` takes (knownProps) as a set, { [name] = true }, made at the type's first check
+/// in this state and kept by its TypeInfo's address: a type's members don't change once it is registered, and the
+/// registry keeps every TypeInfo it made while its states live. A lookup in it is a rawget of the key, a Lua string
+/// whose hash Lua keeps: no hashing of the name.
+void pushPropNames(lua::State* state, const TypeInfo& info) {
+    pushRegistryTable(state, propNamesSlot);
+    if (lua::rawgetp(state, -1, &info) != lua::Type::Table) {
+        lua::pop(state);
+        const PropNames names = knownProps(info);
+        lua::createtable(state, 0, static_cast<int>(names.size()));
+        for (const std::string& name : names) {
+            lua::pushstring(state, name);
+            lua::pushboolean(state, true);
+            lua::rawset(state, -3);
+        }
+        lua::pushvalue(state, -1);
+        lua::rawsetp(state, -3, &info);
+    }
+    lua::remove(state, -2);
+}
+
+/// Whether the table at `set` (absolute) has the key on top of the stack (raw).
+bool setHasTop(lua::State* state, int set) {
+    lua::pushvalue(state, -1);
+    const bool has = lua::rawget(state, set) != lua::Type::Nil;
+    lua::pop(state);
+    return has;
+}
+
+/// The dev builds' check of a constructor's props (imlui.types.prop_check): calls the DSL's reporter
+/// (setPropReporter) as report(typeName, key, closest) for each string key of the element table at `tbl` (absolute)
+/// that isn't an internal `__*` field, a name an element of `info` takes or a key of the table at `extra` (absolute;
+/// 0: none). `closest` is the name it most likely meant, or nil. Positional children and other keys that aren't strings
+/// aren't looked at. Nothing is reported without a reporter. Per key: a raw lookup in the type's set (pushPropNames).
+void checkElementProps(lua::State* state, int tbl, const TypeInfo& info, int extra) {
+    lua::checkstack(state, 6);
+    pushPropNames(state, info);
+    const int names = lua::gettop(state);
+    std::vector<std::string> unknown; // reported after the walk: the reporter runs Lua
+    lua::pushnil(state);
+    while (lua::next(state, tbl) != 0) {
+        lua::pop(state); // the value
+        if (lua::type(state, -1) != lua::Type::String || setHasTop(state, names)) continue;
+        const std::string_view key = lua::tostring(state, -1); // a string already: no conversion, `next` goes on
+        if (key.starts_with("__") || (extra != 0 && setHasTop(state, extra))) continue;
+        unknown.emplace_back(key);
+    }
+    lua::settop(state, names - 1);
+    if (unknown.empty()) return;
+    PropNames all = knownProps(info); // the closest name may be one of `extra`'s too
+    if (extra != 0) {
+        lua::pushnil(state);
+        while (lua::next(state, extra) != 0) {
+            lua::pop(state);
+            if (lua::type(state, -1) == lua::Type::String) all.emplace(lua::tostring(state, -1));
+        }
+    }
+    for (const std::string& key : unknown) {
+        const std::string closest = closestProp(all, key);
+        if (lua::getfield(state, lua::registryIndex, propReporterKey) != lua::Type::Function) {
+            lua::pop(state);
+            return;
+        }
+        lua::pushstring(state, info.name());
+        lua::pushstring(state, key);
+        if (closest.empty())
+            lua::pushnil(state);
+        else
+            lua::pushstring(state, closest);
+        lua::call(state, 3, 0);
+    }
+}
+
 /// Links the element table `child` (absolute) to its parent `parent` (absolute) as the DSL's linkChild does, for the
 /// common case: a child that isn't the parent, has no metatable or a shared one (an element type's, which has no
 /// __eq, so `==` is raw equality) and isn't an inline container, of a registered type when it has no metatable yet,
@@ -428,7 +512,9 @@ bool linkPlainChild(lua::State* state, const TypeRegistry& registry, int child, 
 /// name)) and links the positional children (up to lastIndex) that are elements to `props` (`parents`, their type's
 /// metatable), each one linkPlainChild can't with `linkChild(child, props)`. Returns true and the id; the DSL then
 /// registers it and the scope. For any other `props`, false, having changed nothing: the DSL takes its general path.
-int libBuild(lua::State* state) {
+/// `checked`: checkedBuild(), which first reports the keys of `props` its type doesn't take (checkElementProps).
+template <bool checked>
+int buildElement(lua::State* state) {
     return luaui::catchCxx(
         state,
         [&] {
@@ -446,6 +532,10 @@ int libBuild(lua::State* state) {
                 }
             }
             const TypeRegistry& registry = *upvalueRegistry(state);
+            if constexpr (checked) {
+                if (const TypeInfo* info = lua::isstring(state, 2) ? registry.find(lua::tostring(state, 2)) : nullptr)
+                    checkElementProps(state, 1, *info, 0);
+            }
             const lua::Integer n = lua::lastIndex(state, 1);
             lua::rawget(state, 1, idKey); // 4: the id, read before the instance is attached (as the DSL read it)
             attachElement(state, registry, 1, 2);
@@ -478,6 +568,39 @@ int libBuild(lua::State* state) {
             return 2;
         },
         "imlui.types.attach");
+}
+
+int libBuild(lua::State* state) { return buildElement<false>(state); }
+
+/// checkedBuild(props, name, linkChild) -> true, id | false: build() with the dev builds' check of the props.
+int libCheckedBuild(lua::State* state) { return buildElement<true>(state); }
+
+/// checkProps(element [, extra]): the dev builds' check of the props of `element`, an element table of a registered
+/// type (its `__type`; nothing for another value), on the constructors' general path, once the constructor's own
+/// fields are set (`__*`). `extra`: a table whose keys are more names it takes (a Lua-side container's own props).
+int libCheckProps(lua::State* state) {
+    return luaui::catchCxx(
+        state,
+        [&] {
+            lua::settop(state, 2);
+            if (!lua::istable(state, 1)) return 0;
+            const TypeRegistry& registry = *upvalueRegistry(state);
+            lua::rawget(state, 1, luaui::keys::type);
+            const TypeInfo* info = lua::isstring(state, -1) ? registry.find(lua::tostring(state, -1)) : nullptr;
+            lua::pop(state);
+            if (info) checkElementProps(state, 1, *info, lua::istable(state, 2) ? 2 : 0);
+            return 0;
+        },
+        "imlui.types.checkProps");
+}
+
+/// setPropReporter(fn): the DSL's function that checkedBuild() and checkProps() call as fn(typeName, key, closest) for
+/// each key an element's type doesn't take (`closest`: the name it most likely meant, or nil). Set in dev builds only.
+int libSetPropReporter(lua::State* state) {
+    if (!lua::isfunction(state, 1)) lua::error(state, "imlui.types.setPropReporter: function expected");
+    lua::settop(state, 1);
+    lua::setfield(state, lua::registryIndex, propReporterKey);
+    return 0;
 }
 
 /// Whether `signal` is the change signal of a property of `info` (what notify() emits): "onValueChanged".
@@ -825,13 +948,15 @@ void TypeRegistry::install(lua::State* state) {
     }
 
     // require("imlui.types")
-    lua::createtable(state, 0, 13);
+    lua::createtable(state, 0, 16);
     const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,   &libPlainPathKeys,
                                   &libMeta,  &libTick,    &libTicking, &libDropped, &libListen,
-                                  &libSetDispatch, &libKeepUiState};
+                                  &libSetDispatch, &libKeepUiState, &libCheckedBuild, &libCheckProps,
+                                  &libSetPropReporter};
     const char* libNamesList[] = {"names", "isType", "attach",  "build",   "plainPathKeys",
                                   "meta",  "tick",   "ticking", "dropped", "listen",
-                                  "setDispatch", "keepUiState"};
+                                  "setDispatch", "keepUiState", "checkedBuild", "checkProps",
+                                  "setPropReporter"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);
@@ -912,6 +1037,8 @@ namespace {
 /// The weak side tables of every element (compacted once per collector cycle: compactSideTables).
 const bool registeredSideTables = diag::registerLuaTable("lua.anchors", anchorsKey, diag::Bound::ownedByElement()) &&
                                   diag::registerLuaTable("lua.parents", parentsKey, diag::Bound::ownedByElement());
+/// The dev builds' sets of the names each element type takes (pushPropNames): one per type checked.
+const bool registeredPropNames = diag::registerLuaTable("lua.propNames", "imlui.propNames", diag::Bound::perState());
 
 } // namespace
 

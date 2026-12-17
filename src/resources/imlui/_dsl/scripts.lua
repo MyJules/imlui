@@ -15,7 +15,7 @@ local modelConnections, appModelHolds, scopeModelHolds = dsl.modelConnections, d
 local timers, frameCallbacks, inherited = dsl.timers, dsl.frameCallbacks, dsl.inherited
 local lifecycleCallbacks, callbackLists = dsl.lifecycleCallbacks, dsl.callbackLists
 local unhandledList, tasks, coScopes = dsl.unhandledList, dsl.tasks, dsl.coScopes
-local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
+local loadStateCount, uiStateOwners, reportedProps = dsl.loadStateCount, dsl.uiStateOwners, dsl.reportedProps
 -- imlui's namespace, what scripts see as `ui` and their free names read: `ui` without the DSL's internals, a plain
 -- table (imlui.lua).
 local publicUi = dsl.publicUi
@@ -358,10 +358,10 @@ local image = ui.Image
 local function imageIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
-    return image(props)
+    return (image(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)
 end
 function ui.Image(props)
-    return imageIn(props, callingScript(1) or ui.__script or "app:/")
+    return (imageIn(props, callingScript(1) or ui.__script or "app:/"))
 end
 
 -------------------------------------------------------------------------------
@@ -495,7 +495,7 @@ dsl.scriptBound = scriptBound
 local function scriptUi(script)
     local own = setmetatable({
         resource = resourceApi(function() return script end),
-        Image = function(props) return imageIn(props, script) end,
+        Image = function(props) return (imageIn(props, script)) end,
         theme = function(t) return applyTheme(t, script) end,
         registerDesign = function(name, t) registerDesign(name, t, script, 2, script) end,
         themeState = function(a, b)
@@ -613,5 +613,6 @@ function ui.__memory()
         ownedFns = count(ownedFns), unhandled = count(unhandledList()), tasks = count(tasks),
         coScopes = count(coScopes), envCaches = count(envCaches), pinned = count(pinnedIds()),
         scopes = count(scopeStack[1]), reloadStates = loadStateCount(), uiStateKeys = count(uiStateOwners),
+        reportedProps = count(reportedProps),
     }
 end

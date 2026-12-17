@@ -1472,6 +1472,16 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     the DSL loads only when the two lists are the same keys (`ui.__checkPlainPathKeys(types.plainPathKeys())` at the
     load of `src/resources/imlui/_dsl/elements.lua`, which raises naming the keys missing and extra), so a child key
     added on one side only fails every test instead of leaving children without their parent.
+  - In a dev build (`native.fullDebug`, as for the [names an app hides](lua-api.md#names)) the constructors also check
+    the keys of their table (`src/imlui/types/prop_check.cppm`): the short path calls `types.checkedBuild` in
+    `types.build`'s place, which checks before it attaches, and `finishElement` calls `types.checkProps(props, extra)`
+    once the constructor's own `__*` fields are set (`extra`: a Lua-side container's own props). A walk of the table in
+    C++ (`lua::next`), one hash lookup per string key that isn't `__*`, in the set of the names the type takes (its
+    members, its properties' `on<Name>Changed`, the common props), made at the type's first check and kept by the
+    registry until a type is registered. A key not in it goes to the DSL's `reportProp` (`types.setPropReporter`),
+    with the closest name (an edit distance, case ignored), which finds the script's frame (the first outside imlui's
+    own Lua: the constructors and their wrappers return without a tail call, so a tail call below that frame is the
+    script's) and logs a warning once per line, type and prop. A shipped build calls `types.build` and never the check.
   - Delegates and `Loader` / `Responsive` items are linked when built or shown.
 
 ## Hot reload
@@ -3358,6 +3368,7 @@ See [Registering C++ types](extending.md).
 | `imlui.types.lua_definitions` | `luaTypeDefinitions(registry)`: the LuaLS `types.lua` of the registered types and singletons (props/element classes, constructors, signal aliases, `connect` overloads); `luaSkinTokenDefinitions(schemas)`: the LuaLS `skin_tokens.lua`, a `ThemeTokens` field per token the linked skins declare; `writeLuaDefinitions(registry, dir, prelude, plugin)` writes both, the hand-written `imlui:/definitions/imlui.lua` (`luaPreludeDefinitions`) and the editor plugin `imlui:/definitions/plugin.lua` (`luaIdPlugin`: app-level element ids as typed globals), leaving unchanged files alone |
 | `imlui.types.registry` | `TypeRegistry`: registered types (by name) and singletons (`typeNames`, `singletonTypes`); `install` into each Lua state (first calling the singletons' `scriptReloading()`; `imlui.types.listen`/`setDispatch` for `connect`); `detachState(mainThread)`, which only compares, so the engine calls it with a state it closed already; the property sync; the instance boxes (hidden metatables, anchored to their element table, the instance constructed in place after the `Box`); the `ScriptObject::PropertyPusher` that `notify()` reads a property through; the ticking; implements `RenderHost::Types` (`kind`, `renderElement`, `fillsWidth`, `intrinsicSize`, `elementId`; the layout answers memoized per frame), so the renderer renders every element through it |
 | `imlui.types.instance_box` | Internal to the registry (namespace `imlui::registry_detail`, imported by the registry's modules only, not by `import imlui;`): `Box`, the userdata behind `__native` and a singleton global (its tag, the instance after it, the layout memo), `boxAt`/`selfBox`, `InUse` |
+| `imlui.types.prop_check` | Internal to the registry: the names an element's constructor table may give, for the dev builds' check of its props (`commonProps`, `knownProps(type)`, `PropNames`), and `closestProp`, the name a misspelled key most likely meant |
 | `imlui.types.property_sync` | Internal to the registry: `syncInstance`, the property sync (the fingerprint and the table's stamp, the dynamic fields, the transitions), `Sync`, `resetProperty` |
 | `imlui.types.instances` | Internal to the registry: the registry tables of a state, the boxes' metamethods, `methodTrampoline`, the metatable an element type's tables share (`pushTypeMeta`), `attachInstance` |
 | `imlui.types.ticking` | Internal to the registry: `imlui.types`'s `tick(now)` (syncs and ticks the ticking elements, compacts the weak side tables once per collector cycle, drains the carried UI states), `ticking(out)` and `dropped(el)` (`Element::dropped()`, for each ticking element `droppedTicking` finds in a dropped tree) |
