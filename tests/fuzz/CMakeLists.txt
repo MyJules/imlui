@@ -57,10 +57,26 @@ endfunction()
 imlui_add_fuzz_target(pak LIBRARIES imlui_core SEEDS ${IMLUI_TEST_PAK_FILE})
 add_dependencies(imlui_fuzz_replay_pak imlui_test_pak)
 
-# Fonts: checkFont, then stb_truetype on what it accepts. Seeds: the bundled fonts (TrueType and CFF outlines).
+# A font with color glyphs (COLR and CPAL), the color glyph tests' (imlui.test.color_font, ../support/), written at
+# build time as a seed of the `font` target: the repo keeps no such font.
+add_executable(imlui_fuzz_color_font_seed color_font_seed.cpp)
+target_link_libraries(imlui_fuzz_color_font_seed PRIVATE imlui_test_fonts)
+imlui_set_warnings(imlui_fuzz_color_font_seed)
+imlui_set_hardening(imlui_fuzz_color_font_seed)
+imlui_tidy_depends(imlui_fuzz_color_font_seed)
+set(color_font_seed ${CMAKE_CURRENT_BINARY_DIR}/color_font_seed.ttf)
+add_custom_command(OUTPUT ${color_font_seed}
+                   COMMAND imlui_fuzz_color_font_seed ${color_font_seed}
+                   DEPENDS imlui_fuzz_color_font_seed)
+add_custom_target(imlui_fuzz_color_font_seed_file DEPENDS ${color_font_seed})
+
+# Fonts: checkFont, then stb_truetype on what it accepts. Seeds: the bundled fonts (TrueType and CFF outlines) and the
+# color font above.
 imlui_add_fuzz_target(font LIBRARIES imlui_core imlui_fuzz_support
                       SEEDS ${PROJECT_SOURCE_DIR}/external/fonts/Roboto-Regular.ttf
-                            ${PROJECT_SOURCE_DIR}/external/fonts/MaterialIconsRound-Regular.otf)
+                            ${PROJECT_SOURCE_DIR}/external/fonts/MaterialIconsRound-Regular.otf
+                            ${color_font_seed})
+add_dependencies(imlui_fuzz_replay_font imlui_fuzz_color_font_seed_file)
 
 # Resource manifests: the Lua sandbox, then the groups resolved against manifest_root/.
 imlui_add_fuzz_target(manifest LIBRARIES imlui_resource_tools

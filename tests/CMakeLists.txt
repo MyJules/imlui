@@ -9,6 +9,21 @@ endfunction()
 # (imlui.test.churn), temporary folders, locked files, ... Built once, for the tests, the benchmark (bench/) and the
 # `churn` fuzz target (fuzz/).
 file(GLOB test_modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
+# The fonts with color glyphs the tests build (imlui.test.color_font): a library of its own, of the standard library
+# alone, so the `font` fuzz target's seed writer (fuzz/) links it without the harness. It links imlui_lua only for the
+# flags its importers need (-ftrapv in Debug, the sanitizers), as imlui_glob does.
+list(REMOVE_ITEM test_modules ${CMAKE_CURRENT_SOURCE_DIR}/support/color_font.cppm)
+add_library(imlui_test_fonts STATIC)
+target_sources(imlui_test_fonts
+    PUBLIC
+        FILE_SET CXX_MODULES
+        BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
+        FILES support/color_font.cppm
+)
+target_link_libraries(imlui_test_fonts PUBLIC imlui_lua)
+target_compile_features(imlui_test_fonts PUBLIC cxx_std_23)
+imlui_set_warnings(imlui_test_fonts)
+imlui_set_hardening(imlui_test_fonts)
 add_library(imlui_test_support STATIC)
 target_sources(imlui_test_support
     PUBLIC
@@ -16,7 +31,7 @@ target_sources(imlui_test_support
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
         FILES ${test_modules}
 )
-target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui ext::sdl3)
+target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing imlui_test_fonts ext::lua ext::imgui ext::sdl3)
 # The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the skins' fonts from
 # external/fonts.
 target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
@@ -470,7 +485,8 @@ endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests imlui_material_only_tests imlui_fluent_only_tests
+imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests
+                   imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests

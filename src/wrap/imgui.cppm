@@ -35,6 +35,14 @@ export using ::ImGuiPlatformMonitor;
 export using ::ImDrawCallback;
 export using ::ImFontAtlas;
 export using ::ImFontConfig;
+// internals: a font loader of imlui's own, the one that draws color glyphs (imlui.theme.color_font): its callbacks,
+// ImGui's stb_truetype loader it hands ordinary glyphs to, and the atlas calls a loader makes to place a glyph's bitmap
+export using ::ImFontLoader;
+export using ::ImFontAtlasRectId;
+export using ::ImFontAtlasPackAddRect;
+export using ::ImFontAtlasPackGetRect;
+export using ::ImFontAtlasBakedSetFontGlyphBitmap;
+export using ::ImFontAtlasGetFontLoaderForStbTruetype;
 export using ::ImDrawList;
 export using ::ImDrawData;
 export using ::ImGuiIO;
@@ -448,6 +456,7 @@ export using ::ImTextureStatus_WantCreate;
 export using ::ImTextureStatus_WantUpdates;
 export using ::ImTextureStatus_WantDestroy;
 export using ::ImTextureFormat_RGBA32;
+export using ::ImTextureFormat_Alpha8;
 
 export using ::ImGuiMouseButton_;
 export using ::ImGuiMouseCursor_NotAllowed;
@@ -768,6 +777,8 @@ inline constexpr float fillWidth = -1.175494351e-38f;
 
 /// ImTextureID_Invalid: the TexID of a texture the backend hasn't created (or has destroyed).
 inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
+/// ImFontAtlasRectId_Invalid: ImFontAtlasPackAddRect() found no room.
+inline constexpr ImFontAtlasRectId invalidAtlasRect = ImFontAtlasRectId_Invalid;
 
 /// The current ID scope's seed: what ImGui::GetID() hashes with. ImGui::PushOverrideID(seed) inside another window (a
 /// child window a layout opens) makes IDs there the ones they would be outside it.

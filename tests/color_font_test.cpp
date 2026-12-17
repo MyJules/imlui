@@ -1,0 +1,421 @@
+// Color glyphs: the COLR and CPAL tables read from untrusted bytes (ColorTables), checkFont() on them and on the outlines
+// of the layers, the color font loader drawing a theme's fallback with color glyphs into the atlas, the emoji font
+// merged last into every text face and read only for the first emoji, and the variation selectors and joiners that
+// draw as nothing. The fonts are built by imlui.test.color_font: the tests use no font of the system.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.resources;
+import imlui.theme.color_font;
+import imlui.theme.color_tables;
+import imlui.theme.font_check;
+import imlui.theme.font_library;
+import imlui.theme.theme;
+import imlui.theme.typography;
+import imlui.test.color_font;
+import imlui.test.headless_frame;
+import imlui.test.memory_mount;
+
+using namespace imlui;
+
+namespace {
+
+std::span<const std::byte> bytesOf(const std::string& s) { return std::as_bytes(std::span{s.data(), s.size()}); }
+
+std::uint32_t u32At(const std::string& s, std::size_t at) {
+    std::uint32_t v = 0;
+    for (std::size_t i = 0; i < 4; ++i)
+        v = (v << 8) | static_cast<unsigned char>(s[at + i]);
+    return v;
+}
+
+void putU16At(std::string& s, std::size_t at, std::uint32_t v) {
+    s[at] = static_cast<char>((v >> 8) & 0xFF);
+    s[at + 1] = static_cast<char>(v & 0xFF);
+}
+
+void putU32At(std::string& s, std::size_t at, std::uint32_t v) {
+    putU16At(s, at, v >> 16);
+    putU16At(s, at + 2, v & 0xFFFF);
+}
+
+/// Where table `tag` of font `s` starts (its directory record's offset).
+std::size_t tableAt(const std::string& s, std::string_view tag) {
+    const std::size_t count = u32At(s, 4) >> 16;
+    for (std::size_t i = 0; i < count; ++i)
+        if (std::string_view{s}.substr(12 + 16 * i, 4) == tag) return u32At(s, 12 + 16 * i + 8);
+    ADD_FAILURE() << "no table " << tag;
+    return 0;
+}
+
+/// The directory record of table `tag`.
+std::size_t recordAt(const std::string& s, std::string_view tag) {
+    const std::size_t count = u32At(s, 4) >> 16;
+    for (std::size_t i = 0; i < count; ++i)
+        if (std::string_view{s}.substr(12 + 16 * i, 4) == tag) return 12 + 16 * i;
+    ADD_FAILURE() << "no table " << tag;
+    return 0;
+}
+
+/// What ColorTables::read() and checkFont() say of the font `spec`, which must be broken.
+std::string brokenBecause(const test::FontSpec& spec) {
+    const std::string font = test::buildFont(spec);
+    const auto tables = ColorTables::read(bytesOf(font));
+    EXPECT_FALSE(tables.has_value());
+    const auto problem = checkFont(bytesOf(font));
+    EXPECT_TRUE(problem.has_value());
+    if (tables || !problem) return {};
+    EXPECT_EQ(*problem, tables.error());
+    return tables.error();
+}
+
+} // namespace
+
+TEST(ColorTables, ReadsTheLayersAndThePalette) {
+    const std::string font = test::buildFont(test::colorFontSpec());
+    const auto tables = ColorTables::read(bytesOf(font));
+    ASSERT_TRUE(tables.has_value()) << tables.error();
+    EXPECT_FALSE(tables->empty());
+    EXPECT_EQ(tables->baseGlyphCount(), 3u);
+    EXPECT_EQ(tables->layersOf(1), (std::vector<ColorLayer>{{2, 0}, {3, 1}}));
+    EXPECT_EQ(tables->layersOf(4), (std::vector<ColorLayer>{{5, foregroundColor}}));
+    EXPECT_TRUE(tables->layersOf(7).empty()); // an ordinary glyph
+    EXPECT_TRUE(tables->layersOf(-1).empty());
+    EXPECT_TRUE(tables->layersOf(70000).empty());
+    EXPECT_EQ(tables->layerGlyphs(), (std::vector<int>{2, 3, 5}));
+    EXPECT_EQ(tables->color(0), (PaletteColor{255, 0, 0, 255}));
+    EXPECT_EQ(tables->color(1), (PaletteColor{0, 0, 255, 255}));
+    EXPECT_EQ(tables->color(foregroundColor), std::nullopt);
+    EXPECT_EQ(checkFont(bytesOf(font)), std::nullopt);
+    EXPECT_TRUE(hasColorGlyphs(bytesOf(font)));
+}
+
+TEST(ColorTables, AFontWithoutThemHasNoColorGlyphs) {
+    test::FontSpec spec = test::colorFontSpec();
+    spec.colorGlyphs.clear();
+    const std::string font = test::buildFont(spec);
+    const auto tables = ColorTables::read(bytesOf(font));
+    ASSERT_TRUE(tables.has_value());
+    EXPECT_TRUE(tables->empty());
+    EXPECT_FALSE(hasColorGlyphs(bytesOf(font)));
+    EXPECT_EQ(checkFont(bytesOf(font)), std::nullopt);
+    // Not a font at all: no tables to read (checkFont() says why).
+    EXPECT_TRUE(ColorTables::read(bytesOf(std::string(40, 'x')))->empty());
+    EXPECT_TRUE(ColorTables::read({})->empty());
+}
+
+TEST(ColorTables, BrokenRecordsAreRejected) {
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.colorGlyphs[0].layers[0].glyph = 99;
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: a layer's glyph isn't in the font");
+    }
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.colorGlyphs[0].layers[1].palette = 2;
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: a layer's color isn't in the palette");
+    }
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        std::swap(spec.colorGlyphs[0], spec.colorGlyphs[1]);
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: its base glyphs are out of order");
+    }
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.colorGlyphs[2].base = 8;
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: a base glyph isn't in the font");
+    }
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.colorGlyphs[0].layers.assign(maxColorLayers + 1, {2, 0});
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: a glyph has too many layers");
+    }
+    {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.cpal = false;
+        EXPECT_EQ(brokenBecause(spec), "table 'COLR' is broken: the font has no 'CPAL' table for its colors");
+    }
+}
+
+TEST(ColorTables, OffsetsAndCountsPastTheirTableAreRejected) {
+    const std::string good = test::buildFont(test::colorFontSpec());
+    const auto broken = [&](auto change) {
+        std::string font = good;
+        change(font);
+        const auto tables = ColorTables::read(bytesOf(font));
+        EXPECT_FALSE(tables.has_value());
+        EXPECT_TRUE(checkFont(bytesOf(font)).has_value());
+        return tables ? std::string{} : tables.error();
+    };
+    const std::size_t colr = tableAt(good, "COLR"), cpal = tableAt(good, "CPAL");
+    EXPECT_EQ(broken([&](std::string& f) { putU32At(f, colr + 4, 0xFFFFFFF0); }),
+              "table 'COLR' is broken: its base glyphs lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, colr + 2, 0xFFFF); }),
+              "table 'COLR' is broken: its base glyphs lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU32At(f, colr + 8, 0x7FFFFFFF); }),
+              "table 'COLR' is broken: its layers lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, colr + 12, 0xFFFF); }),
+              "table 'COLR' is broken: its layers lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU32At(f, recordAt(f, "COLR") + 12, 10); }),
+              "table 'COLR' is broken: it is cut short");
+    EXPECT_EQ(broken([&](std::string& f) { putU32At(f, recordAt(f, "COLR") + 8, 0xFFFFFF00); }),
+              "table 'COLR' is broken: it is cut short");
+    EXPECT_EQ(broken([&](std::string& f) { putU32At(f, cpal + 8, 0xFFFFFFF0); }),
+              "table 'CPAL' is broken: its colors lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, cpal + 6, 0xFFFF); }),
+              "table 'CPAL' is broken: its colors lie outside it");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, cpal + 2, 3); }),
+              "table 'CPAL' is broken: its first palette lies past its colors");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, cpal + 4, 0); }), "table 'CPAL' is broken: it has no palette");
+    EXPECT_EQ(broken([&](std::string& f) { putU16At(f, cpal + 4, 0x7FFF); }),
+              "table 'CPAL' is broken: it has no palette");
+}
+
+// The layers aren't mapped to any character, but the loader rasterizes them: checkFont() checks their outlines as it
+// checks those ImGui can draw, and a damaged one that no color glyph uses still harms nothing.
+TEST(ColorTables, CheckFontChecksTheLayersOutlines) {
+    const auto damageGlyph3 = [](std::string& font) {
+        const std::size_t glyph = tableAt(font, "glyf") + u32At(font, tableAt(font, "loca") + 4 * 3);
+        putU16At(font, glyph + 10, 0x7FFF); // its one contour ends at point 32767: far past its data
+    };
+    std::string font = test::buildFont(test::colorFontSpec());
+    damageGlyph3(font);
+    EXPECT_EQ(checkFont(bytesOf(font)), "the outline of glyph 3 is broken");
+
+    test::FontSpec unused = test::colorFontSpec();
+    unused.colorGlyphs[0].layers.pop_back(); // glyph 3 is no layer now
+    font = test::buildFont(unused);
+    damageGlyph3(font);
+    EXPECT_EQ(checkFont(bytesOf(font)), std::nullopt);
+}
+
+// Each layer fits the atlas, but the bitmap of all of them together wouldn't.
+TEST(ColorTables, AColorGlyphFarLargerThanTheFontIsRejected) {
+    test::FontSpec spec = test::colorFontSpec();
+    spec.glyphs[3].rects = {{14000, 14000, 15000, 15000}};
+    EXPECT_EQ(checkFont(bytesOf(test::buildFont(spec))), "the color glyph 1 is far larger than the font");
+}
+
+TEST(ColorFont, TheCharacterSets) {
+    for (const char32_t c : {U'\U0001F600', U'\u2764', U'\u00A9', U'\u2122', U'\U0001F1FA', U'\U0001FAF8', U'\u20E3'})
+        EXPECT_TRUE(isEmoji(c)) << static_cast<std::uint32_t>(c);
+    for (const char32_t c : {U'A', U'0', U'#', U'\u4E2D', U'\uFE0F', U'\u200D', U'\u2026', U'\uFFFD'})
+        EXPECT_FALSE(isEmoji(c)) << static_cast<std::uint32_t>(c);
+    for (const char32_t c : {U'\uFE0F', U'\uFE0E', U'\u200D', U'\u200C', U'\u200B', U'\u2060', U'\uFEFF',
+                             U'\U000E0067', U'\U000E007F', U'\U000E0100'})
+        EXPECT_TRUE(isInvisibleJoiner(c)) << static_cast<std::uint32_t>(c);
+    for (const char32_t c : {U' ', U'A', U'\U0001F600', U'\u00A0'})
+        EXPECT_FALSE(isInvisibleJoiner(c)) << static_cast<std::uint32_t>(c);
+}
+
+namespace {
+
+/// Sets the emoji font for the harnesses made while it lives, and the default one back after.
+class EmojiFontScope {
+public:
+    explicit EmojiFontScope(std::string name) : m_previous{emojiFont()} { setEmojiFont(std::move(name)); }
+    ~EmojiFontScope() { setEmojiFont(m_previous); }
+    EmojiFontScope(const EmojiFontScope&) = delete;
+    EmojiFontScope& operator=(const EmojiFontScope&) = delete;
+
+private:
+    std::string m_previous;
+};
+
+constexpr float glyphPixels = 40.0f;
+
+/// The atlas pixel (RGBA) at the fraction (fx, fy) of `glyph`'s bitmap.
+std::array<std::uint8_t, 4> atlasPixel(const ImFontGlyph& glyph, float fx, float fy) {
+    ImTextureData* tex = ImGui::GetIO().Fonts->TexData;
+    const auto x = static_cast<int>((glyph.U0 + (glyph.U1 - glyph.U0) * fx) * static_cast<float>(tex->Width));
+    const auto y = static_cast<int>((glyph.V0 + (glyph.V1 - glyph.V0) * fy) * static_cast<float>(tex->Height));
+    EXPECT_EQ(tex->Format, ImTextureFormat_RGBA32);
+    const auto* p = static_cast<const std::uint8_t*>(tex->GetPixelsAt(x, y));
+    return {p[0], p[1], p[2], p[3]};
+}
+
+float widthOf(std::string_view text) {
+    return regularFace()
+        ->CalcTextSizeA(glyphPixels, 3.4e38f, 0.0f, text.data(), text.data() + text.size())
+        .x;
+}
+
+/// A harness whose emoji font is the test's color font (`app:/fonts/emoji.ttf`), or none.
+class ColorGlyphsTest : public ::testing::Test {
+protected:
+    explicit ColorGlyphsTest(std::string emoji = "app:/fonts/emoji.ttf") : m_emoji{std::move(emoji)} {}
+
+    void SetUp() override {
+        test::FontSpec spec = test::colorFontSpec();
+        // A character Roboto has: its own glyph is drawn, never the emoji font's.
+        spec.characters.insert(spec.characters.begin(), {U'\u00A9', 1});
+        m_h.resources().mount("app:/fonts/", std::make_shared<test::MemoryMount>(
+                                                 std::initializer_list<std::pair<const std::string, std::string>>{
+                                                     {"emoji.ttf", test::buildFont(spec)},
+                                                     {"color.ttf", test::buildFont(test::colorFontSpec())},
+                                                 }));
+    }
+    void TearDown() override {
+        setTheme(Theme{});
+        applyPendingTheme();
+    }
+
+    void apply(std::string_view code) {
+        ASSERT_EQ(m_h.run(code), "");
+        applyPendingTheme();
+    }
+
+    static const ImFontGlyph* glyphOf(char32_t c) {
+        return regularFace()->GetFontBaked(glyphPixels)->FindGlyph(static_cast<ImWchar>(c));
+    }
+
+    EmojiFontScope m_emoji;
+    test::HeadlessFrame m_h{{.builtins = true}};
+};
+
+class NoEmojiFontTest : public ColorGlyphsTest {
+protected:
+    NoEmojiFontTest() : ColorGlyphsTest{""} {}
+};
+
+} // namespace
+
+// A theme's fallback with color glyphs: drawn in color by the color loader, the palette's colors in the atlas.
+TEST_F(NoEmojiFontTest, AFallbackWithColorGlyphsDrawsThemInColor) {
+    apply(R"(ui.theme { fonts = { fallback = { "app:/fonts/color.ttf" } } })");
+    const ImFontGlyph* color = glyphOf(test::colorCharacter);
+    ASSERT_NE(color, nullptr);
+    EXPECT_TRUE(color->Visible);
+    EXPECT_TRUE(color->Colored);
+    // The em is the size (1000 units), the advance one em.
+    EXPECT_NEAR(color->AdvanceX, glyphPixels, 0.01f);
+    // A red square with a blue one in its middle, each opaque.
+    EXPECT_EQ(atlasPixel(*color, 0.5f, 0.5f), (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+    EXPECT_EQ(atlasPixel(*color, 0.15f, 0.5f), (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
+    // Its box is the red square's: 800 by 800 units, 0 to 800 above the baseline.
+    EXPECT_NEAR(color->X1 - color->X0, 0.8f * glyphPixels, 1.5f);
+    EXPECT_NEAR(color->Y1 - color->Y0, 0.8f * glyphPixels, 1.5f);
+
+    // Every layer in the text's color: drawn as text is, tinted.
+    const ImFontGlyph* foreground = glyphOf(test::foregroundCharacter);
+    EXPECT_TRUE(foreground->Visible);
+    EXPECT_FALSE(foreground->Colored);
+    EXPECT_EQ(atlasPixel(*foreground, 0.5f, 0.5f), (std::array<std::uint8_t, 4>{255, 255, 255, 255}));
+    // Some layers in the text's color: those gray, as the text color isn't known when the glyph is rasterized.
+    const ImFontGlyph* mixed = glyphOf(test::mixedCharacter);
+    EXPECT_TRUE(mixed->Colored);
+    EXPECT_EQ(atlasPixel(*mixed, 0.5f, 0.5f), (std::array<std::uint8_t, 4>{128, 128, 128, 255}));
+    EXPECT_EQ(atlasPixel(*mixed, 0.02f, 0.5f), (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
+    // No layers: ImGui's own loader draws it.
+    const ImFontGlyph* plain = glyphOf(test::plainCharacter);
+    EXPECT_TRUE(plain->Visible);
+    EXPECT_FALSE(plain->Colored);
+    EXPECT_NE(plain, regularFace()->GetFontBaked(glyphPixels)->FindGlyph(0xFFFF)); // not the missing glyph
+}
+
+// A color glyph is drawn untinted but keeps the text's alpha: an element's opacity (and fading, disabled text) applies.
+TEST_F(NoEmojiFontTest, AColorGlyphKeepsTheTextsAlpha) {
+    apply(R"(ui.theme { fonts = { fallback = { "app:/fonts/color.ttf" } } })");
+    ASSERT_EQ(m_h.run("root = Column { Text { text = '\\u{1F600}', size = 40, opacity = 0.5 } }"), "");
+    m_h.renderFrame("root");
+    m_h.renderFrame("root");
+    const ImFontGlyph* color =
+        regularFace()->GetFontBaked(fontPixels(40.0f))->FindGlyph(static_cast<ImWchar>(test::colorCharacter));
+    ASSERT_TRUE(color->Colored);
+    // The glyph's quad, by its texture coordinates.
+    std::set<ImU32> colors;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (v.uv.x >= color->U0 && v.uv.x <= color->U1 && v.uv.y >= color->V0 && v.uv.y <= color->V1)
+                colors.insert(v.col);
+    ASSERT_EQ(colors.size(), 1u);
+    const ImU32 col = *colors.begin();
+    EXPECT_EQ(col & 0x00FFFFFFu, 0x00FFFFFFu); // untinted
+    EXPECT_NEAR(static_cast<double>(col >> imgui::colAlphaShift), 127.5, 1.0);
+}
+
+// The variation selectors and joiners of emoji sequences draw nothing and take no width, with or without an emoji
+// font, so measuring, wrapping, the caret and drawing agree on them: ImGui reads every one from the glyph's advance.
+// Also where the text font has a glyph of its own for one: Roboto's zero width joiner is a mark left of the caret.
+TEST_F(NoEmojiFontTest, JoinersAndVariationSelectorsDrawNothing) {
+    for (const char32_t c : {U'\uFE0F', U'\uFE0E', U'\u200D', U'\U000E0067'}) {
+        const ImFontGlyph* glyph = glyphOf(c);
+        ASSERT_NE(glyph, nullptr);
+        EXPECT_FALSE(glyph->Visible) << static_cast<std::uint32_t>(c);
+        EXPECT_EQ(glyph->AdvanceX, 0.0f) << static_cast<std::uint32_t>(c);
+    }
+    EXPECT_EQ(widthOf("A\uFE0F\u200DB"), widthOf("AB"));
+    EXPECT_EQ(widthOf("A\uFE0EB"), widthOf("AB"));
+    // Where a long line wraps.
+    const std::string withJoiners = "lorem\u200D ipsum\uFE0F dolor sit amet";
+    const std::string without = "lorem ipsum dolor sit amet";
+    const float wrap = widthOf("lorem ipsum do");
+    const auto wrapAt = [&](const std::string& s) {
+        const char* end = regularFace()->CalcWordWrapPosition(glyphPixels, s.data(), s.data() + s.size(), wrap);
+        return std::string_view{s.data(), end};
+    };
+    EXPECT_EQ(wrapAt(withJoiners), "lorem\u200D ipsum\uFE0F");
+    EXPECT_EQ(wrapAt(without), "lorem ipsum");
+    // No emoji was asked for: no font was looked for.
+    EXPECT_FALSE(emojiFontRead());
+}
+
+TEST_F(ColorGlyphsTest, TheEmojiFontIsReadForTheFirstEmojiOnly) {
+    ASSERT_EQ(m_h.run("root = Column { Text { text = 'Hello \\u{2026} \\u{4E2D} \\u{FE0F}' }, Button { text = 'OK' } }"),
+              "");
+    m_h.renderFrame("root");
+    m_h.renderFrame("root");
+    EXPECT_FALSE(emojiFontRead()); // text without emoji: never read
+    EXPECT_FALSE(glyphOf(0xA9)->Colored); // Roboto's copyright sign, not the emoji font's
+    EXPECT_FALSE(emojiFontRead());
+
+    const ImFontGlyph* color = glyphOf(test::colorCharacter);
+    EXPECT_TRUE(emojiFontRead());
+    ASSERT_NE(color, nullptr);
+    EXPECT_TRUE(color->Colored);
+    EXPECT_EQ(atlasPixel(*color, 0.5f, 0.5f), (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+    EXPECT_NEAR(color->AdvanceX, glyphPixels, 0.01f);
+    // A variation selector after it adds nothing.
+    EXPECT_EQ(widthOf("\U0001F600\uFE0F"), widthOf("\U0001F600"));
+
+    // Every text face has it, the Medium one too, read once.
+    const ImFontGlyph* medium =
+        mediumFace()->GetFontBaked(glyphPixels)->FindGlyph(static_cast<ImWchar>(test::colorCharacter));
+    EXPECT_TRUE(medium->Colored);
+}
+
+// After a theme's own fallbacks: a fallback that has the character draws it.
+TEST_F(ColorGlyphsTest, TheThemesFallbacksComeFirst) {
+    test::FontSpec spec = test::colorFontSpec();
+    spec.colorGlyphs.clear(); // the same glyphs, without color
+    m_h.resources().mount("app:/plain/", std::make_shared<test::MemoryMount>(
+                                             std::initializer_list<std::pair<const std::string, std::string>>{
+                                                 {"plain.ttf", test::buildFont(spec)},
+                                             }));
+    apply(R"(ui.theme { fonts = { fallback = { "app:/plain/plain.ttf" } } })");
+    const ImFontGlyph* glyph = glyphOf(test::colorCharacter);
+    EXPECT_TRUE(glyph->Visible);
+    EXPECT_FALSE(glyph->Colored);
+    EXPECT_FALSE(emojiFontRead());
+}
+
+namespace {
+
+class MissingEmojiFontTest : public ColorGlyphsTest {
+protected:
+    MissingEmojiFontTest() : ColorGlyphsTest{"system:/fonts/no-such-emoji.ttf"} {}
+};
+
+} // namespace
+
+// The emoji font isn't there (another OS, system fonts off as in every test): the emoji shows as missing, quietly,
+// and the joiners still draw nothing.
+TEST_F(MissingEmojiFontTest, NoEmojiFontMeansMissingGlyphs) {
+    const ImFontBaked* baked = regularFace()->GetFontBaked(glyphPixels);
+    const ImFontGlyph* glyph = glyphOf(test::colorCharacter);
+    EXPECT_TRUE(emojiFontRead());
+    EXPECT_EQ(glyph, &baked->Glyphs[baked->FallbackGlyphIndex]);
+    EXPECT_EQ(glyphOf(0xFE0F)->AdvanceX, 0.0f);
+}

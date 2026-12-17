@@ -1,6 +1,7 @@
 // Module wrapper around a private copy of stb_truetype (imstb_truetype.h, the one ImGui compiles into
-// imgui_draw.cpp: same file, so the same parser and charstring interpreter), for imlui.theme.font_check. Nothing else
-// in the project includes the header.
+// imgui_draw.cpp: same file, so the same parser, charstring interpreter and rasterizer), for imlui.theme.font_check and
+// for the layers of color glyphs (imlui.theme.color_font), which ImGui's loader can't draw. Nothing else in the project
+// includes the header.
 //
 // The copy is needed, not ImGui's: ImGui builds its copy STBTT_STATIC (nothing of it is visible outside
 // imgui_draw.cpp), and its STBTT_assert aborts. Here STBTT_assert sets errno to -1, a value no library function sets,
@@ -34,6 +35,15 @@ int findGlyphIndex(const stbtt_fontinfo* info, int codepoint);
 int getGlyphBox(const stbtt_fontinfo* info, int glyph, int* x0, int* y0, int* x1, int* y1);
 int getGlyphShape(const stbtt_fontinfo* info, int glyph, stbtt_vertex** vertices);
 void freeShape(const stbtt_fontinfo* info, stbtt_vertex* vertices);
+/// The scale that makes the font's ascender to descender `pixels` high (ImGui's scale for a font of that size).
+float scaleForPixelHeight(const stbtt_fontinfo* info, float pixels);
+void getGlyphHMetrics(const stbtt_fontinfo* info, int glyph, int* advance, int* leftSideBearing);
+/// The pixels `glyph`'s bitmap covers at `scaleX` by `scaleY`, y down from the baseline.
+void getGlyphBitmapBox(const stbtt_fontinfo* info, int glyph, float scaleX, float scaleY, int* x0, int* y0, int* x1,
+                       int* y1);
+/// Rasterizes `glyph` into `out` (`w` by `h` coverage bytes, rows `stride` apart), its box as getGlyphBitmapBox()'s.
+void makeGlyphBitmap(const stbtt_fontinfo* info, unsigned char* out, int w, int h, int stride, float scaleX,
+                     float scaleY, int glyph);
 
 /// What running a glyph's CFF charstring takes.
 struct CharstringCost {
@@ -78,6 +88,18 @@ int getGlyphShape(const stbtt_fontinfo* info, int glyph, stbtt_vertex** vertices
     return stbtt_GetGlyphShape(info, glyph, vertices);
 }
 void freeShape(const stbtt_fontinfo* info, stbtt_vertex* vertices) { stbtt_FreeShape(info, vertices); }
+float scaleForPixelHeight(const stbtt_fontinfo* info, float pixels) { return stbtt_ScaleForPixelHeight(info, pixels); }
+void getGlyphHMetrics(const stbtt_fontinfo* info, int glyph, int* advance, int* leftSideBearing) {
+    stbtt_GetGlyphHMetrics(info, glyph, advance, leftSideBearing);
+}
+void getGlyphBitmapBox(const stbtt_fontinfo* info, int glyph, float scaleX, float scaleY, int* x0, int* y0, int* x1,
+                       int* y1) {
+    stbtt_GetGlyphBitmapBox(info, glyph, scaleX, scaleY, x0, y0, x1, y1);
+}
+void makeGlyphBitmap(const stbtt_fontinfo* info, unsigned char* out, int w, int h, int stride, float scaleX,
+                     float scaleY, int glyph) {
+    stbtt_MakeGlyphBitmap(info, out, w, h, stride, scaleX, scaleY, glyph);
+}
 
 CharstringCost charstringCost(const stbtt_fontinfo* info, int glyph, std::size_t limit) {
     CharstringCost cost;

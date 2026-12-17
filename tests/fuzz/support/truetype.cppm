@@ -1,5 +1,6 @@
 // imlui.fuzz.truetype: reads a font with stb_truetype the way ImGui's loader does (imgui_draw.cpp,
-// ImGui_ImplStbTrueType_*), for the `font` fuzz target. Its own copy of stb_truetype (ImGui compiles its copy static
+// ImGui_ImplStbTrueType_*), and the layers of its color glyphs the way imlui's color font loader does
+// (imlui.theme.color_font), for the `font` fuzz target. Its own copy of stb_truetype (ImGui compiles its copy static
 // into imgui_draw.cpp), the same version, with STBTT_assert aborting like ImGui's IM_ASSERT does in imlui.
 module;
 
@@ -17,6 +18,7 @@ export module imlui.fuzz.truetype;
 
 import std;
 
+import imlui.theme.color_tables;
 import imlui.theme.font_check;
 
 export namespace imlui::fuzz {
@@ -30,7 +32,8 @@ export namespace imlui::fuzz {
 /// load the font, asserts, or maps a code point to a glyph the font doesn't have, or when ImGui would refuse a glyph's
 /// bitmap size: checkFont() promises none of that happens. To keep each run short, it decodes the outline of every
 /// glyph found that ImGui would rasterize (stbtt_GetGlyphShape, up to 8192 glyphs) but rasterizes only up to 64 of
-/// them, spread over the font.
+/// them, spread over the font. The layers of the color glyphs found (ColorTables) are found too, as the color loader
+/// reaches them: their boxes, outlines and bitmaps as the others', without the oversampling (the loader has none).
 void readFontLikeImGui(std::span<const std::byte> bytes);
 
 } // namespace imlui::fuzz
@@ -73,6 +76,23 @@ void readFontLikeImGui(std::span<const std::byte> bytes) {
         found.push_back(glyph);
         loadGlyph(glyph);
     }
+    // checkFont() accepted the font, so its color tables read.
+    const auto colors = imlui::ColorTables::read(bytes);
+    if (!colors) std::abort();
+    std::vector<int> layers;
+    for (const int glyph : found)
+        for (const imlui::ColorLayer& layer : colors->layersOf(glyph)) {
+            if (layer.glyph < 0 || layer.glyph >= font.numGlyphs) std::abort();
+            if (layer.palette != imlui::foregroundColor && !colors->color(layer.palette)) std::abort();
+            layers.push_back(layer.glyph);
+        }
+    std::ranges::sort(layers);
+    layers.erase(std::ranges::unique(layers).begin(), layers.end());
+    for (const int glyph : layers) {
+        if (loaded[static_cast<std::size_t>(glyph)]) continue;
+        loaded[static_cast<std::size_t>(glyph)] = true;
+        loadGlyph(glyph);
+    }
 
     // The outline of every glyph found that ImGui rasterizes, as stbtt_MakeGlyphBitmap* decodes it. Not those whose
     // box is 0 wide or high at 0: ImGui never rasterizes them, and checkFont() lets their outline make stb_truetype
@@ -84,6 +104,20 @@ void readFontLikeImGui(std::span<const std::byte> bytes) {
         stbtt_vertex* vertices = nullptr;
         static_cast<void>(stbtt_GetGlyphShape(&font, found[i], &vertices));
         stbtt_FreeShape(&font, vertices);
+    }
+
+    // The color loader's bitmaps of the layers: each at its own box (stbtt_GetGlyphBitmapBox, stbtt_MakeGlyphBitmap),
+    // where that covers a pixel, as ImGui's loader decides; up to 64 of them.
+    std::vector<unsigned char> layerPixels;
+    const std::size_t layerStep = std::max<std::size_t>(1, layers.size() / 64);
+    for (std::size_t i = 0; i < layers.size(); i += layerStep) {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetGlyphBitmapBox(&font, layers[i], scale, scale, &x0, &y0, &x1, &y1);
+        if (x0 >= x1 || y0 >= y1) continue;
+        const int w = x1 - x0, h = y1 - y0;
+        if (!imlui::fitsAtlas(w - 4, h - 4, size)) std::abort();
+        layerPixels.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+        stbtt_MakeGlyphBitmap(&font, layerPixels.data(), w, h, w, scale, scale, layers[i]);
     }
 
     // FontBakedLoadGlyph's bitmap, for a spread of the glyphs found (the offset varies with the input).

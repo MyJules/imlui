@@ -4,6 +4,12 @@
 // and fallback list, created on first use and reused while the resource returns the same bytes. Fonts are
 // size-independent (ImGui 1.92 rasterizes glyphs on demand), so one atlas font per face is enough. A theme
 // declares its faces as a FontSet (Lua: `ui.theme { fonts = { ... } }`); useFontSet() makes it current.
+//
+// Every text font also gets the emoji font (setEmojiFont(): the system's, Segoe UI Emoji on Windows) merged in last,
+// after the theme's fallbacks and the face's companion, so a character a text font has keeps its text look. It is
+// read the first time a text needs one of its characters, once for all faces (imlui.theme.color_font), so an app that
+// shows no emoji never reads it. A font with color glyphs (COLR), the emoji font or one a theme names, is drawn in
+// color.
 export module imlui.theme.font_library;
 
 import std;
@@ -12,6 +18,7 @@ import imgui;
 import imlui.log;
 import imlui.resources;
 import imlui.resources.name;
+import imlui.theme.color_font;
 import imlui.theme.font_check;
 import imlui.theme.system_fonts;
 import imlui.diag.cache_registry;
@@ -40,6 +47,17 @@ void setBuiltinFaces(std::string regular, std::string medium);
 /// languages and that bundles the rest, one per weight, which a FontSet's `fallback`, shared by every face, can't give.
 /// A companion that can't be loaded is logged and left out. Full resource names; applies to faces loaded from then on.
 void setFaceCompanion(std::string face, std::string companion);
+
+/// The font merged last into every text face for the emoji and pictographs the theme's fonts lack, read when one is
+/// first drawn (see the module comment): a full resource name, `system:/fonts/seguiemj.ttf` (Segoe UI Emoji) by
+/// default; empty: none. Missing (another OS, system fonts off) means no emoji, without a warning when it is a system
+/// font. Variation selectors and joiners draw as nothing either way. Applies from the next resetFontLibrary().
+void setEmojiFont(std::string name);
+/// The emoji font's resource name (setEmojiFont()).
+[[nodiscard]] const std::string& emojiFont();
+/// Whether the emoji font was read since the last resetFontLibrary() (also when it wasn't found). For tests and
+/// measurements: it is read on the first emoji, not before.
+[[nodiscard]] bool emojiFontRead();
 
 /// Whether `name` is a font file there is: a file (not a folder) of the font library's resources (resetFontLibrary()),
 /// or a system font (`system:/fonts/<file>`, systemFont()). A design checks the fonts it names when it is registered,
@@ -129,9 +147,12 @@ struct FontEntry {
     /// The useFontSet() call (`setsUsed`) that last needed it, or that a loadFontSet() since needed it for.
     std::uint64_t lastUse = 0;
     std::map<float, ImFont*> onLines; ///< faceOnLines()'s, by line height; a design has one or two
+    /// The emoji font merged into it (its sources point to it: kept alive as long as they are); null: none.
+    std::shared_ptr<DeferredColorFont> emoji;
 };
 
 const Resources* library = nullptr;
+std::shared_ptr<DeferredColorFont> emojiSource; ///< the emoji font of the fonts loaded since resetFontLibrary()
 std::map<std::string, FontEntry, std::less<>> cache; ///< by cacheKey()
 std::vector<FontEntry> replaced;                     ///< removed from the atlas (and their bytes released) at useFontSet()
 ImFont* defaultFont = nullptr;                   ///< ImGui's own, when the built-in Regular face is missing
@@ -203,8 +224,12 @@ std::optional<ResourceData> readFont(std::string_view name, std::string& error) 
     return bytes;
 }
 
-ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset) {
+/// `joiners`: the emoji font follows, and draws isInvisibleJoiner()'s characters in place of this font.
+ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset, bool joiners) {
     ImFontConfig cfg;
+    if (joiners) cfg.GlyphExcludeRanges = invisibleJoinerRanges(); // copied by the atlas
+    // A font with color glyphs is loaded by the color loader (none in a terminal, whose cells ignore the fonts).
+    if (hasColorGlyphs(bytes.bytes())) cfg.FontLoader = colorFontLoader(*ImGui::GetIO().Fonts);
     // The cache entry keeps the bytes' handle as long as the atlas font, so the atlas needn't own a copy. ImGui
     // only reads them, but its API takes a non-const pointer.
     cfg.FontDataOwnedByAtlas = false;
@@ -226,11 +251,41 @@ ImFont* addFace(std::span<const ResourceData> data, float lines = 1.0f) {
     // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
     // height centered in this one. One offset for all, as the fallbacks share the face's baseline.
     const float offset = (0.5f - fontMetrics(data.front().bytes()).baseline) * (1.0f - 1.0f / lines) * referencePixels;
-    ImFont* font = addFont(data.front(), nullptr, lines, offset);
+    // The emoji font last (none in a terminal, whose cells ignore the fonts).
+    const bool emoji = emojiSource && colorFontLoader(*ImGui::GetIO().Fonts);
+    ImFont* font = addFont(data.front(), nullptr, lines, offset, emoji);
     if (!font) return nullptr;
     for (const ResourceData& fallback : data.subspan(1))
-        if (!fallback.empty()) addFont(fallback, font, lines, offset);
+        if (!fallback.empty()) addFont(fallback, font, lines, offset, emoji);
+    // Its em scale is applied when it is read (makeDeferredSource()).
+    if (emoji) {
+        ImFontConfig cfg;
+        cfg.MergeMode = true;
+        cfg.DstFont = font;
+        cfg.SizePixels = referencePixels;
+        cfg.ExtraSizeScale = 1.0f / lines;
+        cfg.GlyphOffset.y = offset;
+        if (makeDeferredSource(cfg, *emojiSource, *ImGui::GetIO().Fonts)) ImGui::GetIO().Fonts->AddFont(&cfg);
+    }
     return font;
+}
+
+/// setEmojiFont()'s. Function-local, as builtinFaces().
+std::string& emojiFontName() {
+    static std::string name{"system:/fonts/seguiemj.ttf"};
+    return name;
+}
+
+/// The emoji font's bytes, checked; nullopt when there is none or it can't be loaded (logged once, but for a system
+/// font the OS doesn't have).
+std::optional<ResourceData> readEmojiFont() {
+    const std::string& name = emojiFontName();
+    if (name.empty() || (!library && !isSystemFont(name))) return std::nullopt;
+    if (isSystemFont(name) && !fontFileExists(name)) return std::nullopt;
+    std::string error;
+    auto bytes = readFont(name, error);
+    if (!bytes && loggedErrors.insert(error).second) log::warn("the emoji font: {}", error);
+    return bytes;
 }
 
 /// A font set's fallbacks, read once for all of its faces (each face merges every fallback in).
@@ -301,6 +356,7 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
         replaced.push_back(std::move(it->second));
         cache.erase(it);
     }
+    entry.emoji = emojiSource;
     entry.font = addFace(entry.data);
     if (!entry.font) {
         error = "font '" + std::string{name} + "' could not be loaded";
@@ -348,6 +404,12 @@ void setBuiltinFaces(std::string regular, std::string medium) {
     builtinFaces() = {std::move(regular), std::move(medium)};
 }
 
+void setEmojiFont(std::string name) { emojiFontName() = std::move(name); }
+
+const std::string& emojiFont() { return emojiFontName(); }
+
+bool emojiFontRead() { return emojiSource && wasRead(*emojiSource); }
+
 void setFaceCompanion(std::string face, std::string companion) {
     companions().insert_or_assign(std::move(face), std::move(companion));
 }
@@ -367,10 +429,12 @@ bool fontFileExists(std::string_view name) {
 void resetFontLibrary(const Resources& resources) {
     clearFontLibrary();
     library = &resources;
+    emojiSource = deferColorFont(readEmojiFont);
 }
 
 void clearFontLibrary() {
     library = nullptr;
+    emojiSource = nullptr; // the fonts still in the atlas keep theirs
     cache.clear();
     replaced.clear();
     defaultFont = nullptr;
