@@ -223,9 +223,9 @@ long as the table, even if a script clears the field or copies another element's
 `gauge:reset()`. Singleton globals hide their metatable the same way. (`Repeater`, `ListView`, `If`, `Loader` and `Responsive` get the metatable at once and their
 instance at their first render.) See [Registering C++ types](extending.md).
 
-**A prop the type doesn't take** does nothing, so a dev build (the build tree's imlui with `IMLUI_DEV_PATHS=ON`, whose
-scripts get the whole `debug` library) logs a warning for it, with the line of the constructor's call and the name it
-most likely meant, when one is close (the same but for case, or a letter or two off):
+**A prop the type doesn't take** does nothing, so a dev build (the build tree's imlui with `IMLUI_DEV_PATHS=ON`) logs a
+warning for it, with the line of the constructor's call and the name it most likely meant, when one is close (the same
+but for case, or a letter or two off):
 
 ```
 app:/views/section.lua:85: Text has no prop 'paddingLeft'
@@ -244,7 +244,9 @@ app:/views/section.lua:91: Button has no prop 'onClick' (did you mean 'onClicked
   is built as before. A line with `(...tail calls...)` after it is the caller of a function that built the element in
   a tail call (`return Text { ... }`), which hides the line of the call itself.
 - **In [UI tests](ui-tests.md) too**, whatever the build: each is logged once per run, in the first test that meets it.
-- **A shipped build** (`IMLUI_DEV_PATHS=OFF`, an installed imlui, `EngineConfig::fullDebugLibrary` off) checks nothing.
+- **A shipped build** (`IMLUI_DEV_PATHS=OFF`, an installed imlui) checks nothing, unless the host sets
+  `EngineConfig::unknownPropWarnings`, as one that runs scripts people write (a playground) may. It is a switch of its
+  own: the scripts don't get the `debug` library with it.
 
 ### `types() -> { name, ... }`
 

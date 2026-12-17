@@ -487,7 +487,7 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     // native.renderer(): nil while the first load runs, the window opening after it with the renderer it asks for.
     m_hooks.renderer = [this] { return m_window ? m_window->rendererInfo() : std::nullopt; };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
-    m_hooks.checkProps = m_config.fullDebugLibrary;
+    m_hooks.checkProps = m_config.unknownPropWarnings;
     m_hooks.args = m_config.scriptArguments;
     // native.screenshot(): the result waits in m_screenshots until the script reads it (screenshotResult).
     m_hooks.screenshot = [this](std::filesystem::path path) {

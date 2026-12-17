@@ -35,6 +35,7 @@ EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage
     cfg.memoryDiagnostics = true; // the memory overlay's hotkey and the leak warnings: dev builds only
     cfg.freshReloadHotkey = "Ctrl+Shift+R"; // a reload with every state at its initial values: dev builds only
     cfg.missingIconWarnings = true;         // a warning for each icon name no linked pack draws: dev builds only
+    cfg.unknownPropWarnings = true;         // a warning for each prop an element's type doesn't take: dev builds only
 #endif
     applyMemoryOverlayEnvironment(cfg);
     return cfg;

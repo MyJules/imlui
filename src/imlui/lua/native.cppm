@@ -89,8 +89,8 @@ struct NativeHooks {
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
-    /// Whether the DSL warns about the props an element's type doesn't take (imlui.types.prop_check): in a dev build
-    /// (with fullDebug) and in a UI test run. `imlui.native` passes it on as `checkProps`.
+    /// Whether the DSL warns about the props an element's type doesn't take (imlui.types.prop_check):
+    /// EngineConfig::unknownPropWarnings (a dev build) and a UI test run. `imlui.native` passes it on as `checkProps`.
     bool checkProps = false;
     /// Whether `warning` (checkProps') is to be logged: a UI test run's states load the same scripts again and again,
     /// and say each once (the DSL keeps its own list, per state). Empty: always.

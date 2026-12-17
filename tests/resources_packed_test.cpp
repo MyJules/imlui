@@ -1032,6 +1032,20 @@ TEST(DefaultConfig, FullDebugLibraryOnlyInADevBuildOfTheLibraryFiles) {
     EXPECT_FALSE(EngineConfig{}.fullDebugLibrary);
 }
 
+// So is the warning about props an element's type doesn't take. A host turns it on without the debug library.
+TEST(DefaultConfig, UnknownPropWarningsOnlyInADevBuildOfTheLibraryFiles) {
+    test::TempDir dir;
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+#ifdef IMLUI_TEST_DEV_PATHS
+    EXPECT_TRUE(defaultConfig(1, argv).unknownPropWarnings);
+#else
+    EXPECT_FALSE(defaultConfig(1, argv).unknownPropWarnings);
+#endif
+    EXPECT_FALSE(defaultConfigWith(1, argv, embedded::imlui::packages(), {}).unknownPropWarnings);
+    EXPECT_FALSE(EngineConfig{}.unknownPropWarnings);
+}
+
 TEST(DefaultConfig, CombinesThePackagesOfSeveralModules) {
     const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
     test::TempDir dir;

@@ -94,6 +94,10 @@ struct EngineConfig {
     /// (setMissingIconWarnings()). It draws a placeholder box either way. Off by default; defaultConfig() turns it on
     /// in a dev build of the library's files (like fullDebugLibrary).
     bool missingIconWarnings = false;
+    /// Whether a prop an element's type doesn't take (a typo, `Button { onClick = f }`) is logged, with its line and the
+    /// closest name; it does nothing either way. Off by default; defaultConfig() turns it on in a dev build of the
+    /// library's files (like fullDebugLibrary). An app that runs scripts people write (a playground) may set it itself.
+    bool unknownPropWarnings = false;
     /// The key chord that reloads the script with every `state {}` at its initial values (as `ui.reload{ fresh = true }`
     /// and the error overlay's "Reload fresh" do), written like memoryOverlayHotkey. Empty (the default): no hotkey, so
     /// a shipped app's users can't reset it by accident; defaultConfig() sets "Ctrl+Shift+R" in a dev build of the
