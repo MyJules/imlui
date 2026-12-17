@@ -12,16 +12,17 @@ import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.types.props;
 import imlui.theme.icons;
+export import imlui.ui.choice_option;
 
 export namespace imlui {
 
 /// A Material exposed dropdown menu.
 ///
-/// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", icon = "", supportingText = "",
+/// Props:   options = {}, value = nil, label = "", icon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), error = false, required = false, labelPosition = "top" ("side")
 /// Raw:     width
-/// Signals: onCurrentIndexChanged(self, index) when an option is picked
-/// Two-way: currentIndex
+/// Signals: onValueChanged(self, value) when an option is picked
+/// Two-way: value
 class ComboBox final : public Element {
 public:
     static void declare(TypeBuilder<ComboBox>& type);
@@ -30,13 +31,11 @@ public:
     /// Its width (natural 240dp, fixed, or a fill of `maxWidth`), the field and its supporting text.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] const std::vector<std::string>& model() const;
-    void setModel(std::vector<std::string> model);
-    [[nodiscard]] const std::vector<std::string>& icons() const;
-    void setIcons(std::vector<std::string> icons);
-    /// 1-based, like Lua sequences.
-    [[nodiscard]] int currentIndex() const;
-    void setCurrentIndex(int index);
+    [[nodiscard]] const std::vector<ChoiceOption>& options() const;
+    void setOptions(std::vector<ChoiceOption> options);
+    /// The selected option's value; nullopt (nil) or a value no option has selects nothing.
+    [[nodiscard]] const std::optional<ChoiceValue>& value() const;
+    void setValue(std::optional<ChoiceValue> value);
     [[nodiscard]] const std::string& label() const;
     void setLabel(std::string label);
     [[nodiscard]] const std::string& icon() const;
@@ -53,9 +52,10 @@ public:
     void setLabelPosition(LabelPosition position);
 
 private:
-    std::vector<std::string> m_model;
-    std::vector<std::string> m_icons;
-    int m_currentIndex = 1;
+    std::vector<ChoiceOption> m_options;
+    std::vector<std::string> m_texts; ///< the options' texts, as the skin takes them
+    ChoiceIcons m_icons;
+    std::optional<ChoiceValue> m_value;
     std::string m_label;
     std::string m_icon;
     std::string m_supportingText;
@@ -71,16 +71,16 @@ module :private;
 namespace imlui {
 
 void ComboBox::declare(TypeBuilder<ComboBox>& type) {
-    type.doc("A field with a list to choose from: it shows the selected option of `model`, `currentIndex` (1-based, "
-             "two-way), and opens the menu of options below it.\n"
+    type.doc("A field with a list to choose from: it shows the text of the option whose value is `value` (two-way), "
+             "and opens the menu of `options` below it.\n"
              "Natural size: 240dp wide (`width`, raw); 56dp high in Material; 32dp in Fluent and one row in a "
              "terminal, with a line above for a `label`, plus a line for the supporting text.")
-        .property("model", &ComboBox::model, &ComboBox::setModel)
-        .doc("The options.")
-        .property("icons", &ComboBox::icons, &ComboBox::setIcons)
-        .doc("The options' icon names in the menu, one each.")
-        .property("currentIndex", &ComboBox::currentIndex, &ComboBox::setCurrentIndex)
-        .doc("**Two-way.** The selected option, 1-based (default 1).")
+        .property("options", &ComboBox::options, &ComboBox::setOptions)
+        .doc("The options: each a string (its text and its value) or `{ \"Text\", value = v, icon = \"name\" }`. An "
+             "option's icon shows in the menu.")
+        .property("value", &ComboBox::value, &ComboBox::setValue)
+        .doc("**Two-way.** The selected option's value (the first option with it). nil, or a value no option has: "
+             "nothing is selected and the field is empty.")
         .property("label", &ComboBox::label, &ComboBox::setLabel)
         .doc("The floating label.")
         .property("icon", &ComboBox::icon, &ComboBox::setIcon)
@@ -109,19 +109,25 @@ void ComboBox::render(Frame& frame) {
     o.error = m_error;
     o.field = m_field;
     o.width = frame.size("width");
-    int cur = indexValue(m_currentIndex) - 1; // no overflow on INT_MIN
-    if (skin().dropdown("##dd", m_model, &cur, o, m_icons)) {
-        m_currentIndex = cur + 1;
-        notify("currentIndex"); // onCurrentIndexChanged(index)
+    int cur = indexOfValue(m_options, m_value);
+    if (skin().dropdown("##dd", m_texts, &cur, o, m_icons.of(m_options)) && cur >= 0 &&
+        cur < static_cast<int>(m_options.size()) &&
+        m_value != m_options[static_cast<std::size_t>(cur)].value) { // not a later option with the same value
+        m_value = m_options[static_cast<std::size_t>(cur)].value;
+        notify("value"); // onValueChanged(value)
     }
 }
 
-const std::vector<std::string>& ComboBox::model() const { return m_model; }
-void ComboBox::setModel(std::vector<std::string> model) { m_model = std::move(model); }
-const std::vector<std::string>& ComboBox::icons() const { return m_icons; }
-void ComboBox::setIcons(std::vector<std::string> icons) { m_icons = std::move(icons); }
-int ComboBox::currentIndex() const { return m_currentIndex; }
-void ComboBox::setCurrentIndex(int index) { m_currentIndex = index; }
+const std::vector<ChoiceOption>& ComboBox::options() const { return m_options; }
+void ComboBox::setOptions(std::vector<ChoiceOption> options) {
+    m_options = std::move(options);
+    m_texts.clear();
+    for (const ChoiceOption& o : m_options)
+        m_texts.push_back(o.text);
+    m_icons.reset();
+}
+const std::optional<ChoiceValue>& ComboBox::value() const { return m_value; }
+void ComboBox::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }
 const std::string& ComboBox::label() const { return m_label; }
 void ComboBox::setLabel(std::string label) { m_label = std::move(label); }
 const std::string& ComboBox::icon() const { return m_icon; }

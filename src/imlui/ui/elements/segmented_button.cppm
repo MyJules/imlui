@@ -10,16 +10,16 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.props;
-import imlui.theme.icons;
+export import imlui.ui.choice_option;
 
 export namespace imlui {
 
-/// A Material segmented button from a model.
+/// A Material segmented button from a list of options.
 ///
-/// Props:   model = {}, icons = {}, currentIndex = 1 (1-based)
+/// Props:   options = {}, value = nil
 /// Raw:     width
-/// Signals: onCurrentIndexChanged(self, index) when another segment is picked
-/// Two-way: currentIndex
+/// Signals: onValueChanged(self, value) when another segment is picked
+/// Two-way: value
 class SegmentedButton final : public Element {
 public:
     static void declare(TypeBuilder<SegmentedButton>& type);
@@ -28,18 +28,17 @@ public:
     /// Its segments (each as wide as the widest label), or its `width`; none without items.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] const std::vector<std::string>& model() const;
-    void setModel(std::vector<std::string> model);
-    [[nodiscard]] const std::vector<std::string>& icons() const; ///< per-segment icons for unselected segments
-    void setIcons(std::vector<std::string> icons);
-    /// 1-based. Whole numbers reach Lua as integers (see LuaConvert).
-    [[nodiscard]] double currentIndex() const;
-    void setCurrentIndex(double index);
+    [[nodiscard]] const std::vector<ChoiceOption>& options() const;
+    void setOptions(std::vector<ChoiceOption> options);
+    /// The selected segment's value; nullopt (nil) or a value no option has selects none.
+    [[nodiscard]] const std::optional<ChoiceValue>& value() const;
+    void setValue(std::optional<ChoiceValue> value);
 
 private:
-    std::vector<std::string> m_model;
-    std::vector<std::string> m_icons;
-    double m_currentIndex = 1.0;
+    std::vector<ChoiceOption> m_options;
+    std::vector<std::string> m_texts; ///< the options' texts, as the skin takes them
+    ChoiceIcons m_icons;
+    std::optional<ChoiceValue> m_value;
 };
 
 } // namespace imlui
@@ -49,42 +48,42 @@ module :private;
 namespace imlui {
 
 void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
-    type.doc("A row of joined buttons, one of them selected, from a `model` of labels; the selected segment is "
-             "`currentIndex` (1-based, two-way) and shows a check.\n"
+    type.doc("A row of joined buttons, one per option; the segment whose value is `value` (two-way) is selected and "
+             "shows a check.\n"
              "Natural size: every segment as wide as the widest label, 40dp high in Material, 32dp in Fluent, one row "
              "in a terminal; `width` (raw) sizes the whole.")
-        .property("model", &SegmentedButton::model, &SegmentedButton::setModel)
-        .doc("The segment labels.")
-        .property("icons", &SegmentedButton::icons, &SegmentedButton::setIcons)
-        .doc("The segments' icon names, one each, shown on the unselected segments (the selected one shows a check).")
-        .property("currentIndex", &SegmentedButton::currentIndex, &SegmentedButton::setCurrentIndex)
-        .animatable(false)
-        .doc("**Two-way.** The selected segment, 1-based (default 1).");
+        .property("options", &SegmentedButton::options, &SegmentedButton::setOptions)
+        .doc("The segments: each a string (its text and its value) or `{ \"Text\", value = v, icon = \"name\" }`. An "
+             "option's icon shows on its segment while it isn't selected (the selected one shows a check).")
+        .property("value", &SegmentedButton::value, &SegmentedButton::setValue)
+        .doc("**Two-way.** The selected segment's value (the first option with it). nil, or a value no option has: "
+             "no segment is selected.");
 }
 
 void SegmentedButton::render(Frame& frame) {
-    int cur = indexValue(m_currentIndex) - 1; // NaN, infinities and huge values are safe
-    // The app's icon names, through the theme's `icons` map.
-    std::vector<std::string> icons;
-    icons.reserve(m_icons.size());
-    for (const std::string& icon : m_icons)
-        icons.emplace_back(appIcon(icon));
-    if (skin().segmented("##seg", m_model, &cur, frame.size("width"), icons)) {
-        m_currentIndex = static_cast<double>(cur + 1);
-        notify("currentIndex"); // onCurrentIndexChanged(index)
+    int cur = indexOfValue(m_options, m_value);
+    if (skin().segmented("##seg", m_texts, &cur, frame.size("width"), m_icons.of(m_options)) && cur >= 0 &&
+        cur < static_cast<int>(m_options.size()) &&
+        m_value != m_options[static_cast<std::size_t>(cur)].value) { // not a later option with the same value
+        m_value = m_options[static_cast<std::size_t>(cur)].value;
+        notify("value"); // onValueChanged(value)
     }
 }
 
-const std::vector<std::string>& SegmentedButton::model() const { return m_model; }
-void SegmentedButton::setModel(std::vector<std::string> model) { m_model = std::move(model); }
-const std::vector<std::string>& SegmentedButton::icons() const { return m_icons; }
-void SegmentedButton::setIcons(std::vector<std::string> icons) { m_icons = std::move(icons); }
-double SegmentedButton::currentIndex() const { return m_currentIndex; }
-void SegmentedButton::setCurrentIndex(double index) { m_currentIndex = index; }
+const std::vector<ChoiceOption>& SegmentedButton::options() const { return m_options; }
+void SegmentedButton::setOptions(std::vector<ChoiceOption> options) {
+    m_options = std::move(options);
+    m_texts.clear();
+    for (const ChoiceOption& o : m_options)
+        m_texts.push_back(o.text);
+    m_icons.reset();
+}
+const std::optional<ChoiceValue>& SegmentedButton::value() const { return m_value; }
+void SegmentedButton::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }
 
 std::optional<ImVec2> SegmentedButton::intrinsicSize(const Frame& frame, float maxWidth) {
-    if (m_model.empty()) return ImVec2{0.0f, 0.0f}; // draws nothing: the renderer measures it as zero
-    return skin().segmentedSize(m_model, frame.widthIn(maxWidth));
+    if (m_texts.empty()) return ImVec2{0.0f, 0.0f}; // draws nothing: the renderer measures it as zero
+    return skin().segmentedSize(m_texts, frame.widthIn(maxWidth));
 }
 
 } // namespace imlui

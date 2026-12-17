@@ -444,12 +444,12 @@ local function open(request)
         onAccepted = accept,
     }
 
-    local filterNames = {}
-    for i, filter in ipairs(filters) do filterNames[i] = filterText(filter) end
+    local filterOptions = {}
+    for i, filter in ipairs(filters) do filterOptions[i] = { filterText(filter), value = i } end
     local function filterBox(visible)
         return ui.ComboBox {
-            model = filterNames, currentIndex = ui.bind(s, "filter"), width = "fill", visible = visible,
-            onCurrentIndexChanged = function() if not pending then rebuild() end end,
+            options = filterOptions, value = ui.bind(s, "filter"), width = "fill", visible = visible,
+            onValueChanged = function() if not pending then rebuild() end end,
         }
     end
     local function gap() return ui.Spacer { height = CELL_H, visible = function() return sizes.roomy end } end

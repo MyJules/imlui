@@ -493,10 +493,10 @@ constexpr std::string_view everyElement = R"(
             Row { Text { g("text") }, Text { text = g("label") }, Icon { "home" }, Link { text = g("link") },
                   Spacer {}, Rectangle { width = 20, height = 20 }, Divider {}, Divider { "" } },
             Row { Button { text = g("button") }, IconButton { icon = "add" }, Checkbox { text = g("check") },
-                  Switch { text = "sw" }, RadioGroup { model = { "a", "b" } }, RadioButton { text = "r" },
-                  Chip { text = g("chip") }, SegmentedButton { model = { "x", "y" } } },
+                  Switch { text = "sw" }, RadioGroup { options = { "a", "b" } }, RadioButton { text = "r" },
+                  Chip { text = g("chip") }, SegmentedButton { options = { "x", "y" } } },
             Row { Slider { value = bind(s, "value") }, SpinBox { value = gen % 10 },
-                  ComboBox { model = { g("one"), g("two") } }, ColorPicker { color = "#336699" } },
+                  ComboBox { options = { g("one"), g("two") } }, ColorPicker { color = "#336699" } },
             Row { DatePicker { label = g("date"), date = "2026-12-18" }, TimePicker { time = "09:30" },
                   Calendar { date = "2026-12-18" } },
             Row { TextField { text = bind(s, "text"), label = g("field") }, TextArea { label = g("area"), height = 60 } },
@@ -606,7 +606,7 @@ TEST_F(LeakChurnTest, PopupsOpenedAndClosed) {
                 Button { text = "menu " .. gen, menu = Menu { MenuItem { text = "a" .. gen },
                                                                                 MenuItem { text = "b" } } },
                 Button { text = "tip", tooltip = "tooltip " .. gen },
-                ComboBox { model = { "x" .. gen, "y" } },
+                ComboBox { options = { "x" .. gen, "y" } },
                 Dialog { open = bind(s, "dialog"), title = "dialog " .. gen, Text { "body" } },
                 ModalNavigationDrawer { open = bind(s, "drawer"), NavigationItem { text = "n", icon = "home" } },
             }
@@ -903,7 +903,7 @@ int storageEntries() {
 // no state entries in the host window's storage under the dead elements' IDs.
 TEST_F(LeakChurnTest, DeadFieldsLeaveNoStateStorage) {
     run(R"(root = ApplicationWindow { Loader { item = function()
-        return Column { TextField { label = "f" }, SpinBox {}, ComboBox { model = { "a" } } } end } })");
+        return Column { TextField { label = "f" }, SpinBox {}, ComboBox { options = { "a" } } } end } })");
     settle();
     const int before = storageEntries();
     for (int i = 0; i < 50; ++i)

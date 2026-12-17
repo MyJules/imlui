@@ -153,7 +153,7 @@ TEST(TerminalTextField, ShowsTheEndOfALongText) {
 
 TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
     terminal::App app =
-        appOf("dropdown", R"(ComboBox { width = 96, model = { "one", "two", "three" }, currentIndex = 2 })");
+        appOf("dropdown", R"(ComboBox { width = 96, options = { "one", "two", "three" }, value = "two" })");
     EXPECT_TRUE(shownBy(app).starts_with("▌two")) << shownBy(app);
     terminal::play(app, "Tab Enter Down Enter");
     EXPECT_TRUE(shownBy(app).contains("three")) << shownBy(app);
