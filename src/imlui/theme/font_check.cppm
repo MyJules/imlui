@@ -14,11 +14,18 @@
 // loads) and its shape, and a broken program trips an STBTT_assert there. Once the structure is known to be sound,
 // checkFont() runs those glyphs' charstrings through its own copy of stb_truetype, whose STBTT_assert records the
 // failure instead of aborting (module stb_truetype). Before that it counts their work, which nested subroutines could
-// multiply without end (checkCharstringWork()).
+// multiply without end (checkCharstringWork()). A font with color glyphs (COLR and CPAL, imlui.theme.color_tables) has
+// its tables checked whole, and the layers of the color glyphs ImGui can draw count as glyphs it draws: the color font
+// loader (imlui.theme.color_font) rasterizes each of them and lays them over each other, every time it draws the glyph,
+// so their outlines together may take no more work than a few large glyphs, their union must fit the atlas as one
+// glyph's box does, and the areas of their boxes together may be at most maxColorLayerArea font sizes squared
+// (checkColorGlyphs()): what drawing them costs, rasterizing and compositing, grows with that. The loader bounds its
+// bitmaps and that work at any size too.
 export module imlui.theme.font_check;
 
 import std;
 
+import imlui.theme.color_tables;
 import stb_truetype;
 
 export namespace imlui {
@@ -71,6 +78,7 @@ public:
     explicit Reader(std::span<const std::byte> bytes) : m_bytes{bytes} {}
 
     [[nodiscard]] std::size_t size() const { return m_bytes.size(); }
+    [[nodiscard]] std::span<const std::byte> bytes() const { return m_bytes; }
     [[nodiscard]] const unsigned char* data() const { return reinterpret_cast<const unsigned char*>(m_bytes.data()); }
     /// True when [offset, offset + length) lies inside the data.
     [[nodiscard]] bool has(std::size_t offset, std::size_t length) const {
@@ -470,6 +478,12 @@ public:
         return std::nullopt;
     }
 
+    /// The work of decoding glyph `glyph`, one check() read.
+    [[nodiscard]] std::uint64_t work(int glyph) const { return m_shapes[static_cast<std::size_t>(glyph)].work; }
+
+    /// Per glyph, parts included: far above what real glyphs need.
+    static constexpr std::uint64_t maxWork = 1 << 22;
+
 private:
     enum class State : std::uint8_t { Unseen, Reading, Read };
 
@@ -477,7 +491,6 @@ private:
     static constexpr std::size_t maxDepth = 16;
     /// Per glyph, parts included: far above what real glyphs need.
     static constexpr std::uint64_t maxVertices = 1 << 18;
-    static constexpr std::uint64_t maxWork = 1 << 22;
 
     [[nodiscard]] static std::string problem(std::size_t glyph, std::string_view what) {
         return "the outline of glyph " + std::to_string(glyph) + " " + std::string{what};
@@ -773,20 +786,29 @@ std::optional<std::vector<int>> drawableGlyphs(const stbtt::stbtt_fontinfo& info
 /// small font take hours. `localLookup`: checkCff()'s. The most a glyph may take is like Outlines' maxWork: the font is
 /// loaded on the main thread, and a glyph is drawn there. All of them together may take a fixed number of steps and 64
 /// for each byte of the table. Real fonts take about one step a byte, and 1200 for their largest glyph (Noto Sans CJK).
-Problem checkCharstringWork(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::size_t tableSize,
-                            std::size_t localLookup) {
-    constexpr std::size_t maxGlyphSteps = std::size_t{1} << 20;
+/// The most steps one CFF glyph may take (checkCharstringWork()).
+constexpr std::size_t maxGlyphSteps = std::size_t{1} << 20;
+
+/// Returns the steps of each glyph, in the order of `glyphs`.
+std::expected<std::vector<std::size_t>, std::string> checkCharstringWork(const stbtt::stbtt_fontinfo& info,
+                                                                         std::span<const int> glyphs,
+                                                                         std::size_t tableSize,
+                                                                         std::size_t localLookup) {
     const std::size_t maxSteps = (std::size_t{1} << 24) + 64 * tableSize;
     const stbtt::AssertWatch watch; // what trips here trips when stb_truetype runs it: checkCharstrings() reports it
     std::size_t total = 0;
+    std::vector<std::size_t> steps;
+    steps.reserve(glyphs.size());
     for (const int glyph : glyphs) {
         const stbtt::CharstringCost cost = stbtt::charstringCost(&info, glyph, maxGlyphSteps);
         if (cost.steps >= maxGlyphSteps)
-            return "the CFF charstring of glyph " + std::to_string(glyph) + " is too complex";
-        total += cost.steps + (cost.localSubrs ? localLookup : 0);
-        if (total > maxSteps) return "the CFF charstrings are too complex";
+            return std::unexpected{"the CFF charstring of glyph " + std::to_string(glyph) + " is too complex"};
+        const std::size_t glyphSteps = cost.steps + (cost.localSubrs ? localLookup : 0);
+        total += glyphSteps;
+        if (total > maxSteps) return std::unexpected{std::string{"the CFF charstrings are too complex"}};
+        steps.push_back(glyphSteps);
     }
-    return std::nullopt;
+    return steps;
 }
 
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
@@ -840,6 +862,55 @@ Problem checkTops(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs
         }
         stbtt::freeShape(&info, vertices);
         if (top > 0) return "the outline of glyph " + std::to_string(glyph) + " rises above its box";
+    }
+    return std::nullopt;
+}
+
+/// `drawable` (ascending) with the layers of its color glyphs added, ascending, each once: the color font loader
+/// rasterizes them when it draws one.
+std::vector<int> withLayers(std::span<const int> drawable, const ColorTables& colors) {
+    std::vector<int> glyphs{drawable.begin(), drawable.end()};
+    if (colors.empty()) return glyphs;
+    for (const int glyph : drawable)
+        for (const ColorLayer& layer : colors.layersOf(glyph))
+            glyphs.push_back(layer.glyph);
+    std::ranges::sort(glyphs);
+    const auto [from, to] = std::ranges::unique(glyphs);
+    glyphs.erase(from, to);
+    return glyphs;
+}
+
+/// The most a color glyph's layers may cover together, their boxes' areas added, in font sizes squared (the em
+/// squared, or the height's where that is the size): 1024 layers of the font's size each took seconds to draw at 64
+/// pixels. Segoe UI Emoji's busiest glyph (U+1F993, 27 layers) covers 4.8 em squared, its median one 1.2.
+constexpr std::int64_t maxColorLayerArea = 32;
+
+/// The color glyphs among `drawable`, whose layers withLayers() added and their checks found sound: the loader gives
+/// one a bitmap of all its layers' boxes together, which must fit ImGui's atlas as one glyph's does (fitsAtlas(),
+/// `size` too), and rasterizes every layer each time it draws one, which together may take `maxWork` (the work of
+/// a few of the largest ordinary glyphs, by `work`) and cover at most maxColorLayerArea.
+Problem checkColorGlyphs(const stbtt::stbtt_fontinfo& info, const ColorTables& colors, std::span<const int> drawable,
+                         std::int64_t size, std::uint64_t maxWork,
+                         const std::function<std::uint64_t(int)>& work) {
+    if (colors.empty()) return std::nullopt;
+    for (const int glyph : drawable) {
+        const std::vector<ColorLayer> layers = colors.layersOf(glyph);
+        std::optional<std::array<std::int64_t, 4>> box;
+        std::uint64_t total = 0;
+        std::int64_t area = 0; // at most 1024 layers of 65536 by 65536 units: no overflow
+        for (const ColorLayer& layer : layers) {
+            total += work(layer.glyph);
+            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            if (!stbtt::getGlyphBox(&info, layer.glyph, &x0, &y0, &x1, &y1)) continue; // an empty glyph
+            area += std::max<std::int64_t>(0, std::int64_t{x1} - x0) * std::max<std::int64_t>(0, std::int64_t{y1} - y0);
+            if (!box) box = std::array<std::int64_t, 4>{x0, y0, x1, y1};
+            *box = {std::min<std::int64_t>((*box)[0], x0), std::min<std::int64_t>((*box)[1], y0),
+                    std::max<std::int64_t>((*box)[2], x1), std::max<std::int64_t>((*box)[3], y1)};
+        }
+        if (total > maxWork || area > maxColorLayerArea * size * size)
+            return "the color glyph " + std::to_string(glyph) + " is too complex";
+        if (box && !fitsAtlas((*box)[2] - (*box)[0], (*box)[3] - (*box)[1], size))
+            return "the color glyph " + std::to_string(glyph) + " is far larger than the font";
     }
     return std::nullopt;
 }
@@ -916,8 +987,14 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
         if (!initFont(r, font, info)) return "the font can't be read"; // checked: can't happen
         const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
         if (!drawable) return std::string{missingGlyphs};
-        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(*drawable)) return p;
-        return checkTops(info, *drawable);
+        const auto colors = ColorTables::read(r.bytes());
+        if (!colors) return colors.error();
+        const std::vector<int> drawn = withLayers(*drawable, *colors);
+        Outlines outlines{r, glyf->offset, std::move(starts), size};
+        if (auto p = outlines.check(drawn)) return p;
+        if (auto p = checkTops(info, drawn)) return p;
+        return checkColorGlyphs(info, *colors, *drawable, size, 4 * Outlines::maxWork,
+                                [&](int glyph) { return outlines.work(glyph); });
     }
     const auto cff = findTable(r, font, "CFF ");
     if (!cff || cff->offset == 0) return "the font has neither TrueType ('glyf') nor CFF outlines";
@@ -927,8 +1004,17 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
     if (!initFont(r, font, info)) return "the CFF table is broken";
     const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
     if (!drawable) return std::string{missingGlyphs};
-    if (auto p = checkCharstringWork(info, *drawable, cff->length, localLookup)) return p;
-    return checkCharstrings(info, *drawable, size);
+    const auto colors = ColorTables::read(r.bytes());
+    if (!colors) return colors.error();
+    const std::vector<int> drawn = withLayers(*drawable, *colors);
+    const auto steps = checkCharstringWork(info, drawn, cff->length, localLookup);
+    if (!steps) return steps.error();
+    if (auto p = checkCharstrings(info, drawn, size)) return p;
+    return checkColorGlyphs(info, *colors, *drawable, size, 4 * maxGlyphSteps, [&](int glyph) -> std::uint64_t {
+        // `drawn` is ascending, with every layer in it.
+        const auto it = std::ranges::lower_bound(drawn, glyph);
+        return (*steps)[static_cast<std::size_t>(it - drawn.begin())];
+    });
 }
 
 } // namespace

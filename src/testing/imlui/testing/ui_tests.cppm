@@ -790,6 +790,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         .builtins = true,
         .checkProps = true,
         .firstWarning = [this](std::string_view warning) { return m_warned.emplace(warning).second; },
+        // The terminal's fonts from the start, as its window sets them before the Engine loads any: faces loaded with
+        // ImGui's loader would keep what they have only in a window (the emoji font, color glyphs).
+        .useFonts = characters ? characters->useFonts : nullptr,
         .storageDir = storage.path(),
         .rootWindow = false, // the app's root opens its own window, as in the Engine
         .overlays = true,
@@ -804,8 +807,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     }};
     frame = &h;
     const platform::Backend* backend = linkedBackend(m_config.backend);
-    if (characters) { // as the Engine with that backend: its fonts, and its skin when the program links it
-        characters->useFonts();
+    if (characters) { // as the Engine with that backend: its skin when the program links it
         h.renderer().setCharacters(true);
         if (const std::string design{backend->design}; hasDesign(design)) setDefaultDesign(design);
         setTheme(defaultTheme());

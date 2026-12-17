@@ -72,6 +72,14 @@ tests per feature and core-only. A program that names no feature is a third smal
 
 Follow-ups not scheduled yet:
 
+- **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
+  joiner sequences, flags, skin tones, keycaps) show as their parts, and a variation selector doesn't choose between a
+  character's text and emoji look: both need text shaping. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji
+  fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
+  (Apple Color Emoji is sbix) and the web have none, so an app there names a COLR version 0 font in `fallback`. The
+  first emoji on Windows reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see
+  [Architecture](architecture.md#resources)); a background read would hide that pause.
+
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
   focused one's counts); an app-scope `Shortcut` on Escape keeps ImGui's navigation from closing a menu with it; the

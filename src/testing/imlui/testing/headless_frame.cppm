@@ -119,6 +119,10 @@ public:
         /// Lets a theme read the OS's fonts by `system:/fonts/<file>` (setSystemFontsEnabled()). Off by default, so
         /// text measures the same on every machine.
         bool systemFonts = false;
+        /// Sets the atlas' font loader before the fonts load, as a backend does when it makes its window: a terminal's
+        /// cells (platform::CharacterScreen::useFonts), so the fonts are what they are in the terminal. Unset:
+        /// ImGui's own, as in a window.
+        void (*useFonts)() = nullptr;
         /// The folder `ui.storage` (and `DockSpace { persist }`) use, as EngineConfig::storageDir. Unset: the OS's
         /// per-user folder of the app the script names, which a test shouldn't touch.
         std::filesystem::path storageDir{};
@@ -332,6 +336,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     // The design's faces and the icon packs' fonts in this context's atlas, like the Engine: the widgets measure text and draw
     // icons with them. Every harness loads them, so the font pointers never outlive their context into the next
     // harness.
+    if (m_options.useFonts) m_options.useFonts();
     loadFonts(m_resources);
     loadIcons(m_resources);
     m_renderer.setImages(&m_images);

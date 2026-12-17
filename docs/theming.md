@@ -1123,6 +1123,26 @@ theme {
   `C:\Windows\Fonts`), spelled as on disk. There is none on other systems, where such a name is reported as not
   found. Neither design reads system fonts: the Fluent design's Selawik and Noto Sans are bundled (see
   [The Fluent design](#the-fluent-design)).
+- **Emoji.** On Windows, emoji in any text (`Text`, `Button`, `TextField`, list items, a Canvas's `p:text`) draw in
+  color with no setup: every text font gets the system's emoji font, Segoe UI Emoji (`system:/fonts/seguiemj.ttf`),
+  merged in last, after `fallback` and the design's own extra fonts, so a character a text font has (digits, `©`,
+  arrows) keeps its text look. The file (13 MB) is read the first time a text needs an emoji, once for every face, so
+  an app that shows none never reads it; that first emoji takes the read and a check of the file (see
+  [Architecture](architecture.md#resources) for the cost). Fading, `opacity` and disabled text apply to an emoji as to
+  text, and a disabled control's emoji is faded in every design; its colors don't follow the text color. A symbol
+  that has an emoji form but is usually text (`▶` U+25B6, `☺` U+263A, `✔` U+2714) comes from the emoji font too when the
+  theme's fonts lack it, and may then be in color. Variation selectors (U+FE0E, U+FE0F) and zero width joiners draw
+  nothing and take no width, also where no emoji font is found.
+- **Color fonts.** A font with color glyphs in the COLR format, version 0 (layers of flat colors, the format Segoe UI
+  Emoji also carries), draws them in color wherever a theme names it, for example in `fallback` on a system without
+  Segoe UI Emoji: `fallback = { "app:/fonts/MyEmoji.ttf" }`. A layer in the text's own color draws gray when its glyph
+  has other colors too (a color glyph isn't tinted), and a glyph whose every layer takes the text's color draws as
+  text.
+- **Emoji limits.** Sequences made by joining characters show as their parts: families and other zero-width-joiner
+  sequences, flags (two regional indicator letters), skin tones (the tone after the emoji), keycaps. That needs text
+  shaping, which imlui doesn't do. Neither do a variation selector's choice between a text and an emoji look, COLR
+  version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an emoji font by default: on
+  Android, Linux, macOS and the web an app that wants emoji names a COLR version 0 font in `fallback`.
 - **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
   once.
 - **Reuse and hot reload.** Each fallback file is read once per set applied, for all its faces. Each face (with its

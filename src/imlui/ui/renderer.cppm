@@ -316,6 +316,10 @@ draw::DrawTransform drawTransform(const VisualProps& look, ImVec2 min, ImVec2 ma
             {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}};
 }
 
+/// Marks where a disabled element's drawing begins, for its emoji (fadeColorGlyphs()). Out of line, as the mark's
+/// temporaries would take room in every level of the render's recursion.
+[[gnu::noinline]] void markDisabled(draw::DrawMark& drawn, ImGuiID id) { drawn = draw::mark(id, false, nullptr); }
+
 /// Applies an element's visual props to what it drew when an error unwinds its render: luaui::renderProtected skips
 /// the rest of the pass, and what was drawn so far shows (an element at opacity 0 would appear). Its vertices only
 /// (draw::transform's unwinding case), placed by its size on the last frame.
@@ -514,6 +518,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             const draw::DrawTransform expected =
                 last ? drawTransform(look, start, {start.x + last->x, start.y + last->y}) : draw::DrawTransform{};
             drawn = draw::mark(id, look.moves(), last ? &expected : nullptr);
+        } else if (disabled) {
+            markDisabled(drawn, id); // for its emoji (below)
         }
         ImGui::BeginGroup();
     } else {
@@ -550,6 +556,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         layout::recordElement(id, key, ImGui::GetItemRectMin(), ImGui::GetItemRectSize(), m_provisional != provisional);
         // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
         if (drawn.window) {
+            // Disabled, its emoji look disabled in every design, at most as opaque as ImGui's disabled alpha: they are
+            // drawn in their own colors, with only the alpha of the text's (an opaque gray in Fluent).
+            if (disabled) draw::fadeColorGlyphs(drawn, ImGui::GetStyle().DisabledAlpha);
             draw::transform(drawn, drawTransform(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
             drawn = {}; // done: an error from here on leaves it (UnwindTransform)
         }
