@@ -9,8 +9,8 @@
 // was, and a two-way bind reads back what it wrote. Several writes in one frame are one change (`window.width = 800;
 // window.height = 600` is one resize). The host calls frameBegan() at the start of every frame, which notifies
 // (`on<Name>Changed`) each property whose value changed since the last frame: what a script wrote, once applied, and
-// what the user or the OS did (Win+Up, an edge dragged, the focus). Nothing is polled between frames, and the object
-// asks for no frame of its own beyond notify()'s after a change.
+// what the user or the OS did (Win+Up, an edge dragged, the focus). Nothing is polled between frames, and the
+// changes ask for no frame: the one that begins shows them.
 // Main thread only.
 export module imlui.lua.window_object;
 
@@ -139,14 +139,14 @@ void WindowObject::frameBegan() {
                    .normalHeight = normalHeight()};
     const std::optional<Seen> before = std::exchange(m_seen, now);
     if (!before) return;
-    if (now.width != before->width) notify("width");
-    if (now.height != before->height) notify("height");
-    if (now.zoom != before->zoom) notify("zoom");
-    if (now.maximized != before->maximized) notify("maximized");
-    if (now.fullscreen != before->fullscreen) notify("fullscreen");
-    if (now.focused != before->focused) notify("focused");
-    if (now.normalWidth != before->normalWidth) notify("normalWidth");
-    if (now.normalHeight != before->normalHeight) notify("normalHeight");
+    if (now.width != before->width) notifyBeforeRender("width");
+    if (now.height != before->height) notifyBeforeRender("height");
+    if (now.zoom != before->zoom) notifyBeforeRender("zoom");
+    if (now.maximized != before->maximized) notifyBeforeRender("maximized");
+    if (now.fullscreen != before->fullscreen) notifyBeforeRender("fullscreen");
+    if (now.focused != before->focused) notifyBeforeRender("focused");
+    if (now.normalWidth != before->normalWidth) notifyBeforeRender("normalWidth");
+    if (now.normalHeight != before->normalHeight) notifyBeforeRender("normalHeight");
 }
 
 std::pair<float, float> WindowObject::size() const {

@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.runtime.frame_request;
 import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
@@ -221,6 +222,17 @@ TEST_F(WindowObjectTest, ChangesAreSignalledOncePerChange) {
     frames();
     check("table.concat(seen, ' ') == 'width=250 normalWidth=500'");
     EXPECT_NE(error("connect(window, 'onSizeChanged', print)").find("onSizeChanged"), std::string::npos);
+}
+
+// The frame that begins after a change shows it: the change asks for no other one.
+TEST_F(WindowObjectTest, AChangeAsksForNoFrame) {
+    run("seen = 0; connect(window, 'onWidthChanged', function() seen = seen + 1 end); root = Column {}");
+    frames(60); // what the first frames asked for is over
+    ASSERT_GT(secondsUntilFrame(), 0.0);
+    m_h.setSize(500.0f, 400.0f);
+    frames();
+    check("seen == 1");
+    EXPECT_GT(secondsUntilFrame(), 0.0);
 }
 
 // watch(window, key, fn) gets fn(new, old, key) on each change; "*" and unknown names raise.
