@@ -91,6 +91,30 @@ TEST(GlyphBoxes, OnlyAFontWithWrongBoxesIsCopied) {
         EXPECT_FALSE(withWholeBoxes(read(name).bytes()).has_value()) << name;
 }
 
+// Of two tables with one tag, the first is the font's, as for checkFont() and stb_truetype: a second one, unchecked,
+// doesn't decide where the boxes are written.
+TEST(GlyphBoxes, ASecondTableOfTheSameNameIsIgnored) {
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    const ResourceData data = h.resources().read("imlui:/fonts/Selawik-Regular.ttf").value();
+    const std::vector<std::byte> font{data.bytes().begin(), data.bytes().end()};
+    const std::vector<std::byte> whole = withWholeBoxes(font).value();
+    const auto tagAt = [&](std::string_view tag) {
+        for (std::size_t at = 12;; at += 16)
+            if (std::ranges::equal(std::span{font}.subspan(at, 4), std::as_bytes(std::span{tag}))) return at;
+    };
+    const std::size_t spare = tagAt("post"), cmap = tagAt("cmap");
+    for (std::string_view tag : {"loca", "glyf", "head"}) {
+        ASSERT_LT(tagAt(tag), spare);
+        const auto withSecond = [&](std::vector<std::byte> bytes) { // `tag` again, over the bytes of `cmap`
+            std::ranges::copy(std::as_bytes(std::span{tag}), bytes.begin() + static_cast<std::ptrdiff_t>(spare));
+            std::ranges::copy(std::span{font}.subspan(cmap + 4, 12),
+                              bytes.begin() + static_cast<std::ptrdiff_t>(spare + 4));
+            return bytes;
+        };
+        EXPECT_EQ(withWholeBoxes(withSecond(font)), withSecond(whole)) << tag;
+    }
+}
+
 // Cut short anywhere, or with any byte of its tables wrong, a font is read inside its bytes (the ASan build checks).
 TEST(GlyphBoxes, DamagedFontsAreReadInsideTheirBytes) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
@@ -204,6 +228,29 @@ TEST_F(FluentFontsTest, FluentDrawsOtherLanguages) {
     EXPECT_NEAR(width(regularFace(), "Привіт"), cyrillic, 0.5f);
     EXPECT_GT(std::abs(width(regularFace(), "WWWWmmmm") - latin), 0.5f);
     EXPECT_GT(std::abs(companionWidth - cyrillic), 0.5f);
+}
+
+// Both designs draw the arrows of Inter, all of them from it, in each weight: the keys' names (↑↓←→) look alike.
+TEST_F(FluentFontsTest, BothDesignsDrawTheArrows) {
+    for (const char* theme : {"theme {}", R"(theme { design = "fluent" })"}) {
+        applyTheme(theme);
+        for (ImFont* face : {regularFace(), mediumFace()}) {
+            ASSERT_NE(face, nullptr);
+            ImFontBaked* baked = face->GetFontBaked(64.0f);
+            for (const char32_t c : std::u32string_view{U"←↑→↓↔↕↖↗↘↙↩↪↰↱↳↴↵↺↻⇐⇒⇔⇞⇟⇤⇥⇧⇪"})
+                EXPECT_TRUE(face->IsGlyphInFont(static_cast<ImWchar>(c)))
+                    << theme << ' ' << std::hex << static_cast<std::uint32_t>(c);
+            const auto box = [&](ImWchar c) {
+                const ImFontGlyph* g = baked->FindGlyph(c);
+                return ImVec2{g->X1 - g->X0, g->Y1 - g->Y0};
+            };
+            const ImVec2 left = box(0x2190), right = box(0x2192), up = box(0x2191), down = box(0x2193);
+            EXPECT_NEAR(left.x, right.x, 1.0f) << theme;
+            EXPECT_NEAR(up.y, down.y, 1.0f) << theme;
+            EXPECT_NEAR(up.x, right.y, 2.5f) << theme; // Roboto's own up is half as wide
+        }
+    }
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {

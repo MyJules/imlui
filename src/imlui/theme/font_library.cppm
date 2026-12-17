@@ -6,7 +6,7 @@
 // declares its faces as a FontSet (Lua: `ui.theme { fonts = { ... } }`); useFontSet() makes it current.
 //
 // Every text font also gets the emoji font (setEmojiFont(): the system's, Segoe UI Emoji on Windows) merged in last,
-// after the theme's fallbacks and the face's companion, so a character a text font has keeps its text look. It is
+// after the theme's fallbacks and the face's companions, so a character a text font has keeps its text look. It is
 // read the first time a text needs one of its characters, once for all faces (imlui.theme.color_font), so an app that
 // shows no emoji never reads it. A font with color glyphs (COLR), the emoji font or one a theme names, is drawn in
 // color.
@@ -43,11 +43,21 @@ struct FontSet {
 /// compiled into ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
 void setBuiltinFaces(std::string regular, std::string medium);
 
-/// Gives the font file `face` a companion, the font file `companion`: wherever the face is loaded, by any design or theme,
-/// the companion is merged in after the theme's fallbacks, for the letters neither has. For a skin whose face covers few
-/// languages and that bundles the rest, one per weight, which a FontSet's `fallback`, shared by every face, can't give.
-/// A companion that can't be loaded is logged and left out. Full resource names; applies to faces loaded from then on.
-void setFaceCompanion(std::string face, std::string companion);
+/// A font file that goes with a face (setFaceCompanions()).
+struct FaceCompanion {
+    std::string font; ///< a full resource name
+    /// The characters from `replacesFrom` to `replacesTo` come from this font even where the face has them, so a set the
+    /// face has in part (Roboto's arrows: up and down alone) looks alike. 0: only what the face lacks.
+    char32_t replacesFrom = 0;
+    char32_t replacesTo = 0;
+};
+
+/// Gives the font file `face` its companions: wherever the face is loaded, by any design or theme, they are merged in,
+/// in order, after the theme's fallbacks, for the characters those and the face lack. For a skin whose face covers few
+/// languages or symbols and that bundles the rest, one per weight, which a FontSet's `fallback`, shared by every face,
+/// can't give. A companion that can't be loaded is logged and left out (and replaces nothing). `face` is a full resource
+/// name; applies to faces loaded from then on.
+void setFaceCompanions(std::string face, std::vector<FaceCompanion> companions);
 
 /// The font merged last into every text face for the emoji and pictographs the theme's fonts lack, read when one is
 /// first drawn (see the module comment): a full resource name, `system:/fonts/seguiemj.ttf` (Segoe UI Emoji) by
@@ -147,6 +157,7 @@ struct FontEntry {
     std::vector<ResourceData> data;
     /// The useFontSet() call (`setsUsed`) that last needed it, or that a loadFontSet() since needed it for.
     std::uint64_t lastUse = 0;
+    std::vector<ImWchar> excluded; ///< what the companions replace of the face: ranges, as ImGui's (no end mark)
     std::map<float, ImFont*> onLines; ///< faceOnLines()'s, by line height; a design has one or two
     /// The emoji font merged into it (its sources point to it: kept alive as long as they are); null: none.
     std::shared_ptr<DeferredColorFont> emoji;
@@ -179,7 +190,7 @@ struct CheckedFont {
     std::weak_ptr<const void> owner; ///< the bytes' owner; once it expired, the address may hold other bytes
     bool owned = false;              ///< false: memory of an immutable mount, valid for as long as it is mounted
     std::optional<std::string> problem;
-    bool wholeBoxes = false;                ///< atlasBytes() found no glyph box to correct
+    bool wholeBoxes = false;                ///< atlasBytes() found no glyph box it can correct
     std::weak_ptr<const CorrectedFont> corrected{}; ///< atlasBytes()'s copy, while a font uses it
 };
 std::map<std::pair<const std::byte*, std::size_t>, CheckedFont> checked;
@@ -204,7 +215,8 @@ ResourceData atlasBytes(const ResourceData& bytes) {
     auto corrected = it->second.corrected.lock();
     if (!corrected) {
         auto whole = withWholeBoxes(bytes.bytes());
-        if (!whole) {
+        // The copy is checked too: in a font made to harm, whose tables overlap, a box may be another table's data.
+        if (!whole || checkFont(*whole)) {
             it->second.wholeBoxes = true;
             return bytes;
         }
@@ -259,10 +271,19 @@ std::optional<ResourceData> readTextFont(std::string_view name, std::string& err
     return bytes;
 }
 
-/// `joiners`: the emoji font follows, and draws isInvisibleJoiner()'s characters in place of this font.
-ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset, bool joiners) {
+/// `joiners`: the emoji font follows, and draws isInvisibleJoiner()'s characters in place of this font. `excluded`: more
+/// that this font doesn't draw (FontEntry::excluded).
+ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset, bool joiners,
+                std::span<const ImWchar> excluded = {}) {
     ImFontConfig cfg;
-    if (joiners) cfg.GlyphExcludeRanges = invisibleJoinerRanges(); // copied by the atlas
+    std::vector<ImWchar> ranges{excluded.begin(), excluded.end()};
+    if (joiners)
+        for (const ImWchar* c = invisibleJoinerRanges(); *c != 0; ++c)
+            ranges.push_back(*c);
+    if (!ranges.empty()) {
+        ranges.push_back(0);
+        cfg.GlyphExcludeRanges = ranges.data(); // copied by the atlas
+    }
     // A font with color glyphs is loaded by the color loader (none in a terminal, whose cells ignore the fonts).
     if (hasColorGlyphs(bytes.bytes())) cfg.FontLoader = colorFontLoader(*ImGui::GetIO().Fonts);
     // The cache entry keeps the bytes' handle as long as the atlas font, so the atlas needn't own a copy. ImGui
@@ -280,15 +301,15 @@ ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float
                                                       static_cast<int>(bytes.size()), referencePixels, &cfg);
 }
 
-/// Adds the atlas font of a face and its fallbacks (`data`, as FontEntry::data; empty ones left out), its em the font size
-/// over `lines` (see faceOnLines()); nullptr when the face can't be added.
-ImFont* addFace(std::span<const ResourceData> data, float lines = 1.0f) {
+/// Adds the atlas font of a face and its fallbacks (`data` and `excluded`, as FontEntry's; empty fonts left out), its em
+/// the font size over `lines` (see faceOnLines()); nullptr when the face can't be added.
+ImFont* addFace(std::span<const ResourceData> data, std::span<const ImWchar> excluded, float lines = 1.0f) {
     // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
     // height centered in this one. One offset for all, as the fallbacks share the face's baseline.
     const float offset = (0.5f - fontMetrics(data.front().bytes()).baseline) * (1.0f - 1.0f / lines) * referencePixels;
     // The emoji font last (none in a terminal, whose cells ignore the fonts).
     const bool emoji = emojiSource && colorFontLoader(*ImGui::GetIO().Fonts);
-    ImFont* font = addFont(data.front(), nullptr, lines, offset, emoji);
+    ImFont* font = addFont(data.front(), nullptr, lines, offset, emoji, excluded);
     if (!font) return nullptr;
     for (const ResourceData& fallback : data.subspan(1))
         if (!fallback.empty()) addFont(fallback, font, lines, offset, emoji);
@@ -343,21 +364,30 @@ Fallbacks readFallbacks(const FontSet& set) {
     return f;
 }
 
-/// setFaceCompanion()'s. Function-local, as builtinFaces().
-std::map<std::string, std::string, std::less<>>& companions() {
-    static std::map<std::string, std::string, std::less<>> byFace;
+/// setFaceCompanions()'s. Function-local, as builtinFaces().
+std::map<std::string, std::vector<FaceCompanion>, std::less<>>& companions() {
+    static std::map<std::string, std::vector<FaceCompanion>, std::less<>> byFace;
     return byFace;
 }
 
-/// The bytes of the companion of face `name`; nullopt when it has none or it can't be loaded (logged once).
-std::optional<ResourceData> readCompanion(std::string_view name) {
+/// Adds the companions of face `name` to `entry`; one that can't be loaded is left out (logged once).
+void addCompanions(std::string_view name, FontEntry& entry) {
     const auto canonical = normalizeName(name);
     const auto it = canonical ? companions().find(*canonical) : companions().end();
-    if (it == companions().end()) return std::nullopt;
-    std::string error;
-    auto bytes = readTextFont(it->second, error);
-    if (!bytes && loggedErrors.insert(error).second) log::warn("the companion of {}: {}", *canonical, error);
-    return bytes;
+    if (it == companions().end()) return;
+    for (const FaceCompanion& companion : it->second) {
+        std::string error;
+        auto bytes = readTextFont(companion.font, error);
+        if (!bytes) {
+            if (loggedErrors.insert(error).second) log::warn("a companion of {}: {}", *canonical, error);
+            continue;
+        }
+        entry.sources.push_back({bytes->data(), bytes->size()});
+        entry.data.push_back(std::move(*bytes));
+        if (companion.replacesFrom != 0)
+            entry.excluded.append_range(std::array{static_cast<ImWchar>(companion.replacesFrom),
+                                                   static_cast<ImWchar>(companion.replacesTo)});
+    }
 }
 
 /// The atlas font for face `name` with `fallback` merged in, loading or reloading it as needed; nullptr when the
@@ -374,10 +404,7 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
         entry.sources.push_back({bytes.data(), bytes.size()});
         entry.data.push_back(bytes);
     }
-    if (auto companion = readCompanion(name)) {
-        entry.sources.push_back({companion->data(), companion->size()});
-        entry.data.push_back(std::move(*companion));
-    }
+    addCompanions(name, entry);
 
     const std::string key = cacheKey(name, fallback.names);
     entry.lastUse = setsUsed;
@@ -392,7 +419,7 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
         cache.erase(it);
     }
     entry.emoji = emojiSource;
-    entry.font = addFace(entry.data);
+    entry.font = addFace(entry.data, entry.excluded);
     if (!entry.font) {
         error = "font '" + std::string{name} + "' could not be loaded";
         return nullptr;
@@ -445,8 +472,8 @@ const std::string& emojiFont() { return emojiFontName(); }
 
 bool emojiFontRead() { return emojiSource && wasRead(*emojiSource); }
 
-void setFaceCompanion(std::string face, std::string companion) {
-    companions().insert_or_assign(std::move(face), std::move(companion));
+void setFaceCompanions(std::string face, std::vector<FaceCompanion> fonts) {
+    companions().insert_or_assign(std::move(face), std::move(fonts));
 }
 
 bool fontFileExists(std::string_view name) {
@@ -556,7 +583,7 @@ ImFont* faceOnLines(ImFont* face, float lines) {
     const auto it = std::ranges::find(cache, face, [](const auto& e) { return e.second.font; });
     if (it == cache.end()) return nullptr;
     const auto [font, added] = it->second.onLines.try_emplace(lines, nullptr);
-    if (added) font->second = addFace(it->second.data, lines);
+    if (added) font->second = addFace(it->second.data, it->second.excluded, lines);
     return font->second;
 }
 
