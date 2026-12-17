@@ -173,28 +173,27 @@ function ui.reload(opts)
     end
     native.reload()
 end
-ui.setTitle = native.setTitle
 ui.openUrl = native.openUrl                 -- openUrl(url) -> whether the system took it
 ui.textSize = native.textSize
 
--- Scaling: sizes are in dp; dp -> pixels = monitor content scale * user zoom.
-ui.zoom = native.zoom                       -- zoom() -> current (or pending) zoom factor
-ui.setZoom = native.setZoom                 -- setZoom(z), clamped to 0.5..3, applied next frame
+-- Scaling: sizes are in dp; dp -> pixels = monitor content scale * user zoom (window.zoom).
 ui.dpiScale = native.dpiScale               -- dpiScale() -> effective dp -> pixel factor
 ui.contentScale = native.contentScale       -- contentScale() -> monitor content scale
-ui.zoomBy = native.zoomBy                   -- zoomBy(steps): that many presets up, or down when negative
 
 -- Culling: containers skip the children out of view (only their cached size is laid out). On by default.
 ui.setCulling = native.setCulling           -- setCulling(false) renders every child, for debugging and comparison
 ui.culling = native.culling                 -- culling() -> whether it's on
 
--- Window size (dp) and Material 3 window size classes.
-ui.windowSize = native.windowSize           -- windowSize() -> w, h of the window in dp (pixels / dpiScale())
+-- The app window (imlui.lua.window_object): its size in dp, zoom, maximized, fullscreen, focus and normal size, and
+-- minimize, restore and close; writes apply after this frame. A C++ object of imlui's own (absent when the library
+-- runs without an engine).
+ui.window = types and types.own.window
+
+-- Material 3 window size classes, by the window's width in dp.
 ui.safeArea = native.safeArea               -- safeArea() -> {top, right, bottom, left}: the system bars' insets in dp
 ui.keyboardInset = native.keyboardInset     -- keyboardInset() -> dp the on-screen keyboard reaches over the bottom edge
 ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge"
 ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
-ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame
 
 -- Runtime permissions (camera, microphone, location, notifications, photos, contacts, bluetooth, internet, or a full
 -- "android.permission.X"): a name native doesn't know, or one the app didn't declare (imlui_add_app's PERMISSIONS),
@@ -344,18 +343,3 @@ function ui.byPlatform(t)
     end
     return t.default
 end
-
--- The window's caption actions and state, for an app that draws its own title bar (ApplicationWindow { titleBar = false },
--- TitleBar): minimize, maximize and restore apply after this frame; close quits as the OS's close button does.
-ui.minimizeWindow = native.minimizeWindow
-ui.maximizeWindow = native.maximizeWindow
-ui.restoreWindow = native.restoreWindow
-ui.toggleMaximizeWindow = native.toggleMaximizeWindow -- maximize, or restore when maximized
-ui.closeWindow = native.closeWindow
-ui.windowMaximized = native.windowMaximized -- windowMaximized() -> bool, as the frame began
-ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the window is the active one
--- Fullscreen fills the monitor without a mode change (after this frame); exiting puts the window back as it was.
-ui.setFullscreen = native.setFullscreen       -- setFullscreen(on)
-ui.toggleFullscreen = native.toggleFullscreen -- enter, or exit when fullscreen
-ui.windowFullscreen = native.windowFullscreen -- windowFullscreen() -> bool, as the frame began
-ui.windowNormalSize = native.windowNormalSize -- windowNormalSize() -> w, h: what a restore returns to (dp at 100 %)

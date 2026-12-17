@@ -1277,7 +1277,7 @@ protected:
             for (const char* fontScale : {"1", "0.85", "1.25"})
                 for (const char* zoom : {"0.5", "0.8", "1", "1.25", "2"}) {
                     const std::string e = m_h.run(std::format(
-                        R"(theme {{ design = "{}", fontScale = {} }}; setZoom({}))", design, fontScale, zoom));
+                        R"(theme {{ design = "{}", fontScale = {} }}; window.zoom = {})", design, fontScale, zoom));
                     if (!e.empty() && error.empty()) error = "the tour: " + e;
                     churnFrame(2);
                 }

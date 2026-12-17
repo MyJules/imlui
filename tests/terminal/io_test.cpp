@@ -918,7 +918,7 @@ TEST(ScreenInAConsole, CtrlCIsTheAppsKeyWhereItWantsIt) {
         local s = state { copied = false }
         return ApplicationWindow {
             Shortcut { "Ctrl+C", onActivated = function() s.copied = true end },
-            Shortcut { "Ctrl+X", onActivated = closeWindow },
+            Shortcut { "Ctrl+X", onActivated = function() window:close() end },
             Text { text = function() return s.copied and "TAKEN" or "ready" end },
         })"};
     test::PseudoConsole console{script.command(), 80, 24};
@@ -935,10 +935,11 @@ TEST(ScreenInAConsole, CtrlCIsTheAppsKeyWhereItWantsIt) {
 TEST(ScreenInAConsole, TheAppDoesntZoom) {
     const ScriptFile script{R"(
         local s = state { shown = "ready" }
-        setZoom(2)
+        window.zoom = 2
         return ApplicationWindow {
-            Shortcut { "Ctrl+WheelUp", onActivated = function() zoomBy(1) end },
-            Shortcut { "Ctrl+X", onActivated = function() s.shown = "ZOOM" .. math.floor(zoom() * 100) .. "%" end },
+            Shortcut { "Ctrl+WheelUp", onActivated = function() window:zoomBy(1) end },
+            Shortcut { "Ctrl+X",
+                       onActivated = function() s.shown = "ZOOM" .. math.floor(window.zoom * 100) .. "%" end },
             Text { text = bind(s, "shown") },
         })"};
     test::PseudoConsole console{script.command(), 80, 24};
@@ -991,7 +992,7 @@ TEST(ScreenInAConsole, AReloadTakesTheFilePickerAway) {
         {}
         return ApplicationWindow {{
             Shortcut {{ "Z", onActivated = function() s.text = "TAKEN" end }},
-            Shortcut {{ "Ctrl+X", onActivated = closeWindow }},
+            Shortcut {{ "Ctrl+X", onActivated = function() window:close() end }},
             Text {{ text = function() return s.text end }},
         }})";
     const ScriptFile script{std::vformat(app, std::make_format_args("pickFolder { title = 'Which one' }"))};
@@ -1012,7 +1013,7 @@ TEST(ScreenInAConsole, TheAppEndsWithItsFilePickerOpen) {
     const ScriptFile script{""};
     script.write(std::format(R"(
         pickFile {{ folder = [[{}]] }}
-        return ApplicationWindow {{ Shortcut {{ "Ctrl+X", scope = "app", onActivated = closeWindow }},
+        return ApplicationWindow {{ Shortcut {{ "Ctrl+X", scope = "app", onActivated = function() window:close() end }},
                                    Text {{ "app" }} }})",
                              script.folder()));
     test::PseudoConsole console{script.command(), 80, 24};

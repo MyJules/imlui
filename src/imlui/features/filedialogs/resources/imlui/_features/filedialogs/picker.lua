@@ -385,7 +385,7 @@ local function open(request)
 
     -- The sizes, in characters, for the terminal as it is now.
     local function layout()
-        local width, height = ui.windowSize()
+        local width, height = ui.window.width, ui.window.height
         local l = { width = math.min(MAX_COLUMNS, width // CELL_W - 4) }
         l.wide = l.width >= 56 -- the filters fit next to the buttons
         l.hint = l.width >= (#filters > 1 and 72 or 56)

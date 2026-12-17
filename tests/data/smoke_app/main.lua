@@ -49,7 +49,7 @@ if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
 -- When the loop ends (IMLUI_EXIT_AFTER_FRAMES): the size a restore returns to, the root's 480 x 360, and the renderer
 -- the window runs on (smoke_run.cmake checks these lines).
 onQuit(function()
-    log.info("smoke: quit at %dx%d", windowNormalSize())
+    log.info("smoke: quit at %dx%d", window.normalWidth, window.normalHeight)
     local r = renderer()
     log.info("smoke: renderer %s %s, requested %s%s (%s, %s)", r.api, r.backend, r.requested,
              r.fallback and ", fallback" or "", r.device or "no device", r.version or "no version")

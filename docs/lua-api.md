@@ -853,6 +853,66 @@ replaced on the call right after the one that showed it is dropped without an ex
 `Loader`'s `enter`: an `item` function that builds a new element on every call doesn't animate, so give `exit` a
 stable item. See [Enter and exit](elements.md#enter-and-exit).
 
+## The window
+
+`window` (also `ui.window`) is the app window: its size, zoom and state, and what can be done to it. Read and write
+its properties like a table's fields, and call its methods with `:`.
+
+| Property | Description |
+|---|---|
+| `width`, `height` | The window's size in dp, as the layout measures it: pixels / `dpiScale()`, so zooming in makes it smaller. The last rendered frame's size (the display size before the first frame). Writing resizes the native window. A value that isn't a finite positive number is ignored; one above 100000 is clamped to it. |
+| `zoom` | The user zoom, 1 = 100 % (see [Scaling and zoom](#scaling-and-zoom)). Clamped to 0.5..3; `nil` sets 1. |
+| `maximized` | Whether the window is maximized (to the monitor's work area). While fullscreen: whether it was maximized before, which leaving fullscreen returns to. `true` maximizes it, `false` restores it to its normal size. |
+| `fullscreen` | Whether the window fills its monitor (borderless, at the desktop's resolution: no mode change). `false` puts it back as it was (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
+| `focused` | Read-only. Whether the window has the keyboard focus (it is the active window). |
+| `normalWidth`, `normalHeight` | Read-only. The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). What an app saves to open at the same size next time ([`onQuit`](#onquitfn---stop)). |
+
+| Method | Description |
+|---|---|
+| `window:minimize()` | Minimizes the window. |
+| `window:restore()` | Restores it from maximized or minimized to its normal size. |
+| `window:close()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
+| `window:zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
+
+Writing a read-only property raises `window.focused is read-only`; reading or writing a name the window doesn't have
+raises too (`window has no property or method 'size'`). A method needs the `:`: `window.close()`, or `window.close`
+passed as a handler, raises `method called without its object`. Write `onActivated = function() window:close() end`.
+
+**When a write takes effect.** After the current frame, so a click handler doesn't resize the window under the frame
+it runs in; a new zoom applies at the start of the next frame. Several writes in one handler are one change:
+`window.width = 800; window.height = 600` is one resize, and `window.zoom = 2; window.width = 800` makes the window
+800 dp wide at 200 %. `close()` doesn't wait.
+
+**Reading after a write** gives what was written, until the frame ends and the window has it; then it gives what the
+window has. So the window behaves like a variable in a handler: `window.maximized = not window.maximized` twice leaves
+it as it was (nothing happens), and a [two-way bind](#bindt-key--bindgetter-setter) reads back the value it wrote, so a
+slider doesn't jump back for a frame. A write the OS doesn't follow (a size larger than the screen) reads as the window
+is once the frame is over.
+
+**Changes.** Each property has its `on<Name>Changed(value)` signal: set `window.onZoomChanged = fn`, or add listeners
+with [`connect(window, "onMaximizedChanged", fn)`](#connecttarget-signal-fn---disconnect) and
+[`watch(window, "width", fn)`](#watchstate-key-fn---stop) (`fn(new, old, key)`). They run at the start of the frame
+after the change, once per change, whoever made it: a write, the user dragging an edge or pressing Win+Up, another
+window taking the focus. Not for a write the window doesn't follow. The window is checked only when a frame renders:
+nothing runs while the app is idle. Bindings are re-evaluated on every rendered frame, and window events render
+frames, so a function prop that reads `window` follows it anyway:
+
+```lua
+IconButton { icon = function() return window.maximized and "filter_none" or "crop_square" end,
+             onClicked = function() window.maximized = not window.maximized end }
+Shortcut { "F11", scope = "app", onActivated = function() window.fullscreen = not window.fullscreen end }
+Slider { value = bind(window, "zoom"), min = 0.5, max = 2, stepSize = 0.1 }
+connect(window, "onFocusedChanged", function(focused) s.paused = not focused end)
+```
+
+**Without a window** (the [test harness](ui-tests.md)) `width` and `height` are the display's, and writing them
+resizes the display from the next frame on; the zoom applies at once. `maximized`, `fullscreen`, `minimize()`,
+`restore()` and `close()` do nothing: the window reads as not maximized, not fullscreen and focused. In a
+[terminal](terminal.md) the zoom stays 1.
+
+`window` is one of imlui's names: an app that registers a singleton of its own called `window` gets its own for the
+bare name, and `ui.window` stays imlui's ([Names](#names)). A local or a global a script assigns hides it the same way.
+
 ## Window size and adaptive layouts
 
 The UI can adapt to the window with **window size classes**, picked by the window width in dp:
@@ -867,17 +927,15 @@ The UI can adapt to the window with **window size classes**, picked by the windo
 
 | Function | Description |
 |---|---|
-| `windowSize() -> w, h` | The window's size in dp: pixels / `dpiScale()`, so zooming in makes it smaller. It's the last rendered frame's size (the display size before the first frame). |
-| `sizeClass() -> name` | The size class of `windowSize()`'s width. |
+| `sizeClass() -> name` | The size class of [`window.width`](#the-window). |
 | `safeArea() -> { top, right, bottom, left }` | The [safe area](elements.md#the-safe-area)'s insets in dp, this frame's: how far a phone's status bar, navigation or gesture bar and display cutout reach into the window. All `0` on a desktop. The `ApplicationWindow` already keeps its content inside (unless `safeArea = false`), so an app reads it only to draw under the bars itself. |
 | `keyboardInset() -> dp` | How high a phone's [on-screen keyboard](elements.md#the-on-screen-keyboard) reaches over the window's bottom edge, in dp, this frame: `0` while it is down, and on a desktop. The content already lays out above it (the bottom of the work rect is the keyboard's top), and the field being typed in is scrolled into view, so an app reads it only to place something of its own. `safeArea()` leaves the keyboard out. |
 | `sizeClassFor(w) -> name` | The size class of any width in dp. |
-| `setWindowSize(w, h)` | Resizes the native window to `w` x `h` dp, scaled by the monitor content scale (not by the zoom), like the root `ApplicationWindow`'s `width`/`height`. Applied after the current frame. |
 | `pickSizeClass(t, class) -> value` | `t[class]`, else the value for the nearest smaller class that `t` has, else the smallest one it has. `false` counts as a value. `Responsive` uses it. |
 | `SIZE_CLASSES` | `{ "compact", "medium", "expanded", "large", "extraLarge" }`. |
 
 Bindings are re-evaluated on every rendered frame, and resizing the window renders frames, so function props that
-read `sizeClass()` or `windowSize()` adapt by themselves:
+read `sizeClass()` or `window.width` adapt by themselves:
 
 ```lua
 local function compact() return sizeClass() == "compact" end
@@ -888,36 +946,13 @@ TopAppBar { navigationIcon = function() return compact() and "menu" or "" end, .
 
 ### Window controls
 
-For an app that draws its own title bar ([`ApplicationWindow { titleBar = false }`](elements.md#applicationwindow), a
-[`TitleBar`](elements.md#titlebar), or elements with [`windowDrag = true`](elements.md#common-props)), and any other
-that wants them:
-
-| Function | Description |
-|---|---|
-| `minimizeWindow()` | Minimizes the native window, after the current frame. |
-| `maximizeWindow()` | Maximizes it (to the monitor's work area), after the current frame. |
-| `restoreWindow()` | Restores it from maximized (or minimized) to its normal size, after the current frame. |
-| `toggleMaximizeWindow()` | `maximizeWindow()`, or `restoreWindow()` while it is maximized: what a maximize caption button does. |
-| `closeWindow()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
-| `windowMaximized() -> bool` | Whether it is maximized, as the frame began. While fullscreen: whether it was maximized before, which leaving fullscreen returns to. |
-| `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
-| `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
-| `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with a [`Shortcut`](elements.md#shortcut), e.g. `Shortcut { "F11", scope = "app", onActivated = toggleFullscreen }`. |
-| `windowFullscreen() -> bool` | Whether it is fullscreen, as the frame began. |
-| `windowNormalSize() -> w, h` | The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). What an app saves to open at the same size next time ([`onQuit`](#onquitfn---stop)). Without a window (the test harness): the current size in those units. |
-
-Maximizing, restoring and focusing send window events, which render a frame, and bindings are re-evaluated on every
-frame, so a function prop that reads `windowMaximized()` or `windowFocused()` follows them, also when the user
-maximizes with a double click on a drag area, Win+Up or the task bar:
-
-```lua
-IconButton { icon = function() return windowMaximized() and "filter_none" or "crop_square" end,
-             onClicked = function() toggleMaximizeWindow() end }
-```
-
-Minimize, maximize, restore and fullscreen wait for the end of the frame, as `setWindowSize()` does, so a click handler doesn't
-resize the window under the frame it runs in. Without a window (the test harness) they do nothing, and the state is
-not maximized and focused.
+An app that draws its own title bar ([`ApplicationWindow { titleBar = false }`](elements.md#applicationwindow), a
+[`TitleBar`](elements.md#titlebar), or elements with [`windowDrag = true`](elements.md#common-props)) has its caption
+buttons do what the [`window`](#the-window) object does: `window:minimize()`, `window.maximized = not
+window.maximized` (maximize, or restore while maximized) and `window:close()`. A caption draws its glyphs dimmed while
+`window.focused` is false. They follow the window also when the user maximizes with a double click on a drag area,
+Win+Up or the task bar. No key goes fullscreen by default: bind one with a [`Shortcut`](elements.md#shortcut), as in
+the example above.
 
 ### `Responsive { compact, medium, expanded, large, extraLarge }`
 

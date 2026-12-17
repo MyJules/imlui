@@ -143,7 +143,7 @@ TEST_F(SafeAreaTest, InjectedInsetsAreReadBackInDpAndClearedByNil) {
     EXPECT_EQ(number("ui.safeArea().right"), 0.0);
     EXPECT_EQ(number("ui.safeArea().bottom"), insetBottom);
     EXPECT_EQ(number("ui.safeArea().left"), insetLeft);
-    EXPECT_EQ(number("safeArea().top"), insetTop); // the global, as windowSize()
+    EXPECT_EQ(number("safeArea().top"), insetTop); // the global, as sizeClass()
     run("native.injectSafeArea(nil)");
     frames(2);
     EXPECT_EQ(safeAreaInsets(), SafeInsets{});

@@ -41,20 +41,20 @@ TEST_F(ShortcutTest, AnAppBindsItsZoom) {
     run(R"(
         root = Column {
             Shortcut { keys = { "Ctrl+Equal", "Ctrl+KeypadAdd", "Ctrl+WheelUp" },
-                       onActivated = function() zoomBy(1) end },
+                       onActivated = function() window:zoomBy(1) end },
             Shortcut { keys = { "Ctrl+Minus", "Ctrl+KeypadSubtract", "Ctrl+WheelDown" },
-                       onActivated = function() zoomBy(-1) end },
-            Shortcut { "Ctrl+0", onActivated = function() setZoom(1) end },
+                       onActivated = function() window:zoomBy(-1) end },
+            Shortcut { "Ctrl+0", onActivated = function() window.zoom = 1 end },
             Text { "app" },
         })");
     m_h.renderFrames("root", 2);
     press({ImGuiMod_Ctrl, ImGuiKey_Equal});
     press({ImGuiMod_Ctrl, ImGuiKey_Equal});
-    check("zoom() == 1.25");
+    check("window.zoom == 1.25");
     press({ImGuiMod_Ctrl, ImGuiKey_Minus});
-    check("math.abs(zoom() - 1.1) < 0.001");
+    check("math.abs(window.zoom - 1.1) < 0.001");
     press({ImGuiMod_Ctrl, ImGuiKey_0});
-    check("zoom() == 1");
+    check("window.zoom == 1");
 }
 
 TEST(KeyChordTest, ParsesOrSaysWhyNot) {

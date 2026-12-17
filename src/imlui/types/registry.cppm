@@ -138,6 +138,19 @@ public:
                             std::move(push));
     }
 
+    /// Exposes `object` to Lua as one of imlui's own names (the `window` object): a singleton like registerSingleton's,
+    /// by reference, but with no global. The DSL gives it to scripts as `ui.<name>` (it finds it in
+    /// `require("imlui.types").own`), so a global of the app's of that name (its own singleton) hides it for the bare
+    /// name only, as for any of imlui's names (docs/lua-api.md, "Names"). An app's singleton of the same name doesn't
+    /// replace it. Not in singletonTypes(): the prelude's definitions declare it.
+    template <class T>
+        requires std::derived_from<T, ScriptObject>
+    TypeInfo& registerOwnSingleton(std::string name, T& object) {
+        auto info = std::make_unique<TypeInfo>(name);
+        declareType<T>(*info);
+        return addSingleton(std::move(name), object, std::move(info), nullptr, nullptr, true);
+    }
+
     /// Reserves the Lua name `name` for the linked feature `feature` (registerLinkedFeatureTypes(), after the features
     /// registered their types): registerType then throws std::invalid_argument for it, naming the feature. Element
     /// types are one set of names (an element table is built by its type's name), so an app's type would replace the
@@ -161,7 +174,8 @@ public:
     [[nodiscard]] const TypeInfo* find(std::string_view name) const;
     /// Registered element type names, sorted (what `ui.types()` returns).
     [[nodiscard]] std::vector<std::string> typeNames() const;
-    /// The singletons: their global names and types, sorted by name (for the Lua definitions).
+    /// The singletons: their global names and types, sorted by name (for the Lua definitions). Not imlui's own
+    /// (registerOwnSingleton).
     [[nodiscard]] std::vector<std::pair<std::string, const TypeInfo*>> singletonTypes() const;
 
     // RenderHost::Types: the Renderer renders every element through these.
@@ -227,6 +241,8 @@ private:
         /// Cleared when another registration replaces this one: the globals installed for it (Box::registered) go
         /// dead, like a destroyed object's, although the object may live on.
         std::shared_ptr<bool> registered = std::make_shared<bool>(true);
+        /// imlui's own (registerOwnSingleton): no global, `require("imlui.types").own[name]` instead.
+        bool own = false;
     };
 
     /// sync() while rendering: an element already synced this frame isn't synced again while nothing that could
@@ -238,7 +254,7 @@ private:
 
     TypeInfo& addType(std::unique_ptr<TypeInfo> info);
     TypeInfo& addSingleton(std::string name, ScriptObject& object, std::unique_ptr<TypeInfo> info,
-                           std::shared_ptr<ScriptObject> owner, ValuePusher pushValue);
+                           std::shared_ptr<ScriptObject> owner, ValuePusher pushValue, bool own = false);
 
     /// What Frames use to resolve typed children (Frame::Child::as): renderSync(node).
     Frame::InstanceLookup m_instances;
@@ -728,7 +744,7 @@ TypeInfo& TypeRegistry::addType(std::unique_ptr<TypeInfo> info) {
 }
 
 TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std::unique_ptr<TypeInfo> info,
-                                     std::shared_ptr<ScriptObject> owner, ValuePusher pushValue) {
+                                     std::shared_ptr<ScriptObject> owner, ValuePusher pushValue, bool own) {
     // An object links to one global (its signals, its detach when replaced): a second one would take the link from the
     // first. A value singleton is never linked.
     for (const Singleton& s : m_singletons)
@@ -744,7 +760,7 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
     // mustn't destroy it when the old entry is erased below.
     std::shared_ptr<bool> registered = std::make_shared<bool>(true);
     for (const Singleton& s : m_singletons) {
-        if (s.name != name) continue;
+        if (s.name != name || s.own != own) continue;
         if (s.object == &object) {
             registered = s.registered;
             if (!owner) owner = s.owner;
@@ -753,11 +769,11 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
         *s.registered = false;
         if (s.life.alive()) s.object->detach();
     }
-    std::erase_if(m_singletons, [&](const Singleton& s) { return s.name == name; });
+    std::erase_if(m_singletons, [&](const Singleton& s) { return s.name == name && s.own == own; });
     auto defaults = std::make_shared<const TypeInfo::Defaults>(ref.captureDefaults(object));
     ScriptObject::Handle life = object.handle();
     m_singletons.push_back({std::move(name), &object, &ref, std::move(owner), std::move(defaults), std::move(life),
-                            false, std::move(pushValue), std::move(registered)});
+                            false, std::move(pushValue), std::move(registered), own});
     return ref;
 }
 
@@ -783,7 +799,7 @@ std::vector<std::pair<std::string, const TypeInfo*>> TypeRegistry::singletonType
     std::vector<std::pair<std::string, const TypeInfo*>> out;
     out.reserve(m_singletons.size());
     for (const Singleton& s : m_singletons)
-        out.emplace_back(s.name, s.type);
+        if (!s.own) out.emplace_back(s.name, s.type);
     std::ranges::sort(out, {}, &std::pair<std::string, const TypeInfo*>::first);
     return out;
 }
@@ -964,6 +980,8 @@ void TypeRegistry::install(lua::State* state) {
     }
     pushParents(state);
     lua::setfield(state, -2, "parents");
+    lua::newtable(state); // imlui's own singletons, filled below
+    lua::setfield(state, -2, "own");
     lua::getglobal(state, "package");
     lua::getfield(state, -1, "loaded");
     lua::pushvalue(state, -3);
@@ -998,9 +1016,19 @@ void TypeRegistry::install(lua::State* state) {
         pushMethodsTable(state, *s.type); // what singletonIndex finds the methods in
         lua::setiuservalue(state, -2, 2);
         lua::pushvalue(state, -1);
+        if (s.own) {
+            lua::getglobal(state, "package");
+            lua::getfield(state, -1, "loaded");
+            lua::getfield(state, -1, "imlui.types");
+            lua::getfield(state, -1, "own");
+            lua::pushvalue(state, -5);
+            lua::setfield(state, -2, s.name.c_str());
+            lua::pop(state, 4);
+        } else {
+            lua::pushvalue(state, -1);
+            lua::setglobal(state, s.name.c_str());
+        }
         lua::setfield(state, top + 1, s.name.c_str());
-        lua::pushvalue(state, -1);
-        lua::setglobal(state, s.name.c_str());
         if (alive) s.object->attach(state, -1, true, s.type, &pushProperty);
         lua::pop(state);
     }

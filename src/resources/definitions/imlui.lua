@@ -306,8 +306,10 @@ function ListModel:set(i, v) end
 ---@overload fun(name: string, init?: table): table<string, any>
 function state(init) end
 
----Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). Returns a function that removes it.
----@param state table A table made by state().
+---Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). `state` may also be a C++ singleton such as
+---`window`: then `key` is a property's name, and `fn` runs when its `on<Key>Changed` does. Returns a function that removes
+---it.
+---@param state table|AppWindow A table made by state(), or a C++ singleton.
 ---@param key any
 ---@param fn fun(new: any, old: any, key: any)
 ---@return fun() stop
@@ -424,10 +426,49 @@ SIZE_CLASSES = { "compact", "medium", "expanded", "large", "extraLarge" }
 ---@return V?
 function pickSizeClass(t, class) end
 
----The window's size in dp.
----@return number w
----@return number h
-function windowSize() end
+---The name of each `on<Name>Changed` signal of the `window` object.
+---@alias AppWindowSignal "onWidthChanged"|"onHeightChanged"|"onZoomChanged"|"onMaximizedChanged"|"onFullscreenChanged"|"onFocusedChanged"|"onNormalWidthChanged"|"onNormalHeightChanged"
+
+---The app window: its size, zoom and state, and minimize, restore and close (`window`, `ui.window`). A write takes
+---effect after the current frame; until then the property reads what was written, and several writes in one frame
+---are one change. Each property's `on<Name>Changed(value)` runs (and `connect(window, "on<Name>Changed", fn)`'s
+---listeners) at the start of the frame after it changed, whoever changed it: the script, the user or the OS.
+---Writing a read-only property, or reading or writing a name it doesn't have, raises.
+---@class AppWindow
+---@field width number The width in dp, as the layout measures it (pixels / dpiScale(): zooming in makes it smaller). Writing resizes the window (a value that isn't a finite positive number is ignored, one above 100000 is clamped).
+---@field height number The height in dp, like `width`.
+---@field zoom number The user zoom (1 = 100 %), clamped to 0.5..3. Fixed at 1 in a terminal.
+---@field maximized boolean Whether it is maximized; while fullscreen, whether it was before. `true` maximizes it, `false` restores it.
+---@field fullscreen boolean Whether it fills its monitor (borderless, no mode change). `false` puts it back as it was.
+---@field focused boolean Read-only: whether it has the keyboard focus (it is the active window).
+---@field normalWidth integer Read-only: the width a restore returns to, in dp at 100 % zoom (ApplicationWindow's `width`).
+---@field normalHeight integer Read-only: the height a restore returns to, in dp at 100 % zoom.
+---@field onWidthChanged? fun(width: number)
+---@field onHeightChanged? fun(height: number)
+---@field onZoomChanged? fun(zoom: number)
+---@field onMaximizedChanged? fun(maximized: boolean)
+---@field onFullscreenChanged? fun(fullscreen: boolean)
+---@field onFocusedChanged? fun(focused: boolean)
+---@field onNormalWidthChanged? fun(normalWidth: integer)
+---@field onNormalHeightChanged? fun(normalHeight: integer)
+local AppWindow = {}
+
+---Closes the window as the OS's close button does: the app quits.
+function AppWindow:close() end
+
+---Minimizes the window, after the current frame.
+function AppWindow:minimize() end
+
+---Restores the window from maximized or minimized to its normal size, after the current frame.
+function AppWindow:restore() end
+
+---Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 %.
+---@param steps integer
+function AppWindow:zoomBy(steps) end
+
+---The app window.
+---@type AppWindow
+window = nil
 
 ---The safe area's insets in dp: how far the system bars (a phone's status bar, its navigation or gesture bar) and
 ---the display cutout reach into the window, this frame. All 0 on a desktop.
@@ -439,7 +480,7 @@ function safeArea() end
 ---@return number
 function keyboardInset() end
 
----The size class of windowSize()'s width.
+---The size class of the window's width (`window.width`).
 ---@return SizeClass
 function sizeClass() end
 
@@ -520,51 +561,6 @@ function setClipboardText(text) end
 ---Whether the clipboard holds text, without reading it (a binding may ask).
 ---@return boolean
 function hasClipboardText() end
-
----Resizes the native window to `w` x `h` dp, after the current frame.
----@param w number
----@param h number
-function setWindowSize(w, h) end
-
----Minimizes the native window, after the current frame.
-function minimizeWindow() end
-
----Maximizes the native window, after the current frame.
-function maximizeWindow() end
-
----Restores the native window from maximized (or minimized), after the current frame.
-function restoreWindow() end
-
----Maximizes the native window, or restores it when it is maximized, after the current frame.
-function toggleMaximizeWindow() end
-
----Closes the native window as the OS's close button does: the app quits.
-function closeWindow() end
-
----Whether the native window is maximized (as the frame began; bindings that read it follow a double click on a drag area or Win+Up).
----@return boolean
-function windowMaximized() end
-
----Whether the native window has the keyboard focus (it is the active window), as the frame began.
----@return boolean
-function windowFocused() end
-
----Puts the native window in fullscreen (filling its monitor, no mode change) or back as it was, after the current frame.
----@param on boolean
-function setFullscreen(on) end
-
----Enters fullscreen, or exits it when fullscreen, after the current frame.
-function toggleFullscreen() end
-
----Whether the native window is fullscreen, as the frame began.
----@return boolean
-function windowFullscreen() end
-
----The size a restore returns to (the window's size when neither maximized, minimized nor fullscreen), in dp at 100 %
----zoom: ApplicationWindow's width/height units. As the frame began.
----@return integer w
----@return integer h
-function windowNormalSize() end
 
 -------------------------------------------------------------------------------
 -- Theme
@@ -883,7 +879,7 @@ function keyLabel(keys) end
 ---@return string[]
 function keyParts(keys) end
 
----Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
+---Calls `fn()` once when the app is about to quit (close button, window:close(), the OS), after the last frame, with
 ---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
 ---@param fn fun()
 ---@return fun() stop
@@ -1106,10 +1102,6 @@ function quit() end
 ---@param opts? { fresh?: boolean }
 function reload(opts) end
 
----Sets the native window title (unless the ApplicationWindow has a `title`).
----@param title string
-function setTitle(title) end
-
 ---Opens `url` with the system: a web page in the browser, another scheme or a file in the app for it. Returns whether
 ---the system took it. Check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`.
 ---@param url string
@@ -1124,25 +1116,13 @@ function openUrl(url) end
 ---@return number h
 function textSize(text, style, font) end
 
----The user zoom (1 = 100 %).
----@return number
-function zoom() end
-
----Sets the user zoom, clamped to 0.5..3, from the next frame.
----@param z number
-function setZoom(z) end
-
----The effective dp -> pixel factor: contentScale() * zoom().
+---The effective dp -> pixel factor: contentScale() * window.zoom.
 ---@return number
 function dpiScale() end
 
 ---The monitor content scale.
 ---@return number
 function contentScale() end
-
----Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 %.
----@param steps integer
-function zoomBy(steps) end
 
 ---Turns culling on or off for every container.
 ---@param on boolean
@@ -1201,12 +1181,8 @@ function culling() end
 ---@field fps fun(): number
 ---@field dpiScale fun(): number
 ---@field contentScale fun(): number
----@field zoom fun(): number
----@field setZoom fun(z: number)
----@field zoomBy fun(steps: integer)
 ---@field setCulling fun(on: boolean)
 ---@field culling fun(): boolean
----@field windowSize fun(): number, number
 ---@field safeArea fun(): { top: number, right: number, bottom: number, left: number }
 ---@field keyboardInset fun(): number
 ---@field sizeClass fun(): SizeClass
@@ -1223,25 +1199,12 @@ function culling() end
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field mobileBrowser fun(): boolean Whether the app runs in a browser on a phone or a tablet.
----@field setWindowSize fun(w: number, h: number)
----@field minimizeWindow fun()
----@field maximizeWindow fun()
----@field restoreWindow fun()
----@field toggleMaximizeWindow fun()
----@field closeWindow fun()
----@field windowMaximized fun(): boolean
----@field windowFocused fun(): boolean
----@field setFullscreen fun(on: boolean)
----@field toggleFullscreen fun()
----@field windowFullscreen fun(): boolean
----@field windowNormalSize fun(): integer, integer
 ---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
 ---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
 ---@field shortcuts fun(element?: table): table[] Backs `shortcuts()`: the Shortcut elements of the last frame, without `run`.
 ---@field runShortcut fun(element: table): boolean Backs `shortcuts()`' `run`: calls the element's `onActivated`; false when it is gone.
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
----@field setTitle fun(title: string)
 ---@field openUrl fun(url: string): boolean
 ---@field quit fun()
 ---@field reload fun()
@@ -1299,9 +1262,9 @@ ui.bind = bind
 ui.component = component
 ui.SIZE_CLASSES = SIZE_CLASSES
 ui.pickSizeClass = pickSizeClass
-ui.windowSize = windowSize
 ui.safeArea = safeArea
 ui.keyboardInset = keyboardInset
+ui.window = window
 ui.sizeClass = sizeClass
 ui.sizeClassFor = sizeClassFor
 ui.PLATFORMS = PLATFORMS
@@ -1317,18 +1280,6 @@ ui.openAppSettings = openAppSettings
 ui.clipboardText = clipboardText
 ui.setClipboardText = setClipboardText
 ui.hasClipboardText = hasClipboardText
-ui.setWindowSize = setWindowSize
-ui.minimizeWindow = minimizeWindow
-ui.maximizeWindow = maximizeWindow
-ui.restoreWindow = restoreWindow
-ui.toggleMaximizeWindow = toggleMaximizeWindow
-ui.closeWindow = closeWindow
-ui.windowMaximized = windowMaximized
-ui.windowFocused = windowFocused
-ui.setFullscreen = setFullscreen
-ui.toggleFullscreen = toggleFullscreen
-ui.windowFullscreen = windowFullscreen
-ui.windowNormalSize = windowNormalSize
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
@@ -1382,14 +1333,10 @@ ui.imguiVersion = imguiVersion
 ui.renderer = renderer
 ui.quit = quit
 ui.reload = reload
-ui.setTitle = setTitle
 ui.openUrl = openUrl
 ui.textSize = textSize
-ui.zoom = zoom
-ui.setZoom = setZoom
 ui.dpiScale = dpiScale
 ui.contentScale = contentScale
-ui.zoomBy = zoomBy
 ui.setCulling = setCulling
 ui.culling = culling
 

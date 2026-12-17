@@ -166,7 +166,7 @@ return ApplicationWindow {
     Shortcut { "F2", onActivated = function() s.tab = 1 end },
     Shortcut { "F3", onActivated = function() s.tab = 2 end },
     Shortcut { "F4", onActivated = function() s.tab = 3 end },
-    Shortcut { "Ctrl+Q", scope = "app", onActivated = closeWindow },
+    Shortcut { "Ctrl+Q", scope = "app", onActivated = function() window:close() end },
     Column {
         width = "fill", height = "fill", spacing = 0,
         Row {

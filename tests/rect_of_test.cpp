@@ -180,7 +180,7 @@ TEST_P(OverlayRectTest, ASnackbarAndItsButtons) {
     frames(30); // slid in
     check("ui.rectOf(snack) ~= nil");
     // At the bottom of the 800 x 600 display, centered.
-    check("(function() local r = ui.rectOf(snack); local w, h = native.windowSize(); "
+    check("(function() local r = ui.rectOf(snack); local w, h = window.width, window.height; "
           "return r.y + r.height <= h and r.y > h / 2 and math.abs(r.x + r.width / 2 - w / 2) < 1 end)()");
     expectInside("ui.rectOf(snack, 'action')", "ui.rectOf(snack)");
     expectInside("ui.rectOf(snack, 'close')", "ui.rectOf(snack)");

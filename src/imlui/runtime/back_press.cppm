@@ -12,7 +12,7 @@
 //      field stops being edited, else the top popup closes if it isn't modal (a menu, a ComboBox's list, a flyout),
 //      as ImGui's Escape does; a modal popup left open (a dialog that can't close now) keeps the press;
 //   4. what is left goes to the app: the host calls ui.__back, which runs the onBack handlers, newest first, until
-//      one returns true, and else the platform's default (Android: minimizeWindow(), the task goes to the background
+//      one returns true, and else the platform's default (Android: window:minimize(), the task goes to the background
 //      as for a root activity; a desktop: nothing).
 //
 // A press is taken once (take()): the first that takes it handles it, the others see none. Per ImGui frame: a press

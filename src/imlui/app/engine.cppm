@@ -9,7 +9,8 @@
 //    without a reload. The files are scanned on a thread of the engine's own every 400 ms (not the background pool,
 //    whose long-running tasks would hold it up), and not at all when no mount can change (only embedded files and
 //    .pak archives)
-//  * exposes `imlui.native` to Lua (theme, colors, time, quit, ...), and `imlui.storage` (ui.storage): a Storage per
+//  * exposes `imlui.native` to Lua (theme, colors, time, quit, ...), the `window` object (imlui.lua.window_object: the
+//    window's size, zoom and state, applied between frames), and `imlui.storage` (ui.storage): a Storage per
 //    Lua state, in the folder the root `ApplicationWindow { org, app }` names (EngineConfig::storageDir overrides it)
 //  * owns the TypeRegistry: C++ element types and singletons registered with registerType<T>() and
 //    registerSingleton(), installed into every new Lua state
@@ -50,6 +51,7 @@ import imlui.lua.painter;
 import imlui.lua.protected_render;
 import imlui.lua.resources;
 import imlui.lua.storage;
+import imlui.lua.window_object;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
@@ -233,9 +235,9 @@ private:
     void applyRootWindowProps(lua::State* state, int rootRef, std::set<std::string>& watched);
     /// Reads, decodes and sets the native window's icon (a full resource name); reports why it can't.
     void applyWindowIcon(const std::string& name);
-    /// Applies a size requested with ui.setWindowSize().
+    /// Applies a size a script wrote to `window.width` / `window.height`.
     void applyPendingWindowSize();
-    /// Runs the minimize, maximize or restore a caption button or a script asked for during the frame.
+    /// Runs the minimize, maximize, restore or fullscreen a caption button or a script asked for during the frame.
     void applyPendingWindowAction();
     /// What the window's hit test answers at (x, y) (window coordinates), from the drag areas the last frame published.
     [[nodiscard]] platform::WindowHit hitTest(float x, float y) const;
@@ -255,6 +257,7 @@ private:
     ImageCache m_images{m_config.resources}; ///< what Image elements draw; outlives the ImGui context (see ~ImageCache)
     HostSettings m_settings{m_renderer};     ///< title, zoom, window size: what m_hooks set
     luaui::NativeHooks m_hooks;
+    luaui::WindowObject m_windowObject{m_hooks}; ///< `ui.window`, in every Lua state
     lua::State* m_state = nullptr;
     /// m_state's ui.storage: each load gets its own, so the app it names (ApplicationWindow { app }) is that script's.
     /// Outlives the state (closed first).
@@ -276,8 +279,6 @@ private:
     std::optional<platform::GraphicsApi> m_openedWith; ///< what open() was asked for, once the window is open
     /// The root's `titleBar` at the last load: the window opens with it after the first load, like the renderer.
     bool m_requestedTitleBar = true;
-    /// A minimize, maximize or restore asked for during the frame (requestWindowAction): run after it.
-    std::optional<WindowAction> m_pendingWindowAction;
     /// The window's size on the last frame it was neither maximized, minimized nor fullscreen (WindowState).
     std::pair<int, int> m_normalSize{0, 0};
     /// Whether the window was maximized on the last frame it wasn't fullscreen (or minimized): what leaving fullscreen
@@ -341,7 +342,7 @@ constexpr double caretBlinkSeconds = 0.1;
 /// While minimized, the loop wakes at most this often.
 constexpr double minimizedSeconds = 0.1;
 
-/// The largest root window width or height, in dp: ui.setWindowSize's limit, bigger than any screen and far from
+/// The largest root window width or height, in dp: `window.width`'s limit too, bigger than any screen and far from
 /// overflowing an int once scaled to pixels.
 constexpr double maxWindowExtent = 100000.0;
 
@@ -503,7 +504,8 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
         m_screenshots.erase(it);
         return result;
     };
-    m_settings.install(m_hooks); // title, zoom, window size
+    m_settings.install(m_hooks); // zoom, window size
+    m_types.registerOwnSingleton("window", m_windowObject);
     if (m_config.memoryDiagnostics)
         m_memoryOverlay.emplace(
             MemoryOverlayOptions{.hotkey = m_config.memoryOverlayHotkey, .open = m_config.memoryOverlayOpen});
@@ -721,15 +723,12 @@ bool Engine::openWindow() {
     }
     m_openedWith = renderer;
     // A caption button or a script asks for these (imlui.ui.window_controls): a close at once, the others after the
-    // frame (resizing inside it would lay it out at two sizes).
+    // frame (resizing inside it would lay it out at two sizes), from the requests noted.
     setWindowActionHandler([this](WindowAction action) {
-        if (action == WindowAction::Close)
-            m_window->requestClose();
-        else
-            m_pendingWindowAction = action;
+        if (action == WindowAction::Close) m_window->requestClose();
         requestFrame();
     });
-    applyPendingWindowSize(); // a script that calls setWindowSize() while loading wins over its root size
+    applyPendingWindowSize(); // a script that sets the window's size while loading wins over its root size
     m_window->center();
     m_window->keepInWorkArea();
     // The script's theme now, so the title bar has its colors before the window first shows.
@@ -1009,7 +1008,6 @@ void Engine::shutdown() {
     setWindowActionHandler({});
     setWindowState({});
     window_drag::clear();
-    m_pendingWindowAction.reset();
     // The cached images' textures go with the window (its backend destroys them): dropped first, so a second run()
     // decodes them again instead of drawing textures of a context that's gone.
     m_images.clear();
@@ -1088,7 +1086,7 @@ void Engine::renderFrame() {
 void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
-    // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
+    // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, `window.maximized` bindings.
     if (!m_window->maximized() && !m_window->minimized() && !m_window->fullscreen()) m_normalSize = m_window->scaledSize();
     if (!m_window->minimized() && !m_window->fullscreen()) m_maximizedBeforeFullscreen = m_window->maximized();
     setWindowState({.maximized = m_window->fullscreen() ? m_maximizedBeforeFullscreen : m_window->maximized(),
@@ -1108,6 +1106,7 @@ void Engine::renderPass() {
     keyboard::beginFrame();
     if (keyboard::inset() != keyboardBefore) requestFramesFor(settleSeconds);
     applySafeArea();
+    m_windowObject.frameBegan(); // `window`'s on<Name>Changed for what changed since the last frame
     renderTree();
     // The field being typed in stays in view above the keyboard: its windows scroll on the next frame.
     if (keyboard::keepActiveInputInView()) requestFrame();
@@ -1138,33 +1137,27 @@ void Engine::syncTitleBar() {
 }
 
 void Engine::applyPendingWindowSize() {
-    const std::optional<std::pair<int, int>> size = m_settings.takePendingWindowSize();
+    const std::optional<std::pair<float, float>> size = m_settings.takePendingWindowSize();
     if (!size) return;
-    const auto [w, h] = *size;
-    // dp, scaled by the monitor content scale like the root window's width/height.
-    m_window->setScaledSize(w, h);
+    // The layout's dp at the zoom the next frame has: dp at 100 % (scaled by the monitor content scale, like the root
+    // window's width/height) times that zoom.
+    const float z = m_settings.zoom();
+    m_window->setScaledSize(static_cast<int>(std::lround(size->first * z)),
+                            static_cast<int>(std::lround(size->second * z)));
     m_window->keepInWorkArea(); // a "phone preview" toggle must not push the window off-screen
     requestFramesFor(settleSeconds);
 }
 
 void Engine::applyPendingWindowAction() {
-    const std::optional<WindowAction> action = std::exchange(m_pendingWindowAction, std::nullopt);
-    if (!action) return;
-    switch (*action) {
-    case WindowAction::Minimize: m_window->minimize(); break;
-    case WindowAction::Maximize: m_window->maximize(); break;
-    case WindowAction::Restore: m_window->restore(); break;
-    case WindowAction::ToggleMaximize:
-        if (m_window->maximized())
-            m_window->restore();
-        else
-            m_window->maximize();
-        break;
-    case WindowAction::EnterFullscreen: m_window->setFullscreen(true); break;
-    case WindowAction::ExitFullscreen: m_window->setFullscreen(false); break;
-    case WindowAction::ToggleFullscreen: m_window->setFullscreen(!m_window->fullscreen()); break;
-    case WindowAction::Close: m_window->requestClose(); break;
-    }
+    const WindowRequests r = takeWindowRequests();
+    if (!r.maximized && !r.fullscreen && !r.minimize && !r.restore) return;
+    // What the frame asked for last, from what the window is now: a maximize and a restore in one frame do nothing.
+    if (r.fullscreen && *r.fullscreen != m_window->fullscreen()) m_window->setFullscreen(*r.fullscreen);
+    if (r.restore || (r.maximized == false && m_window->maximized()))
+        m_window->restore();
+    else if (r.maximized == true && !m_window->maximized())
+        m_window->maximize();
+    if (r.minimize) m_window->minimize();
     requestFramesFor(settleSeconds);
 }
 
@@ -1470,8 +1463,8 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         m_window->setScaledSize(w, h);
         m_window->keepInWorkArea();
     }
-    // A script that no longer names a title (nor calls ui.setTitle, which HostSettings::reload cleared) shows the
-    // configured one again, not the last script's.
+    // A script that no longer names a title (HostSettings::reload cleared the last one's) shows the configured one
+    // again, not the last script's.
     m_window->setTitle(!title.empty()                      ? title
                       : !m_renderer.windowTitle().empty() ? m_renderer.windowTitle()
                                                           : m_config.window.title);

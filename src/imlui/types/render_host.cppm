@@ -92,8 +92,8 @@ public:
     /// What runs below the deepest level (a leaf's widgets, a Lua handler, a thrown error's unwinding) has this much.
     static constexpr std::size_t stackReserve = std::size_t{256} * 1024;
 
-    /// Native window title: the root ApplicationWindow's `title` prop, else the
-    /// last ui.setTitle(), else "imlui".
+    /// Native window title: the root ApplicationWindow's `title` prop; empty without one (the host shows its configured
+    /// title).
     [[nodiscard]] const std::string& windowTitle() const;
     void setWindowTitle(std::string title);
 

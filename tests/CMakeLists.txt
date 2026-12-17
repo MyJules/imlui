@@ -556,7 +556,7 @@ imlui_add_smoke_test(smoke.no_title_bar.opengl RENDERER opengl EXPECT_RENDERER "
 imlui_add_smoke_test(smoke.no_title_bar.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " TITLE_BAR 0)
 # A script that clears ui.__tick: the engine calls no tick (no error on every frame).
 imlui_add_smoke_test(smoke.no_tick.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" NO_TICK 1)
-# Opened maximized (the root's `maximized`): windowNormalSize() in onQuit is still the root's size, not the monitor's.
+# Opened maximized (the root's `maximized`): window.normalWidth/normalHeight in onQuit are still the root's size, not the monitor's.
 imlui_add_smoke_test(smoke.maximized RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" MAXIMIZED 1)
 # A phone's lifecycle simulated through SDL's event watch: no frame in the background, a frame when back, a
 # low-memory trim (on both renderers: neither may draw or present in the background).

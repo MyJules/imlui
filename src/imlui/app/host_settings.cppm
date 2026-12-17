@@ -1,10 +1,11 @@
-// HostSettings: what a script sets on its host through imlui.native (the window title, the zoom, the
-// window size), and the reload transaction over them and over the global settings a script changes (the theme, the
-// designs it registered, culling, the date locale, the translations of imlui's texts): a script that fails while it loads
-// leaves all of them as they were before the attempt.
+// HostSettings: what a script sets on its host through imlui.native's hooks (the zoom and the window size, which the
+// `window` object writes: imlui.lua.window_object) and the window title (the root ApplicationWindow's), and the reload
+// transaction over them and over the global settings a script changes (the theme, the designs it registered, culling,
+// the date locale, the translations of imlui's texts): a script that fails while it loads leaves all of them as they
+// were before the attempt.
 //
-// The zoom and the window size are deferred: the owner (the Engine) takes them between frames. The title goes to the
-// Renderer, which the root ApplicationWindow's `title` prop overrides every frame.
+// The zoom and the window size are deferred: the owner (the Engine) takes them between frames. The title is the
+// Renderer's, which the root ApplicationWindow's `title` prop sets every frame.
 // Main thread only.
 export module imlui.app.host_settings;
 
@@ -25,10 +26,10 @@ export namespace imlui {
 
 class HostSettings {
 public:
-    /// `renderer` holds the window title (ui.setTitle) and must outlive these settings.
+    /// `renderer` holds the window title (ApplicationWindow's `title`) and must outlive these settings.
     explicit HostSettings(Renderer& renderer);
 
-    /// Points the title, zoom and window-size hooks at these settings, which must outlive every Lua
+    /// Points the zoom and window-size hooks at these settings, which must outlive every Lua
     /// state the hooks are registered in. The other hooks (quit, reload) are left alone.
     void install(luaui::NativeHooks& hooks);
 
@@ -51,13 +52,14 @@ public:
     void setZoom(float z);
     /// The zoom set since the last call (nullopt: none), cleared.
     std::optional<float> takePendingZoom();
-    /// The window size in dp requested since the last call (nullopt: none), cleared.
-    std::optional<std::pair<int, int>> takePendingWindowSize();
+    /// The window size requested since the last call, in the layout's dp at the zoom it will have (nullopt: none),
+    /// cleared.
+    std::optional<std::pair<float, float>> takePendingWindowSize();
 
 private:
     Renderer& m_renderer;
     std::optional<float> m_pendingZoom;
-    std::optional<std::pair<int, int>> m_pendingWindowSize;
+    std::optional<std::pair<float, float>> m_pendingWindowSize;
     bool m_zoomFixed = false;
 };
 
@@ -70,14 +72,14 @@ namespace imlui {
 HostSettings::HostSettings(Renderer& renderer) : m_renderer{renderer} {}
 
 void HostSettings::install(luaui::NativeHooks& hooks) {
-    hooks.setTitle = [this](const std::string& title) { m_renderer.setWindowTitle(title); };
     hooks.zoom = [this] { return zoom(); };
     hooks.setZoom = [this](float z) { setZoom(z); };
     // Deferred: resizing from inside a frame (a click handler) would change the viewport mid-frame.
-    hooks.setWindowSize = [this](int w, int h) {
+    hooks.setWindowSize = [this](float w, float h) {
         m_pendingWindowSize = std::pair{w, h};
         requestFrame();
     };
+    hooks.pendingWindowSize = [this] { return m_pendingWindowSize; };
 }
 
 bool HostSettings::reload(const std::function<bool()>& attempt) {
@@ -88,7 +90,7 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     language::OwnTranslations translations = language::ownTranslations();
     std::string title = m_renderer.windowTitle();
     const std::optional<float> pendingZoom = m_pendingZoom;
-    const std::optional<std::pair<int, int>> pendingWindowSize = m_pendingWindowSize;
+    const std::optional<std::pair<float, float>> pendingWindowSize = m_pendingWindowSize;
 
     // Defaults before the script runs: what its top level sets wins. (Culling is reset by registerNative.)
     luaui::clearLuaDesigns();
@@ -120,7 +122,7 @@ void HostSettings::setZoom(float z) {
 
 std::optional<float> HostSettings::takePendingZoom() { return std::exchange(m_pendingZoom, std::nullopt); }
 
-std::optional<std::pair<int, int>> HostSettings::takePendingWindowSize() {
+std::optional<std::pair<float, float>> HostSettings::takePendingWindowSize() {
     return std::exchange(m_pendingWindowSize, std::nullopt);
 }
 

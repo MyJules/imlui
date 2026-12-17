@@ -617,7 +617,7 @@ function churn.reset()
     end
     churn.orig = {}
     theme(churn.theme())
-    setZoom(1)
+    window.zoom = 1
     for name in pairs(churn.keys) do ui.native.injectKey(name, false) end
     churn.keys = {}
     for id in pairs(churn.fingers) do ui.native.injectTouch(id, "cancel", -50, -50) end
@@ -1221,7 +1221,7 @@ Action Generator::action() {
         lua("theme(" + theme() + ")");
     } else if (c < 79) {
         static constexpr std::array zooms{"0.5", "0.8", "1", "1.25", "2"};
-        lua(std::string{"setZoom("} + m_r.pick(zooms) + ")");
+        lua(std::string{"window.zoom = "} + m_r.pick(zooms));
     } else if (c < 82) {
         static constexpr std::array widths{320.0, 640.0, 800.0, 1280.0};
         static constexpr std::array heights{240.0, 480.0, 600.0, 900.0};

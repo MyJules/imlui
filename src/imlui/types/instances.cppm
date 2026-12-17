@@ -222,6 +222,9 @@ int singletonIndex(lua::State* state) {
     lua::getiuservalue(state, 1, 2); // the methods
     lua::pushvalue(state, 2);
     if (lua::rawget(state, -2) != lua::Type::Nil) return 1;
+    // Any other name is a signal handler's (nil while none is set), or a mistake.
+    if (!key.starts_with("on"))
+        lua::error(state, b->type->name() + " has no property or method '" + std::string{key} + "'");
     lua::getiuservalue(state, 1, 1); // signal handlers
     lua::pushvalue(state, 2);
     lua::rawget(state, -2);

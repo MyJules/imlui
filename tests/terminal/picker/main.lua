@@ -22,7 +22,7 @@ end
 
 return ApplicationWindow {
     title = "Files", padding = 16, spacing = 16,
-    Shortcut { "Ctrl+Q", onActivated = closeWindow },
+    Shortcut { "Ctrl+Q", onActivated = function() window:close() end },
     Repeater { model = function() return s.listen end, delegate = function(listened)
         return Shortcut { listened.key, scope = listened.scope, onActivated = function()
             s.heard = s.heard .. listened.key .. " "
