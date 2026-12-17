@@ -18,8 +18,8 @@ import imlui.theme.font_library;
 namespace imlui::fluent {
 
 void addSkin() {
-    setFaceCompanion(std::string{regularFont}, std::string{regularCompanion});
-    setFaceCompanion(std::string{mediumFont}, std::string{mediumCompanion});
+    setFaceCompanions(std::string{regularFont}, {{std::string{regularLetters}}, {std::string{regularArrows}}});
+    setFaceCompanions(std::string{mediumFont}, {{std::string{mediumLetters}}, {std::string{mediumArrows}}});
     registerSkin(std::string{designName}, design(), [] { return std::make_unique<FluentSkin>(); });
 }
 

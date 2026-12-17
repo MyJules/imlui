@@ -16,13 +16,15 @@ namespace {
 
 /// What every font file the Fluent skin and its icon pack carry is named (src/imlui/skin/fluent/resources.lua,
 /// src/imlui/icons/fluent/resources.lua).
-constexpr std::array<std::string_view, 9> fluentFiles{
+constexpr std::array<std::string_view, 11> fluentFiles{
     "imlui:/fonts/Selawik-Regular.ttf",
     "imlui:/fonts/Selawik-Semibold.ttf",
     "imlui:/fonts/LICENSE-Selawik.txt",
     "imlui:/fonts/NotoSans-Regular.ttf",
     "imlui:/fonts/NotoSans-Semibold.ttf",
     "imlui:/fonts/LICENSE-NotoSans.txt",
+    "imlui:/fonts/Inter-Arrows-Selawik-Regular.ttf",
+    "imlui:/fonts/Inter-Arrows-Selawik-Semibold.ttf",
     "imlui:/fonts/FluentSystemIcons-Regular.ttf",
     "imlui:/fonts/FluentSystemIcons-Regular.codepoints",
     "imlui:/fonts/LICENSE-FluentSystemIcons.txt",

@@ -304,7 +304,8 @@ styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus 
 Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System Icons**
 Regular (MIT, its icon pack `fluent`), bundled with the Fluent skin and its pack (`imlui:/fonts/`). A face the theme
 sets in `fonts` wins over Selawik, each face on its own. Selawik has Latin alone: Cyrillic, Greek, Vietnamese and the
-rest of Latin come from **Noto Sans** (SIL OFL 1.1), bundled too, matched to each weight. Under Fluent, a name its pack has (Fluent's own names: `home`,
+rest of Latin come from **Noto Sans** (SIL OFL 1.1), bundled too, matched to each weight; its arrows from **Inter**, as
+Material's ([Fonts](#fonts)). Under Fluent, a name its pack has (Fluent's own names: `home`,
 `settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
 any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
 gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
@@ -1123,6 +1124,9 @@ theme {
   `C:\Windows\Fonts`), spelled as on disk. There is none on other systems, where such a name is reported as not
   found. Neither design reads system fonts: the Fluent design's Selawik and Noto Sans are bundled (see
   [The Fluent design](#the-fluent-design)).
+- **Arrows.** Both designs' faces draw `← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ↰ ↱ ↳ ↴ ↵ ↺ ↻ ⇐ ⇒ ⇔ ⇞ ⇟ ⇤ ⇥ ⇧ ⇪`, from **Inter** (SIL OFL
+  1.1), bundled with each skin and matched to each weight. Roboto has an up and a down arrow of its own, half as wide,
+  which these replace. A face the theme sets draws its own, and `fallback` what it lacks.
 - **Emoji.** On Windows, emoji in any text (`Text`, `Button`, `TextField`, list items, a Canvas's `p:text`) draw in
   color with no setup: every text font gets the system's emoji font, Segoe UI Emoji (`system:/fonts/seguiemj.ttf`),
   merged in last, after `fallback` and the design's own extra fonts, so a character a text font has (digits, `©`,

@@ -14,8 +14,9 @@ export namespace imlui {
 
 /// A copy of font `bytes` (font 0 of a collection) in which every composite glyph's box holds its parts; nullopt when all
 /// do already, or the font has no `glyf` outlines. Left alone: glyphs with a scaled or turned part (their box can't be told
-/// from the parts' boxes), empty boxes, and boxes that would be too large for the atlas (fitsAtlas()), so a font that
-/// passed checkFont() still does. Reads nothing outside `bytes`, whatever they are.
+/// from the parts' boxes), empty boxes, and boxes that would be too large for the atlas (fitsAtlas()), so a sound font
+/// that passed checkFont() still does (one whose tables overlap may not: check the copy before drawing with it). Reads
+/// nothing outside `bytes`, whatever they are.
 [[nodiscard]] std::optional<std::vector<std::byte>> withWholeBoxes(std::span<const std::byte> bytes);
 
 } // namespace imlui
@@ -41,28 +42,18 @@ public:
         if (!t.has(0, 16)) return std::nullopt;
         if (t.u32(0) == 0x74746366) font = t.u32(12); // "ttcf"
         if (!t.has(font, 12)) return std::nullopt;
-        std::size_t head = 0, maxp = 0, hhea = 0, loca = 0, locaSize = 0;
-        for (std::size_t i = 0, count = t.u16(font + 4); i < count; ++i) {
-            const std::size_t record = font + 12 + 16 * i;
-            if (!t.has(record, 16)) return std::nullopt;
-            const std::size_t offset = t.u32(record + 8), size = t.u32(record + 12);
-            if (!t.has(offset, size)) continue;
-            switch (t.u32(record)) {
-            case 0x68656164: head = size >= 54 ? offset : 0; break;                           // head
-            case 0x6D617870: maxp = size >= 6 ? offset : 0; break;                            // maxp
-            case 0x68686561: hhea = size >= 8 ? offset : 0; break;                            // hhea
-            case 0x6C6F6361: loca = offset, locaSize = size; break;                           // loca
-            case 0x676C7966: t.m_glyf = offset, t.m_glyfSize = size; break;                   // glyf
-            default: break;
-            }
-        }
-        if (!head || !maxp || !hhea || !loca || !t.m_glyf) return std::nullopt;
-        t.m_glyphs = t.u16(maxp + 4);
-        t.m_loca = loca;
-        t.m_longOffsets = t.u16(head + 50) != 0;
-        if ((t.m_glyphs + 1) * (t.m_longOffsets ? 4 : 2) > locaSize) return std::nullopt;
+        const auto head = t.table(font, 0x68656164, 54), maxp = t.table(font, 0x6D617870, 6),
+                   hhea = t.table(font, 0x68686561, 8), loca = t.table(font, 0x6C6F6361, 0),
+                   glyf = t.table(font, 0x676C7966, 0);
+        if (!head || !maxp || !hhea || !loca || !glyf) return std::nullopt;
+        t.m_glyphs = t.u16(maxp->first + 4);
+        t.m_loca = loca->first;
+        std::tie(t.m_glyf, t.m_glyfSize) = *glyf;
+        t.m_longOffsets = t.u16(head->first + 50) != 0;
+        if ((t.m_glyphs + 1) * (t.m_longOffsets ? 4 : 2) > loca->second) return std::nullopt;
         // What is drawn as large as the font size: the em, or the font's height (fontMetrics()).
-        t.m_size = std::min<int>(static_cast<int>(t.u16(head + 18)), t.i16(hhea + 4) - t.i16(hhea + 6));
+        t.m_size = std::min<int>(static_cast<int>(t.u16(head->first + 18)),
+                                 t.i16(hhea->first + 4) - t.i16(hhea->first + 6));
         return t.m_size > 0 ? std::optional{t} : std::nullopt;
     }
 
@@ -123,6 +114,21 @@ public:
 
 private:
     explicit GlyphTable(std::span<const std::byte> bytes) : m_bytes{bytes} {}
+
+    /// Offset and size of the table `tag` of the font whose directory is at `font`: the first with that tag, as
+    /// stb_truetype and checkFont() take it. nullopt: none, not inside the bytes, or under `least` bytes.
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> table(std::size_t font, std::uint32_t tag,
+                                                                           std::size_t least) const {
+        for (std::size_t i = 0, count = u16(font + 4); i < count; ++i) {
+            const std::size_t record = font + 12 + 16 * i;
+            if (!has(record, 16)) return std::nullopt;
+            if (u32(record) != tag) continue;
+            const std::size_t offset = u32(record + 8), size = u32(record + 12);
+            if (!has(offset, size) || size < least) return std::nullopt;
+            return std::pair{offset, size};
+        }
+        return std::nullopt;
+    }
 
     [[nodiscard]] bool has(std::size_t offset, std::size_t size) const {
         return offset <= m_bytes.size() && size <= m_bytes.size() - offset;

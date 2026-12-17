@@ -26,9 +26,12 @@ inline constexpr std::string_view designName = "fluent";
 inline constexpr std::string_view regularFont = "imlui:/fonts/Selawik-Regular.ttf";
 inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.ttf";
 /// What they draw the letters with that Selawik, Latin alone, lacks: Cyrillic, Greek, Vietnamese and the rest of Latin,
-/// from Noto Sans at the same weights (setFaceCompanion(); tools/fonts/subset_noto_sans.py makes the files).
-inline constexpr std::string_view regularCompanion = "imlui:/fonts/NotoSans-Regular.ttf";
-inline constexpr std::string_view mediumCompanion = "imlui:/fonts/NotoSans-Semibold.ttf";
+/// from Noto Sans at the same weights (setFaceCompanions(); tools/fonts/subset_noto_sans.py makes the files).
+inline constexpr std::string_view regularLetters = "imlui:/fonts/NotoSans-Regular.ttf";
+inline constexpr std::string_view mediumLetters = "imlui:/fonts/NotoSans-Semibold.ttf";
+/// And the arrows (←, →, ↑, ↓, ↔, ↵ and so on), from Inter (tools/fonts/subset_inter_arrows.py).
+inline constexpr std::string_view regularArrows = "imlui:/fonts/Inter-Arrows-Selawik-Regular.ttf";
+inline constexpr std::string_view mediumArrows = "imlui:/fonts/Inter-Arrows-Selawik-Semibold.ttf";
 
 /// Fluent 2's medium metrics (Fluent UI React v9): 32dp controls (24 small), borderRadiusMedium 4dp corners,
 /// borderRadiusXLarge 8dp overlays, strokeWidthThin 1dp strokes, a strokeWidthThick 2dp focus stroke at the control's

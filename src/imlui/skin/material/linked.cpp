@@ -13,10 +13,16 @@ import imlui.skin.base;
 import imlui.skin.material.design;
 import imlui.skin.material.material_skin;
 import imlui.skin.registry;
+import imlui.theme.font_library;
 
 namespace imlui::material {
 
 void addSkin() {
+    const auto arrows = [](std::string_view font) {
+        return std::vector{FaceCompanion{.font = std::string{font}, .replacesFrom = U'\u2190', .replacesTo = U'\u21FF'}};
+    };
+    setFaceCompanions(std::string{regularFont}, arrows(regularArrows));
+    setFaceCompanions(std::string{mediumFont}, arrows(mediumArrows));
     registerSkin(std::string{designName}, design(), [] { return std::make_unique<MaterialSkin>(); });
 }
 

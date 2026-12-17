@@ -4,7 +4,7 @@ Selawik has Latin alone, and its license reserves its name, so it is shipped as 
 reserved name) is of the same kind and has Cyrillic, Greek, Vietnamese and the rest of Latin. For each Selawik face this
 writes a font of only the characters the face lacks, at the weight whose stems are as thick as the face's once scaled,
 and scaled to stand between the face's letter and capital heights. The Fluent skin names them as its faces' companions
-(setFaceCompanion(), src/imlui/skin/fluent/linked.cpp).
+(setFaceCompanions(), src/imlui/skin/fluent/linked.cpp).
 
     python tools/fonts/subset_noto_sans.py <NotoSans[wdth,wght].ttf> external/fonts
 
@@ -45,25 +45,26 @@ def heights(font):
     return [bounds(font, c)[3] / font["head"].unitsPerEm for c in "xH"]
 
 
-def at_weight(upstream, weight):
-    return instancer.instantiateVariableFont(TTFont(upstream), {"wght": weight, "wdth": 100}, inplace=True)
+def companion(upstream, face, axes, ranges, replace=False):
+    """Of the variable font `upstream`, with its other axes at `axes`: the characters in `ranges` that `face` lacks, or
+    with `replace` all of them."""
+    def at_weight(weight):
+        return instancer.instantiateVariableFont(TTFont(upstream), {"wght": weight, **axes}, inplace=True)
 
-
-def companion(upstream, face):
-    source = at_weight(upstream, 400)
+    source = at_weight(400)
     scale = sum(f / s for f, s in zip(heights(face), heights(source))) / 2
     low, high = 300.0, 800.0
     while high - low > 1:  # the stem grows with the weight
         middle = (low + high) / 2
-        if stem(at_weight(upstream, middle)) * scale < stem(face):
+        if stem(at_weight(middle)) * scale < stem(face):
             low = middle
         else:
             high = middle
     weight = round(low)
-    font = at_weight(upstream, weight)
+    font = at_weight(weight)
 
-    has = set(face.getBestCmap())
-    wanted = [c for c in font.getBestCmap() if c not in has and any(a <= c <= b for a, b in RANGES)]
+    has = set() if replace else set(face.getBestCmap())
+    wanted = [c for c in font.getBestCmap() if c not in has and any(a <= c <= b for a, b in ranges)]
     options = subset.Options()
     options.hinting = False  # stb_truetype reads none
     options.layout_features = []
@@ -85,7 +86,7 @@ def companion(upstream, face):
 def main(upstream, out_dir):
     out = pathlib.Path(out_dir)
     for face_name, name in FACES.items():
-        font, scale, weight, count = companion(upstream, TTFont(out / face_name))
+        font, scale, weight, count = companion(upstream, TTFont(out / face_name), {"wdth": 100}, RANGES)
         font.save(out / name)
         print(f"{name}: {count} characters, weight {weight}, scaled {scale:.3f}, {(out / name).stat().st_size} bytes")
 
