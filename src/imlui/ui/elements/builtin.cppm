@@ -89,7 +89,6 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<TabBar>("TabBar");
     types.registerType<Tab>("Tab"); // rendered by TabBar; a stray Tab renders its content inline
     types.registerType<Section>("Section");
-    types.registerType<Section>("Expander");
     // Implemented on the Lua side (`__inline`, `__children`): parents splice their children in, so these only
     // render themselves as the root element.
     types.registerType<InlineContainer>("Repeater");

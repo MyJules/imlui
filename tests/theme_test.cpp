@@ -298,7 +298,7 @@ TEST(Typography, TheLargestTextFitsTheFontAtlas) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ASSERT_EQ(h.run(R"(
         root = Column { Text { "ABCDEFGHIJ", style = "displayLarge" }, Text { "KLMNOPQRST", style = "headlineLarge" },
-                        Button { "UVWXYZ" }, TextField { value = "abcdefghij" } })"),
+                        Button { "UVWXYZ" }, TextField { text = "abcdefghij" } })"),
               "");
     setContentScale(4.0f);
     setZoom(maxZoom);

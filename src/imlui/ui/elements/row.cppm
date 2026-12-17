@@ -13,11 +13,15 @@
 // frame. When only its height is unknown (`align` center or end), the child renders visibly at the top and the
 // others are aligned among the known heights; the requested next frame moves them by a few pixels at most, which is
 // far less noticeable than a row that blinks in.
+//
+// Padding (Padding): the children are placed in the row less its padding, from its top-left inset by the left and the
+// top padding (on a whole pixel); the row's extent is theirs and the padding around it.
 export module imlui.ui.elements.row;
 
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
@@ -32,9 +36,10 @@ export namespace imlui {
 /// Children side by side. Children that fill the width share what the others leave.
 ///
 /// Props:   spacing = unset (ImGui item spacing), align = "center" ("start", "end": top, bottom),
-///          justify = "start" ("center", "end", "spaceBetween"; ignored while there are fills)
-/// Raw:     width (unset: the available width; it bounds the children)
-class Row final : public Element {
+///          justify = "start" ("center", "end", "spaceBetween"; ignored while there are fills),
+///          padding = 0, paddingLeft, paddingTop, paddingRight, paddingBottom (Padding)
+/// Raw:     width (unset: the available width; it bounds the children, padding included)
+class Row final : public Element, public Padding {
 public:
     static void declare(TypeBuilder<Row>& type);
 
@@ -80,7 +85,8 @@ void Row::declare(TypeBuilder<Row>& type) {
     type.doc("Children side by side, as a flex row: the children that fill (`width = \"fill\"`, an "
              "element that fills by default, wrapping text) share in equal parts the width the others leave.\n"
              "`Row { Spacer { width = \"fill\" }, Button { \"OK\" } }` right-aligns the button. Raw `width`: the row's "
-             "width (unset: the available width).")
+             "width, padding included (unset: the available width).");
+    paddingProps(type, "0")
         .property("spacing", &Row::spacing, &Row::setSpacing)
         .doc("The horizontal gap between children (dp). Unset: ImGui's item spacing.")
         .property("align", &Row::align, &Row::setAlign)
@@ -185,8 +191,12 @@ Plan plan(const Row& row, const Frame& frame, float rowW, bool heights, Sizes si
 } // namespace
 
 void Row::render(Frame& frame) {
-    const ImVec2 start = ImGui::GetCursorScreenPos();
-    const float rowW = frame.resolvedWidth(frame.available().x);
+    // The row's own top-left and width, padding included; its children's, inside the padding.
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
+    const Insets in = insets(frame);
+    const std::optional<float> bottom = paddedBottom(in);
+    const ImVec2 start{corner.x + in.left, in.top > 0.0f ? std::trunc(corner.y + in.top) : corner.y};
+    const float rowW = std::max(0.0f, frame.resolvedWidth(frame.available().x) - in.left - in.right);
     const float rowRight = start.x + rowW;
 
     // Pass 1: which children fill, how wide the others are, and (to align them) how tall the tallest is: their
@@ -237,6 +247,7 @@ void Row::render(Frame& frame) {
         // A child that doesn't fill is placed by its width (layout::placedBySize: an aligned stack is as wide as its
         // widest child, not as what the row leaves).
         layout::Box box = layout::boxTo(right);
+        if (bottom) box.bottom = bottom; // a fill height ends at the bottom padding
         box.placedBySize = !slot.fills;
         bool rendered = false;
         {
@@ -252,23 +263,25 @@ void Row::render(Frame& frame) {
         x += slot.fills ? std::max(plan.share, sz.x) : sz.x;
         ++i;
     });
-    // Make the row's extent explicit (fills may end the row).
-    ImGui::SetCursorScreenPos(start);
-    ImGui::Dummy({std::max(1.0f, x - start.x), std::max(1.0f, maxH)});
+    // Make the row's extent explicit (fills may end the row), with the padding around its children.
+    ImGui::SetCursorScreenPos(corner);
+    ImGui::Dummy({std::max(1.0f, x - corner.x + in.right), std::max(1.0f, start.y - corner.y + maxH + in.bottom)});
     m_slots = std::move(plan.slots);
     m_after = std::move(after);
 }
 
 std::optional<ImVec2> Row::intrinsicSize(const Frame& frame, float maxWidth) {
-    Plan p = plan(*this, frame, frame.widthIn(maxWidth, maxWidth), true, Sizes::Intrinsic, std::move(m_slots));
+    const Insets in = insets(frame);
+    const float rowW = std::max(0.0f, frame.widthIn(maxWidth, maxWidth) - in.left - in.right);
+    Plan p = plan(*this, frame, rowW, true, Sizes::Intrinsic, std::move(m_slots));
     std::optional<ImVec2> size;
     if (p.known) {
         // render()'s pass 2 with the planned sizes: the children side by side from the offset, as tall as the
-        // tallest.
-        float x = p.offset;
+        // tallest, and the padding around them (the top one to a whole pixel, as the row starts on one).
+        float x = in.left + p.offset;
         for (std::size_t i = 0; i < p.slots.size(); ++i)
             x += (i > 0 ? p.spacing + p.extraGap : 0.0f) + p.slots[i].w;
-        size = ImVec2{std::max(1.0f, x), std::max(1.0f, p.rowH)};
+        size = ImVec2{std::max(1.0f, x + in.right), std::max(1.0f, std::trunc(in.top) + p.rowH + in.bottom)};
     }
     m_slots = std::move(p.slots);
     return size;

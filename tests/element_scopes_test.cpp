@@ -251,9 +251,9 @@ TEST_F(ElementScopesTest, AnIdReadBeforeItsElementExistsIsTheIdOnceItDoes) {
     run(R"(
         assert(type(Details) == "function", "no element yet: an implicit constructor")
         assert(rawget(ui, "Details") == nil, "the implicit constructor isn't cached in ui")
-        local card = Card { id = "Details", title = "x" }
+        local card = Card { id = "Details", tooltip = "x" }
         assert(Details == card, "the id wins once its element exists")
-        assert(Details.title == "x")
+        assert(Details.tooltip == "x")
         assert(type(Probe) == "function" and Probe {}.__type == "Probe", "registered types keep their constructor")
         assert(type(Gizmo) == "function" and Gizmo {}.__type == "Gizmo", "and so does any other Capitalized name")
         assert(Gizmo == Gizmo, "an implicit constructor is made once")

@@ -287,7 +287,7 @@ struct MenuItemOptions {
 /// What a split submenu row (Skin::beginSplitMenu) did this frame.
 struct SplitMenuResult {
     bool open = false;      ///< the submenu is open: render its items, then endMenu()
-    bool triggered = false; ///< the main part was chosen (the menu closes)
+    bool clicked = false;   ///< the main part was chosen (the menu closes)
 };
 
 /// The controls a skin draws as one ImGui item, by kind: what Skin::drawOutset() is asked about.
@@ -320,6 +320,14 @@ enum class ControlKind {
 /// How far a drawing reaches past a rect on each side, pixels (Skin::drawOutset()).
 struct Outset {
     float left = 0, top = 0, right = 0, bottom = 0;
+};
+
+/// A padding: a length on each side, in dp or pixels as the function that takes it says (a card's, Skin::beginCard).
+struct Insets {
+    float left = 0, top = 0, right = 0, bottom = 0;
+    /// The same length on every side.
+    [[nodiscard]] static constexpr Insets all(float v) { return {v, v, v, v}; }
+    [[nodiscard]] bool any() const { return left > 0 || top > 0 || right > 0 || bottom > 0; }
 };
 
 } // namespace imlui

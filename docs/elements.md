@@ -13,10 +13,11 @@ built-in and your own.
 - [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `tooltipAppearance`, `contextMenu`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
+- [Choosing by value](#choosing-by-value): the `options` and `value` of `ComboBox`, `SegmentedButton`, `RadioGroup`
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
   [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
 - [Layout](#layout): [Column](#column), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
-  [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
+  [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section](#section),
   [TreeNode](#treenode)
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
@@ -61,19 +62,28 @@ Each element has a short description, a props table, then **Signals** and **Two-
 - Signal handlers get `self` first: `onCheckedChanged = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
 - Indices (`currentIndex`, `currentRow`, ...) are 1-based.
+- **A choice is made by value.** `ComboBox`, `SegmentedButton` and `RadioGroup` take `options` and a two-way `value`
+  that is one option's value, not its position ([choosing by value](#choosing-by-value)).
+- **Words have one name each.** `title` heads a container of content (a `Window`, `Dialog`, `Tab`, `Section`, `Menu`,
+  `TopAppBar`, a `Plot`, a `Table`'s column). `text` is an item's own words (a `Button`'s, `Checkbox`'s, `ListItem`'s,
+  `MenuItem`'s, `TreeNode`'s, what a `Text` shows, what is typed in a `TextField`). `label` names an input field
+  (`TextField`, `ComboBox`, `SpinBox`, `DatePicker`, `TimePicker`, `ColorPicker`). `icon` is the glyph that goes with
+  the words, before the text, or above it where the design stacks them (a `Dialog`'s hero icon, a primary `Tab` in
+  Material, a `NavigationItem` in a bar or a rail); `trailingIcon` is one after the text.
 - **Names from a fixed set** (a `variant`, an `align`, `justify`, a text `style`, `fillMode`, ...) are strings,
   checked against the names the Notes list: a name that isn't one of them is reported with the names it takes
   (`Button.variant: ButtonVariant ('filled'|'tonal'|...) expected, got string "tonla"`) and the element keeps its
   previous value. Each set is an `---@alias` in the [Lua definitions](extending.md#editor-support-lua-definitions)
-  (`ButtonVariant`, `Align`, ...), so the editor completes the names. Some sets accept an older spelling too
-  (`fillMode = "preserveAspectFit"`); the Notes say which.
+  (`ButtonVariant`, `Align`, ...), so the editor completes the names.
 - **Non-visual** elements take no layout space and aren't a layout item: put them anywhere among the children,
   for example a `Dialog` or a `Timer` inside a `Row`.
 
 ## Common props
 
 Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`,
-drag and drop and their handlers for the visual ones only).
+drag and drop and their handlers for the visual ones only). Any other prop is one of the element's type, listed with
+it below; a dev build and a UI test run warn about a prop its type doesn't take
+([`element`](lua-api.md#elementname---constructor)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -82,14 +92,14 @@ drag and drop and their handlers for the visual ones only).
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
 | `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the design's disabled colors. |
-| `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
-| `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
+| `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoveredChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoveredChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
+| `onHoveredChanged` | function | — | `onHoveredChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
-| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
+| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`, `MenuItem`, `Menu`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
-| `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoverChanged`: see [Drag and drop](#drag-and-drop). |
+| `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoveredChanged`: see [Drag and drop](#drag-and-drop). |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None for an empty text (a binding that returns `nil` or `""`) or inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
 | `contextMenu` | `Menu` | — | *Raw.* A [`Menu`](#menubar-menu-menuitem) opened at the pointer by a right click on the element, a long press of a finger (0.5s, without moving), or the Menu key or Shift+F10 while the keyboard focus is on the element or inside it (under the focused item). Visual elements only; see [`contextMenu`](#contextmenu). |
@@ -188,7 +198,7 @@ p = Card { pressed = false, onClicked = function(self, x, y) print("card at", x,
            Text { "Tap the card" }, Button { "Not the card", onClicked = function() print("button") end } }
 ```
 
-**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) pays
+**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoveredChanged`) pays
 nothing for them, and neither does a type with an `onClicked` of its own (a `Button`). On the frame a press starts,
 every visual element makes one quick test to find the innermost one. Details:
 [How the common props work](architecture.md#how-the-common-props-work).
@@ -212,7 +222,7 @@ Card { dropHovered = false,
        color = function(self) return self.dropHovered and "primaryContainer" or nil end,
        onDragOver = function(self, drop) return drop.external or drop.value.kind == "photo" end,
        onDropped = function(self, drop)
-           if drop.files then for _, path in ipairs(drop.files) do import(path) end
+           if drop.files then for _, path in ipairs(drop.files) do importPhoto(path) end
            elseif drop.value then album:add(drop.value) end
        end,
        Text { "Drop photos here" } }
@@ -226,7 +236,7 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
 |---|---|---|---|
 | `onDropped` | function | target | `onDropped(self, drop)`, for what was dropped. It makes the element a target. |
 | `onDragOver` | function | target | `onDragOver(self, drop)`: return `false` to refuse. Called on each frame something is over the element, and once more as it is dropped. An error refuses too. Without it, everything is taken. |
-| `dropHovered` | bool | target | *Two-way, opt-in*, as `hovered`: `true` while something the element takes is over it. `onDropHoverChanged(self, hovered)` follows it. |
+| `dropHovered` | bool | target | *Two-way, opt-in*, as `hovered`: `true` while something the element takes is over it. `onDropHoveredChanged(self, hovered)` follows it. |
 | `dragValue` | any | source | What is dragged: any Lua value (a function is a binding, read as the drag starts). `nil` or `false`: not draggable. |
 | `dragPreview` | element or function | source | What shows beside the pointer (above a finger): an element that is nowhere else, or a function called once as the drag starts that returns one. An element that fills is as wide as the source. Unset: a label with the element's `text`, or with the value when it is a string or a number, else an empty box of the element's size. |
 | `dragging` | bool | source | *Two-way, opt-in*: `true` from the start of the drag to its end. `onDraggingChanged(self, dragging)` follows it; `false` comes after the target's `onDropped`, and also when there was no drop. |
@@ -301,14 +311,14 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
     size to ease from).
   - The element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
     `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
-    or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
-    type's default) it jumps).
+    or `ScrollView`'s `spacing`, a layout container's `paddingLeft`, ...: between two values it eases, to or from unset
+    (the type's default) it jumps).
   - Its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s `tint`: each channel eased; a role, a
     hex or a table alike). A color that becomes or was unset (the theme's default) jumps, and so does every color
     when the theme changes: the new theme's colors appear at once, not faded in.
   - Not: integer and choice props and strings, the raw props a type reads itself (an `ApplicationWindow`'s or
     `Dialog`'s `spacing`), and the number props an in-between value means nothing for: a `Slider`'s or `SpinBox`'s
-    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
+    `min`, `max` and `stepSize`, a `SpinBox`'s `value`, a
     `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`.
   - `default` covers every prop that animates and skips the others; an entry that names one that doesn't is reported
     once in the error overlay, and the prop takes its new value at once. A prop that is unset takes its default at
@@ -381,7 +391,7 @@ Repeater { model = function() return s.items end, key = function(item) return it
 - **No input while it exits.** Clicks, hover and keyboard don't reach it (ImGui's disabled item flag, without the
   disabled look: it fades out as it was; a disabled element inside it still looks disabled). An item inside that
   was active (a focused `TextField` being typed in, a held control) is released when the exit starts, and Tab skips
-  the controls inside. `hovered` is false from then on (with `onHoverChanged`), and no tooltip shows inside it:
+  the controls inside. `hovered` is false from then on (with `onHoveredChanged`), and no tooltip shows inside it:
   neither its own `tooltip` nor that of any element in it. An `exit` with nothing to move (empty, or bad and reported) doesn't exit: the element goes at once.
 - **Its slot stays, then collapses at once.** What follows doesn't move until the exit ends. (`width` and `height`
   don't ease to 0 in this version.)
@@ -435,8 +445,8 @@ element and control, so a fill is exactly the available width (or height) everyw
 | `"fill"` | All the space that's left. |
 | `0` (or unset) | Automatic: the element's own default, given in its table: its natural size, or `0 (fill)` for the elements that fill by default (`Card`, `TextField`, `Slider`, `Grid`, `ScrollView`, `TopAppBar`, ...). |
 
-The available width is the space the parent gives: the width of a `Column` with `width` (less its `padding`), a
-`Grid` cell, the content of a `Card` or `ScrollView`, else the window's. A fill is at least 1px. Heights fill the
+The available width is the space the parent gives: the width of a `Column` with `width` (less its
+[padding](#padding)), a `Grid` cell, the content of a `Card` or `ScrollView`, else the window's. A fill is at least 1px. Heights fill the
 space left below the element in its window or scroll region.
 
 Anything else is reported. The numbers `-1` (fill) and `-16` (fill, less 16dp) that older scripts have, and
@@ -481,10 +491,10 @@ nothing. Not on a disabled element, or one inside an exiting element. Like `menu
 ```lua
 ListView { model = function() return files.items end, delegate = function(file)
     return ListItem { file.name, contextMenu = Menu {
-        MenuItem { "Open", onTriggered = function() files.open(file) end },
-        MenuItem { "Rename", onTriggered = function() files.rename(file) end },
+        MenuItem { "Open", onClicked = function() files.open(file) end },
+        MenuItem { "Rename", onClicked = function() files.rename(file) end },
         Divider {},
-        MenuItem { "Delete", onTriggered = function() files.delete(file) end } } }
+        MenuItem { "Delete", onClicked = function() files.delete(file) end } } }
 end }
 ```
 
@@ -494,7 +504,7 @@ A `selectable` [Text](#text)'s right click is its own: its `menu` (or the defaul
 ### Stacking containers
 
 Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column`,
-`ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`,
+`ScrollView`, `ListView`, `Card`, `Section` (while expanded), `Tab`, `ModalNavigationDrawer`,
 `BottomSheet`) also take:
 
 | Prop | Type | Default | Notes |
@@ -545,8 +555,9 @@ Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostr
 [`LuaConvert`](extending.md#value-conversion) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
-integral `stepSize`, a `ComboBox`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
-integers. Fractional values stay floats. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
+integral `stepSize`, a `TabBar`'s `onCurrentIndexChanged(self, index)` and `Canvas.onClicked`'s whole `x`, `y` are
+integers. Fractional values stay floats. The `value` of a `ComboBox`, `SegmentedButton` or `RadioGroup` is the
+exception: it comes back as the option holds it, so a float option value stays a float. The Canvas painter's fields (`p.width`, `p.mouseX`, ...) are pushed as
 plain numbers (floats).
 
 Every write-back also emits **`on<Prop>Changed(self, value)`** if the element table has that handler (for example
@@ -570,7 +581,7 @@ These elements take a positional string as their default property, `text` unless
 | `Image` | the `source` (`Image { "logo.png" }`) |
 | `Link` | the label, and the URL unless `url` is set |
 | `Divider` | the label |
-| `Section` / `Expander` | the `title` |
+| `Section` | the `title` |
 | `TreeNode` | the label |
 | `NavigationItem` | the label |
 | `MenuItem` | the label |
@@ -584,7 +595,7 @@ These elements take a positional string as their default property, `text` unless
 
 Labels and titles are shown as written: a `##` in one is text (`Button { "Issue ##42" }` shows `Issue ##42`), not
 ImGui's hidden-ID marker. That holds for every element with a label or title (`Button`, `Checkbox`, `Switch`,
-`RadioButton`, `RadioGroup`'s items, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
+`RadioButton`, `RadioGroup`'s options, `Chip`, `Link`, `Divider`, `Menu`, `Dialog`, `Window`, ...).
 
 Other elements ignore a positional string. Elements in the array part are always children. A first value that is a
 table but not an element (a plain list) is the default property's value instead, as a `Shortcut`'s list of chords; for
@@ -592,6 +603,40 @@ a property that takes no table it is reported (`Text { { "a" } }`: a text is exp
 and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
 run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
 with more holes past its array part than children + 16 (`t[1000000] = X {}`) ends at that border instead.
+
+## Choosing by value
+
+`ComboBox`, `SegmentedButton` and `RadioGroup` show a list of `options` and select the one whose value is `value`.
+
+```lua
+local s = state { size = "Medium", sort = "name" }
+ComboBox { label = "Size", options = { "Small", "Medium", "Large" }, value = bind(s, "size") }
+SegmentedButton {
+    options = { { "Name", value = "name", icon = "sort" }, { "Date", value = "date" } },
+    value = bind(s, "sort"),
+    onValueChanged = function(self, sort) refresh(sort) end,
+}
+```
+
+- **An option** is a string, which is both its text and its value, or a table: the text first, then an optional
+  `value` and an optional `icon` (`{ "Name", value = "name", icon = "sort" }`). Without `value`, the text is the
+  value.
+- **A value** is a string, a number or a boolean, and keeps its Lua type: a pick writes back exactly what the option
+  holds, so an integer stays an integer and a float stays a float. Values compare as in Lua: `2` and `2.0` are the
+  same value, `2` and `"2"` are not.
+- **`value` is two-way.** A pick writes it (a `bind()` writes its source) and then calls `onValueChanged(self, value)`.
+  Without a `value` prop the control works on its own: it starts with nothing selected and shows what the user picks.
+- **Nothing selected.** With `value = nil`, or a value no option has, nothing is selected: a `ComboBox` shows its
+  empty field, a `SegmentedButton` no selected segment, a `RadioGroup` no selected button. Nothing is written back
+  and no handler runs until the user picks.
+- **Two options with the same value:** the first one is the selected one, and a pick of the other changes nothing.
+- **`options` changes** (a new list, a list edited in place, a binding that returns another list): the selection
+  follows `value`, wherever its option now is.
+- **A malformed option** (no text first, a `value` that isn't a string, number or boolean, an `icon` that isn't a
+  string) or such a `value` is reported in the error overlay with its place, for example
+  `ComboBox.options[2][1]: the option's text (a string) expected, got nil`. The control keeps its last good options.
+- **A translated app** gives each option an explicit `value`: the text changes with the language, the value doesn't,
+  so the state and the saved settings stay valid (`{ tr("Small"), value = "small" }`).
 
 ---
 
@@ -603,8 +648,8 @@ The root element. It fills the native window, with no decoration, and stacks its
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | — | Native window title, applied every frame while the prop exists (so it can be a binding). Without it, the last `ui.setTitle()` sticks, else `"imlui"`. |
-| `width`, `height` | number | — | *Raw, read by the engine.* Native window size in dp (times the monitor content scale), applied at load when both are `> 0`. On hot reload it's applied again only if it changed. |
+| `title` | string | — | Native window title, applied every frame while the prop exists (so it can be a binding). Without it, the host's configured title, `"imlui"` by default. The one way to set the title: a root that isn't an `ApplicationWindow` shows the configured one. |
+| `width`, `height` | number | — | *Raw, read by the engine.* Native window size in dp at 100 % zoom (times the monitor content scale), applied at load when both are `> 0`. On hot reload it's applied again only if it changed. While the app runs, [`window.width`/`height`](lua-api.md#the-window) read and change the size. |
 | `padding` | number | `24` | Content padding. |
 | `color` | color | — | Background. Unset: the theme's window background (`surface`). |
 | `scrollable` | bool | `true` | `false`: the window doesn't scroll, neither by a scrollbar nor by the wheel (content taller than it is cut off at its bottom). The scroll views inside it still scroll. |
@@ -617,9 +662,10 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `icon` | string \| `false` | imlui's icon | *Raw, read by the engine* when the script loads (and on every reload, also when the file changes). The native window's icon (title bar, task bar, Alt+Tab): a PNG or JPEG resource name, `"app:/icon.png"` or relative to the folder of the entry script. A square image with a transparent background, 256 x 256 pixels, scales best; the OS scales it to each size it shows. Unset: imlui's own, `imlui:/icon/icon.png`. `false`: imlui sets none (the OS default; on Windows the executable's icon). The executable's own icon, which Explorer and a pinned task bar button show, is a build setting: [`imlui_set_app_icon`](getting-started.md#1-adding-imlui-to-your-project). An icon already set stays when a reload asks for none. Android has no window icon (the launcher shows the app's, [`imlui_add_app`](getting-started.md#android)'s): the prop sets only the notifications' icon there. A missing or undecodable file is reported like a script error. |
 | `viewports` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: a [`Window`](#window) dragged out of the app window becomes an OS window of its own (ImGui's multi-viewports) and merges back when dropped inside it; its menus and popups stay on its monitor. Windows, macOS and Linux on X11 only: elsewhere (Wayland, the web) it does nothing and windows stay inside the app window. |
 | `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. Needs the `docking` [feature](getting-started.md#optional-features) (`FEATURES docking`): without it `true` is an error naming the feature, and docking stays off. |
-| `maximized` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it maximized, from its `width` x `height` (what a restore returns to). A reload doesn't apply it again (the user may have changed the window since). To reopen the window as the user left it, save `windowMaximized()` and [`windowNormalSize()`](lua-api.md#window-controls) in [`onQuit`](lua-api.md#onquitfn---stop) and pass them back here and to `width`/`height`. |
-| `fullscreen` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it fullscreen (filling its monitor, no mode change; leaving fullscreen returns to `maximized` or `width` x `height`). A reload doesn't apply it again. [`setFullscreen()`](lua-api.md#window-controls) changes it while the app runs. |
-| `titleBar` | bool | `true` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). `false`: the OS window has no system title bar or frame, and the app draws its own: a [`TitleBar`](#titlebar), or any elements with [`windowDrag = true`](#common-props). The window still moves from those drag areas, maximizes or restores on a double click there, snaps (Aero snap: dragged to a screen edge or corner, Win+arrows), minimizes and maximizes from the task bar, and resizes from a 6dp band along its edges (not while maximized); on Windows 11 it keeps the frame's shadow and rounded corners. The caption buttons are the `TitleBar`'s, or the script's own through [`minimizeWindow()`, `toggleMaximizeWindow()`, `closeWindow()`](lua-api.md#window-controls). Both renderers. Windows only is tested; on macOS and Linux SDL makes the window borderless with the same hit test, untested. |
+| `maximized` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it maximized, from its `width` x `height` (what a restore returns to). A reload doesn't apply it again (the user may have changed the window since). To reopen the window as the user left it, use `persist`. |
+| `fullscreen` | bool | `false` | *Raw, read by the engine* when the window first shows: `true` opens it fullscreen (filling its monitor, no mode change; leaving fullscreen returns to `maximized` or `width` x `height`). A reload doesn't apply it again. [`window.fullscreen`](lua-api.md#the-window) changes it while the app runs. |
+| `persist` | bool | `false` | *Raw, read by the engine.* `true`: the window opens as the user left it the last time: its normal size (the one a restore returns to, [`window.normalWidth`, `window.normalHeight`](lua-api.md#the-window)), maximized or not, fullscreen or not, and the [zoom](lua-api.md#scaling-and-zoom). `width`, `height`, `maximized` and `fullscreen` are then the first run's. Applied when the script first loads, before the window shows, so it doesn't jump; a reload doesn't apply it again, and the saved zoom wins over a `window.zoom` the script's top level wrote. A saved size that makes no sense (zero, negative, not a number, past 100000 dp) is ignored, and one larger than the monitor is shrunk to its work area, as `width`/`height` are. The position isn't kept: the window opens centered, as without `persist` (a monitor that is gone would leave it off-screen). Saved in the file `imlui-window.lua` of the app's [storage](lua-api.md#storage) folder, 1 second after the window was last changed (a drag, a maximize, a zoom), at quit and when the app goes to the background; only when it changed, and never while minimized. Needs the app's name ([`ui.app`](lua-api.md#storage) or `app`): without it, an error. In a terminal it does nothing (the terminal's size and zoom aren't the app's). In a [UI test](ui-tests.md) there is no window: it does nothing. |
+| `titleBar` | bool | `true` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). `false`: the OS window has no system title bar or frame, and the app draws its own: a [`TitleBar`](#titlebar), or any elements with [`windowDrag = true`](#common-props). The window still moves from those drag areas, maximizes or restores on a double click there, snaps (Aero snap: dragged to a screen edge or corner, Win+arrows), minimizes and maximizes from the task bar, and resizes from a 6dp band along its edges (not while maximized); on Windows 11 it keeps the frame's shadow and rounded corners. The caption buttons are the `TitleBar`'s, or the script's own through the [`window`](lua-api.md#window-controls) object: `window:minimize()`, `window.maximized = not window.maximized`, `window:close()`. Both renderers. Windows only is tested; on macOS and Linux SDL makes the window borderless with the same hit test, untested. |
 | `renderer` | `"auto"` \| `"opengl"` \| `"gpu"` \| `"direct3d12"` \| `"vulkan"` \| `"metal"` | `"auto"` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). What the window renders with: `"opengl"`, OpenGL 3.3 core; `"gpu"`, [SDL_GPU](https://wiki.libsdl.org/SDL3/CategoryGPU) with the platform's driver (Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere); or one SDL_GPU driver by name. `"auto"` is `"direct3d12"` on Windows (memory that stays flat through resizes and long runs, and little CPU while something animates, for a slightly higher start and about 0.05 s more to open than `"opengl"`, 0.2 s on Windows 10; see [Architecture](architecture.md#renderers)), `"vulkan"` on Android, and `"opengl"` elsewhere, until SDL_GPU is checked there. Both draw the same pixels (an 8-bit, non-sRGB swapchain, as OpenGL's framebuffer). When the renderer asked for can't start (no such driver, a GPU SDL_GPU can't drive, no OpenGL 3.3), the window falls back to the other one and logs a warning; [`renderer()`](lua-api.md#misc) tells the app which one runs. The environment variable `IMLUI_RENDERER` (same names) overrides it, for tests and for a machine whose driver misbehaves. An unknown name is reported like a script error. |
 | `app` | string | — | *Raw, read when the window is made* (by the constructor). A shorthand for [`ui.app { org, app }`](lua-api.md#storage), which names the app from the script's first line; given both, they must agree (a mismatch is an error here). The app's name, which names its [storage](lua-api.md#storage) folder: the per-user folder the OS gives the app, `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `~/.local/share/org/app` elsewhere (created on first use). A plain folder name (no `/`, `\`, `:`, `..`, ...); a bad one is an error at the constructor. `ui.storage` works from the moment the window is made: in handlers, components, bindings, not in code that runs before (a script's top level above `return ApplicationWindow { ... }`, its children's tables): use `ui.app` for that. Without either, `ui.storage` and `DockSpace { persist }` report that it's missing. |
 | `org` | string | — | *Raw, read when the window is made.* The organisation the storage folder is under (optional, needs `app`): `org\app`. Without it, the folder is `app` alone. |
@@ -724,7 +770,7 @@ looks](extending.md#feature-looks)). ImGui's own docking code is in every progra
 ```lua
 return ApplicationWindow {
     docking = true, padding = 0, scrollable = false,
-    menuBar = MenuBar { Menu { title = "View", MenuItem { text = "Reset layout", onTriggered = function() ds:resetLayout() end } } },
+    menuBar = MenuBar { Menu { title = "View", MenuItem { text = "Reset layout", onClicked = function() ds:resetLayout() end } } },
     DockSpace {
         id = "ds", name = "editor",
         -- the scene tree on the left (25%), the rest split: the console below (30%), the central area above
@@ -1017,6 +1063,35 @@ the element is still there but draws nothing.
 
 ## Layout
 
+### Padding
+
+The layout containers, `Column`, `Row`, `Box`, `Grid`, `Card`, `ScrollView` and `ListView`, take the same five padding
+props, with the same meaning in each:
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `padding` | number | `0` (`Card`: `16`) | The inset on every side, in dp. |
+| `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `padding` | One side's inset, overriding `padding` there: `Row { paddingLeft = 72, ... }` starts its children 72dp in. |
+
+- **The element's size includes its padding.** A fixed `width` or `height`, a fill, or the natural size (what a `Row`
+  or a stack places it by, its content's): `Row { width = 300, padding = 10, ... }` is 300dp wide and its children
+  share 280dp; `Column { padding = 16, Text "Hi" }` is the text and 16dp on each side.
+- **The children are laid out in what the padding leaves.** They fill it (`width = "fill"` and the elements that fill
+  by default), `align` and `justify` in it, wrap text at it, and a fill height (`height = "fill"`, at any depth) ends at
+  the bottom padding. A `Box` anchors its children in the box less its padding (a child's margins add to it); a
+  `Grid`'s padding is around its table (`spacing` is between the cells).
+- **The padding is the element's.** Hovering it hovers the element, a common `onClicked` takes a click on it, and
+  [`rectOf`](lua-api.md#element-ids) covers it.
+- **In a `ScrollView` or `ListView` it scrolls with the content**: the top padding is above the first child, the
+  bottom one below the last, and the scroll range ends there (`scrollToBottom()` shows it). Content wider than the
+  view scrolls to its right padding too.
+- Negative values are taken as 0. Each side can be animated
+  ([`transition = { paddingTop = 200 }`](#transitions)). In a terminal a `Card`'s padding is whole rows on each side
+  (at least one: its border is inside it).
+
+The windows (`ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`) and bars (`TitleBar`) have a `padding` of their
+own, the same on every side: put a padded `Column` inside for anything else.
+
 ### Column
 
 A vertical stack.
@@ -1025,8 +1100,7 @@ A vertical stack.
 |---|---|---|---|
 | `spacing` | number | ImGui item spacing | Gap between visible children (dp). |
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Horizontal position of each child, by its width ([how it knows it](#stacking-containers)). |
-| `padding` | number | `0` | Inset on every side: the children start `padding` in and fill up to `padding` from the column's right edge. The column's size (what a `Row` places it by) includes the padding on both sides. |
-| `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `padding` | One side's inset, overriding `padding` there: `Column { paddingTop = 80, ... }` starts its children 80dp down. (A `Card`'s and the `ApplicationWindow`'s padding is the same on every side: give them `padding = 0` and put a `Column` with the sides you need inside.) |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | The inset on every side, and on one side overriding it: `Column { paddingTop = 80, ... }` starts its children 80dp down. See [Padding](#padding). |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | With a `height`: the children's vertical distribution in it (`spaceBetween` puts the free space in the gaps). Ignored while a child fills the height. |
 | `height` | size | `0` (auto) | *Raw.* The column's own height, padding included: fixed, or `"fill"` for the height left below it. The children with a fill height (`height = "fill"`; a `Spacer { height = "fill" }` too) share in equal parts what the others leave (their intrinsic heights, else last frame's); without such a child, `justify` places them in it. The column is that tall even when its children are shorter; taller children overflow it. `Column { height = "fill", justify = "center", align = "center", Text "Hi" }` centers the text in what is left of the window. |
 | `width` | size | `0` (auto) | *Raw.* A fixed or fill width: the column's own, padding included (like a `Card`'s), so `Column { padding = 16, width = "fill" }` fills the available width and its children get that less 16dp on each side. The children's available width is the width less the padding: they fill it (`width = "fill"`, the elements that fill by default), `align` within it and wrap text at it (`Text { wrap = true }`, raw `ImGui::TextWrapped`), also inside a `Row`. Unset, a column that holds a child that fills is as wide as the available width, so it fills itself: a `Row` gives it a share. |
@@ -1058,7 +1132,8 @@ noticeable than a row that blinks in.
 | `spacing` | number | ImGui item spacing | Horizontal gap (dp). |
 | `align` | `"center"` \| `"start"` \| `"end"` | `"center"` | Vertical alignment of the children against the tallest: `"start"` is the top, `"end"` the bottom, as across a stack. `"top"` and `"bottom"` are reported. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution. Ignored while the row has fills. |
-| `width` | size | `0` (available width) | *Raw.* The row's width: the children share it, and `justify` distributes in it. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Around the children: the row's size includes it, the children share the width it leaves. See [Padding](#padding). |
+| `width` | size | `0` (available width) | *Raw.* The row's width, padding included: the children share it less the padding, and `justify` distributes in that. |
 
 `Row { Spacer { width = "fill" }, Button { "OK" } }` right-aligns the button; `Row { TextField {}, Button { "Send" } }`
 gives the field what the button leaves; 
@@ -1077,8 +1152,9 @@ showing or hiding a child doesn't move the others to another window (where ImGui
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width` | size | `0 (fill)` | *Raw.* Unset, the box fills the available width (in a `Row`, a share). |
-| `height` | size | `0` (auto) | *Raw.* Fixed, `"fill"` for the height left below it, or unset for the tallest child with its top and bottom margins. A child's fill height (`height = "fill"`) fills the box's height less its margins when the box has a height. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | The children are anchored in the box less its padding, their margins inside it. See [Padding](#padding). |
+| `width` | size | `0 (fill)` | *Raw.* Unset, the box fills the available width (in a `Row`, a share). Padding included. |
+| `height` | size | `0` (auto) | *Raw.* Fixed, `"fill"` for the height left below it, or unset for the tallest child with its top and bottom margins; padding included. A child's fill height (`height = "fill"`) fills the box's height less its padding and margins when the box has a height. |
 
 Each child takes these props (any element; elsewhere they do nothing):
 
@@ -1107,7 +1183,8 @@ over a card's corner. The overhang doesn't count for layout (the box is as large
 doesn't move), and it takes the mouse where it shows. It is cut by the clip rect of the window the box is in (the
 app window's, a `Card`'s, a `ScrollView`'s), so it shows only where that window has room around the box: ImGui clips
 a window's content half its padding in from its edge. Give the box room in its parent (a `Column`'s `padding`, a
-`Spacer`) for an overhang at the edge of a window or a card.
+`Spacer`) for an overhang at the edge of a window or a card, or a `padding` of its own: a margin as negative as the
+padding puts a child at the box's edge, inside it.
 
 ```lua
 Column { padding = 8, Box { width = 200, Card { height = 80, Text "Inbox" },
@@ -1126,7 +1203,8 @@ non-visual children take no cell.
 | `spacing` | number | `8` | Gap between cells (dp). A negative one is reported and `0` is used (`8` for NaN or infinity). |
 | `border` | bool | `false` | Cell borders. |
 | `clip` | bool | `true` | Clips each cell to its column. `false` lets what a cell draws reach past it, into the gap and the next cell: a card that grows on hover (`scale`), a shadow. The view the grid is in still clips it. |
-| `width` | size | `0` (fill) | *Raw.* |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Around the table: the columns share the width it leaves. See [Padding](#padding). |
+| `width` | size | `0` (fill) | *Raw.* Padding included. |
 | `cull` | bool | `true` | *Raw.* `false` renders every cell; by default a row of cells out of view is skipped like a [stack's](#stacking-containers) child (its height is kept; the last row always renders). |
 
 ### ScrollView
@@ -1135,8 +1213,8 @@ A scrolling child region that stacks its children.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `width`, `height` | size | `0` (fill the remaining space) | *Raw.* |
-| `padding` | number | `0` | Inner padding (dp). |
+| `width`, `height` | size | `0` (fill the remaining space) | *Raw.* Padding included. |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Inside the view, scrolling with the content: the scroll range reaches the padding at both ends. See [Padding](#padding). |
 | `color` | color | — | Background, also the surface color the children draw on. Unset: transparent. |
 | `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `overlayRadius` token). |
 | `border` | bool | `false` | Border. |
@@ -1171,8 +1249,8 @@ the view's content (cards and nested views too) and under what opens over the vi
 is the pull-to-refresh indicator. `"none"` shows
 nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
-less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
-the padding is in whole pixels (truncated, like ImGui's own sizes). When the view gets less room (a vertical scrollbar
+less its padding (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
+each side's padding is in whole pixels (truncated, like ImGui's own sizes). When the view gets less room (a vertical scrollbar
 appears, it is made narrower), the content is laid out in it before a horizontal scrollbar shows. The mouse wheel
 scrolls vertically, Shift + wheel (or a horizontal wheel, a touchpad) horizontally. A view that scrolls **only
 sideways** (a row of cards, chips or hours) takes the plain wheel too, while the mouse is over it: a notch down scrolls
@@ -1426,11 +1504,11 @@ A card that stacks its children.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `variant` | `"elevated"` \| `"filled"` \| `"outlined"` | `"elevated"` | `elevated`: `surfaceContainerLow` with a shadow. `filled`: `surfaceContainerHighest`. `outlined`: `surface` with an `outlineVariant` border. |
-| `padding` | number | `16` | Inner padding (dp). |
+| `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `16`, `padding` | Inside the card, between its edges and its children. See [Padding](#padding). |
 | `color` | color | — | Container color. Unset: the variant's. |
 | `rounding` | number | — | Corner radius (dp). Unset: the skin's (Material: `shape.medium`; Fluent: the `controlRadius` token). |
-| `width` | size | `0` (fill) | *Raw.* |
-| `height` | size | `0` (fit the content) | *Raw.* A fixed height. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
+| `width` | size | `0` (fill) | *Raw.* Padding included. |
+| `height` | size | `0` (fit the content) | *Raw.* A fixed height, padding included. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 
 Tab and the arrow keys go straight on to what is in the card: it isn't a stop of its own.
@@ -1469,10 +1547,10 @@ TabBar { currentIndex = bind(s, "tab"),
 }
 ```
 
-### Section / Expander
+### Section
 
 A collapsible header (48dp, or 64dp with supporting text). The children are indented 16dp while expanded.
-`Expander` is an alias. The title and supporting text end 16dp before the expand icon (Fluent: at the end padding),
+The title and supporting text end 16dp before the expand icon (Fluent: at the end padding),
 cut with an ellipsis when longer.
 
 | Prop | Type | Default | Notes |
@@ -1537,7 +1615,7 @@ the status bar, while its title and actions stay below it.
 | `liftOnScroll` | bool | `true` | Whether the bar takes `scrolledColor` while the content below it is scrolled (below). |
 | `width` | size | `0` (available width) | *Raw.* |
 
-**Signals:** `onNavigation(self)` when the navigation icon is clicked.
+**Signals:** `onNavigationClicked(self)` when the navigation icon is clicked.
 
 **On scroll.** Material 3's top app bar rests in the surface color and takes the on-scroll container color while
 content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it that
@@ -1548,7 +1626,7 @@ it, doesn't count, nor one whose content fits (it doesn't hide a page after it),
 `scrollable = false`; a bar with no such view after it rests.
 
 ```lua
-TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,
+TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigationClicked = function() nav.drawer = true end,
     IconButton { "search" },
     IconButton { "more_vert", menu = Menu { MenuItem { "Settings" }, MenuItem { "About" } } },
 }
@@ -1562,12 +1640,12 @@ between its padding and its caption buttons, and the content as a whole is cente
 rect is a drag area (as [`windowDrag = true`](#common-props)): a press where nothing inside takes the pointer moves
 the window, a double click maximizes or restores it, a drag to a screen edge snaps it. At its right end, the skin's
 **caption buttons**: minimize, maximize (restore while the window is maximized) and close, which do what
-[`minimizeWindow()`, `toggleMaximizeWindow()` and `closeWindow()`](lua-api.md#window-controls) do; their glyphs are
+[`window:minimize()`, `window.maximized = not window.maximized` and `window:close()`](lua-api.md#window-controls) do; their glyphs are
 dimmed while the window isn't the active one. It fills the available width, so put it first in an `ApplicationWindow`
 with `padding = 0` (and pad the content below it), or anywhere a bar should be; in a window with the system title bar
 only its buttons do something.
 
-Content wider than the room before the caption buttons (fixed widths at a high zoom, a narrow window) is clipped there: it never covers the buttons or takes their clicks. Make the content fit as the room shrinks (hide a subtitle, narrow a field: `windowSize()`, `sizeClass()`).
+Content wider than the room before the caption buttons (fixed widths at a high zoom, a narrow window) is clipped there: it never covers the buttons or takes their clicks. Make the content fit as the room shrinks (hide a subtitle, narrow a field: `window.width`, `sizeClass()`).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1730,7 +1808,7 @@ the bar is covered); next to the rail or the drawer the content ends at the keyb
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `content` | element | — | *Raw.* The page, above the bar or right of the rail or drawer. |
-| `layout` | `"auto"` \| `"bar"` \| `"rail"` \| `"drawer"` | `"auto"` | `"auto"` picks by the width as above; any other value forces that layout. Other breakpoints are a function binding: `layout = function() return windowSize() < 700 and "bar" or "rail" end`. |
+| `layout` | `"auto"` \| `"bar"` \| `"rail"` \| `"drawer"` | `"auto"` | `"auto"` picks by the width as above; any other value forces that layout. Other breakpoints are a function binding: `layout = function() return window.width < 700 and "bar" or "rail" end`. |
 | `drawerFrom` | `"medium"` \| `"expanded"` \| `"large"` \| `"extraLarge"` | — | The smallest size class at which `"auto"` shows the permanent drawer instead of the rail (Material 3 suggests expanded and up). Unset: never. A compact width always gets the bar. |
 | `header` | element | — | *Raw.* At the top of the rail (centered, like `NavigationRail`'s `header`) or the drawer (a title, a FAB, a menu `IconButton`). The bar doesn't show it. |
 | `drawerWidth` | number | `360` | The drawer's width (dp), at most half the suite's. |
@@ -1792,7 +1870,7 @@ example as a child of the `ApplicationWindow`.
 
 ```lua
 local nav = state { drawer = false, page = 1 }
-TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end }
+TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigationClicked = function() nav.drawer = true end }
 ModalNavigationDrawer { open = bind(nav, "drawer"), spacing = 0,
     Repeater { model = pages, delegate = function(p, i)
         return NavigationItem { p.name, icon = p.icon, selected = function() return nav.page == i end,
@@ -1819,9 +1897,9 @@ width, and the menu shrinks back when its rows get shorter.
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `""` | Title in a menu bar, or the submenu's label. |
-| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onTriggered`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
+| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onClicked`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
 
-**Signals (`Menu`):** `onTriggered(self)` when a `split` submenu's label part is chosen.
+**Signals (`Menu`):** `onClicked(self)` when a `split` submenu's label part is chosen.
 
 | `MenuItem` prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1832,16 +1910,16 @@ width, and the menu shrinks back when its rows get shorter.
 | `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check mark while checked, toggles on click and keeps the menu open. Other items close the menu. While any item of a menu is checkable, every item of it (a submenu's row too) keeps the check mark's slot, so labels line up: Material shows the check in the icon slot (instead of `icon` while checked), Fluent in a checkmark column of its own before the icon (v9's MenuItemCheckbox). |
 | `group` | any value | — | *Lua side, read when the element is created.* A radio item (v9's MenuItemRadio): choosing it sets `checked` to `true` (never back to `false`) and writes `checked = false` to the other `MenuItem`s and [`RadioButton`](#radiobutton)s with the same `group` (through their `bind`s; a function binding is left alone). It is checkable without a `checked` prop. |
 
-**Signals:** `onTriggered(self)` when the item is chosen (after a checkable item toggled, a radio item was set).
+**Signals:** `onClicked(self)` when the item is chosen, by a click, a tap or Enter or Space (after a checkable item toggled, a radio item was set). It has no `x`, `y`: the common `onClicked` doesn't run for a `MenuItem`.
 **Two-way:** `checked` (checkable items).
 
 ```lua
 ApplicationWindow { menuBar = MenuBar {
     Menu { title = "File",
-        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onTriggered = open }, -- shows Ctrl+O, binds nothing
+        MenuItem { "Open", icon = "folder_open", keys = "Ctrl+O", onClicked = open }, -- shows Ctrl+O, binds nothing
         Divider {},
         MenuItem { "Word wrap", checked = bind(settings, "wrap") },
-        Menu { title = "Open recent", split = true, onTriggered = openLast,
+        Menu { title = "Open recent", split = true, onClicked = openLast,
             MenuItem { "notes.txt", supportingText = "C:/Users/me/Documents" },
         },
     },
@@ -2026,8 +2104,8 @@ passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, s
 ```lua
 local info
 info = Text { "Build 4711, commit 1a2b3c", selectable = true, menu = Menu {
-    MenuItem { "Kopieren", onTriggered = function() info:copy() end },
-    MenuItem { "Alles markieren", onTriggered = function() info:selectAll() end } } }
+    MenuItem { "Kopieren", onClicked = function() info:copy() end },
+    MenuItem { "Alles markieren", onClicked = function() info:selectAll() end } } }
 ```
 
 ### Icon
@@ -2051,7 +2129,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 |---|---|---|---|
 | `source` | string | `""` | Positional. A resource name: `app:/img/logo.png`, or relative (`logo.png`, `../img/x.jpg`) to the folder of the script that created the `Image` (a relative name from a binding too). Empty: nothing is drawn and no space is taken. |
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
-| `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. QML's `"preserveAspectFit"` and `"preserveAspectCrop"` are aliases of `"fit"` and `"crop"`. An unknown name is reported (with the names) and the image keeps its fill mode. |
+| `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. An unknown name is reported (with the names) and the image keeps its fill mode. |
 | `rounding` | number | `0` | Corner radius (dp), as a `Rectangle`'s or a `Card`'s. With `fit`, the corners of the drawn image; not applied to `tile`. `rounding` = half the size and `crop` make a circle. |
 | `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
@@ -2210,7 +2288,7 @@ end, onCheckedChanged = function(_, on) s.a, s.b = on, on end }
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
 | `checked` | bool | `false` | **two-way.** |
-| `icons` | bool | `true` | The check / close icons in the handle. |
+| `showIcons` | bool | `true` | The check / close icons in the handle. |
 
 **Two-way:** `checked`. A click's new value reaches `onCheckedChanged(self, checked)`.
 
@@ -2238,16 +2316,24 @@ RadioButton { "Medium", checked = function() return s.size == "m" end, onClicked
 
 ### RadioGroup
 
-A list of radio buttons from a model.
+A list of radio buttons, one per option.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Option labels. |
-| `currentIndex` | number | `1` | **two-way.** The selected option. |
+| `options` | list of options | `{}` | The options ([choosing by value](#choosing-by-value)). An option's `icon` isn't drawn. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected option's value. `nil`, or a value no option has: no button is selected. |
 | `orientation` | `"vertical"` \| `"horizontal"` | `"vertical"` | `"horizontal"` lays the options out in a row (16dp apart). |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when another option is picked (its label: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another option is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { size = "m" }
+RadioGroup {
+    options = { { "Small", value = "s" }, { "Medium", value = "m" }, { "Large", value = "l" } },
+    value = bind(s, "size"),
+}
+```
 
 ### Chip
 
@@ -2290,13 +2376,25 @@ Row { spacing = 8,
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Segment labels. |
-| `icons` | list of strings | `{}` | Per-segment icons, shown on unselected segments. The selected segment shows a check instead. |
-| `currentIndex` | number | `1` | **two-way.** The selected segment. |
+A row of joined buttons, one per option, one of them selected.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `options` | list of options | `{}` | The segments ([choosing by value](#choosing-by-value)). An option's `icon` shows on its segment while it isn't selected; the selected segment shows a check instead. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected segment's value. `nil`, or a value no option has: no segment is selected. |
 | `width` | size | `0` (natural) | *Raw.* |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when another segment is picked (its label: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another segment is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { sort = "name" }
+SegmentedButton {
+    options = { { "Name", value = "name", icon = "sort" }, { "Date", value = "date", icon = "calendar" } },
+    value = bind(s, "sort"),
+    onValueChanged = function(self, sort) refresh(sort) end,
+}
+```
 
 ### ListItem
 
@@ -2384,7 +2482,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 | `label` | string | `""` | Floating label. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
-| `leadingIcon`, `trailingIcon` | icon | `""` | Icons. The trailing icon is clickable. |
+| `icon`, `trailingIcon` | icon | `""` | The icons before and after the text. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
 | `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
@@ -2411,11 +2509,11 @@ as it is typed. Setting the text it already has changes nothing.
 
 ```lua
 -- A search field that keeps the focus while the arrows and Enter work on the results.
-TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
+TextField { id = "search", icon = "search", text = bind(s, "query"), arrowKeys = true,
             onArrowPressed = function(_, direction) moveSelection(direction) end,
             onAccepted = function() open(s.selected) end }
 Shortcut { "Ctrl+F", onActivated = function() search:focus() end }
-TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
+TextField { id = "nameField", label = "Name", icon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
 -- A sign-in form on a phone: an e-mail keyboard with Next, then a password keyboard with Done.
@@ -2430,11 +2528,10 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `model` | list of strings | `{}` | Options. |
-| `icons` | list of strings | `{}` | Per-option menu icons. |
-| `currentIndex` | integer | `1` | **two-way.** The selected option. |
+| `options` | list of options | `{}` | The options ([choosing by value](#choosing-by-value)). An option's `icon` shows in the menu. |
+| `value` | string, number or boolean | `nil` | **two-way.** The selected option's value. `nil`, or a value no option has: nothing is selected and the field is empty. |
 | `label` | string | `""` | Floating label. |
-| `leadingIcon` | icon | `""` | |
+| `icon` | icon | `""` | The icon before the selected option. |
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `error` | bool | `false` | |
@@ -2442,8 +2539,13 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
-**Signals:** `onCurrentIndexChanged(self, index)` when an option is picked (its text: `self.model[index]`).
-**Two-way:** `currentIndex`.
+**Signals:** `onValueChanged(self, value)` when another option is picked.
+**Two-way:** `value`.
+
+```lua
+local s = state { size = "Medium" }
+ComboBox { label = "Size", options = { "Small", "Medium", "Large" }, value = bind(s, "size") }
+```
 
 ### ColorPicker
 
@@ -2674,7 +2776,7 @@ looks](extending.md#feature-looks)).
 | `selectedRows` | list of integers | `{}` | **two-way.** The selected rows with `selection = "multiple"`, ascending. |
 | `key` | `function(row, index) -> key` | — | *Optional, raw.* Keeps the elements the columns' `cell` functions built by key instead of by the row's index, as a [ListView](#listview)'s `key` does. |
 | `rowHeight` | number | `52` | Row height (dp). Below 1 it is reported and `1` is used (`52` for NaN or infinity). Unset, the skin may pick its own: Fluent's rows are 44dp (Fluent 2's Table). |
-| `outlined` | bool | `true` | Wraps the table in an outlined card. |
+| `border` | bool | `true` | Wraps the table in an outlined card. |
 
 **Signals:** `onRowClicked(self, row)`, after the rows are drawn: the handler may change `rows`.
 **Two-way:** `currentRow`, `selectedRows`, `sortColumn`, `sortDescending`.
@@ -3170,7 +3272,8 @@ in `onActivated` is reported like any handler's.
 ```lua
 Column {
     Shortcut { "Ctrl+S", hint = "Save", onActivated = save },
-    Shortcut { keys = { "F11", "Alt+Enter" }, scope = "app", hint = "Full screen", onActivated = toggleFullscreen },
+    Shortcut { keys = { "F11", "Alt+Enter" }, scope = "app", hint = "Full screen",
+               onActivated = function() window.fullscreen = not window.fullscreen end },
     Shortcut { "Ctrl+F", hint = "Find", enabled = function() return s.hasDocument end, onActivated = openFind },
     Dialog { title = "Rename", open = bind(s, "renaming"),
         Shortcut { "Ctrl+Enter", hint = "Rename", onActivated = rename }, -- only while the dialog is up
@@ -3189,8 +3292,9 @@ Column {
 | Element | Two-way props |
 |---|---|
 | `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
-| `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
-| `Section` / `Expander`, `TreeNode` | `expanded` |
+| `TabBar` | `currentIndex` |
+| `RadioGroup`, `SegmentedButton`, `ComboBox` | `value` |
+| `Section`, `TreeNode` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
 | `Slider`, `SpinBox` | `value` |
 | `TextField`, `TextArea` | `text` |
@@ -3212,11 +3316,11 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 |---|---|
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
-| `TopAppBar` | `onNavigation(self)` |
+| `TopAppBar` | `onNavigationClicked(self)` |
 | `Text` | `onLinkClicked(self, link)` |
-| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
-| any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
-| `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
+| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem`, `MenuItem`, `Menu` (`split`) | `onClicked(self)` |
+| any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoveredChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
+| `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
 | `Chip` | `onClicked(self)`, `onDismissed(self)` |
 | `Slider` | `onReleased(self, value)` |

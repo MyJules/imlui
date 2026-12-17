@@ -148,11 +148,11 @@ local player = ui.element("AudioPlayer")
 local function playerIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
-    return player(props)
+    return (player(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)
 end
-function ui.AudioPlayer(props) return playerIn(props, callerScript(nil)) end
+function ui.AudioPlayer(props) return (playerIn(props, callerScript(nil))) end
 -- In a script loaded as a resource, bound to it (tail calls included: `return AudioPlayer { ... }` in a component).
-dsl.scriptBound.AudioPlayer = function(script) return function(props) return playerIn(props, script) end end
+dsl.scriptBound.AudioPlayer = function(script) return function(props) return (playerIn(props, script)) end end
 
 -- What AudioPlayer loads its source with: the sound id, shared with playSound's, or nil and why.
 native.audioPlayerLoader(function(base, name, stream)

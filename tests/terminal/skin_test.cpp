@@ -153,7 +153,7 @@ TEST(TerminalTextField, ShowsTheEndOfALongText) {
 
 TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
     terminal::App app =
-        appOf("dropdown", R"(ComboBox { width = 96, model = { "one", "two", "three" }, currentIndex = 2 })");
+        appOf("dropdown", R"(ComboBox { width = 96, options = { "one", "two", "three" }, value = "two" })");
     EXPECT_TRUE(shownBy(app).starts_with("▌two")) << shownBy(app);
     terminal::play(app, "Tab Enter Down Enter");
     EXPECT_TRUE(shownBy(app).contains("three")) << shownBy(app);
@@ -389,7 +389,7 @@ TEST(TerminalTable, RowsAreWholeCellsWhateverTheirHeight) {
     std::filesystem::create_directories(folder);
     std::ofstream{folder / "main.lua"} << R"(return ApplicationWindow {
         padding = 0, scrollable = false,
-        Table { outlined = false, rowHeight = 40, columns = { "A" }, rows = { { "one" }, { "two" }, { "three" } } } })";
+        Table { border = false, rowHeight = 40, columns = { "A" }, rows = { { "one" }, { "two" }, { "three" } } } })";
     terminal::App app{folder, 40, 12};
     for (int i = 0; i < 10; ++i)
         app.frame(0.016f);

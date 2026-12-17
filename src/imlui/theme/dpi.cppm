@@ -1,7 +1,7 @@
 // DPI scale: the factor from density-independent pixels (dp) to framebuffer pixels.
 //
 // The effective scale is the monitor content scale (set by the engine, follows
-// the window between monitors) times the user zoom (ui.setZoom, Ctrl +/-).
+// the window between monitors) times the user zoom (window.zoom).
 export module imlui.theme.dpi;
 
 export namespace imlui {

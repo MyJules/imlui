@@ -95,10 +95,11 @@ public:
     [[nodiscard]] ImVec2 navigationRailItemSize(float width) const override;
     [[nodiscard]] ImVec2 navigationRailItemSize(float width, std::string_view label) const override;
 
-    bool beginCard(const char* id, imlui::CardVariant variant, float width, float padding, float height,
+    bool beginCard(const char* id, imlui::CardVariant variant, float width, const imlui::Insets& padding, float height,
                    std::optional<imlui::Color> color, float rounding) const override;
     void endCard() const override;
-    [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
+    [[nodiscard]] ImVec2 cardSize(float width, const imlui::Insets& padding, float height,
+                                  float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
     imlui::SnackbarResult snackbar(const imlui::SnackbarContent& content, float t) const override;
@@ -142,8 +143,11 @@ float tuiTabWidth(const TabInfo& t) {
     return tui::textWidth(t.label, tui::bold) + (showsIcon(t.icon) ? tui::cols(2) : 0.0f) + tui::cols(4);
 }
 
-/// A card's padding (dp) in whole rows, its border inside it: at least one.
-float tuiCardPadding(float padding) { return std::max(1.0f, std::floor(padding / tui::cellH + 0.5f)) * tui::cellH; }
+/// A card's padding (dp) in whole rows on each side, its border inside it: at least one.
+Insets tuiCardPadding(const Insets& padding) {
+    const auto side = [](float p) { return std::max(1.0f, std::floor(p / tui::cellH + 0.5f)) * tui::cellH; };
+    return {side(padding.left), side(padding.top), side(padding.right), side(padding.bottom)};
+}
 
 } // namespace
 
@@ -855,12 +859,12 @@ ImVec2 TerminalSkin::navigationRailItemSize(float width, std::string_view) const
 
 // ---------------------------------------------------------------- containers and messages
 
-ImVec2 TerminalSkin::cardSize(float width, float padding, float height, float contentHeight) const {
+ImVec2 TerminalSkin::cardSize(float width, const Insets& padding, float height, float contentHeight) const {
     return widgets::cardSize(tui::itemWidth(width, tui::cols(40)), tuiCardPadding(padding),
                              height > 0.0f ? tui::rows(height) : 0.0f, contentHeight);
 }
 
-bool TerminalSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
+bool TerminalSkin::beginCard(const char* id, CardVariant variant, float width, const Insets& padding, float height,
                              std::optional<Color> color, float) const {
     const Scheme& s = widgets::scheme();
     const Color fill = color.value_or(variant == CardVariant::Filled     ? s.surfaceContainerHigh

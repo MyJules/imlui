@@ -559,7 +559,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         if (ImGui::GetIO().MouseClicked[0]) m_pointer.notePress(key);
         bool pressed = false;
         if ((keys & (pointerKeys | dragKeys)) != 0) {
-            if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) m_pointer.trackHover(n, key);
+            if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoveredChanged)) m_pointer.trackHover(n, key);
             pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
             if (clicks && focus::pending == key) focused.begin();

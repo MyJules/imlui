@@ -384,10 +384,10 @@ TEST_F(BoxTest, ColumnSidePaddingOverridesPadding) {
     EXPECT_FLOAT_EQ(lastSize("col").y, 104.0f);
 }
 
-// ------------------------------------------------------------ hovered / onHoverChanged
+// ------------------------------------------------------------ hovered / onHoveredChanged
 
 TEST_F(BoxTest, HoveredFollowsTheMouseOnTheElementsThatAsk) {
-    // `hovered = false` or an onHoverChanged handler asks for it; a card and the button inside are both hovered; a
+    // `hovered = false` or an onHoveredChanged handler asks for it; a card and the button inside are both hovered; a
     // bind() gets the write; leaving clears them, and each change calls the handler once.
     run(R"(
         s = state { cardHover = false }
@@ -395,7 +395,7 @@ TEST_F(BoxTest, HoveredFollowsTheMouseOnTheElementsThatAsk) {
         root = Column { spacing = 0,
             Last { id = "card", Card { width = 300, hovered = bind(s, "cardHover"),
                 Button { id = "btn", "Inside", hovered = false,
-                    onHoverChanged = function(self, h) changes[#changes + 1] = h end } } },
+                    onHoveredChanged = function(self, h) changes[#changes + 1] = h end } } },
             Probe { id = "below", w = 300, h = 200, intrinsic = true } })");
     renderWhileRequested("root");
     const ImVec2 card = lastMin("card");
@@ -417,7 +417,7 @@ TEST_F(BoxTest, AFunctionBindingHearsOfEachHoverChangeOnce) {
         changes = {}
         root = Column { spacing = 0,
             Last { id = "box", Button { "Inside", hovered = function() return false end,
-                onHoverChanged = function(self, h) changes[#changes + 1] = h end } },
+                onHoveredChanged = function(self, h) changes[#changes + 1] = h end } },
             Probe { id = "below", w = 300, h = 200, intrinsic = true } })");
     renderWhileRequested("root");
     const ImVec2 at = lastMin("box");

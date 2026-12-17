@@ -24,6 +24,9 @@
 // pixels, as ImGui truncates the view's size and the content's, and ImGui's "stabilizer" for a horizontal scrollbar
 // that toggles is kept off (see render()).
 //
+// The padding (Padding) is the window's: each axis's smaller side is its WindowPadding, and the rest of a side is
+// padded inside it (imlui.widgets.window_padding), so the scroll range reaches the padding at both ends.
+//
 // Pull to refresh (`onRefresh`): the view offers itself to touch as pullable (imlui.runtime.touch_scroll), so a finger
 // pulling it down past its top (the outermost such view of the drag's chain, once every view of it is at its top) pulls
 // the skin's refresh indicator down from its top edge, over the content (which doesn't move), half as far as the finger
@@ -73,7 +76,8 @@ export namespace imlui {
 /// A scrolling child region that stacks its children. It keeps its scroll position when it is rendered somewhere
 /// else. ListView extends it.
 ///
-/// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
+/// Props:   padding = 0, paddingLeft, paddingTop, paddingRight, paddingBottom (Padding), color = unset (transparent),
+///          rounding = unset (theme shape.medium), border = false,
 ///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollbars = unset (the
 ///          ApplicationWindow's), scrollable = true, zoomable = false, zoom = 1,
 ///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0, refreshing = false
@@ -82,14 +86,12 @@ export namespace imlui {
 ///          dp, written as it scrolls; onContentXChanged, onContentYChanged), refreshing (written true by a pull)
 /// Signals: onRefresh(self) (a touch pull past the threshold; its presence makes the view pullable)
 /// Methods: scrollTo(x, y) (dp; nil keeps that axis), scrollToTop(), scrollToBottom()
-class ScrollView : public Element {
+class ScrollView : public Element, public Padding {
 public:
     static void declare(TypeBuilder<ScrollView>& type);
 
     void render(Frame& frame) final;
 
-    [[nodiscard]] float padding() const; ///< dp inside the window
-    void setPadding(float padding);
     [[nodiscard]] std::optional<Color> color() const; ///< background; unset is transparent
     void setColor(std::optional<Color> color);
     [[nodiscard]] std::optional<float> rounding() const; ///< dp; unset uses the skin's
@@ -186,7 +188,6 @@ private:
     /// restored.
     void notifyScroll();
 
-    float m_padding = 0.0f;
     std::optional<Color> m_color;
     std::optional<float> m_rounding;
     bool m_border = false;
@@ -288,8 +289,7 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
              "somewhere else (after a `Responsive` switch, say).\n"
              "Natural size: fills the available width and the remaining height (raw `width`, `height`).");
     type.fillsWidth(); // an unset width fills
-    type.property("padding", &ScrollView::padding, &ScrollView::setPadding)
-        .doc("The inner padding (dp), 0 by default.")
+    paddingProps(type, "0")
         .property("color", &ScrollView::color, &ScrollView::setColor)
         .doc("The background, also the surface color the children draw on. Unset: transparent.")
         .property("rounding", &ScrollView::rounding, &ScrollView::setRounding)
@@ -356,12 +356,13 @@ void ScrollView::render(Frame& frame) {
     // In whole pixels (truncated, as ImGui's own ScaleAllSizes does): ImGui truncates the view's size and the
     // content's, so content exactly as tall as the view less its padding (a 56dp row with 12dp padding round 32dp of
     // content) fits at a fractional scale too (at 0.8: 44 >= 25 + 2 * 9, where a 9.6 padding wanted 44.2 and showed a
-    // vertical scrollbar).
-    const float pad = std::floor(frame.dp(m_padding));
+    // vertical scrollbar). Each axis's smaller side is the window's padding, the rest is padded inside it.
+    const Insets inset = insets(frame);
+    const Insets pad{std::floor(inset.left), std::floor(inset.top), std::floor(inset.right), std::floor(inset.bottom)};
     const float rounding = m_rounding ? frame.dp(*m_rounding) : skin().scrollViewRounding();
-    if (pad > 0) {
+    if (pad.any()) {
         cf |= ImGuiChildFlags_AlwaysUseWindowPadding;
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, widgets::windowPadding(pad));
     }
     // This render's: a handler that runs in it (the scroll's notification, the content's) may set another.
     const std::optional<Color> color = m_color;
@@ -416,7 +417,7 @@ void ScrollView::render(Frame& frame) {
     windows::note();
     ImGui::PopStyleVar();
     if (color) ImGui::PopStyleColor();
-    if (pad > 0) ImGui::PopStyleVar();
+    if (pad.any()) ImGui::PopStyleVar();
     // ImGui keeps a horizontal scrollbar that toggled 4 times in 8 frames on for good ("stabilized", against layouts
     // that feed back into it), and then counts every frame the content fits as a toggle, so it never leaves. Here it
     // toggles legitimately: for a frame after each zoom step (last frame's content measured against the new padding),
@@ -431,7 +432,10 @@ void ScrollView::render(Frame& frame) {
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         m_childWindow = window->ID;
         const ImVec2 now{ImGui::GetScrollX(), ImGui::GetScrollY()};
-        m_contentOrigin = {window->DC.CursorStartPos.x + now.x, window->DC.CursorStartPos.y + now.y};
+        // The content's (0, 0) is past the padding padded inside the window too (zoomBy keeps a point of it in place).
+        const ImVec2 outer = widgets::windowPadding(pad);
+        m_contentOrigin = {window->DC.CursorStartPos.x + now.x + pad.left - outer.x,
+                           window->DC.CursorStartPos.y + now.y + pad.top - outer.y};
         m_visible = window->InnerClipRect;
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
@@ -476,10 +480,12 @@ void ScrollView::render(Frame& frame) {
         const bool overscrolled = effect != Overscroll::None && (pulled.x != 0.0f || pulled.y != 0.0f);
         const draw::DrawMark mark = overscrolled ? draw::mark(0, true, nullptr) : draw::DrawMark{};
         if (color) widgets::pushSurface(*color);
+        widgets::beginWindowPadding(pad);
         {
             const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
             renderContent(frame);
         }
+        widgets::endWindowPadding(pad);
         if (color) widgets::popSurface();
         if (overscrolled)
             draw::transform(mark,
@@ -694,8 +700,6 @@ void ScrollView::dropScrollRequest() {
 void ScrollView::renderContent(Frame& frame) { frame.renderStack(m_spacing); }
 bool ScrollView::restoringScroll() const { return m_restoreFrames > 0; }
 
-float ScrollView::padding() const { return m_padding; }
-void ScrollView::setPadding(float padding) { m_padding = padding; }
 std::optional<Color> ScrollView::color() const { return m_color; }
 void ScrollView::setColor(std::optional<Color> color) { m_color = color; }
 std::optional<float> ScrollView::rounding() const { return m_rounding; }

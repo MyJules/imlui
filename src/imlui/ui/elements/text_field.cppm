@@ -19,7 +19,7 @@ export namespace imlui {
 
 /// A Material text field with a floating label (TextArea extends it, multi-line).
 ///
-/// Props:   text = "", label = "", leadingIcon = "", trailingIcon = "", supportingText = "",
+/// Props:   text = "", label = "", icon = "", trailingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), password = false, readOnly = false, error = false, required = false,
 ///          labelPosition = "top" ("side"), inputType = "text", capitalize = unset, autocorrect = unset (the
 ///          on-screen keyboard);
@@ -43,8 +43,8 @@ public:
     void setLabel(std::string label);
     [[nodiscard]] const std::string& placeholderText() const;
     void setPlaceholderText(std::string text);
-    [[nodiscard]] const std::string& leadingIcon() const;
-    void setLeadingIcon(std::string icon);
+    [[nodiscard]] const std::string& icon() const;
+    void setIcon(std::string icon);
     [[nodiscard]] const std::string& trailingIcon() const;
     void setTrailingIcon(std::string icon);
     [[nodiscard]] const std::string& supportingText() const;
@@ -90,7 +90,7 @@ private:
     bool m_scriptSet = false; ///< setText changed m_text since the last render: the field being edited reloads it
     std::string m_label;
     std::string m_placeholderText;
-    std::string m_leadingIcon;
+    std::string m_icon;
     std::string m_trailingIcon;
     std::string m_supportingText;
     FieldVariant m_variant = FieldVariant::Filled;
@@ -138,8 +138,8 @@ void TextField::declareShared(TypeBuilder<TextField>& type) {
         .doc("**Two-way.** The content.")
         .property("label", &TextField::label, &TextField::setLabel)
         .doc("The floating label.")
-        .property("leadingIcon", &TextField::leadingIcon, &TextField::setLeadingIcon)
-        .doc("A leading icon's name; `\"\"` for none.")
+        .property("icon", &TextField::icon, &TextField::setIcon)
+        .doc("The icon's name, at the start of the field; `\"\"` for none.")
         .property("trailingIcon", &TextField::trailingIcon, &TextField::setTrailingIcon)
         .doc("A trailing icon's name, clickable (`onTrailingClicked`); `\"\"` for none.")
         .property("supportingText", &TextField::supportingText, &TextField::setSupportingText)
@@ -183,7 +183,7 @@ void TextField::render(Frame& frame) {
     TextFieldOptions o;
     o.label = m_label;
     o.placeholder = m_placeholderText;
-    o.leadingIcon = appIcon(m_leadingIcon);
+    o.leadingIcon = appIcon(m_icon);
     o.trailingIcon = appIcon(m_trailingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
@@ -232,8 +232,8 @@ const std::string& TextField::label() const { return m_label; }
 void TextField::setLabel(std::string label) { m_label = std::move(label); }
 const std::string& TextField::placeholderText() const { return m_placeholderText; }
 void TextField::setPlaceholderText(std::string text) { m_placeholderText = std::move(text); }
-const std::string& TextField::leadingIcon() const { return m_leadingIcon; }
-void TextField::setLeadingIcon(std::string icon) { m_leadingIcon = std::move(icon); }
+const std::string& TextField::icon() const { return m_icon; }
+void TextField::setIcon(std::string icon) { m_icon = std::move(icon); }
 const std::string& TextField::trailingIcon() const { return m_trailingIcon; }
 void TextField::setTrailingIcon(std::string icon) { m_trailingIcon = std::move(icon); }
 const std::string& TextField::supportingText() const { return m_supportingText; }

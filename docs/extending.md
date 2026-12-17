@@ -304,6 +304,10 @@ type.rawProperty<double>("size")                                // type from Lua
 - A raw property is **declaration only**: no getter, no setter, never synced, reset or written back, no change
   signal, nothing in `TypeInfo::properties()` (it's in `rawProperties()`). The element keeps reading it however it
   did, and runtime behavior doesn't change.
+- **Declare every prop your element reads from its table** (but the [common props](elements.md#common-props)): a dev
+  build checks a constructor's table against the type's members and reports any other key as a prop the type doesn't
+  take (`Gauge has no prop 'knob'`, [in the log](lua-api.md#elementname---constructor)). A prop you read but didn't
+  declare works the same, but scripts that give it get that warning.
 - Its type is `luaTypeOf<V>` (`rawProperty<V>(name)`, any `LuaConvert` type) or the LuaLS expression you give
   (`rawProperty(name, luaType)`), for values no C++ type describes. Type an element prop `Element` (a component's
   result is an `Element`, so `Menu` would flag `menu = FileMenu {}`), and add `|false` when `false` turns it off.
@@ -334,9 +338,11 @@ A signal has one handler slot (`onPeak = fn`) and any number of **listeners**, w
 [`connect(obj, "onPeak", fn)`](lua-api.md#connecttarget-signal-fn---disconnect). `emit` and `notify` call the slot
 first, then the listeners in connect order, with the same arguments. `connect` takes only the declared signals and
 the `on<Name>Changed` signals of declared properties (a typo raises `Gauge has no signal 'onPaek'`): an undeclared
-name you `emit` still reaches the slot, but can't be connected. This holds for every type, the built-ins too
-(`Button`'s `onClicked`, `Slider`'s `onValueChanged`): all of them emit through `ScriptObject`. Listeners live in
-the Lua state: there is no C++ `connect` (yet); C++ that wants to observe an object calls into it directly.
+name you `emit` still reaches the slot, but can't be connected, and a dev build warns about its handler in a
+constructor's table (`Gauge has no prop 'onPaek'`), as about any prop the type doesn't take. This holds for every
+type, the built-ins too (`Button`'s `onClicked`, `Slider`'s `onValueChanged`): all of them emit through
+`ScriptObject`. Listeners live in the Lua state: there is no C++ `connect` (yet); C++ that wants to observe an object
+calls into it directly.
 
 ### Methods
 
@@ -488,7 +494,8 @@ std::optional<ImVec2> Badge::intrinsicSize(const imlui::Frame& frame, float) {
 
 A container whose size follows from its children's composes its intrinsic size from theirs, like the built-in
 stacks: `Column` (its stack, padding and `width`), `Row` (the same plan its render uses: widths side by side, fills
-sharing the rest, the tallest height), `Card` (its stack plus padding; a fixed `height`), `Section` (header and,
+sharing the rest, the tallest height, and the padding around them), `Box` (its tallest child with its margins, and
+its padding), `Card` (its stack plus padding; a fixed `height`), `Section` (header and,
 expanded, the stack), `TopAppBar` and `NavigationBar` (their fixed heights). `frame.stackSize(maxWidth)` composes a
 `renderStack()` (the children's intrinsic sizes, `spacing`, `align` and ImGui's whole-pixel lines). As soon as one
 visual child has no intrinsic size (a custom element without one, a `ScrollView`), return `std::nullopt`: the
@@ -520,8 +527,8 @@ One class can be registered under several names. Each name is its own type to Lu
 instance belongs to the name it was created for.
 
 ```cpp
-types.registerType<Section>("Section");
-types.registerType<Section>("Expander");
+types.registerType<Gauge>("Gauge");
+types.registerType<Gauge>("Meter");
 ```
 
 ### Subclasses: `extends<Base>()`
@@ -694,7 +701,7 @@ Scripts see a global userdata:
 
 | Lua | C++ |
 |---|---|
-| `backend.load` | the `load` getter |
+| `backend.load` | the `load` getter. An unknown name raises `backend has no property or method 'x'` (an `on*` name reads its handler, or `nil`). |
 | `backend.paused = true` | the `paused` setter (when the value changed). A read-only property raises `backend.time is read-only`, an unknown name `... has no property 'x'`. `backend.paused = nil` resets the property to its default (its value at registration, or the declared `defaultValue`). |
 | `backend:tick()` | the `tick` method |
 | `backend.onTick = function(n) ... end` | stores a handler for `emit("onTick", n)`. Any `on*` name accepts a function or `nil`. |
@@ -705,11 +712,11 @@ Singleton handlers get no `self` (the singleton is a global anyway). `notify` on
 anything back (Lua always reads it through the getter), but it does call the `on<Name>Changed` handler and
 request a frame, so bindings that read it show the new value.
 
-To bind a widget two-way to a singleton property, use `bind(getter, setter)`:
+To bind a widget two-way to a singleton property, use `bind(backend, "paused")` (or `bind(getter, setter)`), and
+`watch(backend, "paused", fn)` calls `fn(new, old, key)` on each change (a listener of `onPausedChanged`):
 
 ```lua
-Switch { text = "Paused", checked = bind(function() return backend.paused end,
-                                         function(v) backend.paused = v end) }
+Switch { text = "Paused", checked = bind(backend, "paused") }
 ```
 
 **Work a singleton started outlives the script that started it.** A singleton doesn't die on a
@@ -818,9 +825,8 @@ type.property("series", &Plot::series, &Plot::setSeries); // const Series& serie
 Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }, quality = "low" } }
 ```
 
-- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
-  the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
-  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
+- `EnumNames<E>::values` lists `{value, "name"}` pairs, one name per value (a value named twice doesn't compile). An
+  optional `name` makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
   ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
   hover text there.
 - The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`imlui::ButtonVariant`
@@ -1420,7 +1426,7 @@ members in declaration order, so they can be committed and diffed), and the edit
 | File | What |
 |---|---|
 | `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element<Self>` (the common props; `Element` alone is any element), `ElementProps<Self>` (what every constructor takes: the common props and the children; `Self`, the element's class, is the `self` of their bindings and handlers), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
-| `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps<Gauge>` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element<Gauge>` (the element table: properties, handlers, methods; `<Gauge>` types the `self` of the common props' bindings and handlers, so `onHoverChanged = function(self) self.value = 0 end` gets `self: Gauge`), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
+| `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps<Gauge>` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element<Gauge>` (the element table: properties, handlers, methods; `<Gauge>` types the `self` of the common props' bindings and handlers, so `onHoveredChanged = function(self) self.value = 0 end` gets `self: Gauge`), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
 | `skin_tokens.lua` | Generated from the linked skins' token schemas (`tokenSchemas()`, see [Tokens](theming.md#tokens)): more `ThemeTokens` fields, one per token a skin declares, typed by its kind (`Color` for a color) and documented with its skin, range or choices and doc, so a theme's and a design's `tokens` complete `neutralStroke1` or `hoverOpacity` too. The language server merges them with the shared tokens' class in `imlui.lua`. |
 | `plugin.lua` | A LuaLS plugin that declares the app-level element ids of the scripts (**Element ids** below). Hand-written, shipped as `imlui:/definitions/plugin.lua` (`src/resources/definitions/plugin.lua`) and copied as it is. Not loaded at run time. |
 
@@ -2233,7 +2239,10 @@ theme { design = "square" }
 - **Override a draw function together with its size function** (`button` + `buttonSize`, `checkbox` +
   `checkboxSize`, ...). Layouts place a control by its size before it draws ([intrinsic sizes](#intrinsic-sizes)),
   so the two must agree; have the draw function call the size function, as above. Containers come as begin/end pairs
-  (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both.
+  (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both. A card's `padding`
+  is an `Insets` (dp, a side each, the Card element's `padding` and `paddingLeft`, ...): a card drawn on
+  `widgets::beginCard` pads each side by it (`widgets::window_padding` where the two sides of an axis differ), and its
+  `cardSize` adds the top and bottom ones.
 - **The parameters are the same for every skin**: the vocabulary types (`ButtonVariant`, `TextFieldOptions`, ..., module
   `imlui.controls`, namespace `imlui`: they belong to no skin) and the same meaning (a width of 0 is the natural size,
   -1 fills: resolve it with `layout::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call

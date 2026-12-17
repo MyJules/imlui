@@ -340,35 +340,29 @@ TEST_F(TitleBarTest, PropsSizeTheBar) {
 
 // ------------------------------------------------------------------ Lua and the prop
 
-// The window functions ask the host for their actions; windowMaximized() and windowFocused() read the state the host
-// set when the frame began.
-TEST_F(TitleBarTest, LuaWindowFunctions) {
-    run("minimizeWindow(); maximizeWindow(); restoreWindow(); toggleMaximizeWindow(); closeWindow()");
+// The `window` object asks the host for its actions; `maximized`, `fullscreen` and `focused` read the state the host
+// set when the frame began, once the host took the requests.
+TEST_F(TitleBarTest, WindowObjectAsksTheHost) {
+    run("window:minimize(); window.maximized = true; window:restore(); window:close()");
     EXPECT_EQ(m_actions, (std::vector{WindowAction::Minimize, WindowAction::Maximize, WindowAction::Restore,
-                                    WindowAction::ToggleMaximize, WindowAction::Close}));
-    check("windowMaximized() == false and windowFocused() == true");
-    setWindowState({.maximized = true, .focused = false, .titleBar = false});
-    check("ui.windowMaximized() == true and ui.windowFocused() == false");
+                                    WindowAction::Close}));
+    run("window.fullscreen = true; window.fullscreen = false");
+    EXPECT_EQ(m_actions.size(), 6u);
+    EXPECT_EQ(m_actions[4], WindowAction::EnterFullscreen);
+    EXPECT_EQ(m_actions[5], WindowAction::ExitFullscreen);
+    (void)takeWindowRequests();
+    check("window.maximized == false and window.focused == true and window.fullscreen == false");
+    setWindowState({.maximized = true, .fullscreen = true, .focused = false, .titleBar = false});
+    check("ui.window.maximized == true and ui.window.focused == false and ui.window.fullscreen == true");
     // A binding that reads it follows it frame by frame.
-    run(R"(root = Column { Text { text = function() seen = windowMaximized() and "max" or "normal"; return seen end } })");
+    run(R"(root = Column {
+        Text { text = function() seen = window.maximized and "max" or "normal"; return seen end } })");
     frames();
     check("seen == 'max'");
     setWindowState({});
     frames();
     check("seen == 'normal'");
-    EXPECT_EQ(windowActionName(WindowAction::ToggleMaximize), "toggleMaximize");
-}
-
-// Fullscreen: setFullscreen(on) and toggleFullscreen() ask the host; windowFullscreen() reads the frame's state.
-TEST_F(TitleBarTest, LuaFullscreenFunctions) {
-    run("setFullscreen(true); setFullscreen(false); toggleFullscreen(); ui.toggleFullscreen()");
-    EXPECT_EQ(m_actions, (std::vector{WindowAction::EnterFullscreen, WindowAction::ExitFullscreen,
-                                    WindowAction::ToggleFullscreen, WindowAction::ToggleFullscreen}));
-    check("windowFullscreen() == false");
-    setWindowState({.fullscreen = true});
-    check("ui.windowFullscreen() == true");
-    setWindowState({});
-    EXPECT_EQ(windowActionName(WindowAction::ToggleFullscreen), "toggleFullscreen");
+    EXPECT_EQ(windowActionName(WindowAction::EnterFullscreen), "enterFullscreen");
 }
 
 // ApplicationWindow declares `titleBar` (raw, read by the engine before the window opens) and TitleBar its props.

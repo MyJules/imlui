@@ -203,7 +203,7 @@ TEST_F(ExampleSkinTest, OverriddenControlsDrawWhatTheyMeasure) {
         expectSameSize(line, lineDrawn);
         // A card: Material's child window, painted flat, its begin and end balanced.
         inFrame([](const Skin& s) {
-            s.beginCard("card", CardVariant::Elevated, 200, 8, 0, std::nullopt, -1);
+            s.beginCard("card", CardVariant::Elevated, 200, Insets::all(8), 0, std::nullopt, -1);
             ImGui::TextUnformatted("inside");
             s.endCard();
             return true;

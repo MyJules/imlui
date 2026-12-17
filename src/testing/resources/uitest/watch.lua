@@ -69,7 +69,8 @@ if root ~= nil then
 end
 
 -- The display size the headless runner uses (--size), as the window's size in dp. (A terminal keeps its own.)
-ui.setWindowSize(session.width, session.height)
+ui.window.width = session.width
+ui.window.height = session.height
 
 local uitest
 if failure == nil then

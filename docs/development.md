@@ -231,8 +231,8 @@ conventions they share, and new built-ins follow them:
    "Positional strings" table, and the "Non-visual elements" list must match the non-visual flag. The other way
    round, every prop a `| Prop |` table of a type's section lists must be one the type registers (the common props
    and the Lua-side containers' props aside).
-3. **Register it** in `registerBuiltinTypes` (`builtin.cppm`) under its family comment, aliases on the next line
-   (`registerType<Section>("Section")`, then `("Expander")`: Lua sees separate types).
+3. **Register it** in `registerBuiltinTypes` (`builtin.cppm`) under its family comment, an alias on the next line
+   (`registerType<Gauge>("Gauge")`, then `("Meter")`: Lua sees separate types).
 4. **Two-way props**: set the member, `notify("prop")`, then `emit(...)`. `notify` writes the value back and emits
    `on<Prop>Changed`; don't also `emit` a declared signal of that same name (`onTextChanged` for `text`), or the
    handler runs twice.
@@ -261,7 +261,7 @@ conventions they share, and new built-ins follow them:
 
 `imlui.native` is the C++ library behind the Lua API. It lives in `imlui.lua.native`
 (`luaui::registerNative(lua::State*, NativeHooks*)`, `src/imlui/lua/native.cppm`), which `Engine` calls when it
-creates the Lua state. App actions (`quit`, `reload`, `setTitle`) go through `NativeHooks` callbacks, so the module
+creates the Lua state. App actions (`quit`, `reload`, the zoom and the window size) go through `NativeHooks` callbacks, so the module
 doesn't depend on `Engine`.
 
 1. Add an entry `{"name", [](lua::State* state) -> int { ...; return nResults; }}` to the function table. Use
@@ -439,7 +439,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.no_tick.opengl`,
-`smoke.maximized`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
+`smoke.maximized`, `smoke.persist`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
@@ -724,6 +724,13 @@ slow to build in, so the build goes to the Linux file system. In a native checko
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a load that
   fails puts back the title, zoom, window size, culling, date locale and theme it set.
+- `saved_state_test.cpp` covers `savedState`: the defaults without a file, a hand-written file, values of another
+  type, keys the defaults lack, a malformed file set aside, the save after the delay on the simulated clock, quit,
+  the background and a hot reload (fresh or not), nothing written without a change, a failed write tried again, and
+  the literals it writes read back. `window_memory_test.cpp` covers `ApplicationWindow { persist }`'s file and saves
+  (`imlui.app.window_memory`): which saved sizes make sense, the zoom clamped, a save only after the window settled or
+  at quit, none without a change. The Engine's part (the saved size applied before the window shows, the file left
+  alone when nothing changed) is `smoke.persist` (label `gl`).
 - `renderer_info_test.cpp` covers `native.renderer()` / `renderer()` over a `NativeHooks::renderer` that stands in
   for the window: desktop OpenGL, OpenGL ES after Vulkan fell back, SDL_GPU by its driver's name (also one imlui has no
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
@@ -1144,11 +1151,12 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `listModel.listeningStates`,
-`saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
+`saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
 `watchKeys`, `stores`, `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`,
-`ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
+`ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates`, `uiStateKeys` and
+`reportedProps`.
 
 **The overlay.** In a dev build (`EngineConfig::memoryDiagnostics`, which `defaultConfig()` turns on when the library's
 files are a dev variant, `IMLUI_DEV_PATHS=ON`, never in an installed or shipped build), **Ctrl+Shift+M** toggles the
@@ -1628,7 +1636,7 @@ pass, `embedded` among them: without it, the library's files come from the sourc
 
 | Member | What |
 |---|---|
-| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon fonts (Material Icons, Fluent UI System Icons) through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`); the harness sets the default theme back when it goes (see the isolation notes below). |
+| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon fonts (Material Icons, Fluent UI System Icons) through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. `checkProps` (on with `fullDebug`) warns about the props an element's type doesn't take, as a dev build does, and `firstWarning` says which of the warnings to log. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`); the harness sets the default theme back when it goes (see the isolation notes below). |
 | `registerType<T>(name)`, `renderer()`, `types()` | Register element types before the Lua state starts; the renderer (window title) and the registry. |
 | `resources()`, `loadedResources()` | The harness's `Resources`: mount more (`app:/` on a `test::TempDir`) before the state starts. The names the Lua state read or loaded. |
 | `images()` | The harness's `ImageCache`, which `Image` elements draw from (decoding from `resources()`). Its textures stay `WantCreate`: there is no backend. `renderFrame` ends with its `collect()`, like the Engine, so the byte budget applies. Without a backend the pixels stay in the texture (they're freed only once a texture's status is `OK`; a test that pretends an upload sets it). It decodes synchronously unless a test calls `setAsync(true)`; then `waitForPending()` waits for the background decodes and takes their results (they also post a frame request, one for the results the main thread takes together: `clearPosted()` afterwards). Test images live in `tests/data/` (`IMLUI_TEST_DATA_DIR`): mount `app:/` on it, or copy one into a `TempDir` with `write`. |

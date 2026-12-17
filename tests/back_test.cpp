@@ -183,7 +183,7 @@ TEST_F(BackTest, OnBackHandlersRunNewestFirstUntilOneHandlesIt) {
     EXPECT_EQ(minimizes(), 0); // a desktop: nothing by default
 }
 
-// Unhandled on Android: the app goes to the background (minimizeWindow), as Android's root activity does. A handler
+// Unhandled on Android: the app goes to the background (window:minimize()), as Android's root activity does. A handler
 // that returns true keeps it; one that raises is reported and passes it on.
 TEST_F(BackTest, UnhandledOnAndroidMinimizes) {
     run(R"(

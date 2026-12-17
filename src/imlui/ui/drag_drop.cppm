@@ -1,6 +1,6 @@
 // The common drag and drop props of an element: `dragValue` (with `dragPreview`, `dragging`, `onDraggingChanged`) makes
-// it draggable inside the app, `onDropped` (with `onDragOver`, `dropHovered`, `onDropHoverChanged`) a place to drop on,
-// for those drags and for the files and text another program drags over the window (imlui.input.drop_input).
+// it draggable inside the app, `onDropped` (with `onDragOver`, `dropHovered`, `onDropHoveredChanged`) a place to drop
+// on, for those drags and for the files and text another program drags over the window (imlui.input.drop_input).
 //
 // The Renderer keeps one DragDrop. Elements that hold neither `dragValue` nor `onDropped` never reach it (VisualKeys);
 // those that do call track() right after their group ends, so "the last item" below is that group.
@@ -228,9 +228,9 @@ void DragDrop::track(const Node& n, std::uint64_t key, bool held) {
         m_now.on && !m_now.taken && !widgets::itemDisabled() && widgets::inertDepth() == 0 && overItem() && accepts(n);
     if (over) m_now.taken = true;
     const bool hovered = over && !m_now.dropped;
-    if ((n.has(luaui::keys::dropHovered) || n.has(luaui::keys::onDropHoverChanged)) &&
+    if ((n.has(luaui::keys::dropHovered) || n.has(luaui::keys::onDropHoveredChanged)) &&
         m_hovered.write(n, luaui::keys::dropHovered, "dropHovered", key, hovered)) {
-        n.emit("onDropHoverChanged", {luaui::Value{hovered}});
+        n.emit("onDropHoveredChanged", {luaui::Value{hovered}});
         requestFrame();
     }
     if (!over || !m_now.dropped) return;

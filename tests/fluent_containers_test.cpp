@@ -166,7 +166,7 @@ TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
                         card.y)
             << variant;
     ImVec2 sized{};
-    inFrame([&] { sized = fluentSkin().cardSize(200.0f, 16.0f, 0.0f, 40.0f); });
+    inFrame([&] { sized = fluentSkin().cardSize(200.0f, Insets::all(16.0f), 0.0f, 40.0f); });
     EXPECT_FLOAT_EQ(sized.x, card.x);
     EXPECT_FLOAT_EQ(sized.y, card.y);
 
@@ -543,7 +543,7 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
             Plot { values = { 1, 4, 2, 0/0, 3 }, title = "Lines", width = 300 },
             Plot { values = { 1, 4, 2 }, kind = "bars", width = 300 },
             Table { columns = { "A", "B" }, rows = { { 1, 2 }, { 3, 4 } }, currentRow = 1 },
-            Table { columns = { "A" }, rows = { { "x" } }, outlined = false } })");
+            Table { columns = { "A" }, rows = { { "x" } }, border = false } })");
     m_h.renderFrames("root", 3);
     for (float y = 0.0f; y < 600.0f; y += 40.0f) {
         run(std::format("ui.native.injectMouse(150, {})", y));
@@ -561,7 +561,7 @@ TEST_F(FluentContainersTest, TopAppBarCentersTheNavigationIcon) {
         navigations = 0
         a = Spot {}
         root = Column { spacing = 0, a, TopAppBar { title = "T", navigationIcon = "menu", width = 300,
-                                                    onNavigation = function() navigations = navigations + 1 end } })");
+                                                    onNavigationClicked = function() navigations = navigations + 1 end } })");
     m_h.renderFrames("root", 2);
     ImVec2 size;
     inFrame([&] { size = fluentSkin().iconButtonSize(); });

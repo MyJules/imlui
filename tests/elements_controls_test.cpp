@@ -85,13 +85,13 @@ TEST_F(ControlsTest, ButtonReportsAnUnknownVariant) {
 TEST_F(ControlsTest, ButtonOpensItsMenuOnClick) {
     run(R"(
         s = state { picked = 0 }
-        root = Button { "More", menu = Menu { MenuItem { "One", onTriggered = function() s.picked = 1 end } } })");
+        root = Button { "More", menu = Menu { MenuItem { "One", onClicked = function() s.picked = 1 end } } })");
     click(20, 20);
     run("assert(s.picked == 0)");
     // The menu opened below the button (8..48): its first item is just under it.
     m_h.renderFrames("root", 10); // the popup settles
     click(40, 76);
-    run("assert(s.picked == 1, 'the menu item was not triggered')");
+    run("assert(s.picked == 1, 'the menu item was not clicked')");
     expectNoErrors();
 }
 
@@ -101,11 +101,11 @@ TEST_F(ControlsTest, AMenusEnabledAndVisibleApplyToItsPopup) {
     for (const std::string props : {"enabled = false", "visible = false"}) {
         SCOPED_TRACE(props);
         run("s = state { picked = 0 } root = Button { 'More', menu = Menu { " + props +
-            ", MenuItem { 'One', onTriggered = function() s.picked = 1 end } } }");
+            ", MenuItem { 'One', onClicked = function() s.picked = 1 end } } }");
         click(20, 20);
         m_h.renderFrames("root", 10);
         click(40, 76);
-        run("assert(s.picked == 0, 'the menu item was triggered')");
+        run("assert(s.picked == 0, 'the menu item was clicked')");
     }
     expectNoErrors();
 }
@@ -205,10 +205,10 @@ TEST_F(ControlsTest, SwitchTogglesThroughBindAndKeepsIcons) {
                         onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     Switch* sw = m_h.instance<Switch>("root");
     ASSERT_NE(sw, nullptr);
-    EXPECT_TRUE(sw->icons());
+    EXPECT_TRUE(sw->showIcons());
     EXPECT_TRUE(sw->checked());
-    run("root.icons = false");
-    EXPECT_FALSE(m_h.instance<Switch>("root")->icons());
+    run("root.showIcons = false");
+    EXPECT_FALSE(m_h.instance<Switch>("root")->showIcons());
 
     click(30, 28);
     run("assert(s.on == false); assert(s.toggled[1] == false)");
@@ -241,56 +241,58 @@ TEST_F(ControlsTest, RadioButtonChecksItselfAndUnchecksItsGroupPeersThroughBind)
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, RadioGroupWritesTheOneBasedIndexBackAndEmitsOnCurrentIndexChanged) {
+TEST_F(ControlsTest, RadioGroupWritesTheValueBackAndEmitsOnValueChanged) {
     run(R"(
-        s = state { index = 1, activated = {} }
-        root = RadioGroup { model = { "Small", "Medium", "Large" }, currentIndex = bind(s, "index"),
-                            onCurrentIndexChanged = function(self, i)
-                                s.activated[#s.activated + 1] = { i = i, text = self.model[i], at = s.index }
+        s = state { size = 1, activated = {} }
+        root = RadioGroup { options = { { "Small", value = 1 }, { "Medium", value = 2 }, { "Large", value = 3 } },
+                            value = bind(s, "size"),
+                            onValueChanged = function(self, v)
+                                s.activated[#s.activated + 1] = { v = v, at = s.size }
                             end })");
     RadioGroup* g = m_h.instance<RadioGroup>("root");
     ASSERT_NE(g, nullptr);
-    EXPECT_EQ(g->model().size(), 3u);
+    EXPECT_EQ(g->options().size(), 3u);
     EXPECT_EQ(g->orientation(), Orientation::Vertical);
-    EXPECT_DOUBLE_EQ(g->currentIndex(), 1.0);
+    EXPECT_EQ(g->value(), ChoiceValue{std::int64_t{1}});
 
     // Rows are 40 px high with no spacing between them: the third one is centered at y = 8 + 80 + 20.
     click(28, 108);
     run(R"(
-        assert(s.index == 3, tostring(s.index))
+        assert(s.size == 3 and math.type(s.size) == "integer", tostring(s.size))
         local a = s.activated[1]
-        assert(a.i == 3 and math.type(a.i) == "integer", tostring(a.i))
-        assert(a.text == "Large"); assert(a.at == 3))");
-    // The current item doesn't activate again.
+        assert(a.v == 3 and math.type(a.v) == "integer", tostring(a.v))
+        assert(a.at == 3))");
+    // The selected option doesn't activate again.
     click(28, 108);
     run("assert(#s.activated == 1)");
-    run("root.currentIndex = nil");
-    EXPECT_DOUBLE_EQ(m_h.instance<RadioGroup>("root")->currentIndex(), 1.0);
+    run("root.value = nil");
+    EXPECT_FALSE(m_h.instance<RadioGroup>("root")->value().has_value());
     expectNoErrors();
 }
 
-// The model isn't copied every frame any more: an onCurrentIndexChanged handler that replaces it is called once, and
-// the group shows the new model from the next frame.
-TEST_F(ControlsTest, RadioGroupHandlerMayReplaceTheModel) {
+// An onValueChanged handler that replaces the options is called once, and the group shows the new options from the
+// next frame.
+TEST_F(ControlsTest, RadioGroupHandlerMayReplaceTheOptions) {
     run(R"(
         got = nil
-        root = RadioGroup { model = { "Small", "Medium", "Large" },
-                            onCurrentIndexChanged = function(self, i) got = self.model[i]; self.model = { "Only" } end })");
+        root = RadioGroup { options = { "Small", "Medium", "Large" },
+                            onValueChanged = function(self, v) got = v; self.options = { "Only" } end })");
     m_h.renderFrame("root");
     click(28, 108);
     run(R"(assert(got == "Large", tostring(got)))");
     m_h.renderFrame("root");
-    EXPECT_EQ(m_h.instance<RadioGroup>("root")->model(), std::vector<std::string>{"Only"});
+    ASSERT_EQ(m_h.instance<RadioGroup>("root")->options().size(), 1u);
+    EXPECT_EQ(m_h.instance<RadioGroup>("root")->options()[0].text, "Only");
     expectNoErrors();
 }
 
 TEST_F(ControlsTest, RadioGroupLaysOutHorizontally) {
     run(R"(
-        s = state { index = 1 }
-        root = RadioGroup { model = { "A", "B" }, orientation = "horizontal", currentIndex = bind(s, "index") })");
+        s = state { v = "A" }
+        root = RadioGroup { options = { "A", "B" }, orientation = "horizontal", value = bind(s, "v") })");
     EXPECT_EQ(m_h.instance<RadioGroup>("root")->orientation(), Orientation::Horizontal);
     click(28, 108); // below a horizontal group: nothing
-    run("assert(s.index == 1)");
+    run("assert(s.v == 'A')");
     expectNoErrors();
 }
 
@@ -382,38 +384,28 @@ TEST_F(ControlsTest, DismissibleChipEmitsOnDismissed) {
     expectNoErrors();
 }
 
-TEST_F(ControlsTest, SegmentedButtonWritesTheOneBasedIndexBackAndEmitsOnCurrentIndexChanged) {
+TEST_F(ControlsTest, SegmentedButtonWritesTheValueBackAndEmitsOnValueChanged) {
     run(R"(
-        s = state { index = 1, activated = {} }
-        root = SegmentedButton { model = { "Day", "Week" }, icons = { "today", "date_range" }, width = 400,
-                                 currentIndex = bind(s, "index"),
-                                 onCurrentIndexChanged = function(self, i)
-                                     s.activated[#s.activated + 1] = { i = i, text = self.model[i], at = s.index }
+        s = state { period = "day", activated = {} }
+        root = SegmentedButton { options = { { "Day", value = "day", icon = "today" },
+                                             { "Week", value = "week", icon = "date_range" } },
+                                 width = 400, value = bind(s, "period"),
+                                 onValueChanged = function(self, v)
+                                     s.activated[#s.activated + 1] = { v = v, at = s.period }
                                  end })");
     SegmentedButton* sb = m_h.instance<SegmentedButton>("root");
     ASSERT_NE(sb, nullptr);
-    EXPECT_EQ(sb->model().size(), 2u);
-    EXPECT_EQ(sb->icons().size(), 2u);
-    EXPECT_DOUBLE_EQ(sb->currentIndex(), 1.0);
+    ASSERT_EQ(sb->options().size(), 2u);
+    EXPECT_EQ(sb->options()[1].icon, "date_range");
+    EXPECT_EQ(sb->value(), ChoiceValue{std::string{"day"}});
 
     click(308, 28); // the second 200 px segment
     run(R"(
-        assert(s.index == 2, tostring(s.index))
+        assert(s.period == "week", tostring(s.period))
         local a = s.activated[1]
-        assert(a.i == 2 and math.type(a.i) == "integer"); assert(a.text == "Week"); assert(a.at == 2))");
+        assert(a.v == "week"); assert(a.at == "week"))");
     click(308, 28);
-    run("assert(#s.activated == 1, 'the current segment does not activate again')");
-    expectNoErrors();
-}
-
-// currentIndex is a Lua number: NaN, infinities and values past the int range select nothing (or the last) and
-// don't overflow.
-TEST_F(ControlsTest, IndexControlsTakeAnyNumberAsCurrentIndex) {
-    for (const char* index : {"0/0", "math.huge", "-math.huge", "1e300", "-1e300", "math.mininteger", "0"}) {
-        run(std::string{"root = Column { SegmentedButton { model = { 'a', 'b' }, currentIndex = "} + index +
-            " }, RadioGroup { model = { 'a', 'b' }, currentIndex = " + index + " } }");
-        m_h.renderFrames("root", 2);
-    }
+    run("assert(#s.activated == 1, 'the selected segment does not activate again')");
     expectNoErrors();
 }
 

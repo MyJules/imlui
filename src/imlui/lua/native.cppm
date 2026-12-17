@@ -1,6 +1,6 @@
 // The `imlui.native` Lua library: theme, colors, time, text metrics, window size classes, logging, memory stats
-// (tooling), the renderer in use and app control (quit / reload / title / window size, through NativeHooks; the window's caption actions and
-// state, through imlui.ui.window_controls).
+// (tooling), the renderer in use and app control (quit / reload, through NativeHooks). The window's size, zoom and
+// state are the `window` object's (imlui.lua.window_object), which takes NativeHooks' zoom and window-size hooks.
 export module imlui.lua.native;
 
 import std;
@@ -69,11 +69,13 @@ export namespace imlui::luaui {
 /// except the zoom hooks, which fall back to imlui.theme.dpi directly.
 struct NativeHooks {
     std::function<void()> quit, reload;
-    std::function<void(const std::string&)> setTitle;
-    std::function<float()> zoom;        ///< current or pending zoom
+    std::function<float()> zoom;        ///< current or pending zoom (the `window` object's, imlui.lua.window_object)
     std::function<void(float)> setZoom; ///< schedules a zoom change for the next frame
-    /// Resizes the native window to w x h dp (times the monitor content scale, not the zoom).
-    std::function<void(int, int)> setWindowSize;
+    /// Resizes the native window to w x h dp, the layout's (pixels / dpiScale(), at the zoom it will have), after the
+    /// current frame. 0: that one stays as it is.
+    std::function<void(float, float)> setWindowSize;
+    /// The size setWindowSize asked for that the host hasn't applied yet, in its dp (0: not asked for); nullopt: none.
+    std::function<std::optional<std::pair<float, float>>()> pendingWindowSize;
     /// native.injectLifecycle(event, seconds): simulates the OS's lifecycle event named `event` ("background",
     /// "foreground", "lowMemory", "terminating") after `seconds` (0: as soon as the current Lua call is over), for UI
     /// tests and tools. `state` is the calling thread. False for a name it doesn't know.
@@ -87,6 +89,12 @@ struct NativeHooks {
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
+    /// Whether the DSL warns about the props an element's type doesn't take (imlui.types.prop_check): in a dev build
+    /// (with fullDebug) and in a UI test run. `imlui.native` passes it on as `checkProps`.
+    bool checkProps = false;
+    /// Whether `warning` (checkProps') is to be logged: a UI test run's states load the same scripts again and again,
+    /// and say each once (the DSL keeps its own list, per state). Empty: always.
+    std::function<bool(std::string_view warning)> firstWarning;
     /// The program's arguments for scripts (EngineConfig::scriptArguments): `imlui.native` passes them on as `args`.
     std::vector<std::string> args;
     /// What the app is shown in (the backend's name: "gui", "tui"); `imlui.native` passes it on as `backend`.
@@ -140,14 +148,6 @@ std::pair<ShortcutInput, KeyLabelOptions> keyLabelArguments(lua::State* state, s
     const auto input = tryParseShortcut(text);
     if (!input) lua::error(state, std::format("{}: '{}': {}", fn, text, input.error()));
     return {*input, currentKeyLabelOptions(inCharacters(state))};
-}
-
-/// Main viewport size in dp (pixels / dpiScale()): last frame's size, or the display size before the first frame.
-ImVec2 windowSizeDp() {
-    ImVec2 px = ImGui::GetIO().DisplaySize;
-    if (const ImGuiViewport* vp = ImGui::GetMainViewport(); vp && vp->Size.x > 0.0f) px = vp->Size;
-    const float scale = dpiScale();
-    return {px.x / scale, px.y / scale};
 }
 
 /// Case-insensitive ASCII comparison.
@@ -790,35 +790,6 @@ constexpr NativeFn nativeFns[] = {
          lua::pushnumber(state, static_cast<double>(contentScale()));
          return 1;
      }},
-    {"zoom",
-     [](lua::State* state) -> int {
-         auto& fn = hostHooks(state).zoom;
-         lua::pushnumber(state, static_cast<double>(fn ? fn() : zoom()));
-         return 1;
-     }},
-    {"setZoom",
-     [](lua::State* state) -> int {
-         if (!lua::isnumber(state, 1)) lua::error(state, "setZoom expects a number");
-         const float z = toFloat(lua::tonumber(state, 1));
-         if (auto& fn = hostHooks(state).setZoom)
-             fn(z);
-         else
-             setZoom(z);
-         return 0;
-     }},
-    // zoomBy(steps): `steps` presets (zoomStep) from the zoom as it will be, up or, when negative, down.
-    {"zoomBy",
-     [](lua::State* state) -> int {
-         if (!lua::isinteger(state, 1)) lua::error(state, "zoomBy expects a whole number of steps");
-         const NativeHooks& hooks = hostHooks(state);
-         const auto steps = static_cast<int>(std::clamp<lua::Integer>(lua::tointeger(state, 1), -100, 100));
-         const float z = zoomStep(hooks.zoom ? hooks.zoom() : zoom(), steps);
-         if (hooks.setZoom)
-             hooks.setZoom(z);
-         else
-             setZoom(z);
-         return 0;
-     }},
     // The Lua-side containers' exits (imlui.types.presence): presenceLeave(el) -> exits (the container took it out of its
     // children; true: keep rendering it until presenceGone(el)), presenceGone(el) -> its exit ended, and
     // presenceReturn(el) (it is back among the children). An argument that isn't a table does nothing (false, true).
@@ -857,14 +828,6 @@ constexpr NativeFn nativeFns[] = {
      [](lua::State* state) -> int {
          lua::pushboolean(state, cull::enabled());
          return 1;
-     }},
-    // windowSize() -> w, h: the main viewport in dp.
-    {"windowSize",
-     [](lua::State* state) -> int {
-         const ImVec2 sz = windowSizeDp();
-         lua::pushnumber(state, static_cast<double>(sz.x));
-         lua::pushnumber(state, static_cast<double>(sz.y));
-         return 2;
      }},
     // safeArea() -> {top, right, bottom, left}: the safe area's insets in dp (the system bars and the display cutout;
     // all 0 on a desktop), this frame's (imlui.runtime.safe_area).
@@ -1070,7 +1033,7 @@ constexpr NativeFn nativeFns[] = {
          platform::injectClipboard(lua::toboolean(state, 1));
          return 0;
      }},
-    // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
+    // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from the window's width in dp.
     {"sizeClass",
      [](lua::State* state) -> int {
          lua::pushstring(state, sizeClassName(sizeClassForWidth(windowSizeDp().x)));
@@ -1110,17 +1073,6 @@ constexpr NativeFn nativeFns[] = {
          lua::pushstring(state, sizeClassName(sizeClassForWidth(toFloat(lua::tonumber(state, 1)))));
          return 1;
      }},
-    // setWindowSize(w, h): native window size in dp, applied after the current frame.
-    {"setWindowSize",
-     [](lua::State* state) -> int {
-         if (!lua::isnumber(state, 1) || !lua::isnumber(state, 2))
-             lua::error(state, "setWindowSize expects a width and a height in dp");
-         const double w = lua::tonumber(state, 1), h = lua::tonumber(state, 2);
-         if (!(w >= 1.0 && h >= 1.0 && w <= 100000.0 && h <= 100000.0))
-             lua::error(state, "setWindowSize: width and height must be between 1 and 100000 dp");
-         if (auto& fn = hostHooks(state).setWindowSize) fn(static_cast<int>(w + 0.5), static_cast<int>(h + 0.5));
-         return 0;
-     }},
     // injectLifecycle(event [, ms]) — the OS's lifecycle event (for UI tests and tools), after `ms` milliseconds.
     {"injectLifecycle",
      [](lua::State* state) -> int {
@@ -1146,71 +1098,19 @@ constexpr NativeFn nativeFns[] = {
          fn(static_cast<int>(failures));
          return 0;
      }},
-    // The window's caption actions (imlui.ui.window_controls): the host minimizes, maximizes and restores after the
-    // current frame, and closes as the OS's close button does. windowMaximized() / windowFocused(): as the frame began.
-    {"minimizeWindow",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::Minimize);
-         return 0;
-     }},
-    {"maximizeWindow",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::Maximize);
-         return 0;
-     }},
-    {"restoreWindow",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::Restore);
-         return 0;
-     }},
-    {"toggleMaximizeWindow",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::ToggleMaximize);
-         return 0;
-     }},
-    {"closeWindow",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::Close);
-         return 0;
-     }},
-    // setFullscreen(on), toggleFullscreen(), windowFullscreen(): after the current frame, as the frame began.
-    {"setFullscreen",
-     [](lua::State* state) -> int {
-         requestWindowAction(lua::toboolean(state, 1) ? WindowAction::EnterFullscreen : WindowAction::ExitFullscreen);
-         return 0;
-     }},
-    {"toggleFullscreen",
-     [](lua::State*) -> int {
-         requestWindowAction(WindowAction::ToggleFullscreen);
-         return 0;
-     }},
-    {"windowFullscreen",
-     [](lua::State* state) -> int {
-         lua::pushboolean(state, windowState().fullscreen);
-         return 1;
-     }},
-    // windowNormalSize() -> w, h: the size a restore returns to, in dp at 100 % (ApplicationWindow's width/height),
-    // as the frame began. Without a host (the test harness): the current size in those units.
-    {"windowNormalSize",
-     [](lua::State* state) -> int {
-         const WindowState& ws = windowState();
-         if (ws.normalWidth > 0 && ws.normalHeight > 0) {
-             lua::pushinteger(state, ws.normalWidth);
-             lua::pushinteger(state, ws.normalHeight);
-             return 2;
-         }
-         const ImVec2 dp = windowSizeDp();
-         const float toUnzoomed = dpiScale() / contentScale();
-         lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.x * toUnzoomed)));
-         lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.y * toUnzoomed)));
-         return 2;
-     }},
     // keyLabel(keys) -> "Ctrl+S": the chord as the user presses it where the app runs (imlui.input.key_label): "?"
     // for "Shift+Slash", in a terminal "r" for "R"; on a Mac "⌘S". An error when it isn't a chord.
     {"keyLabel",
      [](lua::State* state) -> int {
          const auto [input, options] = keyLabelArguments(state, "keyLabel");
          lua::pushstring(state, keyLabel(input, options));
+         return 1;
+     }},
+    // firstWarning(message) -> bool: whether the DSL's warning about a prop is to be logged (NativeHooks::firstWarning).
+    {"firstWarning",
+     [](lua::State* state) -> int {
+         const auto& first = hostHooks(state).firstWarning;
+         lua::pushboolean(state, !first || first(lua::toStringAny(state, 1)));
          return 1;
      }},
     // inTerminal() -> bool: whether the app is shown in a terminal's characters (NativeHooks::characters), what
@@ -1257,16 +1157,6 @@ constexpr NativeFn nativeFns[] = {
          lua::pushboolean(state, element != 0 && shortcuts::activate(element));
          return 1;
      }},
-    {"windowMaximized",
-     [](lua::State* state) -> int {
-         lua::pushboolean(state, windowState().maximized);
-         return 1;
-     }},
-    {"windowFocused",
-     [](lua::State* state) -> int {
-         lua::pushboolean(state, windowState().focused);
-         return 1;
-     }},
     // requestFrame([seconds]): render a frame now, or after `seconds` (a finite number).
     {"requestFrame",
      [](lua::State* state) -> int {
@@ -1302,12 +1192,6 @@ constexpr NativeFn nativeFns[] = {
          const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
          lua::pushboolean(state, open && open(ImGui::GetCurrentContext(), url.c_str()));
          return 1;
-     }},
-    {"setTitle",
-     [](lua::State* state) -> int {
-         std::string title{lua::tostring(state, 1)};
-         if (auto& fn = hostHooks(state).setTitle) fn(title);
-         return 0;
      }},
     {"quit",
      [](lua::State* state) -> int {
@@ -1677,6 +1561,8 @@ int openNative(lua::State* state) {
     // Read once, by the DSL as it loads (before any script runs): a script that changes it later changes nothing.
     lua::pushboolean(state, hostHooks(state).fullDebug);
     lua::setfield(state, -2, "fullDebug");
+    lua::pushboolean(state, hostHooks(state).checkProps);
+    lua::setfield(state, -2, "checkProps");
     const std::vector<std::string>& args = hostHooks(state).args;
     lua::createtable(state, static_cast<int>(args.size()), 0);
     for (std::size_t i = 0; i < args.size(); ++i) {

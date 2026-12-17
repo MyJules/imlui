@@ -82,7 +82,9 @@ private:
 class Recycled final : public Element {
 public:
     static void declare(TypeBuilder<Recycled>& type) {
-        type.property("ticking", &Recycled::ticking, &Recycled::setTickingProp).method("ticks", &Recycled::ticks);
+        type.property("ticking", &Recycled::ticking, &Recycled::setTickingProp)
+            .method("ticks", &Recycled::ticks)
+            .signal("onTick");
     }
 
     Recycled() { m_addresses.push_back(this); }
@@ -321,7 +323,7 @@ TEST_F(LuaGuardsTest, DesignFunctionsCheckTheirArguments) {
     luaui::clearLuaDesigns();
 }
 
-// The color helpers take their amount as a number: a missing one is an error, like setZoom's, rather than 0.
+// The color helpers take their amount as a number: a missing one is an error rather than 0.
 TEST_F(LuaGuardsTest, ColorHelpersCheckTheirAmount) {
     EXPECT_NE(m_h.run("ui.color.alpha('primary')").find("alpha expects a number"), std::string::npos);
     EXPECT_NE(m_h.run("ui.color.alpha('primary', {})").find("alpha expects a number"), std::string::npos);
@@ -369,7 +371,7 @@ TEST_F(LuaGuardsTest, SetTimeoutRejectsNegativeAndNonFiniteDelays) {
 TEST(NativeHooksTest, ThrowingHooksRaiseLuaErrors) {
     luaui::NativeHooks hooks;
     hooks.quit = [] { throw std::runtime_error("quit exploded"); };
-    hooks.setTitle = [](const std::string&) { throw 7; };
+    hooks.reload = [] { throw 7; };
     lua::State* state = lua::newstate();
     lua::openlibs(state);
     luaui::registerNative(state, &hooks);
@@ -381,8 +383,9 @@ TEST(NativeHooksTest, ThrowingHooksRaiseLuaErrors) {
         return msg;
     };
     EXPECT_NE(error("require('imlui.native').quit()").find("imlui.native.quit: quit exploded"), std::string::npos);
-    EXPECT_NE(error("require('imlui.native').setTitle('x')").find("imlui.native.setTitle: unknown C++ exception"),
+    EXPECT_NE(error("require('imlui.native').reload()").find("imlui.native.reload: unknown C++ exception"),
               std::string::npos);
+    hooks.reload = {};
     EXPECT_EQ(error("require('imlui.native').reload()"), ""); // an empty hook is a no-op
     lua::close(state);
 }

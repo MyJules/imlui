@@ -1,5 +1,5 @@
-// onQuit(fn): callbacks the engine runs once its frame loop ended (ui.__quit), and windowNormalSize(), what an app
-// saves there. The engine's call is covered by the smoke tests (smoke_run.cmake checks the smoke app's onQuit line).
+// onQuit(fn): callbacks the engine runs once its frame loop ended (ui.__quit), and window.normalWidth/normalHeight,
+// what an app saves there. The engine's call is covered by the smoke tests (smoke_run.cmake checks the smoke app's onQuit line).
 #include <gtest/gtest.h>
 
 import std;
@@ -56,12 +56,11 @@ TEST_F(OnQuitTest, RejectsAnythingButAFunction) {
 TEST_F(OnQuitTest, WindowNormalSize) {
     run("root = Column {}");
     m_h.renderFrames("root", 1);
-    run("w, h = windowNormalSize(); cw, ch = windowSize()");
-    check("math.type(w) == 'integer' and w == math.floor(cw * zoom() + 0.5) and h == math.floor(ch * zoom() + 0.5)");
+    run("w, h = window.normalWidth, window.normalHeight; cw, ch = window.width, window.height");
+    check("math.type(w) == 'integer' and w == math.floor(cw * window.zoom + 0.5) and "
+          "h == math.floor(ch * window.zoom + 0.5)");
     setWindowState({.maximized = true, .normalWidth = 1000, .normalHeight = 700});
-    check("select('#', ui.windowNormalSize()) == 2");
-    run("w, h = windowNormalSize()");
-    check("w == 1000 and h == 700");
+    check("ui.window.normalWidth == 1000 and ui.window.normalHeight == 700");
 }
 
 } // namespace

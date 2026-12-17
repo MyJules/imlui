@@ -223,13 +223,35 @@ long as the table, even if a script clears the field or copies another element's
 `gauge:reset()`. Singleton globals hide their metatable the same way. (`Repeater`, `ListView`, `If`, `Loader` and `Responsive` get the metatable at once and their
 instance at their first render.) See [Registering C++ types](extending.md).
 
+**A prop the type doesn't take** does nothing, so a dev build (the build tree's imlui with `IMLUI_DEV_PATHS=ON`, whose
+scripts get the whole `debug` library) logs a warning for it, with the line of the constructor's call and the name it
+most likely meant, when one is close (the same but for case, or a letter or two off):
+
+```
+app:/views/section.lua:85: Text has no prop 'paddingLeft'
+app:/views/section.lua:91: Button has no prop 'onClick' (did you mean 'onClicked'?)
+```
+
+- **What a type takes:** its declared properties and the `on<Name>Changed` handler of each, its raw properties, signals
+  and methods ([Registering C++ types](extending.md#declaring-members), the app's types too), the
+  [common props](elements.md#common-props) (`width`, `height` and a `Box` child's `anchor` and `margin*` among them),
+  and for a Lua-side container its own (`model`, `delegate` and `key`; `condition` and `otherwise`; `item`; the size
+  classes). Positional children and the internal `__*` fields aren't looked at.
+- **Only the constructor's table, when it is built.** Fields a script sets on the element later are its own, and so are
+  a [component](#componentfn---constructor)'s props (`MyCard { caption = ... }` is the component's table, not an
+  element's).
+- **A warning, once** per line, type and prop: not an error (no error overlay, a UI test doesn't fail), and the element
+  is built as before. A line with `(...tail calls...)` after it is the caller of a function that built the element in
+  a tail call (`return Text { ... }`), which hides the line of the call itself.
+- **In [UI tests](ui-tests.md) too**, whatever the build: each is logged once per run, in the first test that meets it.
+- **A shipped build** (`IMLUI_DEV_PATHS=OFF`, an installed imlui, `EngineConfig::fullDebugLibrary` off) checks nothing.
+
 ### `types() -> { name, ... }`
 
-The registered element type names, sorted: every built-in (`Button`, `Column`, ..., the alias `Expander`
-included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
+The registered element type names, sorted: every built-in (`Button`, `Column`, ..., `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Row`, `Box`,
-`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TopAppBar`, `NavigationItem`,
+`Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Icon`, `Image`, `Link`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
@@ -258,11 +280,11 @@ their metatables, and enums are passed as their names (`quality = "high"`). See
 
 Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicked(self)`,
 `onCheckedChanged(self, checked)`, `onReleased(self, value)`, `onTextChanged(self, text)`, `onAccepted(self, text)` and
-`onCurrentIndexChanged(self, index)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
+`onValueChanged(self, value)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
 Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
-`hovered = false` and `onHoverChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
+`hovered = false` and `onHoveredChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
 (two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
 `onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
 element that takes it: a `Button` in a clickable `Card` clicks the button only
@@ -407,12 +429,66 @@ ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on ever
 - **`EngineConfig::keepState = false`** turns it off for the whole app, with the `state {}` values. A shipped build
   never reloads, so it never applies there.
 
+### `savedState(file, defaults) -> proxy`
+
+A `state` whose values are kept between runs, in the file `file` of the app's [storage](#storage). Everything a
+`state` does works on it: `bind`, `watch`, function props, `raw`, `pairs`.
+
+```lua
+ui.app { org = "MyCompany", app = "MyApp" }
+local settings = savedState("settings.lua", { dark = false, size = 14, tabs = { "home" } })
+...
+Switch { checked = bind(settings, "dark") }
+```
+
+- **Loading.** The values in the file replace the defaults. Without a file, the defaults. A value whose type isn't
+  its default's is the default, with a warning in the log; an integer and a float are both numbers (`14` and
+  `14.5`). A key the file has and `defaults` doesn't is kept, in the state and in the file, so an older version of the
+  app run after a newer one doesn't lose the newer one's settings. To drop a key, set it to `nil`.
+- **The file** is a Lua table of literals, one key a line:
+
+  ```lua
+  {
+      dark = false,
+      size = 14,
+      tabs = { "home" },
+  }
+  ```
+
+  It is read without running any code: only tables, strings, numbers, booleans and `nil`, nested at most 32 deep,
+  `--` comments allowed. A file an app wrote by hand in this form (`{ dark = true, size = 16 }`) loads as it is.
+  Values that aren't plain data (a function, a table with a metatable or a cycle, `math.huge`) aren't saved; the log
+  says so once per key.
+- **A malformed file** (or one that holds no table) is copied to `<file>.broken` (`settings.lua.broken`), and the
+  state starts from the defaults, with a warning. A file that exists but can't be read leaves the defaults, a warning,
+  and no saves in this run, so the file isn't replaced.
+- **Saving.** A change is saved 1 second after the last change (a slider that is dragged is saved once it stops), and
+  at most 5 seconds after the first change not saved yet. A pending change is also saved when the app quits (after the
+  [`onQuit`](#onquitfn---stop) callbacks), when it goes to the [background](#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop)
+  (after the `onBackground` callbacks) and before a hot reload. Nothing is written when the text it would write is
+  the same as the file's: setting a value it has, or changing one and back, writes nothing. Writes are
+  [atomic](#storage). A write that fails is logged, the app goes on, and the next change tries again.
+- **Only top-level writes start the delay**, as only they call watchers: `table.insert(settings.tabs, x)` is saved at
+  quit, in the background, or with the next write of a key. Write a new table (`settings.tabs = newTabs`) to have it
+  saved at once.
+- **Waiting doesn't render.** The delay is a timer: an idle app renders one frame when it comes due, and none before.
+- **The same file twice** in one Lua state gives the same state. The second call's `defaults` are ignored.
+- **Hot reload.** It keeps its values as a [`state`](#state-across-a-hot-reload) does (matched by its file within the
+  script that makes it). Before the reload, a change still waiting is saved, so a fresh reload reads it from the file.
+- **Errors.** A `file` that [storage](#storage) refuses, no app named yet, or `defaults` that aren't a plain table
+  (a `state` isn't) raise an error at the caller's line.
+
 ### `watch(state, key, fn) -> stop`
 
 Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Raises an error at the call when
 `state` wasn't created by `state()`, `key` is `nil` (or NaN) or `fn` isn't a function. Returns a function that removes
 the watcher; calling it again does nothing. A watcher may remove itself
 while it runs.
+
+`state` may also be a C++ [singleton](extending.md#singletons), such as [`window`](#the-window): then `key` names a
+property, and `fn` runs when the singleton signals its change (`on<Key>Changed`), with the value it had before as
+`old`. `"*"` and a name without such a signal raise. `watch(window, "zoom", fn)` is
+`connect(window, "onZoomChanged", ...)` with the old value.
 
 A watcher added inside a [component](#componentfn---constructor) instance or a `Repeater`/`ListView` delegate (while
 it is built, or by its elements' handlers) runs in its id scope and **belongs to it**, like a
@@ -466,7 +542,7 @@ Inside a UI script, `require "Name"` first looks for the file `Name.lua` (then `
 (`app:/` for `app:/main.lua`) and runs it in the UI environment, the way QML files work as components. `a.b` is
 `a/b.lua`. Module names are global (one `package.loaded` entry per name), so `require "pages.home"` means
 `app:/pages/home.lua` from every script; relative resource names *inside* `pages/home.lua` (`ui.resource`, `Image`,
-theme fonts) resolve against `app:/pages/`. Results are cached in `package.loaded` like any `require`. `import` is an alias of `require`. If the
+theme fonts) resolve against `app:/pages/`. Results are cached in `package.loaded` like any `require`. If the
 module isn't there, it's looked up in `imlui:/` (in the global environment), and nowhere else: `require` never reads
 files from disk or loads DLLs (`package.path` and `package.cpath` are `""`, `package.loadlib` is nil, and only
 `package.preload` is searched besides the resources), so a plain Lua library goes into the app's resources too. A
@@ -570,12 +646,14 @@ the script names the app, imlui finds the folder.
 | `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |
 | `ui.storage.folder()` | The folder as an OS path, to show the user (where a file went), or `nil` and a message. |
 
+For settings, [`savedState`](#savedstatefile-defaults---proxy) reads a file into a state and saves it when it
+changes, and [`ApplicationWindow { persist = true }`](elements.md#applicationwindow) remembers the window. Files of
+the app's own go through these functions:
+
 ```lua
-local saved = ui.storage.read("settings.lua")
-local chunk = saved and load("return " .. saved, "settings", "t", {}) -- data only: no globals
-local settings = chunk and chunk() or { dark = false }
+local recent = ui.storage.read("recent.txt") or ""
 ...
-ui.storage.write("settings.lua", ("{ dark = %s }"):format(settings.dark))
+ui.storage.write("recent.txt", recent .. path .. "\n")
 ```
 
 **Names** are plain file names in that folder: `"settings.lua"`, `"recent.json"`, `"layout v2.lua"`. No folders and
@@ -601,12 +679,16 @@ one load (`ui.app` twice, or `ui.app` and the window) must give the same names, 
 one (`ApplicationWindow { app = "B" } doesn't match the app already named { app = "A" } (by ui.app)`). Each load (a hot
 reload too, and a failed one leaves the running script's) starts with no app named.
 
+**imlui's own files** in the folder start with `imlui-`: `imlui-window.lua` (`ApplicationWindow { persist = true }`).
+Don't give an app's files such names.
+
 **Tests and CI.** The environment variable `IMLUI_STORAGE_DIR=<dir>` (`EngineConfig::storageDir`) puts the files in
 `<dir>` instead, whatever `org` and `app` say (`app` is still required): a test runs with fresh, throwaway storage,
 and never touches the user's.
 
 The native side is `require "imlui.storage"` (`setApp`, `problem`, `read`, `write`, `remove`, `exists`, `list`,
-`folder`), which the prelude wraps; scripts use `ui.storage`.
+`folder`, and `decode`, `maxDepth`: the reader of `savedState`'s files), which the prelude wraps; scripts use
+`ui.storage`.
 
 ## Dynamic children
 
@@ -831,6 +913,66 @@ replaced on the call right after the one that showed it is dropped without an ex
 `Loader`'s `enter`: an `item` function that builds a new element on every call doesn't animate, so give `exit` a
 stable item. See [Enter and exit](elements.md#enter-and-exit).
 
+## The window
+
+`window` (also `ui.window`) is the app window: its size, zoom and state, and what can be done to it. Read and write
+its properties like a table's fields, and call its methods with `:`.
+
+| Property | Description |
+|---|---|
+| `width`, `height` | The window's size in dp, as the layout measures it: pixels / `dpiScale()`, so zooming in makes it smaller. The last rendered frame's size (0 while the script first loads, before the window opens; read it in a function prop or a handler). Writing resizes the native window. A value that isn't a finite positive number is ignored; one above 100000 is clamped to it. Writing one leaves the other as it is. |
+| `zoom` | The user zoom, 1 = 100 % (see [Scaling and zoom](#scaling-and-zoom)). Clamped to 0.5..3; `nil` sets 1. |
+| `maximized` | Whether the window is maximized (to the monitor's work area). While fullscreen: whether it was maximized before, which leaving fullscreen returns to. `true` maximizes it, `false` restores it to its normal size. |
+| `fullscreen` | Whether the window fills its monitor (borderless, at the desktop's resolution: no mode change). `false` puts it back as it was (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
+| `focused` | Read-only. Whether the window has the keyboard focus (it is the active window). |
+| `normalWidth`, `normalHeight` | Read-only. The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). To open at the same size next time, use [`ApplicationWindow { persist = true }`](elements.md#applicationwindow). |
+
+| Method | Description |
+|---|---|
+| `window:minimize()` | Minimizes the window. |
+| `window:restore()` | Restores it from maximized or minimized to its normal size. |
+| `window:close()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
+| `window:zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
+
+Writing a read-only property raises `window.focused is read-only`; reading or writing a name the window doesn't have
+raises too (`window has no property or method 'size'`). A method needs the `:`: `window.close()`, or `window.close`
+passed as a handler, raises `method called without its object`. Write `onActivated = function() window:close() end`.
+
+**When a write takes effect.** After the current frame, so a click handler doesn't resize the window under the frame
+it runs in; a new zoom applies at the start of the next frame. Several writes in one handler are one change:
+`window.width = 800; window.height = 600` is one resize, and `window.zoom = 2; window.width = 800` makes the window
+800 dp wide at 200 %. `close()` doesn't wait.
+
+**Reading after a write** gives what was written, until the frame ends and the window has it; then it gives what the
+window has. So the window behaves like a variable in a handler: `window.maximized = not window.maximized` twice leaves
+it as it was (nothing happens), and a [two-way bind](#bindt-key--bindgetter-setter) reads back the value it wrote, so a
+slider doesn't jump back for a frame. A write the OS doesn't follow (a size larger than the screen) reads as the window
+is once the frame is over.
+
+**Changes.** Each property has its `on<Name>Changed(value)` signal: set `window.onZoomChanged = fn`, or add listeners
+with [`connect(window, "onMaximizedChanged", fn)`](#connecttarget-signal-fn---disconnect) and
+[`watch(window, "width", fn)`](#watchstate-key-fn---stop) (`fn(new, old, key)`). They run at the start of the frame
+after the change, once per change, whoever made it: a write, the user dragging an edge or pressing Win+Up, another
+window taking the focus. Not for a write the window doesn't follow. The window is checked only when a frame renders:
+nothing runs while the app is idle. Bindings are re-evaluated on every rendered frame, and window events render
+frames, so a function prop that reads `window` follows it anyway:
+
+```lua
+IconButton { icon = function() return window.maximized and "filter_none" or "crop_square" end,
+             onClicked = function() window.maximized = not window.maximized end }
+Shortcut { "F11", scope = "app", onActivated = function() window.fullscreen = not window.fullscreen end }
+Slider { value = bind(window, "zoom"), min = 0.5, max = 2, stepSize = 0.1 }
+connect(window, "onFocusedChanged", function(focused) s.paused = not focused end)
+```
+
+**Without a window** (the [test harness](ui-tests.md)) `width` and `height` are the display's, and writing them
+resizes the display from the next frame on; the zoom applies at once. `maximized`, `fullscreen`, `minimize()`,
+`restore()` and `close()` do nothing: the window reads as not maximized, not fullscreen and focused. In a
+[terminal](terminal.md) the zoom stays 1.
+
+`window` is one of imlui's names: an app that registers a singleton of its own called `window` gets its own for the
+bare name, and `ui.window` stays imlui's ([Names](#names)). A local or a global a script assigns hides it the same way.
+
 ## Window size and adaptive layouts
 
 The UI can adapt to the window with **window size classes**, picked by the window width in dp:
@@ -845,17 +987,15 @@ The UI can adapt to the window with **window size classes**, picked by the windo
 
 | Function | Description |
 |---|---|
-| `windowSize() -> w, h` | The window's size in dp: pixels / `dpiScale()`, so zooming in makes it smaller. It's the last rendered frame's size (the display size before the first frame). |
-| `sizeClass() -> name` | The size class of `windowSize()`'s width. |
+| `sizeClass() -> name` | The size class of [`window.width`](#the-window). |
 | `safeArea() -> { top, right, bottom, left }` | The [safe area](elements.md#the-safe-area)'s insets in dp, this frame's: how far a phone's status bar, navigation or gesture bar and display cutout reach into the window. All `0` on a desktop. The `ApplicationWindow` already keeps its content inside (unless `safeArea = false`), so an app reads it only to draw under the bars itself. |
 | `keyboardInset() -> dp` | How high a phone's [on-screen keyboard](elements.md#the-on-screen-keyboard) reaches over the window's bottom edge, in dp, this frame: `0` while it is down, and on a desktop. The content already lays out above it (the bottom of the work rect is the keyboard's top), and the field being typed in is scrolled into view, so an app reads it only to place something of its own. `safeArea()` leaves the keyboard out. |
 | `sizeClassFor(w) -> name` | The size class of any width in dp. |
-| `setWindowSize(w, h)` | Resizes the native window to `w` x `h` dp, scaled by the monitor content scale (not by the zoom), like the root `ApplicationWindow`'s `width`/`height`. Applied after the current frame. |
 | `pickSizeClass(t, class) -> value` | `t[class]`, else the value for the nearest smaller class that `t` has, else the smallest one it has. `false` counts as a value. `Responsive` uses it. |
 | `SIZE_CLASSES` | `{ "compact", "medium", "expanded", "large", "extraLarge" }`. |
 
 Bindings are re-evaluated on every rendered frame, and resizing the window renders frames, so function props that
-read `sizeClass()` or `windowSize()` adapt by themselves:
+read `sizeClass()` or `window.width` adapt by themselves:
 
 ```lua
 local function compact() return sizeClass() == "compact" end
@@ -866,36 +1006,13 @@ TopAppBar { navigationIcon = function() return compact() and "menu" or "" end, .
 
 ### Window controls
 
-For an app that draws its own title bar ([`ApplicationWindow { titleBar = false }`](elements.md#applicationwindow), a
-[`TitleBar`](elements.md#titlebar), or elements with [`windowDrag = true`](elements.md#common-props)), and any other
-that wants them:
-
-| Function | Description |
-|---|---|
-| `minimizeWindow()` | Minimizes the native window, after the current frame. |
-| `maximizeWindow()` | Maximizes it (to the monitor's work area), after the current frame. |
-| `restoreWindow()` | Restores it from maximized (or minimized) to its normal size, after the current frame. |
-| `toggleMaximizeWindow()` | `maximizeWindow()`, or `restoreWindow()` while it is maximized: what a maximize caption button does. |
-| `closeWindow()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
-| `windowMaximized() -> bool` | Whether it is maximized, as the frame began. While fullscreen: whether it was maximized before, which leaving fullscreen returns to. |
-| `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
-| `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
-| `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with a [`Shortcut`](elements.md#shortcut), e.g. `Shortcut { "F11", scope = "app", onActivated = toggleFullscreen }`. |
-| `windowFullscreen() -> bool` | Whether it is fullscreen, as the frame began. |
-| `windowNormalSize() -> w, h` | The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). What an app saves to open at the same size next time ([`onQuit`](#onquitfn---stop)). Without a window (the test harness): the current size in those units. |
-
-Maximizing, restoring and focusing send window events, which render a frame, and bindings are re-evaluated on every
-frame, so a function prop that reads `windowMaximized()` or `windowFocused()` follows them, also when the user
-maximizes with a double click on a drag area, Win+Up or the task bar:
-
-```lua
-IconButton { icon = function() return windowMaximized() and "filter_none" or "crop_square" end,
-             onClicked = function() toggleMaximizeWindow() end }
-```
-
-Minimize, maximize, restore and fullscreen wait for the end of the frame, as `setWindowSize()` does, so a click handler doesn't
-resize the window under the frame it runs in. Without a window (the test harness) they do nothing, and the state is
-not maximized and focused.
+An app that draws its own title bar ([`ApplicationWindow { titleBar = false }`](elements.md#applicationwindow), a
+[`TitleBar`](elements.md#titlebar), or elements with [`windowDrag = true`](elements.md#common-props)) has its caption
+buttons do what the [`window`](#the-window) object does: `window:minimize()`, `window.maximized = not
+window.maximized` (maximize, or restore while maximized) and `window:close()`. A caption draws its glyphs dimmed while
+`window.focused` is false. They follow the window also when the user maximizes with a double click on a drag area,
+Win+Up or the task bar. No key goes fullscreen by default: bind one with a [`Shortcut`](elements.md#shortcut), as in
+the example above.
 
 ### `Responsive { compact, medium, expanded, large, extraLarge }`
 
@@ -1160,8 +1277,8 @@ bytes. A sound is loaded at its first use and kept for the Lua state (a reload f
 local click = function() playSound("sounds/click.wav", { volume = 0.6 }) end
 
 local music = playSound("music/theme.ogg", { loop = true, fadeIn = 2 })
-Button { "Quiet", onClick = function() music:fade(0.2, 1) end }
-Button { "Stop", onClick = function() music:stop(0.5) end }
+Button { "Quiet", onClicked = function() music:fade(0.2, 1) end }
+Button { "Stop", onClicked = function() music:stop(0.5) end }
 
 -- A sound as an element: its props follow it (and refresh themselves while it plays), so bindings just work.
 local player = AudioPlayer { "music/track.ogg" }
@@ -1240,7 +1357,7 @@ terminal](terminal.md#file-dialogs), imlui's own. Each returns a
 ```lua
 local images = { name = "Images", extensions = { "png", "jpg" } }
 
-local import = async(function()
+local importPicture = async(function()
     local path = await(pickFile { title = "Import a picture", filters = { images, { name = "All files", extensions = { "*" } } } })
     if path == nil then return end -- cancelled
     local bytes, err = readFile(path)
@@ -1255,7 +1372,7 @@ local export = async(function()
     end
 end)
 
-Button { text = "Import...", onClicked = function() import() end }
+Button { text = "Import...", onClicked = function() importPicture() end }
 ```
 
 | Function | Description |
@@ -1442,6 +1559,9 @@ manifest must include them (`"**/*.lua"` does).
   rules of Unicode CLDR for the language (Ukrainian: `one` 1, 21; `few` 2-4, 22; `many` 0, 5-20; `other` 1.5). A form left
   out falls back to `other`, then `many`. English has its own in `translations/en.lua`:
   `["{n} files"] = { one = "{n} file", other = "{n} files" }`.
+- **Choices.** The options of a `ComboBox`, `SegmentedButton` or `RadioGroup` get an explicit `value`, so a state or
+  a saved setting doesn't depend on the language: `options = { { tr "Small", value = "small" } }`
+  ([choosing by value](elements.md#choosing-by-value)).
 - **A word with two meanings** ("Open", a button and a status): give one a key of its own, `tr "Open (status)"`, and say
   in `en.lua` too what it shows: `["Open (status)"] = "Open"`.
 - **imlui's own texts** are translated by the same file, with the app's: `Copy`, `Select all` (a selectable `Text`'s
@@ -1585,17 +1705,20 @@ Alt or Super it is a keycap again (`Ctrl+S`).
 
 ### `onQuit(fn) -> stop`
 
-Calls `fn()` once when the app is about to quit: the window's close button, `closeWindow()`, Alt+F4, the OS ending
+Calls `fn()` once when the app is about to quit: the window's close button, `window:close()`, Alt+F4, the OS ending
 the session. It runs after the last frame, with the window and the Lua state still there, so it can read the window
 and save what it wants kept:
 
 ```lua
+local doc = state { text = "" }
 onQuit(function()
-    local w, h = windowNormalSize()
-    ui.storage.write("window.lua", ("{ width = %d, height = %d, maximized = %s, zoom = %.4g }")
-        :format(w, h, tostring(windowMaximized()), zoom()))
+    ui.storage.write("draft.txt", doc.text)
 end)
 ```
+
+A [`savedState`](#savedstatefile-defaults---proxy) saves itself after these callbacks, with what they changed, and
+[`ApplicationWindow { persist = true }`](elements.md#applicationwindow) saves the window's size, maximized, fullscreen
+and zoom: neither needs an `onQuit`.
 
 The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
 on a hot reload (the app goes on), and not when the process is killed or crashes. On a phone, save in
@@ -1616,7 +1739,7 @@ applies (innermost first):
    on Escape;
 4. the `onBack` handlers run, the newest first, until one returns `true`;
 5. none did: the platform's default. On **Android** the app goes to the background, as Android's own apps do from
-   their first screen: [`minimizeWindow()`](#window-controls), the app kept in memory, and back as it was when the
+   their first screen: [`window:minimize()`](#the-window), the app kept in memory, and back as it was when the
    user returns. On a **desktop** nothing happens (Back never quits).
 
 `fn` returns `true` when it handled Back, for example by going back a page; anything else (`false`, `nil`) passes it
@@ -1645,7 +1768,7 @@ A phone's OS runs an app through a lifecycle a desktop doesn't have. These call 
 
 | Function | When |
 |---|---|
-| `onBackground(fn)` | The app left the screen (the home button, another app in front, the screen turned off). **Android may kill a backgrounded app without any quit event**, so `onQuit` may never run: save what must survive here. It runs at once, before the OS gets to block or kill the app; `ui.storage` writes are synchronous, so what it writes is on the disk when it returns. Then imlui saves what it held back itself (a `DockSpace`'s [arrangement](elements.md#saving-the-arrangement)). From then on no frame is rendered, whatever asks for one: timers, `onFrame` and animations wait. |
+| `onBackground(fn)` | The app left the screen (the home button, another app in front, the screen turned off). **Android may kill a backgrounded app without any quit event**, so `onQuit` may never run: save what must survive here. It runs at once, before the OS gets to block or kill the app; `ui.storage` writes are synchronous, so what it writes is on the disk when it returns. Then imlui saves what it held back itself (the [`savedState`](#savedstatefile-defaults---proxy)s, a `DockSpace`'s [arrangement](elements.md#saving-the-arrangement), the window of `ApplicationWindow { persist = true }`). From then on no frame is rendered, whatever asks for one: timers, `onFrame` and animations wait. |
 | `onForeground(fn)` | The app is back on the screen; a frame follows (the whole UI laid out again: the screen may have rotated meanwhile). Timers that came due meanwhile fire on it. |
 | `onLowMemory(fn)` | The OS is short of memory (it may kill the app next). Drop what the app can rebuild: caches of its own, data it can load again. imlui then trims its own caches (the [layout cache](architecture.md#layout), images not on screen, ...), compacts the font atlas and runs a full Lua collection, and logs what that freed. |
 
@@ -1806,23 +1929,24 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
 
 Sizes in scripts are in **dp**. One dp is `dpiScale()` pixels, where
 
-`dpiScale() = contentScale() × zoom()`
+`dpiScale() = contentScale() × window.zoom`
 
 - `contentScale()` is the monitor's content scale (1.5 at 150 % Windows scaling). It follows the window when it
   moves to a monitor with a different DPI, and the theme is re-applied at the new scale.
-- `zoom()` is a user zoom factor (1 = 100 %), for example from a settings slider.
+- [`window.zoom`](#the-window) is a user zoom factor (1 = 100 %), for example from a settings slider. Writing it
+  takes effect at the start of the next frame; it reads the value written until then. Clamped to 0.5..3.0.
+  `window:zoomBy(steps)` zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175,
+  200, 250 and 300 %.
 
 The root `ApplicationWindow`'s `width`/`height` are dp at 100 % zoom: they're multiplied by the content scale (not
 by the zoom) when the native window size is set. A size that isn't a finite positive number is ignored, and one above
-100000 dp is clamped to it, like `setWindowSize`'s limit.
+100000 dp is clamped to it. `window.width`/`height` are the layout's dp instead, at the zoom the window has: at 200 %,
+an `ApplicationWindow { width = 800 }` reads `window.width == 400`, and `window.normalWidth == 800`.
 
 | Function | Description |
 |---|---|
-| `zoom() -> number` | The user zoom, including a change requested this frame. |
-| `setZoom(z)` | Sets the user zoom, clamped to 0.5..3.0. It takes effect at the start of the next frame. |
 | `dpiScale() -> number` | The effective dp → pixel factor. |
 | `contentScale() -> number` | The monitor content scale. |
-| `zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
 
 No key zooms an app by itself. An app that wants the usual ones binds them with
 [`Shortcut`](elements.md#shortcut)s at the top of its tree, `scope = "app"` so they work under a dialog too:
@@ -1830,20 +1954,21 @@ No key zooms an app by itself. An app that wants the usual ones binds them with
 ```lua
 ApplicationWindow {
     Shortcut { keys = { "Ctrl+Equal", "Ctrl+KeypadAdd", "Ctrl+WheelUp" }, scope = "app", -- Equal: the key with + on it
-               onActivated = function() zoomBy(1) end },
+               onActivated = function() window:zoomBy(1) end },
     Shortcut { keys = { "Ctrl+Minus", "Ctrl+KeypadSubtract", "Ctrl+WheelDown" }, scope = "app",
-               onActivated = function() zoomBy(-1) end },
-    Shortcut { "Ctrl+0", scope = "app", onActivated = function() setZoom(1) end },
+               onActivated = function() window:zoomBy(-1) end },
+    Shortcut { "Ctrl+0", scope = "app", onActivated = function() window.zoom = 1 end },
     -- the app's content
 }
 ```
 
-[In a terminal](terminal.md#keys-and-the-mouse) `setZoom` and `zoomBy` do nothing: the terminal zooms by itself.
+[In a terminal](terminal.md#keys-and-the-mouse) the zoom stays 1 (writing it and `window:zoomBy()` do nothing): the terminal
+zooms by itself.
 
 A slider works too:
 
 ```lua
-Slider { value = bind(zoom, setZoom), min = 0.5, max = 2, stepSize = 0.1 }
+Slider { value = bind(window, "zoom"), min = 0.5, max = 2, stepSize = 0.1 }
 ```
 
 Applying the zoom on release instead avoids a jump: zooming moves the slider under the mouse while
@@ -1959,7 +2084,6 @@ Script errors are logged at error level automatically.
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
 | `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the date locale, the title, the zoom, the window size and culling stay as they were. |
-| `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |
 | `openUrl(url) -> boolean` | Opens `url` with the system: a web page in the browser, another scheme (`mailto:`) or a file in the app for it, as a `Link` does. Returns whether the system took it; anything but a string (or `""`) raises an error. It opens whatever it gets, so check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`. |
@@ -1979,11 +2103,9 @@ end }
 --   requested = "vulkan", fallback = false }
 ```
 
-> **Note.** The native title comes from, in order: the root `ApplicationWindow`'s `title` prop (re-read every
-> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"` (the host's configured
-> title). Each load starts without a `setTitle()` title, so a reloaded script that no longer calls it shows the
-> default again. A script that calls
-> `setTitle()` should leave `title` off its `ApplicationWindow`.
+> **Note.** The native title is the root `ApplicationWindow`'s `title` prop (re-read every frame, so it can be a
+> binding), else the host's configured title (`"imlui"` by default). A root that isn't an `ApplicationWindow` shows the
+> configured title.
 
 ## `native`
 
@@ -2022,12 +2144,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.fps() -> number` | Backs `fps()`. |
 | `native.dpiScale() -> number` | Backs `dpiScale()`. |
 | `native.contentScale() -> number` | Backs `contentScale()`. |
-| `native.zoom() -> number` | Backs `zoom()`. |
-| `native.setZoom(z)` | Backs `setZoom()`. |
-| `native.zoomBy(steps)` | Backs `zoomBy()`. |
 | `native.setCulling(on)` | Backs `setCulling()`. |
 | `native.culling() -> bool` | Backs `culling()`. |
-| `native.windowSize() -> w, h` | Backs `windowSize()`. |
 | `native.safeArea() -> { top, right, bottom, left }` | Backs `safeArea()`. |
 | `native.injectSafeArea(top, right, bottom, left)` | **Native only.** Sets the safe area's insets in dp from the next frame on, in place of the platform's, to lay an app out as a phone would (UI tests, a preview on a desktop); `native.injectSafeArea(nil)` gives the platform's back. A new Lua state (each UI test, a reload) starts without. |
 | `native.keyboardInset() -> dp` | Backs `keyboardInset()`. |
@@ -2058,16 +2176,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
 | `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
 | `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |
-| `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
-| `native.minimizeWindow()` | Backs `minimizeWindow()`. |
-| `native.maximizeWindow()` | Backs `maximizeWindow()`. |
-| `native.restoreWindow()` | Backs `restoreWindow()`. |
-| `native.toggleMaximizeWindow()` | Backs `toggleMaximizeWindow()`. |
-| `native.closeWindow()` | Backs `closeWindow()`. |
-| `native.windowMaximized() -> bool` | Backs `windowMaximized()`. |
-| `native.windowFocused() -> bool` | Backs `windowFocused()`. |
-| `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
-| `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyLabel(keys) -> string`, `native.keyParts(keys) -> list` | Back `keyLabel()` and `keyParts()`: the label in the style of where the app runs (`imlui.input.key_label`), or an error naming what it can't read, which the prelude raises at the caller's line. |
 | `native.inTerminal() -> bool` | Whether the host's renderer shows the app in a terminal's characters: what `inTerminal` starts as, and what `keyLabel()` follows. |
 | `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
@@ -2075,7 +2183,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.openUrl(url) -> boolean` | Backs `openUrl()`. |
-| `native.setTitle(title)` | Backs `setTitle()`. |
 | `native.quit()` | Backs `quit()`. |
 | `native.reload()` | Backs `reload()`. |
 | `native.imguiVersion() -> string` | Backs `imguiVersion()`. |

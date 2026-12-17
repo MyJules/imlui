@@ -117,7 +117,7 @@ TEST_F(FluentInputsTest, TextFieldSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name" })").y, header() + dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, supportingText = "Help" })").y, dp(32) + description());
     // Icons and the password toggle stay inside the box.
-    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, leadingIcon = "search", trailingIcon = "clear" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, icon = "search", trailingIcon = "clear" })").y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, password = true })").y, dp(32));
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, density = 1.5 } })");
@@ -136,7 +136,7 @@ TEST_F(FluentInputsTest, TextFieldWidthsResolve) {
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 150 })").x, 150.0f);
     // Narrower than its insets: the input keeps a pixel at its inset (paddingX, the icon, the gap), like Material's,
     // and doesn't stretch over its siblings to the available width.
-    EXPECT_LE(laidOut(R"(TextField { width = 10, leadingIcon = "search", trailingIcon = "clear" })").x,
+    EXPECT_LE(laidOut(R"(TextField { width = 10, icon = "search", trailingIcon = "clear" })").x,
               dp(12 + 20 + 8) + 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }
@@ -298,23 +298,24 @@ TEST_F(FluentInputsTest, DisabledSpinBoxDoesntReact) {
 }
 
 TEST_F(FluentInputsTest, ComboBoxSizes) {
-    const ImVec2 plain = laidOut(R"(ComboBox { model = { "a", "b" } })");
+    const ImVec2 plain = laidOut(R"(ComboBox { options = { "a", "b" } })");
     EXPECT_FLOAT_EQ(plain.x, dp(240)); // md's natural width
     EXPECT_FLOAT_EQ(plain.y, dp(32));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick" })").y, header() + dp(32));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, supportingText = "Help" })").y, dp(32) + description());
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, width = 100 })").x, 100.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" }, label = "Pick" })").y, header() + dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" }, supportingText = "Help" })").y, dp(32) + description());
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" }, width = 100 })").x, 100.0f);
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" } })").y, dp(40));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" } })").y, dp(40));
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChanged) {
+TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsValueChanged) {
     run(R"(
         s = state { i = 1 }
         got = nil
-        root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"),
-                                  onCurrentIndexChanged = function(self, i) got = i .. " " .. self.model[i] end } })");
+        root = Probe { ComboBox { options = { { "a", value = 1 }, { "b", value = 2 }, { "c", value = 3 } },
+                                  value = bind(s, "i"),
+                                  onValueChanged = function(self, v) got = v .. " " .. self.options[v][1] end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the flyout
@@ -339,7 +340,8 @@ TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsCurrentIndexChan
 TEST_F(FluentInputsTest, DisabledComboBoxDoesntOpen) {
     run(R"(
         s = state { i = 1 }
-        root = Probe { ComboBox { model = { "a", "b", "c" }, currentIndex = bind(s, "i"), enabled = false } })");
+        root = Probe { ComboBox { options = { { "a", value = 1 }, { "b", value = 2 }, { "c", value = 3 } },
+                                  value = bind(s, "i"), enabled = false } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
@@ -450,7 +452,7 @@ TEST_F(FluentInputsTest, RequiredFieldsMarkTheirLabel) {
     EXPECT_FALSE(drewColor(red));
     for (const char* field : {R"(TextArea { width = 300, label = "Notes", required = true })",
                               R"(SpinBox { label = "Count", required = true })",
-                              R"(ComboBox { model = { "a" }, label = "Pick", required = true })",
+                              R"(ComboBox { options = { "a" }, label = "Pick", required = true })",
                               R"(ColorPicker { color = "#336699", label = "Seed", required = true })"}) {
         laidOut(field);
         EXPECT_TRUE(drewColor(red)) << field;
@@ -473,9 +475,9 @@ TEST_F(FluentInputsTest, SideLabelsGoInAColumn) {
         laidOut(R"(TextField { width = 300, label = "Name", labelPosition = "side", supportingText = "Help" })").y,
         dp(32) + description());
     EXPECT_FLOAT_EQ(laidOut(R"(TextArea { width = 300, label = "Notes", labelPosition = "side" })").y, dp(120));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", labelPosition = "side" })").x,
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" }, label = "Pick", labelPosition = "side" })").x,
                     std::round(dp(240) / 0.67f));
-    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", labelPosition = "side" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { options = { "a" }, label = "Pick", labelPosition = "side" })").y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", labelPosition = "side" })").x, std::round(dp(200) / 0.67f));
     EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", labelPosition = "side" })").y, dp(32));
     const fluent::FieldBox box = fluent::fieldBox(fluentLook(), 300.0f, "Name", {.labelPosition = LabelPosition::Side});

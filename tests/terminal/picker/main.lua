@@ -22,7 +22,7 @@ end
 
 return ApplicationWindow {
     title = "Files", padding = 16, spacing = 16,
-    Shortcut { "Ctrl+Q", onActivated = closeWindow },
+    Shortcut { "Ctrl+Q", onActivated = function() window:close() end },
     Repeater { model = function() return s.listen end, delegate = function(listened)
         return Shortcut { listened.key, scope = listened.scope, onActivated = function()
             s.heard = s.heard .. listened.key .. " "
@@ -42,8 +42,8 @@ return ApplicationWindow {
         Button { "Export", id = "export", onClicked = function() s.export = true end },
         Button { "Sheet", id = "openSheet", onClicked = function() s.sheet = true end },
         Button { "More", id = "more", menu = Menu {
-            MenuItem { "Import", onTriggered = function() ask(pickFile, {}) end },
-            MenuItem { "Places", onTriggered = function() s.drawer = true end },
+            MenuItem { "Import", onClicked = function() ask(pickFile, {}) end },
+            MenuItem { "Places", onClicked = function() s.drawer = true end },
         } },
     },
     Text { id = "answer", text = function() return s.answer end, wrap = true },

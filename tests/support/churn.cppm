@@ -290,7 +290,7 @@ const std::set<std::string, std::less<>> specialTypes{
 
 /// The types whose children may be any element.
 const std::set<std::string, std::less<>> containerTypes{
-    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "Expander", "TreeNode", "TopAppBar",
+    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "TreeNode", "TopAppBar",
 };
 
 /// Props whose valid values the type doesn't tell: "Type.prop" or "prop" -> the values (Lua literals); an empty list
@@ -326,6 +326,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
          {R"("side")", R"({ split = "up", ratio = 0.4, "side", "main" })", R"("{ broken")"}},
         // Valid values only.
         {"source", {R"("imlui:/icon/icon.png")", R"("")"}},
+        {"AudioPlayer.source", {R"("")"}}, // an image is no sound (a script error)
         {"font", {R"("")", R"("regular")", R"("medium")"}},
         {"Text.format", {R"("plain")", R"("markdown")"}},
         {"Text.spans",
@@ -340,6 +341,12 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
         {"decimals", {"0", "1", "2"}},
         {"Grid.columns", {"1", "2", "3"}},
         {"cacheSize", {"8", "64", "256"}},
+        {"options",
+         {"{}", R"({ "a" })", R"({ "a", "b", "c" })",
+          R"({ { "a", value = 1, icon = "home" }, { "b", value = 2.5 }, { "c", value = true }, "d" })"}},
+        {"ComboBox.value", {R"("a")", R"("b")", "1", "true"}},
+        {"SegmentedButton.value", {R"("a")", R"("b")", "1", "true"}},
+        {"RadioGroup.value", {R"("a")", R"("b")", "1", "true"}},
         {"zoom", {"1", "1.5"}},
         {"minZoom", {"0.5", "1"}},
         {"maxZoom", {"2", "4"}},
@@ -616,7 +623,7 @@ function churn.reset()
     end
     churn.orig = {}
     theme(churn.theme())
-    setZoom(1)
+    window.zoom = 1
     for name in pairs(churn.keys) do ui.native.injectKey(name, false) end
     churn.keys = {}
     for id in pairs(churn.fingers) do ui.native.injectTouch(id, "cancel", -50, -50) end
@@ -798,7 +805,7 @@ void Generator::addHandlers(Node& n, const TypeModel& t) {
     if (!t.declaresOnClicked && m_r.chance(8)) n.fields.push_back(textField("onClicked", "churn.hit"));
     if (m_r.chance(6)) n.fields.push_back(textField("hovered", "false"));
     if (m_r.chance(6)) n.fields.push_back(textField("pressed", "false"));
-    if (m_r.chance(4)) n.fields.push_back(textField("onHoverChanged", "churn.hit"));
+    if (m_r.chance(4)) n.fields.push_back(textField("onHoveredChanged", "churn.hit"));
     if (m_r.chance(4)) n.fields.push_back(textField("onPressedChanged", "churn.hit"));
 }
 
@@ -1220,7 +1227,7 @@ Action Generator::action() {
         lua("theme(" + theme() + ")");
     } else if (c < 79) {
         static constexpr std::array zooms{"0.5", "0.8", "1", "1.25", "2"};
-        lua(std::string{"setZoom("} + m_r.pick(zooms) + ")");
+        lua(std::string{"window.zoom = "} + m_r.pick(zooms));
     } else if (c < 82) {
         static constexpr std::array widths{320.0, 640.0, 800.0, 1280.0};
         static constexpr std::array heights{240.0, 480.0, 600.0, 900.0};

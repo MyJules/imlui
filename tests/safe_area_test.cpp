@@ -143,7 +143,7 @@ TEST_F(SafeAreaTest, InjectedInsetsAreReadBackInDpAndClearedByNil) {
     EXPECT_EQ(number("ui.safeArea().right"), 0.0);
     EXPECT_EQ(number("ui.safeArea().bottom"), insetBottom);
     EXPECT_EQ(number("ui.safeArea().left"), insetLeft);
-    EXPECT_EQ(number("safeArea().top"), insetTop); // the global, as windowSize()
+    EXPECT_EQ(number("safeArea().top"), insetTop); // the global, as sizeClass()
     run("native.injectSafeArea(nil)");
     frames(2);
     EXPECT_EQ(safeAreaInsets(), SafeInsets{});
@@ -267,7 +267,7 @@ TEST_F(SafeAreaTest, ALiftedFingerClicksAndLeavesNothingHovered) {
         clicks, hovered = 0, false
         root = ApplicationWindow { Button { "Tap me", id = "b",
             onClicked = function() clicks = clicks + 1 end,
-            onHoverChanged = function(_, v) hovered = v end } })");
+            onHoveredChanged = function(_, v) hovered = v end } })");
     frames(3);
     const double x = number("ui.rectOf(b).x + 10"), y = number("ui.rectOf(b).y + 10");
     run(std::format("native.injectTouch(1, 'down', {}, {})", x, y));
@@ -286,7 +286,7 @@ TEST_F(SafeAreaTest, AMouseKeepsHoveringAfterAClick) {
         clicks, hovered = 0, false
         root = ApplicationWindow { Button { "Click me", id = "b",
             onClicked = function() clicks = clicks + 1 end,
-            onHoverChanged = function(_, v) hovered = v end } })");
+            onHoveredChanged = function(_, v) hovered = v end } })");
     frames(3);
     const double x = number("ui.rectOf(b).x + 10"), y = number("ui.rectOf(b).y + 10");
     run(std::format("native.injectMouse({}, {})", x, y));

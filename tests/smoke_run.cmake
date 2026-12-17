@@ -16,11 +16,13 @@
 # IMLUI_SMOKE_TIMER_QUIT=1 and no frame limit: the host quits from a C++ timer while the app idles, and must exit. With
 # DEVICE_LOSS=<how>, it runs with IMLUI_SMOKE_DEVICE_LOSS=<how> (the graphics device goes while the app draws; the smoke
 # app's main.lua has the ways): the renderer must start again and the app go on with its images, or with `gone` the app
-# must log the error and quit.
+# must log the error and quit. With PERSIST=1, it runs with IMLUI_SMOKE_PERSIST=1 (the smoke app's root has
+# `persist = true`) and its storage in WORK/storage, where a saved window of 600 x 400 waits: onQuit must log that size,
+# and the file must be left as it was (the window didn't change).
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
 #         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] [-DLIFECYCLE=1] [-DTIMER_QUIT=1]
-#         [-DDEVICE_LOSS=simulated] -P smoke_run.cmake
+#         [-DDEVICE_LOSS=simulated] [-DPERSIST=1] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -57,6 +59,14 @@ if(DEVICE_LOSS)
     set(ENV{IMLUI_SMOKE_DEVICE_LOSS} ${DEVICE_LOSS})
     set(ENV{IMLUI_EXIT_AFTER_FRAMES} 60)
 endif()
+set(quit_size 480x360)
+if(PERSIST)
+    set(ENV{IMLUI_SMOKE_PERSIST} 1)
+    set(ENV{IMLUI_STORAGE_DIR} ${WORK}/storage)
+    set(saved_window "{ width = 600, height = 400, maximized = false, fullscreen = false, zoom = 1.25 }\n")
+    file(WRITE ${WORK}/storage/imlui-window.lua "${saved_window}")
+    set(quit_size 600x400)
+endif()
 execute_process(COMMAND ${WORK}/${exe_name}
                 WORKING_DIRECTORY ${WORK}
                 RESULT_VARIABLE result
@@ -71,10 +81,16 @@ string(FIND "${out}" "${EXPECT}" found)
 if(found EQUAL -1)
     message(FATAL_ERROR "${exe_name} didn't log '${EXPECT}'")
 endif()
-# The smoke app's onQuit: called once the loop ended, with the window's normal size (its root's).
-string(FIND "${out}" "smoke: quit at 480x360" found)
+# The smoke app's onQuit: called once the loop ended, with the window's normal size (its root's, or the saved one).
+string(FIND "${out}" "smoke: quit at ${quit_size}" found)
 if(found EQUAL -1)
-    message(FATAL_ERROR "${exe_name} didn't run its onQuit callback with the window's normal size (480x360)")
+    message(FATAL_ERROR "${exe_name} didn't run its onQuit callback with the window's normal size (${quit_size})")
+endif()
+if(PERSIST)
+    file(READ ${WORK}/storage/imlui-window.lua saved_after)
+    if(NOT saved_after STREQUAL saved_window)
+        message(FATAL_ERROR "${exe_name} rewrote its saved window, which didn't change: ${saved_after}")
+    endif()
 endif()
 if(EXPECT_RENDERER)
     string(FIND "${out}" "${EXPECT_RENDERER}" found)

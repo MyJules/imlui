@@ -96,6 +96,10 @@ public:
     /// value (the handler, then the listeners), and requests a frame. Without a Lua link it only requests a frame.
     void notify(std::string_view property);
 
+    /// notify() without asking for a frame: for a change told at the start of a frame, before its tree renders. That
+    /// frame shows it.
+    void notifyBeforeRender(std::string_view property);
+
     /// Calls the handler `signal` (e.g. "onPeak"), then the listeners connected to it, in connect order. Element
     /// handlers and listeners get `(self, args...)`, singleton ones `(args...)`. Errors go to the error overlay (one
     /// listener's error doesn't stop the others). Requests a frame (a handler usually changes state). Returns true
@@ -718,8 +722,12 @@ void ScriptObject::detach() { m_state = nullptr; }
 
 void ScriptObject::notify(std::string_view property) {
     requestFrame();
+    notifyBeforeRender(property);
+}
+
+void ScriptObject::notifyBeforeRender(std::string_view property) {
     if (!m_state) return;
-    // Protected: notify() may run outside every Lua call (a posted function, a tick), where a Lua error raised by an
+    // Protected: it may run outside every Lua call (a posted function, a tick), where a Lua error raised by an
     // API call (a script's __index/__newindex on the element table, out of memory) would abort instead of being
     // reported.
     const LuaFunction::Owner noOwner{0}; // as in emit()

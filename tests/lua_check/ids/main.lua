@@ -6,7 +6,7 @@ end)
 
 Text { id = "title", text = "Hello",
     -- A common handler's `self` is the element's own type (ElementProps<Text>), so `text` is a field of it.
-    onHoverChanged = function(self, hovered)
+    onHoveredChanged = function(self, hovered)
         self.text = hovered and "Hi" or "Hello"
         print(self.nope) -- expect: undefined-field
     end,
@@ -20,7 +20,7 @@ local wrong = title.wrap -- expect: assign-type-mismatch
 return Column {
     title,
     Card { id = "card", title = "x" },
-    Button { text = "Go", onClick = function() title.text = "clicked" end },
+    Button { text = "Go", onClicked = function() title.text = "clicked" end },
     Text { text = status.text },
     Text { text = cardTitle.text }, -- expect: undefined-global
     Text { text = missing.text }, -- expect: undefined-global

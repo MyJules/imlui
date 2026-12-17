@@ -54,7 +54,7 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
 | `containers` | `resolve` (`ui.__resolve`), delegates and keyed children, `Repeater`, `ListView` (`listCount`, `listRange`), `If`, `Loader`, `Responsive`, `pickSizeClass` | `elements`, `state`, `presence` |
 | `async` | Futures, `async`/`await`, `all`, `race`, `timeout`, `sleep`, the futures C++ pushes and reads (`__futureLink`, `__futureAdopt`), the `coroutine` functions that give each coroutine a scope stack | `elements`, `state` (timers), `presence` |
 | `frame` | `ui.__tick`, `ui.reload`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on, the platform (`ui.platform`, `isPlatform`, `byPlatform`) | `elements`, `state`, `presence`, `async` |
-| `scripts` | `ui.theme`, `themeState`, `scheme`; `ui.env` and the script environments (`chunkEnv`); `ui.resource` and `Image`; `ui.storage` and `ui.app`; the component searcher and `ui.__load`; `ui.__memory` | `elements`, `state`, `presence`, `async` |
+| `scripts` | `ui.theme`, `themeState`, `scheme`; `ui.env` and the script environments (`chunkEnv`); `ui.resource` and `Image`; `ui.storage` and `ui.app`; `savedState` (and its saves at `ui.__quit`, `ui.__lifecycle("background")` and the registry's `"imlui.saveStates"`); the component searcher and `ui.__load`; `ui.__memory` | `elements`, `state`, `presence`, `async` |
 
 - **How the parts share.** A part is a chunk run with `(ui, dsl)`. `dsl` holds `native`, the whole debug library,
   `types`, `lastIndex` and what each part adds for the parts after it (`dsl.inScope = inScope`). A part copies what
@@ -136,7 +136,7 @@ Who requests frames:
 | Tooltips | a frame every 100 ms while an item is hovered but the tooltip delay hasn't passed |
 | An active text field | a frame every 100 ms for the caret blink |
 | A held mouse button | frames at 30 Hz (repeat buttons, drags that pause) |
-| `ui.requestFrame(ms?)`, `ui.setZoom`, `native.injectMouse` | a frame (or the settle period) |
+| `ui.requestFrame(ms?)`, a `window` write, `native.injectMouse` | a frame (or the settle period) |
 | A reload | the settle period |
 
 `motion::animate` (exponential smoothing), `motion::tween` (a fixed duration along an `motion::Easing`),
@@ -197,7 +197,7 @@ raw lookups in `shown` while hidden, a container one field read per call.
 ### Scaling
 
 `imlui.theme.dpi` holds the monitor **content scale** and the user **zoom**. `dpiScale()` is their product, and
-`dp(v)` converts with it. A monitor or zoom change (`ui.setZoom`, `ui.zoomBy`) is applied at the
+`dp(v)` converts with it. A monitor or zoom change (`window.zoom`, `window:zoomBy()`) is applied at the
 start of the next frame by `syncScale()`. If the effective scale changed, `reapplyTheme()` rebuilds the ImGui style
 scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/imlui/features/gui/sdl_window.cppm`.)
 
@@ -349,7 +349,7 @@ of these that applies, innermost first (`imlui.runtime.back_press`, the press ta
    couldn't close on this press: a popup closed over it a frame ago, or inert while it leaves) keeps the press, so
    Back never reaches the app under a modal dialog.
 4. Else the Engine runs `ui.__back` (`Engine::runBackHandlers`): the `onBack` handlers, the newest first, until one
-   returns `true`; else the platform's default: on Android `minimizeWindow()`, which moves the task to the
+   returns `true`; else the platform's default: on Android `window:minimize()`, which moves the task to the
    background with the process kept, as Android does for a root activity (not `SDL_SendAndroidBackButton`, which
    would finish the activity and end the app); on a desktop nothing.
 
@@ -389,9 +389,10 @@ that poll until the resume. A desktop sends none of them.
    lost, and `Window::present()` asks for another at once (`postEmptyEvent`), so a still UI shows too. After three
    claims in a row without a frame shown it stops asking (no frame loop on a surface that keeps failing).
 2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
-   - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`), then `saveNow()`
+   - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`,
+     which then saves the `savedState`s), then `saveNow()`
      (`imlui.runtime.save_hooks`): every `SaveHook` saves what its owner held back for a later frame (a `DockSpace`'s
-     arrangement), what the hooks left too; then the log is flushed. All synchronous, before the watch returns, so
+     arrangement, the window of `ApplicationWindow { persist = true }`), what the hooks left too; then the log is flushed. All synchronous, before the watch returns, so
      done before SDL blocks or the OS kills the process. `ui.storage` writes are synchronous anyway (atomic file
      replace, flushed to the disk).
    - *Foreground*: the `onForeground` hooks, the permissions asked again and a queued permission request started
@@ -499,8 +500,8 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` at the start of
    the next frame (`touch::wheelNotches`, `imlui.ui.shortcuts`).
 8. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
-9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
-   last `ui.setTitle()`, else `"imlui"`.
+9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, when it has
+   one.
 
 **Live resize.** On Windows, the OS runs a modal loop while the user drags the window border, and
 `SDL_WaitEventTimeout()` doesn't return. The engine registers a **refresh callback** that the window calls from an
@@ -773,15 +774,46 @@ next frame (the store is `windowDrag.areas`, drained every frame).
 `fullscreen`, `normalWidth`/`normalHeight`, `focused`, `titleBar`; the Engine sets it at the start of every pass,
 the normal size from `Window::scaledSize()` on the passes where the window is neither maximized, minimized nor
 fullscreen) and the actions
-(`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `EnterFullscreen`, `ExitFullscreen`,
-`ToggleFullscreen`, `Close`). Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
+(`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `EnterFullscreen`, `ExitFullscreen`, `Close`). Each
+action but `Close` is noted as a request (`WindowRequests`: the state the window is to have after the frame, the last
+request of each kind winning), which `requestedMaximized()` / `requestedFullscreen()` read before the state, and which
+the Engine takes after the frame (`takeWindowRequests`). Without a handler (no host) nothing is noted. Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
 change), and while in it the hit test answers `Normal` everywhere: no edges to resize by and no drag areas. The Engine's handler closes at once (the OS close's
-path: `Window::requestClose`) and runs the others after the frame (`applyPendingWindowAction`, next to the pending
-`setWindowSize`), so a click doesn't resize the window under its own frame. The TitleBar's caption buttons and the Lua
-functions (`minimizeWindow()`, ..., `windowMaximized()`, `windowFocused()`, `setFullscreen()`, `toggleFullscreen()`,
-`windowFullscreen()`; [Lua API](lua-api.md#window-controls)) both
-go through it. A maximize, restore or focus change is a window event, which renders a frame, so the bindings that read
-the state follow a double click on the caption or Win+Up as well as a button.
+path: `Window::requestClose`) and applies the requests after the frame (`applyPendingWindowAction`, next to the
+pending window size), from what the window is then: a maximize and a restore in one frame do nothing. So a click
+doesn't resize the window under its own frame. The TitleBar's caption buttons and the
+[`window` object](#the-window-object) both go through it. A maximize, restore or focus change is a window event,
+which renders a frame, so the bindings that read the state follow a double click on the caption or Win+Up as well as
+a button.
+
+#### The `window` object
+
+`ui.window` is `luaui::WindowObject` (`imlui.lua.window_object`), a C++ singleton of imlui's own: the Engine (and the
+test harness) owns one and registers it with `TypeRegistry::registerOwnSingleton("window", ...)`. That is a singleton
+like an app's (the same boxes, properties, methods, `on<Name>Changed` signals, `connect`, the read-only and unknown-name
+errors), with no global: `install` puts it in `require("imlui.types").own`, where the DSL's `frame` part takes it into
+`ui`. So the scripts' lookup ([Names](lua-api.md#names)) finds it as one of imlui's names, after the app's globals: an
+app's own singleton `window` hides it for the bare name, and an app's registration under that name doesn't replace it.
+It is left out of `singletonTypes()` (the generated definitions); the prelude's definitions declare it (`AppWindow`).
+
+Its properties go through the hooks of the host's `imlui.native` (`NativeHooks::zoom` / `setZoom`, `setWindowSize` /
+`pendingWindowSize`, which `HostSettings` keeps, so a failed reload undoes them) and through `window_controls` for the
+rest. A write is pending until the host applies it after the frame (the zoom at the start of the next), and reads back
+until then. `width`/`height` are the layout's dp (`windowSizeDp()`, the main viewport over `dpiScale()`); the Engine
+converts a pending size at the zoom the next frame has (`applyPendingWindowSize`: dp × that zoom, through
+`Window::setScaledSize`). At the start of every render pass, after the window's state, the zoom and ImGui's new frame,
+the host calls `WindowObject::frameBegan()`: it compares each property with the last pass's and `notify`s the ones that
+changed, which calls `on<Name>Changed(value)` and its listeners. Nothing runs between frames.
+
+**Remembering the window.** With `ApplicationWindow { persist = true }` the Engine keeps that state between runs
+(`imlui.app.window_memory`). When the script first loads (`reloadNow`, once the load's storage knows the app; not on a
+reload), `WindowMemory::restore` reads `imlui-window.lua` from the app's storage folder, and the Engine applies it as
+the root's own props would be: the normal size through `setScaledSize` and `keepInWorkArea` (the window is still
+hidden), maximized and fullscreen for `openWindow` to apply when it shows, the zoom as a pending zoom. Each pass that
+isn't minimized hands `WindowState`'s values and the zoom to `WindowMemory::note`, which saves 1 s after the last
+change (a main timer, so an idle app renders nothing for it); `runQuitCallbacks` saves what is left, and its `SaveHook`
+does in the background. A window that doesn't change writes nothing. The position isn't kept: the window is centered
+as without it. The terminal backend (`Backend::characters`) leaves it off.
 
 What SDL's hit test can't do: Windows 11's **snap layouts** flyout shows when the pointer rests on a window's maximize
 button, which Windows knows by `WM_NCHITTEST` answering `HTMAXBUTTON`; SDL's results have no such value, so the
@@ -1047,7 +1079,7 @@ keeps the pointer. The press item's hover test sees the child windows the elemen
 window, but not a later `Box` layer drawn over it.
 
 **Pointer props' cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`,
-`onHoverChanged`) looks none of them up: its sync tells by the table's stamp that it holds none (like the visual
+`onHoveredChanged`) looks none of them up: its sync tells by the table's stamp that it holds none (like the visual
 props; a table with a metatable of its own reads them, five raw lookups). On the frame a press starts, every visual
 element makes one C++ test (did an item inside its group just activate), so the innermost one is found. An `onClicked`
 on a type that declares its own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps
@@ -1199,7 +1231,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 - **Constraints go down through layout boxes** (`imlui.runtime.layout_box`). A container that gives its children less
   than the window's content region pushes a box (`layout::BoxScope`, a right edge): a `Column` with a `width` or
   `padding`, each `Grid` cell, each `Row` child. Containers that open a region (`Card`, `ScrollView`, `Window`,
-  `Dialog`, `ApplicationWindow`) push a root box. Rules:
+  `Dialog`, `ApplicationWindow`) push a root box. A layout container's bottom padding ends its children's box there
+  (`paddedBottom`), so a fill height inside stops at it; a `Card`'s or `ScrollView`'s padding narrows the window's
+  region itself (`widgets::beginWindowPadding`). Rules:
   - Everything that sizes, aligns or wraps by "the available width" reads the box, never
     `ImGui::GetContentRegionAvail()`.
   - The available width is `box right - cursor x`, so `Indent`, `SameLine` and a layout's x positions shrink it.
@@ -1377,7 +1411,7 @@ identity across time; the id is. It identifies an element wherever something out
 - **What ImGui keeps for an element.** ImGui never deletes a window, a table or a state storage entry, and a dead
   element's IDs are never made again, so what an element made in ImGui would stay for the rest of the run: its child
   windows (a `Card`, a `ScrollView`, a `Box`'s later layers, the `NavigationRail`'s destinations, a `TextArea`'s input,
-  a scrolling or outlined `Table`), its top-level windows (a `Window`, a `Dialog`, a snackbar, a modal drawer, every
+  a scrolling `Table` or one with a `border`), its top-level windows (a `Window`, a `Dialog`, a snackbar, a modal drawer, every
   menu, combo box list, flyout or color picker popup it ever opened), its tables (`Table`, `Grid`: an `ImGuiTable`
   each) and its entries in its window's state storage (a text field's focus flag, a spin box's, an anchored popup's
   size, a `TreeNode`'s open state). A view that builds its elements again (a `ListView` whose rows are regrouped as
@@ -1472,13 +1506,26 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     the DSL loads only when the two lists are the same keys (`ui.__checkPlainPathKeys(types.plainPathKeys())` at the
     load of `src/resources/imlui/_dsl/elements.lua`, which raises naming the keys missing and extra), so a child key
     added on one side only fails every test instead of leaving children without their parent.
+  - In a dev build and in a UI test run (`native.checkProps`) the constructors also check
+    the keys of their table (`src/imlui/types/prop_check.cppm`): the short path calls `types.checkedBuild` in
+    `types.build`'s place, which checks before it attaches, and `finishElement` calls `types.checkProps(props, extra)`
+    once the constructor's own `__*` fields are set (`extra`: a Lua-side container's own props). A walk of the table in
+    C++ (`lua::next`), one hash lookup per string key that isn't `__*`, in the set of the names the type takes (its
+    members, its properties' `on<Name>Changed`, the common props), made at the type's first check in a Lua state and
+    kept in that state's registry (`imlui.propNames`). A key not in it goes to the DSL's `reportProp` (`types.setPropReporter`),
+    with the closest name (an edit distance, case ignored), which finds the script's frame (the first outside imlui's
+    own Lua: the constructors and their wrappers return without a tail call, so a tail call below that frame is the
+    script's) and logs a warning once per line, type and prop. A shipped build calls `types.build` and never the check.
   - Delegates and `Loader` / `Responsive` items are linked when built or shown.
 
 ## Hot reload
 
 `Engine::reloadNow()` runs a load as a transaction:
 
-0. **Take the old script's states** (`luaui::CarriedStates::take`, `imlui.lua.carried_states`), unless
+0. **Save the old script's saved states** (`luaui::saveStates`, `imlui.lua.carried_states`): the registry's
+   `"imlui.saveStates"` (the DSL's `scripts` part) writes every [`savedState`](lua-api.md#savedstatefile-defaults---proxy)
+   whose text differs from its file's, fresh reload or not, so the new script reads what the old one held. Then
+   **take the old script's states** (`luaui::CarriedStates::take`, `imlui.lua.carried_states`), unless
    `EngineConfig::keepState` is off. It calls the old state's snapshot function (the registry's
    `"imlui.stateSnapshot"`, set by the DSL's `state` part), which returns the plain data of the states the old script
    made while it loaded, by script and by order or name, and copies the result out of the old Lua heap into C++
@@ -1493,7 +1540,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the date locale (`dateLocale`, which `registerNative` clears for the new state), the
    window title, a pending zoom or window size. Then it resets
-   the theme to `Theme{}` (seed `#6750A4`, dark) and clears the `ui.setTitle` title, so
+   the theme to `Theme{}` (seed `#6750A4`, dark) and clears the window title, so
    whatever the script's top level sets wins.
 2. **Create a new `lua_State`.** It opens the standard libraries, puts the carried states in its registry
    (`"imlui.carriedStates"`, `CarriedStates::give`), registers `imlui.native` (a `package.preload`
@@ -1510,8 +1557,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    `ui.__overlays`.
 5. **On failure** (syntax error, runtime error, non-table return), it closes the new state, points the singletons
    back at the old one, restores the settings from step 1 and keeps the old UI. **On success**, it replaces the old
-   state and applies the window title (the root's `title`, else the script's `ui.setTitle`, else
-   `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
+   state and applies the window title (the root's `title`, else `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
    changed since the last load) and the icon (the root's raw `icon`, else `imlui:/icon/icon.png`; the file is watched
    too).
 
@@ -3103,7 +3149,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.errors` | `reportError`, `errors`, `clearErrors`, `tracebackHandler`, `panicHandler`, `safeCall`, `safeRead` (a call that only reads), `changes`/`noteChange` (a count that moves when Lua may have changed tables: one sync a frame); `catchCxx` / `reportCxx` (C++ exceptions at Lua C functions: raised as Lua errors / reported), `protectedCall` (C++ code that uses the Lua API outside any Lua call, run protected), `raiseException`, `toDisplayString` (protected `tostring`, a read) |
 | `imlui.lua.protected_render` | `renderProtected`: runs a render pass in protected mode, reporting an escaped Lua error and recovering ImGui's stacks |
 | `imlui.lua.value` | `Value` variant (nil/bool/number/string), `pushValue`, `isBind`, `toFloat` (a Lua number narrowed safely) |
-| `imlui.lua.carried_states` | `CarriedStates`: the plain data of the old Lua state's `state {}` tables, copied out (`take`, the DSL's snapshot) and into the new state (`give`) over a hot reload |
+| `imlui.lua.carried_states` | `CarriedStates`: the plain data of the old Lua state's `state {}` tables, copied out (`take`, the DSL's snapshot) and into the new state (`give`) over a hot reload; `saveStates(state)`: the old state's `savedState`s written first |
+| `imlui.lua.literal` | `pushLiteral(state, text, error)`: a value written as Lua literals (tables, strings, numbers, booleans, `nil`; integers stay integers; any literal as a key) read without running code, `literalMaxDepth` (32). What `savedState` (`storage.decode`), `DockSpace { persist }` and the saved window read |
 | `imlui.lua.node` | `Node`: typed, binding-aware prop reads, `set`/`setTop` (write-back), `emit` (signals) |
 | `imlui.lua.element_scope` | `setScopeHooks` (the DSL's `scopeOf`, `inScope` and scope stack, at registry keys), `ElementScope` (a C++ call of an element's function runs in the element's id scope), `scopedArgs` (the same through `inScope`) |
 | `imlui.lua.listeners` | `setListenerDispatch` (the DSL's `connect` dispatch, at a registry key), `callListeners` (what `ScriptObject::emit`/`notify` call after the slot), `changedSignal` (`"value"` -> `"onValueChanged"`) |
@@ -3111,15 +3158,16 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, starting from the design's values, then a reader per section; a section that isn't a table and a key that isn't a name are reported), the readers a design table shares (`readShape`, `readStyle`, `readTokens`, `readIcons`, `readFonts`, `readColorSpecs`, each reporting under a `where` prefix; `readTokens` takes the design's skin's tokens too), `pushScheme` (`Scheme` → `{ role = "#hex" }`), `pushTokenList` (`tokensOf(design)`) |
 | `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date` (a call compiled once per Lua state and kept in its registry: the pickers ask every frame), and when to look at it again |
 | `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint`, `endPaint` (resets the transform; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
-| `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
+| `imlui.lua.native` | `NativeHooks` (quit, reload, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
+| `imlui.lua.window_object` | `WindowObject`: `ui.window`, the app window's size, zoom and state for scripts (a singleton of imlui's own, [The `window` object](#the-window-object)), and `frameBegan()`, which signals what changed |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
-| `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
+| `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`; `decode` and `maxDepth`, `imlui.lua.literal` for `savedState`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
 
 ### Controls (`src/imlui/controls/`, namespace `imlui`)
 
 | Module | Purpose |
 |---|---|
-| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `Scrollbars` (a ScrollView's or the ApplicationWindow's `scrollbars`: bars, overlay or none; unset is the ApplicationWindow's, `imlui.ui.scroll_indicator`), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `ToastIntent` (a Snackbar's `intent`), `TooltipAppearance` (the common `tooltipAppearance`, `Skin::tooltip`), `SnackbarContent` / `SnackbarResult` (`Skin::snackbar`'s content and what was clicked), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `MenuItemOptions` (a menu row: its texts, icon slot, check mark, `closeOnClick`), `SplitMenuResult` (`open`, `triggered`). Their Lua names are in `imlui.ui.enum_names` |
+| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `Scrollbars` (a ScrollView's or the ApplicationWindow's `scrollbars`: bars, overlay or none; unset is the ApplicationWindow's, `imlui.ui.scroll_indicator`), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `ToastIntent` (a Snackbar's `intent`), `TooltipAppearance` (the common `tooltipAppearance`, `Skin::tooltip`), `Insets` (a padding, a side each: `Skin::beginCard`'s and `cardSize`'s), `SnackbarContent` / `SnackbarResult` (`Skin::snackbar`'s content and what was clicked), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `MenuItemOptions` (a menu row: its texts, icon slot, check mark, `closeOnClick`), `SplitMenuResult` (`open`, `clicked`). Their Lua names are in `imlui.ui.enum_names` |
 
 ### Drawing (`src/imlui/draw/`, namespace `imlui::draw`)
 
@@ -3167,7 +3215,8 @@ controls in). The Material controls are the Material skin's ([Material skin](#ma
 | `imlui.widgets.calendar_view` | What a calendar does under every design: the month shown (`syncCalendar`, `moveMonths`, `showMonth`, `showView`, `moveYears`, `canMove`), the limits (`dayAllowed`, `monthAllowed`, `yearAllowed`), the days (`calendarDay`, `dayButton`) and their one tab stop with its keys (`dayGrid`), the months' and years' items (`viewButton`); `notePart` (UI tests' parts), `popupRoom`, `popupRoomBeside`, `popupAnchor` (a popup inside the work area) |
 | `imlui.widgets.bottom_sheet` | A modal bottom sheet's window, every skin's: scrim and a sheet sliding up in a window above the app, as tall as its content (measured the frame before) up to 72dp below the safe area's top, `maxWidth` wide at most and centered, its content (a scrolling region offered to touch as a pullable view) above the work rect's bottom (the navigation bar, the keyboard); dragged down by a finger (`touch::pull`) or the mouse on its handle strip, closing past half its height or flung: `beginBottomSheetWindow` (+ `BottomSheetFrame`; `BottomSheetOptions` is in `imlui.controls`), `beginBottomSheetContent`, `endBottomSheet` |
 | `imlui.widgets.navigation_drawer` | A modal drawer's window, every skin's: scrim and sliding sheet in a window above the app: `beginModalDrawerWindow` (+ `ModalDrawerFrame`, `DrawerMotion`), `beginModalDrawerSheet`, `endModalDrawer` |
-| `imlui.widgets.card` | `beginCard(id, CardStyle, width, padding, height)` (the card's window in a skin's fill, corner radius and border; asks for the frame an auto-height card fits its content on), `endCard`, `cardSize`, `lastCardHeight`, `cardDepth`/`restoreCardDepth` |
+| `imlui.widgets.card` | `beginCard(id, CardStyle, width, padding, height)` (the card's window in a skin's fill, corner radius and border, its `padding` an `Insets` in dp, a side each, through `window_padding`; asks for the frame an auto-height card fits its content on), `endCard`, `cardSize`, `lastCardHeight`, `cardDepth`/`restoreCardDepth` |
+| `imlui.widgets.window_padding` | A child window's padding on each side, where ImGui's `WindowPadding` has one length per axis: `windowPadding(Insets)` (each axis's smaller side, the window's `WindowPadding`), `beginWindowPadding`/`endWindowPadding` (the rest of each side inside the window: the content indented and started lower, its region narrowed on the right and shortened at the bottom, its extent reaching past it there; ImGui fits and scrolls by it). A `Card`'s (through `widgets::beginCard`) and a `ScrollView`'s |
 | `imlui.widgets.dialog` | What every skin's dialog shares: `beginModal` (open, center, size limits; the modal never scrolls itself: no scrollbar, no wheel, its scroll held at 0), `modalMaxHeight` (90% of the work area), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first), `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles), `endDialog` |
 | `imlui.widgets.snackbar` | `snackbarWidth`, `snackbarLines` |
 | `imlui.widgets` | Umbrella: `export import` of the core's widget modules above (and `imlui.text.text`, `text_span`, `markdown`, `rich_text`) |
@@ -3300,6 +3349,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 |---|---|
 | `imlui.ui.window_docking` | What a `Window` asks of the docking feature (namespace `imlui::window_docking`): `WindowInfo`, `WindowDock` (`beforeBegin`: names the window for saved layouts and returns the node to dock into; `nodeNow`; `installChrome`; `pane`), `setFactory` (the feature's, set when it registers its types) and `make` (null without the feature) |
 | `imlui.ui.text_span` | `LuaConvert<text::TextSpan>`: a part of a `Text`'s `spans` (a string or a table), compared in place |
+| `imlui.ui.choice_option` | `ChoiceOption`, `ChoiceValue` and their `LuaConvert`s: the `options` and `value` of `ComboBox`, `SegmentedButton` and `RadioGroup` (an option a string or a table; a value a string, integer, float or boolean that keeps its Lua type and compares as Lua does), compared in place; `indexOfValue` (the first option with a value, what the skins draw as selected), `ChoiceIcons` (the options' icons through the theme's aliases, made again on a theme change) |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `outOfReach` (the same without the focus search's exemption: `ListView`'s range), `watch`/`held`/`noteNonVisual`/`forgoNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements but a `Shortcut`), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
 | `imlui.ui.radio_peers` | `inRadioGroup`, `uncheckRadioPeers`: the `RadioButton`s and `MenuItem`s sharing a Lua-side `group` (the member set the DSL puts in `__radioGroup`) |
 | `imlui.ui.scroll_indicator` | How a scrolling window shows that it scrolls: `defaultScrollbars` / `setDefaultScrollbars` (the ApplicationWindow's `scrollbars`, set each frame before its content; bars without one: the app picks per platform in Lua), `scrollbarFlags` (`NoScrollbar` for overlay and none), `drawScrollIndicator` (inside the window, after its content: the overlay thumb while the scroll changes, held 0.5 s, faded over 0.25 s, on a `ViewOverlay` clipped to the view in sight; what it remembers is in the window's `StateStorage`). `ScrollView`, `ApplicationWindow`, `NavigationRail` and `NavigationSuite`'s drawer use it |
@@ -3314,12 +3364,12 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer` (a `RenderHost`, `final`; `Renderer::of(host)`; made with the type registry and `imlui::stackLayout()`, `hasStackLayout`): `render` (the per-element wrapper, dispatching to `RenderHost::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `renderChildren`, `renderUnseen`, `renderShown`, `attachMenu` and the stack layout (`renderStack`, `stackSize`, through the functions passed to its constructor, `Renderer::StackLayout`; without them a stack reports an error and renders its children unplaced): the `RenderHost` overrides; culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `holdsNonVisual`, the convergence of sizes below the view (`takeConvergeRenders`, `requestConvergeFrame`, `noteProvisional`), the pointer props |
 | `imlui.ui.stack_layout` | The stack layout, free functions over a `Renderer`: `renderStack(renderer, node, spacing[, flow])` (children top to bottom, the `spacing` gap, placed by `align` in the box, its intrinsic width or the widest child of the last frame; children out of view culled, `StackFlow`: a `height` of the stack's own distributed by `justify`), `stackSize(renderer, node, maxWidth, spacing)` (the size it takes, from the children's intrinsic sizes), `stackAlign(node)`. `Frame::renderStack` and `Frame::stackSize` reach them through the `RenderHost`; `stackLayout()` gives both as a `Renderer::StackLayout`, which whoever makes a `Renderer` passes to its constructor (the `Engine`, `imlui::testing::HeadlessFrame`), since the `Renderer` can't import this module |
-| `imlui.ui.pointer_props` | `PointerProps`: the common pointer props the `Renderer` applies after a visual element's group: `trackHover` (`hovered`, `onHoverChanged`), `notePress` (which element a press of the primary button goes to: the innermost), `trackPress` (the press item: `pressed`, `onPressedChanged`, a common `onClicked`; the focus ring), `releaseUnseenPress` (an element left pressed that stopped rendering), the function bindings' last states (`renderer.tracked` in the cache registry) |
+| `imlui.ui.pointer_props` | `PointerProps`: the common pointer props the `Renderer` applies after a visual element's group: `trackHover` (`hovered`, `onHoveredChanged`), `notePress` (which element a press of the primary button goes to: the innermost), `trackPress` (the press item: `pressed`, `onPressedChanged`, a common `onClicked`; the focus ring), `releaseUnseenPress` (an element left pressed that stopped rendering), the function bindings' last states (`renderer.tracked` in the cache registry) |
 | `imlui.ui.delegates` | The calls to the Lua side's built delegates (namespace `imlui::delegates`), shared by `ListView` and `Table`: `count` (`__count`), `pushRange` (`__range`) |
 | `imlui.ui.key_pane` | An internal prop of the visual elements, `__onKey(self, key)`: with an `onClicked`, the element is one Tab stop that is given the keys itself (arrows, Page Up, Home, Enter, Space, Backspace, typed characters...) instead of the keyboard navigation; what is inside can't be focused, and a `selected` ListItem inside looks focused while it is. The file picker's list |
 | `imlui.ui.drag_drop` | `DragDrop`: the common drag and drop props (`dragValue`, `onDropped`, ...), see [How the common props work](#how-the-common-props-work): `beginFrame`, `track`, `finishFrame`, its distances and times (`startDp`, `touchHoldSeconds`, `scrollEdgeDp`, `scrollSpeedDp`) |
 | `imlui.ui.tracked_states` | `TrackedStates`: writes an opt-in two-way bool the renderer keeps (`hovered`, `pressed`, `dropHovered`, `dragging`) when it changes, also for function bindings |
-| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column`, `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text`, `icon`, `image`, `link`, `divider`, `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `canvas`, `timer`, `shortcut`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
+| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column`, `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text`, `icon`, `image`, `link`, `divider`, `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `progress_bar`, `circular_progress`, `busy_indicator`, `canvas`, `timer`, `shortcut`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`; `Padding` and `paddingProps`, the five padding props of the layout containers, `beginInlinePadding`/`endInlinePadding` and `paddedBottom`, how `Column` and `Grid` pad their content inline) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
 
@@ -3358,6 +3408,7 @@ See [Registering C++ types](extending.md).
 | `imlui.types.lua_definitions` | `luaTypeDefinitions(registry)`: the LuaLS `types.lua` of the registered types and singletons (props/element classes, constructors, signal aliases, `connect` overloads); `luaSkinTokenDefinitions(schemas)`: the LuaLS `skin_tokens.lua`, a `ThemeTokens` field per token the linked skins declare; `writeLuaDefinitions(registry, dir, prelude, plugin)` writes both, the hand-written `imlui:/definitions/imlui.lua` (`luaPreludeDefinitions`) and the editor plugin `imlui:/definitions/plugin.lua` (`luaIdPlugin`: app-level element ids as typed globals), leaving unchanged files alone |
 | `imlui.types.registry` | `TypeRegistry`: registered types (by name) and singletons (`typeNames`, `singletonTypes`); `install` into each Lua state (first calling the singletons' `scriptReloading()`; `imlui.types.listen`/`setDispatch` for `connect`); `detachState(mainThread)`, which only compares, so the engine calls it with a state it closed already; the property sync; the instance boxes (hidden metatables, anchored to their element table, the instance constructed in place after the `Box`); the `ScriptObject::PropertyPusher` that `notify()` reads a property through; the ticking; implements `RenderHost::Types` (`kind`, `renderElement`, `fillsWidth`, `intrinsicSize`, `elementId`; the layout answers memoized per frame), so the renderer renders every element through it |
 | `imlui.types.instance_box` | Internal to the registry (namespace `imlui::registry_detail`, imported by the registry's modules only, not by `import imlui;`): `Box`, the userdata behind `__native` and a singleton global (its tag, the instance after it, the layout memo), `boxAt`/`selfBox`, `InUse` |
+| `imlui.types.prop_check` | Internal to the registry: the names an element's constructor table may give, for the dev builds' check of its props (`commonProps`, `knownProps(type)`, `PropNames`), and `closestProp`, the name a misspelled key most likely meant |
 | `imlui.types.property_sync` | Internal to the registry: `syncInstance`, the property sync (the fingerprint and the table's stamp, the dynamic fields, the transitions), `Sync`, `resetProperty` |
 | `imlui.types.instances` | Internal to the registry: the registry tables of a state, the boxes' metamethods, `methodTrampoline`, the metatable an element type's tables share (`pushTypeMeta`), `attachInstance` |
 | `imlui.types.ticking` | Internal to the registry: `imlui.types`'s `tick(now)` (syncs and ticks the ticking elements, compacts the weak side tables once per collector cycle, drains the carried UI states), `ticking(out)` and `dropped(el)` (`Element::dropped()`, for each ticking element `droppedTicking` finds in a dropped tree) |
@@ -3412,6 +3463,7 @@ See [Registering C++ types](extending.md).
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and, when it fails, puts the theme, culling, the date locale, title and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt, unscanned)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
 | `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |
+| `imlui.app.window_memory` | The window remembered between runs (`ApplicationWindow { persist = true }`): `SavedWindow` (normal size, maximized, fullscreen, zoom), `savedWindowSize` (which saved sizes make sense), `readSavedWindow`/`writeSavedWindow` (the file `imlui-window.lua`, literals), `WindowMemory` (`restore` when the script first loads, before the window shows; `note` each frame not minimized, saved `saveDelaySeconds` (1 s) after the last change by a main timer; `save` at quit; a `SaveHook` for the background) |
 | `imlui.app.lifecycle` | A phone's app lifecycle (see [App lifecycle](#app-lifecycle)): `Lifecycle` (`platform::Window::Lifecycle`: `Background`, `Foreground`, `LowMemory`, `Terminating`), `lifecycleName`/`lifecycleNamed` (Lua's names), `runLifecycleHooks(state, event)` (`ui.__lifecycle`), `releaseMemory(state)` (`MemoryRelease`: the trims, the atlas, a full collection; logged), `handleLifecycle(state, event)`: the app's part of an event, shared by the Engine and the test harness |
 | `imlui.app.permissions` | The runtime permissions behind `permission()`, `requestPermission()` and `openAppSettings()` (namespace `imlui::permissions`): `status(name)` (the name checked, then an injected status, the cache, the backend), `request(name)` (a `Future<std::string>`; one dialog at a time, queued, waiting in the background), `openSettings`, `inject`/`clearInjected` (`native.injectPermission`; cleared by `registerNative`), `injectSettings`/`openedSettings` (`native.injectOpenAppSettings`/`openedAppSettings`: `openSettings` records instead of opening; cleared with them), `invalidate`, `setForeground` (`imlui.app.lifecycle`; settles a request whose dialog the backend's `dialogPending` says is gone without a result, as the next `request` does), `dialogClosed` and `postDialogClosed` (the platform's result handler: counted on its thread, then posted; a result counted before the request in flight started settles nothing), `Backend` (`platformBackend()`, `setBackend` for tests), `reset` (tests). Its stores are registered: `permissions.statuses` (cap), `permissions.openedSettings` (cap), `permissions.requests` (drained) |
 | `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, the error overlay and the fresh-reload hotkey (`ReloadControls`), the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `requestFreshReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
@@ -3519,7 +3571,7 @@ every program (`imgui.cpp`).
 | Module | Purpose |
 |---|---|
 | `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
-| `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), read from its text form (`readDockLayoutText`: a parser of Lua literals, no code runs; `DockSpace` writes the text), `LuaConvert<DockLayout>` (a table or the text, from Lua) and `DockLayoutText` (pushed as the table) |
+| `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), read from its text form (`readDockLayoutText`: `imlui.lua.literal`, no code runs; `DockSpace` writes the text), `LuaConvert<DockLayout>` (a table or the text, from Lua) and `DockLayoutText` (pushed as the table) |
 | `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), `gap`, `CellFit` (areas of whole cells for a look that has them), `moveWindow` (a window into another area at the start of the next frame, so that it never floats in between), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
 | `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockGap`, `DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`): a skin's dock look |
 | `imlui.features.docking.areas` | The areas of a dock tree for the keyboard, on a dock space's ImGui ID: `focusedArea`, `hasFocus`, `shownWindow`, `neighbour`, `following`, `followingTab`, `moveBorder`: what `DockSpace`'s `focusArea`, `selectTab`, `resizeArea` and `moveWindow` do |

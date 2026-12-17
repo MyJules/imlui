@@ -38,9 +38,11 @@ export namespace imlui {
 ///          set; unset: imlui's own), renderer ("auto", "opengl", "gpu", "direct3d12", "vulkan", "metal": what the
 ///          window renders with, from the first load only), titleBar (false: the OS window has no system title bar and
 ///          frame; the app draws its own, a TitleBar; from the first load only), maximized, fullscreen (how the window
-///          first shows; not applied again on a reload); the last nine read by the engine at load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
+///          first shows; not applied again on a reload), persist (true: the window's normal size, maximized,
+///          fullscreen and zoom remembered between runs, imlui.app.window_memory); the last ten read by the engine at
+///          load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
 ///
-/// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
+/// Without a `title` prop, the host's configured title ("imlui") shows.
 class ApplicationWindow final : public Element, public StackAlign {
 public:
     static void declare(TypeBuilder<ApplicationWindow>& type);
@@ -96,7 +98,7 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
              "Raw `width` / `height`: the native window's size in dp, applied at load when both are > 0.")
         .property("title", &ApplicationWindow::title, &ApplicationWindow::setTitle)
         .doc("The native window's title, applied every frame while the prop exists (so it can be a binding). "
-             "Without it, the last `ui.setTitle()` sticks, else `\"imlui\"`.")
+             "Without it, the host's configured title, `\"imlui\"` by default.")
         .property("color", &ApplicationWindow::color, &ApplicationWindow::setColor)
         .doc("The background. Unset: the theme's window background (`surface`).")
         .property("padding", &ApplicationWindow::padding, &ApplicationWindow::setPadding)
@@ -156,11 +158,18 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .rawProperty<bool>("maximized")
         .doc("`true`: the window opens maximized (from its `width` x `height`, which a restore returns to). Read by "
              "the engine when the window first shows; a reload doesn't apply it again. To reopen as the user left it, "
-             "save `windowMaximized()` in `onQuit` and pass it here.")
+             "set `persist = true`.")
         .rawProperty<bool>("fullscreen")
         .doc("`true`: the window opens fullscreen (filling its monitor, no mode change; leaving it returns to "
              "`maximized` or `width` x `height`). Read by the engine when the window first shows; a reload doesn't "
-             "apply it again. `setFullscreen()` changes it while the app runs.")
+             "apply it again. `window.fullscreen` changes it while the app runs.")
+        .rawProperty<bool>("persist")
+        .doc("`true`: the window opens as the user left it the last time: its normal size (the one a restore returns "
+             "to), maximized or not, fullscreen or not, and the zoom. `width`, `height`, `maximized` and `fullscreen` "
+             "are then the first run's. Kept in the file `imlui-window.lua` of the app's `ui.storage` folder (needs "
+             "the app's name), saved a second after the window last changed and at quit. Not the position. Read by "
+             "the engine when the script first loads, before the window shows; a reload doesn't apply it again. "
+             "Nothing in a terminal. Default `false`.")
         .rawProperty<bool>("viewports")
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "
@@ -181,7 +190,7 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
 }
 
 void ApplicationWindow::render(Frame& frame) {
-    // A `title` prop wins every frame; without one, ui.setTitle() (or the default) sticks.
+    // A `title` prop wins every frame; without one, the host's configured title shows.
     if (frame.node().has("title")) frame.setWindowTitle(m_title);
     if (ImageCache* images = frame.images(); images && frame.node().has("imageCacheBudget"))
         images->setBudget(static_cast<std::size_t>(m_imageCacheBudget));

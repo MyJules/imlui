@@ -316,7 +316,7 @@ TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
         R"(Slider { value = 0.5 })",
         R"(TextField { width = "fill", text = "x" })",
         R"(TextArea { text = "x" })",
-        R"(ComboBox { model = { "a", "b" } })",
+        R"(ComboBox { options = { "a", "b" } })",
         R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })",
         R"(Grid { columns = 2, Text { "a" }, Text { "b" } })",
         R"(TreeNode { "Files", expanded = true, Text { "a" } })",

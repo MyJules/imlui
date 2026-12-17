@@ -1,5 +1,5 @@
 // Tests for parts of src/resources/imlui.lua that scripts reach as plain globals or small ui.* helpers: what a
-// shipped build lets load/loadfile/dofile load, ui.raw, and ui.import.
+// shipped build lets load/loadfile/dofile load, ui.raw, and require.
 #include <gtest/gtest.h>
 
 import std;
@@ -94,9 +94,9 @@ TEST(LuaPreludeRaw, ReturnsTheStatesTableOrTheValueItself) {
               "");
 }
 
-// ui.import is require: it finds a component next to the entry script, caches it in package.loaded, and falls back to
-// imlui:/ like require.
-TEST(LuaPreludeImport, IsRequire) {
+// require finds a component next to the entry script, caches it in package.loaded, and falls back to imlui:/. It has
+// no other name.
+TEST(LuaPreludeRequire, LoadsAComponentNextToTheEntryScript) {
     test::TempDir dir;
     dir.write("main.lua", "return Column {}");
     dir.write("Badge.lua", R"(
@@ -105,15 +105,15 @@ TEST(LuaPreludeImport, IsRequire) {
     test::HeadlessFrame h;
     h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
     EXPECT_EQ(h.run(R"(
-        assert(ui.import == require)
+        assert(ui.import == nil and import == nil)
         ui.__load("app:/main.lua")
-        local Badge = import "Badge"
-        assert(ui.import("Badge") == Badge and require("Badge") == Badge and package.loaded.Badge == Badge)
+        local Badge = require "Badge"
+        assert(require("Badge") == Badge and package.loaded.Badge == Badge)
         assert(ui.badgeLoads == 1)
         local text = Badge { label = "new" }
         assert(text.__type == "Text" and text.text == "new")
-        assert(import("imlui") == ui)
-        local ok, err = pcall(import, "Nope")
+        assert(require("imlui") == ui)
+        local ok, err = pcall(require, "Nope")
         assert(not ok and err:find("no resource 'app:/Nope.lua'", 1, true), err)
     )"),
               "");

@@ -71,7 +71,7 @@ public:
     /// Clicks the middle of element `id`, or of its part `part`.
     void click(std::string_view id, std::string_view part) {
         run(std::format("local r = assert(ui.rectOf('{}', '{}'), 'no such part'); "
-                        "x, y = (r.x + r.width / 2) * ui.zoom(), (r.y + r.height / 2) * ui.zoom()",
+                        "x, y = (r.x + r.width / 2) * ui.window.zoom, (r.y + r.height / 2) * ui.window.zoom",
                         id, part));
         press("ui.native.injectMouse(x * {0}, y * {0}, {1})", "true", "false");
         run("ui.native.injectMouse(-100, -100)");
@@ -79,7 +79,7 @@ public:
     }
     void tap(std::string_view id, std::string_view part) {
         run(std::format("local r = assert(ui.rectOf('{}', '{}'), 'no such part'); "
-                        "x, y = (r.x + r.width / 2) * ui.zoom(), (r.y + r.height / 2) * ui.zoom()",
+                        "x, y = (r.x + r.width / 2) * ui.window.zoom, (r.y + r.height / 2) * ui.window.zoom",
                         id, part));
         press("ui.native.injectTouch(1, {1}, x * {0}, y * {0})", "'down'", "'up'");
         frames(40);
@@ -196,7 +196,7 @@ TEST_P(DateTimeSnapshotTest, PopupsFit) {
           Window{740, 360, 1, 0, 0, 0}, Window{640, 480, 1.25f, 0, 0, 0}, Window{1200, 800, 2, 0, 0, 0}}) {
         SCOPED_TRACE(std::format("{} x {} zoom {} keyboard {}", w.width, w.height, w.zoom, w.keyboard));
         Scene s = scene("fit", w.width, w.height, 1.0f);
-        s.run(std::format("WIDTH, SECONDS = 280, true; ui.native.injectSafeArea({}, 0, {}, 0); ui.setZoom({})", w.top,
+        s.run(std::format("WIDTH, SECONDS = 280, true; ui.native.injectSafeArea({}, 0, {}, 0); ui.window.zoom = {}", w.top,
                           w.bottom, w.zoom));
         s.run(form);
         s.frames(6);
@@ -205,8 +205,8 @@ TEST_P(DateTimeSnapshotTest, PopupsFit) {
             s.run(std::format(R"(
                 for part in ('{}'):gmatch('%S+') do
                     local r = assert(ui.rectOf('{}', part), part)
-                    local low = ({} - math.max({}, {})) / ui.zoom()
-                    if r.x < 0 or r.y < {} or r.x + r.width > {} / ui.zoom() or r.y + r.height > low then
+                    local low = ({} - math.max({}, {})) / ui.window.zoom
+                    if r.x < 0 or r.y < {} or r.x + r.width > {} / ui.window.zoom or r.y + r.height > low then
                         error(('%s: %g %g %g %g'):format(part, r.x, r.y, r.width, r.height))
                     end
                     assert(r.width > 8 and r.height > 8, part)
@@ -229,7 +229,7 @@ TEST_P(DateTimeSnapshotTest, PopupsFit) {
             fits("at", "hour minute second am pm ok cancel");
         else
             fits("at", "09:30");
-        s.run("ui.setZoom(1)");
+        s.run("ui.window.zoom = 1");
         s.frames(2);
     }
 }

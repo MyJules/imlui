@@ -43,7 +43,7 @@ local function controlRow(i)
         Chip { "Tag " .. (i % 9), checked = bind(item, "picked") },
         Slider { value = bind(item, "amount"), min = 0, max = 100, stepSize = 1 },
         IconButton { icon = "star", checked = bind(item, "on") },
-        Switch { checked = bind(item, "on"), icons = false },
+        Switch { checked = bind(item, "on"), showIcons = false },
         CircularProgress { value = function() return phase(i) end, size = 24 },
     }
 end

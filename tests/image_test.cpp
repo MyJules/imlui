@@ -1357,15 +1357,12 @@ TEST_F(ImageElement, ReportsAMissingFileOnceAndDrawsAPlaceholder) {
     EXPECT_EQ(m_h.images().decodeCount(), 1u);
 }
 
-// fillMode takes the FillMode names and QML's two aliases; Lua reads back what it wrote.
+// fillMode takes the FillMode names; Lua reads back what it wrote.
 TEST_F(ImageElement, TakesTheFillModeNames) {
-    show(R"(root = Column { Image { id = "img", source = "rgba_4x2.png", fillMode = "preserveAspectFit" } })");
+    show(R"(root = Column { Image { id = "img", source = "rgba_4x2.png", fillMode = "fit" } })");
     EXPECT_EQ(image()->fillMode(), FillMode::Fit);
-    const std::pair<std::string_view, FillMode> names[] = {{"stretch", FillMode::Stretch},
-                                                           {"fit", FillMode::Fit},
-                                                           {"crop", FillMode::Crop},
-                                                           {"tile", FillMode::Tile},
-                                                           {"preserveAspectCrop", FillMode::Crop}};
+    const std::pair<std::string_view, FillMode> names[] = {
+        {"stretch", FillMode::Stretch}, {"fit", FillMode::Fit}, {"crop", FillMode::Crop}, {"tile", FillMode::Tile}};
     for (const auto& [name, mode] : names) {
         ASSERT_EQ(m_h.run(std::format(R"(img.fillMode = "{0}"; assert(img.fillMode == "{0}"))", name)), "");
         m_h.renderFrames("root", 1);
@@ -1379,8 +1376,7 @@ TEST_F(ImageElement, ReportsAnUnknownFillModeAndStretches) {
     show(R"(root = Image { id = "img", source = "rgba_4x2.png", fillMode = "cover" })");
     EXPECT_EQ(image()->status(), Image::Status::Ready);
     EXPECT_EQ(image()->fillMode(), FillMode::Stretch);
-    EXPECT_TRUE(hasError(
-        R"(Image.fillMode: FillMode ('stretch'|'fit'|'crop'|'tile'|'preserveAspectFit'|'preserveAspectCrop') expected, got string "cover")"));
+    EXPECT_TRUE(hasError(R"(Image.fillMode: FillMode ('stretch'|'fit'|'crop'|'tile') expected, got string "cover")"));
 }
 
 // status and the onStatusChanged argument are the ImageStatus names, as strings.

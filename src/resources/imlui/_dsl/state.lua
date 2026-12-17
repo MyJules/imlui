@@ -333,12 +333,31 @@ local function addWatcher(w, key, rec)
     end
 end
 
---- Calls fn(new, old, key) whenever state[key] changes ("*" = any key).
+-- watch() on a C++ singleton (the `window` object): a listener of its on<Key>Changed, which gets the value before it
+-- too (the last one seen). Stack: 1 = this, 2 = ui.watch, 3 = its caller.
+local function watchObject(object, key, fn)
+    if key == "*" then error("watch: \"*\" needs a ui.state table, not a C++ object", 3) end
+    if type(key) ~= "string" or key == "" then error("watch: a property name expected, got " .. tostring(key), 3) end
+    if type(fn) ~= "function" then error("watch: a function expected, got " .. type(fn), 3) end
+    local signal = "on" .. key:sub(1, 1):upper() .. key:sub(2) .. "Changed"
+    local ok, why = types.listen(object, signal)
+    if not ok then error("watch: " .. why, 3) end
+    local old = object[key]
+    return ui.connect(object, signal, function(new)
+        local before = old
+        old = new
+        fn(new, before, key)
+    end)
+end
+
+--- Calls fn(new, old, key) whenever state[key] changes ("*" = any key). `state` may also be a C++ singleton such as
+--- `window`: fn runs when it notifies the property's change (on<Key>Changed).
 --- Returns a function that removes the watcher: local stop = ui.watch(...); stop()
 --- A watcher added inside a component instance or delegate runs in its id scope and is dropped with it (when its
 --- elements are collected).
 function ui.watch(state, key, fn)
     local w = watchers[state]
+    if w == nil and type(state) == "userdata" and types ~= nil then return watchObject(state, key, fn) end
     if w == nil then error("watch: not a ui.state table, got " .. type(state), 2) end
     if key == nil or key ~= key then error("watch: a key expected, got " .. tostring(key), 2) end
     if type(fn) ~= "function" then error("watch: a function expected, got " .. type(fn), 2) end
@@ -543,8 +562,8 @@ function ui.onFrame(fn)
 end
 
 local quitCallbacks = {} -- records (see newRecord)
---- Calls fn() once when the app is about to quit (the window's close button, closeWindow(), the OS ending it): after
---- the last frame, with the window and the state still there, so it can read windowNormalSize(), windowMaximized()
+--- Calls fn() once when the app is about to quit (the window's close button, window:close(), the OS ending it): after
+--- the last frame, with the window and the state still there, so it can read window.normalWidth, window.maximized
 --- and the rest and save them. Not on a hot reload, and not when the process is killed. Scoped like onFrame: inside
 --- a component instance or delegate, dropped with it. Returns a function that removes it.
 function ui.onQuit(fn)
@@ -568,7 +587,7 @@ local backCallbacks = {} -- records (see newRecord)
 --- Calls fn() when Back is pressed (Android's Back button or gesture, a keyboard's Browser Back key) and nothing in the
 --- UI took it: no dialog, drawer, menu or popup closed on it, no text field stopped. fn returns true when it handled
 --- it (went back a page); anything else passes it on. The newest runs first; when none handles it, the platform's
---- default applies (Android: minimizeWindow(); a desktop: nothing). Scoped like onFrame: inside a component instance
+--- default applies (Android: window:minimize(); a desktop: nothing). Scoped like onFrame: inside a component instance
 --- or delegate, dropped with it. Returns a function that removes it.
 function ui.onBack(fn)
     if type(fn) ~= "function" then error("onBack: a function expected, got " .. type(fn), 2) end
@@ -594,7 +613,7 @@ function ui.__back()
         end
     end
     -- Android leaves the app as it does a root activity: to the home screen, the app kept in memory.
-    if ui.isPlatform("android") then ui.minimizeWindow() end
+    if ui.isPlatform("android") and ui.window then ui.window:minimize() end
 end
 
 -- The app's lifecycle on a phone (none of it happens on a desktop): records per event, by ui.__lifecycle's names.

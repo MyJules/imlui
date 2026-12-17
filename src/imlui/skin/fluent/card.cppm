@@ -29,11 +29,11 @@ import imlui.widgets.surface;
 export namespace imlui::fluent {
 
 /// Begins a card (Skin::beginCard's parameters); pair with endCard(), also when it returns false.
-bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
+bool beginCard(const Look& look, const char* id, CardVariant variant, float width, const Insets& padding, float height,
                std::optional<Color> color, float rounding);
 void endCard(const Look& look);
 /// The size beginCard() .. endCard() takes (widgets::cardSize: the variant and the tokens don't change it).
-[[nodiscard]] ImVec2 cardSize(const Look& look, float width, float padding, float height, float contentHeight);
+[[nodiscard]] ImVec2 cardSize(const Look& look, float width, const Insets& padding, float height, float contentHeight);
 
 /// What a card of `variant` is painted with: its fill (opaque: a translucent fill over the current surface, which
 /// it pushes as its surface), its stroke (transparent: none) and whether it has its shadow (`shadow4`).
@@ -67,7 +67,7 @@ CardColors cardColors(const Look& look, CardVariant variant) {
     return {overSurface(c.neutralBackground1), c.transparentStroke, true};
 }
 
-bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
+bool beginCard(const Look& look, const char* id, CardVariant variant, float width, const Insets& padding, float height,
                std::optional<Color> color, float rounding) {
     const CardColors cc = cardColors(look, variant);
     const float rnd = rounding >= 0 ? rounding : look.tokens.controlRadius;
@@ -98,7 +98,7 @@ bool beginCard(const Look& look, const char* id, CardVariant variant, float widt
 
 void endCard(const Look&) { widgets::endCard(); }
 
-ImVec2 cardSize(const Look&, float width, float padding, float height, float contentHeight) {
+ImVec2 cardSize(const Look&, float width, const Insets& padding, float height, float contentHeight) {
     return widgets::cardSize(width, padding, height, contentHeight);
 }
 

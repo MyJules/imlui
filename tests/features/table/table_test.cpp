@@ -134,7 +134,7 @@ TEST_F(TableTest, ColumnTablesReadTheirFieldAndFormat) {
     run(R"(
         got, seen = nil, {}
         files = { { name = "b", size = 2048 }, { name = "a", size = 10 } }
-        root = Probe { Table { id = "files_", outlined = false, width = 400, rows = files, columns = {
+        root = Probe { Table { id = "files_", border = false, width = 400, rows = files, columns = {
             "Plain", { title = "Name", key = "name" },
             { title = "Size", key = "size", width = 100, align = "end",
               format = function(v, row) seen[row.name] = v; return v .. " B" end } } } })");
@@ -159,7 +159,7 @@ TEST_F(TableTest, AClickOnAHeaderSortsAndASecondTurnsItAround) {
         s = state { column = 0, down = false }
         changes = 0
         rows = { { "pear", 10 }, { "Apple", 9 }, { "fig" }, { "cherry", 100 } }
-        root = Probe { Table { columns = { "Name", "N" }, rows = rows, outlined = false, width = 400, sortable = true,
+        root = Probe { Table { columns = { "Name", "N" }, rows = rows, border = false, width = 400, sortable = true,
                                sortColumn = bind(s, "column"), sortDescending = bind(s, "down"),
                                onSortColumnChanged = function() changes = changes + 1 end,
                                onRowClicked = function(_, row) got = row end } })");
@@ -186,7 +186,7 @@ TEST_F(TableTest, AClickOnAHeaderSortsAndASecondTurnsItAround) {
 TEST_F(TableTest, OnlySortableHeadersSort) {
     run(R"(
         root = Probe { Table { id = "t", columns = { { title = "A", sortable = false }, "B" }, rows = { { 2, 1 } },
-                               outlined = false, width = 400, sortable = true } })");
+                               border = false, width = 400, sortable = true } })");
     frames(2);
     clickHeader(40.0f);
     EXPECT_LUA("t.sortColumn == 0 or t.sortColumn == nil");
@@ -203,7 +203,7 @@ TEST_F(TableTest, TheOrderFollowsTheRows) {
     run(R"(
         rows = { { 3 }, { 1 }, { 1 }, { 2 } }
         root = Probe { Table { id = "t", columns = { "N" }, rows = function() return rows end, sortColumn = 1,
-                               outlined = false, width = 400, onRowClicked = function(_, row) got = row end } })");
+                               border = false, width = 400, onRowClicked = function(_, row) got = row end } })");
     frames(2);
     EXPECT_EQ(shownRows(4), "2 3 4 1 ");
     run("t.sortDescending = true");
@@ -225,7 +225,7 @@ TEST_F(TableTest, TheOrderFollowsTheRows) {
 TEST_F(TableTest, TextSortsWithoutCaseBeyondAscii) {
     run(R"(
         rows = { { "вода" }, { "Гора" }, { "Абрикос" }, { "école" }, { "École" } }
-        root = Probe { Table { columns = { "N" }, rows = rows, sortColumn = 1, outlined = false, width = 400,
+        root = Probe { Table { columns = { "N" }, rows = rows, sortColumn = 1, border = false, width = 400,
                                onRowClicked = function(_, row) got = row end } })");
     frames(2);
     EXPECT_EQ(shownRows(5), "4 5 3 1 2 ");
@@ -237,7 +237,7 @@ TEST_F(TableTest, MultipleSelectionTakesCtrlShiftAndCtrlA) {
         function picked() return table.concat(s.picked, " ") end
         root = Probe { Table { id = "t", columns = { "N" }, rows = { { 5 }, { 4 }, { 3 }, { 2 }, { 1 } },
                                selection = "multiple", selectedRows = bind(s, "picked"),
-                               outlined = false, width = 400 } })");
+                               border = false, width = 400 } })");
     frames(2);
     clickPlace(2);
     EXPECT_LUA("picked() == '2', picked()");
@@ -272,7 +272,7 @@ TEST_F(TableTest, ARangeFollowsTheSortedOrder) {
     run(R"(
         s = state { picked = {} }
         root = Probe { Table { columns = { "N" }, rows = { { 3 }, { 1 }, { 4 }, { 2 } }, sortColumn = 1, width = 400,
-                               selection = "multiple", selectedRows = bind(s, "picked"), outlined = false } })");
+                               selection = "multiple", selectedRows = bind(s, "picked"), border = false } })");
     frames(2);
     clickPlace(1);
     modifiers(false, true);
@@ -282,7 +282,7 @@ TEST_F(TableTest, ARangeFollowsTheSortedOrder) {
 }
 
 TEST_F(TableTest, WithoutSelectionAClickOnlyTells) {
-    run(R"(root = Probe { Table { id = "t", columns = { "N" }, rows = { { 1 } }, selection = "none", outlined = false,
+    run(R"(root = Probe { Table { id = "t", columns = { "N" }, rows = { { 1 } }, selection = "none", border = false,
                                   width = 400, onRowClicked = function(_, row) got = row end } })");
     frames(2);
     clickPlace(1);
@@ -295,7 +295,7 @@ TEST_F(TableTest, AClickOnARowLeavesTheDialogItIsInOpen) {
     run(R"(s, closed = state { open = true }, 0
            root = Column { Dialog { title = "Files", open = bind(s, "open"),
                                     onOpenChanged = function() closed = closed + 1 end,
-               Table { id = "t", columns = { "N" }, rows = { { 1 }, { 2 } }, outlined = false, width = 300,
+               Table { id = "t", columns = { "N" }, rows = { { 1 }, { 2 } }, border = false, width = 300,
                        onRowClicked = function(_, row) got = row end } } })");
     frames(5);
     const ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -314,7 +314,7 @@ TEST_F(TableTest, CellsHoldElements) {
     run(R"(
         files = { { name = "b" }, { name = "a" }, { name = "c" } }
         removed, built, got = nil, 0, nil
-        root = Probe { Table { id = "t", outlined = false, width = 400, rows = files, sortable = true,
+        root = Probe { Table { id = "t", border = false, width = 400, rows = files, sortable = true,
             onRowClicked = function(_, row) got = row end,
             columns = { { title = "Name", key = "name" },
                         { title = "", width = 120, sortable = false, align = "end", cell = function(row, index, ids)
@@ -359,7 +359,7 @@ TEST_F(TableTest, ACellAfterManyColumnsWithoutOneHasItsRowAsParent) {
         for i = 1, 30 do columns[i] = { title = "C" .. i, key = "v" } end
         cellEl = nil
         columns[30].cell = function() cellEl = Text { "last" }; return cellEl end
-        root = Probe { Table { outlined = false, width = 2000, rows = { { v = 1 } }, columns = columns } })");
+        root = Probe { Table { border = false, width = 2000, rows = { { v = 1 } }, columns = columns } })");
     frames(3);
     EXPECT_LUA("cellEl ~= nil and cellEl.parent ~= nil and cellEl.parent.__type == 'Row', tostring(cellEl.parent)");
     EXPECT_LUA("cellEl.parent[30] == cellEl and cellEl.parent[1] == false");
@@ -369,7 +369,7 @@ TEST_F(TableTest, ACellAfterManyColumnsWithoutOneHasItsRowAsParent) {
 TEST_F(TableTest, EmptyInlineAndHiddenCells) {
     run(R"(
         clicked = 0
-        root = Probe { Table { outlined = false, width = 400, rows = { { 1 }, { 2 }, { 3 } }, columns = {
+        root = Probe { Table { border = false, width = 400, rows = { { 1 }, { 2 }, { 3 } }, columns = {
             { title = "A", cell = function(row, i)
                 if i == 1 then return nil end
                 if i == 2 then return Text { "hidden", visible = false } end
@@ -388,7 +388,7 @@ TEST_F(TableTest, CellsAreBuiltInViewOnly) {
         built = 0
         rows = {}
         for i = 1, 5000 do rows[i] = { i } end
-        root = Probe { Table { id = "t", width = 400, height = 300, outlined = false, rows = rows, columns = {
+        root = Probe { Table { id = "t", width = 400, height = 300, border = false, rows = rows, columns = {
             { title = "A", cell = function(row) built = built + 1; return Rectangle { width = 20, height = 90 } end } },
             onRowClicked = function(_, row) got = row end } })");
     frames(3);
@@ -399,15 +399,15 @@ TEST_F(TableTest, CellsAreBuiltInViewOnly) {
 
 // With a `height`, the table is that tall and the header stays while the rows scroll under it.
 TEST_F(TableTest, RowsScrollUnderTheHeader) {
-    for (const char* outlined : {"false", "true"}) {
-        SCOPED_TRACE(outlined);
+    for (const char* border : {"false", "true"}) {
+        SCOPED_TRACE(border);
         run(std::string{R"(
             rows = {}
             for i = 1, 100 do rows[i] = { i } end
             got = nil
             root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, sortable = true,
-                                   onRowClicked = function(_, row) got = row end, outlined = )"} +
-            outlined + " } }");
+                                   onRowClicked = function(_, row) got = row end, border = )"} +
+            border + " } }");
         frames(3);
         EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, 300.0f, 1.0f);
         const ImVec2 a = origin();
@@ -429,7 +429,7 @@ TEST_F(TableTest, TheScrollbarStartsBelowTheHeader) {
         rows = {}
         for i = 1, 100 do rows[i] = { i } end
         root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, sortable = true,
-                               outlined = false, onRowClicked = function(_, row) got = row end } })");
+                               border = false, onRowClicked = function(_, row) got = row end } })");
     frames(3);
     const ImVec2 a = origin();
     const float x = 400.0f - ImGui::GetStyle().ScrollbarSize * 0.5f;
@@ -452,7 +452,7 @@ TEST_F(TableTest, TheScrollbarStartsBelowTheHeader) {
 }
 
 TEST_F(TableTest, TheLastHeaderEndsWhereTheTableDoes) {
-    run(R"(root = Probe { Table { columns = { "N" }, rows = { { 1 } }, width = 300, sortable = true, outlined = false } })");
+    run(R"(root = Probe { Table { columns = { "N" }, rows = { { 1 } }, width = 300, sortable = true, border = false } })");
     frames(3);
     clickHeader(340.0f); // beside it
     EXPECT_LUA("(root[1].sortColumn or 0) == 0, tostring(root[1].sortColumn)");
@@ -465,7 +465,7 @@ TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
         rows = {}
         for i = 1, 100 do rows[i] = { i } end
         s = state { picked = {} }
-        root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, outlined = false,
+        root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, border = false,
                                selection = "multiple", selectedRows = bind(s, "picked") } })");
     frames(3);
     const ImVec2 a = origin();
@@ -494,10 +494,7 @@ TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
 
 TEST_F(TableTest, ResizableColumnsFollowADrag) {
     run(R"(
-        widths = {}
-        local function cell(name) return function()
-            return Rectangle { height = 10, width = "fill", onHoveredChanged = function() widths.last = name end }
-        end end
+        local function cell() return function() return Rectangle { height = 10, width = "fill" } end end
         root = Probe { Table { id = "t", width = 400, outlined = false, resizable = true, rows = { { 1 } }, columns = {
             { title = "A", width = 100, cell = cell "A" }, { title = "B", cell = cell "B" } } } })");
     frames(3);
@@ -533,7 +530,7 @@ TEST_F(TableTest, ResizableColumnsFollowADrag) {
 TEST_F(TableTest, RowsFromACppModel) {
     m_h.types().registerSingleton("disk", m_disk);
     m_disk.model.replace({{"b", 2.0}, {"c", 1.0}, {"a", 3.0}});
-    run(R"(root = Probe { Table { id = "t", width = 400, outlined = false, rows = disk.files, sortColumn = 1,
+    run(R"(root = Probe { Table { id = "t", width = 400, border = false, rows = disk.files, sortColumn = 1,
                                   columns = { { title = "Name", key = "name" }, { title = "Size", key = "size" } },
                                   onRowClicked = function(_, row) got = row end } })");
     frames(2);
@@ -550,7 +547,7 @@ TEST_F(TableTest, RowsFromACppModel) {
 TEST_F(TableTest, TheOrderStaysWhileACellIsEdited) {
     run(R"(
         rows = { { name = "" }, { name = "c" }, { name = "d" } }
-        root = Probe { Table { width = 400, outlined = false, rows = rows, sortColumn = 1, columns = {
+        root = Probe { Table { width = 400, border = false, rows = rows, sortColumn = 1, columns = {
             { title = "Name", key = "name", width = 200 },
             { title = "Edit", cell = function(row)
                 return TextField { text = bind(row, "name"), width = 120, height = 40 } end } },
@@ -577,7 +574,7 @@ TEST_F(TableTest, AnUntitledColumnOfAFunctionKeepsItsCells) {
     run(R"(
         built = 0
         local function cell(row) built = built + 1; return Text { row.name } end
-        root = Probe { Table { id = "t", outlined = false, width = 400, rows = { { name = "a" }, { name = "b" } },
+        root = Probe { Table { id = "t", border = false, width = 400, rows = { { name = "a" }, { name = "b" } },
             columns = function() return { { key = "name" }, { width = 72, cell = cell } } end } })");
     frames(5);
     EXPECT_LUA("built == 2, built");
@@ -608,7 +605,7 @@ TEST_F(TableTest, ACellsHandlerMayRemoveItsRow) {
                 files = {{ {{ name = "c" }}, {{ name = "b" }}, {{ name = "a" }} }}
                 local list = {}
                 removed = ""
-                root = Probe {{ Table {{ outlined = false, width = 400, rows = list, sortColumn = {},
+                root = Probe {{ Table {{ border = false, width = 400, rows = list, sortColumn = {},
                     onRowClicked = function(_, row) got = row end,
                     columns = {{ {{ title = "Name", key = "name" }},
                                 {{ width = 120, align = "end", cell = function(row)
@@ -647,7 +644,7 @@ TEST_F(TableTest, AWrongRowIsReportedAlsoAfterARemoval) {
     run(R"(
         rows = { { 1 }, { 2 }, false, { 4 } }
         go = false
-        root = Probe { Table { outlined = false, width = 400, rows = rows, columns = { { title = "N",
+        root = Probe { Table { border = false, width = 400, rows = rows, columns = { { title = "N",
             format = function(v) if go then go = false; table.remove(rows) end return v end } } } })");
     frames(2);
     ASSERT_EQ(luaui::errors().size(), 1u);
@@ -665,7 +662,7 @@ TEST_F(TableTest, ARowRemovedOnTheFrameOfItsClickIsntSelected) {
         rows = { { 1 }, { 2 }, { 3 } }
         go, got = false, nil
         s = state { picked = {} }
-        root = Probe { Table { id = "t", outlined = false, width = 400, rows = rows, selection = "multiple",
+        root = Probe { Table { id = "t", border = false, width = 400, rows = rows, selection = "multiple",
             selectedRows = bind(s, "picked"), onRowClicked = function(_, row) got = row end,
             columns = { { title = "N",
                 format = function(v) if go and v == 1 then go = false; table.remove(rows) end return v end } } } })");
@@ -701,7 +698,7 @@ TEST_F(TableTest, AListAtACollectedOnesAddressIsSorted) {
             return list
         end
         current = make(1)
-        root = Probe { Table { outlined = false, width = 400, height = 300, columns = { "N" }, sortColumn = 1,
+        root = Probe { Table { border = false, width = 400, height = 300, columns = { "N" }, sortColumn = 1,
                                rows = function() return current end,
                                onRowClicked = function(_, row) got = row end } })");
     frames(2);

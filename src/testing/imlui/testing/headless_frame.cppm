@@ -6,7 +6,9 @@
 // at `imlui:/uitest/`, as Options::mountLibrary says; tests may mount `app:/` and more before start()), an ImGui
 // context (with the default design's text faces and the icon packs' fonts loaded through those resources, as the
 // skins' widgets measure and draw with them), a TypeRegistry, a Renderer and, once started, a Lua state set up like the
-// Engine's: the registered types installed, the real `imlui.native` (with empty host hooks), painter, `imlui.resource`
+// Engine's: the registered types installed, the real `imlui.native` (with empty host hooks but the window size's), the
+// `window` object (imlui.lua.window_object: its size is the display's, its zoom applies at once, and maximize,
+// fullscreen and the like do nothing, with no window), painter, `imlui.resource`
 // and `imlui.storage` libraries (storage in Options::storageDir), and imlui:/imlui.lua loaded through the resource
 // searcher. Lua code runs in the UI script environment (ui.env), so element constructors, `state`, `bind`, ids and the
 // registered types are free names, as in a UI script:
@@ -51,6 +53,7 @@ import imlui.lua.painter;
 import imlui.lua.protected_render;
 import imlui.lua.resources;
 import imlui.lua.storage;
+import imlui.lua.window_object;
 import imlui.resources;
 import imlui.theme.dpi;
 import imlui.theme.font_library;
@@ -108,6 +111,11 @@ public:
         /// EngineConfig::fullDebugLibrary does for an app); without it they get debug.traceback alone, as shipped. For
         /// tests that use it to reach what the DSL and C++ hide.
         bool fullDebug = false;
+        /// Warns about the props an element's type doesn't take (NativeHooks::checkProps), as a dev build of an app does;
+        /// on with fullDebug too. The UI test runner turns it on.
+        bool checkProps = false;
+        /// Whether such a warning is to be logged (NativeHooks::firstWarning). Unset: always.
+        std::function<bool(std::string_view warning)> firstWarning{};
         /// Lets a theme read the OS's fonts by `system:/fonts/<file>` (setSystemFontsEnabled()). Off by default, so
         /// text measures the same on every machine.
         bool systemFonts = false;
@@ -258,6 +266,9 @@ private:
     Renderer m_renderer{m_types, stackLayout()};
     ImageCache m_images{m_resources};
     luaui::NativeHooks m_hooks;
+    luaui::WindowObject m_windowObject{m_hooks}; ///< `ui.window`
+    /// `window.width` / `height` written since the last frame began (dp): the display has that size from the next one.
+    std::optional<std::pair<float, float>> m_pendingWindowSize;
     Storage m_storage{m_options.storageDir}; ///< ui.storage; outlives the state (closed first)
     lua::State* m_state = nullptr;
     int m_runRef = lua::noRef;
@@ -324,6 +335,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     loadFonts(m_resources);
     loadIcons(m_resources);
     m_renderer.setImages(&m_images);
+    m_types.registerOwnSingleton("window", m_windowObject);
     if (m_options.builtins) {
         registerBuiltinTypes(m_types);
         registerLinkedFeatureTypes(m_types); // the elements of the features the test program links
@@ -392,11 +404,16 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
     // the Engine with the terminal backend: keyLabel() and ui.inTerminal follow the renderer, as KeyHints does.
     m_hooks.characters = [this] { return m_renderer.characters(); };
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
-    // setWindowSize(w, h) resizes the display from the next frame on, as the Engine resizes the window after the frame.
-    m_hooks.setWindowSize = [this](int w, int h) {
+    m_hooks.checkProps = m_options.checkProps || m_options.fullDebug;
+    m_hooks.firstWarning = m_options.firstWarning;
+    // `window.width` / `height` resize the display from the next frame on, as the Engine resizes the window after the
+    // frame.
+    m_hooks.setWindowSize = [this](float w, float h) {
+        m_pendingWindowSize = std::pair{w, h};
         const float scale = dpiScale();
-        setSize(static_cast<float>(w) * scale, static_cast<float>(h) * scale);
+        setSize(w > 0.0f ? w * scale : m_options.width, h > 0.0f ? h * scale : m_options.height); // 0: not written
     };
+    m_hooks.pendingWindowSize = [this] { return m_pendingWindowSize; };
     // native.injectLifecycle: the app's part of the event (imlui.app.lifecycle, as the Engine does it) before the next
     // frame, or after `seconds` of the simulated clock. There is no window: frames go on as the test renders them.
     m_hooks.lifecycle = [this](lua::State*, std::string_view name, double seconds) {
@@ -436,6 +453,7 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
 std::string HeadlessFrame::reload(std::string_view code) {
     start();
     m_loaded.clear(); // what the new script reads
+    luaui::saveStates(m_state);
     const luaui::CarriedStates carried =
         m_options.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{}; // as the Engine
     (m_options.keepState && !carried.fresh() ? CarriedUiStates::take(m_state) : CarriedUiStates{}).give();
@@ -557,6 +575,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     start();
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = {m_options.width, m_options.height};
+    m_pendingWindowSize.reset();
     io.DeltaTime = m_options.deltaTime + static_cast<float>(m_idle);
     m_time += static_cast<double>(m_options.deltaTime); // ImGui's time advances by DeltaTime in NewFrame
     m_idle = 0.0;
@@ -568,6 +587,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     // native.injectKeyboard's keyboard and native.injectSafeArea's insets, as the Engine applies the window's.
     keyboard::beginFrame();
     applySafeArea();
+    m_windowObject.frameBegan(); // as the Engine: `window`'s on<Name>Changed for what changed since the last frame
     const int top = lua::gettop(m_state);
     m_renderer.beginFrame(); // the keys pressed for the Shortcuts of the frame before, as the Engine does
     if (m_tickRef != lua::noRef) {

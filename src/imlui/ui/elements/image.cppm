@@ -26,9 +26,8 @@ export namespace imlui {
 /// A PNG or JPEG image from the app's resources, decoded once per resource name and drawn as a texture.
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
-///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile";
-///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), rounding = 0 (dp),
-///          tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
+///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile"),
+///          rounding = 0 (dp), tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
 ///          alt = "" (the line of text a terminal shows in place of the image)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
 ///          (the image's size in pixels, drawn as dp)
@@ -164,8 +163,7 @@ void Image::declare(TypeBuilder<Image>& type) {
              "`Image`. The positional value. `\"\"`: nothing is drawn and no space is taken.")
         .property("fillMode", &Image::fillMode, &Image::setFillMode)
         .doc("How the image fills its size when the aspect ratios differ: `\"stretch\"` (default), `\"fit\"` (inside, "
-             "centered), `\"crop\"` (covers it, centered and cut off) or `\"tile\"` (repeated at its natural size). "
-             "QML's `\"preserveAspectFit\"` and `\"preserveAspectCrop\"` are `\"fit\"` and `\"crop\"`.")
+             "centered), `\"crop\"` (covers it, centered and cut off) or `\"tile\"` (repeated at its natural size).")
         .property("rounding", &Image::rounding, &Image::setRounding)
         .doc("The corner radius (dp); not applied to `\"tile\"`. Half the size with `\"crop\"`: a circle.")
         .property("tint", &Image::tint, &Image::setTint)

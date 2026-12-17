@@ -22,6 +22,12 @@ local function checkProps(name, p)
     if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
 end
 
+-- The Lua-side containers' own props, which their types (InlineContainer, ListView) don't declare: a dev build's check
+-- of an element's props takes them too (finishElement's `extra`). Responsive's are its size classes (SIZE_INDEX).
+local REPEATER_PROPS = { model = true, delegate = true, key = true }
+local IF_PROPS = { condition = true, otherwise = true }
+local LOADER_PROPS = { item = true }
+
 -- What a model can be (resolveModel's): a list, a count, a C++ list model, nil or false (none); as given (not
 -- `resolved`) also a function or a bind (a table), which give one of those when read. Anything else (a string, whose
 -- `#` would make a list of nils) is the message.
@@ -323,7 +329,7 @@ function ui.Repeater(p)
         local list = repeaterChildren(self)
         return presenceList(self, list, self.__stamp)
     end
-    return finishElement(p)
+    return (finishElement(p, REPEATER_PROPS)) -- not a tail call: see constructorCall in elements.lua
 end
 
 -- A ListView with a delegate is virtualized: its C++ element (imlui.ui.elements.list_view) asks for the delegates of
@@ -604,7 +610,7 @@ function ui.ListView(p)
         p.__count = listCount
         p.__range = listRange
     end
-    return finishElement(p)
+    return (finishElement(p, REPEATER_PROPS)) -- not a tail call: see constructorCall in elements.lua
 end
 
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
@@ -622,7 +628,7 @@ function ui.If(p)
     p.__children = function(self)
         return presenceList(self, resolve(self, self.condition) and self or others)
     end
-    return finishElement(p)
+    return (finishElement(p, IF_PROPS)) -- not a tail call: see constructorCall in elements.lua
 end
 
 -- Shows `item` in `box` (the one-element child list of a Loader or Responsive `self`): parents it, and marks the
@@ -660,7 +666,7 @@ function ui.Loader(p)
         show(self, box, item)
         return presenceList(self, box)
     end
-    return finishElement(p)
+    return (finishElement(p, LOADER_PROPS)) -- not a tail call: see constructorCall in elements.lua
 end
 
 --- Material 3 window size classes, smallest first.
@@ -705,7 +711,7 @@ function ui.Responsive(p)
         show(self, box, type(v) == "table" and v or nil)
         return box
     end
-    return finishElement(p)
+    return (finishElement(p, SIZE_INDEX)) -- not a tail call: see constructorCall in elements.lua
 end
 
 -- For the features' parts (the table feature's Table): a ListView's way of asking for delegates, and the reading of a

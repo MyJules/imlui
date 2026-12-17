@@ -36,7 +36,11 @@ ImGui's (see [Development](development.md#building-and-testing) for the tests th
 For every test the runner:
 
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
-   temporary folder, removed afterwards;
+   temporary folder, removed afterwards. The folder is empty when the app loads, so each test sees the app's first
+   run: its [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s have their defaults. What one saved can be
+   read with `ui.storage.read("settings.lua")` after `t:wait(1100)` (a change is saved 1 second after the last one)
+   or after `native.injectLifecycle("background")` and `t:frames(1)`. `ApplicationWindow { persist = true }` does
+   nothing: the harness has no window;
 2. mounts the app's files and the test files (in a packed build their own archives next to the executable, the
    `ResourcePackage::archive` of each package, and no other `.pak` there: another test program's archives are not
    mounted);
@@ -56,6 +60,10 @@ For every test the runner:
 A test fails when an expectation fails, when it raises an error, when the **app** reports a script error during the
 test (a handler that raises, a binding that fails) or on the frame after it (a test that leaves the app broken), unless
 the test expects it (`t:expectError`), or when it renders more than 100 000 frames.
+
+A prop an element's type doesn't take (`Button { onClick = f }`) fails no test, but the run logs it as a dev build of the
+app does, with the line of the constructor's call, whatever the build: each once per run, though every test loads the
+app again ([`element`](lua-api.md#elementname---constructor)). The watch mode logs none.
 
 **Time.** The app's clock is simulated: every frame advances it by 1/60 s, and `t:wait(ms)` advances it without
 rendering, but for a frame the app asked for right away (a handler changed its state, the settle period after input, an
@@ -269,9 +277,9 @@ hidden page.
 | `t:press(combo, ...)` | Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names, as for `native.injectKey`; modifiers `Ctrl`, `Shift`, `Alt`. |
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
-| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
+| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). A choice's selected option is its `value` (`t:prop({ type = "ComboBox" }, "value")`: the option's value, not its text or position). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). A `Text` with `spans`: their texts, one after the other (the `text` of a query too). |
-| `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large; [in the terminal](#watching-in-the-terminal) the app alone). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
+| `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large; [in the terminal](#watching-in-the-terminal) the app alone). The app's own writes to `window.width` and `window.height` resize the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
 | *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. In watch mode too: the injected event runs the app's part alone (`EngineConfig::injectedLifecycleKeepsFrames`), so the window keeps rendering between a background and a foreground. |
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |

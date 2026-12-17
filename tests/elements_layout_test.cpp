@@ -1,5 +1,5 @@
 // The layout built-ins as typed elements (Column/Item, Row, Grid, ScrollView/ListView, Card, TabBar/Tab,
-// Section/Expander, TreeNode): defaults, props reaching the layout (measured with a probe element that records
+// Section, TreeNode): defaults, props reaching the layout (measured with a probe element that records
 // where it was placed), two-way write-back through bind, signals, ScrollView keeping its scroll position
 // when it moves to another place in the tree, element identity (a recycled table address starts fresh) and the
 // once-a-frame sync seeing a write that bypassed the change count. Renders headless ImGui frames
@@ -564,7 +564,7 @@ TEST_F(LayoutTest, ContainersInAFixedWidthColumnTakeItsWidth) {
         "ScrollView { height = 40, Probe {} }",
         "Card { Probe {} }",
         "Table { columns = { 'A' }, rows = { { 1 } } }",
-        "Table { outlined = false, columns = { 'A' }, rows = { { 1 } } }",
+        "Table { border = false, columns = { 'A' }, rows = { { 1 } } }",
         "TopAppBar { title = 'x' }",
         "NavigationBar {}",
         "Divider {}",
@@ -1476,7 +1476,7 @@ TEST_F(LayoutTest, StrayTabRendersItsContent) {
     EXPECT_EQ(probe("a").renders(), 1);
 }
 
-// ------------------------------------------------------------ Section / Expander
+// ------------------------------------------------------------ Section
 
 TEST_F(LayoutTest, SectionTogglesTwoWay) {
     run(R"(
@@ -1508,8 +1508,8 @@ TEST_F(LayoutTest, SectionTogglesTwoWay) {
     EXPECT_FLOAT_EQ(probe("a").pos().x, origin.x + 16.0f);
 }
 
-TEST_F(LayoutTest, ExpanderDefaultsAndPositionalTitle) {
-    run("a = Probe {} root = Expander { 'Details', a }");
+TEST_F(LayoutTest, SectionDefaultsAndPositionalTitle) {
+    run("a = Probe {} root = Section { 'Details', a }");
     Section* sec = m_h.instance<Section>("root");
     ASSERT_NE(sec, nullptr);
     EXPECT_TRUE(sec->expanded());
@@ -2139,8 +2139,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = "fill", height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },
-            RadioGroup { model = { "a", "bb", "ccc" } },
-            RadioGroup { model = { "a", "bb" }, orientation = "horizontal" },
+            RadioGroup { options = { "a", "bb", "ccc" } },
+            RadioGroup { options = { "a", "bb" }, orientation = "horizontal" },
             Chip { "Filter" }, Chip { "Selected", checked = true },
             Chip { "Assist", variant = "assist", icon = "event" },
             ProgressBar { value = 0.5 }, ProgressBar { width = "fill" }, ProgressBar { width = 100 },
@@ -2152,8 +2152,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             TextField { password = true, variant = "outlined" }, TextArea { label = "Notes" }, TextArea { height = 30 },
             Slider {}, Slider { width = 150 },
             SpinBox { label = "Count" }, SpinBox { width = 150, variant = "outlined" },
-            ComboBox { model = { "a", "b" } }, ComboBox { model = { "a" }, width = 100, supportingText = "Pick" },
-            SegmentedButton { model = { "Day", "Week", "Month" } }, SegmentedButton { model = { "A" }, width = 90 },
+            ComboBox { options = { "a", "b" } }, ComboBox { options = { "a" }, width = 100, supportingText = "Pick" },
+            SegmentedButton { options = { "Day", "Week", "Month" } }, SegmentedButton { options = { "A" }, width = 90 },
             ListItem { "Item" }, ListItem { "Two", supportingText = "lines" },
             Plot { values = { 1, 2, 3 } }, Plot { values = { 1 }, width = 100, height = 40 },
             ColorPicker { color = "#ff0000", label = "Color" }, Canvas {}, Canvas { width = 100, height = 50 },

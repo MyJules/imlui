@@ -22,5 +22,6 @@ export import imlui.widgets.calendar_view;
 export import imlui.widgets.navigation_drawer;
 export import imlui.widgets.bottom_sheet;
 export import imlui.widgets.card;
+export import imlui.widgets.window_padding;
 export import imlui.widgets.dialog;
 export import imlui.widgets.snackbar;

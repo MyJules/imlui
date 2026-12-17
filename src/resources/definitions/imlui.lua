@@ -67,7 +67,7 @@ ui = {}
 ---@field text? string The dropped text.
 
 ---Any element. `Self` is the element's own class (`Text: Element<Text>`, in types.lua), so the `self` of a common
----handler (`onHoverChanged`) is typed like the element.
+---handler (`onHoveredChanged`) is typed like the element.
 ---@class Element<Self>
 ---@field id? string
 ---@field keepUiState? boolean With an `id`: keeps its scroll position, open state or tab over a hot reload.
@@ -77,8 +77,8 @@ ui = {}
 ---@field tooltip? string
 ---@field tooltipAppearance? "normal"|"inverted" The tooltip's look: `"inverted"` is dark in both themes under design "fluent" (Material's tooltip is already inverse).
 ---@field contextMenu? Element A `Menu` opened at the pointer by a right click, a long press, or the Menu key or Shift+F10 on the focused element (visual elements only).
----@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
----@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoveredChanged`; visual elements only).
+---@field onHoveredChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field focus fun(self: Self) Gives the keyboard focus to the element, or to the first control inside it, on the next frame it shows.
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
@@ -89,8 +89,8 @@ ui = {}
 ---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: also when the drag ended without a drop.
 ---@field onDropped? fun(self: Self, drop: Drop) Called when something is dropped on the element: files or text from another program, or an element's `dragValue` (visual elements only).
 ---@field onDragOver? fun(self: Self, drop: Drop): boolean? Whether the element takes what is dragged over it: `false` refuses it.
----@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoverChanged`; with `onDropped`).
----@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
+---@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoveredChanged`; with `onDropped`).
+---@field onDropHoveredChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -156,7 +156,7 @@ ui = {}
 ---@field tooltipAppearance? "normal"|"inverted"|(fun(self: Self): string?)|Binding `"normal"` (default) or `"inverted"`: Fluent 2's inverted tooltip, dark in both themes (Material's plain tooltip is already the inverse surface and draws both alike).
 ---@field contextMenu? Element *Raw.* A `Menu { ... }` opened at the pointer by a right click, a long press of a finger, or the Menu key or Shift+F10 while the focus is on the element (visual elements only; the innermost wins).
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
----@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field onHoveredChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
@@ -168,7 +168,7 @@ ui = {}
 ---@field onDropped? fun(self: Self, drop: Drop) Makes a visual element a target of drops: files or text from another program, or an element's `dragValue`. The innermost target under the pointer that accepts gets it.
 ---@field onDragOver? fun(self: Self, drop: Drop): boolean? With `onDropped`: called on each frame something is over the element, and before the drop; `false` refuses it (the target around it is asked then). Another program tells what it drags only when it is dropped.
 ---@field dropHovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `onDropped`: imlui keeps it true while something the element takes is dragged over it.
----@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
+---@field onDropHoveredChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
@@ -306,8 +306,21 @@ function ListModel:set(i, v) end
 ---@overload fun(name: string, init?: table): table<string, any>
 function state(init) end
 
----Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). Returns a function that removes it.
----@param state table A table made by state().
+---A state() kept between runs in the app's storage file `file` (`ui.storage`'s names; the app must be named): the
+---file's values replace `defaults` (one of another type is the default), keys the file has and `defaults` doesn't are
+---kept. Saved 1 s after the last change (5 s after the first at most), at quit, in the background and before a hot
+---reload, only when the text changed. The file is Lua literals, read without running code; a malformed one is kept as
+---`<file>.broken`. The same file again gives the same state.
+---@generic T: table
+---@param file string
+---@param defaults T
+---@return T
+function savedState(file, defaults) end
+
+---Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). `state` may also be a C++ singleton such as
+---`window`: then `key` is a property's name, and `fn` runs when its `on<Key>Changed` does. Returns a function that removes
+---it.
+---@param state table|AppWindow A table made by state(), or a C++ singleton.
 ---@param key any
 ---@param fn fun(new: any, old: any, key: any)
 ---@return fun() stop
@@ -330,9 +343,6 @@ function bind(t, key) end
 ---@param fn fun(props: P, ids: Ids): Element?
 ---@return fun(props?: P): Element
 function component(fn) end
-
----`require`: `require "Name"` in a UI script loads `Name.lua` from the entry script's folder as a component.
-import = require
 
 -------------------------------------------------------------------------------
 -- Resources
@@ -427,10 +437,49 @@ SIZE_CLASSES = { "compact", "medium", "expanded", "large", "extraLarge" }
 ---@return V?
 function pickSizeClass(t, class) end
 
----The window's size in dp.
----@return number w
----@return number h
-function windowSize() end
+---The name of each `on<Name>Changed` signal of the `window` object.
+---@alias AppWindowSignal "onWidthChanged"|"onHeightChanged"|"onZoomChanged"|"onMaximizedChanged"|"onFullscreenChanged"|"onFocusedChanged"|"onNormalWidthChanged"|"onNormalHeightChanged"
+
+---The app window: its size, zoom and state, and minimize, restore and close (`window`, `ui.window`). A write takes
+---effect after the current frame; until then the property reads what was written, and several writes in one frame
+---are one change. Each property's `on<Name>Changed(value)` runs (and `connect(window, "on<Name>Changed", fn)`'s
+---listeners) at the start of the frame after it changed, whoever changed it: the script, the user or the OS.
+---Writing a read-only property, or reading or writing a name it doesn't have, raises.
+---@class AppWindow
+---@field width number The width in dp, as the layout measures it (pixels / dpiScale(): zooming in makes it smaller). Writing resizes the window (a value that isn't a finite positive number is ignored, one above 100000 is clamped).
+---@field height number The height in dp, like `width`.
+---@field zoom number The user zoom (1 = 100 %), clamped to 0.5..3. Fixed at 1 in a terminal.
+---@field maximized boolean Whether it is maximized; while fullscreen, whether it was before. `true` maximizes it, `false` restores it.
+---@field fullscreen boolean Whether it fills its monitor (borderless, no mode change). `false` puts it back as it was.
+---@field focused boolean Read-only: whether it has the keyboard focus (it is the active window).
+---@field normalWidth integer Read-only: the width a restore returns to, in dp at 100 % zoom (ApplicationWindow's `width`).
+---@field normalHeight integer Read-only: the height a restore returns to, in dp at 100 % zoom.
+---@field onWidthChanged? fun(width: number)
+---@field onHeightChanged? fun(height: number)
+---@field onZoomChanged? fun(zoom: number)
+---@field onMaximizedChanged? fun(maximized: boolean)
+---@field onFullscreenChanged? fun(fullscreen: boolean)
+---@field onFocusedChanged? fun(focused: boolean)
+---@field onNormalWidthChanged? fun(normalWidth: integer)
+---@field onNormalHeightChanged? fun(normalHeight: integer)
+local AppWindow = {}
+
+---Closes the window as the OS's close button does: the app quits.
+function AppWindow:close() end
+
+---Minimizes the window, after the current frame.
+function AppWindow:minimize() end
+
+---Restores the window from maximized or minimized to its normal size, after the current frame.
+function AppWindow:restore() end
+
+---Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 %.
+---@param steps integer
+function AppWindow:zoomBy(steps) end
+
+---The app window.
+---@type AppWindow
+window = nil
 
 ---The safe area's insets in dp: how far the system bars (a phone's status bar, its navigation or gesture bar) and
 ---the display cutout reach into the window, this frame. All 0 on a desktop.
@@ -442,7 +491,7 @@ function safeArea() end
 ---@return number
 function keyboardInset() end
 
----The size class of windowSize()'s width.
+---The size class of the window's width (`window.width`).
 ---@return SizeClass
 function sizeClass() end
 
@@ -523,51 +572,6 @@ function setClipboardText(text) end
 ---Whether the clipboard holds text, without reading it (a binding may ask).
 ---@return boolean
 function hasClipboardText() end
-
----Resizes the native window to `w` x `h` dp, after the current frame.
----@param w number
----@param h number
-function setWindowSize(w, h) end
-
----Minimizes the native window, after the current frame.
-function minimizeWindow() end
-
----Maximizes the native window, after the current frame.
-function maximizeWindow() end
-
----Restores the native window from maximized (or minimized), after the current frame.
-function restoreWindow() end
-
----Maximizes the native window, or restores it when it is maximized, after the current frame.
-function toggleMaximizeWindow() end
-
----Closes the native window as the OS's close button does: the app quits.
-function closeWindow() end
-
----Whether the native window is maximized (as the frame began; bindings that read it follow a double click on a drag area or Win+Up).
----@return boolean
-function windowMaximized() end
-
----Whether the native window has the keyboard focus (it is the active window), as the frame began.
----@return boolean
-function windowFocused() end
-
----Puts the native window in fullscreen (filling its monitor, no mode change) or back as it was, after the current frame.
----@param on boolean
-function setFullscreen(on) end
-
----Enters fullscreen, or exits it when fullscreen, after the current frame.
-function toggleFullscreen() end
-
----Whether the native window is fullscreen, as the frame began.
----@return boolean
-function windowFullscreen() end
-
----The size a restore returns to (the window's size when neither maximized, minimized nor fullscreen), in dp at 100 %
----zoom: ApplicationWindow's width/height units. As the frame began.
----@return integer w
----@return integer h
-function windowNormalSize() end
 
 -------------------------------------------------------------------------------
 -- Theme
@@ -886,7 +890,7 @@ function keyLabel(keys) end
 ---@return string[]
 function keyParts(keys) end
 
----Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
+---Calls `fn()` once when the app is about to quit (close button, window:close(), the OS), after the last frame, with
 ---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
 ---@param fn fun()
 ---@return fun() stop
@@ -1109,10 +1113,6 @@ function quit() end
 ---@param opts? { fresh?: boolean }
 function reload(opts) end
 
----Sets the native window title (unless the ApplicationWindow has a `title`).
----@param title string
-function setTitle(title) end
-
 ---Opens `url` with the system: a web page in the browser, another scheme or a file in the app for it. Returns whether
 ---the system took it. Check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`.
 ---@param url string
@@ -1127,25 +1127,13 @@ function openUrl(url) end
 ---@return number h
 function textSize(text, style, font) end
 
----The user zoom (1 = 100 %).
----@return number
-function zoom() end
-
----Sets the user zoom, clamped to 0.5..3, from the next frame.
----@param z number
-function setZoom(z) end
-
----The effective dp -> pixel factor: contentScale() * zoom().
+---The effective dp -> pixel factor: contentScale() * window.zoom.
 ---@return number
 function dpiScale() end
 
 ---The monitor content scale.
 ---@return number
 function contentScale() end
-
----Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 %.
----@param steps integer
-function zoomBy(steps) end
 
 ---Turns culling on or off for every container.
 ---@param on boolean
@@ -1204,12 +1192,8 @@ function culling() end
 ---@field fps fun(): number
 ---@field dpiScale fun(): number
 ---@field contentScale fun(): number
----@field zoom fun(): number
----@field setZoom fun(z: number)
----@field zoomBy fun(steps: integer)
 ---@field setCulling fun(on: boolean)
 ---@field culling fun(): boolean
----@field windowSize fun(): number, number
 ---@field safeArea fun(): { top: number, right: number, bottom: number, left: number }
 ---@field keyboardInset fun(): number
 ---@field sizeClass fun(): SizeClass
@@ -1226,25 +1210,12 @@ function culling() end
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field mobileBrowser fun(): boolean Whether the app runs in a browser on a phone or a tablet.
----@field setWindowSize fun(w: number, h: number)
----@field minimizeWindow fun()
----@field maximizeWindow fun()
----@field restoreWindow fun()
----@field toggleMaximizeWindow fun()
----@field closeWindow fun()
----@field windowMaximized fun(): boolean
----@field windowFocused fun(): boolean
----@field setFullscreen fun(on: boolean)
----@field toggleFullscreen fun()
----@field windowFullscreen fun(): boolean
----@field windowNormalSize fun(): integer, integer
 ---@field keyLabel fun(keys: string): string Backs `keyLabel()`: the label where the app runs, or an error.
 ---@field keyParts fun(keys: string): string[] Backs `keyParts()`: the label's keys apart, or an error.
 ---@field shortcuts fun(element?: table): table[] Backs `shortcuts()`: the Shortcut elements of the last frame, without `run`.
 ---@field runShortcut fun(element: table): boolean Backs `shortcuts()`' `run`: calls the element's `onActivated`; false when it is gone.
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
----@field setTitle fun(title: string)
 ---@field openUrl fun(url: string): boolean
 ---@field quit fun()
 ---@field reload fun()
@@ -1275,6 +1246,8 @@ function culling() end
 ---@field backend "gui"|"tui" What the app is shown in: the backend's name.
 ---@field inTerminal fun(): boolean Whether the host's renderer shows the app in a terminal's characters (backs `ui.inTerminal`; `keyLabel()` and the key hints follow it too).
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
+---@field checkProps boolean Internal: whether a prop an element's type doesn't take is warned about (dev builds, UI tests); read once by the prelude.
+---@field firstWarning fun(message: string): boolean Internal: whether a warning about a prop is to be logged (a UI test run says each once).
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
 ---@field presenceGone fun(el: Element): boolean Internal: whether the exit of an element presenceLeave kept has ended.
@@ -1294,16 +1267,16 @@ ui.checkId = checkId
 ui.ids = ids
 ui.env = env
 ui.state = state
+ui.savedState = savedState
 ui.watch = watch
 ui.raw = raw
 ui.bind = bind
 ui.component = component
-ui.import = import
 ui.SIZE_CLASSES = SIZE_CLASSES
 ui.pickSizeClass = pickSizeClass
-ui.windowSize = windowSize
 ui.safeArea = safeArea
 ui.keyboardInset = keyboardInset
+ui.window = window
 ui.sizeClass = sizeClass
 ui.sizeClassFor = sizeClassFor
 ui.PLATFORMS = PLATFORMS
@@ -1319,18 +1292,6 @@ ui.openAppSettings = openAppSettings
 ui.clipboardText = clipboardText
 ui.setClipboardText = setClipboardText
 ui.hasClipboardText = hasClipboardText
-ui.setWindowSize = setWindowSize
-ui.minimizeWindow = minimizeWindow
-ui.maximizeWindow = maximizeWindow
-ui.restoreWindow = restoreWindow
-ui.toggleMaximizeWindow = toggleMaximizeWindow
-ui.closeWindow = closeWindow
-ui.windowMaximized = windowMaximized
-ui.windowFocused = windowFocused
-ui.setFullscreen = setFullscreen
-ui.toggleFullscreen = toggleFullscreen
-ui.windowFullscreen = windowFullscreen
-ui.windowNormalSize = windowNormalSize
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
@@ -1384,14 +1345,10 @@ ui.imguiVersion = imguiVersion
 ui.renderer = renderer
 ui.quit = quit
 ui.reload = reload
-ui.setTitle = setTitle
 ui.openUrl = openUrl
 ui.textSize = textSize
-ui.zoom = zoom
-ui.setZoom = setZoom
 ui.dpiScale = dpiScale
 ui.contentScale = contentScale
-ui.zoomBy = zoomBy
 ui.setCulling = setCulling
 ui.culling = culling
 
