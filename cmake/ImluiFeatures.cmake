@@ -3,16 +3,18 @@
 # docs/extending.md ("Adding a feature", "Feature looks"):
 #
 #   imlui_feature(<name> [DIR <dir>] [DESCRIPTION <text>] [DEPENDS <feature>...] [NAMES <lua name>...] [CONTROLS]
-#                 [BACKEND [SKIN <skin>]] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
+#                 [BACKEND [SKIN <skin>]] [ONLY_IN <backend>...] [TARGET <t>] [MODULE <m>] [ENTRY <e>]
+#                 [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
 #   imlui_add_feature(<name> TARGET <t> MODULE <m> ENTRY <e> [DEPENDS ...] [NAMES ...] [CONTROLS]
-#                     [BACKEND [SKIN <skin>]] [DESCRIPTION <text>])
+#                     [BACKEND [SKIN <skin>]] [ONLY_IN <backend>...] [DESCRIPTION <text>])
 #       A feature from a folder, as imlui_skin does a skin; the declaration, for one built some other way. DEPENDS: the
 #       features it builds on (a program that names it links them too). NAMES: its Lua names, the "isn't linked" stubs
 #       elsewhere. CONTROLS: elements a skin draws (its tests run the skin test kit). DESCRIPTION: one line for the
 #       configure's list and the docs. BACKEND: it is what the app is shown in (gui, tui): its
 #       ENTRY is a platform::Backend (default <its namespace>::linkedBackend), listed by linkedBackends(). A program
 #       chooses it with BACKENDS (imlui_set_backends), not FEATURES. SKIN: the skin made for it, which
-#       the configure asks for.
+#       the configure asks for. ONLY_IN: the backends (declared before it) it does something in; a program shown in
+#       none of them that links it is an error (twemoji's gui: a terminal draws emoji with its own font).
 #   imlui_feature_look(<feature> <skin> [SOURCE <file>] [TARGET <t>] [MODULE <m>] [ENTRY <e>] [BASE_DIR <dir>]
 #                      [LINKS <target>...])
 #   imlui_add_feature_look(<feature> <skin> TARGET <t> MODULE <m> ENTRY <e>)
@@ -53,7 +55,8 @@ option(IMLUI_FEATURES_STRICT "A use of a feature the program doesn't link, in an
 # ============================================================================================== declaring a feature
 
 function(imlui_add_feature name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS;BACKEND" "TARGET;MODULE;ENTRY;DESCRIPTION;SKIN" "DEPENDS;NAMES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "CONTROLS;BACKEND" "TARGET;MODULE;ENTRY;DESCRIPTION;SKIN"
+                          "DEPENDS;NAMES;ONLY_IN")
     set(caller "imlui_add_feature(${name})")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -64,6 +67,16 @@ function(imlui_add_feature name)
             list(JOIN declared ", " known)
             message(FATAL_ERROR "${caller}: DEPENDS ${dependency}, which isn't declared (yet): declare a feature's "
                                 "dependencies before it (declared: ${known})")
+        endif()
+    endforeach()
+    if(arg_ONLY_IN AND arg_BACKEND)
+        message(FATAL_ERROR "${caller}: ONLY_IN is for a feature, and ${name} is a BACKEND")
+    endif()
+    _imlui_split_backends(backends unused)
+    foreach(backend IN LISTS arg_ONLY_IN)
+        if(NOT backend IN_LIST backends)
+            list(JOIN backends ", " known)
+            message(FATAL_ERROR "${caller}: ONLY_IN ${backend}, which isn't a declared backend (declared: ${known})")
         endif()
     endforeach()
     foreach(lua_name IN LISTS arg_NAMES)
@@ -79,7 +92,7 @@ function(imlui_add_feature name)
     string(REGEX REPLACE "[ \t\r\n]+" " " description "${arg_DESCRIPTION}")
     string(STRIP "${description}" description)
     set(declaration "")
-    foreach(keyword IN ITEMS DEPENDS NAMES)
+    foreach(keyword IN ITEMS DEPENDS NAMES ONLY_IN)
         if(arg_${keyword})
             list(JOIN arg_${keyword} " " values)
             string(APPEND declaration " ${keyword} ${values}")
@@ -107,6 +120,7 @@ function(imlui_add_feature name)
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_${name} ${arg_BACKEND})
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_BACKEND_SKIN_${name} "${arg_SKIN}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_NAMES_${name} "${arg_NAMES}")
+    set_property(GLOBAL PROPERTY _IMLUI_FEATURE_ONLY_IN_${name} "${arg_ONLY_IN}")
     set_property(GLOBAL PROPERTY _IMLUI_FEATURE_DESCRIPTION_${name} "${description}")
 endfunction()
 
@@ -116,10 +130,11 @@ function(imlui_feature name)
     _imlui_addon_is_own(own)
     if(own)
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} imlui.features.${name}.linked
-                           imlui::${name}::linkedFeature "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES" ${ARGN})
+                           imlui::${name}::linkedFeature "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES;ONLY_IN"
+                           ${ARGN})
     else()
         _imlui_parse_addon(imlui_feature ${name} imlui_feature_${name} ${name}.feature ::${name}::linkedFeature
-                           "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES" ${ARGN})
+                           "CONTROLS;BACKEND" "DESCRIPTION;SKIN" "DEPENDS;NAMES;ONLY_IN" ${ARGN})
     endif()
     if(arg_BACKEND)
         string(REGEX REPLACE "::linkedFeature$" "::linkedBackend" arg_ENTRY "${arg_ENTRY}")
@@ -142,7 +157,7 @@ function(imlui_feature name)
         endif()
     endif()
     imlui_add_feature(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} DEPENDS ${arg_DEPENDS}
-                      NAMES ${arg_NAMES} ${controls} DESCRIPTION "${arg_DESCRIPTION}")
+                      NAMES ${arg_NAMES} ONLY_IN ${arg_ONLY_IN} ${controls} DESCRIPTION "${arg_DESCRIPTION}")
 endfunction()
 
 # Fails unless <feature> is declared.
@@ -606,15 +621,46 @@ function(_imlui_feature_units target folder targets_out sources_out)
         set(features "")
     endif()
     _imlui_split_backends(declared_backends declared_features)
+    set(no_ui OFF)
     if(skins STREQUAL "none")
         set(skins "") # a program that draws no UI: no backend to draw it in either
         set(backends "")
+        set(no_ui ON)
     elseif(NOT backends)
         set(backends "")
         if("gui" IN_LIST declared_backends)
             set(backends gui)
         endif()
     endif()
+    foreach(feature IN LISTS features)
+        get_property(only_in GLOBAL PROPERTY _IMLUI_FEATURE_ONLY_IN_${feature})
+        set(shown ${backends})
+        if(only_in AND shown)
+            list(REMOVE_ITEM shown ${only_in})
+        endif()
+        if(only_in AND "${shown}" STREQUAL "${backends}")
+            # Named, or brought in by a feature that depends on it: name that one.
+            set(named "${feature}")
+            foreach(other IN LISTS features)
+                _imlui_feature_with_depends(needs ${other} "")
+                if(NOT other STREQUAL feature AND feature IN_LIST needs)
+                    set(named "${other} (which needs ${feature})")
+                    break()
+                endif()
+            endforeach()
+            list(JOIN only_in ", " only_in)
+            list(JOIN backends ", " shown)
+            if(no_ui)
+                set(shown "draws no UI (SKINS none)")
+            elseif(NOT backends)
+                set(shown "has no backend")
+            else()
+                set(shown "is shown in ${shown}")
+            endif()
+            message(FATAL_ERROR "${target}: FEATURES ${named}: ${feature} does something only in ${only_in}, and "
+                                "${target} ${shown}: leave it out, it would only make the program larger")
+        endif()
+    endforeach()
     set(chains "")
     set(base_entries "")
     foreach(skin IN LISTS skins)

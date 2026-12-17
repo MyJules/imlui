@@ -149,6 +149,12 @@ struct LinkedFeature {
     std::vector<ResourcePackage> (*packages)() = nullptr;
     /// Mounts its packages' files (a test harness, which mounts without defaultConfig()).
     void (*mount)(Resources&) = nullptr;
+    /// Whether its packages hold a Lua part (imlui:/imlui/_features/<name>.lua), which the DSL runs and must find:
+    /// false for files without one (twemoji's font and its license).
+    bool luaPart = true;
+    /// A color emoji font in its files (a full resource name), which every text face draws emoji from before the
+    /// system's (setEmojiFonts(), set at static initialization): the twemoji feature's. Empty: none.
+    std::string_view emojiFont{};
     /// Registers its element types (the charts' Plot) with a program's registry, after the built-in ones
     /// (registerLinkedFeatureTypes()).
     void (*registerTypes)(TypeRegistry&) = nullptr;

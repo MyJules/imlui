@@ -20,6 +20,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
 | [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
+| [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB (a pak build: a 635 KB `.pak`) | all, in a window | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -285,6 +286,38 @@ KeyHints {}                           -- Ctrl+Q quit  Esc close
 ```
 
 `FEATURES keyhints`. Reference: [KeyHints](elements.md#keyhints).
+
+## twemoji
+
+Twemoji, a color emoji font, bundled: every text face draws its emoji from it, before the system's emoji font, so an
+app's emoji look the same on Windows, Android, Linux, macOS and the web (only Windows has an emoji font of its own).
+Nothing to call: emoji in any text draw with it ([Fonts](theming.md#fonts)).
+
+```cmake
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES twemoji)
+```
+
+- **What it has:** the emoji of Unicode's Emoji 14 (2021), as Mozilla's COLR build of Twemoji 14
+  (`Twemoji.Mozilla.ttf`, twemoji-colr 0.7.0, unmodified, at `imlui:/fonts/`). An emoji added later (🩷 U+1FA77 and
+  the rest of Emoji 15 on) comes from the system's emoji font where there is one (Segoe UI Emoji on Windows), and
+  shows as a missing character elsewhere. The theme's fonts and `fallback` come before both.
+- **When it is read:** the first time a text needs an emoji, not at startup; the system's font only for an emoji
+  Twemoji lacks. The first emoji takes 3 to 5 ms in a Release build.
+- **In UI tests:** system fonts are off there, so the emoji come from Twemoji alone and draw the same on every machine.
+- **In a terminal:** the terminal draws emoji with its own font. A program shown only in one (`BACKENDS tui`) that
+  names `twemoji` is a configure error, as it would carry the font for nothing; with `BACKENDS gui tui` the font
+  draws in the window.
+- **Credit:** the artwork is licensed CC BY 4.0, which asks you to credit it where your app's users can see it: in a
+  README, an About screen or the store page. A line to copy:
+
+  ```text
+  Emoji artwork: Twemoji (https://github.com/twitter/twemoji) via Mozilla's twemoji-colr (https://github.com/mozilla/twemoji-colr), © Twitter, Inc and other contributors, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  ```
+
+  The license text ships with the font (`imlui:/fonts/LICENSE-Twemoji.txt`, and `share/imlui/licenses/` of an
+  install). Neither Twitter nor Mozilla endorses imlui or your app; don't word the credit as if they did.
+
+`FEATURES twemoji`.
 
 ## Backends
 

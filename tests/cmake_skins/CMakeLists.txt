@@ -46,6 +46,12 @@ project(imlui_cmake_skins LANGUAGES CXX)
 #   error_backend_unknown     BACKENDS with a name that isn't a backend
 #   error_backend_in_features FEATURES with a backend's name
 #   error_option_without_feature  an option chosen for a program that doesn't link the feature
+#   error_feature_only_in a feature declared ONLY_IN gui (twemoji) named by an app shown only in tui; one shown in gui
+#                         and tui takes it
+#   error_feature_only_in_depends the same feature brought in by another that DEPENDS on it: the error names that one
+#   error_feature_only_in_no_ui   the same feature in a program that draws no UI (SKINS none)
+#   error_only_in_unknown ONLY_IN a name that isn't a declared backend
+#   error_only_in_backend ONLY_IN on a BACKEND
 set(CMAKE_CXX_STANDARD 23)
 set(IMLUI_CMAKE_SKINS_CASE "" CACHE STRING "The case to configure")
 set(IMLUI_SOURCE_DIR "" CACHE PATH "imlui's source folder")
@@ -350,6 +356,30 @@ elseif(case STREQUAL "error_backend_unknown")
     imlui_add_app(app ${main} BACKENDS browser SKINS alpha)
 elseif(case STREQUAL "error_backend_in_features")
     imlui_add_app(app ${main} BACKENDS gui SKINS alpha FEATURES tui)
+elseif(case STREQUAL "error_feature_only_in")
+    add_library(feature_emoji INTERFACE)
+    imlui_add_feature(emoji TARGET feature_emoji MODULE emoji.feature ENTRY ::emoji::linkedFeature ONLY_IN gui)
+    imlui_add_app(both ${main} BACKENDS gui tui SKINS alpha FEATURES emoji)
+    imlui_add_app(app ${main} BACKENDS tui SKINS alpha FEATURES emoji)
+elseif(case MATCHES "^error_feature_only_in_(depends|no_ui)$")
+    add_library(feature_emoji INTERFACE)
+    imlui_add_feature(emoji TARGET feature_emoji MODULE emoji.feature ENTRY ::emoji::linkedFeature ONLY_IN gui)
+    add_library(feature_chat INTERFACE)
+    imlui_add_feature(chat TARGET feature_chat MODULE chat.feature ENTRY ::chat::linkedFeature DEPENDS emoji)
+    if(case STREQUAL "error_feature_only_in_depends")
+        imlui_add_app(app ${main} BACKENDS tui SKINS alpha FEATURES chat)
+    else()
+        add_executable(app ${main})
+        target_link_libraries(app PRIVATE imlui::imlui)
+        imlui_set_skins(app none)
+        imlui_set_features(app emoji)
+    endif()
+elseif(case STREQUAL "error_only_in_unknown")
+    add_library(feature_emoji INTERFACE)
+    imlui_add_feature(emoji TARGET feature_emoji MODULE emoji.feature ENTRY ::emoji::linkedFeature ONLY_IN gpu)
+elseif(case STREQUAL "error_only_in_backend")
+    add_library(backend_web INTERFACE)
+    imlui_add_feature(web BACKEND TARGET backend_web MODULE web.linked ENTRY ::web::linkedBackend ONLY_IN gui)
 elseif(case STREQUAL "features_listed" OR case STREQUAL "error_feature_typo")
     add_library(feature_charts INTERFACE)
     imlui_add_feature(charts TARGET feature_charts MODULE charts.feature ENTRY ::charts::linkedFeature

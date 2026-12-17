@@ -637,8 +637,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
     (`imlui.features.linked` is the core's).
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
-    `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`; for audio also
-    miniaudio and SDL's audio) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
+    `twemoji`; for audio also miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
     appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
     ABI spells them.
