@@ -1,4 +1,4 @@
-// Column (alias Item): children stacked top to bottom, as a typed element.
+// Column: children stacked top to bottom, as a typed element.
 export module imlui.ui.elements.column;
 
 import std;
@@ -19,7 +19,7 @@ import imlui.types.props;
 
 export namespace imlui {
 
-/// A vertical stack (also registered as Item).
+/// A vertical stack.
 ///
 /// Props:   padding = 0 (dp on every side), paddingLeft, paddingTop, paddingRight, paddingBottom (unset: `padding`;
 ///          Padding),
@@ -69,7 +69,7 @@ module :private;
 namespace imlui {
 
 void Column::declare(TypeBuilder<Column>& type) {
-    type.doc("A vertical stack (`Item` is an alias of `Column`).\n"
+    type.doc("A vertical stack.\n"
              "Raw `width`: the column's own width, padding included (its children get it less the padding); unset, a "
              "column holding a child that fills fills the available width itself. Raw `height`: the column's own "
              "height, padding included, fixed or `-1` for the height left below; the children with a fill height "
