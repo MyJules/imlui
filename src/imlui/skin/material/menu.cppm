@@ -30,8 +30,8 @@ bool menuItem(const char* id, const MenuItemOptions& o);
 bool menuItem(const char* id, std::string_view label, std::string_view leadingIcon = {}, std::string_view trailing = {},
               bool selected = false, bool closeOnClick = true, bool reserveIcon = false);
 /// A submenu's row split in two (Fluent's MenuSplitGroup): the label part is a row that is chosen like a menuItem
-/// (the menu closes; `triggered`), then a divider and a chevron part that opens the submenu (`open`: endMenu() after
-/// it). In a menu bar it is beginMenu() (never `triggered`).
+/// (the menu closes; `clicked`), then a divider and a chevron part that opens the submenu (`open`: endMenu() after
+/// it). In a menu bar it is beginMenu() (never `clicked`).
 SplitMenuResult beginSplitMenu(const char* label, float minWidth);
 /// Full-width divider between menu rows.
 void menuDivider();
@@ -195,7 +195,7 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(look().hoverOpacity).vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(look().pressedOpacity).vec4());
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
-    const bool triggered = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {mainW, h});
+    const bool clicked = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {mainW, h});
     ImGui::PopStyleColor(4);
     const bool dis = widgets::itemDisabled();
     const bool mainFocused = widgets::focusVisible();
@@ -222,7 +222,7 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
         widgets::pushMenuBox(minWidth);
     }
-    return {open, triggered};
+    return {open, clicked};
 }
 
 void menuDivider() {

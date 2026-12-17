@@ -290,7 +290,7 @@ const std::set<std::string, std::less<>> specialTypes{
 
 /// The types whose children may be any element.
 const std::set<std::string, std::less<>> containerTypes{
-    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "Expander", "TreeNode", "TopAppBar",
+    "Column", "Row", "Card", "ScrollView", "Box", "Grid", "Section", "TreeNode", "TopAppBar",
 };
 
 /// Props whose valid values the type doesn't tell: "Type.prop" or "prop" -> the values (Lua literals); an empty list
@@ -798,7 +798,7 @@ void Generator::addHandlers(Node& n, const TypeModel& t) {
     if (!t.declaresOnClicked && m_r.chance(8)) n.fields.push_back(textField("onClicked", "churn.hit"));
     if (m_r.chance(6)) n.fields.push_back(textField("hovered", "false"));
     if (m_r.chance(6)) n.fields.push_back(textField("pressed", "false"));
-    if (m_r.chance(4)) n.fields.push_back(textField("onHoverChanged", "churn.hit"));
+    if (m_r.chance(4)) n.fields.push_back(textField("onHoveredChanged", "churn.hit"));
     if (m_r.chance(4)) n.fields.push_back(textField("onPressedChanged", "churn.hit"));
 }
 

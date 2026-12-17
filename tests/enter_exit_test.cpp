@@ -345,14 +345,14 @@ TEST_F(EnterExitTest, AnExitStartsWhereAMovedPropIs) {
     EXPECT_LT(probe().look.offsetX, 400.0f);
 }
 
-// Hover doesn't reach an exiting element: `hovered` goes false (with onHoverChanged) when its exit starts.
+// Hover doesn't reach an exiting element: `hovered` goes false (with onHoveredChanged) when its exit starts.
 TEST_F(EnterExitTest, HoverIsFalseWhileExiting) {
     run(R"(
         s = state { on = true }
         log = {}
         root = Column { Probe { id = "p", hovered = false, visible = function() return s.on end,
                                 exit = { opacity = 0 }, transition = { opacity = 2000 },
-                                onHoverChanged = function(_, h) log[#log + 1] = tostring(h) end } })");
+                                onHoveredChanged = function(_, h) log[#log + 1] = tostring(h) end } })");
     frames(2);
     run(std::format("native.injectMouse({}, {})", probe().left + 10.0f, probe().top + 10.0f));
     frames(2);

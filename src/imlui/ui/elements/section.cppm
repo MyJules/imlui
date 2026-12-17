@@ -1,4 +1,4 @@
-// Section (alias Expander): a Material list header that shows or hides its children, as a typed element
+// Section: a Material list header that shows or hides its children, as a typed element
 //.
 export module imlui.ui.elements.section;
 
@@ -16,7 +16,7 @@ import imlui.runtime.layout_box;
 
 export namespace imlui {
 
-/// A collapsible header whose children are indented while expanded (also registered as Expander).
+/// A collapsible header whose children are indented while expanded.
 ///
 /// Props:   title = "" (positional), supportingText = "", expanded = true,
 ///          align = "start" ("center", "end"; the children's, StackAlign)
@@ -50,8 +50,7 @@ module :private;
 namespace imlui {
 
 void Section::declare(TypeBuilder<Section>& type) {
-    type.doc("A collapsible header whose children are indented 16dp while expanded (`Expander` is an alias of "
-             "`Section`).\n"
+    type.doc("A collapsible header whose children are indented 16dp while expanded.\n"
              "`Section { \"Advanced\" }` sets `title`. Natural size: fills the available width (raw `width`); the "
              "header 48dp high in Material, 44dp in Fluent, one row in a terminal, more with supporting text.");
     type.fillsWidth(); // an unset width fills

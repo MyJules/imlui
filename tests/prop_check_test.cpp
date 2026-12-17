@@ -102,7 +102,7 @@ TEST_F(PropCheckTest, TheCommonPropsAreEveryElementsAndInternalFieldsAreNotLooke
     run(R"lua(
         local f = function() end
         Gauge { id = "gauge1", keepUiState = false, visible = true, enabled = true, width = 10, height = "fill",
-                tooltip = "t", tooltipAppearance = "normal", hovered = false, onHoverChanged = f, pressed = false,
+                tooltip = "t", tooltipAppearance = "normal", hovered = false, onHoveredChanged = f, pressed = false,
                 onPressedChanged = f, onClicked = f, windowDrag = false, dragValue = 1, onDropped = f, opacity = 1,
                 offsetX = 0, offsetY = 0, scale = 1, scaleX = 1, scaleY = 1, transition = {}, enter = {}, exit = {},
                 enterOnStart = false, anchor = "center", margin = 4, marginLeft = 1, marginBottom = 2,

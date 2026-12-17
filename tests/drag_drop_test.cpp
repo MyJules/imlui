@@ -28,7 +28,7 @@ constexpr std::string_view scene = R"(
             onClicked = function() say("clicked") end },
         Box { id = "outer", width = 300, height = 200, dropHovered = false,
             onDropped = function(self, drop) last = drop; say("outer") end,
-            onDropHoverChanged = function(self, on) say("outer hover", tostring(on)) end,
+            onDropHoveredChanged = function(self, on) say("outer hover", tostring(on)) end,
             Box { id = "inner", width = 100, height = 80, dropHovered = false,
                 onDragOver = function(self, drop) seen = drop; return refuse ~= true end,
                 onDropped = function(self, drop) last = drop; say("inner") end } },
@@ -553,7 +553,7 @@ TEST_F(DragDropTest, AFunctionBindingIsToldOnce) {
         calls = 0
         root = Column { Box { id = "source", width = 60, height = 40, dragValue = 1 },
             Box { id = "target", width = 60, height = 40, dropHovered = function() return false end,
-                onDropHoverChanged = function() calls = calls + 1 end, onDropped = function() end } }
+                onDropHoveredChanged = function() calls = calls + 1 end, onDropped = function() end } }
     )");
     press("'source'");
     mouse("'target'");

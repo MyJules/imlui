@@ -85,13 +85,13 @@ TEST_F(ControlsTest, ButtonReportsAnUnknownVariant) {
 TEST_F(ControlsTest, ButtonOpensItsMenuOnClick) {
     run(R"(
         s = state { picked = 0 }
-        root = Button { "More", menu = Menu { MenuItem { "One", onTriggered = function() s.picked = 1 end } } })");
+        root = Button { "More", menu = Menu { MenuItem { "One", onClicked = function() s.picked = 1 end } } })");
     click(20, 20);
     run("assert(s.picked == 0)");
     // The menu opened below the button (8..48): its first item is just under it.
     m_h.renderFrames("root", 10); // the popup settles
     click(40, 76);
-    run("assert(s.picked == 1, 'the menu item was not triggered')");
+    run("assert(s.picked == 1, 'the menu item was not clicked')");
     expectNoErrors();
 }
 
@@ -101,11 +101,11 @@ TEST_F(ControlsTest, AMenusEnabledAndVisibleApplyToItsPopup) {
     for (const std::string props : {"enabled = false", "visible = false"}) {
         SCOPED_TRACE(props);
         run("s = state { picked = 0 } root = Button { 'More', menu = Menu { " + props +
-            ", MenuItem { 'One', onTriggered = function() s.picked = 1 end } } }");
+            ", MenuItem { 'One', onClicked = function() s.picked = 1 end } } }");
         click(20, 20);
         m_h.renderFrames("root", 10);
         click(40, 76);
-        run("assert(s.picked == 0, 'the menu item was triggered')");
+        run("assert(s.picked == 0, 'the menu item was clicked')");
     }
     expectNoErrors();
 }
@@ -205,10 +205,10 @@ TEST_F(ControlsTest, SwitchTogglesThroughBindAndKeepsIcons) {
                         onCheckedChanged = function(_, v) s.toggled[#s.toggled + 1] = v end })");
     Switch* sw = m_h.instance<Switch>("root");
     ASSERT_NE(sw, nullptr);
-    EXPECT_TRUE(sw->icons());
+    EXPECT_TRUE(sw->showIcons());
     EXPECT_TRUE(sw->checked());
-    run("root.icons = false");
-    EXPECT_FALSE(m_h.instance<Switch>("root")->icons());
+    run("root.showIcons = false");
+    EXPECT_FALSE(m_h.instance<Switch>("root")->showIcons());
 
     click(30, 28);
     run("assert(s.on == false); assert(s.toggled[1] == false)");

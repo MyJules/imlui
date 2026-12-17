@@ -17,7 +17,7 @@ export namespace imlui {
 
 /// A Material exposed dropdown menu.
 ///
-/// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", leadingIcon = "", supportingText = "",
+/// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", icon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), error = false, required = false, labelPosition = "top" ("side")
 /// Raw:     width
 /// Signals: onCurrentIndexChanged(self, index) when an option is picked
@@ -39,8 +39,8 @@ public:
     void setCurrentIndex(int index);
     [[nodiscard]] const std::string& label() const;
     void setLabel(std::string label);
-    [[nodiscard]] const std::string& leadingIcon() const;
-    void setLeadingIcon(std::string icon);
+    [[nodiscard]] const std::string& icon() const;
+    void setIcon(std::string icon);
     [[nodiscard]] const std::string& supportingText() const;
     void setSupportingText(std::string text);
     [[nodiscard]] FieldVariant variant() const;
@@ -57,7 +57,7 @@ private:
     std::vector<std::string> m_icons;
     int m_currentIndex = 1;
     std::string m_label;
-    std::string m_leadingIcon;
+    std::string m_icon;
     std::string m_supportingText;
     FieldVariant m_variant = FieldVariant::Filled;
     bool m_error = false;
@@ -83,8 +83,8 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
         .doc("**Two-way.** The selected option, 1-based (default 1).")
         .property("label", &ComboBox::label, &ComboBox::setLabel)
         .doc("The floating label.")
-        .property("leadingIcon", &ComboBox::leadingIcon, &ComboBox::setLeadingIcon)
-        .doc("A leading icon's name; `\"\"` for none.")
+        .property("icon", &ComboBox::icon, &ComboBox::setIcon)
+        .doc("The icon's name, at the start of the field; `\"\"` for none.")
         .property("supportingText", &ComboBox::supportingText, &ComboBox::setSupportingText)
         .doc("Helper text below the field.")
         .property("variant", &ComboBox::variant, &ComboBox::setVariant)
@@ -103,7 +103,7 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
 void ComboBox::render(Frame& frame) {
     DropdownOptions o;
     o.label = m_label;
-    o.leadingIcon = appIcon(m_leadingIcon);
+    o.leadingIcon = appIcon(m_icon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;
@@ -124,8 +124,8 @@ int ComboBox::currentIndex() const { return m_currentIndex; }
 void ComboBox::setCurrentIndex(int index) { m_currentIndex = index; }
 const std::string& ComboBox::label() const { return m_label; }
 void ComboBox::setLabel(std::string label) { m_label = std::move(label); }
-const std::string& ComboBox::leadingIcon() const { return m_leadingIcon; }
-void ComboBox::setLeadingIcon(std::string icon) { m_leadingIcon = std::move(icon); }
+const std::string& ComboBox::icon() const { return m_icon; }
+void ComboBox::setIcon(std::string icon) { m_icon = std::move(icon); }
 const std::string& ComboBox::supportingText() const { return m_supportingText; }
 void ComboBox::setSupportingText(std::string text) { m_supportingText = std::move(text); }
 FieldVariant ComboBox::variant() const { return m_variant; }
@@ -141,7 +141,7 @@ std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth
     // The options render() draws with: the label too (a Fluent field's header is above the box).
     DropdownOptions o;
     o.label = m_label;
-    o.leadingIcon = appIcon(m_leadingIcon);
+    o.leadingIcon = appIcon(m_icon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;

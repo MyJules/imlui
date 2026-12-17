@@ -117,7 +117,7 @@ TEST_F(FluentInputsTest, TextFieldSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name" })").y, header() + dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, supportingText = "Help" })").y, dp(32) + description());
     // Icons and the password toggle stay inside the box.
-    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, leadingIcon = "search", trailingIcon = "clear" })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, icon = "search", trailingIcon = "clear" })").y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, password = true })").y, dp(32));
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, density = 1.5 } })");
@@ -136,7 +136,7 @@ TEST_F(FluentInputsTest, TextFieldWidthsResolve) {
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 150 })").x, 150.0f);
     // Narrower than its insets: the input keeps a pixel at its inset (paddingX, the icon, the gap), like Material's,
     // and doesn't stretch over its siblings to the available width.
-    EXPECT_LE(laidOut(R"(TextField { width = 10, leadingIcon = "search", trailingIcon = "clear" })").x,
+    EXPECT_LE(laidOut(R"(TextField { width = 10, icon = "search", trailingIcon = "clear" })").x,
               dp(12 + 20 + 8) + 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }

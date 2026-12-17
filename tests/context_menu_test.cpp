@@ -90,7 +90,7 @@ protected:
 constexpr std::string_view box = R"(
     hits = ""
     local function menu(name)
-        return Menu { MenuItem { "Open", onTriggered = function() hits = hits .. name end } }
+        return Menu { MenuItem { "Open", onClicked = function() hits = hits .. name end } }
     end
     root = Column { spacing = 20,
         Box { id = "a", width = 200, height = 60, contextMenu = menu("a") },
@@ -149,7 +149,7 @@ TEST_P(ContextMenuTest, TheInnermostElementWithOneWins) {
     show(R"(
         hits = ""
         local function menu(name)
-            return Menu { MenuItem { "Open", onTriggered = function() hits = hits .. name end } }
+            return Menu { MenuItem { "Open", onClicked = function() hits = hits .. name end } }
         end
         root = Column { id = "outer", padding = 30, width = 300, contextMenu = menu("outer"),
             Box { id = "inner", width = 100, height = 40, contextMenu = menu("inner") },
@@ -175,7 +175,7 @@ TEST_P(ContextMenuTest, EachListViewRowHasItsOwn) {
                 delegate = function(name)
                     return Box { width = 280, height = 40, contextMenu = Menu {
                         MenuItem { "Rename" },
-                        MenuItem { "Delete", onTriggered = function() deleted = name end } } }
+                        MenuItem { "Delete", onClicked = function() deleted = name end } } }
                 end } })");
     rightClick(in("list", 20, 60)); // the second row
     ASSERT_EQ(open(), 1);
@@ -202,13 +202,13 @@ TEST_P(ContextMenuTest, ALongPressOfAFingerOpensIt) {
 TEST_P(ContextMenuTest, ASelectableTextsMenuKeepsWorkingAndTakesContextMenu) {
     show(R"(
         hits = ""
-        root = Column { id = "outer", contextMenu = Menu { MenuItem { "Outer", onTriggered = function() hits = hits .. "o" end } },
+        root = Column { id = "outer", contextMenu = Menu { MenuItem { "Outer", onClicked = function() hits = hits .. "o" end } },
             Text { id = "own", "Its own menu", selectable = true,
-                   menu = Menu { MenuItem { "Own", onTriggered = function() hits = hits .. "m" end } } },
+                   menu = Menu { MenuItem { "Own", onClicked = function() hits = hits .. "m" end } } },
             Text { id = "common", "The common one", selectable = true,
-                   contextMenu = Menu { MenuItem { "Common", onTriggered = function() hits = hits .. "c" end } } },
+                   contextMenu = Menu { MenuItem { "Common", onClicked = function() hits = hits .. "c" end } } },
             Text { id = "plain", "Not selectable",
-                   contextMenu = Menu { MenuItem { "Plain", onTriggered = function() hits = hits .. "p" end } } } })");
+                   contextMenu = Menu { MenuItem { "Plain", onClicked = function() hits = hits .. "p" end } } } })");
     for (const char* id : {"own", "common", "plain"}) {
         SCOPED_TRACE(id);
         rightClick(in(id));
@@ -217,6 +217,50 @@ TEST_P(ContextMenuTest, ASelectableTextsMenuKeepsWorkingAndTakesContextMenu) {
         EXPECT_EQ(open(), 0);
     }
     check("hits == 'mcp'");
+}
+
+// A MenuItem's onClicked is its own (the common one, with x and y, doesn't run as well): one call with `self` alone,
+// by the keyboard (Enter, Space), the mouse and a finger, and a checkable item's `checked` is written before it.
+TEST_P(ContextMenuTest, AnItemsOnClickedRunsOnceByKeysMouseAndTouch) {
+    show(R"(
+        s = state { wrap = false }
+        log = ""
+        root = Column { Button { id = "b", "Button", contextMenu = Menu {
+            MenuItem { "Wrap", checked = bind(s, "wrap"), onClicked = function(self, ...)
+                assert(self.__type == "MenuItem")
+                log = log .. select("#", ...) .. (s.wrap and "+" or "-")
+            end } } } })");
+    key("Tab"); // the Button
+    key("F10", true);
+    ASSERT_EQ(open(), 1);
+    key("Enter"); // the menu has the focus: its first item
+    check("log == '0+'");
+    key("Space"); // a checkable item keeps the menu open
+    check("log == '0+0-'");
+    key("Escape");
+    EXPECT_EQ(open(), 0);
+
+    rightClick(in("b"));
+    ASSERT_EQ(open(), 1);
+    pick();
+    check("log == '0+0-0+'");
+    key("Escape");
+    EXPECT_EQ(open(), 0);
+
+    const ImVec2 at = in("b");
+    run(std::format("native.injectTouch(1, 'down', {}, {})", at.x, at.y));
+    frames(2);
+    m_h.advanceTime(0.6);
+    frames(2);
+    run(std::format("native.injectTouch(1, 'up', {}, {})", at.x, at.y));
+    frames(10);
+    ASSERT_EQ(open(), 1);
+    const ImVec2 item{menuPos().x + dp(30), menuPos().y + dp(24)};
+    run(std::format("native.injectTouch(2, 'down', {}, {})", item.x, item.y));
+    frames(2);
+    run(std::format("native.injectTouch(2, 'up', {}, {})", item.x, item.y));
+    frames(10);
+    check("log == '0+0-0+0-'");
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, ContextMenuTest, ::testing::Values("material", "fluent"));

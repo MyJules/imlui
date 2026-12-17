@@ -145,17 +145,17 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
 
 TEST_F(DataTest, TablePropsAndDefaults) {
     run(R"(root = Probe { Table { id = "plain" },
-                         Table { id = "set", columns = { "A", "B" }, rowHeight = 40, outlined = false, currentRow = 2 } })");
+                         Table { id = "set", columns = { "A", "B" }, rowHeight = 40, border = false, currentRow = 2 } })");
     frames();
     Table* plain = m_h.instance<Table>("plain");
     EXPECT_TRUE(plain->columns().empty());
     EXPECT_DOUBLE_EQ(plain->rowHeight(), 52.0);
-    EXPECT_TRUE(plain->outlined());
+    EXPECT_TRUE(plain->border());
     EXPECT_EQ(plain->currentRow(), 0);
     Table* set = m_h.instance<Table>("set");
     EXPECT_EQ(set->columns(), (std::vector<std::string>{"A", "B"}));
     EXPECT_DOUBLE_EQ(set->rowHeight(), 40.0);
-    EXPECT_FALSE(set->outlined());
+    EXPECT_FALSE(set->border());
     EXPECT_EQ(set->currentRow(), 2);
 }
 
@@ -164,7 +164,7 @@ TEST_F(DataTest, TableRowClickWritesBackAndEmitsRowClicked) {
         s = state { row = 0, rows = { { "x", 1 }, { "y", 2 }, { "z" } } }
         got = nil
         root = Probe { Table { columns = { "Name", "Value" }, rows = function() return s.rows end,
-                               currentRow = bind(s, "row"), outlined = false, width = 400,
+                               currentRow = bind(s, "row"), border = false, width = 400,
                                onRowClicked = function(_, row) got = row end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
@@ -175,7 +175,7 @@ TEST_F(DataTest, TableRowClickWritesBackAndEmitsRowClicked) {
 }
 
 TEST_F(DataTest, TableRowsThatArentListsRenderEmptyAndAreReported) {
-    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { "a", { "x", "y" }, 3 }, outlined = false } })");
+    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { "a", { "x", "y" }, 3 }, border = false } })");
     frames(2);
     EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 3 * 52.0f, 2.0f); // every row keeps its place
     const auto& errors = luaui::errors();
@@ -191,7 +191,7 @@ TEST_F(DataTest, TableRowsAfterANilRowAreShown) {
                                                                    "{ 'c' }, { 'd' }; return t end)()"}) {
         SCOPED_TRACE(rows);
         luaui::clearErrors();
-        run(std::string{"root = Probe { Table { columns = { 'A' }, outlined = false, rows = "} + rows + " } }");
+        run(std::string{"root = Probe { Table { columns = { 'A' }, border = false, rows = "} + rows + " } }");
         frames(2);
         EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 4 * 52.0f, 2.0f);
         const auto& errors = luaui::errors();
@@ -205,7 +205,7 @@ TEST_F(DataTest, TableColumnsAreCappedAtImGuisLimit) {
     run(R"(
         local columns, row = {}, {}
         for i = 1, 600 do columns[i] = "c" .. i; row[i] = i end
-        root = Probe { Table { columns = columns, rows = { row }, outlined = false } })");
+        root = Probe { Table { columns = columns, rows = { row }, border = false } })");
     frames(2);
     ASSERT_EQ(luaui::errors().size(), 1u);
     EXPECT_NE(luaui::errors()[0].find("at most 511"), std::string::npos) << luaui::errors()[0];
@@ -214,7 +214,7 @@ TEST_F(DataTest, TableColumnsAreCappedAtImGuisLimit) {
 // A rowHeight below 1 is reported (once) and taken as 1; NaN or infinity as the default 52.
 TEST_F(DataTest, TableRowHeightIsClampedAndReported) {
     run(R"(
-        t = Table { columns = { "A" }, rows = { { 1 }, { 2 }, { 3 } }, rowHeight = -5, outlined = false }
+        t = Table { columns = { "A" }, rows = { { 1 }, { 2 }, { 3 } }, rowHeight = -5, border = false }
         root = Probe { t })");
     frames(3);
     EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 3 * 1.0f, 2.0f);
@@ -229,10 +229,10 @@ TEST_F(DataTest, TableRowHeightIsClampedAndReported) {
 
 // `width` applies with or without the card.
 TEST_F(DataTest, TableWidthAppliesWithoutTheCard) {
-    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { { 1, 2 } }, outlined = false, width = 300 } })");
+    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { { 1, 2 } }, border = false, width = 300 } })");
     frames(2);
     EXPECT_FLOAT_EQ(probeSize().x, 300.0f);
-    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { { 1, 2 } }, outlined = false } })");
+    run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { { 1, 2 } }, border = false } })");
     frames(2);
     EXPECT_GT(probeSize().x, 700.0f); // unset: fills
 }
@@ -243,7 +243,7 @@ TEST_F(DataTest, TableRowClickedHandlerMayRemoveRows) {
     run(R"(
         rows = { { "x" }, { "y" }, { "z" } }
         got = nil
-        root = Probe { Table { columns = { "Name" }, rows = rows, outlined = false, width = 400,
+        root = Probe { Table { columns = { "Name" }, rows = rows, border = false, width = 400,
                                onRowClicked = function(_, row) got = row; for i = #rows, 1, -1 do rows[i] = nil end end } })");
     frames(2);
     const ImVec2 a = probe().min();
@@ -256,21 +256,21 @@ TEST_F(DataTest, TableRowClickedHandlerMayRemoveRows) {
 // A large table submits only the rows in view (ImGuiListClipper): it used to read and stringify every cell of every
 // row each frame. It still takes the height of all its rows, and a click on a row in view selects it.
 TEST_F(DataTest, ALargeTableSubmitsOnlyTheRowsInView) {
-    for (const char* outlined : {"false", "true"}) {
+    for (const char* border : {"false", "true"}) {
         run(std::string{R"(
             strings = 0
             local cell = { __tostring = function(c) strings = strings + 1 return c.text end }
             rows = {}
             for i = 1, 5000 do rows[i] = { setmetatable({ text = "r" .. i }, cell), i } end
             got = nil
-            root = Probe { Table { columns = { "Name", "N" }, rows = rows, width = 400, outlined = )"} +
-            outlined + R"(, onRowClicked = function(_, row) got = row end } })");
+            root = Probe { Table { columns = { "Name", "N" }, rows = rows, width = 400, border = )"} +
+            border + R"(, onRowClicked = function(_, row) got = row end } })");
         frames(2);
         run("strings = 0");
         frames();
         run("assert(strings > 0 and strings <= 20, strings)"); // the dozen rows in the 600px window
         const ImVec2 a = probe().min(), b = probe().max();
-        EXPECT_NEAR(b.y - a.y, 56.0f + 5000 * 52.0f, 3.0f) << outlined; // header + every row
+        EXPECT_NEAR(b.y - a.y, 56.0f + 5000 * 52.0f, 3.0f) << border; // header + every row
         click(a.x + 40.0f, a.y + 56.0f + 2 * 52.0f + 26.0f);            // the third row
         run("assert(got == 3, tostring(got))");
         run("assert(root[1].currentRow == 3)");

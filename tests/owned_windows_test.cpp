@@ -359,7 +359,7 @@ INSTANTIATE_TEST_SUITE_P(
                       Churn{"material", R"(ColorPicker { })"}, Churn{"material", R"(DatePicker { })"},
                       Churn{"material", R"(TimePicker { editable = false })"}, Churn{"material", R"(Calendar { })"},
                       Churn{"material", R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })"},
-                      Churn{"material", R"(Table { height = 40, outlined = false, columns = { "A" },
+                      Churn{"material", R"(Table { height = 40, border = false, columns = { "A" },
                                                    rows = { { "1" }, { "2" }, { "3" }, { "4" } } })"},
                       Churn{"material", R"(Grid { columns = 2, Text { "a" }, Text { "b" } })"},
                       Churn{"material", R"(TreeNode { "t", Text { "x" } })"},

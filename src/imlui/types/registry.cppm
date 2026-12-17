@@ -35,8 +35,8 @@
 // Signal listeners (the DSL's `connect`, imlui.lua.listeners) live in Lua; listen(target, signal) checks the target and
 // the signal and marks the object (ScriptObject::noteConnection), setDispatch(fn) stores the DSL's dispatch function.
 //
-// One C++ type may be registered under several names (aliases: registerType<Section>("Section") and
-// registerType<Section>("Expander")). Each name is its own type to Lua; an instance belongs to the name it was
+// One C++ type may be registered under several names (aliases: registerType<Gauge>("Gauge") and
+// registerType<Gauge>("Meter")). Each name is its own type to Lua; an instance belongs to the name it was
 // created for.
 //
 // The registry is what the Renderer dispatches to (RenderHost::Types): rendering an element of a registered

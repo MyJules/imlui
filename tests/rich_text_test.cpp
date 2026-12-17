@@ -524,7 +524,7 @@ TEST_F(RichTextTest, TheContextMenuCopiesAndSelects) {
 TEST_F(RichTextTest, AMenuOfTheAppsOwnReplacesIt) {
     show(R"(
         root = Column { Text { id = "t", "The quick", selectable = true, menu = Menu {
-                            MenuItem { "Kopieren", onTriggered = function() ids.t:selectAll(); ids.t:copy() end } } },
+                            MenuItem { "Kopieren", onClicked = function() ids.t:selectAll(); ids.t:copy() end } } },
                         Text { id = "none", "Without", selectable = true, menu = false } })");
     const auto rightClick = [&](ImVec2 p) {
         mouse(p);
