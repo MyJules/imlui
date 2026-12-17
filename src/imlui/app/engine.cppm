@@ -89,6 +89,7 @@ import imlui.app.lifecycle;
 import imlui.features.linked;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
+import imlui.app.window_memory;
 import imlui.platform.host_loop;
 import imlui.platform.leak_report;
 import imlui.platform.system_appearance;
@@ -259,6 +260,8 @@ private:
     /// m_state's ui.storage: each load gets its own, so the app it names (ApplicationWindow { app }) is that script's.
     /// Outlives the state (closed first).
     std::unique_ptr<Storage> m_storage;
+    /// The root's `persist`: the window remembered between runs, in m_storage.
+    WindowMemory m_windowMemory{[this] { return m_storage.get(); }};
     int m_rootRef = lua::noRef;
     int m_tickRef = lua::noRef;
     int m_overlayRef = lua::noRef;
@@ -961,6 +964,7 @@ void Engine::refreshSystemLanguages() {
 }
 
 void Engine::runQuitCallbacks() {
+    m_windowMemory.save();
     if (!m_state || std::exchange(m_quitCallbacksRan, true)) return;
     lua::StackGuard guard{m_state};
     constexpr std::string_view quit = R"(local quit = require("imlui").__quit; if quit then quit() end)";
@@ -1043,6 +1047,7 @@ void Engine::shutdown() {
     m_presentedScale = 0.0f;
     m_normalSize = {0, 0};
     m_openMaximized = m_openFullscreen = m_maximizedBeforeFullscreen = false;
+    m_windowMemory.reset();
 }
 
 // ------------------------------------------------------------ frame
@@ -1097,6 +1102,12 @@ void Engine::renderPass() {
                     .normalHeight = m_normalSize.second,
                     .focused = m_window->focused(),
                     .titleBar = m_window->titleBar()});
+    if (!m_window->minimized())
+        m_windowMemory.note({.width = m_normalSize.first,
+                             .height = m_normalSize.second,
+                             .maximized = m_maximizedBeforeFullscreen,
+                             .fullscreen = m_window->fullscreen(),
+                             .zoom = zoom()});
     // The system bars' and cutout's insets (all 0 on a desktop): the main viewport's work rect keeps out of them.
     const platform::Window::Insets safe = m_window->safeArea();
     setPlatformSafeArea({safe.top, safe.right, safe.bottom, safe.left});
@@ -1391,6 +1402,21 @@ void Engine::reloadNow() {
     closeState(m_state);
     m_loaded = std::move(loadedNames); // after closing the old state, which held the old set
     m_storage = std::move(storage);    // likewise
+    // `persist`: the window as the last run left it, before it first shows (a reload doesn't apply it again).
+    if (m_windowMemory.enabled() && !m_storage->hasApp()) {
+        luaui::reportError(
+            "ApplicationWindow: `persist` needs the app's name (`ApplicationWindow { app }` or `ui.app`)");
+    } else if (const std::optional<SavedWindow> saved = m_windowMemory.enabled() && !m_openedWith
+                                                            ? m_windowMemory.restore(state, maxWindowExtent)
+                                                            : std::nullopt) {
+        if (saved->width > 0) {
+            m_window->setScaledSize(saved->width, saved->height);
+            m_window->keepInWorkArea();
+        }
+        m_openMaximized = saved->maximized;
+        m_openFullscreen = saved->fullscreen;
+        m_settings.setZoom(saved->zoom);
+    }
     watchThemeFonts();                 // the theme in use until the script's own applies (which adds its fonts)
     m_state = state;
     m_rootRef = root;
@@ -1408,6 +1434,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     bool titleBar = true;
     bool maximized = false;
     bool fullscreen = false;
+    bool persist = false;
     std::string renderer;
     std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
@@ -1423,6 +1450,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         titleBar = n.boolean("titleBar", true);
         maximized = n.boolean("maximized", false);
         fullscreen = n.boolean("fullscreen", false);
+        persist = n.boolean("persist", false);
         const lua::Type t = n.push("icon");
         if (t == lua::Type::String)
             icon = std::string{lua::tostring(state, -1)};
@@ -1457,6 +1485,9 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // How the window first shows (openWindow). A reload doesn't apply them again: the user may have changed it since.
     m_openMaximized = maximized;
     m_openFullscreen = fullscreen;
+    // `persist` (the window remembered between runs; reloadNow restores it): nothing for a terminal, which has no size
+    // or zoom of its own.
+    m_windowMemory.setEnabled(persist && !m_backend->characters);
     // Like the renderer: the OS window is made with or without its title bar.
     m_requestedTitleBar = titleBar;
     if (m_openedWith && m_requestedTitleBar != m_window->titleBar())
