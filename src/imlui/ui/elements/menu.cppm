@@ -17,10 +17,10 @@ export namespace imlui {
 /// a submenu. As a Button's or IconButton's `menu`, the button opens its children (Frame::attachMenu).
 ///
 /// Props:   title = "", split = false
-/// Signals: onTriggered(self)
+/// Signals: onClicked(self) (a split submenu's label part was chosen)
 ///
 /// A submenu with `split` is a split row (Fluent's MenuSplitGroup): its label part is chosen like a MenuItem
-/// (onTriggered, the menu closes), and a part after a divider opens the submenu.
+/// (onClicked, the menu closes), and a part after a divider opens the submenu.
 class Menu final : public Element {
 public:
     /// The menu's minimum width (dp), Material's.
@@ -55,9 +55,10 @@ void Menu::declare(TypeBuilder<Menu>& type) {
         .doc("The title in a menu bar, or the submenu's label.")
         .property("split", &Menu::split, &Menu::setSplit)
         .doc("A submenu only: `true` splits its row (Fluent's MenuSplitGroup). The label part is chosen like a "
-             "`MenuItem` (`onTriggered`, the menu closes); the chevron part after a divider opens the submenu.")
-        .signal<>("onTriggered")
-        .doc("Called when a `split` submenu's label part is chosen.");
+             "`MenuItem` (`onClicked`, the menu closes); the chevron part after a divider opens the submenu.")
+        .signal<>("onClicked")
+        .doc("Called when a `split` submenu's label part is chosen, by a click, a tap or Enter or Space. It has no "
+             "`x`, `y`, unlike the common `onClicked`.");
 }
 
 void Menu::render(Frame& frame) {
@@ -74,7 +75,7 @@ void Menu::render(Frame& frame) {
         frame.renderChildren();
         skin().endMenu();
     }
-    if (r.triggered) emit("onTriggered");
+    if (r.clicked) emit("onClicked");
 }
 
 const std::string& Menu::title() const { return m_title; }

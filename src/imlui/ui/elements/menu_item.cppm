@@ -23,7 +23,7 @@ export namespace imlui {
 ///
 /// Props:   text = "" (positional), icon = "", keys = "", supportingText = "", checked = false
 /// Raw:     group (read by the Lua constructor)
-/// Signals: onTriggered(self)
+/// Signals: onClicked(self) (by the mouse, a touch or the keyboard; after a checkable item's `checked` was written)
 /// Two-way: checked (checkable items)
 ///
 /// An item that has a `checked` prop at all (a value, a binding or a bind()) or a `group` is checkable: it shows a
@@ -91,8 +91,9 @@ void MenuItem::declare(TypeBuilder<MenuItem>& type) {
              "shows a check mark while checked (Fluent: in the menu's checkmark slot; Material: in the icon slot, "
              "instead of `icon`), toggles on click (a `group` item is set instead) and keeps the menu open. While "
              "any item of a menu is checkable, every item of it keeps that slot.")
-        .signal<>("onTriggered")
-        .doc("Called when the item is chosen (after a checkable item toggled `checked`).")
+        .signal<>("onClicked")
+        .doc("Called when the item is chosen, by a click, a tap or Enter or Space (after a checkable item toggled "
+             "`checked`). It has no `x`, `y`, unlike the common `onClicked`.")
         .defaultProperty("text");
     type.rawProperty("group", "string|number|boolean|table", RawRead::ValueOnly)
         .doc("Lua side, read when the element is created. Makes the item a radio item: choosing it sets `checked` to "
@@ -123,7 +124,7 @@ void MenuItem::render(Frame& frame) {
             m_checked = !m_checked;
             notify("checked");
         }
-        emit("onTriggered");
+        emit("onClicked");
     }
 }
 

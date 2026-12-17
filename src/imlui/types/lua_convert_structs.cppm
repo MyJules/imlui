@@ -17,6 +17,16 @@ export namespace imlui {
 /// An enum with EnumNames<E>: its names, as strings.
 template <LuaNamedEnum E>
 struct LuaConvert<E> {
+    // One name per value, so a value reads back as the name it was written as.
+    static_assert(
+        [] {
+            const auto& values = EnumNames<E>::values;
+            for (std::size_t i = 0; i < std::size(values); ++i)
+                for (std::size_t j = i + 1; j < std::size(values); ++j)
+                    if (values[i].first == values[j].first) return false;
+            return true;
+        }(),
+        "EnumNames<E>::values gives a value two names");
     static constexpr std::string_view name = [] {
         if constexpr (requires { std::string_view{EnumNames<E>::name}; })
             return std::string_view{EnumNames<E>::name};

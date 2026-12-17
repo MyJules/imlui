@@ -29,7 +29,7 @@ export namespace imlui {
 /// While the content below it is scrolled (the first ScrollView or ListView that scrolls vertically its parent renders
 /// after it, see imlui.ui.scroll_link) it takes its scrolled color, Material 3's on-scroll container.
 /// Raw:     width
-/// Signals: onNavigation(self) (the navigation icon was clicked)
+/// Signals: onNavigationClicked(self) (the navigation icon was clicked)
 class TopAppBar final : public Element {
 public:
     static void declare(TypeBuilder<TopAppBar>& type);
@@ -93,7 +93,7 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
              "`headlineMedium` for `\"large\"`. Cut with an ellipsis to its room (in the top row, up to the first "
              "action).")
         .property("navigationIcon", &TopAppBar::navigationIcon, &TopAppBar::setNavigationIcon)
-        .doc("The icon's name for a leading icon button (clicks fire `onNavigation`); `\"\"` for none.")
+        .doc("The icon's name for a leading icon button (clicks fire `onNavigationClicked`); `\"\"` for none.")
         .property("variant", &TopAppBar::variant, &TopAppBar::setVariant)
         .doc("`\"small\"` (default: 64dp high in Material, 48dp in Fluent), `\"center\"` (as high, the title "
              "centered; at the start when it doesn't fit centered), `\"medium\"` (112dp, 104dp) or `\"large\"` "
@@ -108,7 +108,7 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
         .doc("Whether the bar takes its scrolled color while the content below it is scrolled: the first "
              "`ScrollView` or `ListView` that scrolls vertically its parent renders after it (a sibling, or inside "
              "one: a `Loader`'s page).")
-        .signal<>("onNavigation")
+        .signal<>("onNavigationClicked")
         .doc("Called when the navigation icon is clicked.");
 }
 
@@ -141,7 +141,7 @@ void TopAppBar::render(Frame& frame) {
         ImGui::SetCursorScreenPos({p.x + frame.dp(4), p.y + (barH - skin().iconButtonSize().y) * 0.5f});
         if (skin().iconButton("##nav", appIcon(m_navigationIcon), IconButtonVariant::Standard, false, false,
                               std::nullopt))
-            emit("onNavigation");
+            emit("onNavigationClicked");
         titleX = p.x + frame.dp(56);
     }
     // Actions, right-aligned by their total width, each centered in the 64dp row (intrinsic sizes, else last

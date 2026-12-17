@@ -484,7 +484,7 @@ return ApplicationWindow {
     Column {
         spacing = 16,
         Text { text = "Hello, imlui", style = "headlineMedium" },
-        TextField { label = "Your name", leadingIcon = "person", text = bind(s, "name") },
+        TextField { label = "Your name", icon = "person", text = bind(s, "name") },
         Row {
             spacing = 8,
             Button {

@@ -569,7 +569,6 @@ table.insert(package.searchers, 2, function(name)
     -- A module's top level is app level, even when a component instance requires it first.
     return function(...) return atAppLevel(chunk, ...) end, full
 end)
-ui.import = require
 
 --- Runs the UI script `name` (a full resource name such as `app:/main.lua`) in its environment (chunkEnv) and
 --- returns its result. Its folder is where `require` finds components.

@@ -67,7 +67,7 @@ ui = {}
 ---@field text? string The dropped text.
 
 ---Any element. `Self` is the element's own class (`Text: Element<Text>`, in types.lua), so the `self` of a common
----handler (`onHoverChanged`) is typed like the element.
+---handler (`onHoveredChanged`) is typed like the element.
 ---@class Element<Self>
 ---@field id? string
 ---@field keepUiState? boolean With an `id`: keeps its scroll position, open state or tab over a hot reload.
@@ -77,8 +77,8 @@ ui = {}
 ---@field tooltip? string
 ---@field tooltipAppearance? "normal"|"inverted" The tooltip's look: `"inverted"` is dark in both themes under design "fluent" (Material's tooltip is already inverse).
 ---@field contextMenu? Element A `Menu` opened at the pointer by a right click, a long press, or the Menu key or Shift+F10 on the focused element (visual elements only).
----@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
----@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoveredChanged`; visual elements only).
+---@field onHoveredChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field focus fun(self: Self) Gives the keyboard focus to the element, or to the first control inside it, on the next frame it shows.
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
@@ -89,8 +89,8 @@ ui = {}
 ---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: also when the drag ended without a drop.
 ---@field onDropped? fun(self: Self, drop: Drop) Called when something is dropped on the element: files or text from another program, or an element's `dragValue` (visual elements only).
 ---@field onDragOver? fun(self: Self, drop: Drop): boolean? Whether the element takes what is dragged over it: `false` refuses it.
----@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoverChanged`; with `onDropped`).
----@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
+---@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoveredChanged`; with `onDropped`).
+---@field onDropHoveredChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -156,7 +156,7 @@ ui = {}
 ---@field tooltipAppearance? "normal"|"inverted"|(fun(self: Self): string?)|Binding `"normal"` (default) or `"inverted"`: Fluent 2's inverted tooltip, dark in both themes (Material's plain tooltip is already the inverse surface and draws both alike).
 ---@field contextMenu? Element *Raw.* A `Menu { ... }` opened at the pointer by a right click, a long press of a finger, or the Menu key or Shift+F10 while the focus is on the element (visual elements only; the innermost wins).
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
----@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field onHoveredChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
@@ -168,7 +168,7 @@ ui = {}
 ---@field onDropped? fun(self: Self, drop: Drop) Makes a visual element a target of drops: files or text from another program, or an element's `dragValue`. The innermost target under the pointer that accepts gets it.
 ---@field onDragOver? fun(self: Self, drop: Drop): boolean? With `onDropped`: called on each frame something is over the element, and before the drop; `false` refuses it (the target around it is asked then). Another program tells what it drags only when it is dropped.
 ---@field dropHovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `onDropped`: imlui keeps it true while something the element takes is dragged over it.
----@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
+---@field onDropHoveredChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
@@ -330,9 +330,6 @@ function bind(t, key) end
 ---@param fn fun(props: P, ids: Ids): Element?
 ---@return fun(props?: P): Element
 function component(fn) end
-
----`require`: `require "Name"` in a UI script loads `Name.lua` from the entry script's folder as a component.
-import = require
 
 -------------------------------------------------------------------------------
 -- Resources
@@ -1298,7 +1295,6 @@ ui.watch = watch
 ui.raw = raw
 ui.bind = bind
 ui.component = component
-ui.import = import
 ui.SIZE_CLASSES = SIZE_CLASSES
 ui.pickSizeClass = pickSizeClass
 ui.windowSize = windowSize

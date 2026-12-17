@@ -589,7 +589,7 @@ local BUILTIN = {
     -- windows
     "ApplicationWindow", "Window", "Dialog", "BottomSheet",
     -- layout
-    "Column", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander",
+    "Column", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section",
     -- app bars, navigation & menus
     "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "NavigationSuite", "ModalNavigationDrawer",
     "MenuBar", "Menu", "MenuItem",

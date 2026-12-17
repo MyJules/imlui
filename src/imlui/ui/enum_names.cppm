@@ -176,8 +176,6 @@ struct imlui::EnumNames<imlui::FillMode> {
         {imlui::FillMode::Fit, "fit"},
         {imlui::FillMode::Crop, "crop"},
         {imlui::FillMode::Tile, "tile"},
-        {imlui::FillMode::Fit, "preserveAspectFit"}, // QML's names
-        {imlui::FillMode::Crop, "preserveAspectCrop"},
     };
 };
 

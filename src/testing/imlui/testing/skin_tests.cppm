@@ -2086,7 +2086,6 @@ constexpr std::string_view switchPage = R"(
             TabBar { id = "k_TabBar", currentIndex = bind(s, "tab"),
                      Tab { id = "k_Tab", title = "One", Text { "first" } }, Tab { title = "Two", Text { "second" } } },
             Section { id = "k_Section", title = "Section", expanded = true, Text { "inside" } },
-            Expander { id = "k_Expander", title = "Expander", Text { "folded" } },
             Repeater { id = "k_Repeater", model = { 1, 2 }, delegate = function(n) return Text { "repeated " .. n } end },
             If { id = "k_If", condition = function() return s.on end, Text { "shown" } },
             Loader { id = "k_Loader", item = function() return Text { "loaded" } end },

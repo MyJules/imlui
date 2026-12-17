@@ -49,7 +49,7 @@ export namespace imlui {
 
 /// A data table with selectable rows, sorted by a click on a header.
 ///
-/// Props:   rowHeight = 52, outlined = true, currentRow = 0 (1-based; 0 = none), selection = "single",
+/// Props:   rowHeight = 52, border = true, currentRow = 0 (1-based; 0 = none), selection = "single",
 ///          selectedRows = {}, sortable = false, sortColumn = 0, sortDescending = false, resizable = false
 /// Raw:     columns (titles or column tables), rows (a list of rows or a C++ list model), key, width, height
 /// Signals: onRowClicked(self, row)
@@ -70,8 +70,8 @@ public:
     [[nodiscard]] std::vector<std::string> columns() const;
     [[nodiscard]] double rowHeight() const; ///< dp
     void setRowHeight(double height);
-    [[nodiscard]] bool outlined() const;
-    void setOutlined(bool outlined);
+    [[nodiscard]] bool border() const;
+    void setBorder(bool border);
     [[nodiscard]] int currentRow() const;
     void setCurrentRow(int row);
     [[nodiscard]] Selection selection() const;
@@ -155,7 +155,7 @@ private:
 
     std::vector<Column> m_columns;
     double m_rowHeight = 52.0; ///< as set; rowHeightToUse() is what render() uses
-    bool m_outlined = true;
+    bool m_border = true;
     int m_currentRow = 0;
     Selection m_selection = Selection::Single;
     std::vector<int> m_selected; ///< 1-based, ascending
@@ -266,7 +266,7 @@ void Table::declare(TypeBuilder<Table>& type) {
     type.property("rowHeight", &Table::rowHeight, &Table::setRowHeight)
         .doc("Every row's height (dp), 52 by default (unset, a skin may use its own: Fluent's 44dp). Below 1 it is "
              "reported and 1 is used (52 for NaN or infinity).")
-        .property("outlined", &Table::outlined, &Table::setOutlined)
+        .property("border", &Table::border, &Table::setBorder)
         .doc("Wraps the table in an outlined card (`true`).")
         .property("currentRow", &Table::currentRow, &Table::setCurrentRow)
         .doc("Two-way. The selected row, 1-based; 0 (default) means none. With `selection = \"multiple\"`, the row "
@@ -327,7 +327,7 @@ void Table::render(Frame& frame) {
     const float height = scrolls ? std::max(chrome.headerHeight, frame.resolvedHeight()) : 0.0f;
     Input input;
     float rounding = 0.0f;
-    if (m_outlined) {
+    if (m_border) {
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), Insets{}, height, std::nullopt,
                          -1.0f);
         windows::note(); // the card's child window, current until endCard()
@@ -350,8 +350,8 @@ void Table::render(Frame& frame) {
     const bool track = scrolls && ImGui::GetFrameCount() != m_scrollFrame;
     const ImGuiID view = ImGui::GetID("##table"); // its touch ID
     if (track) scroll_region::applyTouch(view, m_window, m_scroll);
-    // An outlined table fills its card, which takes the size; a plain one takes it itself (unset: the available).
-    const ImVec2 outerSize{m_outlined ? 0.0f : frame.resolvedWidth(), m_outlined ? 0.0f : height};
+    // A table with a border fills its card, which takes the size; a plain one takes it itself (unset: the available).
+    const ImVec2 outerSize{m_border ? 0.0f : frame.resolvedWidth(), m_border ? 0.0f : height};
     if (ImGui::BeginTable("##table", columnCount, flags, outerSize)) {
         windows::noteTable(); // its ImGui table (and its rows' window): removed once it is gone
         // Before the touch is offered to the rows: a press on the bar is the bar's.
@@ -378,7 +378,7 @@ void Table::render(Frame& frame) {
     }
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(4);
-    if (m_outlined) skin().endCard();
+    if (m_border) skin().endCard();
     const std::size_t count = input.row > 0 || input.selectAll ? countNow(state, rows) : rows.count;
     lua::settop(state, top);
     handle(input, count);
@@ -852,8 +852,8 @@ void Table::setRowHeight(double height) {
         luaui::reportError(std::format("Table.rowHeight: {} dp is not a number >= {}, {} is used", height, minRowHeight,
                                        rowHeightToUse(height)));
 }
-bool Table::outlined() const { return m_outlined; }
-void Table::setOutlined(bool outlined) { m_outlined = outlined; }
+bool Table::border() const { return m_border; }
+void Table::setBorder(bool border) { m_border = border; }
 int Table::currentRow() const { return m_currentRow; }
 void Table::setCurrentRow(int row) { m_currentRow = row; }
 Table::Selection Table::selection() const { return m_selection; }

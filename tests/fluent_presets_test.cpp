@@ -59,7 +59,7 @@ constexpr std::array rowControls{
     R"(Button { "Secondary", variant = "outlined", icon = "add" })",
     R"(Button { "", icon = "edit", variant = "outlined" })",
     R"(TextField { text = "Text", width = 150 })",
-    R"(TextField { text = "Text", leadingIcon = "search", width = 150 })",
+    R"(TextField { text = "Text", icon = "search", width = 150 })",
     R"(SpinBox { value = 3, width = 110 })",
     R"(ComboBox { model = { "Alpha", "Beta" }, currentIndex = 1, width = 140 })",
     R"(ColorPicker { color = "#0F6CBD" })",

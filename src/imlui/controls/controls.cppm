@@ -287,7 +287,7 @@ struct MenuItemOptions {
 /// What a split submenu row (Skin::beginSplitMenu) did this frame.
 struct SplitMenuResult {
     bool open = false;      ///< the submenu is open: render its items, then endMenu()
-    bool triggered = false; ///< the main part was chosen (the menu closes)
+    bool clicked = false;   ///< the main part was chosen (the menu closes)
 };
 
 /// The controls a skin draws as one ImGui item, by kind: what Skin::drawOutset() is asked about.

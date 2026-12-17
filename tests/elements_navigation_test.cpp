@@ -269,12 +269,12 @@ TEST_F(NavigationElementsTest, SpacerTakesItsSizeAndFill) {
 
 // ------------------------------------------------------------------ app bar, bar, rail
 
-TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigation) {
+TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigationClicked) {
     run(R"(
         navigations = 0
         root = Probe {
             TopAppBar { id = "bar", title = "Inbox", navigationIcon = "menu", width = 500,
-                        onNavigation = function(self) navigations = navigations + 1; assert(self == bar) end,
+                        onNavigationClicked = function(self) navigations = navigations + 1; assert(self == bar) end,
                         Box { id = "a1", w = 48, h = 48 }, Box { id = "a2", w = 40, h = 30 } },
             TopAppBar { id = "large", variant = "large", title = "Large" },
         })");
@@ -681,7 +681,7 @@ TEST_F(NavigationElementsTest, MenuItemKeysAreLabelledAsTheUserPressesThem) {
         pressed = 0
         root = PopupProbe {
             MenuItem { id = "help", "Help", keys = "Shift+Slash" },
-            MenuItem { id = "redo", "Redo", keys = "Shift+R", onTriggered = function() pressed = pressed + 1 end },
+            MenuItem { id = "redo", "Redo", keys = "Shift+R", onClicked = function() pressed = pressed + 1 end },
             MenuItem { id = "none", "None" },
         })");
     frames(2);
@@ -707,16 +707,16 @@ TEST_F(NavigationElementsTest, MenuItemKeysAreLabelledAsTheUserPressesThem) {
     luaui::clearErrors();
 }
 
-TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
+TEST_F(NavigationElementsTest, MenuItemClicksAndTogglesCheckedTwoWay) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
         s = state { checked = false }
-        triggered = 0
+        clicks = 0
         root = PopupProbe {
             MenuItem { id = "check", text = "Wrap lines", checked = bind(s, "checked"),
-                       onTriggered = function() triggered = triggered + 1 end },
+                       onClicked = function() clicks = clicks + 1 end },
             MenuItem { id = "plain", "Plain", keys = "Ctrl+P",
-                       onTriggered = function() triggered = triggered + 10 end },
+                       onClicked = function() clicks = clicks + 10 end },
         })");
     frames(2);
     const MenuItem* plain = m_h.instance<MenuItem>("plain");
@@ -728,14 +728,14 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
 
     click(rects["check"].center());
     check("s.checked == true");
-    check("triggered == 1");
+    check("clicks == 1");
     EXPECT_TRUE(m_h.instance<MenuItem>("check")->checked());
     click(rects["check"].center()); // a checkable item keeps the menu open
     check("s.checked == false");
-    check("triggered == 2");
+    check("clicks == 2");
 
     click(rects["plain"].center());
-    check("triggered == 12");
+    check("clicks == 12");
     expectNoErrors();
 }
 
@@ -768,13 +768,13 @@ TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSupportingText) {
 }
 
 // A Menu with `split` inside a menu: its row's chevron part (after the divider) opens the submenu, its label part runs
-// onTriggered.
-TEST_F(NavigationElementsTest, SplitMenuTriggersOrOpensItsSubmenu) {
+// onClicked.
+TEST_F(NavigationElementsTest, SplitMenuClicksOrOpensItsSubmenu) {
     m_h.registerType<PopupProbe>("PopupProbe");
     run(R"(
         s = state { opened = 0 }
         root = PopupProbe {
-            Menu { id = "split", title = "Open", split = true, onTriggered = function() s.opened = s.opened + 1 end,
+            Menu { id = "split", title = "Open", split = true, onClicked = function() s.opened = s.opened + 1 end,
                    Box { id = "inner" } },
         })");
     frames(2);
