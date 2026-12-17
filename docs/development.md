@@ -261,7 +261,7 @@ conventions they share, and new built-ins follow them:
 
 `imlui.native` is the C++ library behind the Lua API. It lives in `imlui.lua.native`
 (`luaui::registerNative(lua::State*, NativeHooks*)`, `src/imlui/lua/native.cppm`), which `Engine` calls when it
-creates the Lua state. App actions (`quit`, `reload`, `setTitle`) go through `NativeHooks` callbacks, so the module
+creates the Lua state. App actions (`quit`, `reload`, the zoom and the window size) go through `NativeHooks` callbacks, so the module
 doesn't depend on `Engine`.
 
 1. Add an entry `{"name", [](lua::State* state) -> int { ...; return nResults; }}` to the function table. Use

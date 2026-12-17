@@ -436,6 +436,11 @@ Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. 
 the watcher; calling it again does nothing. A watcher may remove itself
 while it runs.
 
+`state` may also be a C++ [singleton](extending.md#singletons), such as [`window`](#the-window): then `key` names a
+property, and `fn` runs when the singleton signals its change (`on<Key>Changed`), with the value it had before as
+`old`. `"*"` and a name without such a signal raise. `watch(window, "zoom", fn)` is
+`connect(window, "onZoomChanged", ...)` with the old value.
+
 A watcher added inside a [component](#componentfn---constructor) instance or a `Repeater`/`ListView` delegate (while
 it is built, or by its elements' handlers) runs in its id scope and **belongs to it**, like a
 [connection](#connecttarget-signal-fn---disconnect): once the instance's elements are collected, the watcher goes too
@@ -1642,15 +1647,14 @@ Alt or Super it is a keycap again (`Ctrl+S`).
 
 ### `onQuit(fn) -> stop`
 
-Calls `fn()` once when the app is about to quit: the window's close button, `closeWindow()`, Alt+F4, the OS ending
+Calls `fn()` once when the app is about to quit: the window's close button, `window:close()`, Alt+F4, the OS ending
 the session. It runs after the last frame, with the window and the Lua state still there, so it can read the window
 and save what it wants kept:
 
 ```lua
 onQuit(function()
-    local w, h = windowNormalSize()
     ui.storage.write("window.lua", ("{ width = %d, height = %d, maximized = %s, zoom = %.4g }")
-        :format(w, h, tostring(windowMaximized()), zoom()))
+        :format(window.normalWidth, window.normalHeight, tostring(window.maximized), window.zoom))
 end)
 ```
 
@@ -1673,7 +1677,7 @@ applies (innermost first):
    on Escape;
 4. the `onBack` handlers run, the newest first, until one returns `true`;
 5. none did: the platform's default. On **Android** the app goes to the background, as Android's own apps do from
-   their first screen: [`minimizeWindow()`](#window-controls), the app kept in memory, and back as it was when the
+   their first screen: [`window:minimize()`](#the-window), the app kept in memory, and back as it was when the
    user returns. On a **desktop** nothing happens (Back never quits).
 
 `fn` returns `true` when it handled Back, for example by going back a page; anything else (`false`, `nil`) passes it
@@ -1863,23 +1867,24 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
 
 Sizes in scripts are in **dp**. One dp is `dpiScale()` pixels, where
 
-`dpiScale() = contentScale() × zoom()`
+`dpiScale() = contentScale() × window.zoom`
 
 - `contentScale()` is the monitor's content scale (1.5 at 150 % Windows scaling). It follows the window when it
   moves to a monitor with a different DPI, and the theme is re-applied at the new scale.
-- `zoom()` is a user zoom factor (1 = 100 %), for example from a settings slider.
+- [`window.zoom`](#the-window) is a user zoom factor (1 = 100 %), for example from a settings slider. Writing it
+  takes effect at the start of the next frame; it reads the value written until then. Clamped to 0.5..3.0.
+  `window:zoomBy(steps)` zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175,
+  200, 250 and 300 %.
 
 The root `ApplicationWindow`'s `width`/`height` are dp at 100 % zoom: they're multiplied by the content scale (not
 by the zoom) when the native window size is set. A size that isn't a finite positive number is ignored, and one above
-100000 dp is clamped to it, like `setWindowSize`'s limit.
+100000 dp is clamped to it. `window.width`/`height` are the layout's dp instead, at the zoom the window has: at 200 %,
+an `ApplicationWindow { width = 800 }` reads `window.width == 400`, and `window.normalWidth == 800`.
 
 | Function | Description |
 |---|---|
-| `zoom() -> number` | The user zoom, including a change requested this frame. |
-| `setZoom(z)` | Sets the user zoom, clamped to 0.5..3.0. It takes effect at the start of the next frame. |
 | `dpiScale() -> number` | The effective dp → pixel factor. |
 | `contentScale() -> number` | The monitor content scale. |
-| `zoomBy(steps)` | Zooms `steps` presets in, or out when negative: 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %. |
 
 No key zooms an app by itself. An app that wants the usual ones binds them with
 [`Shortcut`](elements.md#shortcut)s at the top of its tree, `scope = "app"` so they work under a dialog too:
@@ -1887,20 +1892,21 @@ No key zooms an app by itself. An app that wants the usual ones binds them with
 ```lua
 ApplicationWindow {
     Shortcut { keys = { "Ctrl+Equal", "Ctrl+KeypadAdd", "Ctrl+WheelUp" }, scope = "app", -- Equal: the key with + on it
-               onActivated = function() zoomBy(1) end },
+               onActivated = function() window:zoomBy(1) end },
     Shortcut { keys = { "Ctrl+Minus", "Ctrl+KeypadSubtract", "Ctrl+WheelDown" }, scope = "app",
-               onActivated = function() zoomBy(-1) end },
-    Shortcut { "Ctrl+0", scope = "app", onActivated = function() setZoom(1) end },
+               onActivated = function() window:zoomBy(-1) end },
+    Shortcut { "Ctrl+0", scope = "app", onActivated = function() window.zoom = 1 end },
     -- the app's content
 }
 ```
 
-[In a terminal](terminal.md#keys-and-the-mouse) `setZoom` and `zoomBy` do nothing: the terminal zooms by itself.
+[In a terminal](terminal.md#keys-and-the-mouse) the zoom stays 1 (writing it and `window:zoomBy()` do nothing): the terminal
+zooms by itself.
 
 A slider works too:
 
 ```lua
-Slider { value = bind(zoom, setZoom), min = 0.5, max = 2, stepSize = 0.1 }
+Slider { value = bind(window, "zoom"), min = 0.5, max = 2, stepSize = 0.1 }
 ```
 
 Applying the zoom on release instead avoids a jump: zooming moves the slider under the mouse while
@@ -2016,7 +2022,6 @@ Script errors are logged at error level automatically.
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
 | `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the date locale, the title, the zoom, the window size and culling stay as they were. |
-| `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |
 | `openUrl(url) -> boolean` | Opens `url` with the system: a web page in the browser, another scheme (`mailto:`) or a file in the app for it, as a `Link` does. Returns whether the system took it; anything but a string (or `""`) raises an error. It opens whatever it gets, so check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`. |
@@ -2036,11 +2041,9 @@ end }
 --   requested = "vulkan", fallback = false }
 ```
 
-> **Note.** The native title comes from, in order: the root `ApplicationWindow`'s `title` prop (re-read every
-> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"` (the host's configured
-> title). Each load starts without a `setTitle()` title, so a reloaded script that no longer calls it shows the
-> default again. A script that calls
-> `setTitle()` should leave `title` off its `ApplicationWindow`.
+> **Note.** The native title is the root `ApplicationWindow`'s `title` prop (re-read every frame, so it can be a
+> binding), else the host's configured title (`"imlui"` by default). A root that isn't an `ApplicationWindow` shows the
+> configured title.
 
 ## `native`
 
@@ -2079,12 +2082,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.fps() -> number` | Backs `fps()`. |
 | `native.dpiScale() -> number` | Backs `dpiScale()`. |
 | `native.contentScale() -> number` | Backs `contentScale()`. |
-| `native.zoom() -> number` | Backs `zoom()`. |
-| `native.setZoom(z)` | Backs `setZoom()`. |
-| `native.zoomBy(steps)` | Backs `zoomBy()`. |
 | `native.setCulling(on)` | Backs `setCulling()`. |
 | `native.culling() -> bool` | Backs `culling()`. |
-| `native.windowSize() -> w, h` | Backs `windowSize()`. |
 | `native.safeArea() -> { top, right, bottom, left }` | Backs `safeArea()`. |
 | `native.injectSafeArea(top, right, bottom, left)` | **Native only.** Sets the safe area's insets in dp from the next frame on, in place of the platform's, to lay an app out as a phone would (UI tests, a preview on a desktop); `native.injectSafeArea(nil)` gives the platform's back. A new Lua state (each UI test, a reload) starts without. |
 | `native.keyboardInset() -> dp` | Backs `keyboardInset()`. |
@@ -2115,16 +2114,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
 | `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
 | `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |
-| `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
-| `native.minimizeWindow()` | Backs `minimizeWindow()`. |
-| `native.maximizeWindow()` | Backs `maximizeWindow()`. |
-| `native.restoreWindow()` | Backs `restoreWindow()`. |
-| `native.toggleMaximizeWindow()` | Backs `toggleMaximizeWindow()`. |
-| `native.closeWindow()` | Backs `closeWindow()`. |
-| `native.windowMaximized() -> bool` | Backs `windowMaximized()`. |
-| `native.windowFocused() -> bool` | Backs `windowFocused()`. |
-| `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
-| `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyLabel(keys) -> string`, `native.keyParts(keys) -> list` | Back `keyLabel()` and `keyParts()`: the label in the style of where the app runs (`imlui.input.key_label`), or an error naming what it can't read, which the prelude raises at the caller's line. |
 | `native.inTerminal() -> bool` | Whether the host's renderer shows the app in a terminal's characters: what `inTerminal` starts as, and what `keyLabel()` follows. |
 | `native.shortcuts(element?) -> list` | Backs `shortcuts()`: the Shortcut elements of the last frame, without the `run` functions. |
@@ -2132,7 +2121,6 @@ it. The ones not wrapped are marked **native only**.
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.openUrl(url) -> boolean` | Backs `openUrl()`. |
-| `native.setTitle(title)` | Backs `setTitle()`. |
 | `native.quit()` | Backs `quit()`. |
 | `native.reload()` | Backs `reload()`. |
 | `native.imguiVersion() -> string` | Backs `imguiVersion()`. |

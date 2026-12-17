@@ -136,7 +136,7 @@ Who requests frames:
 | Tooltips | a frame every 100 ms while an item is hovered but the tooltip delay hasn't passed |
 | An active text field | a frame every 100 ms for the caret blink |
 | A held mouse button | frames at 30 Hz (repeat buttons, drags that pause) |
-| `ui.requestFrame(ms?)`, `ui.setZoom`, `native.injectMouse` | a frame (or the settle period) |
+| `ui.requestFrame(ms?)`, a `window` write, `native.injectMouse` | a frame (or the settle period) |
 | A reload | the settle period |
 
 `motion::animate` (exponential smoothing), `motion::tween` (a fixed duration along an `motion::Easing`),
@@ -197,7 +197,7 @@ raw lookups in `shown` while hidden, a container one field read per call.
 ### Scaling
 
 `imlui.theme.dpi` holds the monitor **content scale** and the user **zoom**. `dpiScale()` is their product, and
-`dp(v)` converts with it. A monitor or zoom change (`ui.setZoom`, `ui.zoomBy`) is applied at the
+`dp(v)` converts with it. A monitor or zoom change (`window.zoom`, `window:zoomBy()`) is applied at the
 start of the next frame by `syncScale()`. If the effective scale changed, `reapplyTheme()` rebuilds the ImGui style
 scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/imlui/features/gui/sdl_window.cppm`.)
 
@@ -349,7 +349,7 @@ of these that applies, innermost first (`imlui.runtime.back_press`, the press ta
    couldn't close on this press: a popup closed over it a frame ago, or inert while it leaves) keeps the press, so
    Back never reaches the app under a modal dialog.
 4. Else the Engine runs `ui.__back` (`Engine::runBackHandlers`): the `onBack` handlers, the newest first, until one
-   returns `true`; else the platform's default: on Android `minimizeWindow()`, which moves the task to the
+   returns `true`; else the platform's default: on Android `window:minimize()`, which moves the task to the
    background with the process kept, as Android does for a root activity (not `SDL_SendAndroidBackButton`, which
    would finish the activity and end the app); on a desktop nothing.
 
@@ -499,8 +499,8 @@ Today's date is the script's (`imlui.lua.wall_clock` calls `os.date`), so UI tes
    that no zoomable `ScrollView` under the mouse took goes to the app's `Shortcut { "Ctrl+WheelUp" }` at the start of
    the next frame (`touch::wheelNotches`, `imlui.ui.shortcuts`).
 8. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
-9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
-   last `ui.setTitle()`, else `"imlui"`.
+9. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, when it has
+   one.
 
 **Live resize.** On Windows, the OS runs a modal loop while the user drags the window border, and
 `SDL_WaitEventTimeout()` doesn't return. The engine registers a **refresh callback** that the window calls from an
@@ -773,15 +773,36 @@ next frame (the store is `windowDrag.areas`, drained every frame).
 `fullscreen`, `normalWidth`/`normalHeight`, `focused`, `titleBar`; the Engine sets it at the start of every pass,
 the normal size from `Window::scaledSize()` on the passes where the window is neither maximized, minimized nor
 fullscreen) and the actions
-(`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `EnterFullscreen`, `ExitFullscreen`,
-`ToggleFullscreen`, `Close`). Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
+(`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `EnterFullscreen`, `ExitFullscreen`, `Close`). Each
+action but `Close` is noted as a request (`WindowRequests`: the state the window is to have after the frame, the last
+request of each kind winning), which `requestedMaximized()` / `requestedFullscreen()` read before the state, and which
+the Engine takes after the frame (`takeWindowRequests`). Without a handler (no host) nothing is noted. Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
 change), and while in it the hit test answers `Normal` everywhere: no edges to resize by and no drag areas. The Engine's handler closes at once (the OS close's
-path: `Window::requestClose`) and runs the others after the frame (`applyPendingWindowAction`, next to the pending
-`setWindowSize`), so a click doesn't resize the window under its own frame. The TitleBar's caption buttons and the Lua
-functions (`minimizeWindow()`, ..., `windowMaximized()`, `windowFocused()`, `setFullscreen()`, `toggleFullscreen()`,
-`windowFullscreen()`; [Lua API](lua-api.md#window-controls)) both
-go through it. A maximize, restore or focus change is a window event, which renders a frame, so the bindings that read
-the state follow a double click on the caption or Win+Up as well as a button.
+path: `Window::requestClose`) and applies the requests after the frame (`applyPendingWindowAction`, next to the
+pending window size), from what the window is then: a maximize and a restore in one frame do nothing. So a click
+doesn't resize the window under its own frame. The TitleBar's caption buttons and the
+[`window` object](#the-window-object) both go through it. A maximize, restore or focus change is a window event,
+which renders a frame, so the bindings that read the state follow a double click on the caption or Win+Up as well as
+a button.
+
+#### The `window` object
+
+`ui.window` is `luaui::WindowObject` (`imlui.lua.window_object`), a C++ singleton of imlui's own: the Engine (and the
+test harness) owns one and registers it with `TypeRegistry::registerOwnSingleton("window", ...)`. That is a singleton
+like an app's (the same boxes, properties, methods, `on<Name>Changed` signals, `connect`, the read-only and unknown-name
+errors), with no global: `install` puts it in `require("imlui.types").own`, where the DSL's `frame` part takes it into
+`ui`. So the scripts' lookup ([Names](lua-api.md#names)) finds it as one of imlui's names, after the app's globals: an
+app's own singleton `window` hides it for the bare name, and an app's registration under that name doesn't replace it.
+It is left out of `singletonTypes()` (the generated definitions); the prelude's definitions declare it (`AppWindow`).
+
+Its properties go through the hooks of the host's `imlui.native` (`NativeHooks::zoom` / `setZoom`, `setWindowSize` /
+`pendingWindowSize`, which `HostSettings` keeps, so a failed reload undoes them) and through `window_controls` for the
+rest. A write is pending until the host applies it after the frame (the zoom at the start of the next), and reads back
+until then. `width`/`height` are the layout's dp (`windowSizeDp()`, the main viewport over `dpiScale()`); the Engine
+converts a pending size at the zoom the next frame has (`applyPendingWindowSize`: dp × that zoom, through
+`Window::setScaledSize`). At the start of every render pass, after the window's state, the zoom and ImGui's new frame,
+the host calls `WindowObject::frameBegan()`: it compares each property with the last pass's and `notify`s the ones that
+changed, which calls `on<Name>Changed(value)` and its listeners. Nothing runs between frames.
 
 What SDL's hit test can't do: Windows 11's **snap layouts** flyout shows when the pointer rests on a window's maximize
 button, which Windows knows by `WM_NCHITTEST` answering `HTMAXBUTTON`; SDL's results have no such value, so the
@@ -1505,7 +1526,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the date locale (`dateLocale`, which `registerNative` clears for the new state), the
    window title, a pending zoom or window size. Then it resets
-   the theme to `Theme{}` (seed `#6750A4`, dark) and clears the `ui.setTitle` title, so
+   the theme to `Theme{}` (seed `#6750A4`, dark) and clears the window title, so
    whatever the script's top level sets wins.
 2. **Create a new `lua_State`.** It opens the standard libraries, puts the carried states in its registry
    (`"imlui.carriedStates"`, `CarriedStates::give`), registers `imlui.native` (a `package.preload`
@@ -1522,8 +1543,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    `ui.__overlays`.
 5. **On failure** (syntax error, runtime error, non-table return), it closes the new state, points the singletons
    back at the old one, restores the settings from step 1 and keeps the old UI. **On success**, it replaces the old
-   state and applies the window title (the root's `title`, else the script's `ui.setTitle`, else
-   `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
+   state and applies the window title (the root's `title`, else `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
    changed since the last load) and the icon (the root's raw `icon`, else `imlui:/icon/icon.png`; the file is watched
    too).
 
@@ -3123,7 +3143,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, starting from the design's values, then a reader per section; a section that isn't a table and a key that isn't a name are reported), the readers a design table shares (`readShape`, `readStyle`, `readTokens`, `readIcons`, `readFonts`, `readColorSpecs`, each reporting under a `where` prefix; `readTokens` takes the design's skin's tokens too), `pushScheme` (`Scheme` → `{ role = "#hex" }`), `pushTokenList` (`tokensOf(design)`) |
 | `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date` (a call compiled once per Lua state and kept in its registry: the pickers ask every frame), and when to look at it again |
 | `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint`, `endPaint` (resets the transform; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
-| `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
+| `imlui.lua.native` | `NativeHooks` (quit, reload, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
+| `imlui.lua.window_object` | `WindowObject`: `ui.window`, the app window's size, zoom and state for scripts (a singleton of imlui's own, [The `window` object](#the-window-object)), and `frameBegan()`, which signals what changed |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
 | `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
 

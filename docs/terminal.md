@@ -38,7 +38,7 @@ scrolls in terminals that report it (nearly all do). The terminal's own text sel
 
 ```lua
 ApplicationWindow {
-    Shortcut { "Ctrl+Q", scope = "app", hint = "quit", onActivated = closeWindow },
+    Shortcut { "Ctrl+Q", scope = "app", hint = "quit", onActivated = function() window:close() end },
     -- the app's content
 }
 ```
@@ -59,8 +59,8 @@ terminal that doesn't mark pastes sends one as if it were typed, so more than 16
 A few combinations never arrive, as a terminal sends the same bytes for both: Ctrl+I is Tab, Ctrl+M is Enter. Others are
 the terminal's own (Ctrl+Shift+C).
 
-imlui's own [zoom](lua-api.md#scaling-and-zoom) is off, as a character has one size: `setZoom()` and `zoomBy()` do
-nothing here. The terminal has its zoom, usually Ctrl + `+` and Ctrl + `-`.
+imlui's own [zoom](lua-api.md#scaling-and-zoom) is off, as a character has one size: writing `window.zoom` and
+`window:zoomBy()` do nothing here. The terminal has its zoom, usually Ctrl + `+` and Ctrl + `-`.
 
 ## Laying it out
 
@@ -179,7 +179,7 @@ The list has the focus when it opens, the name field when it saves. Tab goes fro
 
 While it shows, the app's [`Shortcut`](elements.md#shortcut)s don't fire, nor does its `onBack`: the picker is a dialog,
 the top layer of keys. Those with `scope = "app"` still do (`Shortcut { "Ctrl+Q", scope = "app", onActivated =
-closeWindow }`), F8 aside, which is the picker's.
+function() window:close() end }`), F8 aside, which is the picker's.
 
 ## What doesn't show
 

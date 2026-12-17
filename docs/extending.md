@@ -701,7 +701,7 @@ Scripts see a global userdata:
 
 | Lua | C++ |
 |---|---|
-| `backend.load` | the `load` getter |
+| `backend.load` | the `load` getter. An unknown name raises `backend has no property or method 'x'` (an `on*` name reads its handler, or `nil`). |
 | `backend.paused = true` | the `paused` setter (when the value changed). A read-only property raises `backend.time is read-only`, an unknown name `... has no property 'x'`. `backend.paused = nil` resets the property to its default (its value at registration, or the declared `defaultValue`). |
 | `backend:tick()` | the `tick` method |
 | `backend.onTick = function(n) ... end` | stores a handler for `emit("onTick", n)`. Any `on*` name accepts a function or `nil`. |
@@ -712,11 +712,11 @@ Singleton handlers get no `self` (the singleton is a global anyway). `notify` on
 anything back (Lua always reads it through the getter), but it does call the `on<Name>Changed` handler and
 request a frame, so bindings that read it show the new value.
 
-To bind a widget two-way to a singleton property, use `bind(getter, setter)`:
+To bind a widget two-way to a singleton property, use `bind(backend, "paused")` (or `bind(getter, setter)`), and
+`watch(backend, "paused", fn)` calls `fn(new, old, key)` on each change (a listener of `onPausedChanged`):
 
 ```lua
-Switch { text = "Paused", checked = bind(function() return backend.paused end,
-                                         function(v) backend.paused = v end) }
+Switch { text = "Paused", checked = bind(backend, "paused") }
 ```
 
 **Work a singleton started outlives the script that started it.** A singleton doesn't die on a
