@@ -18,3 +18,8 @@ imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
                   CORE 6603390 ALL 8606336
                   FEATURES notifications 81920 charts 53248 audio 512001 filedialogs 86017 markdown 12291 calendar 217091 colorpicker 98307 table 90115 docking 163840 keyhints 65539 twemoji 651267)
+
+# The web, web-size: index.wasm and index.js, uncompressed (December 2026).
+imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
+                  CORE 5003804 ALL 6636050
+                  FEATURES notifications 44590 charts 40221 audio 349520 filedialogs 63844 markdown 10726 calendar 170621 colorpicker 70306 table 69951 docking 135921 keyhints 54266 twemoji 653196)
