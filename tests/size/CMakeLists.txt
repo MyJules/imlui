@@ -82,6 +82,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(TARGET SDL3-static)
         set(drivers "")
         foreach(driver IN ITEMS X11 WAYLAND KMSDRM)
+            # SDL's checks set SDL_VIDEO_DRIVER_<driver> in its folder for a driver it builds. A variable that isn't
+            # set leaves `on` as it was: cleared first.
+            set(on "")
             get_directory_property(on DIRECTORY ${PROJECT_SOURCE_DIR}/external/SDL DEFINITION SDL_VIDEO_DRIVER_${driver})
             if(on)
                 list(APPEND drivers ${driver})
