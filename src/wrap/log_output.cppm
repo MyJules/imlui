@@ -36,8 +36,8 @@ enum class SystemLogLevel { Trace, Debug, Info, Warn, Error, Critical };
 
 /// Whether text written to stderr now shows ANSI colors: a terminal. On Windows a console, whose virtual terminal
 /// processing this turns on when it is off (asked on every call, so a mode another part of the program restored is
-/// seen); false when the console can't (before Windows 10). Elsewhere a terminal whose TERM is one known for color, or
-/// with COLORTERM set (spdlog's rule). False for a file or a pipe.
+/// seen); false when the console can't (before Windows 10). Elsewhere a terminal (asked on every call too) whose TERM is
+/// one known for color, or with COLORTERM set (spdlog's rule; the environment read once). False for a file or a pipe.
 [[nodiscard]] bool stderrTakesColor();
 
 /// Opens `path` to append bytes as they are (binary), by its UTF-16 name on Windows (any file name, not only the ANSI
@@ -72,8 +72,10 @@ bool stderrTakesColor() {
 #elif defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     return false;
 #else
+    // Whether stderr is a terminal is asked on every call, as on Windows: a program may point stderr elsewhere after
+    // its first line (a test's CaptureStderr does). The environment is read once.
+    if (!isatty(fileno(stderr))) return false;
     static const bool color = [] {
-        if (!isatty(fileno(stderr))) return false;
         if (std::getenv("COLORTERM")) return true;
         const char* term = std::getenv("TERM");
         if (!term) return false;

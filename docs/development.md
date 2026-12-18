@@ -588,7 +588,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   `-DCMAKE_PREFIX_PATH=<folder>/usr "-DCMAKE_C_FLAGS=-I<folder>/usr/include"` (and `-DSDL_X11_XTEST=OFF` without
   `libxtst-dev`).
 - **Results** (December 18, 2026, WSL2, the windowed build with the X11 and GL dev files unpacked as above, through
-  `pwsh tools/check.ps1`): `clang-linux-debug-headless` runs 3542 tests, `clang-linux-asan-headless` 3539 (ASan +
+  `pwsh tools/check.ps1`): `clang-linux-debug-headless` runs 3555 tests, `clang-linux-asan-headless` 3552 (ASan +
   UBSan + LeakSanitizer: no leak reported in any test process), all pass; the leak suite in long mode (1200 cycles)
   too. Skipped by design: the leak-report and heap-count tests that need the Windows debug CRT (`LeakReportTest.*`,
   `LifetimeLeakTest.ReloadsLeaveNothingBehind`), the names-without-UTF-8 tests (file names are bytes on Linux),
@@ -596,7 +596,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   `LuaDesignTest.FontsAreFilesSystemFontsIncluded`, `UserFileTest.WaitsForAFileHeldForAMoment` and
   `TwemojiTest.TheSystemsEmojiFontOnlyForWhatTwemojiLacks` (Windows' fonts and file locks), and the four
   `LinuxNotifications` tests on their own (the ctest `linux_notifications` runs them, with a D-Bus session and a
-  notification server of its own); under ASan also the heap tests that read the process's memory.
+  notification server of its own); under ASan also the heap tests that read the process's memory and
+  `TableTest.AListAtACollectedOnesAddressIsSorted`, which needs a freed address used again (ASan holds freed memory
+  back).
   `feature_isolation.audio_formats` isn't added under ASan on Linux: with GNU ld an instrumented global stays in the
   program whether anything uses it or not (a two-line C file shows it), so miniaudio's decoder tables keep every
   decoder. **Window tests** under Xvfb (`xvfb-run ctest --preset clang-linux-debug -L gl -LE package`, Mesa's
@@ -1332,9 +1334,9 @@ that leaks fails), and `lua-check`. It configures with an RPATH to the toolchain
 with the reason in the table: `size` (the budget has no Linux toolchain), `release` with `-Release` (no Linux release
 preset) and `tidy` with `-Tidy` (the Windows check runs it on the same sources). It builds in the checkout's `build/`,
 so under WSL run it in a checkout on the Linux file system, not under `/mnt/<drive>`. Times in WSL2 (Ubuntu 26.04,
-6 build and test jobs): `build` 3 min from scratch, `tests` 3.2 min (3542 tests), `leak-long` 41 s (29 tests, 1200
-cycles), `asan` 15 min from scratch (the build about 5 min, then 3539 tests in 10.4 min), `lua-check` 2 s: about 22
-minutes in all.
+6 build and test jobs): `build` 3 min from scratch, `tests` 3.2 min (about 3550 tests), `leak-long` 41 s (29 tests,
+1200 cycles), `asan` 15 min from scratch (the build about 5 min, then the tests in 10.4 min), `lua-check` 20 s
+(the whole repo included): about 22 minutes in all, on an otherwise idle machine.
 
 It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
 ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without

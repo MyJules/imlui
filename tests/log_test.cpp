@@ -9,6 +9,10 @@
 // looks only for its own lines in it.
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <time.h> // localtime_r, tm_gmtoff: libc++ as LLVM ships it has no time zone database (no current_zone)
+#endif
+
 import std;
 
 import imlui.log;
@@ -68,11 +72,21 @@ fs::path freshLogFile(std::u8string_view name) {
     return file;
 }
 
-/// Now in local time, from the standard library's time zones (not the logger's way). The time zone database it loads
-/// stays until the process ends: left out of the exit leak report.
+/// Now in local time, not the logger's way: on Windows from the standard library's time zones (the database it loads
+/// stays until the process ends: left out of the exit leak report), elsewhere from the C library's offset from UTC,
+/// as libc++ has no time zone database there.
 std::chrono::local_time<std::chrono::system_clock::duration> localNow() {
+    const auto now = std::chrono::system_clock::now();
+#if defined(_WIN32)
     const platform::LeakIgnoreScope ignore;
-    return std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
+    return std::chrono::current_zone()->to_local(now);
+#else
+    const std::time_t t = std::chrono::system_clock::to_time_t(now);
+    tm local{};
+    localtime_r(&t, &local);
+    return std::chrono::local_time<std::chrono::system_clock::duration>{now.time_since_epoch() +
+                                                                       std::chrono::seconds{local.tm_gmtoff}};
+#endif
 }
 
 /// Seconds since local midnight, now.
