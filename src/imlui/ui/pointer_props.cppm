@@ -24,9 +24,11 @@ export namespace imlui {
 
 class PointerProps {
 public:
-    /// Keeps `hovered` (and calls `onHoveredChanged(self, hovered)`) for the element whose group was just ended; `key`
-    /// its elementId().
+    /// Keeps `hovered` (and calls `onHoveredChanged(self, hovered)`, at the end of the frame: deliver()) for the
+    /// element whose group was just ended; `key` its elementId().
     void trackHover(const luaui::Node& node, std::uint64_t key);
+    /// After the frame's tree and overlays: writes the `hovered` changes trackHover() saw and calls their handlers.
+    void deliver(lua::State* state) { m_hover.deliver(state); }
     /// On a frame the primary pointer button went down: the element whose group was just ended takes the press when
     /// an item inside it was activated by it and no element inside took it first (the innermost one does).
     void notePress(std::uint64_t key);
@@ -110,11 +112,10 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     // Not inside an exiting element (an inert scope): it is false from the frame its exit starts.
     const bool now = widgets::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
                      ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    if (!m_hover.write(n, luaui::keys::hovered, "hovered", key, now)) return;
-    // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
-    // run.
-    n.emit("onHoveredChanged", {luaui::Value{now}});
-    requestFrame();
+    // Written, and the handler called, at the end of the frame: the pointer can leave this element on the frame it
+    // presses another one (a finger, a fast mouse), and a handler that moved the layout now would move that element
+    // from under the pointer before it rendered.
+    m_hover.writeLater(n, luaui::keys::hovered, "hovered", "onHoveredChanged", key, now);
 }
 
 void PointerProps::notePress(std::uint64_t key) {

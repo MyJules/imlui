@@ -198,7 +198,8 @@ public:
     void beginFrame();
     /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
     /// preview over everything and the end of a drop (imlui.ui.drag_drop); where a Tab goes (imlui.runtime.tab_focus);
-    /// and the frame's Shortcut elements, for the next frame's presses (imlui.ui.shortcuts).
+    /// the frame's Shortcut elements, for the next frame's presses (imlui.ui.shortcuts); and last the `hovered` and
+    /// `focused` changes seen in the frame, written and their handlers called (TrackedStates::deliver).
     void finishFrame(lua::State* state);
 
     /// The elements rendering now (their elementId()), outermost first: the one rendering last.
@@ -217,8 +218,8 @@ private:
     /// ImGui met the focused item in the render of the element last on the path: the focus path, unless an element
     /// inside it gave it already on this frame.
     void noteFocusInside();
-    /// Keeps `focused` (and calls `onFocusedChanged(self, focused)`) for the element that just rendered; `now` whether
-    /// the keyboard focus is on its control or inside it.
+    /// Keeps `focused` (and calls `onFocusedChanged(self, focused)`, at the end of the frame) for the element that just
+    /// rendered; `now` whether the keyboard focus is on its control or inside it.
     void trackFocus(const luaui::Node& node, std::uint64_t key, bool now);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
@@ -449,6 +450,9 @@ void Renderer::finishFrame(lua::State* state) {
     if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
     tab_focus::finishFrame();
     shortcuts::finishFrame();
+    // `hovered` and `focused` seen in the frame, and their handlers: the input of this frame went to what it showed.
+    m_pointer.deliver(state);
+    m_focused.deliver(state);
 }
 
 bool Renderer::render(lua::State* state, int idx) {
@@ -668,11 +672,10 @@ void Renderer::noteFocusInside() {
 }
 
 void Renderer::trackFocus(const Node& n, std::uint64_t key, bool now) {
-    if (!m_focused.write(n, luaui::keys::focused, "focused", key, now)) return;
-    // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
-    // run.
-    n.emit("onFocusedChanged", {luaui::Value{now}});
-    requestFrame();
+    // Written, and the handler called, at the end of the frame (finishFrame()): the focus leaves a field on the frame a
+    // click goes to another element, and a handler that moved the layout now would move that element from under the
+    // pointer before it rendered.
+    m_focused.writeLater(n, luaui::keys::focused, "focused", "onFocusedChanged", key, now);
 }
 
 bool Renderer::takeConvergeRenders(int n) {

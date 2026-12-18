@@ -1,5 +1,6 @@
 // element:focus() (imlui.runtime.focus_request) under Material and under Fluent: which control takes the keyboard
-// focus, when, and when none does; and its reading side, the common prop `focused`.
+// focus, when, and when none does; and its reading side, the common prop `focused`, whose handler (like `hovered`'s)
+// runs at the end of the frame, so it can't move a press of that frame.
 #include <gtest/gtest.h>
 
 import std;
@@ -266,6 +267,64 @@ TEST_P(FocusRequestTest, FocusedTellsWhichFieldHasTheFocus) {
     run(R"(assert(first.focused and not form.focused, "clicked"))");
     press("Escape"); // done typing: no key goes there now
     run(R"(assert(not first.focused, "after Escape"))");
+}
+
+// A click on another element takes the focus from a field on the frame it goes down. The field's onFocusedChanged hides
+// the row it is in and shows a title instead: the box under the pointer moves, but only on the frame after, so the
+// press still goes to what was on screen.
+TEST_P(FocusRequestTest, AFocusHandlerMovesNothingUnderAPress) {
+    run(R"(
+        s = state { typing = true }
+        presses = 0
+        root = Column {
+            Row { visible = function() return s.typing end,
+                TextField { id = "f", text = "", onFocusedChanged = function(_, on) if not on then s.typing = false end end } },
+            Text { "title", visible = function() return not s.typing end },
+            Box { id = "box", height = 16, onPressedChanged = function(_, p) if p then presses = presses + 1 end end,
+                Text "row" } })");
+    frames();
+    run("f:focus()");
+    frames();
+    run(R"(assert(f.focused and s.typing, "typing"))");
+    run(R"(
+        local r, sc = ui.rectOf(box), ui.native.dpiScale()
+        cx, cy = (r.x + r.width / 2) * sc, (r.y + 2) * sc
+        ui.native.injectMouse(cx, cy))");
+    frames(1);
+    run("ui.native.injectMouse(cx, cy, true)");
+    frames(1);
+    run("ui.native.injectMouse(cx, cy, false)");
+    frames();
+    run(R"(assert(not s.typing, "the focus left the field"))");
+    run(R"(assert(presses == 1, "presses: " .. presses))");
+}
+
+// The pointer leaves an element and presses another one on the same frame (a finger, a fast mouse). The first one's
+// onHoveredChanged hides a spacer between them: the press still goes to the box that was under the pointer.
+TEST_P(FocusRequestTest, AHoverHandlerMovesNothingUnderAPress) {
+    run(R"(
+        s = state { tall = true }
+        presses = 0
+        root = Column {
+            Box { id = "a", height = 16, onHoveredChanged = function(_, h) if not h then s.tall = false end end, Text "a" },
+            Box { height = 24, visible = function() return s.tall end },
+            Box { id = "box", height = 16, onPressedChanged = function(_, p) if p then presses = presses + 1 end end,
+                Text "row" } })");
+    frames();
+    run(R"(
+        local r, sc = ui.rectOf(a), ui.native.dpiScale()
+        ui.native.injectMouse((r.x + 4) * sc, (r.y + 4) * sc))");
+    frames();
+    run(R"(assert(a.hovered and s.tall, "hovered"))");
+    run(R"(
+        local r, sc = ui.rectOf(box), ui.native.dpiScale()
+        cx, cy = (r.x + r.width / 2) * sc, (r.y + 2) * sc
+        ui.native.injectMouse(cx, cy, true))");
+    frames(1);
+    run("ui.native.injectMouse(cx, cy, false)");
+    frames();
+    run(R"(assert(not s.tall, "hover left a"))");
+    run(R"(assert(presses == 1, "presses: " .. presses))");
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, FocusRequestTest, ::testing::Values("material", "fluent"),
