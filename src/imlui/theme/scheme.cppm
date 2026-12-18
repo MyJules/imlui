@@ -17,7 +17,7 @@ struct Scheme {
     Color tertiary, onTertiary, tertiaryContainer, onTertiaryContainer;
     Color error, onError, errorContainer, onErrorContainer;
     /// Status colors Material 3 has no roles for, modeled on error's: what went well (green) and what needs a look
-    /// (amber). Generated as Material's custom colors are, harmonized with the primary color.
+    /// (amber). Generated from palettes of their own, the same for every scheme, as error's is.
     Color success, onSuccess, successContainer, onSuccessContainer;
     Color warning, onWarning, warningContainer, onWarningContainer;
     Color surface, onSurface, surfaceVariant, onSurfaceVariant;
@@ -52,7 +52,7 @@ Scheme generateScheme(Color seed, bool dark);
 /// The Material 3 scheme of Android's dynamic color: the roles take the same tones as generateScheme()'s, from the
 /// system palettes (primary from accent1, secondary accent2, tertiary accent3, the surfaces neutral1, the variants
 /// and outlines neutral2), as Material's DynamicColors does. The error roles keep generateScheme()'s error palette:
-/// the system has none; the success and warning roles are generateScheme()'s too, harmonized with accent1.
+/// the system has none, nor success and warning ones, which keep generateScheme()'s palettes too.
 Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark);
 
 /// The scheme of a high-contrast theme: `c.window` behind everything (a container is told from it by a tint of the text
@@ -130,25 +130,16 @@ Scheme makeScheme(Color seed, bool dark);
 /// The error palette, the same for every scheme.
 constexpr TonalPalette errorPalette{25.0f, 0.19f};
 
-/// The success (green) and warning (amber) colors before harmonization: an OKLCH hue and chroma each.
-constexpr TonalPalette successSource{145.0f, 0.14f};
-constexpr TonalPalette warningSource{70.0f, 0.15f};
+/// The success (green) and warning (amber) palettes, the same for every scheme, as error's: a warning turned toward
+/// the seed's hue could come close to error's red.
+constexpr TonalPalette successPalette{145.0f, 0.14f};
+constexpr TonalPalette warningPalette{70.0f, 0.15f};
 
-/// `source` harmonized with a primary color of hue `primaryHue` (nothing: a grey primary, no hue to turn toward), as
-/// Material's MaterialColors.harmonize does a custom color: its hue turned toward the primary's by half the
-/// difference, at most 15 degrees, so a green stays a green but leans to the app's colors.
-TonalPalette harmonized(TonalPalette source, std::optional<float> primaryHue);
-
-/// The success and warning palettes of a scheme whose primary color has hue `primaryHue`.
-struct StatusPalettes {
-    TonalPalette success, warning;
-};
-StatusPalettes statusPalettes(std::optional<float> primaryHue);
-
-/// The scheme of the M3 tones over five palettes (anything with tone(float) -> Color), the error one and `status`.
+/// The scheme of the M3 tones over five palettes (anything with tone(float) -> Color) and the error, success and
+/// warning ones.
 template <class Palette>
 Scheme assignTones(const Palette& primary, const Palette& secondary, const Palette& tertiary, const Palette& neutral,
-                   const Palette& neutralVariant, const StatusPalettes& status, bool dark);
+                   const Palette& neutralVariant, bool dark);
 
 } // namespace
 
@@ -197,30 +188,12 @@ Scheme makeScheme(Color seed, bool dark) {
     TonalPalette tertiary{o.h + 60.0f >= 360.0f ? o.h - 300.0f : o.h + 60.0f, 0.07f * tint};
     TonalPalette neutral{o.h, 0.008f * tint};
     TonalPalette neutralVariant{o.h, 0.018f * tint};
-    const StatusPalettes status = statusPalettes(tint == 0.0f ? std::nullopt : std::optional<float>{o.h});
-    return assignTones(primary, secondary, tertiary, neutral, neutralVariant, status, dark);
-}
-
-TonalPalette harmonized(TonalPalette source, std::optional<float> primaryHue) {
-    if (!primaryHue) return source;
-    // The signed difference from the source's hue to the primary's, in -180..180.
-    float difference = std::fmod(*primaryHue - source.hue, 360.0f);
-    if (difference > 180.0f) difference -= 360.0f;
-    if (difference < -180.0f) difference += 360.0f;
-    const float turn = std::min(std::abs(difference) * 0.5f, 15.0f);
-    float hue = source.hue + (difference < 0.0f ? -turn : turn);
-    if (hue < 0.0f) hue += 360.0f;
-    if (hue >= 360.0f) hue -= 360.0f;
-    return {hue, source.chroma};
-}
-
-StatusPalettes statusPalettes(std::optional<float> primaryHue) {
-    return {harmonized(successSource, primaryHue), harmonized(warningSource, primaryHue)};
+    return assignTones(primary, secondary, tertiary, neutral, neutralVariant, dark);
 }
 
 template <class Palette>
 Scheme assignTones(const Palette& primary, const Palette& secondary, const Palette& tertiary, const Palette& neutral,
-                   const Palette& neutralVariant, const StatusPalettes& status, bool dark) {
+                   const Palette& neutralVariant, bool dark) {
     Scheme s{};
     auto assign = [&](const auto& p, Color& base, Color& on, Color& cont, Color& onCont) {
         base = p.tone(dark ? 80 : 40);
@@ -232,8 +205,8 @@ Scheme assignTones(const Palette& primary, const Palette& secondary, const Palet
     assign(secondary, s.secondary, s.onSecondary, s.secondaryContainer, s.onSecondaryContainer);
     assign(tertiary, s.tertiary, s.onTertiary, s.tertiaryContainer, s.onTertiaryContainer);
     assign(errorPalette, s.error, s.onError, s.errorContainer, s.onErrorContainer);
-    assign(status.success, s.success, s.onSuccess, s.successContainer, s.onSuccessContainer);
-    assign(status.warning, s.warning, s.onWarning, s.warningContainer, s.onWarningContainer);
+    assign(successPalette, s.success, s.onSuccess, s.successContainer, s.onSuccessContainer);
+    assign(warningPalette, s.warning, s.onWarning, s.warningContainer, s.onWarningContainer);
 
     const Palette& n = neutral;
     const Palette& nv = neutralVariant;
@@ -270,13 +243,7 @@ Scheme assignTones(const Palette& primary, const Palette& secondary, const Palet
 } // namespace
 
 Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark) {
-    // Harmonized with the system's primary color (accent1 at tone 40, light primary), as generateScheme() does with
-    // its seed's.
-    const Oklch primary = toOklch(palettes.accent1.tone(40));
-    const StatusPalettes status =
-        statusPalettes(primary.c < achromaticChroma ? std::nullopt : std::optional<float>{primary.h});
-    return assignTones(palettes.accent1, palettes.accent2, palettes.accent3, palettes.neutral1, palettes.neutral2, status,
-                       dark);
+    return assignTones(palettes.accent1, palettes.accent2, palettes.accent3, palettes.neutral1, palettes.neutral2, dark);
 }
 
 bool isDarkContrast(const ContrastColors& c) { return relativeLuminance(c.window) < relativeLuminance(c.text); }

@@ -74,14 +74,6 @@ bool statusRole(std::string_view name) {
     return false;
 }
 
-/// The signed difference of two hues in degrees, -180..180.
-float hueDifference(float from, float to) {
-    float d = std::fmod(to - from, 360.0f);
-    if (d > 180.0f) d -= 360.0f;
-    if (d < -180.0f) d += 360.0f;
-    return d;
-}
-
 constexpr const char* seeds[] = {"#6750A4", "#006A6A", "#B3261E", "#FFD600", "#00C853", "#2962FF",
                                  "#FF6D00", "#808080", "#000000", "#FFFFFF"};
 
@@ -284,29 +276,20 @@ TEST(SchemeGreySeed, GivesAGreyScheme) {
     EXPECT_GT(bluish.primary.b, bluish.primary.r + 0.1f);
 }
 
-// success and warning are Material custom colors: a green and an amber (OKLCH hue 145 and 70) harmonized with the
-// primary color, turned toward its hue by half the difference, at most 15 degrees. A grey seed has no hue: no turn.
-TEST(SchemeStatusRoles, AreHarmonizedWithThePrimary) {
+// success and warning come from palettes of their own, a green and an amber (OKLCH hue 145 and 70), the same for every
+// seed, as error's: the seed doesn't turn them.
+TEST(SchemeStatusRoles, AreTheSameForEverySeed) {
     for (const bool dark : {false, true}) {
-        const Scheme grey = generateScheme(*parseHex("#808080"), dark);
-        EXPECT_EQ(grey.success, (TonalPalette{145.0f, 0.14f}.tone(dark ? 80.0f : 40.0f)));
-        EXPECT_EQ(grey.warningContainer, (TonalPalette{70.0f, 0.15f}.tone(dark ? 30.0f : 90.0f)));
-        EXPECT_EQ(grey.onSuccessContainer, (TonalPalette{145.0f, 0.14f}.tone(dark ? 90.0f : 10.0f)));
-    }
-    for (const char* hex : seeds) {
-        const Oklch seed = toOklch(*parseHex(hex));
-        if (seed.c < achromaticChroma) continue;
-        const Scheme s = generateScheme(*parseHex(hex), false);
-        for (const auto& [role, source] : {std::pair{s.successContainer, 145.0f}, std::pair{s.warningContainer, 70.0f}}) {
-            const float turned = hueDifference(source, toOklch(role).h);
-            const float wanted = hueDifference(source, seed.h);
-            EXPECT_LE(std::abs(turned), 15.5f) << hex;
-            EXPECT_NEAR(turned, std::clamp(wanted * 0.5f, -15.0f, 15.0f), 1.0f) << hex;
+        const TonalPalette green{145.0f, 0.14f};
+        const TonalPalette amber{70.0f, 0.15f};
+        for (const char* hex : seeds) {
+            const Scheme s = generateScheme(*parseHex(hex), dark);
+            EXPECT_EQ(s.success, green.tone(dark ? 80.0f : 40.0f)) << hex;
+            EXPECT_EQ(s.onSuccessContainer, green.tone(dark ? 90.0f : 10.0f)) << hex;
+            EXPECT_EQ(s.warning, amber.tone(dark ? 80.0f : 40.0f)) << hex;
+            EXPECT_EQ(s.warningContainer, amber.tone(dark ? 30.0f : 90.0f)) << hex;
         }
     }
-    // A seed of the green's own hue leaves it where it is.
-    const Scheme green = generateScheme(TonalPalette{145.0f, 0.15f}.tone(50.0f), false);
-    EXPECT_NEAR(toOklch(green.successContainer).h, 145.0f, 0.5f);
 }
 
 TEST(FindRole, FindsTheStatusRoles) {

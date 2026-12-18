@@ -180,9 +180,8 @@ TEST_F(SystemColorsTest, PalettesOfASeedsHueGiveCloseToItsScheme) {
     }
 }
 
-// Dynamic color keeps the success and warning roles, harmonized with the system's primary color as generateScheme()
-// harmonizes them with its seed's.
-TEST_F(SystemColorsTest, PalettesGiveStatusRolesHarmonizedWithAccent1) {
+// Dynamic color keeps the success and warning roles: generateScheme()'s, as the system has no palette for them.
+TEST_F(SystemColorsTest, PalettesKeepTheGeneratedStatusRoles) {
     for (const float hue : {30.0f, 150.0f, 280.0f}) {
         const SystemPalettes p = tonalPalettes(hue);
         for (const bool dark : {false, true}) {
