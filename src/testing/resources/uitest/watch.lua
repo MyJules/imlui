@@ -114,7 +114,8 @@ local frames = 0        -- frames rendered for the test (the console's count)
 local waitFrames = 0    -- frames to render before the next step
 local idleUntil = nil   -- the time of the clock the test idles until
 local skipAt = nil      -- a long wait's: the time of the clock it skips ahead at, to idleUntil
-local note = nil        -- a long wait's caption: { text, seq (uitest.lastAction's then), untilTime }
+---@type { text: string, seq: integer?, label: string, untilTime: number }?
+local note = nil        -- a long wait's caption: { text, seq (uitest.lastAction's then), label, untilTime }
 local state = "running" -- running, paused (a failure shown), linger (a pass shown), leaving, done
 local lingerUntil = 0
 local continued = false -- the overlay's Continue button
@@ -297,6 +298,7 @@ local function drive(now)
             -- to its end, and the next frame is the one at the due time. The caption says so for a moment.
             skipAt = nil
             if idleUntil > now then session:skipAhead(idleUntil - now) end
+            ---@cast note -nil (set with skipAt, in step)
             note.text, note.untilTime = note.label, idleUntil + 1.5
             return show(now)
         end

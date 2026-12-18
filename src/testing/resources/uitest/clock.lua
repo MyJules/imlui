@@ -126,7 +126,7 @@ local function time(t)
     local s = utcSeconds(field(t, "year"), field(t, "month"), field(t, "day"), field(t, "hour", 12),
         field(t, "min", 0), field(t, "sec", 0)) - offset
     -- Normalized and written back, as Lua's os.time does after mktime.
-    for k, v in pairs(realDate("!*t", s + offset)) do t[k] = v end
+    for k, v in pairs(realDate("!*t", s + offset) --[[@as osdate]]) do t[k] = v end
     t.isdst = false
     return s
 end
@@ -137,10 +137,10 @@ local function parse(text, localOffset)
     if y == nil then return nil end
     local h, mi, s = 0, 0, 0
     local hh, mm, tail = rest:match("^[T ](%d%d):(%d%d)(.*)$")
-    if hh ~= nil then
-        h, mi, rest = tonumber(hh), tonumber(mm), tail
+    if hh ~= nil then -- (digits matched: tonumber can't fail)
+        h, mi, rest = tonumber(hh) --[[@as integer]], tonumber(mm) --[[@as integer]], tail
         local ss, tail2 = rest:match("^:(%d%d)(.*)$")
-        if ss ~= nil then s, rest = tonumber(ss), tail2 end
+        if ss ~= nil then s, rest = tonumber(ss) --[[@as integer]], tail2 end
     end
     local off = localOffset
     if rest == "Z" then
@@ -161,10 +161,11 @@ function clock.set(when, opts)
     local newOffset = offset
     if opts ~= nil and opts.utcOffset ~= nil then
         local o = opts.utcOffset
-        newOffset = type(o) == "number" and math.tointeger(o) or nil
-        if newOffset == nil or math.abs(newOffset) > 18 * 3600 then
+        local whole = type(o) == "number" and math.tointeger(o) or nil
+        if whole == nil or math.abs(whole) > 18 * 3600 then
             error("utcOffset is whole seconds east of UTC, within 18 hours, got " .. tostring(o), 0)
         end
+        newOffset = whole
     end
     if opts ~= nil and opts.zone ~= nil and type(opts.zone) ~= "string" then
         error("zone is the name %Z shows, a string, got " .. type(opts.zone), 0)

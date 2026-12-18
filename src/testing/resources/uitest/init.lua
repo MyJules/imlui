@@ -303,6 +303,7 @@ local function listViewDelegates(view)
     local function add(c, rank)
         local node = type(c) == "table" and c.node or nil
         if isElement(node) and order[node] == nil then
+            ---@cast node -nil (an element)
             nodes[#nodes + 1] = node
             local r = delegateRect(node)
             order[node] = r and { 0, r.y, r.x, rank } or { 1, 0, 0, rank }
@@ -961,6 +962,7 @@ local function parseCombo(what, combo)
         if m == nil then
             fail(what .. ": unknown modifier " .. quote(parts[i]) .. " in " .. quote(combo) .. " (Ctrl, Shift or Alt)")
         end
+        ---@cast m -nil (fail raises)
         mods[m] = true
     end
     return parts[#parts], mods
@@ -1113,6 +1115,7 @@ local function frameRect(what, target)
         r = ui.rectOf(target)
     end
     if r == nil then fail(what .. ": " .. describe(target) .. " is no longer on screen") end
+    ---@cast r -nil (fail raises)
     local s = native.dpiScale()
     return r.x * s, r.y * s, r.width * s, r.height * s
 end

@@ -154,9 +154,9 @@ local function resolveModel(self)
 end
 
 -- The key function of a container: its `key` (a function) or, without one, the keys of a list model that has them
--- (`fns` its modelFnsOf; the second result is true then). nil: delegates are kept by index. `memo` (the container's
--- state) keeps the model's key function, made once per model, while the model is the container's and keyed: it holds
--- the model, so it goes once another model, or none with keys, replaces it.
+-- (`fns` its modelFnsOf; the second result is then the model's own, fns.key(model, i)). nil: delegates are kept by
+-- index. `memo` (the container's state) keeps the model's key function, made once per model, while the model is the
+-- container's and keyed: it holds the model, so it goes once another model, or none with keys, replaces it.
 local function keyFunction(self, model, fns, memo)
     local keyFn = rawget(self, "key")
     if type(keyFn) ~= "function" then
@@ -166,7 +166,7 @@ local function keyFunction(self, model, fns, memo)
                 local key = fns.key
                 memo.__keysOf, memo.__modelKey = model, function(_, i) return key(model, i) end
             end
-            return memo.__modelKey, true
+            return memo.__modelKey, fns.key
         end
     end
     if memo.__keysOf ~= nil then memo.__keysOf, memo.__modelKey = nil, nil end
@@ -468,7 +468,7 @@ local function listCount(self, cacheSize)
     end
     local rawKey = rawget(self, "key")
     if type(rawKey) ~= "function" then rawKey = false end
-    local keyFn, modelKeys = keyFunction(self, model, fns, st)
+    local keyFn, modelKey = keyFunction(self, model, fns, st)
     local rev = fns and fns.revision(model)
     local stable = fns ~= nil and st.model == model and st.revision == rev and st.n == n and st.rawKey == rawKey
     local counted = false
@@ -485,7 +485,7 @@ local function listCount(self, cacheSize)
                 local counts = st.counts or {}
                 st.counts = nil -- taken while in use: a key function that renders this list again gets its own
                 for i = 1, n do
-                    local k = modelKeys and fns.key(model, i) or nil
+                    local k = modelKey and modelKey(model, i) or nil
                     if k == nil then
                         local item
                         if model then item = model[i] else item = i end

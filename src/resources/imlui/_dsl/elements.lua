@@ -465,8 +465,9 @@ if types ~= nil then ui.__checkPlainPathKeys(types.plainPathKeys()) end
 -- call, once per line, type and prop (and once per run of UI tests: native.firstWarning). The registry finds them
 -- (types.checkedBuild on the constructors' short path, types.checkProps on the general one, see
 -- src/imlui/types/prop_check.cppm) and calls reportProp. Only the constructor's table is checked: fields a script
--- sets on the element later are its own. A shipped build checks nothing.
-local checkProps = types ~= nil and native.checkProps ~= false
+-- sets on the element later are its own. A shipped build checks nothing. `propChecker` is the registry (`types`) when
+-- it checks them, else nil.
+local propChecker = native.checkProps ~= false and types or nil
 local reportedProps = {} -- ["where\0type\0prop"] = true: said already (as many as the scripts have such lines)
 
 -- Where the constructor checking its props was called: "file:line" of the first frame outside imlui's own Lua (the
@@ -499,13 +500,13 @@ local function reportProp(typeName, key, closest)
     if where ~= nil then msg = (tailCall and "%s (...tail calls...): %s" or "%s: %s"):format(where, msg) end
     if native.firstWarning(msg) then native.log("warn", msg) end
 end
-if checkProps then types.setPropReporter(reportProp) end
+if propChecker then propChecker.setPropReporter(reportProp) end
 
 -- The end of every constructor, once `__type` is set: the check of its props (dev builds; `extra`: a set of the names
 -- a Lua-side container takes besides its type's), the shared metatable (a `parent` prop is reported and dropped), the
 -- children's parent links, the scope the element is built in (see scopeOf) and the id.
 local function finishElement(props, extra)
-    if checkProps then types.checkProps(props, extra) end
+    if propChecker then propChecker.checkProps(props, extra) end
     if rawget(props, "parent") ~= nil then
         ui.reportError(("%s: 'parent' is read-only (the element's container sets it); the value is ignored"):format(
             tostring(rawget(props, "__type"))))
@@ -589,15 +590,14 @@ end
 --- callable as `element:method(...)`.
 --- The constructor sets the parent links of the element's children (`child.parent`) and registers its id.
 function ui.element(name)
-    local typed = types ~= nil and types.isType(name)
+    local registry = types ~= nil and types.isType(name) and types or nil -- `types` when `name` is a registered type
     -- Most elements are built from a fresh table: no metatable (so its fields read raw, with no call), at most
     -- positional children, no `parent` prop. For those of a registered type the constructor does what
     -- finishElement does with less work, in one call to C++ (types.build): `__type` set (the table resized once for
     -- it and `__native`), the instance attached, the type's metatable, and only the positional children linked (each
     -- one it can't link in C++ with linkChild). Same result. build returns false for any other table, having changed
-    -- nothing.
-    local plainPath = typed and name ~= "Responsive"
-    local build = plainPath and (checkProps and types.checkedBuild or types.build) or nil
+    -- nothing. `build` is nil for a type that takes the general path.
+    local build = registry and name ~= "Responsive" and (propChecker and registry.checkedBuild or registry.build) or nil
     return function(props)
         if bulkElements then -- noteBuilt, without a call for most elements
             local n = bulkBuilt + 1
@@ -605,7 +605,7 @@ function ui.element(name)
             if n == GC_PAUSE_MIN or n % GC_CHECK_EVERY == 0 then checkBuilt() end
         end
         if type(props) ~= "table" then props = { props } end
-        if plainPath then
+        if build then
             local built, id = build(props, name, linkChild)
             if built then
                 local scope = scopes[#scopes] or nil
@@ -618,7 +618,7 @@ function ui.element(name)
             end
         end
         props.__type = name
-        if typed then types.attach(props) end
+        if registry then registry.attach(props) end
         return (finishElement(props)) -- not a tail call: the check of its props looks for the caller's frame
     end
 end
