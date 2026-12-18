@@ -23,3 +23,10 @@ imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
                   CORE 5003804 ALL 6636050
                   FEATURES notifications 44590 charts 40221 audio 349520 filedialogs 63844 markdown 10726 calendar 170621 colorpicker 70306 table 69951 docking 135921 keyhints 54266 twemoji 653196)
+
+# Linux, clang-linux-ship (stripped, libc++ linked in), GNU ld 2.46, SDL with X11 only: WSL2 (Ubuntu 26.04) with the X11
+# dev files unpacked by hand (docs/development.md, "Building on Linux"), December 2026. CI's runner builds SDL with X11,
+# Wayland and KMSDRM: another toolchain, with no entry yet.
+imlui_size_budget(TOOLCHAIN "Linux Clang 22.1.7 static libc++ SDL X11"
+                  CORE 6914416 ALL 8955168
+                  FEATURES notifications 98320 charts 57408 audio 508640 filedialogs 94256 markdown 12288 calendar 217152 colorpicker 102432 table 86016 docking 167968 keyhints 65536 twemoji 655360)
