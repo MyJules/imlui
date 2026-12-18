@@ -73,12 +73,12 @@
       "name": "clang-linux-ship",
       "inherits": "clang-linux-debug",
       "displayName": "Clang Release on Linux, shipped: everything embedded, libc++ linked in statically, no source paths",
-      "description": "As clang-ship, on Linux. libc++ and libc++abi are linked from their static archives (-nostdlib++ and the archives by name), and libgcc too (-static-libgcc), so the executable needs no libc++ on the machine it runs on: only glibc and the system's libraries.",
+      "description": "As clang-ship, on Linux. libc++ and libc++abi are linked from their static archives (-nostdlib++ and the archives by name), and libgcc too (-static-libgcc), so the executable needs no libc++ on the machine it runs on: only glibc and the system's libraries. The executables are stripped (-s), as a Windows executable carries no symbols (they are in its .pdb).",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "IMLUI_DEV_PATHS": "OFF",
         "CMAKE_CXX_STANDARD_LIBRARIES": "-l:libc++.a -l:libc++abi.a",
-        "CMAKE_EXE_LINKER_FLAGS": "-nostdlib++ -static-libgcc",
+        "CMAKE_EXE_LINKER_FLAGS": "-nostdlib++ -static-libgcc -s",
         "CMAKE_SHARED_LINKER_FLAGS": "-nostdlib++ -static-libgcc"
       }
     },
