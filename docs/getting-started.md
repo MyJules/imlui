@@ -1044,7 +1044,9 @@ cmake --build build/web --target my_app_run     # builds it, serves it and opens
 ```
 
 The folder `my_app/` in the runtime output folder (`index.html`, `index.js`, `index.wasm`, `icon.png`) is the site: any
-web server can host it, with nothing to set up.
+web server can host it, with nothing to set up. The smallest app (Material, no feature) is 4.77 MB of `index.wasm` and
+`index.js`, 1.85 MB as a browser downloads them compressed with brotli (2.26 MB with gzip): let the server compress
+them, as most hosts do for `.wasm` and `.js` ([Binary size](architecture.md#binary-size)).
 
 **An app to install** (a PWA): with `PWA` the browser offers to install it, with its own icon and window, and it starts
 without a network after the first visit.

@@ -246,8 +246,14 @@ set(CMAKE_SYSROOT "${_imlui_android_sysroot}")
 # No -D_FORTIFY_SOURCE, and __BIONIC_CTYPE_INLINE=inline: Bionic's fortify wrappers and ctype functions are
 # `static inline`, and the std module can't export functions with internal linkage ("using declaration referring
 # to 'sprintf' with internal linkage cannot be exported").
+# A section per function and per variable, and --gc-sections, so the linker drops what nothing reaches; and safe
+# identical code folding (--icf=safe), as lld-link's /OPT:SAFEICF on Windows (cmake/ImluiSections.cmake): it folds
+# only what the compiler marked as not address-significant, so a constant used as a Lua registry key or two C
+# functions Lua tells apart stay apart. That mark is the .llvm_addrsig section, which clang writes for ELF only with
+# -faddrsig (not by default here): without it --icf=safe folds nothing. On the size probes' core libmain.so (stripped,
+# arm64-v8a) 6,394,840 -> 6,268,184 bytes (-124 KB, -2%), with every feature -152 KB.
 set(_imlui_android_common
-    -resource-dir=${_imlui_android_res} -fPIC -ffunction-sections -fdata-sections -funwind-tables
+    -resource-dir=${_imlui_android_res} -fPIC -ffunction-sections -fdata-sections -faddrsig -funwind-tables
     -fstack-protector-strong)
 list(JOIN _imlui_android_common " " _imlui_android_common)
 set(CMAKE_C_FLAGS_INIT   "${_imlui_android_common}")
@@ -258,7 +264,7 @@ set(_imlui_android_runtime_archives libc++.a libc++abi.a libc++experimental.a li
 list(JOIN _imlui_android_runtime_archives ":" _imlui_android_runtime_archives)
 set(_imlui_android_link
     -resource-dir=${_imlui_android_res} -static-libstdc++ -L${_imlui_android_stl}/lib -Wl,--build-id=sha1
-    -Wl,--as-needed -Wl,--no-undefined -Wl,--gc-sections -Wl,-z,max-page-size=16384
+    -Wl,--as-needed -Wl,--no-undefined -Wl,--gc-sections -Wl,--icf=safe -Wl,-z,max-page-size=16384
     -Wl,--exclude-libs=${_imlui_android_runtime_archives})
 list(JOIN _imlui_android_link " " _imlui_android_link)
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_imlui_android_link}")

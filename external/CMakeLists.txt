@@ -128,6 +128,10 @@ else()
     # surfaces itself: SDL only converts a cursor's or (off Windows) the window icon's pixels, once, a few KB each.
     # Also off: SDL's software 2D renderer, which imlui never creates (it draws through SDL_GPU).
     target_compile_definitions(SDL3-static PRIVATE SDL_LEAN_AND_MEAN)
+    # And SDL's copy of stb_image (src/video/SDL_stb.c, its switch SDL_DISABLE_STB): SDL_LoadPNG and the conversion of
+    # camera (MJPG) frames, which imlui never asks for (it decodes images with its own stb_image, ext::stb_image), but
+    # which surface conversion keeps reachable. Those then fail with an error. -56.5 KB on Windows, -52 KB on Android.
+    target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
     # Its files get a section per function like every target here (cmake/ImluiSections.cmake): without that
     # SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths (and through them
     # the blitters, pixel conversion and the 2D renderer) as soon as any window function is used.

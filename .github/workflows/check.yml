@@ -148,8 +148,10 @@ jobs:
           cmake --version
           ninja --version
           lua-language-server --version
-          # The size stage, -Release and -Tidy are Windows-only (the check skips them here with the reason).
-          pwsh tools/check.ps1
+          # -Tidy is Windows-only (the check skips it here with the reason). -NoSize: the runner's SDL has X11, Wayland
+          # and KMSDRM, a toolchain the size budget has no entry for, so the stage would build the library for
+          # clang-linux-ship only to skip (docs/development.md#size-budget).
+          pwsh tools/check.ps1 -NoSize
 
       # The window tests (label gl) under Xvfb with Mesa's llvmpipe, on the check's Debug build: not blocking yet, as
       # they have never run on this image. Left out, as they don't pass under llvmpipe
