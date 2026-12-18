@@ -689,3 +689,41 @@ endif()
 # The size budget (size/CMakeLists.txt): the core and each optional feature weighed in a shipped program against
 # size/budget.cmake, label `size`. Ship builds only.
 add_subdirectory(size)
+
+# ------------------------------------------------------------------ the editor's .luarc.json for imlui's own repo
+# What an app gets from imlui_add_lua_definitions(... ALL LUARC), for the scripts of imlui's tests: a git-ignored
+# .luarc.json at the repo root and the definitions in .lua-definitions/ (one folder for every preset), written by a host
+# that links every feature, backend and skin (editor_host/main.cpp), plus the UI test files' uitest.lua. Top level
+# only: an app's copy of imlui (vendor/imlui) writes nothing into it. Last in this file, after every
+# imlui_add_ui_tests: it moves IMLUI_LUA_DEFINITIONS_DIR, and the sample UI tests keep copying uitest.lua into the
+# smoke host's folder, which `lua_check` checks. Ignored besides the build trees: the vendored sources, the agents'
+# worktrees, the inputs that are broken on purpose (the fuzz corpus, a UI test file that doesn't compile, the scripts
+# `lua_check` expects diagnostics in), and the
+# source copies of the files the definitions folder holds (imlui.lua, plugin.lua, the features' and uitest.lua), which
+# would declare everything twice.
+if(PROJECT_IS_TOP_LEVEL)
+    add_executable(imlui_editor_host editor_host/main.cpp)
+    target_link_libraries(imlui_editor_host PRIVATE imlui)
+    imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
+                       docking keyhints twemoji)
+    set(editor_skins material fluent)
+    if(TARGET imlui_feature_tui)
+        imlui_set_backends(imlui_editor_host gui tui)
+        list(APPEND editor_skins terminal)
+    endif()
+    imlui_set_skins(imlui_editor_host ${editor_skins})
+    imlui_set_warnings(imlui_editor_host)
+    imlui_tidy_depends(imlui_editor_host)
+    set(editor_ignores build external .claude tests/fuzz/corpus tests/ui_app/failing/broken_test.lua tests/lua_check
+                       src/resources/definitions src/testing/definitions "src/imlui/features/*/resources/definitions")
+    imlui_add_lua_definitions(imlui_editor_host ALL LUARC ${PROJECT_SOURCE_DIR} IGNORE ${editor_ignores})
+    if(NOT CMAKE_CROSSCOMPILING)
+        # The same path imlui_add_ui_tests copies it from (ImluiUiTests.cmake): spelled another way, the configure
+        # would depend on it twice, which Ninja refuses.
+        get_property(editor_definitions GLOBAL PROPERTY IMLUI_LUA_DEFINITIONS_DIR)
+        get_property(uitest_definitions GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS)
+        file(MAKE_DIRECTORY ${editor_definitions})
+        file(COPY_FILE ${uitest_definitions} ${editor_definitions}/uitest.lua ONLY_IF_DIFFERENT)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${uitest_definitions})
+    endif()
+endif()

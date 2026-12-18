@@ -2,3 +2,5 @@ build/
 .cache/
 *.user
 .clice/
+/.luarc.json
+/.lua-definitions/
