@@ -447,6 +447,8 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-fuzz` | RelWithDebInfo with ASan + UBSan + libFuzzer coverage on every target, and the libFuzzer executables. See [Fuzzing](#fuzzing). |
 | `clang-linux-debug` | Linux only: Debug with libc++ (`-stdlib=libc++`), whose `libc++.modules.json` CMake builds `std` from. Test presets `clang-linux-debug` and `clang-linux-debug-headless`. See [Building on Linux](#building-on-linux). |
 | `clang-linux-asan` | Linux only: `clang-linux-debug` with AddressSanitizer + UBSan, and LeakSanitizer, which ASan runs at exit there. Test presets `clang-linux-asan` and `clang-linux-asan-headless`. |
+| `clang-linux-ship` | Linux only: `clang-ship` on Linux, Release with `IMLUI_DEV_PATHS=OFF`, libc++ and libc++abi linked in statically (`-nostdlib++`, `-l:libc++.a -l:libc++abi.a`, `-static-libgcc`: the program needs glibc and the system's libraries only) and the executables stripped (`-s`). Linux's Release build: `tools/check.ps1`'s `size` and `release` stages use it. |
+| `android-arm64-size`, `android-x86_64-size`, `web-size` | `android-arm64`, `android-x86_64` and `web` with the [size probes](#size-budget) (`IMLUI_SIZE_PROBES=ON`). |
 
 **Configure time: SDL's checks are shared.** SDL's CMake runs about 170 configure checks (each a `try_compile`, about
 1.3 s on Windows with clang, so about 4 minutes for a new build folder or `--fresh`; a re-configure keeps them in the
@@ -1319,7 +1321,7 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 | `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
 | `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
-| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 11 links) |
+| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 13 links) |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target: the definitions, the editor plugin, the sample UI tests and the whole repo's Lua (skipped when `lua-language-server` isn't on `PATH`) | 18 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
@@ -1327,10 +1329,12 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 **On Linux** the same command (`pwsh tools/check.ps1`, PowerShell 7 for Linux) runs the same stages with the Linux
 presets, chosen once at its top: `build` and `tests` with `clang-linux-debug` and `clang-linux-debug-headless`,
 `leak-long` the same, `asan` with `clang-linux-asan` and `clang-linux-asan-headless` (LeakSanitizer included: a test
-that leaks fails), and `lua-check`. It configures with an RPATH to the toolchain's libc++ (`CMAKE_BUILD_RPATH`, from
-`clang++ -stdlib=libc++ -print-file-name=libc++.so`, as in [Building on Linux](#building-on-linux)). Skipped there,
-with the reason in the table: `size` (the budget has no Linux toolchain), `release` with `-Release` (no Linux release
-preset) and `tidy` with `-Tidy` (the Windows check runs it on the same sources). It builds in the checkout's `build/`,
+that leaks fails), `size` and `release` with `clang-linux-ship`, and `lua-check`. It configures the Debug builds with
+an RPATH to the toolchain's libc++ (`CMAKE_BUILD_RPATH`, from `clang++ -stdlib=libc++ -print-file-name=libc++.so`, as
+in [Building on Linux](#building-on-linux)); `clang-linux-ship` links libc++ in and needs none. The size budget is
+kept per toolchain, and on Linux SDL's video drivers are part of it: a machine whose SDL builds other drivers than the
+budget's Linux entry has skips the test (it passes, and prints the entry to add). Skipped there, with the reason in
+the table: `tidy` with `-Tidy` (the Windows check runs it on the same sources). It builds in the checkout's `build/`,
 so under WSL run it in a checkout on the Linux file system, not under `/mnt/<drive>`. Times in WSL2 (Ubuntu 26.04,
 6 build and test jobs): `build` 3 min from scratch, `tests` 3.2 min (3542 tests), `leak-long` 41 s (29 tests, 1200
 cycles), `asan` 15 min from scratch (the build about 5 min, then 3539 tests in 10.4 min), `lua-check` 2 s: about 22
@@ -1348,8 +1352,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) eleven times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all nine (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) thirteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all eleven (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at
@@ -1357,20 +1361,48 @@ against `tests/size/budget.cmake`: the core's and the full program's bytes, and 
   pulling in a feature's code (the core grows, the feature's weight shrinks: the
   [link-map check](#testing) names it), shows up.
 - Lighter by more than the margin passes with a note: lower the budget to keep the saving.
-- The probes are built only in a ship build (`Release`, `IMLUI_DEV_PATHS=OFF`, embedded files, no sanitizers: the
-  `clang-ship` preset); elsewhere the sizes mean nothing and there is no probe.
-- A budget belongs to a toolchain (the system, the compiler and its version, the MSVC version it targets): another one
-  gives other sizes, so a build whose toolchain has no entry skips the test (it prints the entry to add).
+- The probes are built only in a ship build (`Release`, `IMLUI_DEV_PATHS=OFF`, embedded files, no sanitizers);
+  elsewhere the sizes mean nothing and there is no probe.
+- What is weighed is what ships: on Windows and Linux the executable; on Android the APK (`<probe>-<ABI>.apk`, the
+  stripped `libmain.so` stored in it with the Java and the resources); on the web `index.wasm` and `index.js`
+  together, uncompressed (the page and the icon are the same for every probe; what a browser downloads compressed is
+  in [Binary size](architecture.md#binary-size)).
+- A budget belongs to a toolchain: another one gives other sizes, so a build whose toolchain has no entry skips the
+  test (it prints the entry to add). The key is the system, the compiler and its version, and what else changes the
+  sizes: on Windows the MSVC version clang targets (its standard library), on Android the ABI, on the web the
+  Emscripten version (its libc, libc++, JavaScript glue and `wasm-opt`), on Linux the standard library as linked
+  (`static libc++`) and the video drivers SDL builds (`SDL X11`, `SDL X11 WAYLAND KMSDRM`, `SDL no windows` for
+  `SDL_UNIX_CONSOLE_BUILD`), which depend on the dev packages the machine has: `check_size.cmake` reads them from
+  SDL's generated `SDL_build_config.h`. Two Linux machines whose SDL builds the same drivers but finds other
+  extensions (XTest, libdecor) share a key, and their cores may differ a little (not measured).
 
-The budget changes only by hand. `ctest --preset clang-ship -L size -V` prints the measured values as a
-`budget.cmake` entry; when a change is meant to make the program heavier (a new element in the core, a feature's new
-control), replace the toolchain's entry with it in the same commit and say why in the commit message. To find what
-grew, see [how to measure](architecture.md#binary-size).
+The presets, one per platform:
+
+| Platform | Configure, build, check | Entry in `budget.cmake` |
+|---|---|---|
+| Windows | `cmake --preset clang-ship`, `cmake --build --preset clang-ship --target imlui_size_probes`, `ctest --preset clang-ship -L size -V` (`tools/check.ps1`'s size stage) | `Windows Clang 22.1.7 MSVC 19.51` |
+| Linux | the same with `clang-linux-ship` (`tools/check.ps1`'s size stage on Linux) | `Linux Clang 22.1.7 static libc++ SDL X11` (WSL2 with only the X11 dev files, see [Building on Linux](#building-on-linux); CI's runner, `SDL X11 WAYLAND KMSDRM`, has none) |
+| Android | `cmake --preset android-arm64-size` (or `android-x86_64-size`), then the same build and `ctest` commands with that preset name | `Android Clang 22.1.7 arm64-v8a`, `Android Clang 22.1.7 x86_64` |
+| The web | `cmake --preset web-size`, then the same with `web-size` | `Emscripten Clang 24.0.0 Emscripten 7.0.3` (the clang Emscripten 7.0.3 comes with) |
+
+The Android and web presets are the `android-*` and `web` presets with `IMLUI_SIZE_PROBES=ON`: a cross-compiled build
+has no tests (`IMLUI_BUILD_TESTS` is off there), and that option adds `tests/size/` alone. Their probes are never run,
+only weighed, by `cmake -P` on the build machine. They need what their platform's builds need: `IMLUI_ANDROID_ROOT`
+and a JDK (`JAVA_HOME`) for the APKs ([Android](getting-started.md#android)), `EMSDK` for the web
+([Web](getting-started.md#web-experimental)). They aren't part of `tools/check.ps1` (each is a build of the library
+for its platform, minutes long): run them when a change could weigh differently there (the toolchain files, the web's
+link options, SDL's options), and before replacing an entry.
+
+The budget changes only by hand. `ctest --preset <preset> -L size -V` prints the measured values as a `budget.cmake`
+entry; when a change is meant to make the program heavier (a new element in the core, a feature's new control),
+replace the toolchain's entry with it in the same commit and say why in the commit message, for the platforms
+measured (an entry not measured again stays, and fails or notes the change the next time it runs). To find what grew,
+see [how to measure](architecture.md#binary-size).
 
 ### Continuous integration
 
 `.github/workflows/check.yml` runs the check on GitHub-hosted runners, in two jobs that run side by side: `check`,
-`pwsh tools/check.ps1 -Tidy -NoSize` on Windows (`windows-2025`), and `check-linux`, `pwsh tools/check.ps1` on Linux
+`pwsh tools/check.ps1 -Tidy -NoSize` on Windows (`windows-2025`), and `check-linux`, `pwsh tools/check.ps1 -NoSize` on Linux
 (`ubuntu-24.04`), on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). One
 run per branch at a time: on `master` a newer push waits for the running check to finish (only the newest of several
 waiting pushes runs), while a newer push to a pull request cancels its run still going. Both jobs install the
@@ -1392,8 +1424,11 @@ SDL's windowed build takes (X11 with XTest, Wayland with libdecor, xkbcommon, GL
 D-Bus), D-Bus and Python's `dbus` and `gi` modules (so `linux_notifications` runs) and Xvfb with Mesa, and unpacks the
 pinned LLVM, CMake, Ninja and lua-language-server release archives (the image's own clang, CMake and Ninja come after
 them on `PATH`; its PowerShell 7 runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `asan`
-(`clang-linux-asan`: ASan + UBSan + LeakSanitizer) and `lua-check`; `size` is skipped with its reason (no Linux
-toolchain in the budget) and clang-tidy is left to Windows (same sources). Then a step that doesn't fail the job runs
+(`clang-linux-asan`: ASan + UBSan + LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), and
+`size` is skipped (`-NoSize`): the runner's SDL has X11, Wayland and KMSDRM, a toolchain the
+[size budget](#size-budget) has no entry for (its Linux entry is WSL2's, X11 only), so the stage would build the
+library for `clang-linux-ship` only to skip. To add the runner's entry, run the workflow once without `-NoSize`
+(`workflow_dispatch` on a branch): the size stage's log prints it. Then a step that doesn't fail the job runs
 the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest --preset clang-linux-debug -L gl
 -LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass under llvmpipe
 ([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a while.

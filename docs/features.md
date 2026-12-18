@@ -20,7 +20,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
 | [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
-| [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB (a pak build: a 635 KB `.pak`) | all, in a window | — |
+| [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -28,6 +28,29 @@ share some of the core's code, so several together add a little less than their 
 together add 971 KB. A program with the core alone and those skins was 7.35 MB; imlui's own logger in place of spdlog
 has since taken about 230 KB off every program, with a feature or without (measured on the
 [size probes](development.md#size-budget)).
+
+**On each platform** the [size probes](development.md#size-budget) weigh the smallest app (Material and its icons)
+with each feature alone, in a ship build of each, December 2026: what is shipped there (the executable, stripped on
+Linux; the APK on Android; on the web the `.wasm` and `.js`, raw and as a browser downloads them, brotli). Code costs
+less on the web than elsewhere (`wasm-opt`, and brotli on top); data costs the same everywhere: `twemoji` is a
+compressed font, 634.5 KB of its 637 KB on Windows, and doesn't compress further. How the programs are made on each
+platform and what is in them: [Binary size](architecture.md#binary-size).
+
+| Feature | Windows | Linux | Android (arm64-v8a APK) | Web (`.wasm` + `.js`) | Web, brotli |
+|---|---|---|---|---|---|
+| (the core) | 6.47 MB | 6.59 MB | 6.04 MB | 4.77 MB | 1.85 MB |
+| `notifications` | 174 KB | 96 KB | 76 KB | 44 KB | 11 KB |
+| `charts` | 58 KB | 56 KB | 48 KB | 39 KB | 8 KB |
+| `audio` | 465 KB | 497 KB | 448 KB | 341 KB | 99 KB |
+| `filedialogs` | 102 KB | 92 KB | 80 KB | 62 KB | 21 KB |
+| `markdown` | 12 KB | 12 KB | 8 KB | 10 KB | 3 KB |
+| `calendar` | 284 KB | 212 KB | 196 KB | 167 KB | 40 KB |
+| `colorpicker` | 96 KB | 100 KB | 84 KB | 69 KB | 20 KB |
+| `table` | 97 KB | 84 KB | 84 KB | 68 KB | 19 KB |
+| `docking` | 203 KB | 164 KB | 148 KB | 133 KB | 30 KB |
+| `keyhints` | 78 KB | 64 KB | 60 KB | 53 KB | 14 KB |
+| `twemoji` | 638 KB | 640 KB | 636 KB | 638 KB | 630 KB |
+| all of them | +2.11 MB | +1.95 MB | +1.80 MB | +1.56 MB | +0.87 MB |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 
@@ -306,6 +329,8 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES twemoji)
 - **When it is read:** the first time a text needs an emoji, not at startup; the system's font only for an emoji
   Twemoji lacks. The first emoji takes 3 to 5 ms in a Release build.
 - **In UI tests:** system fonts are off there, so the emoji come from Twemoji alone and draw the same on every machine.
+- **Size:** 637 KB on every platform, almost all of it the font (634.5 KB: the 1.4 MB file compressed, as every
+  embedded file is); the code is 2.5 KB. It doesn't compress further for a web download.
 - **In a terminal:** the terminal draws emoji with its own font. A program shown only in one (`BACKENDS tui`) that
   names `twemoji` is a configure error, as it would carry the font for nothing; with `BACKENDS gui tui` the font
   draws in the window.

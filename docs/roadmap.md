@@ -58,13 +58,21 @@ are in the [changelog](changelog.md) (the four "audit:" entries). Left:
 
 Goal: an app pays only for what it uses. Done ([changelog](changelog.md)): element properties as data, SDL without
 its dynamic API and with `SDL_LEAN_AND_MEAN`, a small logger of imlui's own in place of spdlog (-229.5 KB in every
-program), a section per function in every target with safe identical-code folding, and the [optional features](features.md) (`FEATURES`), with their looks per skin and their
+program), a section per function in every target with safe identical-code folding (on Android and with lld on Linux
+too), and the [optional features](features.md) (`FEATURES`), with their looks per skin and their
 tests per feature and core-only. A program that names no feature is a third smaller than where the work started
-([Binary size](architecture.md#binary-size)). Left:
+([Binary size](architecture.md#binary-size)). The size budget weighs it, and each feature, on Windows, Linux, Android
+and the web ([Size budget](development.md#size-budget)). Left:
 
 - **Audio**: input devices and capture, then visualisation (the output devices, `playSound` and `AudioPlayer` are
   done: [audio](features.md#audio)).
-- **The same measurements on Android and the web.**
+- **Decisions on what was measured but not applied** ([Binary size](architecture.md#binary-size)): `-Oz` for the web
+  (the `.wasm` -22%, the download -149 KB; slower code by an amount not measured yet: a frame-time comparison would
+  decide), lld for `clang-linux-ship` (-179 KB, once the LLVM archive's `ld.lld` runs where `libxml2.so.2` is gone),
+  Closure for the web's glue (needs `imlui.lib.js` to say `window.matchMedia`), and not linking the SDL_GPU renderer
+  on the web (20 KB of SDL, more of imlui's).
+- **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
+  `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 
 ## Next
 
@@ -77,8 +85,7 @@ Follow-ups not scheduled yet:
   (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
   whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
   first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see
-  [Architecture](architecture.md#resources)); a background read would hide that pause. The size budget
-  (`tests/size/`) has no probe for `twemoji` yet.
+  [Architecture](architecture.md#resources)); a background read would hide that pause.
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the

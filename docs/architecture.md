@@ -3671,10 +3671,11 @@ Every target imlui builds, its own and the vendored ones, is compiled with a sec
 (`-ffunction-sections -fdata-sections`, `cmake/ImluiSections.cmake`, included before `external/`). Without them clang
 gives each file's ordinary functions one `.text` section on Windows, so a program that used one function of a file
 kept the whole file and everything it calls. Outside Debug the linker drops what no code reaches and folds identical
-code: with lld-link `/OPT:REF` and `/OPT:SAFEICF`, on Linux `--gc-sections`. Nothing is added on Android, whose
-toolchains pass all three flags already, or under Emscripten, whose wasm-ld keeps only what it reaches by itself. The link options are a usage
-requirement of Dear ImGui's target, which every program links, so an app's executable gets them too, from an
-installed package as well. The compile flags are a usage requirement too (of `imlui_lua`, like `-ftrapv` and the
+code: with lld-link `/OPT:REF` and `/OPT:SAFEICF`, on Linux `--gc-sections`, and `--icf=safe` too where the program
+links with lld (GNU ld, Linux's default, has no folding). Nothing is added on Android, whose toolchain file passes them
+itself, with safe folding ([Android](#android)), or under Emscripten, whose wasm-ld keeps only what it reaches by
+itself. The link options are a usage requirement of Dear ImGui's target, which every program links, so an app's
+executable gets them too, from an installed package as well. The compile flags are a usage requirement too (of `imlui_lua`, like `-ftrapv` and the
 sanitizer flags), so every target that links imlui, the app's own included, is compiled with them: a module imported
 with other flags than it was built with is built again for the importer (CMake's `<target>@synth` BMIs), and the two
 `import std` BMIs that then meet in one program collide ("Disagreement of the location of the 'std' module").
@@ -3696,9 +3697,19 @@ median element 34 KB), which properties as data took to about 215 KB. With that,
 section per function, `imlui_smoke_host` went from 11.07 to 8.23 MB (-26%), and relinked with no feature it is
 7.35 MB, a third smaller than the start ([changelog](changelog.md)).
 
-How to measure: relink a program with `-Xlinker /LLDMAP:<file>` (the size of every input section) and
-`-Xlinker /MAP:<file>` (the library each public symbol came from), and join the two by address. A build folder can
-hold object files of sources that no longer exist; take the current ones from `build.ninja`.
+How to measure: relink a program with its link command (`ninja -t commands <program>`, the last line) and a map.
+
+- **Windows** (lld-link): `-Xlinker /LLDMAP:<file>` (the size of every input section) and `-Xlinker /MAP:<file>` (the
+  library each public symbol came from), joined by address.
+- **Linux and Android** (ELF, lld): `-Wl,-Map=<file>` lists every input section with its size and the archive and
+  object it came from (GNU ld's `-Map` too, in another layout): sum them per library. `llvm-size -A` gives the output
+  sections, `llvm-nm --size-sort -S -C` the largest symbols. Measure the stripped library or executable
+  (`llvm-strip --strip-unneeded`, as the APK's is): the symbol table is a quarter to a third of an unstripped one.
+- **The web** (wasm-ld): `-Wl,-Map=<file>` the same way, but before `wasm-opt`, which then shrinks the code by about
+  a sixth: for the size `wasm-opt` leaves, relink with `--profiling-funcs` and read the function sizes of the
+  `.wasm` (they keep their names).
+
+A build folder can hold object files of sources that no longer exist; take the current ones from `build.ninja`.
 
 spdlog, which `imlui.log` wrapped until December 2026, was about 230 KB of every program even after fmt's size mode,
 mostly its pattern formatter (a class for each of its flags, built by every sink). imlui's own logger (`imlui.log`, a
@@ -3707,8 +3718,168 @@ fixed line format built with `std::format_to`, `std::FILE*` outputs) took its pl
 what each feature adds didn't change (within 1.5 KB).
 
 The sizes are checked, so they can't grow unseen: the [size budget](development.md#size-budget) weighs the smallest
-app in a ship build with no feature (6.52 MB with Material, December 2026), with each feature alone and with all of
-them (8.01 MB), and fails when the core or a feature is heavier than `tests/size/budget.cmake` allows.
+app in a ship build with no feature, with each feature alone and with all of them, on Windows, Linux, Android and the
+web, and fails when the core or a feature is heavier than `tests/size/budget.cmake` allows. Their sizes, December
+2026 (the probes: `probe.cpp` with Material and its icons, made by `imlui_add_app`):
+
+#### Windows
+
+`clang-ship`, the executable (lld-link, the MSVC runtime and standard library as DLLs, no debug information).
+
+| Probe | Executable |
+|---|---|
+| core (no feature) | 6.47 MB |
+| `notifications` | +174 KB |
+| `charts` | +58 KB |
+| `audio` | +465 KB |
+| `filedialogs` | +102 KB |
+| `markdown` | +12 KB |
+| `calendar` | +284 KB |
+| `colorpicker` | +96 KB |
+| `table` | +97 KB |
+| `docking` | +203 KB |
+| `keyhints` | +78 KB |
+| `twemoji` | +638 KB |
+| all eleven | 8.58 MB |
+
+#### Linux
+
+`clang-linux-ship`, the executable: stripped (`-s`), libc++ and libc++abi linked in statically (the program needs
+glibc and the system's libraries only), GNU ld, SDL with X11 alone (WSL2 with the X11 dev files). gzip as it would
+travel in an archive.
+
+| Probe | Executable | gzip -9 |
+|---|---|---|
+| core (no feature) | 6.59 MB | 3.26 MB |
+| `notifications` | +96 KB | +42 KB |
+| `charts` | +56 KB | +22 KB |
+| `audio` | +497 KB | +236 KB |
+| `filedialogs` | +92 KB | +43 KB |
+| `markdown` | +12 KB | +5 KB |
+| `calendar` | +212 KB | +92 KB |
+| `colorpicker` | +100 KB | +46 KB |
+| `table` | +84 KB | +41 KB |
+| `docking` | +164 KB | +66 KB |
+| `keyhints` | +64 KB | +29 KB |
+| `twemoji` | +640 KB | +633 KB |
+| all eleven | 8.54 MB | 4.48 MB |
+
+What the core holds (its link map, relinked with lld): imlui's core 2.52 MB, Dear ImGui 649 KB, SDL 625 KB (X11
+and the dummy and offscreen drivers, Vulkan and the GPU API), Material's fonts and icons 656 KB (the embedded data),
+libc++ 405 KB and libc++abi 148 KB, Lua 347 KB, zstd 122 KB (its x86-64 decoders twice, with and without BMI2), and
+the unwind tables and other linker sections. Unstripped, the executable is 8.48 MB: the symbol table.
+
+The linker matters: on the core (stripped) GNU ld gives 6.59 MB, lld 6.56 MB, lld with `--icf=safe` 6.42 MB (-179 KB;
+with every feature -207 KB), lld with full `--icf=all` 6.38 MB. `cmake/ImluiSections.cmake` adds `--icf=safe` to a
+program that links with lld (`CMAKE_LINKER_TYPE=LLD`, or a clang whose default linker is lld). The preset keeps GNU
+ld: the LLVM release archive's `ld.lld` needs `libxml2.so.2`, which a newer distribution (Ubuntu 26.04) no longer has.
+
+#### Android
+
+`android-arm64-size` and `android-x86_64-size`: the stripped `libmain.so` (as `ImluiAndroidApk.cmake` stores it in the
+APK: `llvm-strip --strip-unneeded`), its gzip (about what a store download carries, as an APK's library is stored
+uncompressed so that it can be mapped in place) and the APK, signed with the debug key. The APK is the library plus
+about 120 KB: `classes.dex` (SDL's Java and imlui's, 103 KB; the notifications feature adds 3 KB), the manifest, the
+icon and the signature.
+
+| Probe | arm64-v8a `libmain.so` | gzip -9 | APK | x86_64 `libmain.so` | APK |
+|---|---|---|---|---|---|
+| core (no feature) | 5.92 MB | 3.04 MB | 6.04 MB | 6.18 MB | 6.30 MB |
+| `notifications` | +62 KB | +26 KB | +76 KB | +64 KB | +80 KB |
+| `charts` | +50 KB | +22 KB | +48 KB | +51 KB | +52 KB |
+| `audio` | +449 KB | +229 KB | +448 KB | +501 KB | +500 KB |
+| `filedialogs` | +80 KB | +38 KB | +80 KB | +83 KB | +84 KB |
+| `markdown` | +11 KB | +6 KB | +8 KB | +13 KB | +12 KB |
+| `calendar` | +195 KB | +89 KB | +196 KB | +212 KB | +212 KB |
+| `colorpicker` | +85 KB | +42 KB | +84 KB | +96 KB | +96 KB |
+| `table` | +83 KB | +41 KB | +84 KB | +87 KB | +88 KB |
+| `docking` | +147 KB | +64 KB | +148 KB | +159 KB | +160 KB |
+| `keyhints` | +59 KB | +29 KB | +60 KB | +64 KB | +64 KB |
+| `twemoji` | +637 KB | +634 KB | +636 KB | +637 KB | +636 KB |
+| all eleven | 7.71 MB | 4.22 MB | 7.84 MB | 8.07 MB | 8.21 MB |
+
+What the core holds (arm64-v8a, the library's link map; each library's share counts its unwind entries): imlui's core
+2.41 MB, Dear ImGui 603 KB, libc++ 569 KB (static, with libc++abi; 122 KB of it the tables and code `std::format` and
+`std::to_chars` print floating-point numbers with), SDL 470 KB (Vulkan's GPU driver 130 KB, video, events, the
+Android glue and EGL), Material's fonts and icons 656 KB, Lua 368 KB, zstd 67 KB, stb_image 60 KB. Of the whole, the
+unwind tables are 753 KB (`.eh_frame` 559 KB, `.eh_frame_hdr` 86 KB, `.gcc_except_table` 108 KB): exceptions carry
+Lua's errors, and `-funwind-tables` gives every function, C ones included, its entry.
+
+What a ship build has there, and why:
+
+- A section per function and per variable, `--gc-sections`, and since December 2026 **safe identical code folding**:
+  `--icf=safe`, as Windows' `/OPT:SAFEICF`. It needs `-faddrsig`, the tables that mark what may not be folded, which
+  clang (on a Windows host) doesn't write for ELF by default: without it `--icf=safe` folds nothing. Core library
+  6.10 → 5.98 MB (-124 KB), with every feature -152 KB; the probes still start on the emulator (API 36). Full folding
+  (`--icf=all`) would take 64 KB more, and fold what Lua tells apart by address.
+- Stripped (`--strip-unneeded`, in the APK only): the build folder's library keeps its symbol table, 2.5 MB of 8.4.
+- libc++ static, hidden inside the library (`--exclude-libs`); `libmain.so` exports `main`, `JNI_OnLoad` and imlui's
+  JNI methods only (`android/libmain.map`), so the rest can go. Packed relative relocations (RELR) are the NDK's
+  default at API 29.
+- Exceptions and RTTI on: Lua's errors are C++ exceptions.
+- SDL as on Windows: no dynamic API (Android has none), `SDL_LEAN_AND_MEAN`, and without its copy of stb_image
+  (`SDL_DISABLE_STB`, -52 KB: [Third-party code](#third-party-code)). Joystick and gamepad stay (about 47 KB, through
+  Dear ImGui's SDL backend), so does SDL's Vulkan GPU driver (130 KB), which the SDL_GPU renderer uses.
+- No LTO: ThinLTO (`IMLUI_LTO=ON`) makes it bigger at `-O3`: core library 5.92 → 6.18 MB (+262 KB), every feature
+  +325 KB, as it inlines across libraries.
+
+#### The web
+
+`web-size`: `index.wasm` and `index.js` (the page and the icon are the same for every probe), raw and as a
+browser downloads them, gzip -9 and brotli -11 (a server compresses them so; resources travel inside the `.wasm`,
+embedded as everywhere else, so there is no `.data` file to fetch).
+
+| Probe | `.wasm` | `.js` | Together | gzip | brotli |
+|---|---|---|---|---|---|
+| core (no feature) | 4.60 MB | 179 KB | 4.77 MB | 2.26 MB | 1.85 MB |
+| `notifications` | +44 KB | — | +44 KB | +16 KB | +11 KB |
+| `charts` | +39 KB | — | +39 KB | +11 KB | +8 KB |
+| `audio` | +335 KB | +6 KB | +341 KB | +130 KB | +99 KB |
+| `filedialogs` | +61 KB | +2 KB | +62 KB | +26 KB | +21 KB |
+| `markdown` | +10 KB | — | +10 KB | +5 KB | +3 KB |
+| `calendar` | +167 KB | — | +167 KB | +58 KB | +40 KB |
+| `colorpicker` | +69 KB | — | +69 KB | +27 KB | +20 KB |
+| `table` | +68 KB | — | +68 KB | +25 KB | +19 KB |
+| `docking` | +133 KB | — | +133 KB | +41 KB | +30 KB |
+| `keyhints` | +53 KB | — | +53 KB | +18 KB | +14 KB |
+| `twemoji` | +638 KB | — | +638 KB | +634 KB | +630 KB |
+| all eleven | 6.15 MB | 187 KB | 6.33 MB | 3.24 MB | 2.72 MB |
+
+What the core holds (the link map before `wasm-opt`: 5.39 MB, then 4.60 MB): imlui's core 2.42 MB, Dear ImGui 622 KB,
+Material's fonts and icons 656 KB, Lua 346 KB, libc++ 297 KB (107 KB of it `std::format`'s floating-point tables,
+94 KB locales), SDL 272 KB (video, events, the Emscripten glue; its GPU API 20 KB, unused in a browser, and joystick
+and gamepad 41 KB, through Dear ImGui's backend), libc 86 KB, zstd 64 KB, stb_image 53 KB. The JavaScript glue is 179
+KB (39 KB brotli), minified but not by Closure.
+
+What a web build has, and why:
+
+- `-O3`, the Release default everywhere, compiling and in the link (Emscripten runs `wasm-opt -O3`). Dead code goes
+  at link time (wasm-ld keeps only what it reaches, every function apart) and in `wasm-opt`.
+- Native WebAssembly exceptions (`-fwasm-exceptions`), the smallest and fastest kind (JavaScript-based exceptions
+  would add a call through JavaScript to every `invoke`). Emscripten links its legacy-proposal libc++ for them.
+- No threads, no `pthreads` runtime.
+- The file system stays: imlui's JavaScript and pre-JS use `FS` (the pref path, dropped and picked files), and so do
+  apps (the playground writes its script there). `-sFILESYSTEM=0` doesn't link.
+- SDL as on Windows (`SDL_LEAN_AND_MEAN`, `SDL_DISABLE_STB`; no dynamic API there).
+
+Measured, not applied (the core; the numbers are what each saves; *Proposals* below):
+
+| Change | `.wasm` | `.js` | brotli, together | Cost |
+|---|---|---|---|---|
+| `-Oz` compiling and linking | -1.02 MB (-22%) | -0.7 KB | -149 KB (-7.7%); every feature -195 KB | Less inlining: slower code, not measured |
+| `-Oz` in the link only (`wasm-opt -Oz`) | -174 KB | -0.7 KB | -7.6 KB | Slower code, not measured |
+| `-Os` in the link only | -64 KB | -0.3 KB | -2.3 KB | |
+| `-O2` in the link only | -9.7 KB | +10.5 KB | | The glue isn't minified |
+| `--closure 1` (the glue through Closure) | — | not measured | | Doesn't build: `imlui.lib.js` calls `matchMedia` without `window.`, which Closure rejects |
+| `-sMALLOC=emmalloc` | -7.1 KB | — | -1.1 KB | A simpler allocator, slower with many small blocks |
+| `-sENVIRONMENT=web` (no Node or worker glue) | — | -2.6 KB | -0.6 KB | The program no longer loads in Node.js or a worker |
+
+*Proposals* (measured, for the owner to decide): `-Oz` for the web build is the one large saving, 1.02 MB of the
+`.wasm` and 149 KB of the download, at a cost in speed this measurement doesn't show; a frame-time comparison in
+Chrome would decide it. ThinLTO isn't one on Android (it grows). A Linux ship build with lld saves 179 KB. The
+floating-point tables of libc++ (`std::format` with a precision, about 100 KB on every platform with libc++) are
+reached by the core's formatting of numbers; SDL_GPU's 20 KB on the web could go if the GPU renderer weren't linked
+there (a change to the renderer's code, not a flag).
 
 ## Third-party code
 
@@ -3784,7 +3955,10 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
     the window icon itself), so `SDL_LEAN_AND_MEAN`, SDL's own footprint switch, is defined for its files: no
     optimized blitters (`SDL_blit_auto/N/A/0/1.c`), RLE or YUV surfaces, and no software 2D renderer. Every
     conversion takes the generic `SDL_Blit_Slow`, which is enough for a cursor's or an icon's few pixels, once;
-    imlui blits no surfaces and draws through SDL_GPU. On `imlui_smoke_host` (`clang-ship`) that is -420 KB. Still
+    imlui blits no surfaces and draws through SDL_GPU. On `imlui_smoke_host` (`clang-ship`) that is -420 KB. Its copy
+    of stb_image is left out too (`SDL_DISABLE_STB`, SDL's own switch): `SDL_LoadPNG` and the conversion of camera
+    (MJPG) frames, which imlui never asks for (it decodes images with its own stb_image) but surface conversion keeps
+    reachable, then fail with an error; -56.5 KB on Windows, -52 KB on Android. Still
     linked: the generic conversion (about 45 KB), and the joystick and gamepad core (about 50 KB), through Dear
     ImGui's SDL backend asking for gamepads.
   - imlui sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` and `SDL_HINT_NO_SIGNAL_HANDLERS` (a UI app leaves the screen saver
