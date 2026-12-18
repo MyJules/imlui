@@ -3,14 +3,16 @@
 // characters, drawn through imlui.skin.terminal.tui as the skin's controls are:
 //
 //   Title
-//    10┤    ⢀⠔⠢⡀
-//     5┤  ⡠⠊   ⠈⠢⡀⣀⠔
-//     0┤⠔⠁
-//      └──────────────
+//   10┤    ⢀⠔⠢⡀
+//     │  ⡠⠊   ⠈⠢⡀⣀⠔
+//    5┤⠔⠁
+//     │
+//    0└──────────────
 //
-// - the y axis a line of box-drawing characters at the left of the data, `┤` where a label is (the grid lines' labels,
-//   chartLabel(): every one, or every second, ... from the minimum to the maximum, so that each has a row of its own),
-//   its minimum's row above a `└───` base line;
+// - the y axis a line of box-drawing characters at the left of the data, its minimum the `└───` base line, a row worth
+//   an equal part of the range (the value at a row is its top edge's: a line's dots for it are the row's top ones, a
+//   bar that reaches it fills the row), and a `┤` with its label every `stride` rows up from the base line (cellAxis():
+//   evenly spaced, always; an automatic range widened so the labels come out round, a fixed one kept);
 // - a line in braille dots (imlui.draw.dots: 2 x 4 a cell), one dot wide, through each point's dot; with more points
 //   than dot columns, through each column's lowest and highest point, as a window's; gaps for non-finite values, a
 //   lone point a dot;
@@ -84,7 +86,6 @@ struct Scratch {
     draw::DotGrid dots;
     std::vector<std::pair<int, int>> points; ///< a run's points, in dots from the plot's corner
     std::vector<int> barAt;                  ///< bars: the bar each column shows (-1: none)
-    std::vector<bool> labelled;              ///< rows that have a label
 };
 Scratch scratch;
 
@@ -108,9 +109,10 @@ float fraction(const ChartAxis& axis, float v) {
     return std::clamp((v - axis.min) / (axis.max - axis.min), 0.0f, 1.0f);
 }
 
-/// The dot row (from the plot's top) of the fraction `t`: the top dot for 1, the bottom one for 0.
+/// The dot row (from the plot's top) of the fraction `t`: the one whose top edge is `t` of the plot's height up from
+/// the base line (a row's top dot for the value at its top edge, which its label shows), the bottom dot for 0.
 int dotRow(const Layout& l, float t) {
-    return static_cast<int>(std::lround(static_cast<float>(l.dotsHigh() - 1) * (1.0f - t)));
+    return std::min(l.dotsHigh() - 1, static_cast<int>(std::lround(static_cast<float>(l.dotsHigh()) * (1.0f - t))));
 }
 
 /// The text of the hover readout, as a window's.
@@ -147,47 +149,122 @@ int nearestFinite(const std::vector<float>& values, float at) {
     return -1;
 }
 
-/// The row of grid line `i` of `axis`.
-int gridRow(const Layout& l, const ChartAxis& axis, int i) {
-    return dotRow(l, static_cast<float>(i) / static_cast<float>(axis.divisions)) / 4;
-}
-
-/// Which grid lines have a label: every `k`-th from the minimum, `k` the smallest divisor of the divisions that gives
-/// each a row of its own (so the maximum has one too; in a single row, the minimum's alone).
-int labelStride(const Layout& l, const ChartAxis& axis) {
+/// The y axis in cells: `range` from the base line (the minimum) to the plot's top edge, a row worth range / R of it,
+/// and a label every `stride` rows up from the base line: label k (chartLabel(labels, k), k = 0..count) on the row
+/// whose top edge is its value, row R - k * stride from the top (k = 0: the base line).
+struct CellAxis {
+    ChartAxis range;
     int stride = 1;
-    for (; stride < axis.divisions; ++stride) {
-        if (axis.divisions % stride != 0) continue;
-        bool apart = true;
-        for (int i = stride; i <= axis.divisions && apart; i += stride)
-            apart = gridRow(l, axis, i) != gridRow(l, axis, i - stride);
-        if (apart) break;
-    }
-    return stride;
+    ChartAxis labels; ///< from range.min, `divisions` (count) steps of stride rows
+};
+
+/// The smallest of 1, 2, 2.5, 5 x 10^n that is at least `x` (> 0).
+double niceAtLeast(double x) {
+    const double mag = std::pow(10.0, std::floor(std::log10(x)));
+    for (const double m : {1.0, 2.0, 2.5, 5.0})
+        if (m * mag >= x * (1.0 - 1e-9)) return m * mag;
+    return 10.0 * mag;
 }
 
-/// The axis: its line, the labels of every `stride`-th grid line (labelStride()), a `┤` at each, and the base line.
-void drawAxis(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std::vector<std::string>& labels,
-              int stride) {
-    const Scheme& s = widgets::scheme();
-    std::vector<bool>& labelled = scratch.labelled;
-    const auto rowOf = [&](int i) { return gridRow(l, axis, i); };
-    labelled.assign(static_cast<std::size_t>(l.rows), false);
-    for (int i = 0; i <= axis.divisions; i += stride) {
-        const int row = rowOf(i);
-        if (labelled[static_cast<std::size_t>(row)]) continue;
-        labelled[static_cast<std::size_t>(row)] = true;
-        if (l.labelColumns == 0) continue;
-        const std::string& label = labels[static_cast<std::size_t>(i)];
-        tui::put(dl, l.axisX() - tui::textWidth(label), l.plotY() + static_cast<float>(row) * tui::cellH,
-                 s.onSurfaceVariant, label);
+/// Is `x` (> 0) one of 1, 2, 2.5, 5 x 10^n?
+bool isNice(double x) { return std::fabs(niceAtLeast(x) - x) <= x * 1e-6; }
+
+/// The axis of `rows` rows (see CellAxis). The stride: at least 2 rows (1 in a 1-row plot), and at most 6 labels.
+/// An automatic range is widened so the labels are round: the stride and a step of 1, 2, 2.5 or 5 x 10^n from a
+/// multiple of it below the data, whichever pair spans the data in the least range. A fixed range is kept: the first
+/// stride whose step is round from a round minimum, else the first that divides the rows (the maximum labelled too),
+/// else the least.
+CellAxis cellAxis(const std::vector<float>& values, const ChartOptions& o, int rows) {
+    const int least = rows >= 2 ? std::max(2, (rows + 4) / 5) : 1;
+    const double r = static_cast<double>(rows);
+    CellAxis a;
+    double lo = 0.0, step = 1.0;
+    int stride = least;
+    if (o.autoRange) {
+        lo = std::numeric_limits<double>::infinity();
+        double hi = -lo;
+        for (const float v : values)
+            if (std::isfinite(v)) {
+                lo = std::min(lo, static_cast<double>(v));
+                hi = std::max(hi, static_cast<double>(v));
+            }
+        if (lo > hi) lo = hi = 0.0; // no finite values
+        if (o.bars) {               // bars stand on 0
+            lo = std::min(lo, 0.0);
+            hi = std::max(hi, 0.0);
+        }
+        if (hi <= lo) hi = lo + std::max(1.0, std::fabs(lo) * 1e-3);
+        hi = std::max(hi, lo + std::max(std::fabs(lo), std::fabs(hi)) * 1e-5); // float precision, as chartAxis()
+        double best = std::numeric_limits<double>::infinity(), bestLo = lo;
+        const auto tryStride = [&](int s) {
+            // The least round step that spans the data from a multiple of it; a few larger ones at most (with a
+            // single step, data on both sides of a multiple, 0 say, never fits).
+            double l = niceAtLeast((hi - lo) * static_cast<double>(s) / r), from = std::floor(lo / l) * l;
+            for (int tries = 0; from + l * r / static_cast<double>(s) < hi - (hi - lo) * 1e-9; ++tries) {
+                if (tries == 4) return;
+                l = niceAtLeast(l * 1.000001);
+                from = std::floor(lo / l) * l;
+            }
+            if (const double span = l * r / static_cast<double>(s); span < best * (1.0 - 1e-9)) {
+                best = span;
+                bestLo = from;
+                step = l;
+                stride = s;
+            }
+        };
+        for (int s = least; s <= rows; ++s)
+            tryStride(s);
+        for (int s = 1; s < least && !std::isfinite(best); ++s) // a 2-row plot across 0: a label a row
+            tryStride(s);
+        if (std::isfinite(best)) {
+            lo = bestLo;
+        } else { // none fits (a 1-row plot across 0): the data's own range, its ends labelled
+            stride = rows;
+            step = hi - lo;
+        }
+    } else {
+        const ChartAxis fixed = chartAxis(values, o);
+        lo = static_cast<double>(fixed.min);
+        const double delta = (static_cast<double>(fixed.max) - lo) / r;
+        const auto round = [&](int s) {
+            const double l = delta * static_cast<double>(s);
+            return isNice(l) && std::fabs(lo / l - std::round(lo / l)) < 1e-6;
+        };
+        int pick = 0;
+        for (int s = least; s <= rows && pick == 0; ++s)
+            if (round(s)) pick = s;
+        for (int s = least; s <= rows && pick == 0; ++s)
+            if (rows % s == 0) pick = s;
+        stride = pick == 0 ? least : pick;
+        step = delta * static_cast<double>(stride);
     }
-    for (int row = 0; row < l.rows; ++row)
-        tui::put(dl, l.axisX(), l.plotY() + static_cast<float>(row) * tui::cellH, s.outline,
-                 labelled[static_cast<std::size_t>(row)] ? "┤" : "│");
-    if (l.baseLine)
-        tui::put(dl, l.axisX(), l.plotY() + static_cast<float>(l.rows) * tui::cellH, s.outline,
-                 "└" + tui::repeat("─", l.columns));
+    const int count = rows / stride;
+    const double top = lo + step * r / static_cast<double>(stride), last = lo + step * static_cast<double>(count);
+    constexpr auto floatMax = static_cast<double>(std::numeric_limits<float>::max());
+    if (!(lo >= -floatMax && top <= floatMax) || static_cast<float>(top) <= static_cast<float>(lo))
+        return {{0.0f, 1.0f, 1}, rows, {0.0f, 1.0f, 1}}; // beyond float's range: the minimum and the top
+    a.range = {static_cast<float>(lo), static_cast<float>(top), rows};
+    a.stride = stride;
+    a.labels = {static_cast<float>(lo), static_cast<float>(last), count};
+    return a;
+}
+
+/// The axis: its line, a `┤` and its label every `stride` rows up from the base line, and the base line `└───`
+/// with the minimum's label.
+void drawAxis(ImDrawList* dl, const Layout& l, const CellAxis& axis, const std::vector<std::string>& labels) {
+    const Scheme& s = widgets::scheme();
+    const auto rowY = [&](int row) { return l.plotY() + static_cast<float>(row) * tui::cellH; };
+    for (int row = 0; row < l.rows; ++row) {
+        const bool labelled = (l.rows - row) % axis.stride == 0;
+        tui::put(dl, l.axisX(), rowY(row), s.outline, labelled ? "┤" : "│");
+        const auto k = static_cast<std::size_t>((l.rows - row) / axis.stride);
+        if (labelled && l.labelColumns > 0 && k < labels.size())
+            tui::put(dl, l.axisX() - tui::textWidth(labels[k]), rowY(row), s.onSurfaceVariant, labels[k]);
+    }
+    if (!l.baseLine) return;
+    tui::put(dl, l.axisX(), rowY(l.rows), s.outline, "└" + tui::repeat("─", l.columns));
+    if (l.labelColumns > 0 && !labels.empty())
+        tui::put(dl, l.axisX() - tui::textWidth(labels[0]), rowY(l.rows), s.onSurfaceVariant, labels[0]);
 }
 
 /// The line chart's dots, the tint under it and the hover column (before the dots: a background).
@@ -379,18 +456,18 @@ void TerminalChartLook::chart(const char* id, const std::vector<float>& values, 
     if (!l.baseLine) l.rows = height - l.titleRows;
     if (l.rows < 1) return;
 
-    const ChartAxis axis = chartAxis(values, o);
+    const CellAxis cells = cellAxis(values, o, l.rows);
+    const ChartAxis& axis = cells.range;
     std::vector<std::string> labels;
-    labels.reserve(static_cast<std::size_t>(axis.divisions) + 1);
-    const int stride = labelStride(l, axis);
-    for (int i = 0; i <= axis.divisions; ++i) {
-        labels.push_back(chartLabel(axis, i));
-        if (i % stride == 0) l.labelColumns = std::max(l.labelColumns, tui::count(tui::textWidth(labels.back())));
+    labels.reserve(static_cast<std::size_t>(cells.labels.divisions) + 1);
+    for (int k = 0; k <= cells.labels.divisions; ++k) {
+        labels.push_back(chartLabel(cells.labels, k));
+        if (k > 0 || l.baseLine) l.labelColumns = std::max(l.labelColumns, tui::count(tui::textWidth(labels.back())));
     }
     if (l.labelColumns + 1 > width / 2) l.labelColumns = 0; // no room for them
     l.columns = width - l.labelColumns - 1;
     if (l.columns < 1) return;
-    drawAxis(dl, l, axis, labels, stride);
+    drawAxis(dl, l, cells, labels);
 
     // The hovered value: the finite one nearest to the middle of the cell column under the mouse.
     const int n = static_cast<int>(values.size());

@@ -192,17 +192,21 @@ Lines are braille characters: each cell is a grid of 2 x 4 dots (`⠁` to `⣿`)
 
 ```
 Sine
-   1┤  ⡔⠉⠙⢄
- 0.5┤⢀⠎    ⢣
-   0┤⠜      ⢱      ⡠
--0.5┤        ⢱    ⡠⠃
-  -1┤         ⠑⣄⣀⠜
-    └───────────────
+  │
+ 1┤ ⢀⠤⠊⠉⠑⢄
+  │⢀⠇     ⠱⡀
+ 0┤⠁       ⠘⢄     ⢠⠊
+  │         ⠈⠢⣀⣀⣀⠤⠊
+-1└─────────────────
 ```
 
-- A [Plot](elements.md#plot) (`FEATURES charts`) is drawn in characters: the y axis at its left (`┤` at each label:
-  every grid line's that gets a row of its own, or every second, ... from the minimum to the maximum), the line in
-  dots, `└───` under it. Its size is whole cells: 40 columns, 10 rows unless set. The area under the line (`fill`) is
+- A [Plot](elements.md#plot) (`FEATURES charts`) is drawn in characters: the y axis at its left, its minimum the
+  `└───` base line under the plot, each row worth an equal part of the range. A row's value is its top edge's: a line's
+  dots for that value are the row's top ones, and a bar that reaches it fills the row. The labels are evenly spaced,
+  always: a `┤` and the row's value every 2 rows or more from the base line up (at most 6 labels). An automatic range is
+  widened so they come out round (the stride and a step of 1, 2, 2.5 or 5 x 10^n that span the data in the least
+  range: 0 to 8 over 8 rows labels 0, 2, 4, 6, 8; over 7 rows the range goes to 8.75 and the labels are 0, 2.5, 5,
+  7.5); a fixed `min`/`max` is kept, labelled every few rows where the step is round, else at its ends. Its size is whole cells: 40 columns, 10 rows unless set. The area under the line (`fill`) is
   the cells entirely under it, tinted in the series' color (`charts.areaOpacity`), with no fade. Bars are whole columns
   of `█`, their ends in eighths of a cell (`▁▂▃▄▅▆▇`); a bar that hangs from its base line (a negative one) ends in a
   cell of its color with the eighths it leaves in the background's. The base line is on a cell's edge. The hover

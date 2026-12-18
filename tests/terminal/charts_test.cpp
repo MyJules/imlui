@@ -166,35 +166,36 @@ TEST_F(TerminalLines, ACanvasTextWinsOverItsDots) {
 
 // ---------------------------------------------------------------- Plot
 
-// The y axis at the left: every grid line's label that gets a row of its own (here every second one), a `┤` at each;
-// the line's points on dots, from the left edge to the right one.
+// The y axis at the left: the minimum on the base line, a label every second row up from it, a `┤` at each; the
+// line's points on dots, from the left edge to the right one, a labelled value on its row's top dots (2 here).
 TEST_F(TerminalLines, ARampIsALineOfDots) {
     EXPECT_EQ(show(R"(Plot { values = { 0, 1, 2, 3, 4 }, width = 80, height = 80 })"), "4┤      ⡠⠊\n"
                                                                                        " │    ⢀⠎\n"
-                                                                                       "2┤  ⡠⠒⠁\n"
-                                                                                       "0┤⡠⠊\n"
-                                                                                       " └────────\n");
+                                                                                       "2┤  ⢀⠔⠁\n"
+                                                                                       " │⡠⠒⠁\n"
+                                                                                       "0└────────\n");
 }
 
 TEST_F(TerminalLines, ATitledSine) {
     EXPECT_EQ(show(R"(Plot { title = "Sine", width = 160, height = 112,
                            values = (function() local t = {} for i = 0, 40 do t[#t + 1] = math.sin(i / 40 * 2 * math.pi) end return t end)() })"),
               "Sine\n"
-              "   1┤  ⡔⠉⠙⢄\n"
-              " 0.5┤⢀⠎    ⢣\n"
-              "   0┤⠜      ⢱      ⡠\n"
-              "-0.5┤        ⢱    ⡠⠃\n"
-              "  -1┤         ⠑⣄⣀⠜\n"
-              "    └───────────────\n");
+              "  │\n"
+              " 1┤ ⢀⠤⠊⠉⠑⢄\n"
+              "  │⢀⠇     ⠱⡀\n"
+              " 0┤⠁       ⠘⢄     ⢠⠊\n"
+              "  │         ⠈⠢⣀⣀⣀⠤⠊\n"
+              "-1└─────────────────\n");
 }
 
-// A fixed range: a line at its minimum is the plot's bottom row of dots, at its maximum the top row.
+// A fixed range: a line at its maximum is the plot's top row of dots, at its minimum (the base line's value) the bottom
+// row, just above the base line.
 TEST_F(TerminalLines, FlatLinesAtTheMinimumAndTheMaximum) {
     EXPECT_EQ(show(R"(Row { Plot { min = 0, max = 1, values = { 0, 0, 0 }, width = 80, height = 48 },
                            Plot { min = 0, max = 1, values = { 1, 1, 1 }, width = 80, height = 48 } })"),
               "1┤          1┤⠉⠉⠉⠉⠉⠉⠉⠉\n"
-              "0┤⣀⣀⣀⣀⣀⣀⣀⣀  0┤\n"
-              " └────────   └────────\n");
+              " │⣀⣀⣀⣀⣀⣀⣀⣀   │\n"
+              "0└────────  0└────────\n");
 }
 
 // A lone value is a dot in the middle; no value, the axis alone.
@@ -202,19 +203,31 @@ TEST_F(TerminalLines, ASinglePointAndAnEmptySeries) {
     EXPECT_EQ(show(R"(Row { Plot { values = { 5 }, width = 80, height = 48 },
                            Plot { values = { }, width = 80, height = 48 } })"),
               "6┤          1┤\n"
-              "5┤   ⢀      0┤\n"
-              " └────────   └────────\n");
+              " │   ⢀       │\n"
+              "5└────────  0└────────\n");
 }
 
 // A value that isn't finite is a gap in the line; the range is the finite values'.
 TEST_F(TerminalLines, GapsInTheLine) {
     EXPECT_EQ(
         show(R"(Plot { values = { 1, 2, math.huge, 4, 3, -math.huge, 1 }, width = 160, height = 80, fill = false })"),
-        "4┤         ⠑⢄\n"
-        "3┤           ⠑\n"
-        "2┤  ⢀⠄\n"
-        "1┤⡠⠊⠁              ⢀\n"
-        " └──────────────────\n");
+        "4┤         ⠑⠤⡀\n"
+        " │           ⠈\n"
+        "2┤⢀⡠⠒⠁\n"
+        " │⠁                ⠈\n"
+        "0└──────────────────\n");
+}
+
+// A Lua `0/0` (NaN) is a gap too, as an infinity is: not a dip to 0.
+TEST_F(TerminalLines, NaNFromLuaIsAGap) {
+    const std::string nan = show(R"(Plot { values = { 1, 2, 0/0, 4 }, width = 160, height = 80, fill = false })");
+    EXPECT_EQ(nan, show(R"(Plot { values = { 1, 2, math.huge, 4 }, width = 160, height = 80, fill = false })"));
+    EXPECT_NE(nan, show(R"(Plot { values = { 1, 2, 0, 4 }, width = 160, height = 80, fill = false })"));
+    EXPECT_EQ(nan, "4┤                 ⠈\n"
+                   " │\n"
+                   "2┤ ⣀⡠⠤⠒⠊⠁\n"
+                   " │⠉\n"
+                   "0└──────────────────\n");
 }
 
 // The area under the line: the cells entirely under it, tinted; the others as they were.
@@ -234,16 +247,16 @@ TEST_F(TerminalLines, BarsInEighths) {
     EXPECT_EQ(
         show(
             R"(Plot { kind = "bars", min = 0, max = 8, values = { 1, 2, 3, 4, 5, 6, 7, 8 }, width = 80, height = 32 })"),
-        "0┤▁▂▃▄▅▆▇█\n"
-        " └────────\n");
+        "8┤▁▂▃▄▅▆▇█\n"
+        "0└────────\n");
 }
 
 // A bar that hangs from the base line ends in a cell of its color, with the eighths it leaves in the background's.
 TEST_F(TerminalLines, NegativeBarsHangFromTheBaseLine) {
     EXPECT_EQ(show(R"(Plot { kind = "bars", min = -4, max = 4, values = { -4, -2, 2, 4 }, width = 80, height = 48 })"),
               " 4┤    ▄ █\n"
-              "-4┤█ ▄\n"
-              "  └───────\n");
+              "  │█ ▄\n"
+              "-4└───────\n");
     const Rgb primary = role(&imlui::Scheme::primary);
     EXPECT_EQ(at(5, 1).bg, primary);
     EXPECT_EQ(at(5, 1).fg, role(&imlui::Scheme::surface));
@@ -255,15 +268,15 @@ TEST_F(TerminalLines, TheHoverReadoutSnapsToACellColumn) {
     terminal::play(app, "move:6,2"); // the plot's fifth column: the third value, 2
     EXPECT_EQ(rows(), "4┤      ⡠⠊\n"
                       " │    2⠎\n"
-                      "2┤  ⡠⠒⠁\n"
-                      "0┤⡠⠊\n"
-                      " └────────\n");
+                      "2┤  ⢀⠔⠁\n"
+                      " │⡠⠒⠁\n"
+                      "0└────────\n");
     terminal::play(app, "move:7,2"); // the sixth: the fourth value, 3
     EXPECT_EQ(rows(), "4┤     3⡠⠊\n"
                       " │    ⢀⠎\n"
-                      "2┤  ⡠⠒⠁\n"
-                      "0┤⡠⠊\n"
-                      " └────────\n");
+                      "2┤  ⢀⠔⠁\n"
+                      " │⡠⠒⠁\n"
+                      "0└────────\n");
 }
 
 // Bars: the hovered one in the hover color, its value above it.
@@ -273,8 +286,8 @@ TEST_F(TerminalLines, AHoveredBar) {
     EXPECT_EQ(rows(), "4┤       █\n"
                       " │   2 █ █\n"
                       "2┤   █ █ █\n"
-                      "0┤ █ █ █ █\n"
-                      " └────────\n");
+                      " │ █ █ █ █\n"
+                      "0└────────\n");
     const Rgb primary = role(&imlui::Scheme::primary);
     EXPECT_NE(at(5, 2).fg, primary); // the hovered bar
     EXPECT_EQ(at(7, 2).fg, primary);
@@ -285,8 +298,92 @@ TEST_F(TerminalLines, ManyPointsAreDrawnByColumn) {
     EXPECT_EQ(show(R"(Plot { width = 80, height = 48, fill = false,
                            values = (function() local t = {} for i = 1, 5000 do t[i] = i % 2 end return t end)() })"),
               "1┤⣿⣿⣿⣿⣿⣿⣿⣿\n"
-              "0┤⣿⣿⣿⣿⣿⣿⣿⣿\n"
-              " └────────\n");
+              " │⣿⣿⣿⣿⣿⣿⣿⣿\n"
+              "0└────────\n");
+}
+
+// The labels of a chart's text: their rows (from the top) and texts, from the base line's (`└`) and each `┤`'s.
+struct AxisLabels {
+    std::vector<int> rows;
+    std::vector<std::string> texts;
+};
+AxisLabels labelsOf(const std::string& shown) {
+    AxisLabels out;
+    int row = 0;
+    for (const auto part : std::views::split(shown, '\n')) {
+        const std::string_view line{part};
+        for (const std::string_view mark : {"┤", "└"})
+            if (const std::size_t at = line.find(mark); at != std::string_view::npos) {
+                std::string_view label = line.substr(0, at);
+                while (label.starts_with(' '))
+                    label.remove_prefix(1);
+                if (mark == "┤" || !label.empty()) {
+                    out.rows.push_back(row);
+                    out.texts.emplace_back(label);
+                }
+            }
+        ++row;
+    }
+    return out;
+}
+
+// Evenly spaced labels, always: a stride of whole rows from the base line up, each the value at its row. An automatic
+// range is widened so they come out round; a fixed one is kept.
+TEST_F(TerminalLines, TheLabelsAreEvenlySpaced) {
+    struct Case {
+        std::string_view plot;
+        std::vector<std::string> labels; // from the top
+    };
+    const Case cases[] = {
+        // 0..8 over 8 rows: every second row.
+        {R"(kind = "bars", values = { 8, 3 }, height = 144)", {"8", "6", "4", "2", "0"}},
+        // Over 7 rows: the range widened to 8.75, a label every second row.
+        {R"(kind = "bars", values = { 8, 3 }, height = 128)", {"7.5", "5", "2.5", "0"}},
+        {R"(values = { 0, 1 }, height = 80)", {"1", "0.5", "0"}},
+        // -2..4 over 8 rows: -2.5..4.17, every third row (the least range of round labels).
+        {R"(values = { -2, 4 }, height = 144)", {"2.5", "0", "-2.5"}},
+        {R"(values = { 0, 1000 }, height = 144)", {"1000", "750", "500", "250", "0"}},
+        // A fixed range kept as given: 0..1 over 7 rows has no round step, so its ends alone (the rows divided by 7).
+        {R"(min = 0, max = 1, values = { 0.5 }, height = 128)", {"1", "0"}},
+        // 0..10 over 6 rows: a step of 5, every third row.
+        {R"(min = 0, max = 10, values = { 3 }, height = 112)", {"10", "5", "0"}},
+        // A 2-row chart: its two ends.
+        {R"(values = { 0, 1 }, height = 48)", {"1", "0"}},
+        // Across 0 in 2 rows: no round step spans it from the base line to the top in one stride, so a label a row.
+        {R"(values = { -1, 1 }, height = 48)", {"1", "0", "-1"}},
+    };
+    for (const Case& c : cases) {
+        const std::string shown = show(std::format("Plot {{ width = 160, {} }}", c.plot));
+        const AxisLabels labels = labelsOf(shown);
+        EXPECT_EQ(labels.texts, c.labels) << c.plot << "\n" << shown;
+        ASSERT_GE(labels.rows.size(), 2u) << shown;
+        const int stride = labels.rows[1] - labels.rows[0];
+        EXPECT_GE(stride, 1);
+        for (std::size_t i = 1; i < labels.rows.size(); ++i)
+            EXPECT_EQ(labels.rows[i] - labels.rows[i - 1], stride) << c.plot << "\n" << shown;
+    }
+}
+
+// The value at a labelled row is where it is drawn: a flat line at a label's value is that row's top dots, and a bar
+// that reaches it fills the row and not the one above.
+TEST_F(TerminalLines, ALabelledValueIsDrawnOnItsRow) {
+    EXPECT_EQ(show(R"(Row { Plot { min = 0, max = 8, values = { 4, 4, 4, 4 }, width = 80, height = 144, fill = false },
+                            Plot { kind = "bars", min = 0, max = 8, values = { 6, 4 }, width = 80, height = 144 } })"),
+              "8┤          8┤\n"
+              " │           │\n"
+              "6┤          6┤ ██\n"
+              " │           │ ██\n"
+              "4┤⠉⠉⠉⠉⠉⠉⠉⠉  4┤ ██  ██\n"
+              " │           │ ██  ██\n"
+              "2┤          2┤ ██  ██\n"
+              " │           │ ██  ██\n"
+              "0└────────  0└────────\n");
+    // Auto range, 7 rows: 2.5 is the row of its label too.
+    const std::string shown = show(R"(Plot { values = { 0, 2.5, 2.5, 8 }, width = 160, height = 128, fill = false })");
+    const AxisLabels labels = labelsOf(shown);
+    ASSERT_EQ(labels.texts, (std::vector<std::string>{"7.5", "5", "2.5", "0"})) << shown;
+    const std::string row = rows(labels.rows[2], 1);
+    EXPECT_NE(row.find("⠉⠉"), std::string::npos) << shown; // the flat part at 2.5, the row's top dots
 }
 
 // The terminal skin in a window (not in cells): its chart look draws its base skin's chart (Material's, whose lines the
@@ -306,9 +403,9 @@ TEST_F(TerminalLines, AnotherSkinsChartInCellsIsTheTerminals) {
     app.run(R"(theme { design = "material" })");
     EXPECT_EQ(show(R"(Plot { values = { 0, 1, 2, 3, 4 }, width = 80, height = 80 })"), "4┤      ⡠⠊\n"
                                                                                        " │    ⢀⠎\n"
-                                                                                       "2┤  ⡠⠒⠁\n"
-                                                                                       "0┤⡠⠊\n"
-                                                                                       " └────────\n");
+                                                                                       "2┤  ⢀⠔⠁\n"
+                                                                                       " │⡠⠒⠁\n"
+                                                                                       "0└────────\n");
     EXPECT_EQ(at(2, 3).fg, role(&imlui::Scheme::primary));
     EXPECT_NE(at(2, 3).fg, (Rgb{0x7A, 0xA2, 0xF7})); // Material's primary, not the terminal's
 }
