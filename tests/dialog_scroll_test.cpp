@@ -11,6 +11,8 @@ import imlui.controls;
 import imlui.lua.errors;
 import imlui.input.pointer_input;
 import imlui.runtime.clock;
+import imlui.runtime.frame_request;
+import imlui.runtime.layout_cache;
 import imlui.runtime.touch_scroll;
 import imlui.theme.theme;
 import imlui.types.element;
@@ -146,6 +148,17 @@ TEST_P(DialogScrollTest, TallContentScrollsByTouchBetweenTitleAndActions) {
     EXPECT_EQ(spot("act").min().y, act.y);
     EXPECT_EQ(content->Pos.y, regionPos.y); // the title above it hasn't moved either
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The layout settles: once the content scrolls, a frame places everything by the sizes it has (no stale layout, which
+// would ask for the next frame, and after a few in a row log that a size keeps changing).
+TEST_P(DialogScrollTest, TallContentSettles) {
+    run(std::string{tall});
+    frames(30);
+    const std::uint64_t stale = layout::staleCount();
+    frames(3);
+    EXPECT_EQ(layout::staleCount(), stale);
+    EXPECT_FALSE(frameRequested());
 }
 
 // A finger pulling the content down at its top overscrolls it (the skin's stretch or bounce), and it springs back.

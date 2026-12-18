@@ -350,6 +350,25 @@ doesn't depend on `Engine`.
     one along with `import std`.
 - **clice** (a C++ language server with modules support) is configured by `clice.toml` to use
   `build/clang-debug`'s compile commands. Its cache lives in `.clice/`, which is git-ignored.
+- **Lua in the editor.** Configuring imlui as the top-level project writes `.luarc.json` at the repo root and the
+  definitions into `.lua-definitions/` (both git-ignored), as an app gets them from `imlui_add_lua_definitions(...
+  ALL LUARC ...)` ([Editor support](extending.md#editor-support-lua-definitions)): `tests/CMakeLists.txt` calls it for
+  `imlui_editor_host` (`tests/editor_host/main.cpp`), a host that links every feature, backend and skin, as the
+  tests' scripts use them all, and copies the UI test files' `uitest.lua` there too. Every preset writes that one
+  folder, after its first build. So lua-language-server (VS Code's **Lua** extension, `sumneko.lua`) knows the DSL,
+  the elements and the `test`/`expect`/`t` of the UI test files with no setup; it asks once whether to trust the
+  plugin. Ignored: the build trees, `external/`, `.claude/`, the inputs broken on purpose (`tests/fuzz/corpus/`,
+  `tests/ui_app/failing/broken_test.lua`, `tests/lua_check/`, whose scripts `lua_check` expects diagnostics in), and
+  the source copies of what the definitions folder holds (`src/resources/definitions/`, `src/testing/definitions/`,
+  the features' `resources/definitions/`), which would declare everything twice. A name a test's own host registers
+  is written in a `---@meta` file next to its app (`tests/ui_app/definitions.lua`, `tests/terminal/picker/`,
+  `tests/terminal/watch/`, `tests/bench/`), never embedded. What is left (65 diagnostics in December 2026, with
+  lua-language-server 3.19.2: `lua-language-server --check=. --checklevel=Information --trust_all_plugins=true` at the
+  root): the names the UI test runner and the smoke host set from C++ (`__uitest_watch`, `UiTestOverlay`,
+  `__uitest_host`, `Probe`, the `ui.__*` fields the runner reads), 18 lowercase globals (the sample apps' state, on
+  purpose; Information level), and type nits in the library's and the runner's own scripts (`need-check-nil`,
+  `cast-local-type` in `uitest/clock.lua`, a `param-type-mismatch` in the picker's `app_test.lua`). An app's copy of
+  imlui (`vendor/imlui`) writes none of this, and `lua_check` is unchanged.
 - **Lua definitions check.** The `lua_check` target runs lua-language-server's own diagnostics
   (`lua-language-server --check`, Warning level and above) on the Lua definitions and fails on any problem:
 

@@ -415,12 +415,18 @@ Design design() {
     Design d;
     d.label = "Fluent";
     d.both.seed = toHex(webBrandKey);
-    // The success and warning roles are Fluent's status colors (green, orange; the same whatever the brand): the
-    // foreground1 a status text and icon take, with a neutral text on it, and the background1 tint a message bar has.
+    // The error, success and warning roles are Fluent's status colors (danger's cranberry, green, orange; the same
+    // whatever the brand): the foreground1 a status text and icon take, with a neutral text on it, and the background1
+    // tint a message bar has. High contrast has its own scheme (the OS's colors), which these don't reach. Dark
+    // onError is danger's background1 (#3B0509): the neutral text (#242424) is 4.44:1 on its foreground1 (#DC626D).
     for (const bool dark : {false, true}) {
         const Colors c = colorsFor(webBrandKey, dark);
         const std::string on = toHex(dark ? c.neutralForegroundInverted : c.neutralForegroundOnBrand);
         (dark ? d.dark : d.light).roles = {
+            {"error", toHex(c.statusDanger.foreground1)},
+            {"onError", dark ? toHex(c.statusDanger.background1) : on},
+            {"errorContainer", toHex(c.statusDanger.background1)},
+            {"onErrorContainer", toHex(c.statusDanger.foreground1)},
             {"success", toHex(c.statusSuccess.foreground1)},
             {"onSuccess", on},
             {"successContainer", toHex(c.statusSuccess.background1)},

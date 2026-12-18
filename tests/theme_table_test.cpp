@@ -592,26 +592,36 @@ TEST_F(ThemeTableTest, StatusRolesInEveryDesign) {
                 const Scheme& s = t.scheme;
                 const float wanted = contrast ? 7.0f : 4.5f;
                 for (const auto& [base, on] : {std::pair{s.success, s.onSuccess}, std::pair{s.successContainer, s.onSuccessContainer},
-                                               std::pair{s.warning, s.onWarning}, std::pair{s.warningContainer, s.onWarningContainer}})
+                                               std::pair{s.warning, s.onWarning}, std::pair{s.warningContainer, s.onWarningContainer},
+                                               std::pair{s.error, s.onError}, std::pair{s.errorContainer, s.onErrorContainer}})
                     EXPECT_GE(contrastRatio(base, on), wanted) << at << ": " << toHex(on) << " on " << toHex(base);
                 EXPECT_GE(contrastRatio(s.success, s.surface), contrast ? 7.0f : 3.0f) << at;
                 EXPECT_GE(contrastRatio(s.warning, s.surface), contrast ? 7.0f : 3.0f) << at;
+                EXPECT_GE(contrastRatio(s.error, s.surface), contrast ? 7.0f : 3.0f) << at;
                 EXPECT_GT(s.success.g, s.success.r) << at << ": " << toHex(s.success);
                 EXPECT_GT(s.warning.r, s.warning.b) << at << ": " << toHex(s.warning);
             }
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// Fluent's are its status colors (green and orange shared colors, alias/*ColorPalette.ts): foreground1 the color,
-// background1 the container.
+// Fluent's are its status colors (cranberry, green and orange shared colors, alias/*ColorPalette.ts): foreground1 the
+// color, background1 the container; error's too, which were Material's generated red.
 TEST_F(ThemeTableTest, FluentStatusRolesAreItsStatusColors) {
     const Theme light = parse("return { design = 'fluent', dark = false }");
+    EXPECT_EQ(toHex(light.scheme.error), "#B10E1C");
+    EXPECT_EQ(toHex(light.scheme.onError), "#FFFFFF");
+    EXPECT_EQ(toHex(light.scheme.errorContainer), "#FDF3F4");
+    EXPECT_EQ(toHex(light.scheme.onErrorContainer), "#B10E1C");
     EXPECT_EQ(toHex(light.scheme.success), "#0E700E");
     EXPECT_EQ(toHex(light.scheme.onSuccess), "#FFFFFF");
     EXPECT_EQ(toHex(light.scheme.successContainer), "#F1FAF1");
     EXPECT_EQ(toHex(light.scheme.warning), "#BC4B09");
     EXPECT_EQ(toHex(light.scheme.warningContainer), "#FFF9F5");
     const Theme dark = parse("return { design = 'fluent', dark = true }");
+    EXPECT_EQ(toHex(dark.scheme.error), "#DC626D");
+    EXPECT_EQ(toHex(dark.scheme.onError), "#3B0509"); // the neutral text (#242424) is 4.44:1 on it
+    EXPECT_EQ(toHex(dark.scheme.errorContainer), "#3B0509");
+    EXPECT_EQ(toHex(dark.scheme.onErrorContainer), "#DC626D");
     EXPECT_EQ(toHex(dark.scheme.success), "#54B054");
     EXPECT_EQ(toHex(dark.scheme.onSuccess), "#242424");
     EXPECT_EQ(toHex(dark.scheme.successContainer), "#052505");
@@ -620,6 +630,7 @@ TEST_F(ThemeTableTest, FluentStatusRolesAreItsStatusColors) {
     // Material's are generated.
     const Theme material = parse("return { design = 'material', seed = '#006A6A', dark = true }");
     EXPECT_EQ(material.scheme.success, generateScheme(*parseHex("#006A6A"), true).success);
+    EXPECT_EQ(material.scheme.error, generateScheme(*parseHex("#006A6A"), true).error);
     EXPECT_TRUE(luaui::errors().empty());
 }
 

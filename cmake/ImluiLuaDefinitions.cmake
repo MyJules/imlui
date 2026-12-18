@@ -55,9 +55,13 @@ function(_imlui_write_luarc dir output ignores)
     _imlui_luarc_path(plugin ${dir} ${output}/plugin.lua)
     set(ignored "")
     # The build tree and a copy of imlui, when they are inside <dir>, then the IGNORE folders.
+    # imlui itself is <dir> when its own repo writes the file: not ignored, it is the workspace (NORMAL_PATH leaves
+    # imlui_root a trailing slash, so it is compared without one).
     foreach(candidate IN ITEMS ${CMAKE_BINARY_DIR} ${imlui_root})
         cmake_path(IS_PREFIX dir ${candidate} NORMALIZE inside)
-        if(inside AND NOT candidate STREQUAL dir)
+        string(REGEX REPLACE "/$" "" bare_candidate "${candidate}")
+        string(REGEX REPLACE "/$" "" bare_dir "${dir}")
+        if(inside AND NOT bare_candidate STREQUAL bare_dir)
             _imlui_luarc_path(entry ${dir} ${candidate})
             list(APPEND ignored ${entry})
         endif()
