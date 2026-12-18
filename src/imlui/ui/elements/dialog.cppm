@@ -16,10 +16,11 @@
 // it doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
 // frame on in a child window between them, as tall as the room they leave; it goes back once its content fits again.
 // The child window spans the dialog's whole width (the content keeps its padding inside it), so the scrollbar or the
-// overlay thumb is at the dialog's edge, and the dialog is still as wide as the content. Its items keep the IDs they
-// had in the dialog's window (the child pushes the dialog window's ID scope), so a field being edited goes on when the
-// content starts to scroll (the keyboard came up and took the room). It scrolls as a ScrollView does
-// (imlui.ui.scroll_region: a touch drag, a fling, the overscroll the skin draws, the wheel), shows the app's
+// overlay thumb is at the dialog's edge, and the dialog is still as wide as the content. A skin that draws a border at
+// the edges keeps the region inside it (DialogActionsChrome::border: the terminal's box keeps its right side). Its
+// items keep the IDs they had in the dialog's window (the child pushes the dialog window's ID scope), so a field being
+// edited goes on when the content starts to scroll (the keyboard came up and took the room). It scrolls as a ScrollView
+// does (imlui.ui.scroll_region: a touch drag, a fling, the overscroll the skin draws, the wheel), shows the app's
 // `scrollbars` (the ApplicationWindow's: bars, or an overlay thumb on a phone), and the skin's dividers
 // (Skin::DialogActionsChrome: Material's outlineVariant lines, none in Fluent) between the content and the title
 // while it is scrolled down, and the actions while there is more below.
@@ -304,6 +305,9 @@ void Dialog::render(Frame& frame) {
 float Dialog::renderScrolling(Frame& frame, float left, float height) {
     ImGuiWindow* dialog = ImGui::GetCurrentWindow();
     const float pad = dialog->WindowPadding.x;
+    const Skin::DialogActionsChrome chrome = skin().dialogActionsChrome();
+    // Inside a border the skin draws at the dialog's edges (the terminal's box), the rest of the padding inside it.
+    const float border = std::clamp(chrome.border, 0.0f, pad);
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const ImVec2 reachedBefore = dialog->DC.CursorMaxPos;
     // As wide as the content was (a gutter more for ImGui's scrollbar), at least the dialog's fill width (the minimum,
@@ -324,11 +328,13 @@ float Dialog::renderScrolling(Frame& frame, float left, float height) {
     } else if (track) {
         scroll_region::applyTouch(view, m_contentWindow, m_contentScroll);
     }
-    // Across the dialog's whole width, its padding inside: the scrollbar (or the overlay thumb) is at its edge.
-    ImGui::SetCursorScreenPos({left - pad, top.y});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, 0.0f});
+    // Across the dialog's whole width (inside the skin's border), its padding inside: the scrollbar (or the overlay
+    // thumb) is at its edge.
+    const float inner = pad - border;
+    ImGui::SetCursorScreenPos({left - inner, top.y});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {inner, 0.0f});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
-    const bool visible = ImGui::BeginChild("##content", {width + 2.0f * pad, height},
+    const bool visible = ImGui::BeginChild("##content", {width + 2.0f * inner, height},
                                            ImGuiChildFlags_AlwaysUseWindowPadding, scrollbarFlags(std::nullopt));
     windows::note();
     ImGui::PopStyleColor();
@@ -372,9 +378,9 @@ float Dialog::renderScrolling(Frame& frame, float left, float height) {
     dialog->DC.CursorMaxPos.x = std::max(reachedBefore.x, left + width);
 
     // The skin's dividers: under the title while scrolled down, over the actions while there is more below.
-    if (const Skin::DialogActionsChrome chrome = skin().dialogActionsChrome(); chrome.dividerSize > 0.0f) {
+    if (chrome.dividerSize > 0.0f) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float x0 = left - pad, x1 = left + width + pad, t = chrome.dividerSize;
+        const float x0 = left - inner, x1 = left + width + inner, t = chrome.dividerSize;
         const ImU32 color = widgets::col(chrome.divider);
         if (scrollY >= 1.0f) dl->AddRectFilled({x0, top.y}, {x1, top.y + t}, color);
         if (scrollY <= scrollMaxY - 1.0f) dl->AddRectFilled({x0, top.y + height - t}, {x1, top.y + height}, color);

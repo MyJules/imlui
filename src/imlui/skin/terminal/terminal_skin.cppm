@@ -1072,7 +1072,10 @@ TerminalSkin::SnackbarTiming TerminalSkin::snackbarTiming() const {
 }
 
 TerminalSkin::DialogActionsChrome TerminalSkin::dialogActionsChrome() const {
-    return {.gap = tui::cellH, .spacing = tui::cols(2), .divider = tui::none, .dividerSize = 0.0f};
+    // Content that scrolls has its scrollbar in the column inside the box's right border, as a ScrollView's is at its
+    // edge.
+    return {
+        .gap = tui::cellH, .spacing = tui::cols(2), .divider = tui::none, .dividerSize = 0.0f, .border = tui::cellW};
 }
 
 TerminalSkin::TitleBarChrome TerminalSkin::titleBarChrome() const {

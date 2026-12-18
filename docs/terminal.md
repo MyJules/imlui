@@ -209,6 +209,8 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
+- A scrollbar is ImGui's, one column at the right edge of what scrolls. A Dialog's box keeps its four sides: content
+  that scrolls has its scrollbar in the column inside the right border (`Skin::DialogActionsChrome::border`).
 
 The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
 `imlui_both_demo`) with its UI tests, an app that asks for files (`imlui_picker_demo`, `picker/`) with the file picker's UI tests, a page of
