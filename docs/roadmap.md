@@ -21,9 +21,9 @@ job), and the [soak tests](development.md#soak-tests) of the example apps. Left:
   private bytes creep by 2 to 5 MB an hour outside the heaps, which SDL_GPU's don't. *Decided*: `renderer = "auto"` is
   Direct3D 12 on Windows ([Architecture](architecture.md#renderers), with the start-up costs measured). Left: the
   same measurements on AMD and Intel drivers.
-- **Other platforms.** The leak suite passes on Linux (WSL2) with the headless tests
-  ([Building on Linux](development.md#building-on-linux)). Left: running it under the sanitizers there
-  (LeakSanitizer, which Windows doesn't have), and on macOS.
+- **Other platforms.** On Linux the leak suite, in long mode too, and every headless test under AddressSanitizer +
+  UBSan + LeakSanitizer (which Windows doesn't have) pass, and [CI](development.md#continuous-integration) runs them on
+  every change ([Building on Linux](development.md#building-on-linux)). Left: macOS.
 
 ## Fluent 2 (cross-platform)
 
@@ -102,9 +102,11 @@ Follow-ups not scheduled yet:
   ([code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)); by the repro, an
   installed package's consumer still runs the private initializers again (a second `diag::registerCache` entry per
   importing file, reading that file's own empty copies; not checked in the package consumer yet).
-- CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows only. Linux
-  (clang with libc++ or libstdc++'s `std` module) and macOS jobs come with the leak suite on those platforms
-  ([Memory reliability](#memory-reliability)).
+- CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows and on Linux
+  (clang with libc++, the leak suite and LeakSanitizer included). Left: a macOS job, with the leak suite there
+  ([Memory reliability](#memory-reliability)); on Linux, the window tests made blocking once they have passed on the
+  runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device under Xvfb), a Linux size
+  budget, and libstdc++'s `std` module.
 - **Permissions on the other platforms.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
   ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: macOS (TCC:
   `AVCaptureDevice` and the like for the status and the dialog, the `NS...UsageDescription` reasons in the app's

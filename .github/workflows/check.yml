@@ -1,6 +1,6 @@
-# The pre-merge check (tools/check.ps1) on a GitHub-hosted Windows runner: build, headless tests, the leak suite in
-# long mode, AddressSanitizer + UBSan, lua-language-server on the definitions and clang-tidy. See
-# docs/development.md#continuous-integration.
+# The pre-merge check (tools/check.ps1) on GitHub-hosted runners, Windows and Linux, as two jobs: build, headless
+# tests, the leak suite in long mode, AddressSanitizer + UBSan (+ LeakSanitizer on Linux), lua-language-server on the
+# definitions, and clang-tidy (Windows). See docs/development.md#continuous-integration.
 name: check
 
 on:
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  # The toolchain imlui is developed with; bump together with docs/getting-started.md#prerequisites.
+  # The toolchain imlui is developed with, for both jobs; bump together with docs/getting-started.md#prerequisites.
   LLVM_VERSION: 22.1.7
   CMAKE_VERSION: 4.5.1
   NINJA_VERSION: 1.13.2
@@ -86,5 +86,90 @@ jobs:
             build/check/*.log
             build/clang-debug/Testing/Temporary/LastTest.log
             build/clang-asan/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  check-linux:
+    # Ubuntu 24.04, named rather than ubuntu-latest so a new image (other package names, another glibc) arrives as a
+    # change to this file. The pinned LLVM archive brings the compiler and libc++ with its std module, so the image
+    # only gives the system's dev packages; 24.04 is the newest image that is generally available.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      # SDL's windowed build: X11 and Wayland (both drivers, as a desktop distribution's SDL has them), OpenGL / EGL /
+      # GLES, KMSDRM (libdrm, libgbm), and D-Bus for the file dialogs' desktop portal. Audio needs none: SDL's audio is
+      # off and miniaudio loads the system's libraries at run time. dbus-run-session with Python's dbus and gi modules
+      # let the linux_notifications test run (tests/CMakeLists.txt; without them it isn't added). The LLVM archive
+      # (12 GB unpacked) and two debug builds (about 8 GB each) don't fit in what the image leaves free, so its biggest
+      # preinstalled SDKs, which imlui doesn't use, are removed first.
+      - name: Install the system packages
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+            libgl-dev libegl-dev libgles-dev libdrm-dev libgbm-dev libdbus-1-dev \
+            dbus-daemon python3-dbus python3-gi \
+            xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+          df -h /
+
+      - name: Install the toolchain
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/imlui-tools"
+          mkdir -p "$tools/ninja" "$tools/luals"
+          cd "$tools"
+          curl -fsSL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
+          # Without flang, MLIR and LLDB: 4 of its 12 GB, nothing imlui runs.
+          tar -xf llvm.tar.xz --exclude='*/bin/flang*' --exclude='*/bin/mlir-*' --exclude='*/bin/lldb*' \
+            --exclude='*/lib/libFortran*' --exclude='*/lib/libMLIR*' --exclude='*/lib/liblldb*'
+          curl -fsSL -o cmake.tar.gz "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz"
+          tar -xzf cmake.tar.gz
+          curl -fsSL -o ninja.zip "https://github.com/ninja-build/ninja/releases/download/v$NINJA_VERSION/ninja-linux.zip"
+          unzip -q ninja.zip -d ninja
+          curl -fsSL -o luals.tar.gz "https://github.com/LuaLS/lua-language-server/releases/download/$LUALS_VERSION/lua-language-server-$LUALS_VERSION-linux-x64.tar.gz"
+          tar -xzf luals.tar.gz -C luals
+          rm llvm.tar.xz cmake.tar.gz ninja.zip luals.tar.gz
+          # Ahead of the image's clang, cmake and ninja on PATH, from the next step on.
+          {
+            echo "$tools/LLVM-$LLVM_VERSION-Linux-X64/bin"
+            echo "$tools/cmake-$CMAKE_VERSION-linux-x86_64/bin"
+            echo "$tools/ninja"
+            echo "$tools/luals/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: tools/check.ps1
+        shell: pwsh
+        run: |
+          clang++ --version
+          cmake --version
+          ninja --version
+          lua-language-server --version
+          # The size stage, -Release and -Tidy are Windows-only (the check skips them here with the reason).
+          pwsh tools/check.ps1
+
+      # The window tests (label gl) under Xvfb with Mesa's llvmpipe, on the check's Debug build: not blocking yet, as
+      # they have never run on this image. Left out, as they don't pass under llvmpipe
+      # (docs/development.md#building-on-linux): the SDL_GPU ones (SDL_GPU finds no Vulkan device there) and
+      # ui_tests.watch_failing (no vsync: its waits give up after 200 frames before their time runs out). The package
+      # tests aren't run, as in the check.
+      - name: Window tests under Xvfb (not blocking)
+        continue-on-error: true
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" ctest --preset clang-linux-debug -L gl -LE package -j 2 \
+            -E '^(smoke\.(gpu|vulkan|no_title_bar\.gpu|lifecycle\.gpu|device_lost\.gpu|device_gone)|GpuTextureUploadsTest\.ATextureTheDeviceCantMakeFailsTheBatch|ui_tests\.watch_failing)$'
+
+      - name: Upload the stage logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs-linux
+          path: |
+            build/check/*.log
+            build/clang-linux-debug/Testing/Temporary/LastTest.log
+            build/clang-linux-asan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
           retention-days: 14
