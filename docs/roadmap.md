@@ -83,8 +83,8 @@ Follow-ups not scheduled yet:
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
   focused one's counts); the Fluent font may lack the Mac's modifier glyphs (⌘⌥⇧⌃) that `KeyHints` draws there.
-- [The terminal](terminal.md#what-doesnt-show): images (half blocks), a Plot's and a Canvas's lines (braille characters),
-  a slider's value label, and the UI tests' `--watch` in it.
+- [The terminal](terminal.md#what-doesnt-show): images (half blocks), a slider's value label, and the UI tests'
+  `--watch` in it. A Plot's and a Canvas's lines are done ([braille dots](terminal.md#charts-and-canvas-lines)).
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream (the reduced repro and the text are in `tools/repro/clang-tidy-identifier-naming/`), and re-check with

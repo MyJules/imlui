@@ -2896,10 +2896,11 @@ tokens, so a skin written from scratch still draws the feature in its own style.
 | the neutral look | in the feature (`charts::NeutralChartLook`), the fallback `lookOf<L>(feature, neutral)` returns |
 
 The charts' modules: `imlui.features.charts.look` (`ChartOptions`, `ChartTokens` and their token specs, `chartSize`,
-`ChartLook`), `.draw` (`drawChart` with a `ChartPalette`: a look's colors, line width, bar radius and readout;
-`chartAxis`, `chartLabel`), `.neutral` (`NeutralChartLook`, `chartLook()`: the active skin's look), `.plot` (the
-`Plot` element), `.looks.material` (`MaterialChartLook`) and `.looks.fluent` (`FluentChartLook`), `.linked` (the
-entry).
+`ChartLook`, `cellSkin`), `.draw` (`drawChart` with a `ChartPalette`: a look's colors, line width, bar radius and
+readout; `chartAxis`, `chartLabel`), `.neutral` (`NeutralChartLook`, `chartLook()`: the active skin's look,
+`chartLookFor(cells)`: in a terminal's cells the terminal skin's when the active one doesn't draw cells), `.plot` (the
+`Plot` element), `.looks.material` (`MaterialChartLook`), `.looks.fluent` (`FluentChartLook`) and `.looks.terminal`
+(`TerminalChartLook`: in cells, characters and braille dots; outside them its base's chart), `.linked` (the entry).
 
 The table's: `imlui.features.table.look` (`TableHeaderOptions`, `TableChrome`, `TableLook`: `chrome`, `headerCell`,
 `cell`, and a `TreeNode`'s line, `beginTree`/`endTree`), `.text` (`tableText`, the cell text the looks share: aligned, cut with an ellipsis, a sort arrow), `.neutral`
@@ -2982,7 +2983,9 @@ How the terminal's parts work together, a frame at a time:
 2. The app draws as always, with the `terminal` skin: every text style in the cell font (`ImFontLoader`: a glyph is one
    or two cells wide), everything laid out on cell edges, lines and marks as characters.
 3. `drawCells` reads ImGui's draw data into a `Grid`: a quad of the font's is a character, found by its place in the
-   atlas; any other triangle colors the cells whose centers it covers.
+   atlas; any other triangle colors the cells whose centers it covers. Strokes thinner than half a cell are left out:
+   lines that should show (a Canvas's strokes, a Plot's line) were made braille characters before, by the element
+   (`imlui.draw.dots`: `Frame::characters()` tells it), and reach the grid as text.
 4. `Screen::present` sends the escape sequences that turn what the terminal shows into the grid (`encodeFrame`: what
    changed only), in the colors the terminal has.
 
@@ -3214,7 +3217,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.design_table` | `registerLuaDesign` (a Lua design table → a `Design` on its base, registered with its skin alias), `isLuaDesign`, `luaDesignNames`, `saveLuaDesigns`/`clearLuaDesigns`/`restoreLuaDesigns` (the script's designs across a reload) |
 | `imlui.lua.theme_table` | `themeFromTable` (Lua table → `Theme`, starting from the design's values, then a reader per section; a section that isn't a table and a key that isn't a name are reported), the readers a design table shares (`readShape`, `readStyle`, `readTokens`, `readIcons`, `readFonts`, `readColorSpecs`, each reporting under a `where` prefix; `readTokens` takes the design's skin's tokens too), `pushScheme` (`Scheme` → `{ role = "#hex" }`), `pushTokenList` (`tokensOf(design)`) |
 | `imlui.lua.wall_clock` | `wallClock(state)` (`WallClock`): the local date and time by the script's `os.date` (a call compiled once per Lua state and kept in its registry: the pickers ask every frame), and when to look at it again |
-| `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint`, `endPaint` (resets the transform; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
+| `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint` (with a `DotGrid` in a terminal's cells: the strokes are dots), `endPaint` (resets the transform, writes out the dots; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.window_object` | `WindowObject`: `ui.window`, the app window's size, zoom and state for scripts (a singleton of imlui's own, [The `window` object](#the-window-object)), and `frameBegan()`, which signals what changed |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
@@ -3233,7 +3236,8 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 |---|---|
 | `imlui.draw.primitives` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop` (the cap center cached per font and size), `drawIcon`, `drawShadow`), `fitText` / `drawTextFit` (a line cut with the font's ellipsis), the shape helpers, all culled to the clip rect (`rectVisible`); `fadeVertices` (fades what was drawn since a vertex, explicit colors included: the snackbars' fade) |
 | `imlui.draw.gradient` | `Gradient` (linear or radial, `GradientStop`s mixed premultiplied; a radial one's `warp` makes it elliptical), `fillPolygon` (a concave polygon, a color or a gradient: `AddConcavePolyFilled` clockwise), `fillGradientRect`, `fillRadialGradient` (rings at the stops and where the mix would show), `shadeGradient` (colors the vertices just drawn and splits the triangles whose colors aren't linear enough); culled to the clip rect. The Canvas painter's gradients and fills |
-| `imlui.draw.curves` | `appendArc`, `appendQuadratic`, `appendCubic`: curves flattened in pixels within `curveTolerance` (Wang's formula for the Bézier curves) |
+| `imlui.draw.curves` | `appendArc`, `appendQuadratic`, `appendCubic`: curves flattened in pixels within `curveTolerance` or a tolerance given (Wang's formula for the Bézier curves) |
+| `imlui.draw.dots` | Lines in a terminal's cells: `DotGrid`, 2 x 4 braille dots a cell over the cells of a clip rect (`begin`), Bresenham lines (`line`, `polyline`, `moveTo`/`lineTo` in dots) clipped to it, without the doubled dot of a smooth joint, one color per cell (the last stroke's), cells kept for text (`keepText`, `keepTextOf`), written out as braille characters (`emit`); its memory kept between pictures. `brailleBit`, `brailleOf`. The Canvas painter's strokes and the charts' terminal look |
 
 ### Text (`src/imlui/text/`, namespace `imlui::text`)
 

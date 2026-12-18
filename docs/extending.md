@@ -2994,9 +2994,15 @@ the worked example (`src/imlui/features/charts/`):
 
 | File | Holds |
 |---|---|
-| `look.cppm` | the interface, `class ChartLook : public imlui::FeatureLook` (`chart`, `chartSize`, `drawOutset`, `tokenDefaults`, and `tokens()`: the resolved `ChartTokens`), the options and the token specs |
-| `neutral.cppm` | `NeutralChartLook`, the look of a skin that has none (drawn only through `skin()` and the shared tokens: its readout is the skin's tooltip, its colors scheme roles, its bar radius `controlRadius`), and `chartLook()`: `lookOf<ChartLook>("charts", neutralChartLook())` |
-| `looks/material.cppm`, `looks/fluent.cppm` | `MaterialChartLook`, `FluentChartLook`, each with a `LinkedLook` entry `{feature, skin, make}` |
+| `look.cppm` | the interface, `class ChartLook : public imlui::FeatureLook` (`chart`, `chartSize`, `drawOutset`, `tokenDefaults`, `drawsCells`, and `tokens()`: the resolved `ChartTokens`), the options and the token specs |
+| `neutral.cppm` | `NeutralChartLook`, the look of a skin that has none (drawn only through `skin()` and the shared tokens: its readout is the skin's tooltip, its colors scheme roles, its bar radius `controlRadius`), `chartLook()`: `lookOf<ChartLook>("charts", neutralChartLook())`, and `chartLookFor(cells)` |
+| `looks/material.cppm`, `looks/fluent.cppm`, `looks/terminal.cppm` | `MaterialChartLook`, `FluentChartLook`, `TerminalChartLook`, each with a `LinkedLook` entry `{feature, skin, make}` |
+
+A chart in a terminal's cells has `ChartOptions::cells` set (the Plot's `Frame::characters()`). A look that draws
+characters then says so (`drawsCells()`, false by default) and draws with `imlui.skin.terminal.tui` and braille dots
+(`imlui.draw.dots`); outside the cells it draws a window's chart (the terminal's draws its base skin's). A Plot in cells
+under a skin whose look doesn't draw cells draws with the terminal skin's look (`chartLookFor`), so a Material app shown
+in a terminal gets lines too.
 
 ```cmake
 # features/charts/CMakeLists.txt

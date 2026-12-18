@@ -169,6 +169,10 @@ Plot { title = "Temperature", values = function() return s.temps end, height = 2
 Plot { kind = "bars", values = { 12, 30, 18 }, min = 0 }
 ```
 
+In a terminal a Plot is characters: the line in braille dots, bars in eighths of a cell, under any skin when the
+program links the `terminal` skin (its chart look, `looks/terminal.cppm`, linked with both;
+[Charts and canvas lines](terminal.md#charts-and-canvas-lines)). A terminal program without `charts` has none of it.
+
 `FEATURES charts`. Reference: [Plot](elements.md#plot).
 
 ## audio

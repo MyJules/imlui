@@ -2764,6 +2764,8 @@ A line or bar chart with a grid, a gradient area and a hover readout. Part of th
 `Plot` raises "the charts feature isn't linked". Each skin draws it with its chart look (Material's, Fluent's, or
 the neutral one for a skin without; [Feature looks](extending.md#feature-looks)), whose tokens are
 `charts.lineWidth`, `charts.areaOpacity` and `charts.barRadius` ([A feature's tokens](theming.md#a-features-tokens)).
+In a terminal it is characters, under any skin: the line in braille dots, bars in eighths of a cell, the readout on a
+cell column ([Charts and canvas lines](terminal.md#charts-and-canvas-lines)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2872,7 +2874,8 @@ Sorting changes the order the rows are **shown** in. `rows` stays as it is, and 
 
 Custom drawing from Lua. The canvas is an invisible button, and `onPaint` draws on it on every rendered frame,
 clipped to its rectangle. Frames are [rendered on demand](architecture.md#frame-loop), so a canvas whose drawing
-changes over time (it reads `p.time`) needs `animated = true`.
+changes over time (it reads `p.time`) needs `animated = true`. In a terminal its strokes are braille dots, one dot wide,
+and its fills the cells' backgrounds ([Charts and canvas lines](terminal.md#charts-and-canvas-lines)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

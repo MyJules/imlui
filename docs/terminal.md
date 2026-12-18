@@ -9,6 +9,7 @@ macOS.
 - [Laying it out](#laying-it-out)
 - [Colors](#colors)
 - [Other skins](#other-skins)
+- [Charts and canvas lines](#charts-and-canvas-lines)
 - [What doesn't show](#what-doesnt-show)
 - [Testing](#testing)
 - [Cells](#cells)
@@ -185,10 +186,40 @@ While it shows, the app's [`Shortcut`](elements.md#shortcut)s don't fire, nor do
 the top layer of keys. Those with `scope = "app"` still do (`Shortcut { "Ctrl+Q", scope = "app", onActivated =
 function() window:close() end }`), F8 aside, which is the picker's.
 
+## Charts and canvas lines
+
+Lines are braille characters: each cell is a grid of 2 x 4 dots (`⠁` to `⣿`), 4 x 4 dp each.
+
+```
+Sine
+   1┤  ⡔⠉⠙⢄
+ 0.5┤⢀⠎    ⢣
+   0┤⠜      ⢱      ⡠
+-0.5┤        ⢱    ⡠⠃
+  -1┤         ⠑⣄⣀⠜
+    └───────────────
+```
+
+- A [Plot](elements.md#plot) (`FEATURES charts`) is drawn in characters: the y axis at its left (`┤` at each label:
+  every grid line's that gets a row of its own, or every second, ... from the minimum to the maximum), the line in
+  dots, `└───` under it. Its size is whole cells: 40 columns, 10 rows unless set. The area under the line (`fill`) is
+  the cells entirely under it, tinted in the series' color (`charts.areaOpacity`), with no fade. Bars are whole columns
+  of `█`, their ends in eighths of a cell (`▁▂▃▄▅▆▇`); a bar that hangs from its base line (a negative one) ends in a
+  cell of its color with the eighths it leaves in the background's. The base line is on a cell's edge. The hover
+  readout snaps to the cell column under the mouse (two dots): the column is tinted and the value shows above its
+  point. A Plot draws so under any skin, as long as the program links the terminal skin.
+- A [Canvas](elements.md#canvas)'s strokes are dots: `line`, `polyline`, `arc`, `bezier`, `quadBezier`, a path's
+  `stroke`, and the outlines of `rect` and `circle`, scaled, turned and clipped as in a window, curves as smooth as the
+  dots allow. Fills are the cells' backgrounds, as before, so the dots show over them, whatever the order they were
+  drawn in. Text and icons on the canvas keep their cells: no dots there.
+- A line is one dot wide, whatever its `thickness`. A cell has one color: where two lines put dots in a cell, the one
+  drawn last gives it its color, and every dot stays.
+- Nearly every terminal font has the braille characters. The classic Windows console with Consolas has none (Windows
+  Terminal's Cascadia has them): there, lines are boxes.
+
 ## What doesn't show
 
-- An [Image](elements.md#image) shows its `alt` text, a line, or nothing. A Canvas and a Plot show their fills, not their
-  thin lines.
+- An [Image](elements.md#image) shows its `alt` text, a line, or nothing.
 - Icons are drawn with the terminal font's own characters, which not every font has.
 - An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
 - `audio` brings SDL into the program.
@@ -210,7 +241,11 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   hovered, pressed and disabled control (`tui::inkIn`). A feature's terminal look
   (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can.
 - The skin draws lines, boxes and marks as characters (`┌─┐│└┘`, `[x]`, `▏`, ...) through imlui's text drawing. Thin
-  strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
+  strokes (under a cell) don't show: the renderer samples a shape at each cell's center. What wants lines asks for dots
+  (`imlui.draw.dots`): a `DotGrid` over the cells of the draw list's clip rect takes them and writes them out as braille
+  characters, text the renderer reads as any other (the charts' terminal look, a Canvas in cells:
+  `ChartOptions::cells` and `Frame::characters()`). The cell fonts make the braille and block glyphs when first drawn,
+  as any character.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
 - A scrollbar is ImGui's, one column at the right edge of what scrolls. A Dialog's box keeps its four sides: content
