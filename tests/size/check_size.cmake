@@ -1,7 +1,9 @@
 # The size budget's check (test size.budget, tests/size/CMakeLists.txt): weighs the probes and compares them with the
 # budget of the build's toolchain (budget.cmake).
 #
-#   cmake -DTOOLCHAIN=<text> -DBUDGET=<budget.cmake> -DPROGRAMS=<probe>=<file>|... -P check_size.cmake
+#   cmake -DTOOLCHAIN=<text> -DBUDGET=<budget.cmake> -DPROGRAMS=<probe>=<file>[*<file>...]|... -P check_size.cmake
+#
+# A probe's size is its file's, or the sum of its files' (`*` between them: a web probe's .wasm and .js).
 #
 # A probe fails when it is heavier than its budget by more than the margin: the core and the program with every
 # feature by 1% (at least 16 KB), a feature by 5% (at least 8 KB) of its own weight. Lighter by more than the margin
@@ -29,12 +31,17 @@ foreach(entry IN LISTS programs)
     string(FIND "${entry}" "=" at)
     string(SUBSTRING "${entry}" 0 ${at} name)
     math(EXPR at "${at} + 1")
-    string(SUBSTRING "${entry}" ${at} -1 file)
-    if(NOT EXISTS "${file}")
-        message(FATAL_ERROR "size budget: no ${file}: build the probes first (cmake --build <build> --target "
-                            "imlui_size_probes)")
-    endif()
-    file(SIZE "${file}" size_${name})
+    string(SUBSTRING "${entry}" ${at} -1 files)
+    string(REPLACE "*" ";" files "${files}")
+    set(size_${name} 0)
+    foreach(file IN LISTS files)
+        if(NOT EXISTS "${file}")
+            message(FATAL_ERROR "size budget: no ${file}: build the probes first (cmake --build <build> --target "
+                                "imlui_size_probes)")
+        endif()
+        file(SIZE "${file}" size)
+        math(EXPR size_${name} "${size_${name}} + ${size}")
+    endforeach()
     list(APPEND names ${name})
 endforeach()
 list(REMOVE_ITEM names core all)

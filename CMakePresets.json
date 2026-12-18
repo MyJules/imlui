@@ -70,6 +70,19 @@
       "cacheVariables": { "IMLUI_SANITIZERS": "address,undefined" }
     },
     {
+      "name": "clang-linux-ship",
+      "inherits": "clang-linux-debug",
+      "displayName": "Clang Release on Linux, shipped: everything embedded, libc++ linked in statically, no source paths",
+      "description": "As clang-ship, on Linux. libc++ and libc++abi are linked from their static archives (-nostdlib++ and the archives by name), and libgcc too (-static-libgcc), so the executable needs no libc++ on the machine it runs on: only glibc and the system's libraries.",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "IMLUI_DEV_PATHS": "OFF",
+        "CMAKE_CXX_STANDARD_LIBRARIES": "-l:libc++.a -l:libc++abi.a",
+        "CMAKE_EXE_LINKER_FLAGS": "-nostdlib++ -static-libgcc",
+        "CMAKE_SHARED_LINKER_FLAGS": "-nostdlib++ -static-libgcc"
+      }
+    },
+    {
       "name": "android-arm64",
       "inherits": "imlui-android-arm64",
       "displayName": "Android arm64-v8a (devices), Release",
@@ -86,6 +99,20 @@
       "cacheVariables": { "IMLUI_DEV_PATHS": "OFF" }
     },
     {
+      "name": "android-arm64-size",
+      "inherits": "android-arm64",
+      "displayName": "Android arm64-v8a, Release, with the size probes (tests/size)",
+      "description": "android-arm64 with IMLUI_SIZE_PROBES: builds the size probes' APKs (target imlui_size_probes) for `ctest --preset android-arm64-size -L size` (docs/development.md, \"Size budget\").",
+      "cacheVariables": { "IMLUI_SIZE_PROBES": "ON" }
+    },
+    {
+      "name": "android-x86_64-size",
+      "inherits": "android-x86_64",
+      "displayName": "Android x86_64, Release, with the size probes (tests/size)",
+      "description": "As android-arm64-size, for x86_64.",
+      "cacheVariables": { "IMLUI_SIZE_PROBES": "ON" }
+    },
+    {
       "name": "web",
       "displayName": "Web (WebAssembly, WebGL 2), Release, experimental",
       "description": "Emscripten from the environment variable EMSDK (docs/getting-started.md#web-experimental). Release, everything embedded.",
@@ -97,6 +124,13 @@
         "IMLUI_INSTALL": "OFF",
         "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools"
       }
+    },
+    {
+      "name": "web-size",
+      "inherits": "web",
+      "displayName": "Web, Release, with the size probes (tests/size)",
+      "description": "web with IMLUI_SIZE_PROBES: builds the size probes (target imlui_size_probes) for `ctest --preset web-size -L size` (docs/development.md, \"Size budget\").",
+      "cacheVariables": { "IMLUI_SIZE_PROBES": "ON" }
     },
     {
       "name": "clang-fuzz",
@@ -119,9 +153,13 @@
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
     { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug" },
     { "name": "clang-linux-asan", "configurePreset": "clang-linux-asan" },
+    { "name": "clang-linux-ship", "configurePreset": "clang-linux-ship" },
     { "name": "web", "configurePreset": "web" },
+    { "name": "web-size", "configurePreset": "web-size" },
     { "name": "android-arm64", "configurePreset": "android-arm64" },
-    { "name": "android-x86_64", "configurePreset": "android-x86_64" }
+    { "name": "android-x86_64", "configurePreset": "android-x86_64" },
+    { "name": "android-arm64-size", "configurePreset": "android-arm64-size" },
+    { "name": "android-x86_64-size", "configurePreset": "android-x86_64-size" }
   ],
   "testPresets": [
     { "name": "clang-debug", "configurePreset": "clang-debug", "output": { "outputOnFailure": true } },
@@ -131,6 +169,10 @@
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true } },
     { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug", "output": { "outputOnFailure": true } },
     { "name": "clang-linux-asan", "configurePreset": "clang-linux-asan", "output": { "outputOnFailure": true } },
+    { "name": "clang-linux-ship", "configurePreset": "clang-linux-ship", "output": { "outputOnFailure": true } },
+    { "name": "web-size", "configurePreset": "web-size", "output": { "outputOnFailure": true } },
+    { "name": "android-arm64-size", "configurePreset": "android-arm64-size", "output": { "outputOnFailure": true } },
+    { "name": "android-x86_64-size", "configurePreset": "android-x86_64-size", "output": { "outputOnFailure": true } },
     {
       "name": "clang-debug-headless",
       "inherits": "clang-debug",

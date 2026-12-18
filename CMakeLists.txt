@@ -68,6 +68,10 @@ else()
 endif()
 option(IMLUI_BUILD_TESTS "Build the imlui unit and smoke tests" ${_imlui_tests_default})
 unset(_imlui_tests_default)
+# The size probes alone (tests/size), in a build without the tests: a cross-compiled ship build (the presets
+# android-arm64-size, android-x86_64-size and web-size), whose probes ctest weighs on the build machine. With the
+# tests they are always there in a ship build.
+option(IMLUI_SIZE_PROBES "Build the size probes (tests/size) in a build without the tests" OFF)
 # Install rules and the CMake package (find_package(imlui CONFIG), cmake/ImluiInstall.cmake). An installed library
 # can't read its source folders, so with IMLUI_INSTALL=ON an embedded copy of the library's own files is built for the
 # install (imlui_files_install, src/CMakeLists.txt), whatever IMLUI_EMBED_RESOURCES says; the build itself (the tests,
@@ -98,6 +102,9 @@ endif()
 if(IMLUI_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+elseif(IMLUI_SIZE_PROBES)
+    enable_testing()
+    add_subdirectory(tests/size)
 endif()
 
 # ------------------------------------------------------------------ `tidy`, `lua_check`: top level only
