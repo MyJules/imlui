@@ -355,18 +355,23 @@ float Dialog::renderScrolling(Frame& frame, float left, float height) {
         const Overscroll effect = skin().overscroll();
         const bool overscrolled = effect != Overscroll::None && (pulled.x != 0.0f || pulled.y != 0.0f);
         const draw::DrawMark mark = overscrolled ? draw::mark(0, true, nullptr) : draw::DrawMark{};
-        ImGui::PushOverrideID(scope);
         {
-            // The dialog's shrink-to-fit box, in the region (narrower by ImGui's scrollbar when it shows).
+            // The dialog's shrink-to-fit box, in the region (narrower by ImGui's scrollbar when it shows). Pushed in
+            // the region's own ID scope, before the dialog's: a shrink-to-fit box keeps its widest claim under an ID of
+            // the scope it is pushed in, and in the dialog's it would share the key of the dialog's own box (Skin::
+            // beginDialog), which records the actions' claim. Each would then assume the other's claim, and the
+            // content's claim differed from it on every frame: a stale layout, asking for frames until the layout
+            // cache gave up.
             const float region = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
             layout::Box box;
             box.right = std::min(fillRight, region);
             box.wrapRight = region;
             box.shrinkToFit = true;
             const layout::BoxScope boxScope{box};
+            ImGui::PushOverrideID(scope);
             frame.renderStack();
+            ImGui::PopID();
         }
-        ImGui::PopID();
         contentHeight = window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y;
         m_contentWidth = window->DC.CursorMaxPos.x - window->DC.CursorStartPos.x;
         if (overscrolled) draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, window->InnerRect));

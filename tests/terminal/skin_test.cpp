@@ -6,6 +6,7 @@ import imgui;
 import imlui.color;
 import imlui.features.tui.cells;
 import imlui.features.tui.window;
+import imlui.runtime.layout_cache;
 import imlui.tests.terminal.dump;
 import imlui.tests.terminal.host;
 import imlui.theme.scheme;
@@ -507,6 +508,25 @@ TEST(TerminalDialog, ScrollingContentKeepsItsBorders) {
     terminal::play(app, "move:25,8 wheel:-40");
     expectBorders("scrolled down");
     EXPECT_TRUE(app.grid().text().contains("Line 30")) << app.grid().text();
+}
+
+// The tall Dialog's layout settles: after the frames it takes, a frame places everything by the sizes it has (a size
+// measured against one width and laid out against another was stale on every frame, and logged after a few).
+TEST(TerminalDialog, ScrollingContentSettles) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_settling_dialog";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << R"(local lines = {}
+        for i = 1, 30 do lines[i] = Text { "Line " .. i } end
+        return ApplicationWindow {
+            padding = 0, scrollable = false,
+            Dialog { title = "Tall", open = true, spacing = 0, actions = { Button { "OK" } }, table.unpack(lines) } })";
+    terminal::App app{folder, 50, 16};
+    for (int i = 0; i < 30; ++i)
+        app.frame(0.016f);
+    const std::uint64_t stale = imlui::layout::staleCount();
+    for (int i = 0; i < 3; ++i)
+        app.frame(0.016f);
+    EXPECT_EQ(imlui::layout::staleCount(), stale) << app.grid().text();
 }
 
 // The success and warning roles in the terminal's palette (green and yellow, as error is its red), each readable on
