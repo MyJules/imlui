@@ -817,8 +817,8 @@ as without it. The terminal backend (`Backend::characters`) leaves it off.
 
 What SDL's hit test can't do: Windows 11's **snap layouts** flyout shows when the pointer rests on a window's maximize
 button, which Windows knows by `WM_NCHITTEST` answering `HTMAXBUTTON`; SDL's results have no such value, so the
-TitleBar's maximize button is the app's own and shows no flyout (Win+Z still opens it; see the
-[roadmap](roadmap.md)).
+TitleBar's maximize button is the app's own and shows no flyout (Win+Z still opens it; not planned,
+see the [roadmap](roadmap.md#kept-as-designed)).
 
 ### Toasts on Windows
 

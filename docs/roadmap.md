@@ -150,14 +150,10 @@ Follow-ups not scheduled yet:
   `ScrollView`) was verified through injected events only; left: checking it on real hardware (the SDL event
   translation, the feel of the fling, the rubber band and the spring, and which axes real pens report).
 - Windows without the system title bar ([Architecture](architecture.md#windows-without-a-title-bar)), left after
-  `titleBar = false` and `TitleBar` landed: Windows 11's **snap layouts** flyout on hovering the maximize button needs
-  `WM_NCHITTEST` to answer `HTMAXBUTTON` there, which SDL's hit test can't return (its results are the caption, the
-  edges and the client): it would take a window procedure of our own around SDL's (subclassing the HWND), answering
-  `HTMAXBUTTON` over the TitleBar's maximize button and forwarding the non-client clicks there to the button. The
-  system menu on Alt+Space and a right click on the bar (the OS shows it for `HTCAPTION`, untested), and the bar's
-  accessibility (a screen reader sees no caption buttons). macOS (traffic lights: SDL can keep them with a transparent
-  title bar, not done) and Linux (X11, Wayland's client-side decorations) are untested: SDL makes the window
-  borderless with the same hit test there.
+  `titleBar = false` and `TitleBar` landed: the system menu on Alt+Space and a right click on the bar (the OS shows it
+  for `HTCAPTION`, untested), and the bar's accessibility (a screen reader sees no caption buttons). macOS (traffic
+  lights: SDL can keep them with a transparent title bar, not done) and Linux (X11, Wayland's client-side decorations)
+  are untested: SDL makes the window borderless with the same hit test there.
 
 ## Kept as designed
 
@@ -175,3 +171,7 @@ Follow-ups not scheduled yet:
 - Optional features are explicit, like skins: an app gets only the `FEATURES` it names, and none named is the core
   alone ([Optional features](features.md)). Tools for the app's developer stay in the core whatever their size
   ([What becomes a feature](features.md#what-becomes-a-feature)).
+- A window without the system title bar shows no Windows 11 **snap layouts** flyout over its maximize button, and
+  that isn't planned: `WM_NCHITTEST` would have to answer `HTMAXBUTTON` there, which SDL's hit test can't return (its
+  results are the caption, the edges and the client), so it would take a window procedure of our own around SDL's.
+  Win+Z still opens the flyout.
