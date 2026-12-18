@@ -734,7 +734,9 @@ item with its key is in the model, also when it moves to another index (a sort, 
 when its key goes away. Items with the same key get one delegate each, in order. A kept delegate **keeps the `item`
 and `index` it was built with**: the delegate function isn't called again, so make the key change with whatever the
 delegate shows from the item (`key = function(t) return t.id .. ":" .. t.title end`), or have it read changing data
-through a binding (a `state{}` looked up by the key) instead of from the item table. A keyed rebuild during which a
+through a binding (a `state{}` looked up by the key) instead of from the item table. Where its item is now is
+[`delegateIndex(ids)`](#delegateindexids---integer), which follows the model; read it in a binding or a handler, not
+the `index` argument, when the row needs its place (a selection by index, an odd row's color). A keyed rebuild during which a
 delegate raises changes nothing: the `Repeater` keeps showing the delegates it had (the ones built before the error are
 let go), and the next frame tries the rebuild again.
 
@@ -759,6 +761,21 @@ Row { spacing = 8,
         return Chip { text = tag, checked = bind(sel.tags, tag) }
     end },
 }
+```
+
+### `delegateIndex(ids) -> integer`
+
+Where the item of a delegate is in the model now, 1-based: `ids` is the delegate's id scope, its third argument. A
+delegate kept by its [key](#repeater--model-delegate-) while rows are inserted or removed before it (in a `Repeater` or
+a `ListView`) keeps the `index` it was built with, a plain number; `delegateIndex(ids)` follows the model. It is the
+index the container last placed the delegate at: set when it is built, and each time the container places it (a
+`Repeater` when its model changes, a `ListView` for the delegates it shows). `nil` for a table that isn't a delegate's
+`ids`; another value raises.
+
+```lua
+ListView { model = function() return s.files end, key = function(f) return f.path end,
+    delegate = function(file, _, ids)
+        return ListItem { file.path, selected = function() return s.current == delegateIndex(ids) end } end }
 ```
 
 ### C++ list models

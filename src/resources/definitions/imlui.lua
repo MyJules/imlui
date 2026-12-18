@@ -269,6 +269,13 @@ function ListModel:set(i, v) end
 ---A `key` function for items of type `T` (see `Delegate`).
 ---@alias KeyFunction<T> fun(item: T, index: integer): any
 
+---Where the item of the delegate whose id scope is `ids` (the delegate's third argument) is in the model now, 1-based:
+---a delegate kept by `key` follows its item when rows are inserted or removed before it, while the `index` it was
+---built with stays. nil for a table that isn't a delegate's ids.
+---@param ids Ids
+---@return integer?
+function delegateIndex(ids) end
+
 ---@class RepeaterProps
 ---@field model ModelValue|(fun(self: Repeater): ModelValue)|Binding The items: a list, a C++ list model, or a number n for 1..n.
 ---@field delegate Delegate<any> Builds one item's element (`---@type Delegate<Row>` above it types `item`).
@@ -1326,6 +1333,7 @@ ui.onForeground = onForeground
 ui.onLowMemory = onLowMemory
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
+ui.delegateIndex = delegateIndex
 ui.async = async
 ui.await = await
 ui.sleep = sleep

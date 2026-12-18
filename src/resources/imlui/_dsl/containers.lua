@@ -73,6 +73,26 @@ end
 ui.__resolve = resolve
 
 
+-- [a delegate instance's `ids`] = the model index its item is at now (weak keys: it goes with the scope). Set when the
+-- delegate is built and each time a container places it, so a delegate kept by key that moved (an insertion or a
+-- removal before it) reads where it is: ui.delegateIndex(ids). The `index` the delegate function got stays.
+local delegateIndexOf = setmetatable({}, { __mode = "k" })
+
+--- delegateIndex(ids) -> integer | nil: where the item of the delegate whose id scope is `ids` is in the model now,
+--- 1-based; nil for a table that isn't a delegate's ids.
+function ui.delegateIndex(ids)
+    if type(ids) ~= "table" then
+        error(("delegateIndex: a delegate's ids table expected, got %s"):format(type(ids)), 2)
+    end
+    return delegateIndexOf[ids]
+end
+
+-- A container places entry `c` (buildDelegate's) at model index `i`.
+local function placeAt(c, i)
+    local ids = c.ids
+    if ids ~= nil and delegateIndexOf[ids] ~= i then delegateIndexOf[ids] = i end
+end
+
 -- Builds the delegate for `item` at index `i` in its own id scope, parented to the container's holder. A delegate
 -- that returns nil shows nothing for the item: its node is `false`, so the child list has no hole (`#list`, which the
 -- containers use on their own lists, would stop there) and a keyed entry isn't rebuilt every call.
@@ -83,9 +103,10 @@ local function buildDelegate(self, item, i, key)
     local delegate = rawget(self, "__cells") or self.delegate
     local scope = newScope(rawget(self, "__type") .. " delegate", delegate, key ~= nil and key or i,
         rawget(self, "id"))
+    delegateIndexOf[scope.ids] = i
     local node = inScope(scope, delegate, item, i, scope.ids)
     if node == nil then node = false end
-    local c = { item = item, key = key, node = node }
+    local c = { item = item, key = key, node = node, ids = scope.ids }
     setParent(node, holder(self))
     -- A row with an enter or exit of its own makes a Repeater track its rows (presenceList gives them its own), also
     -- once a container that gave it `__animates` takes it back.
@@ -242,6 +263,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
                 c = built
             else
                 c.item = items[j - i + 1]
+                placeAt(c, j) -- kept, maybe at another index
             end
             cache[j] = c
             list[j] = c.node
@@ -569,6 +591,7 @@ local function listRange(self, first, last)
                 c = nc
             else
                 c.item = item
+                placeAt(c, i) -- kept, maybe at another index
             end
             if atIndex ~= nil then atIndex[i] = c end
         else

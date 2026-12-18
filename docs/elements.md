@@ -1415,7 +1415,9 @@ What virtualization changes:
   table in place). Past that, the cache keeps at most
   max(`cacheSize`, 4 x the items shown) delegates (`cacheSize` is 256 by default) and drops the ones shown longest ago:
   keep state that must outlive scrolling far away in the model, not in the delegate, or raise `cacheSize` for a list
-  whose delegates are costly to build again (and lower it for one whose delegates hold much).
+  whose delegates are costly to build again (and lower it for one whose delegates hold much). A delegate kept by key
+  while rows are inserted or removed above it keeps the `index` it was built with;
+  [`delegateIndex(ids)`](lua-api.md#delegateindexids---integer) is where its item is now.
 - **Keyboard and gamepad navigation** reach the items that are built: while a nav move picks its target, the
   margin grows by a view's height (as for [culling](architecture.md#culling)), so the arrow keys, Page Up / Down and
   Tab reach the next items and ImGui scrolls to them; a jump further than that (`Home`, `End`, Ctrl+Tab cycling
