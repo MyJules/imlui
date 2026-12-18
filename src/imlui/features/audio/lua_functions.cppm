@@ -63,8 +63,10 @@ int loadFn(lua::State* state) {
     const std::string_view name = lua::type(state, 2) == lua::Type::String ? lua::tostring(state, 2) : "?";
     std::optional<bool> stream;
     if (!lua::isnoneornil(state, 3)) stream = lua::toboolean(state, 3);
-    std::vector<std::byte> data(bytes.size());
-    std::memcpy(data.data(), bytes.data(), bytes.size());
+    // Copied as a range: memcpy into an empty vector (audioLoad("")) passed its data(), null, which glibc declares
+    // nonnull.
+    const auto raw = std::as_bytes(std::span{bytes});
+    std::vector<std::byte> data(raw.begin(), raw.end());
     const auto id = load(std::move(data), name, stream);
     if (!id) return pushFailure(state, id.error());
     lua::pushinteger(state, static_cast<lua::Integer>(*id));

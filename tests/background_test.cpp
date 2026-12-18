@@ -190,6 +190,9 @@ TEST_F(BackgroundTest, DecodeLaneRunsTheNewestFirst) {
     releaseSecond.count_down(); // one worker drains the queue alone
     finished.wait();
     releaseFirst.count_down();
+    // The workers joined before the latches go: the first one may still be in releaseFirst.wait(), reading the latch
+    // (ASan on Linux caught it after the test had returned).
+    shutdownBackground(std::chrono::seconds{10});
     EXPECT_EQ(order, (std::vector<int>{2, 1, 0}));
 }
 

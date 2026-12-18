@@ -801,7 +801,9 @@ void RichText::startPress(const Place& p, ImGuiID id) {
     if (m_pressByTouch) {
         // A tap, a scroll or a long press: the selection stays until it is known.
         m_touched = at;
-        if (owner.text != this) placeCaret(at);
+        // The context too: the owner may be a text of a context that is gone (a test harness's) that had this one's
+        // address, and trackSelection() would drop the press on the next frame.
+        if (owner.text != this || owner.context != contextKey()) placeCaret(at);
         if (!onLink) {
             takePress(id);
             press::yield(id);

@@ -102,11 +102,9 @@ int zeroCrossings(const std::vector<float>& samples, int channels) {
 // ------------------------------------------------------------------------------------------------------------ decoders
 
 TEST(AudioDecoders, TellTheFormatByTheFirstBytes) {
-    const auto format = [](std::string_view s) {
-        std::vector<std::byte> b(s.size());
-        std::memcpy(b.data(), s.data(), s.size());
-        return detectFormat(b);
-    };
+    // The bytes as they are: a copy through memcpy gave it an empty vector's data(), null, which glibc declares
+    // nonnull (UBSan stopped there on Linux).
+    const auto format = [](std::string_view s) { return detectFormat(std::as_bytes(std::span{s})); };
     EXPECT_EQ(format("RIFF\0\0\0\0WAVEfmt "sv), Format::Wav);
     EXPECT_EQ(format("OggS\0"sv), Format::Vorbis);
     EXPECT_EQ(format("fLaC\0"sv), Format::Flac);

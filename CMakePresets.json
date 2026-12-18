@@ -64,6 +64,12 @@
       }
     },
     {
+      "name": "clang-linux-asan",
+      "inherits": "clang-linux-debug",
+      "displayName": "Clang Debug on Linux, with libc++, + AddressSanitizer (and LeakSanitizer) + UBSan",
+      "cacheVariables": { "IMLUI_SANITIZERS": "address,undefined" }
+    },
+    {
       "name": "android-arm64",
       "inherits": "imlui-android-arm64",
       "displayName": "Android arm64-v8a (devices), Release",
@@ -112,6 +118,7 @@
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
     { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug" },
+    { "name": "clang-linux-asan", "configurePreset": "clang-linux-asan" },
     { "name": "web", "configurePreset": "web" },
     { "name": "android-arm64", "configurePreset": "android-arm64" },
     { "name": "android-x86_64", "configurePreset": "android-x86_64" }
@@ -123,6 +130,7 @@
     { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true } },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true } },
     { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug", "output": { "outputOnFailure": true } },
+    { "name": "clang-linux-asan", "configurePreset": "clang-linux-asan", "output": { "outputOnFailure": true } },
     {
       "name": "clang-debug-headless",
       "inherits": "clang-debug",
@@ -139,6 +147,12 @@
       "name": "clang-linux-debug-headless",
       "inherits": "clang-linux-debug",
       "displayName": "clang-linux-debug without a window or GPU: skips the GL smoke tests and the slow package tests (labels gl, package)",
+      "filter": { "exclude": { "label": "gl|package" } }
+    },
+    {
+      "name": "clang-linux-asan-headless",
+      "inherits": "clang-linux-asan",
+      "displayName": "clang-linux-asan without a window or GPU: skips the GL smoke tests and the slow package tests (labels gl, package)",
       "filter": { "exclude": { "label": "gl|package" } }
     }
   ]

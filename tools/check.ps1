@@ -3,25 +3,32 @@
 # end a stage that didn't fail (PSNativeCommandUseErrorActionPreference and the redirection fix came with 7.2).
 <#
 .SYNOPSIS
-    The pre-merge check: builds and tests imlui the way a merge (and later the CI job) needs it to pass.
+    The pre-merge check: builds and tests imlui the way a merge (and the CI jobs, Windows and Linux) needs it to pass.
 
 .DESCRIPTION
-    Runs, in order, and stops at the first stage that fails:
+    Runs, in order, and stops at the first stage that fails (the presets named are Windows'; on Linux, in brackets):
 
-      1. build      configure and build the clang-debug preset
-      2. tests      every headless test (ctest --preset clang-debug-headless), the leak suite in its default mode and
-                    the exit-time leak report included
+      1. build      configure and build the clang-debug preset [clang-linux-debug]
+      2. tests      every headless test (ctest --preset clang-debug-headless [clang-linux-debug-headless]), the leak
+                    suite in its default mode and the exit-time leak report included
       3. leak-long  the leak suite (label `leak`) again in long mode: IMLUI_LEAK_CYCLES cycles per scenario (skipped
                     with -Quick: the tests stage already ran it with its default cycles)
-      4. asan       configure and build clang-asan, then its headless tests (ctest --preset clang-asan-headless)
+      4. asan       configure and build clang-asan [clang-linux-asan, with LeakSanitizer], then its headless tests
+                    (ctest --preset clang-asan-headless [clang-linux-asan-headless])
       5. size       configure clang-ship, build the size probes alone (target imlui_size_probes: the library and
                     eleven small programs) and check them against the size budget (ctest -L size, tests/size/);
-                    skipped with -NoSize
+                    skipped with -NoSize [skipped on Linux: the budget has no Linux toolchain]
       6. release    with -Release only: configure and build clang-release (optimization can surface other warnings)
+                    [skipped on Linux: no Linux release preset]
       7. lua-check  the Lua definitions and the repo's own Lua checked by lua-language-server (target lua_check)
       8. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
                     upstream bug the target reports as a warning, not a failure (see docs/development.md); the stage
-                    counts them, shows the count in the Note column, and fails above -TidyCrashLimit
+                    counts them, shows the count in the Note column, and fails above -TidyCrashLimit [skipped on
+                    Linux: the Windows check runs it on the same sources]
+
+    On Linux the configures also get an RPATH to the toolchain's libc++ (CMAKE_BUILD_RPATH, from clang++
+    -stdlib=libc++ -print-file-name=libc++.so): the executables need its libc++.so.1, which a system libc++ of an
+    older version could miss symbols of.
 
     Prints each stage's time and a PASS / FAIL / SKIP table at the end, then the tests ctest didn't run (skipped by
     the test itself, GTEST_SKIP, or disabled), with their count and names. Exit code 0 when every stage that ran
@@ -84,6 +91,30 @@ if ($LeakCycles -le 0) {
     $LeakCycles = if ($Long) { 4000 } elseif ($Quick) { 0 } else { 1200 }
 }
 
+# The platform's presets, chosen once: every stage below names them through $presets. $notHere: the stages that don't
+# apply on this platform, with the reason the table shows.
+$configureArgs = @()
+$notHere = @{}
+if ($IsWindows) {
+    $presets = @{
+        debug = 'clang-debug'; debugTests = 'clang-debug-headless'; asan = 'clang-asan'; asanTests = 'clang-asan-headless'
+    }
+} elseif ($IsLinux) {
+    $presets = @{
+        debug = 'clang-linux-debug'; debugTests = 'clang-linux-debug-headless'
+        asan = 'clang-linux-asan'; asanTests = 'clang-linux-asan-headless'
+    }
+    # Quoted: PowerShell would pass an unquoted -x=a.b as two arguments, -x=a and .b.
+    $libcxx = if (Get-Command clang++ -ErrorAction SilentlyContinue) { clang++ -stdlib=libc++ '-print-file-name=libc++.so' }
+    if ($libcxx -and [IO.Path]::IsPathRooted($libcxx)) { $configureArgs = @("-DCMAKE_BUILD_RPATH=$(Split-Path $libcxx)") }
+    $notHere.size = 'Linux: the size budget has no Linux toolchain'
+    $notHere.release = 'Linux: no Linux release preset'
+    $notHere.tidy = 'Linux: the Windows check runs clang-tidy'
+} else {
+    throw 'tools/check.ps1 runs on Windows and Linux'
+}
+$debugDir = "build/$($presets.debug)"
+
 $results = [System.Collections.Generic.List[object]]::new()
 $notRun = [System.Collections.Generic.List[object]]::new() # the tests ctest didn't run, per stage
 $failed = $false
@@ -114,7 +145,11 @@ function Invoke-Stage([string]$name, [scriptblock[]]$commands, [string]$skipReas
     Push-Location $script:root
     try {
         foreach ($command in $commands) {
-            Write-Host "> $($command.ToString().Trim())" -ForegroundColor DarkGray
+            # Shown with the platform's values: the preset names, the configure arguments and the debug build's folder.
+            $shown = $command.ToString().Trim() -replace '\$presets\.(\w+)', { $script:presets[$_.Groups[1].Value] }
+            $shown = $shown -replace ' ?@configureArgs', $(if ($script:configureArgs) { " $($script:configureArgs)" } else { '' })
+            $shown = $shown -replace '\$debugDir', $script:debugDir
+            Write-Host "> $shown" -ForegroundColor DarkGray
             & $command 2>&1 | Tee-Object -FilePath $log -Append | Out-Host
             if ($LASTEXITCODE -ne 0) {
                 $ok = $false
@@ -151,11 +186,11 @@ function Invoke-Stage([string]$name, [scriptblock[]]$commands, [string]$skipReas
 $total = [Diagnostics.Stopwatch]::StartNew()
 
 Invoke-Stage 'build' @(
-    { cmake --preset clang-debug },
-    { cmake --build --preset clang-debug }
+    { cmake --preset $presets.debug @configureArgs },
+    { cmake --build --preset $presets.debug }
 )
 Invoke-Stage 'tests' @(
-    { ctest --preset clang-debug-headless -j $Jobs }
+    { ctest --preset $presets.debugTests -j $Jobs }
 )
 $leakNote = if ($skipLeakLong) { 'no long leak run' } elseif ($LeakCycles -gt 0) { "IMLUI_LEAK_CYCLES=$LeakCycles" } else { 'default cycles' }
 Invoke-Stage 'leak-long' -skipReason $(if ($skipLeakLong) { '-Quick: the tests stage ran the leak suite' } else { '' }) -commands @(
@@ -164,37 +199,37 @@ Invoke-Stage 'leak-long' -skipReason $(if ($skipLeakLong) { '-Quick: the tests s
         try {
             if ($LeakCycles -gt 0) { $env:IMLUI_LEAK_CYCLES = "$LeakCycles" }
             Write-Host "leak suite: $leakNote"
-            ctest --preset clang-debug-headless -L leak -j $Jobs
+            ctest --preset $presets.debugTests -L leak -j $Jobs
         } finally {
             $env:IMLUI_LEAK_CYCLES = $previous
         }
     }
 )
 Invoke-Stage 'asan' @(
-    { cmake --preset clang-asan },
-    { cmake --build --preset clang-asan },
-    { ctest --preset clang-asan-headless -j $Jobs }
+    { cmake --preset $presets.asan @configureArgs },
+    { cmake --build --preset $presets.asan },
+    { ctest --preset $presets.asanTests -j $Jobs }
 )
-Invoke-Stage 'size' -skipReason $(if ($NoSize) { '-NoSize' } else { '' }) -commands @(
+Invoke-Stage 'size' -skipReason $(if ($NoSize) { '-NoSize' } else { "$($notHere.size)" }) -commands @(
     { cmake --preset clang-ship },
     { cmake --build --preset clang-ship --target imlui_size_probes },
     { ctest --preset clang-ship -L size -V }
 )
 if ($Release) {
-    Invoke-Stage 'release' @(
+    Invoke-Stage 'release' -skipReason "$($notHere.release)" -commands @(
         { cmake --preset clang-release },
         { cmake --build --preset clang-release }
     )
 }
 $luaServer = Get-Command lua-language-server -ErrorAction SilentlyContinue
 Invoke-Stage 'lua-check' @(
-    { cmake --build build/clang-debug --target lua_check }
+    { cmake --build $debugDir --target lua_check }
 ) $(if (-not $luaServer) { 'lua-language-server not on PATH' } else { '' })
 if ($Tidy) {
     $clangTidy = Get-Command clang-tidy -ErrorAction SilentlyContinue
     Invoke-Stage 'tidy' @(
-        { cmake --build build/clang-debug --target tidy }
-    ) $(if (-not $clangTidy) { 'clang-tidy not on PATH' } else { '' })
+        { cmake --build $debugDir --target tidy }
+    ) $(if ($notHere.tidy) { $notHere.tidy } elseif (-not $clangTidy) { 'clang-tidy not on PATH' } else { '' })
     # A crash passes the target (cmake/ImluiTidyFile.cmake warns "clang-tidy crashed on <file> ..." and goes on), so
     # count them here: a few are the known bug, many mean most files weren't checked.
     $tidyResult = $results[$results.Count - 1]

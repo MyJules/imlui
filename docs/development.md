@@ -446,6 +446,7 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-asan` | Debug code with AddressSanitizer + UndefinedBehaviorSanitizer on every target, vendored ones included. |
 | `clang-fuzz` | RelWithDebInfo with ASan + UBSan + libFuzzer coverage on every target, and the libFuzzer executables. See [Fuzzing](#fuzzing). |
 | `clang-linux-debug` | Linux only: Debug with libc++ (`-stdlib=libc++`), whose `libc++.modules.json` CMake builds `std` from. Test presets `clang-linux-debug` and `clang-linux-debug-headless`. See [Building on Linux](#building-on-linux). |
+| `clang-linux-asan` | Linux only: `clang-linux-debug` with AddressSanitizer + UBSan, and LeakSanitizer, which ASan runs at exit there. Test presets `clang-linux-asan` and `clang-linux-asan-headless`. |
 
 **Configure time: SDL's checks are shared.** SDL's CMake runs about 170 configure checks (each a `try_compile`, about
 1.3 s on Windows with clang, so about 4 minutes for a new build folder or `--fresh`; a re-configure keeps them in the
@@ -558,9 +559,10 @@ On this target:
 
 ### Building on Linux
 
-imlui builds on Linux x86_64 with clang and **libc++**, and its headless tests pass. It was checked on WSL2 (Ubuntu
-26.04) with the LLVM 22.1.7 and CMake 4.5.1 release archives unpacked in the home folder, no root needed (their
-`bin/` folders first on `PATH`). libc++ rather than libstdc++, as the Android port will use it; the LLVM archive carries
+imlui builds on Linux x86_64 with clang and **libc++**, and its headless tests pass, under ASan + UBSan +
+LeakSanitizer too; [CI](#continuous-integration) checks it on every change (`tools/check.ps1` on `ubuntu-24.04`). It
+was checked on WSL2 (Ubuntu 26.04) with the LLVM 22.1.7 and CMake 4.5.1 release archives unpacked in the home folder,
+no root needed (their `bin/` folders first on `PATH`). libc++ rather than libstdc++, as the Android port will use it; the LLVM archive carries
 its module source (`lib/x86_64-unknown-linux-gnu/libc++.modules.json`), which CMake finds through
 `clang++ -stdlib=libc++ -print-file-name=libc++.modules.json`.
 
@@ -575,7 +577,9 @@ ctest --test-dir ~/build/imlui-linux -LE "gl|package" -j 16    # what the clang-
 
 `-B` is only for a build folder outside the source tree: under WSL a checkout on a Windows drive (`/mnt/e/...`) is
 slow to build in, so the build goes to the Linux file system. In a native checkout `cmake --preset clang-linux-debug`,
-`cmake --build --preset clang-linux-debug` and `ctest --preset clang-linux-debug-headless` work as on Windows.
+`cmake --build --preset clang-linux-debug` and `ctest --preset clang-linux-debug-headless` work as on Windows (the
+executables then find a system libc++ or none: pass the RPATH above), and so does
+[`pwsh tools/check.ps1`](#before-merging-toolscheckps1), which adds the RPATH itself.
 
 - **No X11 or Wayland dev packages** (and no root to install them): SDL's configure stops. Add
   `-DSDL_UNIX_CONSOLE_BUILD=ON` for a build without windows (SDL's dummy and offscreen video drivers): everything
@@ -583,21 +587,36 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `dpkg -x <deb> <folder>`, then point the `.so` links in it at the system's libraries) and configure with
   `-DCMAKE_PREFIX_PATH=<folder>/usr "-DCMAKE_C_FLAGS=-I<folder>/usr/include"` (and `-DSDL_X11_XTEST=OFF` without
   `libxtst-dev`).
-- **Results** (Debug, WSL2, the build above): `ctest -LE "gl|package"` runs 1826 tests, all pass. Skipped by design:
-  the leak-report and heap-count tests that need the Windows debug CRT (`LeakReportTest.*`,
+- **Results** (December 18, 2026, WSL2, the windowed build with the X11 and GL dev files unpacked as above, through
+  `pwsh tools/check.ps1`): `clang-linux-debug-headless` runs 3542 tests, `clang-linux-asan-headless` 3539 (ASan +
+  UBSan + LeakSanitizer: no leak reported in any test process), all pass; the leak suite in long mode (1200 cycles)
+  too. Skipped by design: the leak-report and heap-count tests that need the Windows debug CRT (`LeakReportTest.*`,
   `LifetimeLeakTest.ReloadsLeaveNothingBehind`), the names-without-UTF-8 tests (file names are bytes on Linux),
-  `Storage.AFailedReplaceKeepsTheOldContents` (a rename replaces a locked file there) and the churn's env-driven modes.
-  With the X11 and GL dev headers unpacked (above), under WSLg's X server: the OpenGL smoke tests, `smoke.rerun`,
-  `smoke.maximized` and the UI test runner's `watch`, `watch_viewports` and `watch_platform` pass (llvmpipe). Not
-  passing there, not looked into further: the SDL_GPU ones (`smoke.gpu`, `smoke.vulkan`, `smoke.no_title_bar.gpu`:
-  WSL's Vulkan driver gives SDL_GPU no device), `smoke.modes` (the dev run's probe sees 1 draw command where the
-  embedded and packed runs see 3, and it varies with the frame count: likely the image's load from the slow `/mnt/e`
-  folder) and `ui_tests.watch_failing` (its waits give up after 200 frames before their time runs out: no vsync under
-  llvmpipe, so frames come much faster than at 60 Hz). Package tests: `package.install`, `package.licenses`,
+  `Storage.AFailedReplaceKeepsTheOldContents` (a rename replaces a locked file there), the churn's env-driven modes,
+  `LuaDesignTest.FontsAreFilesSystemFontsIncluded`, `UserFileTest.WaitsForAFileHeldForAMoment` and
+  `TwemojiTest.TheSystemsEmojiFontOnlyForWhatTwemojiLacks` (Windows' fonts and file locks), and the four
+  `LinuxNotifications` tests on their own (the ctest `linux_notifications` runs them, with a D-Bus session and a
+  notification server of its own); under ASan also the heap tests that read the process's memory.
+  `feature_isolation.audio_formats` isn't added under ASan on Linux: with GNU ld an instrumented global stays in the
+  program whether anything uses it or not (a two-line C file shows it), so miniaudio's decoder tables keep every
+  decoder. **Window tests** under Xvfb (`xvfb-run ctest --preset clang-linux-debug -L gl -LE package`, Mesa's
+  llvmpipe): 34 pass, among them the OpenGL smoke tests, `smoke.modes`, `smoke.rerun`, `smoke.maximized` and the UI
+  test runner's `watch`, `watch_viewports` and `watch_platform`, in 86 s. Not passing there, not looked into further:
+  the SDL_GPU ones (`smoke.gpu`, `smoke.vulkan`, `smoke.no_title_bar.gpu`, `smoke.lifecycle.gpu`,
+  `smoke.device_lost.gpu`, `smoke.device_gone`, `GpuTextureUploadsTest.ATextureTheDeviceCantMakeFailsTheBatch`: SDL_GPU
+  finds no device, though Mesa's lavapipe is installed) and `ui_tests.watch_failing` (its waits give up after 200 frames
+  before their time runs out: no vsync under llvmpipe, so frames come much faster than at 60 Hz); CI's Xvfb step leaves
+  these out.
+- **Linux runs with address randomization**, which Windows' allocator hides more: a test that passes or fails by where
+  something was allocated shows up there. Two did, fixed: a selectable `Text` that had the address of a text of a
+  context that is gone dropped a long press (`RichText::startPress`), and the leak suite read the private bytes with
+  glibc's free pages still resident. To tell, run the test under `setarch -R` (no randomization): if it then always
+  passes or always fails, the address decides.
+- **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
   in the consumer, which doesn't get the unpacked X11 headers' prefix, so they pass only with the X11 dev packages
-  installed on the system.
+  installed on the system (not run again since the CI job came).
 - `libunwind: __unw_add_dynamic_fde: bad fde` on stderr with Mesa's llvmpipe: the LLVM archive's libc++abi uses LLVM's
   libunwind, whose `__register_frame` takes one FDE where llvmpipe's JIT passes a whole `.eh_frame` (as libgcc's
   takes). Harmless here.
@@ -1031,7 +1050,8 @@ stays passes. What it samples:
 - the heap: the debug CRT's live bytes in a debug build (exact; the private bytes otherwise), and the private bytes
   (not under ASan, whose quarantine and shadow memory make them meaningless), read after a forced `lua::trimMemory`
   as the Engine trims at a frame's start (else they'd keep the highest garbage peak the collector let the Lua pool
-  reach);
+  reach; on Linux also after `malloc_trim(0)`, else glibc's free pages stay resident and the private bytes, RssAnon,
+  move by MB with where the last frees fell);
 - ImGui: windows, tables (alive, and the pool's ID map), tab bars, settings, every window's state storage entries,
   dock nodes, viewports, open popups, the text input's buffer, textures, the font atlas, its fonts and baked fonts;
 - imlui, through the memory stats ([below](#memory-stats-the-overlay-and-leak-warnings)): live elements and
@@ -1269,17 +1289,20 @@ with CRT debug headers):
   walk of the blocks allocated since startup that are still live (none, normally). Off with `IMLUI_LEAK_REPORT=0`,
   for an app run under a tool that reports leaks itself, or to see a leaking test's own result without exit code 3.
 - **Elsewhere.** Release builds and `clang-asan` (the release CRT: ASan needs it) have no report: the functions are
-  no-ops and `leakReportsSupported()` is false. On Linux, LeakSanitizer (part of ASan, the `clang-asan` preset)
-  reports leaks at exit instead; on Windows ASan has no leak checking.
+  no-ops and `leakReportsSupported()` is false. On Linux, LeakSanitizer (part of ASan, the `clang-linux-asan`
+  preset) reports leaks at exit instead, and a test with a leak fails; on Windows ASan has no leak checking.
 - **Tests.** `LeakReportTest` (`leak_report_test.cpp`): a live block is reported with its size and bytes, a freed one
   and one allocated under a `LeakIgnoreScope` aren't, a checkpoint holds when the block before it is freed. The ctest
   `leak_report.exit` (label `leak`, `tests/leak_report_run.cmake`) runs the executable on a test that leaks on purpose
   (it must print the report and exit with 3), on the same test with `IMLUI_LEAK_REPORT=0` and on a clean one (both
-  exit 0, no report); in a build without the report, it checks all three stay quiet.
+  exit 0, no report); in a build without the report, it checks all three stay quiet, and with LeakSanitizer
+  (`clang-linux-asan`) that the leaking test ends with LeakSanitizer's report of the 24 bytes and exit code 1 (with
+  `IMLUI_LEAK_REPORT=0` too: that switch is imlui's report's alone) and the clean one with neither.
 
 ### Before merging: `tools/check.ps1`
 
-One command runs what a merge needs (PowerShell 7, from any folder; [CI](#continuous-integration) calls it unchanged):
+One command runs what a merge needs (PowerShell 7, from any folder, on Windows and on Linux;
+[CI](#continuous-integration) calls it unchanged on both):
 
 ```powershell
 pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
@@ -1300,6 +1323,18 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target: the definitions, the editor plugin, the sample UI tests and the whole repo's Lua (skipped when `lua-language-server` isn't on `PATH`) | 18 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
+
+**On Linux** the same command (`pwsh tools/check.ps1`, PowerShell 7 for Linux) runs the same stages with the Linux
+presets, chosen once at its top: `build` and `tests` with `clang-linux-debug` and `clang-linux-debug-headless`,
+`leak-long` the same, `asan` with `clang-linux-asan` and `clang-linux-asan-headless` (LeakSanitizer included: a test
+that leaks fails), and `lua-check`. It configures with an RPATH to the toolchain's libc++ (`CMAKE_BUILD_RPATH`, from
+`clang++ -stdlib=libc++ -print-file-name=libc++.so`, as in [Building on Linux](#building-on-linux)). Skipped there,
+with the reason in the table: `size` (the budget has no Linux toolchain), `release` with `-Release` (no Linux release
+preset) and `tidy` with `-Tidy` (the Windows check runs it on the same sources). It builds in the checkout's `build/`,
+so under WSL run it in a checkout on the Linux file system, not under `/mnt/<drive>`. Times in WSL2 (Ubuntu 26.04,
+6 build and test jobs): `build` 3 min from scratch, `tests` 3.2 min (3542 tests), `leak-long` 41 s (29 tests, 1200
+cycles), `asan` 15 min from scratch (the build about 5 min, then 3539 tests in 10.4 min), `lua-check` 2 s: about 22
+minutes in all.
 
 It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
 ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without
@@ -1334,20 +1369,37 @@ grew, see [how to measure](architecture.md#binary-size).
 
 ### Continuous integration
 
-`.github/workflows/check.yml` runs `pwsh tools/check.ps1 -Tidy -NoSize` on a GitHub-hosted Windows runner (`windows-2025`)
-on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). One run per branch at
-a time: on `master` a newer push waits for the running check to finish (only the newest of several waiting pushes
-runs), while a newer push to a pull request cancels its run still going. The job installs the toolchain imlui is developed with, pinned at the top of
-the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
-[Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
-the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
+`.github/workflows/check.yml` runs the check on GitHub-hosted runners, in two jobs that run side by side: `check`,
+`pwsh tools/check.ps1 -Tidy -NoSize` on Windows (`windows-2025`), and `check-linux`, `pwsh tools/check.ps1` on Linux
+(`ubuntu-24.04`), on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). One
+run per branch at a time: on `master` a newer push waits for the running check to finish (only the newest of several
+waiting pushes runs), while a newer push to a pull request cancels its run still going. Both jobs install the
+toolchain imlui is developed with, pinned once at the top of the workflow (LLVM, CMake, Ninja, lua-language-server;
+bump them there and in [Prerequisites](getting-started.md#prerequisites) together), and upload `build/check/*.log` and
+ctest's `LastTest.log` files as an artifact, pass or fail (`check-logs`, `check-logs-linux`).
 
-It runs every stage but `release` and `size` (`-NoSize`: the runner's Visual Studio isn't pinned, and the
-[size budget](#size-budget) is kept per toolchain, so with another MSVC standard library the stage would build the
-library for clang-ship only to skip). The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
-consumer builds (`package`) aren't run (`package.install` and `package.licenses`, label `install`, are), and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
-cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
-so GitHub-hosted runs cost nothing.
+**Windows** sets up the MSVC developer environment for the STL and the Windows SDK, and runs every stage but `release`
+and `size` (`-NoSize`: the runner's Visual Studio isn't pinned, and the [size budget](#size-budget) is kept per
+toolchain, so with another MSVC standard library the stage would build the library for clang-ship only to skip). The
+runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests' consumer builds (`package`) aren't run
+(`package.install` and `package.licenses`, label `install`, are): about 40 minutes in all (the first run that passed:
+36 minutes).
+
+**Linux** (`ubuntu-24.04`, named rather than `ubuntu-latest` so that a new image arrives as a change to the workflow)
+removes the image's biggest preinstalled SDKs (Android, .NET, GHC: the LLVM archive, about 8 GB unpacked without
+flang, MLIR and LLDB, and the two debug builds, 8 and 17 GB, wouldn't fit otherwise), installs with apt the dev packages
+SDL's windowed build takes (X11 with XTest, Wayland with libdecor, xkbcommon, GL / EGL / GLES, libdrm and libgbm,
+D-Bus), D-Bus and Python's `dbus` and `gi` modules (so `linux_notifications` runs) and Xvfb with Mesa, and unpacks the
+pinned LLVM, CMake, Ninja and lua-language-server release archives (the image's own clang, CMake and Ninja come after
+them on `PATH`; its PowerShell 7 runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `asan`
+(`clang-linux-asan`: ASan + UBSan + LeakSanitizer) and `lua-check`; `size` is skipped with its reason (no Linux
+toolchain in the budget) and clang-tidy is left to Windows (same sources). Then a step that doesn't fail the job runs
+the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest --preset clang-linux-debug -L gl
+-LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass under llvmpipe
+([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a while.
+
+`build/` isn't cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The
+repository is public, so GitHub-hosted runs cost nothing.
 
 ### Soak tests
 

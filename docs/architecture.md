@@ -3549,7 +3549,9 @@ names (`AUDIO_FORMATS`, all four by default; `imlui.features.audio.formats`, a f
 decoders. Each
 format's cost, measured by relinking one program (`imlui_audio_wav_only_tests`, `clang-ship`) with each alone against
 none: FLAC 110,592 bytes, Vorbis 59,904, MP3 52,736, WAV 39,424, all four 262,144.
-`feature_isolation.audio_formats` checks the WAV-only program's map for the other three decoders.
+`feature_isolation.audio_formats` checks the WAV-only program's map for the other three decoders (not in
+`clang-linux-asan`: with GNU ld, ASan keeps every instrumented global, so miniaudio's decoder tables keep their
+decoders).
 
 Devices by platform (miniaudio's backends): WASAPI on Windows, Core Audio on macOS and iOS, PulseAudio or ALSA on
 Linux, AAudio or OpenSL ES on Android, Web Audio in a browser, and its null backend for the tests.
