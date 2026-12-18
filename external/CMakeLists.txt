@@ -130,7 +130,7 @@ else()
     target_compile_definitions(SDL3-static PRIVATE SDL_LEAN_AND_MEAN)
     # And SDL's copy of stb_image (src/video/SDL_stb.c, its switch SDL_DISABLE_STB): SDL_LoadPNG and the conversion of
     # camera (MJPG) frames, which imlui never asks for (it decodes images with its own stb_image, ext::stb_image), but
-    # which surface conversion keeps reachable. Those then fail with an error. About 53 KB (Android arm64-v8a).
+    # which surface conversion keeps reachable. Those then fail with an error. -56.5 KB on Windows, -52 KB on Android.
     target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
     # Its files get a section per function like every target here (cmake/ImluiSections.cmake): without that
     # SDL_video.c is one 50 KB .text that keeps its window-surface and software-framebuffer paths (and through them
