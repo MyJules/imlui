@@ -789,8 +789,9 @@ which puts an arbitrary key at a slot of its own lightness and moves every token
 contrast Fluent designed for (white text on `brandBackground`, brand text on `neutralBackground1`) whatever the seed.
 
 The **neutrals** are Fluent's greys whatever the seed: the scheme's other roles (`surface`, `onSurface`, ...) don't
-reach the Fluent colors. The other way, the design sets the scheme's `success` and `warning` roles to its status colors
-([Status colors](#color-roles)). `colors = { ... }` overrides restyle the Material roles that Canvas painters and
+reach the Fluent colors. The other way, the design sets the scheme's `error`, `success` and `warning` roles to its
+status colors ([Status colors](#color-roles)), so a Canvas painter, a `Text { color = "error" }` or a feature's look
+that reads the scheme gets Fluent's red, as the Fluent controls draw it. `colors = { ... }` overrides restyle the Material roles that Canvas painters and
 `Text { color = "primary" }` use, and `primary` the brand. Every alias color below is also a token a theme or a design
 sets (`tokens = { neutralBackground1 = "#FAFAFA" }`, or a role: `"surface"`): see [Fluent's tokens](#fluents-tokens).
 
@@ -1000,11 +1001,11 @@ color; the container for a tinted area (a message bar, a badge, a row) with its 
 Every design has them, light and dark, and a theme or a design that doesn't set them gets the generated ones, so a
 theme that sets every role there was before keeps loading as it did:
 
-| Design | `success` light / dark | `warning` light / dark | Where they come from |
-|---|---|---|---|
-| `material` (and a design of the app's) | `#167224` / `#89DE8D` | `#835200` / `#FFB65A` | generated: green and amber tonal palettes, the same for every seed, at error's tones |
-| `fluent` | `#0E700E` / `#54B054` | `#BC4B09` / `#FAA06B` | Fluent 2's status colors: `statusSuccess` / `statusWarning` `foreground1`, the containers their `background1`, `on*` white / `neutralForegroundInverted` |
-| `terminal` | `#33691E` / `#9ECE6A` | `#8A5300` / `#E0AF68` | the terminal palette's green and yellow, as its `error` is its red; the containers generated |
+| Design | `error` light / dark | `success` light / dark | `warning` light / dark | Where they come from |
+|---|---|---|---|---|
+| `material` (and a design of the app's) | `#B10D1E` / `#FFAEA7` | `#167224` / `#89DE8D` | `#835200` / `#FFB65A` | generated: Material's error palette, and green and amber tonal palettes, the same for every seed, at error's tones |
+| `fluent` | `#B10E1C` / `#DC626D` | `#0E700E` / `#54B054` | `#BC4B09` / `#FAA06B` | Fluent 2's status colors: `statusDanger` / `statusSuccess` / `statusWarning` `foreground1`, the containers their `background1`, `on*` white / `neutralForegroundInverted` (dark `onError`: `statusDanger.background1`, #3B0509, as the neutral is 4.4:1 on the red) |
+| `terminal` | `#B32046` / `#F7768E` | `#33691E` / `#9ECE6A` | `#8A5300` / `#E0AF68` | the terminal palette's red, green and yellow; the containers generated |
 
 In [high contrast](#high-contrast) they are a green and an amber only where they can be read on the window (7:1), else
 the text color, as `error` is.
