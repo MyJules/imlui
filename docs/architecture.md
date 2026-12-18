@@ -3236,7 +3236,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.text.text_overhang` | `TextOverhangScope`: letters at the edge of a clip rect drawn whole |
 | `imlui.text.text_span` | `TextSpan`: a part of a rich text (a `Text`'s `spans`) and its look |
 | `imlui.text.markdown_format` | The hook a `Text`'s `format = "markdown"` reads: `setMarkdownParser` (the markdown feature sets it), `markdownParser()`, `markdownNotLinked()` (the message without it) |
-| `imlui.text.text_layout` | `TextLayout`: the lines of a paragraph in several fonts and sizes (ImGui's wrapping rules, one baseline a line), and what is where in it |
+| `imlui.text.text_layout` | `TextLayout`: the lines of a paragraph in several fonts and sizes (ImGui's wrapping rules, one baseline a line, wrapped lines placed by an `align` in the wrap width), and what is where in it |
 | `imlui.text.rich_text` | `RichText`: a paragraph of spans with its links and its selection, kept by its `Text`. The layout is built when the content, the fonts or the width change; a frame draws the lines in view and hit-tests the links. A focused link's ring takes the active skin's `focusStrokeWidth` token (at most 2dp) |
 | `imlui.text.row_text` | `fitRowText` (`RowTextFit`, `minRowTextWidth`, `minTrailingWidth`): how a row's text shares the row with its trailing text, the trailing text yielding first (a ListItem's `trailingText`, under both designs) |
 

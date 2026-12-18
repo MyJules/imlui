@@ -689,3 +689,50 @@ TEST_F(RichTextTest, PlainTextHasNoneOfIt) {
     EXPECT_EQ(selected(), "");
     check("ids.t:copy() == false");
 }
+
+namespace {
+
+constexpr ImU32 inkRed = imgui::col32(255, 0, 0);
+
+/// The box of what the last frame drew in `color` between the heights `top` and `bottom` (pixels).
+ImRect inked(ImU32 color, float top = -1.0e9f, float bottom = 1.0e9f) {
+    ImRect r{{1.0e9f, 1.0e9f}, {-1.0e9f, -1.0e9f}};
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (v.col == color && v.pos.y >= top && v.pos.y <= bottom) r.Add(v.pos);
+    return r;
+}
+
+} // namespace
+
+// Wrapped text keeps its `align` on every line, plain and in parts: a short line and a long one end at the same x
+// ("end"), or have the same middle, the middle of the width ("center").
+TEST_F(RichTextTest, AWrappedTextKeepsItsAlignOnEveryLine) {
+    int texts = 0; // each its own id: an element replaced keeps its id until it is gone
+    everyLook([&] {
+        for (const std::string_view align : {"end", "center"})
+            for (const std::string_view content :
+                 {"'Short line\\nA much longer second line here'",
+                  "spans = { 'Short ', 'line\\nA much', ' longer second line here' }"}) {
+                SCOPED_TRACE(std::format("{} {}", align, content));
+                const std::string id = std::format("t{}", ++texts);
+                show(std::format(R"(root = Column {{ width = 400,
+                    Text {{ id = "{}", {}, wrap = true, align = "{}", color = "#ff0000" }} }})",
+                                 id, content, align));
+                const ImVec2 min = topLeft(id), size = sizeOf(id);
+                const float middle = min.y + size.y * 0.5f;
+                const ImRect first = inked(inkRed, min.y - 10.0f, middle);
+                const ImRect second = inked(inkRed, middle, min.y + size.y + 10.0f);
+                ASSERT_LT(first.Min.x, first.Max.x);
+                ASSERT_LT(second.Min.x, second.Max.x);
+                EXPECT_LT(first.GetWidth() + dp(40), second.GetWidth()); // two lines of different widths
+                if (align == "end") {
+                    EXPECT_NEAR(first.Max.x, second.Max.x, 1.01f);
+                    EXPECT_NEAR(second.Max.x, min.x + dp(400), dp(3));
+                } else {
+                    EXPECT_NEAR(first.GetCenter().x, second.GetCenter().x, dp(3));
+                    EXPECT_NEAR(second.GetCenter().x, min.x + dp(200), dp(3));
+                }
+            }
+    });
+}

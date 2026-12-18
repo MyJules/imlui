@@ -51,7 +51,9 @@ public:
         /// The width of a box the text is in, whatever it says: a line longer than it is cut with an ellipsis, several
         /// lines are clipped. Not with wrapWidth.
         std::optional<float> box;
-        float align = 0.0f;     ///< 0..1: where the text is in `available` (or the box), when it leaves room
+        /// 0..1: where the text is in `available` (or the box), when it leaves room; with `wrapWidth`, where each
+        /// line is in it.
+        float align = 0.0f;
         float available = 0.0f; ///< pixels
         bool selectable = false;
         bool menuOpen = false; ///< the text's context menu is open: a click in it keeps the selection
@@ -93,6 +95,7 @@ private:
         std::uint64_t content = 0, context = 0, theme = 0;
         const ImFont* font = nullptr;
         float size = 0.0f, advance = 0.0f, scale = 0.0f, wrap = 0.0f;
+        float align = 0.0f; ///< the lines' (wrapping text's only)
         bool operator==(const Key&) const = default;
     };
     struct Laid {
@@ -417,7 +420,8 @@ const RichText::Laid& RichText::layoutFor(const Options& o) {
                   .size = linePixels(o.style),
                   .advance = lineAdvance(o.style),
                   .scale = fontPixels(1.0f), // the parts' sizes follow it
-                  .wrap = o.wrapWidth};
+                  .wrap = o.wrapWidth,
+                  .align = o.wrapWidth > 0.0f ? o.align : 0.0f};
     for (std::size_t i = 0; i < m_laid.size(); ++i)
         if (m_laid[i].key == key) {
             m_lastLaid = i;
@@ -431,7 +435,7 @@ const RichText::Laid& RichText::layoutFor(const Options& o) {
     base.size = key.size;
     base.ascent = textAscent(base.font, base.size);
     base.advance = key.advance;
-    laid.layout.build(m_text, runsFor(o.style, base), base, o.wrapWidth);
+    laid.layout.build(m_text, runsFor(o.style, base), base, o.wrapWidth, key.align);
     laid.links.assign(m_links.size(), {});
     const std::vector<TextLayout::Fragment>& fragments = laid.layout.fragments();
     for (std::uint32_t i = 0; i < fragments.size(); ++i) {
@@ -586,7 +590,7 @@ void RichText::paintSelection(const Place& p, const Options& o, std::size_t firs
         const TextLayout::Line& line = l.lines()[i];
         if (line.begin >= m_selection.end) break;
         const float from = l.xAt(m_text, i, m_selection.begin);
-        float to = m_selection.end >= line.end ? line.width : l.xAt(m_text, i, m_selection.end);
+        float to = m_selection.end >= line.end ? line.x + line.width : l.xAt(m_text, i, m_selection.end);
         if (line.begin == line.end) to = from + std::round((line.above + line.below) * 0.3f); // a line break alone
         if (p.cut != noCut) to = std::min(to, *o.box);
         auto [top, bottom] = l.band(i);

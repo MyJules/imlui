@@ -45,7 +45,7 @@ struct EnumNames<TextFormat> {
 /// A line or paragraph of text (also registered as Label).
 ///
 /// Props:   text = "" (positional), style = "bodyLarge", color = unset (the theme's text color), wrap = false,
-///          align = "start" ("center", "end"; ignored while wrapping; aligned text fills), font = "" (a font the
+///          align = "start" ("center", "end"; each line of wrapping text; aligned text fills), font = "" (a font the
 ///          theme declares, drawn at the style's size; "" keeps the type scale's face), size = 0 (dp: the style's
 ///          face and weight at this size, larger than displayLarge too; 0: the style's size), spans = {} (parts with
 ///          a look of their own, in place of `text`), format = "plain" ("markdown": inline Markdown in `text`),
@@ -161,8 +161,8 @@ void Text::declare(TypeBuilder<Text>& type) {
         .property("wrap", &Text::wrap, &Text::setWrap)
         .doc("Wraps at the available width (a fixed `Column`'s, a `Grid` cell's, a `Row` share, ...).")
         .property("align", &Text::align, &Text::setAlign)
-        .doc("The line's position in the available width: `\"start\"` (default), `\"center\"` or `\"end\"`. "
-             "Ignored while `wrap` is on.")
+        .doc("The line's position in the available width: `\"start\"` (default), `\"center\"` or `\"end\"`; "
+             "with `wrap`, each line's in the width it wraps at.")
         .property("font", &Text::font, &Text::setFont)
         .doc("A font the theme declares (`\"mono\"`, or `\"regular\"` / `\"medium\"`), drawn at the style's size; "
              "`\"\"` or an undeclared name: the style's own face.")
@@ -232,7 +232,7 @@ void Text::render(Frame& frame) {
     ImGui::SetCursorScreenPos(p);
     {
         const layout::BoxScope box{layout::boxTo(p.x + width)};
-        text::text(m_text, m_style, m_color, true, 0.0f, wrapCache());
+        text::text(m_text, m_style, m_color, true, Frame::alignFactor(m_align), wrapCache());
     }
     ImGui::EndGroup();
 }
@@ -245,7 +245,8 @@ std::optional<ImVec2> Text::intrinsicSize(const Frame& frame, float maxWidth) {
         return text::textSize(m_text, m_style, m_wrap, Frame::alignFactor(m_align), maxWidth, wrapCache());
     const float width = frame.widthIn(maxWidth, 0.0f);
     if (!m_wrap) return text::textInSize(m_text, m_style, width);
-    const std::optional<ImVec2> wrapped = text::textSize(m_text, m_style, true, 0.0f, width, wrapCache());
+    const std::optional<ImVec2> wrapped =
+        text::textSize(m_text, m_style, true, Frame::alignFactor(m_align), width, wrapCache());
     if (!wrapped) return std::nullopt;
     return ImVec2{width, wrapped->y};
 }
@@ -287,7 +288,7 @@ text::RichText::Options Text::richOptions() const {
     o.style = m_style;
     o.color = m_color;
     o.link = skin().linkColor().value_or(Color::from(ImGui::GetStyleColorVec4(ImGuiCol_TextLink)));
-    o.align = m_wrap ? 0.0f : Frame::alignFactor(m_align);
+    o.align = Frame::alignFactor(m_align); // with a wrap width: each line's
     o.selectable = m_rich->selectable;
     o.menuOpen = m_rich->menuOpen;
     return o;
