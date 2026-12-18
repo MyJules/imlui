@@ -2,6 +2,9 @@
 //
 // Each glyph gets a pixel of its own in the atlas, for its identity rather than its look: the cell renderer reads the
 // character (and the face) of a quad back from its texture coordinates.
+// Glyphs are made when first drawn, as for any font: the braille dots of charts and canvas lines (U+2800..U+28FF,
+// imlui.draw.dots) and the block eighths of bars (U+2581..U+2588) too: a pixel each when they first show (272 at most,
+// a few hundred pixels of the atlas), nothing at startup.
 module;
 // ImFontLoader and the atlas packer: no one but a font loader needs them, so imlui's wrapper has none of it.
 #include "imgui_internal.h"
@@ -9,6 +12,7 @@ export module imlui.features.tui.cell_font;
 
 import std;
 import imgui;
+import imlui.draw.dots;
 import imlui.features.tui.cells;
 
 export namespace imlui::terminal {
@@ -29,6 +33,9 @@ void useCellFonts();
 module :private;
 
 namespace imlui::terminal {
+
+// The dots divide the cells these fonts draw in.
+static_assert(draw::dotCellWidth == cellWidth && draw::dotCellHeight == cellHeight);
 
 namespace {
 
