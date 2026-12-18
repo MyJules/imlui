@@ -1,5 +1,5 @@
 // element:focus() (imlui.runtime.focus_request) under Material and under Fluent: which control takes the keyboard
-// focus, when, and when none does.
+// focus, when, and when none does; and its reading side, the common prop `focused`.
 #include <gtest/gtest.h>
 
 import std;
@@ -228,6 +228,44 @@ TEST_P(FocusRequestTest, CalledWithoutItsElementItSaysSo) {
         root = Column { B "a" }
         local ok, why = pcall(a.focus)
         assert(not ok and why:find("use element:focus", 1, true), why))");
+}
+
+// `focused` (opt-in, like `hovered`): true while the keyboard focus is on the element's control or inside it, with
+// onFocusedChanged(self, focused) once per change; a bind() gets the write.
+TEST_P(FocusRequestTest, FocusedTellsWhichFieldHasTheFocus) {
+    run(R"(
+        s = state { second = false }
+        changes = {}
+        root = Column {
+            TextField { id = "first", text = "", focused = false },
+            Column { id = "form", onFocusedChanged = function(_, f) changes[#changes + 1] = tostring(f) end,
+                TextField { id = "second", text = "", focused = bind(s, "second") },
+                B "ok" },
+            B "after" })");
+    frames();
+    run(R"(assert(not first.focused and not s.second and #changes == 0, "nothing has the focus yet"))");
+    run("first:focus()");
+    frames();
+    run(R"(assert(first.focused and not s.second and form.focused ~= true and #changes == 0, "first"))");
+    press("Tab");
+    run(R"(assert(not first.focused and s.second and form.focused, "second"))");
+    press("Tab"); // the button inside the form: the form keeps it
+    run(R"(assert(not s.second and form.focused and table.concat(changes, ",") == "true", table.concat(changes, ",")))");
+    press("Tab"); // out of the form
+    run(R"(assert(not form.focused and table.concat(changes, ",") == "true,false", table.concat(changes, ",")))");
+    // A click into a field: it is typed in, so it has the focus (no ring shows).
+    run(R"(
+        local r, s = ui.rectOf(first), ui.native.dpiScale()
+        cx, cy = (r.x + r.width / 2) * s, (r.y + r.height / 2) * s
+        ui.native.injectMouse(cx, cy))");
+    frames(1);
+    run("ui.native.injectMouse(cx, cy, true)");
+    frames(1);
+    run("ui.native.injectMouse(cx, cy, false)");
+    frames();
+    run(R"(assert(first.focused and not form.focused, "clicked"))");
+    press("Escape"); // done typing: no key goes there now
+    run(R"(assert(not first.focused, "after Escape"))");
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, FocusRequestTest, ::testing::Values("material", "fluent"),

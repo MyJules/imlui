@@ -42,6 +42,8 @@ inline const lua::Key hovered{"hovered"};
 inline const lua::Key onHoveredChanged{"onHoveredChanged"};
 inline const lua::Key pressed{"pressed"};
 inline const lua::Key onPressedChanged{"onPressedChanged"};
+inline const lua::Key focused{"focused"};
+inline const lua::Key onFocusedChanged{"onFocusedChanged"};
 inline const lua::Key onClicked{"onClicked"};
 inline const lua::Key onKey{"__onKey"}; // imlui.ui.key_pane
 inline const lua::Key windowDrag{"windowDrag"};

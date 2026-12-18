@@ -55,7 +55,7 @@ namespace {
 constexpr std::string_view commonPropText =
     "id keepUiState parent visible enabled tooltip tooltipAppearance contextMenu "
     "width height "
-    "hovered onHoveredChanged pressed onPressedChanged onClicked windowDrag "
+    "hovered onHoveredChanged pressed onPressedChanged onClicked windowDrag focused onFocusedChanged "
     "dragValue dragPreview dragging onDraggingChanged "
     "onDropped onDragOver dropHovered onDropHoveredChanged "
     "opacity offsetX offsetY scale scaleX scaleY transition enter exit enterOnStart "

@@ -82,6 +82,8 @@ ui = {}
 ---@field focus fun(self: Self) Gives the keyboard focus to the element, or to the first control inside it, on the next frame it shows.
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
+---@field focused? boolean True while the keyboard focus is on the element's control or inside it (opt-in: give it `focused = false` or `onFocusedChanged`).
+---@field onFocusedChanged? fun(self: Self, focused: boolean) Called when `focused` changes.
 ---@field windowDrag? boolean Its rect drags the window (where nothing inside takes the pointer), for an app that draws its own title bar (visual elements only).
 ---@field dragValue? any What the element is dragged as inside the app: what the target's `onDropped` gets as `drop.value` (visual elements only; nil or false: not draggable).
 ---@field dragPreview? Element What shows beside the pointer while it is dragged (a label or its outline without one).
@@ -159,6 +161,8 @@ ui = {}
 ---@field onHoveredChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
+---@field focused? boolean|(fun(self: Self): boolean?)|Binding Opt-in focus tracking: imlui keeps it true while the keyboard focus is on the element's control or on a control inside it (a field being typed in, a control whose focus ring shows).
+---@field onFocusedChanged? fun(self: Self, focused: boolean) Called when `focused` changes; turns focus tracking on.
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
 ---@field windowDrag? boolean|(fun(self: Self): boolean?)|Binding `true`: the visual element's rect is a drag area of a window without the system title bar (`ApplicationWindow { titleBar = false }`): a press there where nothing inside takes it moves the window, a double click maximizes it.
 ---@field dragValue? any Makes a visual element draggable inside the app: any value, or a binding or `bind()` read when the drag starts (nil or false: not then). The target's `onDropped` gets it as `drop.value`.

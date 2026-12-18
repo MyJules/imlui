@@ -95,7 +95,8 @@ struct VisualProps {
 /// exitKey; and pointerKeys, whether it holds one of the fields the renderer's pointer tracking reads after the
 /// element's group (`hovered`, `onHoveredChanged`, `pressed`, `onPressedChanged`, `onClicked`, `windowDrag`); and
 /// dragKeys, whether it holds one that makes it take part in drag and drop (`dragValue`, `onDropped`); menuKeys,
-/// whether it holds a `contextMenu`. allVisualKeys says "not known": every field is read.
+/// whether it holds a `contextMenu`; focusKeys, whether it asks for focus tracking (`focused`, `onFocusedChanged`).
+/// allVisualKeys says "not known": every field is read.
 using VisualKeys = std::uint16_t;
 inline constexpr VisualKeys enterKey = 1u << 6;
 inline constexpr VisualKeys exitKey = 1u << 7;
@@ -103,6 +104,8 @@ inline constexpr VisualKeys pointerKeys = 1u << 8;
 inline constexpr VisualKeys dragKeys = 1u << 9;
 /// Whether it holds a `contextMenu`.
 inline constexpr VisualKeys menuKeys = 1u << 10;
+/// Whether it holds `focused` or `onFocusedChanged`.
+inline constexpr VisualKeys focusKeys = 1u << 11;
 /// The keys visualProps() reads (all but pointerKeys and dragKeys).
 inline constexpr VisualKeys lookKeys = 0xFF;
 inline constexpr VisualKeys allVisualKeys = 0xFFFF;
@@ -430,6 +433,10 @@ VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick) {
     if (lua::rawget(state, tbl, luaui::keys::contextMenu) != lua::Type::Nil)
         keys = static_cast<VisualKeys>(keys | menuKeys);
     lua::pop(state);
+    for (const lua::Key* field : {&luaui::keys::focused, &luaui::keys::onFocusedChanged}) {
+        if (lua::rawget(state, tbl, *field) != lua::Type::Nil) keys = static_cast<VisualKeys>(keys | focusKeys);
+        lua::pop(state);
+    }
     return keys;
 }
 
