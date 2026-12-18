@@ -1,7 +1,12 @@
 # The size budget's check (test size.budget, tests/size/CMakeLists.txt): weighs the probes and compares them with the
 # budget of the build's toolchain (budget.cmake).
 #
-#   cmake -DTOOLCHAIN=<text> -DBUDGET=<budget.cmake> -DPROGRAMS=<probe>=<file>[*<file>...]|... -P check_size.cmake
+#   cmake -DTOOLCHAIN=<text> [-DSDL_CONFIG=<SDL_build_config.h>] -DBUDGET=<budget.cmake>
+#         -DPROGRAMS=<probe>=<file>[*<file>...]|... -P check_size.cmake
+#
+# SDL_CONFIG (Linux): SDL's generated build configuration; the video drivers it defines (X11, WAYLAND, KMSDRM) are added
+# to the toolchain as " SDL <drivers>" (" SDL no windows" without any), as they depend on the dev packages the build
+# machine has. SDL writes it at generate time, so it is read here rather than at configure.
 #
 # A probe's size is its file's, or the sum of its files' (`*` between them: a web probe's .wasm and .js).
 #
@@ -9,6 +14,24 @@
 # feature by 1% (at least 16 KB), a feature by 5% (at least 8 KB) of its own weight. Lighter by more than the margin
 # passes with a note, so a saving can be locked in. Prints the measured values as budget.cmake lines either way; the
 # budget changes only by hand.
+
+if(SDL_CONFIG)
+    if(NOT EXISTS "${SDL_CONFIG}")
+        message(FATAL_ERROR "size budget: no ${SDL_CONFIG} (SDL's build configuration): build the probes first "
+                            "(cmake --build <build> --target imlui_size_probes)")
+    endif()
+    file(STRINGS "${SDL_CONFIG}" defines REGEX "^#define SDL_VIDEO_DRIVER_(X11|WAYLAND|KMSDRM) 1$")
+    set(drivers "")
+    foreach(define IN LISTS defines)
+        string(REGEX REPLACE "^#define SDL_VIDEO_DRIVER_([A-Z0-9]+) 1$" "\\1" driver "${define}")
+        list(APPEND drivers ${driver})
+    endforeach()
+    if(NOT drivers)
+        set(drivers "no windows")
+    endif()
+    list(JOIN drivers " " drivers)
+    string(APPEND TOOLCHAIN " SDL ${drivers}")
+endif()
 
 set(_size_budgets "")
 # imlui_size_budget(TOOLCHAIN <text> CORE <bytes> ALL <bytes> FEATURES <name> <bytes> ...): budget.cmake's entries.

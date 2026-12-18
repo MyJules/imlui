@@ -65,6 +65,7 @@ endif()
 #   - Linux: the standard library as linked (`static libc++` from clang-linux-ship's CMAKE_CXX_STANDARD_LIBRARIES), and
 #     SDL's video drivers, which depend on the dev packages found at configure time: a build with X11 alone (a machine
 #     with only the X11 dev files) and one with X11 and Wayland (CI's runner) are two toolchains.
+set(sdl_config "")
 set(toolchain "${CMAKE_SYSTEM_NAME} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 if(CMAKE_CXX_SIMULATE_ID)
     string(APPEND toolchain " ${CMAKE_CXX_SIMULATE_ID} ${CMAKE_CXX_SIMULATE_VERSION}")
@@ -79,28 +80,16 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     elseif(CMAKE_CXX_FLAGS MATCHES "-stdlib=libc\\+\\+")
         string(APPEND toolchain " libc++")
     endif()
-    # The drivers SDL's configure wrote into its build_config/SDL_build_config.h (in a folder named after the build
-    # type, which is Release here).
+    # SDL's video drivers: check_size.cmake reads them from SDL's build_config/SDL_build_config.h (in a folder named
+    # after the build type, Release here), which SDL writes at generate time, after this configure.
     if(TARGET SDL3-static)
         get_target_property(sdl_dir SDL3-static BINARY_DIR)
         set(sdl_config ${sdl_dir}/include-config-release/build_config/SDL_build_config.h)
-        set(drivers "")
-        if(EXISTS "${sdl_config}")
-            file(STRINGS "${sdl_config}" defines REGEX "^#define SDL_VIDEO_DRIVER_(X11|WAYLAND|KMSDRM) 1$")
-            foreach(define IN LISTS defines)
-                string(REGEX REPLACE "^#define SDL_VIDEO_DRIVER_([A-Z0-9]+) 1$" "\\1" driver "${define}")
-                list(APPEND drivers ${driver})
-            endforeach()
-        endif()
-        if(NOT drivers)
-            set(drivers "no windows")
-        endif()
-        list(JOIN drivers " " drivers)
-        string(APPEND toolchain " SDL ${drivers}")
     endif()
 endif()
 string(REPLACE ";" "|" programs "${programs}")
 add_test(NAME size.budget
-         COMMAND ${CMAKE_COMMAND} "-DTOOLCHAIN=${toolchain}" -DBUDGET=${CMAKE_CURRENT_SOURCE_DIR}/budget.cmake
-                 "-DPROGRAMS=${programs}" -P ${CMAKE_CURRENT_SOURCE_DIR}/check_size.cmake)
+         COMMAND ${CMAKE_COMMAND} "-DTOOLCHAIN=${toolchain}" "-DSDL_CONFIG=${sdl_config}"
+                 -DBUDGET=${CMAKE_CURRENT_SOURCE_DIR}/budget.cmake "-DPROGRAMS=${programs}"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/check_size.cmake)
 set_tests_properties(size.budget PROPERTIES LABELS size TIMEOUT 60 SKIP_REGULAR_EXPRESSION "size budget: skipped")
