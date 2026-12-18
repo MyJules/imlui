@@ -2046,7 +2046,7 @@ A part is a string (or a number), or a table with its text first (or as `text`) 
 | `code` | bool | Inline code: in the theme's font named [`mono`](theming.md#fonts) when it declares one (imlui brings no monospace font), on a tint of the text color. |
 | `font` | string | A font the theme declares, as the `Text`'s `font`: an italic face is a font like any other. |
 | `size` | number | dp, as the `Text`'s `size`. Parts of different sizes share the line's baseline, and the line is as high as its largest. |
-| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides). |
+| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides; in a terminal, the part's characters exactly). |
 | `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
 | `link` | string | Makes the part a link: what `onLinkClicked` gets. Parts next to each other with the same one are one link. |
 

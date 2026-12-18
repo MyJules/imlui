@@ -120,7 +120,7 @@ private:
     void richChanged();
     /// The Rich's text, from the properties as they are.
     text::RichText& richText();
-    [[nodiscard]] text::RichText::Options richOptions() const;
+    [[nodiscard]] text::RichText::Options richOptions(const Frame& frame) const;
     void renderRich(Frame& frame);
     /// Draws it, calls onLinkClicked and shows the context menu.
     void drawRich(Frame& frame, const text::RichText::Options& options);
@@ -283,8 +283,9 @@ text::RichText& Text::richText() {
     return r.text;
 }
 
-text::RichText::Options Text::richOptions() const {
+text::RichText::Options Text::richOptions(const Frame& frame) const {
     text::RichText::Options o;
+    o.characters = frame.characters();
     o.style = m_style;
     o.color = m_color;
     o.link = skin().linkColor().value_or(Color::from(ImGui::GetStyleColorVec4(ImGuiCol_TextLink)));
@@ -295,7 +296,7 @@ text::RichText::Options Text::richOptions() const {
 }
 
 void Text::renderRich(Frame& frame) {
-    text::RichText::Options o = richOptions();
+    text::RichText::Options o = richOptions(frame);
     const bool box = boxed(frame, *this);
     const float width = box ? frame.resolvedWidth(0.0f) : 0.0f;
     if (!m_wrap) {
@@ -379,7 +380,7 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
 }
 
 std::optional<ImVec2> Text::richSize(const Frame& frame, float maxWidth) {
-    text::RichText::Options o = richOptions();
+    text::RichText::Options o = richOptions(frame);
     const bool box = boxed(frame, *this);
     const float width = box ? frame.widthIn(maxWidth, 0.0f) : maxWidth;
     if (!m_wrap) {

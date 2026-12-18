@@ -57,6 +57,8 @@ public:
         float available = 0.0f; ///< pixels
         bool selectable = false;
         bool menuOpen = false; ///< the text's context menu is open: a click in it keeps the selection
+        /// Shown in a terminal's characters: a background has no room around its part, which would be a cell more.
+        bool characters = false;
     };
     /// What the user did with it on this frame.
     struct Events {
@@ -96,6 +98,7 @@ private:
         const ImFont* font = nullptr;
         float size = 0.0f, advance = 0.0f, scale = 0.0f, wrap = 0.0f;
         float align = 0.0f; ///< the lines' (wrapping text's only)
+        bool characters = false;
         bool operator==(const Key&) const = default;
     };
     struct Laid {
@@ -115,7 +118,7 @@ private:
     static constexpr std::uint32_t noCut = std::numeric_limits<std::uint32_t>::max();
 
     const Laid& layoutFor(const Options& o);
-    [[nodiscard]] std::vector<TextRun> runsFor(TextStyle style, const TextRun& base) const;
+    [[nodiscard]] std::vector<TextRun> runsFor(TextStyle style, const TextRun& base, bool characters) const;
     void cutLine(Place& p, const Options& o) const;
 
     void trackLinks(const Place& p, std::optional<std::string>& chosen);
@@ -375,7 +378,7 @@ void RichText::set(std::vector<TextSpan> spans) {
     if (!kept) releaseSelection();
 }
 
-std::vector<TextRun> RichText::runsFor(TextStyle style, const TextRun& base) const {
+std::vector<TextRun> RichText::runsFor(TextStyle style, const TextRun& base, bool characters) const {
     std::vector<TextRun> runs;
     runs.reserve(m_spans.size());
     const TextSpan* last = nullptr; // the part before, when it has a background
@@ -396,10 +399,11 @@ std::vector<TextRun> RichText::runsFor(TextStyle style, const TextRun& base) con
             r.ascent = textAscent(r.font, r.size);
             r.advance = lineAdvance(style);
         }
-        // Room around a background, not between two parts on the same one.
+        // Room around a background, not between two parts on the same one. In characters none: a quarter of the size
+        // is half a cell, which would push the part's characters and those after it a cell on.
         if (s.background || s.code) {
             const bool joins = last && last->background == s.background && (s.background || last->code == s.code);
-            const float room = std::round(r.size * 0.25f);
+            const float room = characters ? 0.0f : std::round(r.size * 0.25f);
             if (joins) runs.back().after = 0.0f;
             r.before = joins ? 0.0f : room;
             r.after = room;
@@ -421,7 +425,8 @@ const RichText::Laid& RichText::layoutFor(const Options& o) {
                   .advance = lineAdvance(o.style),
                   .scale = fontPixels(1.0f), // the parts' sizes follow it
                   .wrap = o.wrapWidth,
-                  .align = o.wrapWidth > 0.0f ? o.align : 0.0f};
+                  .align = o.wrapWidth > 0.0f ? o.align : 0.0f,
+                  .characters = o.characters};
     for (std::size_t i = 0; i < m_laid.size(); ++i)
         if (m_laid[i].key == key) {
             m_lastLaid = i;
@@ -435,7 +440,7 @@ const RichText::Laid& RichText::layoutFor(const Options& o) {
     base.size = key.size;
     base.ascent = textAscent(base.font, base.size);
     base.advance = key.advance;
-    laid.layout.build(m_text, runsFor(o.style, base), base, o.wrapWidth, key.align);
+    laid.layout.build(m_text, runsFor(o.style, base, o.characters), base, o.wrapWidth, key.align);
     laid.links.assign(m_links.size(), {});
     const std::vector<TextLayout::Fragment>& fragments = laid.layout.fragments();
     for (std::uint32_t i = 0; i < fragments.size(); ++i) {

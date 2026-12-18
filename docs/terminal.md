@@ -209,6 +209,9 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
+- A [text part](elements.md#rich-text)'s `background` (and inline `code`'s tint) is its characters' cells, no room
+  around them: the quarter of the text size it has in a window is half a cell, which pushed the part and what follows
+  it a cell on (`RichText::Options::characters`).
 
 The tests are in `tests/terminal/`: the cells, the input and output, the skin, a small app (`imlui_terminal_demo`,
 `imlui_both_demo`) with its UI tests, an app that asks for files (`imlui_picker_demo`, `picker/`) with the file picker's UI tests, a page of

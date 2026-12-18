@@ -465,4 +465,17 @@ TEST(TerminalText, AWrappedTextKeepsItsAlign) {
     EXPECT_TRUE(rows[5] == "three four") << shownBy(app);
 }
 
+// A part with a background is drawn where its characters are, on that background, with no cell of room around it.
+TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
+    terminal::App app =
+        appOf("span_background", R"(Text { spans = { "ab", { "cd", background = "#ff0000" }, "ef" } })");
+    EXPECT_TRUE(shownBy(app).starts_with("abcdef\n")) << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    constexpr terminal::Rgb red{0xFF, 0x00, 0x00};
+    EXPECT_NE(g.at(1, 0).bg, red);
+    EXPECT_EQ(g.at(2, 0).bg, red);
+    EXPECT_EQ(g.at(3, 0).bg, red);
+    EXPECT_NE(g.at(4, 0).bg, red);
+}
+
 } // namespace
