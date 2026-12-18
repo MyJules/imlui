@@ -58,7 +58,7 @@ file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
 target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat imlui_skin_plain imlui imlui_testing imlui_pack_lib
-                                          ext::lua ext::imgui ext::sdl3 ext::spdlog ext::gtest_main)
+                                          ext::lua ext::imgui ext::sdl3 ext::gtest_main)
 # Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs; and
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).

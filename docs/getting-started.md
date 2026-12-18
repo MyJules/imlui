@@ -25,7 +25,7 @@ bump them there and here together).
 | **Linux only** | **libc++ with its module source** (`libc++.modules.json`; the LLVM release archives have it, the `clang-linux-debug` preset passes `-stdlib=libc++`). For windows, SDL needs the **X11 or Wayland development packages** (`libx11-dev libxext-dev`, better also `libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev`, and `libgl-dev libegl-dev` for SDL's OpenGL support; or `libwayland-dev libxkbcommon-dev wayland-protocols`): without either SDL's configure stops, unless you add `-DSDL_UNIX_CONSOLE_BUILD=ON` for a build without windows (the headless tests run, the window tests can't). |
 | Direct3D 12, Vulkan, Metal | For the SDL_GPU renderer (`ApplicationWindow { renderer = "gpu" }`): Direct3D 12 comes with the Windows SDK and the OS, Metal with macOS; Vulkan needs no SDK (SDL carries its headers and loads the system's loader at run time). |
 
-You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image
+You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, stb_image
 2.34 and zstd 1.5.7 are vendored in imlui's `external/` and built as plain static libraries. The fonts (Roboto
 Regular/Medium, Material Icons Round, Selawik, Noto Sans, Inter's arrows, Fluent UI System Icons) are in `external/fonts/`; each skin and icon pack
 embeds its own, so an app carries only those of the skins it chooses.
@@ -196,9 +196,10 @@ copies, with one exception and one shortcut:
   `SDL3::SDL3` target when it adds imlui (its own copy, or `find_package(SDL3)`), imlui uses that one; an app that
   adds its own SDL3 *after* imlui must guard it with `if(NOT TARGET SDL3::SDL3)`. One executable can only hold one SDL
   anyway.
-- **spdlog** and **GoogleTest**: if the app already has `spdlog::spdlog` (or `GTest::gtest_main`, for imlui's own
-  tests) when it adds imlui, imlui uses the app's copy, so the executable links one spdlog. Added after imlui, the
-  app's copy doesn't clash, but both get linked: keep them the same version, or add the app's first.
+- **GoogleTest**: if the app already has `GTest::gtest_main` (for imlui's own tests) when it adds imlui, imlui uses
+  the app's copy. Added after imlui, the app's copy doesn't clash, but both get linked: keep them the same version, or
+  add the app's first. imlui logs through a logger of its own, so an app may use any logging library (spdlog
+  included) without meeting a copy of imlui's.
 - **GoogleTest for the app's own C++ tests**: added as source, imlui defines `imlui::gtest` and `imlui::gtest_main`
   (its vendored copy, or the app's `GTest::gtest_main` when the app has one), without `IMLUI_BUILD_TESTS`. They're
   built only when something links them, so an app without C++ tests pays nothing:
@@ -207,7 +208,7 @@ copies, with one exception and one shortcut:
   [UI tests](ui-tests.md#the-library-underneath). An installed imlui ships its copy as the same targets, with
   `imlui::testing` (`imlui_add_ui_tests`, and `imlui_add_skin_tests` for an app's own skin).
 
-imlui can't install a library it took from the app, so `IMLUI_INSTALL=ON` with an app's SDL3 or `spdlog` stops the
+imlui can't install a library it took from the app, so `IMLUI_INSTALL=ON` with an app's SDL3 stops the
 configure. An installed imlui exports its vendored libraries as `imlui::ext_*`.
 
 ### 2. src/CMakeLists.txt

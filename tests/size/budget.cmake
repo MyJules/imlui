@@ -5,5 +5,5 @@
 
 # Windows, clang-ship, with Visual Studio 2026's standard library (December 2026).
 imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
-                  CORE 7035392 ALL 8596992
-                  FEATURES notifications 178176 charts 58368 audio 476160 filedialogs 104960 markdown 13312 calendar 290816 colorpicker 98816 table 100352 docking 207360 keyhints 80896)
+                  CORE 6839808 ALL 8401920
+                  FEATURES notifications 179200 charts 58368 audio 476160 filedialogs 104960 markdown 13312 calendar 292352 colorpicker 99328 table 99840 docking 207872 keyhints 80896)

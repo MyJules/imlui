@@ -2071,7 +2071,7 @@ snackbar("Upload failed", { body = "The server didn't answer.", intent = "error"
 
 ## Logging
 
-Logging goes through spdlog on the C++ side, with the source tag `[lua]`.
+Logging goes through imlui's logger on the C++ side (`imlui.log`, [Development](development.md#logging)), with the source tag `[lua]`.
 
 | Function | Description |
 |---|---|
