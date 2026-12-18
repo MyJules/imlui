@@ -198,6 +198,8 @@ local builders = {
     plots = plots, cards = cards, rectangles = rectangles, cardboxes = cardboxes, loader = loader,
 }
 
+-- The global the harness reads (the header), on purpose.
+---@diagnostic disable-next-line: lowercase-global
 stress = {
     s = s,
     scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "rectangles",

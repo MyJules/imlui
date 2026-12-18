@@ -52,6 +52,7 @@ if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
 onQuit(function()
     log.info("smoke: quit at %dx%d", window.normalWidth, window.normalHeight)
     local r = renderer()
+    if r == nil then return log.error("smoke: renderer() is nil at quit (no window?)") end
     log.info("smoke: renderer %s %s, requested %s%s (%s, %s)", r.api, r.backend, r.requested,
              r.fallback and ", fallback" or "", r.device or "no device", r.version or "no version")
 end)
@@ -111,6 +112,7 @@ if deviceLoss then
     end)
 end
 
+---@type ApplicationWindowProps
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,
@@ -132,8 +134,8 @@ local root = {
 }
 if deviceLoss then
     root.viewports = true
-    root[#root + 1] = Window { title = "Outside", x = 520, y = 40, width = 200, height = 160,
-                               Image { source = "images/rgba_4x2.png", width = 64, height = 32 } }
+    table.insert(root, Window { title = "Outside", x = 520, y = 40, width = 200, height = 160,
+                                Image { source = "images/rgba_4x2.png", width = 64, height = 32 } })
 end
 -- IMLUI_SMOKE_PERSIST=1 (smoke.persist): the window as the last run left it, from the file smoke_run.cmake wrote into
 -- IMLUI_STORAGE_DIR: onQuit logs that size.

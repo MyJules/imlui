@@ -1,5 +1,6 @@
 -- What io_test.cpp waits for is `word`: five letters that are none of them in the same place in the next one, as only
--- the cells that change are sent.
+-- the cells that change are sent. A global on purpose, for the tests to read.
+---@diagnostic disable-next-line: lowercase-global
 demo = state { word = "ready", name = "", clicks = 0 }
 
 return ApplicationWindow {
