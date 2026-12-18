@@ -69,11 +69,30 @@ private:
     std::unique_ptr<State> m_state;
 };
 
+/// `title` as a terminal takes it for its window's title: without the control characters, which would end the
+/// sequence that sets it or start another one. Those from U+0080 to U+009F too (0xC2 0x80 to 0xC2 0x9F in UTF-8),
+/// which some terminals read as the same commands.
+[[nodiscard]] std::string titleText(std::string_view title);
+
 } // namespace imlui::terminal
 
 module :private;
 
 namespace imlui::terminal {
+
+std::string titleText(std::string_view title) {
+    std::string plain;
+    for (std::size_t i = 0; i < title.size(); ++i) {
+        const auto byte = static_cast<unsigned char>(title[i]);
+        const bool high = byte == 0xC2 && i + 1 < title.size() && static_cast<unsigned char>(title[i + 1]) >= 0x80 &&
+                          static_cast<unsigned char>(title[i + 1]) <= 0x9F;
+        if (high)
+            ++i;
+        else if (byte >= 0x20 && byte != 0x7F)
+            plain += title[i];
+    }
+    return plain;
+}
 
 namespace {
 

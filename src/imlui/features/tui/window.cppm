@@ -323,9 +323,7 @@ void TerminalWindow::present() {
 void TerminalWindow::setTitle(const std::string& title) {
     m_title = title;
     if (!m_screen) return;
-    std::string plain = title;
-    std::erase_if(plain, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; });
-    m_screen->send("\x1b]2;" + plain + "\x07");
+    m_screen->send("\x1b]2;" + titleText(title) + "\x07");
 }
 
 } // namespace imlui::terminal

@@ -454,6 +454,15 @@ TEST(InputParser, AHugePasteComesInWholeCharacters) {
     EXPECT_FALSE(parser.pending());
 }
 
+TEST(Title, HasNoControlCharacters) {
+    using imlui::terminal::titleText;
+    EXPECT_EQ(titleText("repo \xe2\x80\x94 main"), "repo \xe2\x80\x94 main");
+    EXPECT_EQ(titleText("a\x1b]2;x\x07" "b\x7f" "c\n"), "a]2;xbc");
+    // U+009B, U+009C and U+009D: a sequence's start and end for a terminal that reads them so.
+    EXPECT_EQ(titleText("a\xc2\x9b" "31mb\xc2\x9c\xc2\x9d" "c\xc2\x80"), "a31mbc");
+    EXPECT_EQ(titleText("caf\xc3\xa9 \xc2\xa0\xc2"), "caf\xc3\xa9 \xc2\xa0\xc2"); // é, a no-break space, a cut one
+}
+
 TEST(InputParser, SkipsWhatItDoesNotKnow) {
     expectEvents("a\x1b[?62;1;6cb\x1b[Ic\x1b[>0;276;0cd", {text("abcd")});
     expectEvents("\x1b]11;rgb:0000/0000/0000\x1b\\x\x1b]0;title\ay\x1bP1$r0m\x1b\\z", {text("xyz")});
