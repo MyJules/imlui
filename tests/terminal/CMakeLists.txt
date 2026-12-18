@@ -22,7 +22,7 @@ add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
 imlui_set_backends(imlui_terminal_dump tui)
-imlui_set_features(imlui_terminal_dump docking table calendar colorpicker filedialogs keyhints)
+imlui_set_features(imlui_terminal_dump docking table calendar colorpicker filedialogs keyhints charts)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
@@ -46,6 +46,13 @@ target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_
                                                              IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                              IMLUI_TERMINAL_DOCK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dock")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+
+# Charts and canvas lines in braille dots (charts/: an empty page each test fills).
+imlui_terminal_test(imlui_terminal_charts_tests charts_test.cpp terminal charts)
+target_link_libraries(imlui_terminal_charts_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_charts_tests
+                           PRIVATE IMLUI_TERMINAL_CHARTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/charts")
+gtest_discover_tests(imlui_terminal_charts_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 
 # What the UI tests' --watch draws over the app, in cells.
 imlui_terminal_test(imlui_terminal_watch_overlay_tests watch_test.cpp terminal)
