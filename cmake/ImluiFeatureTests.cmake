@@ -59,5 +59,6 @@ function(imlui_add_feature_tests target)
         return()
     endif()
     include(GoogleTest)
-    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "feature;${arg_LABELS}")
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+        PROPERTIES LABELS "feature;${arg_LABELS}")
 endfunction()

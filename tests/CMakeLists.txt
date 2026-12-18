@@ -115,9 +115,11 @@ set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
 # (gpu_texture_uploads_test.cpp) open a window or a GPU device: label `gl`, as the smoke tests below.
 set(window_suite
     "WindowIconTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*:GpuTextureUploadsWindowTest.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+    TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+    TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 TEST_FILTER "${window_suite}"
                      PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 # The churn's seeds come from IMLUI_CHURN_SEED, which ctest must read each time it runs: churn_seeds.cmake asks the
 # executable for them. (gtest_discover_tests caches the list.) Per configuration with a multi-config generator, as the
@@ -294,7 +296,7 @@ target_link_libraries(imlui_material_only_tests PRIVATE imlui imlui_testing ext:
 imlui_set_skins(imlui_material_only_tests material)
 imlui_set_warnings(imlui_material_only_tests)
 imlui_set_hardening(imlui_material_only_tests)
-gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 
 # A program that chooses the Fluent skin alone (imlui_set_skins with `fluent`): Fluent is its only registered design and
 # its default, and it links the icon pack "fluent" and no other, so Material Icons is neither in it nor mounted
@@ -304,7 +306,7 @@ target_link_libraries(imlui_fluent_only_tests PRIVATE imlui imlui_testing ext::g
 imlui_set_skins(imlui_fluent_only_tests fluent)
 imlui_set_warnings(imlui_fluent_only_tests)
 imlui_set_hardening(imlui_fluent_only_tests)
-gtest_discover_tests(imlui_fluent_only_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(imlui_fluent_only_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 
 # A program that links imlui and draws no UI (imlui_set_skins with `none`): no skin and no icon pack linked or
 # registered, and a frame or a theme is a clear error, not a crash (no_skins/no_skins_test.cpp).
@@ -313,7 +315,7 @@ target_link_libraries(imlui_no_skins_tests PRIVATE imlui imlui_testing ext::gtes
 imlui_set_skins(imlui_no_skins_tests none)
 imlui_set_warnings(imlui_no_skins_tests)
 imlui_set_hardening(imlui_no_skins_tests)
-gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(imlui_no_skins_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 
 # ------------------------------------------------------------------ the optional features (cmake/ImluiFeatures.cmake)
 # Each feature alone: a program with the core and that feature (and what it declares it depends on), nothing else
@@ -341,7 +343,7 @@ target_compile_definitions(imlui_audio_wav_only_tests PRIVATE
                            IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
 imlui_set_warnings(imlui_audio_wav_only_tests)
 imlui_set_hardening(imlui_audio_wav_only_tests)
-gtest_discover_tests(imlui_audio_wav_only_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS feature)
+gtest_discover_tests(imlui_audio_wav_only_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES LABELS feature)
 # The file dialogs and the user's files (no controls): the dialogs' request and answer, the Lua functions, reading and
 # writing a file.
 imlui_add_feature_tests(imlui_feature_filedialogs_tests FEATURE filedialogs SKINS material fluent
@@ -404,7 +406,7 @@ target_link_libraries(imlui_core_only_tests PRIVATE imlui imlui_testing ext::gte
 imlui_set_skins(imlui_core_only_tests material fluent)
 imlui_set_warnings(imlui_core_only_tests)
 imlui_set_hardening(imlui_core_only_tests)
-gtest_discover_tests(imlui_core_only_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS feature)
+gtest_discover_tests(imlui_core_only_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES LABELS feature)
 
 # And none of a feature's code is in it, by its link map: a feature's code left in the core (or pulled into it) has the
 # feature's symbols in every program. The feature's own test program is the check's control: its map must have them,
