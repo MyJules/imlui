@@ -18,7 +18,7 @@
                     eleven small programs) and check them against the size budget (ctest -L size, tests/size/);
                     skipped with -NoSize
       6. release    with -Release only: configure and build clang-release (optimization can surface other warnings)
-      7. lua-check  the Lua definitions checked by lua-language-server (target lua_check)
+      7. lua-check  the Lua definitions and the repo's own Lua checked by lua-language-server (target lua_check)
       8. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
                     upstream bug the target reports as a warning, not a failure (see docs/development.md); the stage
                     counts them, shows the count in the Note column, and fails above -TidyCrashLimit

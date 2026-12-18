@@ -360,15 +360,24 @@ doesn't depend on `Engine`.
   plugin. Ignored: the build trees, `external/`, `.claude/`, the inputs broken on purpose (`tests/fuzz/corpus/`,
   `tests/ui_app/failing/broken_test.lua`, `tests/lua_check/`, whose scripts `lua_check` expects diagnostics in), and
   the source copies of what the definitions folder holds (`src/resources/definitions/`, `src/testing/definitions/`,
-  the features' `resources/definitions/`), which would declare everything twice. A name a test's own host registers
-  is written in a `---@meta` file next to its app (`tests/ui_app/definitions.lua`, `tests/terminal/picker/`,
-  `tests/terminal/watch/`, `tests/bench/`), never embedded. What is left (65 diagnostics in December 2026, with
-  lua-language-server 3.19.2: `lua-language-server --check=. --checklevel=Information --trust_all_plugins=true` at the
-  root): the names the UI test runner and the smoke host set from C++ (`__uitest_watch`, `UiTestOverlay`,
-  `__uitest_host`, `Probe`, the `ui.__*` fields the runner reads), 18 lowercase globals (the sample apps' state, on
-  purpose; Information level), and type nits in the library's and the runner's own scripts (`need-check-nil`,
-  `cast-local-type` in `uitest/clock.lua`, a `param-type-mismatch` in the picker's `app_test.lua`). An app's copy of
-  imlui (`vendor/imlui`) writes none of this, and `lua_check` is unchanged.
+  the features' `resources/definitions/`), which would declare everything twice. The repo has no diagnostic at all
+  (`lua-language-server --check=. --checklevel=Information --trust_all_plugins=true` at the root, lua-language-server
+  3.19.2), and `lua_check` keeps it so (below). A name the definitions folder lacks is declared in a `---@meta` file
+  (a workspace file, never embedded, which an app's editor never sees):
+  - one a test's own host registers: next to its app (`tests/ui_app/definitions.lua`, `tests/terminal/picker/`,
+    `tests/terminal/watch/`, `tests/bench/`), or next to the host when a file beside the app would change a test
+    (`tests/smoke_host/definitions.lua`: `Probe`; `smoke.modes` compares the files of the smoke app's folder);
+  - the DSL's internals that imlui's own scripts read (`ui.__load`, `ui.__dir`, `ui.__resolve`, `ui.__overlays`,
+    `ui.__tick`), and what the UI test runner registers for its own scripts (`__uitest_host`, `__uitest_watch`,
+    `UiTestOverlay`): `tests/editor_host/definitions.lua`. Not in `src/resources/definitions/imlui.lua`, which apps
+    get: their scripts mustn't be offered `ui.__load`. Hand-written: a member the runner's scripts use that is
+    missing there is an `undefined-field` or `inject-field` of the check.
+
+  A sample app's lowercase globals are its tests' to read, on purpose: `---@diagnostic disable: lowercase-global` in
+  `tests/ui_app/main.lua` and `tests/terminal/picker/main.lua`, `disable-next-line` for the one global of
+  `tests/terminal/watch/main.lua` and `tests/bench/stress.lua` (lua-language-server has no per-folder setting).
+  Elsewhere a type nit is fixed or annotated (`---@cast x -nil` after a `fail(...)` of the UI test library, which
+  raises but the server can't know), not disabled. An app's copy of imlui (`vendor/imlui`) writes none of this.
 - **Lua definitions check.** The `lua_check` target runs lua-language-server's own diagnostics
   (`lua-language-server --check`, Warning level and above) on the Lua definitions and fails on any problem:
 
@@ -385,8 +394,14 @@ doesn't depend on `Engine`.
   scripts in `tests/lua_check/ids/` with a `.luarc.json` like an app's (`--trust_all_plugins`, so it doesn't ask) and
   compares the diagnostics with the scripts' marks: a line ending in `-- expect: <code>` must get exactly that
   diagnostic, every other line none. So app-level ids are declared and typed (a type mismatch through one is
-  reported), scoped ones aren't, and the lines after the inserted declarations keep their numbers. Its logs go to
-  `build/<preset>/lua-check/`. Last run with lua-language-server 3.19.2.
+  reported), scoped ones aren't, and the lines after the inserted declarations keep their numbers. Last, it checks
+  the whole repo as imlui's editor sees it, through the root's `.luarc.json` and `.lua-definitions/` ("Lua in the
+  editor" above; it depends on `imlui_editor_host_lua_definitions`, and is left out when cross-compiling, which writes
+  neither): every Lua file not ignored there, at Information level (lowercase globals too), must have no diagnostic;
+  a new one fails the target with the file, line and code (about 10 s more). So a Lua file you add to the repo, a
+  scratch script too, is checked; an untracked one you keep goes under an ignored folder (`build/`). A
+  `.luarc.json` you took over (its first line deleted, see `imlui_add_lua_definitions`) is the one used. Its logs go
+  to `build/<preset>/lua-check/`. Last run with lua-language-server 3.19.2.
 - Format with `clang-format -i <files>` (`.clang-format` at the repo root).
 
 ## Trying changes in an app
@@ -1274,7 +1289,7 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
 | `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 11 links) |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
-| `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
+| `lua-check` | the `lua_check` target: the definitions, the editor plugin, the sample UI tests and the whole repo's Lua (skipped when `lua-language-server` isn't on `PATH`) | 18 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
 
 It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
