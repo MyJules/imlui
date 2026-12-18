@@ -1205,6 +1205,38 @@ TEST_F(LayoutTest, KeyedDelegatesSurviveFreshModelItems) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A kept delegate's index follows the model: delegateIndex(ids) is where its item is now, after an insertion or a
+// removal before it, in a Repeater and in a ListView, while the `index` the delegate function was given stays.
+TEST_F(LayoutTest, AKeptDelegatesIndexFollowsTheModel) {
+    run(R"(
+        items = { "a", "b", "c" }
+        built = 0
+        repIds, lvIds, lvBuiltAt = {}, {}, {}
+        rep = Repeater { model = function() return items end, key = function(item) return item end,
+                         delegate = function(item, index, ids)
+                             built = built + 1; repIds[item] = ids; return Probe { h = 5 } end }
+        lv = ListView { height = 100, spacing = 0, model = function() return items end,
+                        key = function(item) return item end,
+                        delegate = function(item, index, ids)
+                            lvIds[item], lvBuiltAt[item] = ids, index; return Probe { h = 5 } end }
+        root = Column { rep, lv })");
+    m_h.renderFrames("root", 3);
+    check("delegateIndex(repIds.b) == 2 and delegateIndex(lvIds.b) == 2 and delegateIndex(repIds.c) == 3");
+    run("keptB, keptLvB = repIds.b, lvIds.b; items = { 'z', 'a', 'b', 'c' }");
+    m_h.renderFrames("root", 2);
+    check("built == 4 and repIds.b == keptB and lvIds.b == keptLvB"); // kept, only z built
+    check("delegateIndex(repIds.b) == 3 and delegateIndex(lvIds.b) == 3");
+    check("delegateIndex(repIds.z) == 1 and delegateIndex(lvIds.z) == 1 and delegateIndex(repIds.c) == 4");
+    check("lvBuiltAt.b == 2"); // what the delegate function was given stays
+    run("items = { 'b', 'c' }");
+    m_h.renderFrames("root", 2);
+    check("repIds.b == keptB and delegateIndex(repIds.b) == 1 and delegateIndex(lvIds.b) == 1");
+    check("delegateIndex(repIds.c) == 2 and delegateIndex(lvIds.c) == 2");
+    // Not a delegate's scope: nil.
+    check("delegateIndex({}) == nil");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(LayoutTest, ScrollViewKeepsScrollWhenItMovesToAnotherParent) {
     // The same ScrollView, first inside a Column, then inside a Row (like Responsive switching layouts): a
     // different ImGui ID path, so a different child window.

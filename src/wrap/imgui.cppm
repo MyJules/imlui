@@ -726,6 +726,7 @@ using ImGui::Shortcut;
 using ImGui::SetShortcutRouting;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
+using ImGui::GetKeyOwner; // internal: whether a Shortcut's route kept Escape from ImGui's nav (imlui.ui.shortcuts)
 using ImGui::RenderTextClipped;
 using ImGui::SetNavCursorVisible;
 using ImGui::GetKeyName;

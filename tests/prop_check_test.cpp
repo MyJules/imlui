@@ -103,10 +103,10 @@ TEST_F(PropCheckTest, TheCommonPropsAreEveryElementsAndInternalFieldsAreNotLooke
         local f = function() end
         Gauge { id = "gauge1", keepUiState = false, visible = true, enabled = true, width = 10, height = "fill",
                 tooltip = "t", tooltipAppearance = "normal", hovered = false, onHoveredChanged = f, pressed = false,
-                onPressedChanged = f, onClicked = f, windowDrag = false, dragValue = 1, onDropped = f, opacity = 1,
-                offsetX = 0, offsetY = 0, scale = 1, scaleX = 1, scaleY = 1, transition = {}, enter = {}, exit = {},
-                enterOnStart = false, anchor = "center", margin = 4, marginLeft = 1, marginBottom = 2,
-                __mine = true, Text { "a child" } }
+                onPressedChanged = f, focused = false, onFocusedChanged = f, onClicked = f, windowDrag = false,
+                dragValue = 1, onDropped = f, opacity = 1, offsetX = 0, offsetY = 0, scale = 1, scaleX = 1, scaleY = 1,
+                transition = {}, enter = {}, exit = {}, enterOnStart = false, anchor = "center", margin = 4,
+                marginLeft = 1, marginBottom = 2, __mine = true, Text { "a child" } }
         Timer { interval = 100, opacity = 1 } -- a non-visual type takes them too
         assert(#logged == 0, logged[1])
     )lua");

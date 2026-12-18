@@ -636,6 +636,42 @@ TEST_F(ShortcutElementTest, TheFrameAfterEscapeClosedAMenuIsQuiet) {
     check("table.concat(seen, ',') == 'window'");
 }
 
+// An app-scope Shortcut on Escape leaves Escape to an open menu or ComboBox list: the press closes it, and only the
+// next one fires the Shortcut. Also when Escape comes on the frame right after the menu opened.
+TEST_F(ShortcutElementTest, AnAppScopeEscapeLetsAMenuCloseFirst) {
+    run(R"(
+        s = state { choice = "One" }
+        seen = {}
+        root = Column {
+            Shortcut { "Escape", scope = "app", onActivated = function() seen[#seen + 1] = "app" end },
+            Last { id = "last", Button { "More", menu = Menu { MenuItem { "One" }, Probe { id = "m" } } } },
+            Last { id = "combo", ComboBox { options = { "One", "Two" }, value = bind(s, "choice") } },
+        })");
+    frames(3);
+    const auto closesOnEscape = [&](const char* opener, bool rightAway) {
+        const int shown = renders("m");
+        clickLast(opener);
+        if (!rightAway) frames(4);
+        const bool menu = std::string_view{opener} == "last";
+        if (menu) ASSERT_GT(renders("m"), shown) << "the menu didn't open";
+        ASSERT_TRUE(ImGui::IsPopupOpen(0u, ImGuiPopupFlags_AnyPopupId)) << opener;
+        // Escape until it is closed (the first may only stop the press on its button: ImGui's nav); never the app's.
+        bool closed = false;
+        for (int i = 0; i < 3 && !closed; ++i) {
+            press({ImGuiKey_Escape});
+            check("#seen == 0");
+            closed = !ImGui::IsPopupOpen(0u, ImGuiPopupFlags_AnyPopupId);
+        }
+        EXPECT_TRUE(closed) << opener;
+        press({ImGuiKey_Escape});
+        check("table.concat(seen, ',') == 'app'");
+        run("seen = {}");
+    };
+    closesOnEscape("last", false);
+    closesOnEscape("combo", false);
+    closesOnEscape("last", true);
+}
+
 // A key goes to what was on screen when it was pressed: a Dialog a script opened takes keys once it has shown.
 TEST_F(ShortcutElementTest, ADialogTakesKeysOnceItShowed) {
     run(R"(

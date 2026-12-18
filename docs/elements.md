@@ -96,6 +96,8 @@ it below; a dev build and a UI test run warn about a prop its type doesn't take
 | `onHoveredChanged` | function | — | `onHoveredChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
+| `focused` | bool | — | *Two-way, opt-in.* Give an element `focused = false` (or `bind(s, "key")`, or an `onFocusedChanged` handler) and imlui keeps it `true` while the keyboard focus is on its control or on a control inside it: a `TextField` being typed in (clicked, tabbed to or given [`focus()`](#focus)), a control whose focus ring shows (reached with Tab or the arrows, or given `focus()`: Space and Enter act on it), a `Column` while one of its fields has the focus, a clickable `Card` focused itself. A control only clicked (a `Button`, a `Slider`), which shows no ring and takes no key, isn't focused, nor is any while nothing has the focus (an app that just started, until a Tab). The same in a window and in a terminal; whether the app's window has the OS's focus is [`window.focused`](lua-api.md#the-window). Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Set after the element rendered, so a binding reads it from the next frame (which is rendered). Not updated while the element isn't rendered (hidden, culled, out of a `ListView`'s range). Elements that don't ask get no field and cost nothing. |
+| `onFocusedChanged` | function | — | `onFocusedChanged(self, focused)`, after `focused` changed; asks for focus tracking by itself. A Lua handler only. |
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`, `MenuItem`, `Menu`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
@@ -169,6 +171,14 @@ watch(s, "asking", function(open) if open then cancel:focus() end end) -- Enter 
   scrolled to; a `ListView` item that isn't built has to be brought into view first (`positionViewAtIndex`).
 
 A type registered from C++ with a `focus` method of its own keeps it.
+
+Which element has the focus is the common prop [`focused`](#common-props), with `onFocusedChanged`:
+
+```lua
+TextField { id = "search", focused = false }
+Text { "Enter searches", visible = function() return search.focused end }
+Column { onFocusedChanged = function(_, f) s.editing = f end, TextField { ... }, TextField { ... } }
+```
 
 ### Presses and clicks
 
@@ -1415,7 +1425,9 @@ What virtualization changes:
   table in place). Past that, the cache keeps at most
   max(`cacheSize`, 4 x the items shown) delegates (`cacheSize` is 256 by default) and drops the ones shown longest ago:
   keep state that must outlive scrolling far away in the model, not in the delegate, or raise `cacheSize` for a list
-  whose delegates are costly to build again (and lower it for one whose delegates hold much).
+  whose delegates are costly to build again (and lower it for one whose delegates hold much). A delegate kept by key
+  while rows are inserted or removed above it keeps the `index` it was built with;
+  [`delegateIndex(ids)`](lua-api.md#delegateindexids---integer) is where its item is now.
 - **Keyboard and gamepad navigation** reach the items that are built: while a nav move picks its target, the
   margin grows by a view's height (as for [culling](architecture.md#culling)), so the arrow keys, Page Up / Down and
   Tab reach the next items and ImGui scrolls to them; a jump further than that (`Home`, `End`, Ctrl+Tab cycling
@@ -3244,7 +3256,10 @@ shows a chord as the user presses it.
 `ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
 rendered inside the menu belong to it. A `Shortcut` belongs to the layer it renders in. Only the top layer's
 `Shortcut`s fire, plus those with `scope = "app"` from any layer that rendered; only the OS window with the keyboard
-focus counts (a `Window` dragged out of the app window is a window of its own).
+focus counts (a `Window` dragged out of the app window is a window of its own). One exception: an open menu, list or
+flyout closes on **Escape** first, so an app-scope `Shortcut` on Escape (with any modifiers) is quiet while one is open
+and fires on the next Escape, once nothing such is open (an open `Dialog` doesn't quiet it: it fires there as any
+app-scope key).
 
 **A key goes to what was on screen when it was pressed.** A press is matched at the start of the next frame, where
 `onFrame` callbacks run, before the tree renders, against the `Shortcut`s that rendered on the frame before and its top

@@ -217,6 +217,9 @@ private:
     /// ImGui met the focused item in the render of the element last on the path: the focus path, unless an element
     /// inside it gave it already on this frame.
     void noteFocusInside();
+    /// Keeps `focused` (and calls `onFocusedChanged(self, focused)`) for the element that just rendered; `now` whether
+    /// the keyboard focus is on its control or inside it.
+    void trackFocus(const luaui::Node& node, std::uint64_t key, bool now);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -238,6 +241,7 @@ private:
     CullMemos m_cullMemos;
     PointerProps m_pointer;   ///< `hovered`, `pressed`, a common `onClicked` (imlui.ui.pointer_props)
     DragDrop m_dragDrop;      ///< `dragValue`, `onDropped` and theirs (imlui.ui.drag_drop)
+    TrackedStates m_focused;  ///< `focused` (trackFocus())
     int m_convergeFrame = -1; ///< the frame m_convergeLeft is for
     int m_convergeLeft = 0;   ///< takeConvergeRenders() left on it
     /// The memos above in the cache registry (imlui.diag.cache_registry), for as long as this renderer lives.
@@ -370,6 +374,17 @@ TooltipAppearance tooltipAppearance(const Node& n) {
     return TooltipAppearance::Normal;
 }
 
+/// Whether ImGui's focused item (NavId) takes the keys: its focus ring shows (Tab, the arrows, focus() put it there;
+/// Space and Enter act on it only then), or it is a text field being typed in (a click on it hides the ring). ImGui
+/// also keeps a focused item where none shows (the first item of a window that appeared, a button clicked): no key
+/// goes there until a Tab shows the ring.
+bool keyboardFocus() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.NavId == 0) return false;
+    if (g.NavCursorVisible) return true;
+    return g.ActiveId == g.NavId && ImGui::GetInputTextState(g.ActiveId) != nullptr;
+}
+
 /// The tooltip of the element whose group is the last item, hovered. Out of renderElement, whose frame is on the native
 /// stack once per nesting level (RendererDepth), so its locals don't add to every level.
 /// ImGui's tooltip delay follows the last item's ID, and a group's changes: EndGroup gives it the active item inside
@@ -420,7 +435,7 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     add("renderer.cullMemos", diag::Bound::age(layout::keepFrames),
         [this] { return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()}; });
     add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] {
-        const TrackedStates::Size size = m_pointer.trackedSize() + m_dragDrop.trackedSize();
+        const TrackedStates::Size size = m_pointer.trackedSize() + m_dragDrop.trackedSize() + m_focused.size();
         return diag::CacheSize{.entries = size.entries, .bytes = size.bytes};
     });
 }
@@ -588,6 +603,10 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         // Not inside an exiting element, like its tooltip; a table without one (its stamp says) costs no lookup.
         if ((keys & menuKeys) != 0 && widgets::inertDepth() == 0) contextMenu(n);
     }
+    // `focused`: ImGui met the focused item in this element's render (its press item included), not before it, and the
+    // keys go there (keyboardFocus()). A table that holds neither field (its stamp says) costs no lookup.
+    if ((keys & focusKeys) != 0 && (n.has(luaui::keys::focused) || n.has(luaui::keys::onFocusedChanged)))
+        trackFocus(n, key, !focusMet && ImGui::GetCurrentContext()->NavIdIsAlive && keyboardFocus());
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
     // None inside an exiting element (an inert scope, its own or an ancestor's): what shows it is going. A clickable
@@ -646,6 +665,14 @@ void Renderer::noteFocusInside() {
     m_focusFrame = frame;
     m_focusContext = contextKey();
     m_focusPath.assign(m_path.begin(), m_path.end());
+}
+
+void Renderer::trackFocus(const Node& n, std::uint64_t key, bool now) {
+    if (!m_focused.write(n, luaui::keys::focused, "focused", key, now)) return;
+    // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
+    // run.
+    n.emit("onFocusedChanged", {luaui::Value{now}});
+    requestFrame();
 }
 
 bool Renderer::takeConvergeRenders(int n) {

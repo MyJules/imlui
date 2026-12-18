@@ -155,6 +155,21 @@ TEST(TerminalTextField, ShowsTheEndOfALongText) {
     EXPECT_TRUE(shownBy(app).starts_with("▌/home/ada")) << shownBy(app);
 }
 
+// `focused` says which field has the focus in the terminal too.
+TEST(TerminalTextField, FocusedTellsWhichFieldHasTheFocus) {
+    terminal::App app = appOf("focused", R"(Column { spacing = 0,
+        TextField { id = "a", width = 96, text = "", focused = false },
+        TextField { id = "b", width = 96, text = "", focused = false } })");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(not a.focused and not b.focused, 'none yet')"));
+    terminal::play(app, "Tab");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(a.focused and not b.focused, 'a')"));
+    terminal::play(app, "Tab");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(not a.focused and b.focused, 'b')"));
+}
+
 TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
     terminal::App app =
         appOf("dropdown", R"(ComboBox { width = 96, options = { "one", "two", "three" }, value = "two" })");
