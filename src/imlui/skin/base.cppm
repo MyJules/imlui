@@ -270,11 +270,14 @@ public:
     /// actions. And the lines a Dialog whose content scrolls draws across its width between the content and the title
     /// above it (while scrolled down) and the actions below it (while there is more below): `divider` `dividerSize`
     /// thick (0: none). MaterialSkin (Material 3's basic dialog): 24dp and 8dp, 1dp outlineVariant dividers.
+    /// `border`: how far inside the dialog's left and right edges that scrolling region stays, so its scrollbar
+    /// doesn't cover a border the skin draws there (the terminal's box: a column; 0: at the edges).
     struct DialogActionsChrome {
         float gap = 0;
         float spacing = 0;
         Color divider;
         float dividerSize = 0;
+        float border = 0;
     };
     [[nodiscard]] virtual DialogActionsChrome dialogActionsChrome() const = 0;
 

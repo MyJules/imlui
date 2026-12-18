@@ -440,4 +440,54 @@ TEST(TerminalKeyHints, AreKeysInTheAccentThenTheirText) {
     EXPECT_EQ(third.substr(0, third.find_last_not_of(' ') + 1), " ↑↓ move  Space stage  ? help") << wider;
 }
 
+// A Dialog whose content scrolls keeps its four borders; where it is shows in the column inside the right one.
+TEST(TerminalDialog, ScrollingContentKeepsItsBorders) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_tall_dialog";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << R"(local lines = {}
+        for i = 1, 30 do lines[i] = Text { "Line " .. i } end
+        return ApplicationWindow {
+            padding = 0, scrollable = false,
+            Dialog { title = "Tall", open = true, spacing = 0, actions = { Button { "OK" } }, table.unpack(lines) } })";
+    terminal::App app{folder, 50, 16};
+    const auto expectBorders = [&](std::string_view when) {
+        for (int i = 0; i < 10; ++i)
+            app.frame(0.016f);
+        const Grid& g = app.grid();
+        int left = -1, top = -1;
+        for (int y = 0; y < g.rows() && top < 0; ++y)
+            for (int x = 0; x < g.columns(); ++x)
+                if (g.at(x, y).ch == U'┌') {
+                    left = x;
+                    top = y;
+                    break;
+                }
+        ASSERT_GE(top, 0) << when << "\n" << g.text();
+        int right = left + 1;
+        while (right < g.columns() && g.at(right, top).ch != U'┐')
+            ++right;
+        int bottom = top + 1;
+        while (bottom < g.rows() && g.at(left, bottom).ch != U'└')
+            ++bottom;
+        ASSERT_LT(right, g.columns()) << when << "\n" << g.text();
+        ASSERT_LT(bottom, g.rows()) << when << "\n" << g.text();
+        EXPECT_EQ(g.at(right, bottom).ch, U'┘') << when << "\n" << g.text();
+        for (int y = top + 1; y < bottom; ++y) {
+            EXPECT_EQ(g.at(left, y).ch, U'│') << when << ", row " << y << "\n" << g.text();
+            EXPECT_EQ(g.at(right, y).ch, U'│') << when << ", row " << y << "\n" << g.text();
+        }
+        // The scrollbar: the column inside the right border has cells of another color than the dialog's fill.
+        const terminal::Rgb fill = g.at(left + 1, top + 1).bg;
+        int bar = 0;
+        for (int y = top + 1; y < bottom; ++y)
+            bar += g.at(right - 1, y).bg != fill ? 1 : 0;
+        EXPECT_GT(bar, 0) << when << "\n" << g.text();
+    };
+    expectBorders("at the top");
+    EXPECT_FALSE(app.grid().text().contains("Line 30")) << app.grid().text();
+    terminal::play(app, "move:25,8 wheel:-40");
+    expectBorders("scrolled down");
+    EXPECT_TRUE(app.grid().text().contains("Line 30")) << app.grid().text();
+}
+
 } // namespace

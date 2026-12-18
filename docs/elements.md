@@ -925,7 +925,7 @@ taller than that scrolls between the title (and hero icon), which stay at the to
 bottom, as Material 3's and Fluent 2's dialogs do: by a touch drag, with a fling and the design's overscroll (Material
 stretches, Fluent bounces) as in a [ScrollView](#scrollview), and by the mouse wheel. It shows the app's scrollbars
 (the [ApplicationWindow](#applicationwindow)'s `scrollbars`: ImGui's scrollbar at the dialog's right edge, or the
-overlay thumb on a phone). Under Material a 1dp `outlineVariant` divider runs across the dialog under the title while
+overlay thumb on a phone; in the [terminal](terminal.md)'s box, the column inside its right border). Under Material a 1dp `outlineVariant` divider runs across the dialog under the title while
 the content is scrolled down, and over the actions while there is more below; Fluent (v9's DialogBody) draws none.
 Content that fits renders as before, and the dialog fits it exactly; it scrolls from the frame after it no longer fits
 (a row added, the keyboard came up) and stops once it fits again. A text field being edited stays edited when the

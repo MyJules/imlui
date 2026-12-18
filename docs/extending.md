@@ -2547,7 +2547,7 @@ them too; the Material defaults are what those elements always drew:
 | `separatorTextColor()` | `Divider` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 | `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
-| `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`, `divider`, `dividerSize`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions; the dividers across the dialog between content that scrolls and the title (while scrolled down) and the actions (while there is more below), `dividerSize` thick (0: none) | 24dp and 8dp, 1dp `outlineVariant` dividers (Fluent: 8dp and 8dp, v9's DIALOG_GAP; no dividers) |
+| `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`, `divider`, `dividerSize`, `border`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions; the dividers across the dialog between content that scrolls and the title (while scrolled down) and the actions (while there is more below), `dividerSize` thick (0: none); how far inside the dialog's left and right edges that scrolling region stays (`border`: a border the skin draws there, which its scrollbar mustn't cover) | 24dp and 8dp, 1dp `outlineVariant` dividers, `border` 0 (Fluent: 8dp and 8dp, v9's DIALOG_GAP; no dividers; the terminal's: a column) |
 
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per
