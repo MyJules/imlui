@@ -3256,7 +3256,10 @@ shows a chord as the user presses it.
 `ComboBox` list or flyout is a layer on top too, so the window's keys are quiet while it is open, and the `Shortcut`s
 rendered inside the menu belong to it. A `Shortcut` belongs to the layer it renders in. Only the top layer's
 `Shortcut`s fire, plus those with `scope = "app"` from any layer that rendered; only the OS window with the keyboard
-focus counts (a `Window` dragged out of the app window is a window of its own).
+focus counts (a `Window` dragged out of the app window is a window of its own). One exception: an open menu, list or
+flyout closes on **Escape** first, so an app-scope `Shortcut` on Escape (with any modifiers) is quiet while one is open
+and fires on the next Escape, once nothing such is open (an open `Dialog` doesn't quiet it: it fires there as any
+app-scope key).
 
 **A key goes to what was on screen when it was pressed.** A press is matched at the start of the next frame, where
 `onFrame` callbacks run, before the tree renders, against the `Shortcut`s that rendered on the frame before and its top
