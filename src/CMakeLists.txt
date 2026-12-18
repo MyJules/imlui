@@ -122,12 +122,12 @@ target_sources(imlui_core
 target_sources(imlui_core PRIVATE imlui/app/config.cpp imlui/skin/linked.cpp imlui/theme/linked_icons.cpp
                                   imlui/features/linked.cpp)
 target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
-                                 PRIVATE ext::lua ext::imgui ext::spdlog ext::stb_image ext::stb_image_write ext::zstd)
-# Threads PUBLIC, though only spdlog needs it to link: where it is a compile flag (-pthread: Linux, Android), every
-# target that imports the modules must be compiled with it too. CMake compiles imlui_core's modules again for a
-# consumer with other flags, with imlui_core's own (spdlog's -pthread included) but against the consumer's `std`, and
-# clang refuses a BMI built without -pthread in a compile with it ("POSIX thread support was disabled in precompiled
-# file").
+                                 PRIVATE ext::lua ext::imgui ext::stb_image ext::stb_image_write ext::zstd)
+# Threads, for imlui's own threads (std::thread: the background runner, the audio service), PUBLIC: where it is
+# a compile flag (-pthread: Linux, Android), every target that imports the modules must be compiled with it too. CMake
+# compiles imlui_core's modules again for a consumer with other flags, with imlui_core's own (-pthread included) but
+# against the consumer's `std`, and clang refuses a BMI built without -pthread in a compile with it ("POSIX thread
+# support was disabled in precompiled file").
 find_package(Threads REQUIRED)
 target_link_libraries(imlui_core PUBLIC Threads::Threads)
 # imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32); imlui.platform.system_fonts and
@@ -146,9 +146,10 @@ if(EMSCRIPTEN)
                  ${web_dir}/imlui.lib.js ${web_dir}/imlui.pre.js)
 endif()
 # imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid), through SDL's activity and JNI
-# environment, as the permissions and the dynamic colors do.
+# environment, as the permissions and the dynamic colors do; imlui.platform.log_output writes to logcat
+# (__android_log_write: liblog).
 if(ANDROID)
-    target_link_libraries(imlui_core PRIVATE android ext::sdl3)
+    target_link_libraries(imlui_core PRIVATE android log ext::sdl3)
 endif()
 target_compile_features(imlui_core PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_core)

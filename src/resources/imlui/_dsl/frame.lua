@@ -130,7 +130,7 @@ function ui.snackbar(text, opts)
     snack.shownAt = native.time()
 end
 
--- Logging goes through spdlog on the C++ side. A message at a level that's off isn't built: no string.format, and
+-- Logging goes through imlui.log on the C++ side. A message at a level that's off isn't built: no string.format, and
 -- no __tostring of the arguments (a log.debug in a binding costs a call and a check when debug is off).
 local logEnabled = native.logEnabled or function() return true end -- (a stub native without it logs everything)
 local function logAt(level)
