@@ -171,6 +171,34 @@ TEST(TerminalTextField, FocusedTellsWhichFieldHasTheFocus) {
     EXPECT_NO_THROW(app.run("assert(not a.focused and b.focused, 'b')"));
 }
 
+// A click on a row takes the focus from the field above it; the field's onFocusedChanged hides the field's row and
+// shows a title instead (imlui-git's search). The press still goes to the row that was under the pointer.
+TEST(TerminalTextField, AFocusHandlerMovesNothingUnderAPress) {
+    const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_focus_press";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / "main.lua"} << R"(
+        s = state { typing = true }
+        presses = 0
+        return ApplicationWindow { padding = 0, scrollable = false, Column { spacing = 0,
+            Row { visible = function() return s.typing end,
+                TextField { id = "f", width = 96, text = "",
+                    onFocusedChanged = function(_, on) if not on then s.typing = false end end } },
+            Text { "title", visible = function() return not s.typing end },
+            Box { height = 16, onPressedChanged = function(_, p) if p then presses = presses + 1 end end,
+                Text "row" } } })";
+    terminal::App app{folder, 40, 6};
+    static_cast<void>(shownBy(app));
+    app.run("f:focus()");
+    const std::string before = shownBy(app);
+    EXPECT_NO_THROW(app.run("assert(f.focused and s.typing, 'typing')"));
+    const auto lines = std::views::split(before, '\n') | std::ranges::to<std::vector<std::string>>();
+    const auto row = std::ranges::find_if(lines, [](const std::string& l) { return l.starts_with("row"); });
+    ASSERT_NE(row, lines.end()) << before;
+    terminal::play(app, std::format("click:0,{}", row - lines.begin()));
+    EXPECT_NO_THROW(app.run("assert(not s.typing, 'the focus left the field')"));
+    EXPECT_NO_THROW(app.run("assert(presses == 1, 'presses: ' .. presses)")) << shownBy(app);
+}
+
 TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
     terminal::App app =
         appOf("dropdown", R"(ComboBox { width = 96, options = { "one", "two", "three" }, value = "two" })");
