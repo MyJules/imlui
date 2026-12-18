@@ -180,6 +180,22 @@ TEST_F(SystemColorsTest, PalettesOfASeedsHueGiveCloseToItsScheme) {
     }
 }
 
+// Dynamic color keeps the success and warning roles, harmonized with the system's primary color as generateScheme()
+// harmonizes them with its seed's.
+TEST_F(SystemColorsTest, PalettesGiveStatusRolesHarmonizedWithAccent1) {
+    for (const float hue : {30.0f, 150.0f, 280.0f}) {
+        const SystemPalettes p = tonalPalettes(hue);
+        for (const bool dark : {false, true}) {
+            const Scheme s = schemeFromPalettes(p, dark);
+            const Scheme generated = generateScheme(p.accent1.tone(40), dark);
+            EXPECT_TRUE(near(s.success, generated.success)) << hue << ": " << toHex(s.success);
+            EXPECT_TRUE(near(s.onWarningContainer, generated.onWarningContainer)) << hue;
+            EXPECT_GT(s.success.g, s.success.b) << hue;
+            EXPECT_GT(s.warning.r, s.warning.b) << hue;
+        }
+    }
+}
+
 TEST_F(SystemColorsTest, SetSystemColorsCountsChanges) {
     const std::uint64_t before = systemColorsGeneration();
     EXPECT_FALSE(setSystemColors({}));
@@ -387,10 +403,15 @@ TEST_F(SystemColorsTest, AContrastSchemeIsReadable) {
         const std::string at = toHex(c.window) + " / " + toHex(c.highlight);
         for (const auto& [on, under] : {std::pair{s.onSurface, s.surface}, std::pair{s.onSurfaceVariant, s.surfaceContainerHighest},
                                         std::pair{s.onSurface, s.secondaryContainer}, std::pair{s.onSecondaryContainer, s.secondaryContainer},
-                                        std::pair{s.inverseOnSurface, s.inverseSurface}, std::pair{s.onErrorContainer, s.errorContainer}})
+                                        std::pair{s.inverseOnSurface, s.inverseSurface}, std::pair{s.onErrorContainer, s.errorContainer},
+                                        std::pair{s.onSuccessContainer, s.successContainer},
+                                        std::pair{s.onWarningContainer, s.warningContainer}, std::pair{s.onError, s.error},
+                                        std::pair{s.onSuccess, s.success}, std::pair{s.onWarning, s.warning}})
             EXPECT_GE(contrastRatio(on, under), 7.0f) << at << ": " << toHex(on) << " on " << toHex(under);
         EXPECT_GE(contrastRatio(s.primary, s.surface), 3.0f) << at;
         EXPECT_GE(contrastRatio(s.error, s.surface), 7.0f) << at;
+        EXPECT_GE(contrastRatio(s.success, s.surface), 7.0f) << at;
+        EXPECT_GE(contrastRatio(s.warning, s.surface), 7.0f) << at;
         EXPECT_NE(toHex(s.secondaryContainer), toHex(s.surface)) << at;
     }
 }

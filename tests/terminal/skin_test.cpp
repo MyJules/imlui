@@ -3,10 +3,14 @@
 
 import std;
 import imgui;
+import imlui.color;
 import imlui.features.tui.cells;
 import imlui.features.tui.window;
 import imlui.tests.terminal.dump;
 import imlui.tests.terminal.host;
+import imlui.theme.scheme;
+import imlui.theme.theme;
+import imlui.theme.theme_for;
 
 namespace terminal = imlui::terminal;
 
@@ -438,6 +442,45 @@ TEST(TerminalKeyHints, AreKeysInTheAccentThenTheirText) {
     const std::string wider = app.grid().text();
     const std::string third = wider.substr(0, wider.find('\n'));
     EXPECT_EQ(third.substr(0, third.find_last_not_of(' ') + 1), " ↑↓ move  Space stage  ? help") << wider;
+}
+
+// The success and warning roles in the terminal's palette (green and yellow, as error is its red), each readable on
+// the surface and under its on-color.
+TEST(TerminalDesign, HasSuccessAndWarningInItsPalette) {
+    for (const bool dark : {false, true}) {
+        const imlui::Scheme s = imlui::themeFor("terminal", dark).scheme;
+        EXPECT_EQ(imlui::toHex(s.success), dark ? "#9ECE6A" : "#33691E");
+        EXPECT_EQ(imlui::toHex(s.warning), dark ? "#E0AF68" : "#8A5300");
+        for (const auto& [base, on] : {std::pair{s.success, s.onSuccess}, std::pair{s.warning, s.onWarning},
+                                       std::pair{s.error, s.onError}, std::pair{s.surface, s.success},
+                                       std::pair{s.surface, s.warning}, std::pair{s.successContainer, s.onSuccessContainer},
+                                       std::pair{s.warningContainer, s.onWarningContainer}})
+            EXPECT_GE(imlui::contrastRatio(base, on), 4.5f) << imlui::toHex(on) << " on " << imlui::toHex(base);
+    }
+}
+
+// A snackbar's bar is in its intent's color: error red, success green, warning yellow, info the accent.
+TEST(TerminalSnackbar, TheBarIsTheIntentsColor) {
+    for (const auto& [intent, color] : {std::pair{"success", terminal::Rgb{0x9E, 0xCE, 0x6A}},
+                                        std::pair{"warning", terminal::Rgb{0xE0, 0xAF, 0x68}},
+                                        std::pair{"error", terminal::Rgb{0xF7, 0x76, 0x8E}}, std::pair{"info", accent}}) {
+        const std::filesystem::path folder =
+            std::filesystem::path{testing::TempDir()} / (std::string{"imlui_terminal_snackbar_"} + intent);
+        std::filesystem::create_directories(folder);
+        std::ofstream{folder / "main.lua"} << std::format(R"(ui.snackbar("Saved", {{ intent = "{}" }})
+            return ApplicationWindow {{ padding = 0, scrollable = false, Text {{ "page" }} }})", intent);
+        terminal::App app{folder, 40, 6};
+        const std::string shown = shownBy(app);
+        const terminal::Grid& g = app.grid();
+        int bars = 0;
+        for (int y = 0; y < g.rows(); ++y)
+            for (int x = 0; x < g.columns(); ++x)
+                if (g.at(x, y).ch == U'▌') {
+                    ++bars;
+                    EXPECT_EQ(g.at(x, y).fg, color) << intent << "\n" << shown;
+                }
+        EXPECT_EQ(bars, 1) << intent << "\n" << shown;
+    }
 }
 
 } // namespace

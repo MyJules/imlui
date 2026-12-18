@@ -415,6 +415,22 @@ Design design() {
     Design d;
     d.label = "Fluent";
     d.both.seed = toHex(webBrandKey);
+    // The success and warning roles are Fluent's status colors (green, orange; the same whatever the brand): the
+    // foreground1 a status text and icon take, with a neutral text on it, and the background1 tint a message bar has.
+    for (const bool dark : {false, true}) {
+        const Colors c = colorsFor(webBrandKey, dark);
+        const std::string on = toHex(dark ? c.neutralForegroundInverted : c.neutralForegroundOnBrand);
+        (dark ? d.dark : d.light).roles = {
+            {"success", toHex(c.statusSuccess.foreground1)},
+            {"onSuccess", on},
+            {"successContainer", toHex(c.statusSuccess.background1)},
+            {"onSuccessContainer", toHex(c.statusSuccess.foreground1)},
+            {"warning", toHex(c.statusWarning.foreground1)},
+            {"onWarning", on},
+            {"warningContainer", toHex(c.statusWarning.background1)},
+            {"onWarningContainer", toHex(c.statusWarning.foreground1)},
+        };
+    }
     d.tokens = tokensUnder;
     d.skinTokens = &fluentTokenSchema;
     d.typeScale = typeScale();

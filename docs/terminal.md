@@ -83,6 +83,10 @@ local look = themeState { dark = true }
 Shortcut { "F6", scope = "app", onActivated = function() look.dark = not look.dark end } -- in the tree
 ```
 
+Its palette has a red, a green and a yellow for the status roles: `error` `#F7768E`, `success` `#9ECE6A` and `warning`
+`#E0AF68` dark (`#B32046`, `#33691E` and `#8A5300` light), so `color = "success"` is the terminal's green
+([Color roles](theming.md#color-roles)). A snackbar's bar is in its `intent`'s color.
+
 The theme's colors show as they are in terminals with all 16 million, which most have. Others get the nearest of their
 256 or 16; a text whose color would come out as its background's is black or white instead.
 

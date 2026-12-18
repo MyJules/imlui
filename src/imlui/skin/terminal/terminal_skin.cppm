@@ -954,7 +954,10 @@ SnackbarResult TerminalSkin::snackbar(const SnackbarContent& content, float t) c
         tui::snap({vp->WorkPos.x + tui::center(vp->WorkSize.x, width), layout::overlayBottom() - h - tui::cellH});
     ImGui::SetNextWindowPos(a, ImGuiCond_Always);
     ImGui::SetNextWindowSize({width, h});
-    const Color accent = content.intent == ToastIntent::Error ? s.error : s.primary;
+    const Color accent = content.intent == ToastIntent::Error     ? s.error
+                         : content.intent == ToastIntent::Success ? s.success
+                         : content.intent == ToastIntent::Warning ? s.warning
+                                                                  : s.primary;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, s.surfaceContainerHighest.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
@@ -1120,6 +1123,10 @@ Design design() {
         {"onSecondaryContainer", "#D5DAE5"},
         {"error", "#F7768E"},
         {"onError", "#1B0D11"},
+        {"success", "#9ECE6A"},
+        {"onSuccess", "#10170B"},
+        {"warning", "#E0AF68"},
+        {"onWarning", "#1B140A"},
         {"inverseSurface", "#D5DAE5"},
         {"inverseOnSurface", "#16181E"},
         {"scrim", "#000000"},
@@ -1145,6 +1152,10 @@ Design design() {
         {"onSecondaryContainer", "#232734"},
         {"error", "#B32046"},
         {"onError", "#FFFFFF"},
+        {"success", "#33691E"},
+        {"onSuccess", "#FFFFFF"},
+        {"warning", "#8A5300"},
+        {"onWarning", "#FFFFFF"},
         {"inverseSurface", "#2E3444"},
         {"inverseOnSurface", "#F4F5F8"},
         {"scrim", "#000000"},

@@ -579,3 +579,77 @@ TEST(SkinTokens, TheTableNamesEveryTokenOnce) {
     EXPECT_EQ(tokenProblem("controlHeight", true), "expected a number in 8..200");
     EXPECT_EQ(tokenProblem("nope", 1.0f), "unknown token");
 }
+
+// success and warning, the status roles beside error: in every design, light, dark and in high contrast, each with
+// its on-color readable on it (4.5:1, 7:1 in high contrast), a green and an amber.
+TEST_F(ThemeTableTest, StatusRolesInEveryDesign) {
+    for (const std::string_view design : {"material", "fluent"})
+        for (const bool dark : {false, true})
+            for (const bool contrast : {false, true}) {
+                const Theme t = parse(std::format("return {{ design = '{}', dark = {}, highContrast = {} }}", design,
+                                                  dark, contrast));
+                const std::string at = std::format("{} {}{}", design, dark ? "dark" : "light", contrast ? " contrast" : "");
+                const Scheme& s = t.scheme;
+                const float wanted = contrast ? 7.0f : 4.5f;
+                for (const auto& [base, on] : {std::pair{s.success, s.onSuccess}, std::pair{s.successContainer, s.onSuccessContainer},
+                                               std::pair{s.warning, s.onWarning}, std::pair{s.warningContainer, s.onWarningContainer}})
+                    EXPECT_GE(contrastRatio(base, on), wanted) << at << ": " << toHex(on) << " on " << toHex(base);
+                EXPECT_GE(contrastRatio(s.success, s.surface), contrast ? 7.0f : 3.0f) << at;
+                EXPECT_GE(contrastRatio(s.warning, s.surface), contrast ? 7.0f : 3.0f) << at;
+                EXPECT_GT(s.success.g, s.success.r) << at << ": " << toHex(s.success);
+                EXPECT_GT(s.warning.r, s.warning.b) << at << ": " << toHex(s.warning);
+            }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Fluent's are its status colors (green and orange shared colors, alias/*ColorPalette.ts): foreground1 the color,
+// background1 the container.
+TEST_F(ThemeTableTest, FluentStatusRolesAreItsStatusColors) {
+    const Theme light = parse("return { design = 'fluent', dark = false }");
+    EXPECT_EQ(toHex(light.scheme.success), "#0E700E");
+    EXPECT_EQ(toHex(light.scheme.onSuccess), "#FFFFFF");
+    EXPECT_EQ(toHex(light.scheme.successContainer), "#F1FAF1");
+    EXPECT_EQ(toHex(light.scheme.warning), "#BC4B09");
+    EXPECT_EQ(toHex(light.scheme.warningContainer), "#FFF9F5");
+    const Theme dark = parse("return { design = 'fluent', dark = true }");
+    EXPECT_EQ(toHex(dark.scheme.success), "#54B054");
+    EXPECT_EQ(toHex(dark.scheme.onSuccess), "#242424");
+    EXPECT_EQ(toHex(dark.scheme.successContainer), "#052505");
+    EXPECT_EQ(toHex(dark.scheme.warning), "#FAA06B");
+    EXPECT_EQ(toHex(dark.scheme.warningContainer), "#4A1E04");
+    // Material's are generated.
+    const Theme material = parse("return { design = 'material', seed = '#006A6A', dark = true }");
+    EXPECT_EQ(material.scheme.success, generateScheme(*parseHex("#006A6A"), true).success);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+TEST_F(ThemeTableTest, ColorsOverrideTheStatusRoles) {
+    const Theme t = parse(R"(return { seed = "#6750A4", dark = false,
+        colors = { success = "#00AA00", onWarning = "success", warningContainer = { 1, 0.9, 0.5 } } })");
+    const Scheme generated = generateScheme(*parseHex("#6750A4"), false);
+    EXPECT_EQ(t.scheme.success, *parseHex("#00AA00"));
+    EXPECT_EQ(t.scheme.onWarning, generated.success); // a role in `colors` is the generated scheme's
+    EXPECT_EQ(t.scheme.warningContainer, (Color{1, 0.9f, 0.5f, 1}));
+    EXPECT_EQ(t.scheme.warning, generated.warning);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A theme that sets every role there was before success and warning loads as it did, and gets the generated ones.
+TEST_F(ThemeTableTest, AFullSchemeOfTheEarlierRolesStillLoads) {
+    const Theme t = parse(R"(return { seed = "#006A6A", dark = true, colors = {
+        primary = "#80D5D4", onPrimary = "#003737", primaryContainer = "#004F4F", onPrimaryContainer = "#9CF1F0",
+        secondary = "#B0CCCB", onSecondary = "#1B3534", secondaryContainer = "#324B4B", onSecondaryContainer = "#CCE8E7",
+        tertiary = "#B3C8E8", onTertiary = "#1C314B", tertiaryContainer = "#334863", onTertiaryContainer = "#D3E4FF",
+        error = "#FFB4AB", onError = "#690005", errorContainer = "#93000A", onErrorContainer = "#FFDAD6",
+        surface = "#0E1514", onSurface = "#DDE4E3", surfaceVariant = "#3F4948", onSurfaceVariant = "#BEC9C8",
+        surfaceDim = "#0E1514", surfaceBright = "#343A3A", surfaceContainerLowest = "#090F0F",
+        surfaceContainerLow = "#161D1D", surfaceContainer = "#1A2121", surfaceContainerHigh = "#252B2B",
+        surfaceContainerHighest = "#2F3636", outline = "#889392", outlineVariant = "#3F4948",
+        inverseSurface = "#DDE4E3", inverseOnSurface = "#2B3231", inversePrimary = "#006A6A",
+        scrim = "#000000", shadow = "#000000" } })");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(t.scheme.primary, *parseHex("#80D5D4"));
+    const Scheme generated = generateScheme(*parseHex("#006A6A"), true);
+    EXPECT_EQ(t.scheme.success, generated.success);
+    EXPECT_EQ(t.scheme.onWarningContainer, generated.onWarningContainer);
+}
