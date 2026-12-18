@@ -25,7 +25,9 @@ the in-app `Dialog`s and menus) is always there.
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
 share some of the core's code, so several together add a little less than their sum: the eight other than `audio`
-together add 971 KB. A program with the core alone and those skins is 7.35 MB.
+together add 971 KB. A program with the core alone and those skins was 7.35 MB; imlui's own logger in place of spdlog
+has since taken about 230 KB off every program, with a feature or without (measured on the
+[size probes](development.md#size-budget)).
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 

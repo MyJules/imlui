@@ -17,8 +17,8 @@ These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built
   **Exception:** test files in `tests/` include `<gtest/gtest.h>`, because GoogleTest's `TEST`/`EXPECT_*` macros
   can't be exported from a module. They include nothing else and import everything they test (`import std;` after
   the include: clang can merge a header's declarations into an imported `std`, not the other way round).
-- Third-party libraries are reached through wrapper modules in `src/wrap/` (`lua`, `imgui`, `imlui.log`,
-  `imlui.platform.window`). Other code imports the wrapper, never the library header.
+- Third-party libraries and OS APIs are reached through wrapper modules in `src/wrap/` (`lua`, `imgui`,
+  `imlui.platform.window`, `imlui.platform.log_output`). Other code imports the wrapper, never the library header.
   **Exception:** a wrapper only the build-time tools use lives in `tools/lib/` with them (`zstd.compress`, the zstd
   compressor). Every module in `src/` is compiled into the library, so a wrapper in `src/wrap/` would link a library
   the runtime doesn't need (it only decompresses, through `zstd`).
@@ -28,8 +28,8 @@ These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built
 The library's modules form layers, and **imports only go down**: a module imports its own layer and the ones below,
 never one above. From the bottom:
 
-1. the wrappers (`src/wrap/`: `lua`, `imgui`, `imlui.log`, `imlui.platform.*`) and the base modules
-   (`imlui.color.*`, `imlui.theme.*`, the Lua bridge's `imlui.lua.node`/`value`/`errors`, `imlui.diag.cache_registry`,
+1. the wrappers (`src/wrap/`: `lua`, `imgui`, `imlui.platform.*`) and the base modules
+   (`imlui.log`, `imlui.color.*`, `imlui.theme.*`, the Lua bridge's `imlui.lua.node`/`value`/`errors`, `imlui.diag.cache_registry`,
    `imlui.input.pointer_input` and `imlui.input.keyboard`, which the platform's `imlui.platform.pointer_events` and
    `imlui.platform.text_input` feed);
 2. `imlui.runtime.*`: services with no element in them (the clock, frame requests, the main thread, layout boxes and

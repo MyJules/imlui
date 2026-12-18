@@ -10,8 +10,8 @@ them. In short:
   header only for a macro or a non-standard function `import std` doesn't export. `tests/smoke_host/main.cpp` (and
   an app's `main.cpp`) uses `import` only. Test files in `tests/` are the one exception: they include
   `<gtest/gtest.h>`, because the GoogleTest macros can't cross a module boundary, and nothing else.
-- **Third-party code goes through wrappers** in `src/wrap/` (`lua`, `imgui`, `imlui.log`,
-  `imlui.platform.window`).
+- **Third-party code and OS APIs go through wrappers** in `src/wrap/` (`lua`, `imgui`, `imlui.platform.window`,
+  `imlui.platform.log_output`).
 - **One thing per module**: one class with its nested types, or one family of free functions with their
   option/result structs, or a vocabulary of plain types several families share (`imlui.controls`). Umbrella modules (`imlui`, `imlui.widgets`, `imlui.widgets.common`,
   `imlui.skin.fluent.common`, `imlui.ui.elements`) only `export import`.
@@ -276,13 +276,22 @@ doesn't depend on `Engine`.
 ## Logging
 
 - **C++**: `import imlui.log;`, then `imlui::log::info("loaded {} in {} ms", path, ms)`. The levels are `trace`,
-  `debug`, `info`, `warn` and `error`, with `std::format` syntax. Formatting happens on the caller's side, so
-  spdlog only receives the finished string. There's also `log::write(level, msg, source)` (source tag, for
-  example `"lua"`), `log::setLevel(level)` and `log::addFileSink(path)` (a `std::filesystem::path`, so any file name on Windows;
+  `debug`, `info`, `warn`, `error` and `critical`, with `std::format` syntax. Formatting happens on the caller's side,
+  and only when the level is on (`log::enabled(level)`, one atomic load), so the logger only receives the finished
+  string. There's also `log::write(level, msg, source)` (source tag, for example `"lua"`), `log::setLevel(level)`,
+  `log::flush()` and `log::addFileSink(path)` (a `std::filesystem::path`, so any file name on Windows; appends;
   returns false, with the reason logged, when the file can't be opened; safe to call while other threads log).
-- Output goes to stderr in color: `[HH:MM:SS.mmm] [imlui] [level] msg`. The default level is `debug`.
-  Messages at `warn` and above are flushed immediately. On Android it goes to logcat instead, tag
-  `imlui`, the message alone (logcat adds the time and level): `adb logcat -s imlui`.
+- Output goes to stderr: `[HH:MM:SS.mmm] [imlui] [level] msg`, in local time, the level one of `trace`, `debug`,
+  `info`, `warning`, `error`, `critical`; a source tag comes before the message (`[lua] msg`). On a terminal the
+  time, name and level are colored by level (ANSI escapes; on Windows the console's virtual terminal processing is
+  turned on, and a console that can't shows no color); redirected to a file or a pipe, no escape codes. A log file
+  gets `[YYYY-MM-DD HH:MM:SS.mmm] [imlui] [level] msg`, never colored. The default level is `debug`. Messages at
+  `warn` and above are flushed immediately. On Android it goes to logcat instead, tag `imlui`, the message alone
+  (logcat adds the time and level): `adb logcat -s imlui`; in a browser to its console, `[imlui] msg`, at the
+  message's level. A terminal app holds stderr's lines while its screen is up (`log::holdConsole`).
+- The logger is imlui's own (`src/imlui/log.cppm`, its OS calls in `src/wrap/log_output.cppm`): one fixed line
+  format, one mutex around a line's writes (lines from several threads never interleave), never destroyed. It
+  replaced spdlog, about 230 KB of every program (mostly its pattern formatter).
 - **Lua**: `log.info("x = %d", x)` and the other levels, plus `print(...)` at info level. Script errors are logged
   at error level with the tag `[lua]`. SDL's log lines (warnings and errors, and why a window couldn't be created) are tagged `[sdl]`.
 
@@ -331,9 +340,9 @@ doesn't depend on `Engine`.
   - **The trigger is a combination of imports, not one construct.** A file that is only `export module x; import
     imlui.theme.font_library;` crashes. Cut down by recompiling BMIs: `font_library` importing `imlui.log`,
     `imlui.resources` and `imlui.theme.font_check` crashes while any two of them don't; `font_check` with nothing but
-    `#include <math.h>` in its global module fragment is enough on its side, and `imlui.log` needs its full
-    implementation (spdlog in its global module fragment and the private part using it), not just its interface. So
-    it is about the textually included C/C++ standard declarations (UCRT `math.h`, spdlog's std headers) of several
+    `#include <math.h>` in its global module fragment is enough on its side, and `imlui.log` needed its full
+    implementation (then spdlog in its global module fragment and the private part using it), not just its interface.
+    So it is about the textually included C/C++ standard declarations (UCRT `math.h`, spdlog's std headers) of several
     modules' global module fragments meeting `import std` in one TU. The same declarations inlined into the file
     instead of imported don't crash, and a file's own content can hide it: the real `fluent/slider.cppm` passes
     while a stub with its imports alone crashes.
@@ -346,7 +355,7 @@ doesn't depend on `Engine`.
     run it while another build rewrites the BMIs. The `clang-release` and `clang-asan` builds work too after a
     build; before one, their compile commands lack the new modules and clang-tidy falls back to a guessed command
     (errors about `module;`). Report upstream with a reduced repro when time allows: two or three modules with
-    `#include <math.h>` / spdlog in their global module fragments, one that imports them, and a TU that imports that
+    `#include <math.h>` / spdlog in their global module fragments (the repro keeps spdlog), one that imports them, and a TU that imports that
     one along with `import std`.
 - **clice** (a C++ language server with modules support) is configured by `clice.toml` to use
   `build/clang-debug`'s compile commands. Its cache lives in `.clice/`, which is git-ignored.
@@ -1543,7 +1552,7 @@ material)`.
 
 | Test (label `package`, but `install` for the two that build no app) | imlui added with |
 |---|---|
-| `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |
+| `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it), `IMLUI_CONSUMER_OWN_DEPS` |
 | `package.fetchcontent` | `FetchContent_Declare(imlui SOURCE_DIR <this checkout>)` + `FetchContent_MakeAvailable` (a `GIT_REPOSITORY` works the same: `-DIMLUI_GIT_REPOSITORY=<url> -DIMLUI_GIT_TAG=<rev>` on the consumer) |
 | `package.install` | not an app: `cmake --install` of this build into `build/<preset>/tests/package/prefix`, the fixture of the three below |
 | `package.licenses` | not an app: `tests/package/licenses.cmake` checks that prefix's `share/imlui/licenses/`: imlui's, each vendored library's and each font's license, every one with license text, and Lua's (`lua.txt`) the notice at the end of `external/lua/lua.h` as it stands |
@@ -1558,7 +1567,7 @@ fixture), `-LE package` everything else, and `-DIMLUI_PACKAGE_TESTS=OFF` leaves 
 `package.licenses` build no app and open no window, so they're labelled `install`, not `package`: the `-headless`
 presets, and so [CI](#continuous-integration), run them; `-L "package|install"` runs all six. They aren't added with a multi-config generator, and the two install
 tests need `IMLUI_INSTALL=ON`. A sanitizer build (`clang-asan`) has only `package.subdirectory`, without the app's
-own SDL3 and spdlog but with `IMLUI_SANITIZERS` passed on: the consumer sets nothing else, so it checks that linking
+own SDL3 but with `IMLUI_SANITIZERS` passed on: the consumer sets nothing else, so it checks that linking
 `imlui::imlui` gives the app's targets the flags importing imlui's modules needs.
 
 ### Comparing the renderers

@@ -57,15 +57,13 @@ are in the [changelog](changelog.md) (the four "audit:" entries). Left:
 ## Smaller binaries and optional features
 
 Goal: an app pays only for what it uses. Done ([changelog](changelog.md)): element properties as data, SDL without
-its dynamic API and with `SDL_LEAN_AND_MEAN`, fmt's size mode, a section per function in every target with safe
-identical-code folding, and the [optional features](features.md) (`FEATURES`), with their looks per skin and their
+its dynamic API and with `SDL_LEAN_AND_MEAN`, a small logger of imlui's own in place of spdlog (-229.5 KB in every
+program), a section per function in every target with safe identical-code folding, and the [optional features](features.md) (`FEATURES`), with their looks per skin and their
 tests per feature and core-only. A program that names no feature is a third smaller than where the work started
 ([Binary size](architecture.md#binary-size)). Left:
 
 - **Audio**: input devices and capture, then visualisation (the output devices, `playSound` and `AudioPlayer` are
   done: [audio](features.md#audio)).
-- **A small logger** of imlui's own on `std::format` in place of spdlog (about -0.3 MB): what stays of spdlog (about
-  215 KB with fmt) is mostly its pattern formatter, built by every sink with a class per flag.
 - **The same measurements on Android and the web.**
 
 ## Next
