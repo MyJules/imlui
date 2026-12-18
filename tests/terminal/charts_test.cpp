@@ -164,6 +164,155 @@ TEST_F(TerminalLines, ACanvasTextWinsOverItsDots) {
               "⠤ab⠤⠤⠤⠤⠤\n");
 }
 
+// ---------------------------------------------------------------- Plot
+
+// The y axis at the left: every grid line's label that gets a row of its own (here every second one), a `┤` at each;
+// the line's points on dots, from the left edge to the right one.
+TEST_F(TerminalLines, ARampIsALineOfDots) {
+    EXPECT_EQ(show(R"(Plot { values = { 0, 1, 2, 3, 4 }, width = 80, height = 80 })"), "4┤      ⡠⠊\n"
+                                                                                       " │    ⢀⠎\n"
+                                                                                       "2┤  ⡠⠒⠁\n"
+                                                                                       "0┤⡠⠊\n"
+                                                                                       " └────────\n");
+}
+
+TEST_F(TerminalLines, ATitledSine) {
+    EXPECT_EQ(show(R"(Plot { title = "Sine", width = 160, height = 112,
+                           values = (function() local t = {} for i = 0, 40 do t[#t + 1] = math.sin(i / 40 * 2 * math.pi) end return t end)() })"),
+              "Sine\n"
+              "   1┤  ⡔⠉⠙⢄\n"
+              " 0.5┤⢀⠎    ⢣\n"
+              "   0┤⠜      ⢱      ⡠\n"
+              "-0.5┤        ⢱    ⡠⠃\n"
+              "  -1┤         ⠑⣄⣀⠜\n"
+              "    └───────────────\n");
+}
+
+// A fixed range: a line at its minimum is the plot's bottom row of dots, at its maximum the top row.
+TEST_F(TerminalLines, FlatLinesAtTheMinimumAndTheMaximum) {
+    EXPECT_EQ(show(R"(Row { Plot { min = 0, max = 1, values = { 0, 0, 0 }, width = 80, height = 48 },
+                           Plot { min = 0, max = 1, values = { 1, 1, 1 }, width = 80, height = 48 } })"),
+              "1┤          1┤⠉⠉⠉⠉⠉⠉⠉⠉\n"
+              "0┤⣀⣀⣀⣀⣀⣀⣀⣀  0┤\n"
+              " └────────   └────────\n");
+}
+
+// A lone value is a dot in the middle; no value, the axis alone.
+TEST_F(TerminalLines, ASinglePointAndAnEmptySeries) {
+    EXPECT_EQ(show(R"(Row { Plot { values = { 5 }, width = 80, height = 48 },
+                           Plot { values = { }, width = 80, height = 48 } })"),
+              "6┤          1┤\n"
+              "5┤   ⢀      0┤\n"
+              " └────────   └────────\n");
+}
+
+// A value that isn't finite is a gap in the line; the range is the finite values'.
+TEST_F(TerminalLines, GapsInTheLine) {
+    EXPECT_EQ(
+        show(R"(Plot { values = { 1, 2, math.huge, 4, 3, -math.huge, 1 }, width = 160, height = 80, fill = false })"),
+        "4┤         ⠑⢄\n"
+        "3┤           ⠑\n"
+        "2┤  ⢀⠄\n"
+        "1┤⡠⠊⠁              ⢀\n"
+        " └──────────────────\n");
+}
+
+// The area under the line: the cells entirely under it, tinted; the others as they were.
+TEST_F(TerminalLines, TheAreaIsTheCellsUnderTheLine) {
+    show(R"(Plot { min = 0, max = 4, values = { 4, 0 }, width = 80, height = 80 })");
+    const Rgb surface = role(&imlui::Scheme::surface);
+    EXPECT_EQ(at(2, 0).bg, surface); // the line's cell
+    EXPECT_NE(at(2, 1).bg, surface); // under it
+    EXPECT_NE(at(2, 3).bg, surface);
+    EXPECT_EQ(at(9, 3).bg, surface); // the line's last cell, at the bottom
+    show(R"(Plot { min = 0, max = 4, fill = false, values = { 4, 0 }, width = 80, height = 80 })");
+    EXPECT_EQ(at(2, 3).bg, surface);
+}
+
+// Bars: whole columns, their tops in eighths of a cell.
+TEST_F(TerminalLines, BarsInEighths) {
+    EXPECT_EQ(
+        show(
+            R"(Plot { kind = "bars", min = 0, max = 8, values = { 1, 2, 3, 4, 5, 6, 7, 8 }, width = 80, height = 32 })"),
+        "0┤▁▂▃▄▅▆▇█\n"
+        " └────────\n");
+}
+
+// A bar that hangs from the base line ends in a cell of its color, with the eighths it leaves in the background's.
+TEST_F(TerminalLines, NegativeBarsHangFromTheBaseLine) {
+    EXPECT_EQ(show(R"(Plot { kind = "bars", min = -4, max = 4, values = { -4, -2, 2, 4 }, width = 80, height = 48 })"),
+              " 4┤    ▄ █\n"
+              "-4┤█ ▄\n"
+              "  └───────\n");
+    const Rgb primary = role(&imlui::Scheme::primary);
+    EXPECT_EQ(at(5, 1).bg, primary);
+    EXPECT_EQ(at(5, 1).fg, role(&imlui::Scheme::surface));
+}
+
+// The hover readout: the value nearest to the middle of the cell column under the mouse, above its point.
+TEST_F(TerminalLines, TheHoverReadoutSnapsToACellColumn) {
+    show(R"(Plot { values = { 0, 1, 2, 3, 4 }, width = 80, height = 80 })");
+    terminal::play(app, "move:6,2"); // the plot's fifth column: the third value, 2
+    EXPECT_EQ(rows(), "4┤      ⡠⠊\n"
+                      " │    2⠎\n"
+                      "2┤  ⡠⠒⠁\n"
+                      "0┤⡠⠊\n"
+                      " └────────\n");
+    terminal::play(app, "move:7,2"); // the sixth: the fourth value, 3
+    EXPECT_EQ(rows(), "4┤     3⡠⠊\n"
+                      " │    ⢀⠎\n"
+                      "2┤  ⡠⠒⠁\n"
+                      "0┤⡠⠊\n"
+                      " └────────\n");
+}
+
+// Bars: the hovered one in the hover color, its value above it.
+TEST_F(TerminalLines, AHoveredBar) {
+    show(R"(Plot { kind = "bars", min = 0, max = 4, values = { 1, 2, 3, 4 }, width = 80, height = 80 })");
+    terminal::play(app, "move:5,3");
+    EXPECT_EQ(rows(), "4┤       █\n"
+                      " │   2 █ █\n"
+                      "2┤   █ █ █\n"
+                      "0┤ █ █ █ █\n"
+                      " └────────\n");
+    const Rgb primary = role(&imlui::Scheme::primary);
+    EXPECT_NE(at(5, 2).fg, primary); // the hovered bar
+    EXPECT_EQ(at(7, 2).fg, primary);
+}
+
+// More points than dot columns: each column's lowest and highest point, a line as long as the plot.
+TEST_F(TerminalLines, ManyPointsAreDrawnByColumn) {
+    EXPECT_EQ(show(R"(Plot { width = 80, height = 48, fill = false,
+                           values = (function() local t = {} for i = 1, 5000 do t[i] = i % 2 end return t end)() })"),
+              "1┤⣿⣿⣿⣿⣿⣿⣿⣿\n"
+              "0┤⣿⣿⣿⣿⣿⣿⣿⣿\n"
+              " └────────\n");
+}
+
+// The terminal skin in a window (not in cells): its chart look draws its base skin's chart (Material's, whose lines the
+// cells leave out), and a Canvas its strokes as in a window: no dots.
+TEST_F(TerminalLines, OutsideTheCellsNoDots) {
+    app.setCharacters(false);
+    const std::string shown = show(R"(Plot { title = "Out", values = { 0, 1, 2, 3, 4 }, width = 160, height = 96 },
+                                     Canvas { height = 32, onPaint = function(self, p) p:line(0, 4, 63, 4) end })");
+    EXPECT_TRUE(shown.starts_with("Out")) << shown;
+    for (int y = 0; y < app.grid().rows(); ++y)
+        for (int x = 0; x < app.grid().columns(); ++x)
+            ASSERT_FALSE(at(x, y).ch >= U'\u2800' && at(x, y).ch <= U'\u28FF') << shown;
+}
+
+// Another skin in a terminal (Material here) draws its charts with the terminal's look, which draws in cells.
+TEST_F(TerminalLines, AnotherSkinsChartInCellsIsTheTerminals) {
+    app.run(R"(theme { design = "material" })");
+    EXPECT_EQ(show(R"(Plot { values = { 0, 1, 2, 3, 4 }, width = 80, height = 80 })"), "4┤      ⡠⠊\n"
+                                                                                       " │    ⢀⠎\n"
+                                                                                       "2┤  ⡠⠒⠁\n"
+                                                                                       "0┤⡠⠊\n"
+                                                                                       " └────────\n");
+    EXPECT_EQ(at(2, 3).fg, role(&imlui::Scheme::primary));
+    EXPECT_NE(at(2, 3).fg, (Rgb{0x7A, 0xA2, 0xF7})); // Material's primary, not the terminal's
+}
+
 // A busy animated canvas allocates nothing more for more strokes: its dots keep their memory from frame to frame.
 TEST_F(TerminalLines, ABusyCanvasAllocatesNothingPerStroke) {
     app.run("strokes = 100");

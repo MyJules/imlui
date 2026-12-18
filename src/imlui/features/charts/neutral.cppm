@@ -41,6 +41,9 @@ public:
 [[nodiscard]] const ChartLook& chartLook();
 /// The look the skin registered as `skin` draws charts with (its own, a base's, else the neutral one).
 [[nodiscard]] const ChartLook& chartLookOf(std::string_view skin);
+/// chartLook(), or in a terminal's cells (`cells`) when that one doesn't draw them, the cell skin's look if it does
+/// (cellSkin: a program shown in a terminal with another skin): what a Plot draws with.
+[[nodiscard]] const ChartLook& chartLookFor(bool cells);
 
 } // namespace imlui::charts
 
@@ -89,6 +92,13 @@ const ChartLook& chartLook() { return lookOf<ChartLook>(featureName, neutralChar
 const ChartLook& chartLookOf(std::string_view skin) {
     const auto* look = dynamic_cast<const ChartLook*>(resolveLook(featureName, skin).look);
     return look ? *look : neutralChartLook();
+}
+
+const ChartLook& chartLookFor(bool cells) {
+    const ChartLook& active = chartLook();
+    if (!cells || active.drawsCells()) return active;
+    const ChartLook& inCells = chartLookOf(cellSkin);
+    return inCells.drawsCells() ? inCells : active;
 }
 
 } // namespace imlui::charts

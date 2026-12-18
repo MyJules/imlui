@@ -8,3 +8,4 @@ imlui_feature(charts CONTROLS DESCRIPTION "the Plot element: line and bar charts
 # skin, or a skin built on it (imlui_skin's BASE).
 imlui_feature_look(charts material)
 imlui_feature_look(charts fluent)
+imlui_feature_look(charts terminal)

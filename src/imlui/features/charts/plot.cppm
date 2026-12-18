@@ -1,5 +1,6 @@
 // Plot: a line or bar chart, as a typed element, the charts feature's (FEATURES charts). Drawn with the active skin's
-// chart look (imlui.features.charts.neutral's chartLook()).
+// chart look (imlui.features.charts.neutral's chartLook()); in a terminal's cells with one that draws them
+// (chartLookFor(): the terminal skin's, braille dots and block characters).
 export module imlui.features.charts.plot;
 
 import std;
@@ -103,12 +104,13 @@ void Plot::render(Frame& frame) {
     o.height = frame.resolvedHeight(0.0f);
     o.title = m_title;
     o.color = m_color;
+    o.cells = frame.characters();
     if (m_min || m_max) {
         o.autoRange = false;
         o.min = static_cast<float>(m_min.value_or(0.0));
         o.max = static_cast<float>(m_max.value_or(1.0));
     }
-    charts::chartLook().chart("##chart", m_values, o);
+    charts::chartLookFor(o.cells).chart("##chart", m_values, o);
 }
 
 const std::vector<float>& Plot::values() const { return m_values; }
@@ -132,7 +134,8 @@ std::optional<ImVec2> Plot::intrinsicSize(const Frame& frame, float maxWidth) {
     charts::ChartOptions o;
     o.width = frame.widthIn(maxWidth);
     o.height = height;
-    return charts::chartLook().chartSize(o);
+    o.cells = frame.characters();
+    return charts::chartLookFor(o.cells).chartSize(o);
 }
 
 } // namespace imlui

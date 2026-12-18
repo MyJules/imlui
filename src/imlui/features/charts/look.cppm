@@ -20,6 +20,9 @@ export namespace imlui::charts {
 
 /// The feature's name, what FEATURES takes and what its looks are registered under.
 inline constexpr std::string_view featureName = "charts";
+/// The skin whose chart look draws in a terminal's cells (the tui backend's own): a chart in cells draws with it when
+/// the active skin's look doesn't (ChartLook::drawsCells()).
+inline constexpr std::string_view cellSkin = "terminal";
 
 /// A line or bar chart's range, kind, size, color and title.
 struct ChartOptions {
@@ -30,6 +33,9 @@ struct ChartOptions {
     float width = -1.0f, height = 0.0f;
     std::optional<Color> color;
     std::string_view title;
+    /// Drawn in a terminal's cells (Frame::characters()): a look that drawsCells() draws in characters then, as a
+    /// window's chart otherwise.
+    bool cells = false;
 };
 
 /// The tokens a chart look draws with (dp where they are lengths): a theme's or a design's `tokens` set them by name,
@@ -46,8 +52,8 @@ struct ChartTokens {
 [[nodiscard]] std::span<const TokenField<ChartTokens>> chartTokenFields();
 [[nodiscard]] std::span<const TokenSpec> chartTokenSpecs();
 
-/// The size of a chart drawn with `o` (`o.width` resolved like layout::itemWidth(): 0 is the natural 320dp; a height of 0
-/// is 160dp): ChartLook::chartSize()'s default, and what drawChart() takes.
+/// The size of a chart drawn with `o` (`o.width` resolved like layout::itemWidth(): 0 is the natural 320dp; a height of
+/// 0 is 160dp): ChartLook::chartSize()'s default, and what drawChart() takes.
 [[nodiscard]] ImVec2 chartSize(const ChartOptions& o);
 
 /// How a skin draws a chart. drawChart() (imlui.features.charts.draw) does the axis, the layout, the gaps and the hover
@@ -60,6 +66,8 @@ public:
     [[nodiscard]] virtual ImVec2 chartSize(const ChartOptions& o) const;
     /// How far chart() may draw past its item rect (Skin::drawOutset()'s, for the skin test kit). Default: none.
     [[nodiscard]] virtual Outset drawOutset() const;
+    /// Whether it draws in characters when ChartOptions::cells is set (the terminal skin's look). Default: false.
+    [[nodiscard]] virtual bool drawsCells() const;
     /// The tokens' defaults under `t`, before a design's and a theme's overrides. Default: ChartTokens{}.
     [[nodiscard]] virtual ChartTokens tokenDefaults(const Theme& t) const;
     /// The tokens it draws with under the theme in effect: tokenDefaults() with the design's and the theme's
@@ -111,6 +119,8 @@ ImVec2 chartSize(const ChartOptions& o) {
 ImVec2 ChartLook::chartSize(const ChartOptions& o) const { return charts::chartSize(o); }
 
 Outset ChartLook::drawOutset() const { return {}; }
+
+bool ChartLook::drawsCells() const { return false; }
 
 ChartTokens ChartLook::tokenDefaults(const Theme&) const { return {}; }
 

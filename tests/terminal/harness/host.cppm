@@ -31,6 +31,9 @@ public:
     /// Runs Lua code where the script's names are. Throws std::runtime_error with its error.
     void run(std::string_view code);
     [[nodiscard]] const Grid& grid() const { return m_grid; }
+    /// Whether the elements are told they draw in cells (Frame::characters(), on from the start): off, they draw as
+    /// in a window, what the terminal skin does there (and the cells show what they can of it).
+    void setCharacters(bool on);
 
 private:
     Grid m_grid; ///< first: the frame draws into it
@@ -81,6 +84,8 @@ void App::resize(int columns, int rows) {
     m_frame.setSize(static_cast<float>(columns) * cellWidth, static_cast<float>(rows) * cellHeight);
     m_grid = Grid{columns, rows};
 }
+
+void App::setCharacters(bool on) { m_frame.renderer().setCharacters(on); }
 
 void App::run(std::string_view code) {
     if (const std::string error = m_frame.run(code); !error.empty()) throw std::runtime_error{error};
