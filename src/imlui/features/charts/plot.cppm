@@ -32,8 +32,9 @@ public:
     /// Its width (natural 320dp, fixed, or a fill of `maxWidth`) and height (160dp unless set). None for a fill height.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] const std::vector<float>& values() const;
-    void setValues(std::vector<float> values);
+    /// Samples, so a NaN from Lua stays one (a gap) instead of reading as 0 like a float prop.
+    [[nodiscard]] const std::vector<Sample>& values() const;
+    void setValues(std::vector<Sample> values);
     [[nodiscard]] Kind kind() const;
     void setKind(Kind kind);
     [[nodiscard]] bool fill() const;
@@ -49,7 +50,8 @@ public:
     void setMax(std::optional<double> max);
 
 private:
-    std::vector<float> m_values;
+    std::vector<Sample> m_values;
+    std::vector<float> m_floats; // m_values as the chart looks take them
     Kind m_kind = Kind::Lines;
     bool m_fill = true;
     std::string m_title;
@@ -79,8 +81,8 @@ void Plot::declare(TypeBuilder<Plot>& type) {
              "Natural size: fills the available width, 160dp high (raw `width`, `height`).");
     type.fillsWidth(); // an unset width fills
     type.property("values", &Plot::values, &Plot::setValues)
-        .doc("The data. Non-finite values (NaN, inf) are gaps: no point, bar or readout, and the automatic range "
-             "ignores them.")
+        .doc("The data. A value that isn't finite (`0/0`, `math.huge`, `-math.huge`) is a gap: no point, bar or "
+             "readout, and the automatic range ignores it.")
         .property("kind", &Plot::kind, &Plot::setKind)
         .doc("`\"lines\"` (default) or `\"bars\"`.")
         .property("fill", &Plot::fill, &Plot::setFill)
@@ -110,11 +112,15 @@ void Plot::render(Frame& frame) {
         o.min = static_cast<float>(m_min.value_or(0.0));
         o.max = static_cast<float>(m_max.value_or(1.0));
     }
-    charts::chartLookFor(o.cells).chart("##chart", m_values, o);
+    charts::chartLookFor(o.cells).chart("##chart", m_floats, o);
 }
 
-const std::vector<float>& Plot::values() const { return m_values; }
-void Plot::setValues(std::vector<float> values) { m_values = std::move(values); }
+const std::vector<Sample>& Plot::values() const { return m_values; }
+void Plot::setValues(std::vector<Sample> values) {
+    m_values = std::move(values);
+    m_floats.resize(m_values.size());
+    std::ranges::transform(m_values, m_floats.begin(), &Sample::value);
+}
 Plot::Kind Plot::kind() const { return m_kind; }
 void Plot::setKind(Kind kind) { m_kind = kind; }
 bool Plot::fill() const { return m_fill; }
