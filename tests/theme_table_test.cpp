@@ -619,7 +619,7 @@ TEST_F(ThemeTableTest, FluentStatusRolesAreItsStatusColors) {
     EXPECT_EQ(toHex(light.scheme.warningContainer), "#FFF9F5");
     const Theme dark = parse("return { design = 'fluent', dark = true }");
     EXPECT_EQ(toHex(dark.scheme.error), "#DC626D");
-    EXPECT_EQ(toHex(dark.scheme.onError), "#3B0509"); // the neutral text (#242424) is 4.44:1 on it
+    EXPECT_EQ(toHex(dark.scheme.onError), "#000000"); // the neutral text (#242424) is 4.44:1 on it
     EXPECT_EQ(toHex(dark.scheme.errorContainer), "#3B0509");
     EXPECT_EQ(toHex(dark.scheme.onErrorContainer), "#DC626D");
     EXPECT_EQ(toHex(dark.scheme.success), "#54B054");

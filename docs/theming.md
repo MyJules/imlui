@@ -1004,7 +1004,7 @@ theme that sets every role there was before keeps loading as it did:
 | Design | `error` light / dark | `success` light / dark | `warning` light / dark | Where they come from |
 |---|---|---|---|---|
 | `material` (and a design of the app's) | `#B10D1E` / `#FFAEA7` | `#167224` / `#89DE8D` | `#835200` / `#FFB65A` | generated: Material's error palette, and green and amber tonal palettes, the same for every seed, at error's tones |
-| `fluent` | `#B10E1C` / `#DC626D` | `#0E700E` / `#54B054` | `#BC4B09` / `#FAA06B` | Fluent 2's status colors: `statusDanger` / `statusSuccess` / `statusWarning` `foreground1`, the containers their `background1`, `on*` white / `neutralForegroundInverted` (dark `onError`: `statusDanger.background1`, #3B0509, as the neutral is 4.4:1 on the red) |
+| `fluent` | `#B10E1C` / `#DC626D` | `#0E700E` / `#54B054` | `#BC4B09` / `#FAA06B` | Fluent 2's status colors: `statusDanger` / `statusSuccess` / `statusWarning` `foreground1`, the containers their `background1`, `on*` white / `neutralForegroundInverted` (dark `onError`: black, as the neutral is 4.4:1 on the red) |
 | `terminal` | `#B32046` / `#F7768E` | `#33691E` / `#9ECE6A` | `#8A5300` / `#E0AF68` | the terminal palette's red, green and yellow; the containers generated |
 
 In [high contrast](#high-contrast) they are a green and an amber only where they can be read on the window (7:1), else
