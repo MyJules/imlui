@@ -12,6 +12,7 @@ import imlui.diag.memory_overlay;
 import imlui.diag.memory_stats;
 import imlui.diag.memory_watch;
 import imlui.lua.errors;
+import imlui.platform.memory;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
@@ -76,7 +77,13 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_GT(*s.privateBytes, std::size_t{1} << 20);
     ASSERT_TRUE(s.privateWorkingSet);
     EXPECT_GT(*s.privateWorkingSet, std::size_t{1} << 20);
-    EXPECT_GE(*s.privateBytes, *s.privateWorkingSet);
+    // Not s's two: each is a read of the file, privateBytes first, and the process's other threads (the background
+    // pool's, a sanitizer's) may touch pages between them (12 KB more RssAnon in the second read, seen under ASan). The
+    // working set read first, the other can only have grown since.
+    const auto workingSet = platform::privateWorkingSet();
+    const auto committed = platform::privateBytes();
+    ASSERT_TRUE(workingSet && committed);
+    EXPECT_GE(*committed, *workingSet);
 #endif
     EXPECT_GE(s.elements, 100u); // 50 cards and their texts
     EXPECT_GE(s.scriptObjects, s.elements);

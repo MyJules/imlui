@@ -35,6 +35,9 @@
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 #endif
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <malloc.h> // malloc_trim
+#endif
 // Under AddressSanitizer (the clang-asan presets) the process's memory says nothing about the heap: freed blocks wait
 // in ASan's quarantine (up to 256 MiB) and every allocation has shadow memory, so the byte measurements are skipped.
 #if defined(__has_feature)
@@ -380,6 +383,12 @@ protected:
         // reach (with Lua 5.5's incremental collector, tens of MB of garbage over a live heap under 1 MB here), which
         // moves up now and then over a run, so a long run reads it as growth.
         lua::trimMemory(m_h.state(), {.force = true});
+#if defined(__linux__) && !defined(__ANDROID__)
+        // glibc keeps the free pages of its heaps resident until asked: without this the private bytes (RssAnon) told
+        // where the last frees fell in them, MB up or down from one sample to the next (a zoom scenario failed in
+        // about 1 run of 5 with 6 MB more, its heap bytes flat).
+        malloc_trim(0);
+#endif
         add("heap.bytes", heapBytes(), 256.0 * 1024, 256.0);
         add("process.privateBytes", static_cast<double>(platform::privateBytes().value_or(0)), 4.0 * 1024 * 1024,
             4096.0);

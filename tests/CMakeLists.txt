@@ -150,14 +150,21 @@ set_tests_properties(churn_seeds.environment PROPERTIES LABELS leak TIMEOUT 240)
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
 # Only a debug build on Windows has the report (the debug CRT: Debug, with the default runtime library or a debug one
 # named); elsewhere the script checks it stays quiet. $<CONFIG>, so a multi-config build decides per configuration.
+# With AddressSanitizer on Linux, LeakSanitizer (on by default there) reports the leak at exit instead, and the script
+# checks that it does.
 if(WIN32 AND (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "Debug"))
     set(leak_report_supported "$<CONFIG:Debug>")
 else()
     set(leak_report_supported 0)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND IMLUI_SANITIZERS MATCHES "address")
+    set(leak_sanitizer 1)
+else()
+    set(leak_sanitizer 0)
+endif()
 add_test(NAME leak_report.exit
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_tests> -DSUPPORTED=${leak_report_supported}
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
+                 -DLEAK_SANITIZER=${leak_sanitizer} -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
 set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
 # The order of a program's icon packs (cmake/ImluiSkins.cmake, _imlui_resolve_icons), checked at configure time: its
@@ -470,11 +477,17 @@ if(NOT EMSCRIPTEN)
     else()
         target_link_options(imlui_audio_wav_only_tests PRIVATE "LINKER:--gc-sections")
     endif()
-    add_test(NAME feature_isolation.audio_formats
-             COMMAND ${CMAKE_COMMAND} -DABSENT=${wav_only_map}
-                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_audio_tests.map
-                     "-DPATTERNS=ma_dr_flac_,ma_dr_mp3_,stb_vorbis_" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
-    set_tests_properties(feature_isolation.audio_formats PROPERTIES LABELS feature)
+    # Not with AddressSanitizer on Linux: with GNU ld, an instrumented global stays in the program whether anything
+    # uses it or not (a two-line C file shows it, -fsanitize-address-globals-dead-stripping and -z start-stop-gc
+    # change nothing), so miniaudio's decoder tables keep every decoder. The Debug build checks it.
+    if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND IMLUI_SANITIZERS MATCHES "address"))
+        add_test(NAME feature_isolation.audio_formats
+                 COMMAND ${CMAKE_COMMAND} -DABSENT=${wav_only_map}
+                         -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_audio_tests.map
+                         "-DPATTERNS=ma_dr_flac_,ma_dr_mp3_,stb_vorbis_"
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+        set_tests_properties(feature_isolation.audio_formats PROPERTIES LABELS feature)
+    endif()
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/link_maps)
 endif()
 
