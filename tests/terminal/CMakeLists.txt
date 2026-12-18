@@ -22,7 +22,7 @@ add_executable(imlui_terminal_dump harness/dump_main.cpp)
 target_link_libraries(imlui_terminal_dump PRIVATE imlui_terminal_harness)
 imlui_set_skins(imlui_terminal_dump terminal)
 imlui_set_backends(imlui_terminal_dump tui)
-imlui_set_features(imlui_terminal_dump docking table calendar colorpicker filedialogs keyhints)
+imlui_set_features(imlui_terminal_dump docking table calendar colorpicker filedialogs keyhints charts)
 imlui_set_warnings(imlui_terminal_dump)
 target_compile_definitions(imlui_terminal_dump PRIVATE IMLUI_TERMINAL_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/app")
 
@@ -46,6 +46,14 @@ target_compile_definitions(imlui_terminal_skin_tests PRIVATE IMLUI_TERMINAL_APP_
                                                              IMLUI_TERMINAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                              IMLUI_TERMINAL_DOCK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dock")
 gtest_discover_tests(imlui_terminal_skin_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+
+# Charts and canvas lines in braille dots (charts/: an empty page each test fills), with Material too: a chart in cells
+# under it draws with the terminal's look.
+imlui_terminal_test(imlui_terminal_charts_tests charts_test.cpp "terminal;material" charts)
+target_link_libraries(imlui_terminal_charts_tests PRIVATE imlui_terminal_harness)
+target_compile_definitions(imlui_terminal_charts_tests
+                           PRIVATE IMLUI_TERMINAL_CHARTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/charts")
+gtest_discover_tests(imlui_terminal_charts_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 
 # What the UI tests' --watch draws over the app, in cells.
 imlui_terminal_test(imlui_terminal_watch_overlay_tests watch_test.cpp terminal)
@@ -120,7 +128,7 @@ if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR MSVC)
 else()
     set(map_option "-Map=")
 endif()
-foreach(program imlui_terminal_demo imlui_both_demo)
+foreach(program imlui_terminal_demo imlui_both_demo imlui_terminal_charts_tests)
     target_link_options(${program} PRIVATE "LINKER:${map_option}${CMAKE_CURRENT_BINARY_DIR}/${program}.map")
 endforeach()
 foreach(pattern SDL_ ImGui_ImplSDL SdlWindow showFileDialog)
@@ -129,6 +137,13 @@ foreach(pattern SDL_ ImGui_ImplSDL SdlWindow showFileDialog)
                      -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_both_demo.map -DPATTERNS=${pattern}
                      -P ${PROJECT_SOURCE_DIR}/tests/link_map_check.cmake)
 endforeach()
+# A program for the terminal without the charts has none of them, their terminal look included; the charts' tests here
+# are the control.
+add_test(NAME feature_isolation.terminal_charts
+         COMMAND ${CMAKE_COMMAND} -DABSENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_terminal_demo.map
+                 -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/imlui_terminal_charts_tests.map
+                 "-DPATTERNS=@charts@,6charts,charts::,TerminalChartLook" -P ${PROJECT_SOURCE_DIR}/tests/link_map_check.cmake)
+set_tests_properties(feature_isolation.terminal_charts PROPERTIES LABELS feature)
 
 # An app with docked windows, through its own UI tests.
 add_executable(imlui_dock_ui_tests dock/ui_tests.cpp)

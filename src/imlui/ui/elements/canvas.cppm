@@ -3,18 +3,22 @@
 // area in dp relative to its top-left corner.
 //
 // Pointer events: onPointerPressed / onPointerMoved / onPointerReleased(self, e) follow a stroke of the mouse, the pen
-// (every pen sample of the frame, with pressure, tilt and the other axes: imlui.input.pointer_input) or each finger on it,
-// onPointerHovered / onPointerLeft(self, e) the mouse or the pen moving over it without pressing (the pen in range
+// (every pen sample of the frame, with pressure, tilt and the other axes: imlui.input.pointer_input) or each finger on
+// it, onPointerHovered / onPointerLeft(self, e) the mouse or the pen moving over it without pressing (the pen in range
 // above the tablet, every hover sample), and onGesture(self, g) two or more fingers' pinch, rotation and pan (or the
 // system's pinch). A canvas with any of those
 // handlers keeps a finger that lands on it: a scroll view around it doesn't scroll with that finger
 // (imlui.runtime.touch_scroll).
+//
+// In a terminal's cells (Frame::characters()) its strokes are braille dots (imlui.draw.dots, the painter's module
+// comment); its fills and text are drawn as in a window.
 export module imlui.ui.elements.canvas;
 
 import std;
 
 import lua;
 import imgui;
+import imlui.draw.dots;
 import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.lua.element_scope;
@@ -93,6 +97,10 @@ namespace {
 /// Its address is the registry key of the painter table `p` that every Canvas hands onPaint, filled anew for each
 /// paint: no table a frame per canvas. Not const: identical const objects may be folded into one address.
 char painterKey = 0;
+
+/// The dots of the canvas being painted in a terminal's cells: one for all of them (one paints at a time), its memory
+/// kept from frame to frame.
+draw::DotGrid canvasDots;
 
 /// Pushes the painter table (made at the first paint), with the painter metatable (registry "imlui.painter").
 void pushPainter(lua::State* state) {
@@ -471,7 +479,7 @@ void Canvas::render(Frame& frame) {
     lua::setfield(state, -2, "time");
     ImDrawList* dl = frame.drawList();
     dl->PushClipRect(p, {p.x + w, p.y + h}, true);
-    luaui::beginPaint(dl, p);
+    luaui::beginPaint(dl, p, frame.characters() ? &canvasDots : nullptr);
     bool painted = false;
     {
         const luaui::ElementScope scope{state, n.index(), 2};

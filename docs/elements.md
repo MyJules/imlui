@@ -2764,10 +2764,12 @@ A line or bar chart with a grid, a gradient area and a hover readout. Part of th
 `Plot` raises "the charts feature isn't linked". Each skin draws it with its chart look (Material's, Fluent's, or
 the neutral one for a skin without; [Feature looks](extending.md#feature-looks)), whose tokens are
 `charts.lineWidth`, `charts.areaOpacity` and `charts.barRadius` ([A feature's tokens](theming.md#a-features-tokens)).
+In a terminal it is characters, under any skin: the line in braille dots, bars in eighths of a cell, evenly
+spaced labels, the readout on a cell column ([Charts and canvas lines](terminal.md#charts-and-canvas-lines)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `values` | list of numbers | `{}` | Data. Non-finite values (NaN, ±inf) are gaps: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. |
+| `values` | list of numbers | `{}` | Data. A value that isn't finite is a gap: `0/0` (NaN, kept as it is, where a size or position reads it as 0), `math.huge` or `-math.huge`, in a window and in a terminal alike: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. |
 | `kind` | `"lines"` \| `"bars"` | `"lines"` | An unknown name is reported. |
 | `fill` | bool | `true` | Gradient area under lines. |
 | `title` | string | `""` | Chart title; `""` for none. |
@@ -2872,7 +2874,8 @@ Sorting changes the order the rows are **shown** in. `rows` stays as it is, and 
 
 Custom drawing from Lua. The canvas is an invisible button, and `onPaint` draws on it on every rendered frame,
 clipped to its rectangle. Frames are [rendered on demand](architecture.md#frame-loop), so a canvas whose drawing
-changes over time (it reads `p.time`) needs `animated = true`.
+changes over time (it reads `p.time`) needs `animated = true`. In a terminal its strokes are braille dots, one dot wide,
+and its fills the cells' backgrounds ([Charts and canvas lines](terminal.md#charts-and-canvas-lines)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

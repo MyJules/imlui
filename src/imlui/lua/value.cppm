@@ -16,7 +16,8 @@ void pushValue(lua::State* state, const Value& v);
 [[nodiscard]] bool isBind(lua::State* state, int idx);
 
 /// A Lua number narrowed to float, safely: NaN reads as 0 (like an integer property), a finite value beyond float's
-/// range clamps to its largest finite value (casting it is undefined behaviour), and an infinity stays one.
+/// range clamps to its largest finite value (casting it is undefined behaviour), and an infinity stays one. The guard
+/// keeps NaN out of sizes, positions and colors; data where NaN means "no value" reads as imlui::Sample instead.
 [[nodiscard]] float toFloat(double v);
 
 } // namespace imlui::luaui

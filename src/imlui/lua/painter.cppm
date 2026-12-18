@@ -3,6 +3,12 @@
 // circles use the Material shape helpers (imlui.widgets.common): true radii, smooth
 // arcs and pixel-snapped strokes. Polygons, gradients, curves and paths use
 // imlui.draw.gradient and imlui.draw.curves, flattened in pixels.
+//
+// In a terminal's cells (beginPaint() with a DotGrid: imlui.draw.dots) every stroke (a line, a polyline, an arc, a
+// curve, a path's stroke, a rect's or a circle's outline) is a line of braille dots, one dot wide whatever its
+// thickness, its curves flattened at the dots' resolution; the dots are written out as characters when the painting
+// ends, over the canvas's fills, and a cell that text or an icon of the canvas lies in shows that instead. Fills and
+// text draw as in a window.
 export module imlui.lua.painter;
 
 import std;
@@ -22,6 +28,7 @@ import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.widgets.common;
 import imlui.draw.curves;
+import imlui.draw.dots;
 import imlui.draw.gradient;
 import imlui.diag.cache_registry;
 import imlui.theme.icons;
@@ -31,10 +38,11 @@ export namespace imlui::luaui {
 /// Registers the painter metatable (registry "imlui.painter"). Call once per state.
 void registerPainter(lua::State* state);
 
-/// Directs painter calls to `drawList`, with (0, 0) at `origin` and no transform, until endPaint().
-void beginPaint(ImDrawList* drawList, ImVec2 origin);
-/// Ends painting and resets the transform. When onPaint `finished` (it didn't raise), a p:save() left without its
-/// p:restore() is reported (luaui::reportError).
+/// Directs painter calls to `drawList`, with (0, 0) at `origin` and no transform, until endPaint(). With `dots` (a
+/// terminal's cells), strokes are dots of it over the cells of the draw list's clip rect (see above).
+void beginPaint(ImDrawList* drawList, ImVec2 origin, draw::DotGrid* dots = nullptr);
+/// Ends painting and resets the transform; writes out the dots of beginPaint()'s grid. When onPaint `finished` (it
+/// didn't raise), a p:save() left without its p:restore() is reported (luaui::reportError).
 void endPaint(bool finished = true);
 
 /// For tests: `fault` runs with a method's name ("rect") inside the guard that turns a C++ exception into a Lua error,
@@ -51,6 +59,9 @@ namespace {
 
 ImDrawList* target = nullptr;
 ImVec2 paintOrigin{};
+draw::DotGrid* dots = nullptr; ///< in a terminal's cells: where the strokes go
+/// How far (pixels) a flattened curve may stray: a quarter of a dot in cells, else draw::curveTolerance.
+float tolerance() { return dots ? draw::dotWidth * 0.25f : draw::curveTolerance; }
 std::function<void(std::string_view)> painterFault; ///< setPainterFaultForTesting()
 
 // ---------------------------------------------------------------- the transform
@@ -215,9 +226,13 @@ int polyline(lua::State* state) {
     ready(state);
     std::vector<ImVec2> pts;
     if (lua::istable(state, 2)) pts = readPoints(state, 2);
+    const Color c = colorArg(state, 3, theme().scheme.primary);
+    if (dots && pts.size() >= 2 && !collapsed()) {
+        if (c.a > 0.0f && num(state, 4, 1.0f) > 0.0f) dots->polyline(pts, lua::toboolean(state, 5), u32(c));
+        return 0;
+    }
     if (pts.size() >= 2 && !collapsed())
-        target->AddPolyline(pts.data(), static_cast<int>(pts.size()), u32(colorArg(state, 3, theme().scheme.primary)),
-                            dp(num(state, 4, 1.0f)) * meanScale(),
+        target->AddPolyline(pts.data(), static_cast<int>(pts.size()), u32(c), dp(num(state, 4, 1.0f)) * meanScale(),
                             lua::toboolean(state, 5) ? ImDrawFlags_Closed : ImDrawFlags_None);
     return 0;
 }
@@ -420,6 +435,10 @@ void strokePoints(std::span<const ImVec2> points, bool closed, Color c, float th
         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
     }
     if (pts.size() < 2) return;
+    if (dots) {
+        dots->polyline(pts, closed, u32(c));
+        return;
+    }
     const float half = thickness * 0.5f + 1.0f;
     if (!draw::rectVisible(target, {lo.x - half, lo.y - half}, {hi.x + half, hi.y + half})) return;
     target->AddPolyline(pts.data(), static_cast<int>(pts.size()), u32(c), thickness,
@@ -435,12 +454,12 @@ std::vector<ImVec2> curve;
 void appendArcDegrees(std::vector<ImVec2>& out, ImVec2 c, float r, float a0, float a1) {
     const float span = std::clamp(a1 - a0, -360.0f, 360.0f);
     if (translateOnly()) {
-        draw::appendArc(out, map(c), r, a0 * degrees, (a0 + span) * degrees);
+        draw::appendArc(out, map(c), r, a0 * degrees, (a0 + span) * degrees, tolerance());
         return;
     }
     const float k = maxScale();
     const std::size_t first = out.size();
-    draw::appendArc(out, {0.0f, 0.0f}, r * k, a0 * degrees, (a0 + span) * degrees);
+    draw::appendArc(out, {0.0f, 0.0f}, r * k, a0 * degrees, (a0 + span) * degrees, tolerance());
     for (std::size_t i = first; i < out.size(); ++i)
         out[i] = map({c.x + out[i].x / k, c.y + out[i].y / k});
 }
@@ -490,6 +509,10 @@ int line(lua::State* state) {
         const float len = std::hypot(mu.x, mu.y);
         thickness *= len > 0.0f ? std::fabs(xf.det()) * std::hypot(u.x, u.y) / len : meanScale();
     }
+    if (dots) { // the dots of the pixels at its ends, and those between
+        if (c.a > 0.0f && thickness > 0.0f) dots->line({a.x + 0.5f, a.y + 0.5f}, {b.x + 0.5f, b.y + 0.5f}, u32(c));
+        return 0;
+    }
     // A line runs through the middle of the pixels at its ends: (x + 0.5, y + 0.5) for the pixel at (x, y), what
     // ImGui's AddLine did before 1.93 (it added the half pixel itself; since 1.93 its coordinates are the stroke's
     // center line). Scripts keep drawing where they did.
@@ -516,6 +539,13 @@ int rect(lua::State* state) {
     const bool outline = lua::toboolean(state, 8);
     const float thickness = dp(num(state, 9, 1.0f));
     if (collapsed()) return 0;
+    if (dots && outline) { // the dots of its outermost pixels
+        if (!(lb.x > la.x) || !(lb.y > la.y) || c.a <= 0.0f || !(thickness > 0.0f)) return 0;
+        curve.clear();
+        appendRoundRect(curve, {la.x + 0.5f, la.y + 0.5f}, {lb.x - 0.5f, lb.y - 0.5f}, r - 0.5f);
+        dots->polyline(curve, true, u32(c));
+        return 0;
+    }
     if (keepsRoundRect(r)) {
         // Still a rect on screen: the Material helpers draw it, snapped to whole pixels.
         const auto [a, b] = screenRect(la, lb);
@@ -547,6 +577,14 @@ int circle(lua::State* state) {
     const bool outline = lua::toboolean(state, 6);
     const float thickness = dp(num(state, 7, 1.0f));
     if (collapsed()) return 0;
+    if (dots && outline) { // through the middle of its outermost pixels
+        if (!(r > 0.0f) || col.a <= 0.0f || !(thickness > 0.0f)) return 0;
+        curve.clear();
+        appendArcDegrees(curve, lc, std::max(0.0f, r - 0.5f), 0.0f, 360.0f);
+        curve.pop_back(); // the full turn's last point is its first
+        dots->polyline(curve, true, u32(col));
+        return 0;
+    }
     if (conformal()) { // still a circle
         const float s = meanScale();
         if (outline)
@@ -589,8 +627,13 @@ int text(lua::State* state) {
     const ImVec2 p = map(lp);
     const char* begin = s.data();
     const char* end = begin + s.size();
+    const int glyphsFrom = target->VtxBuffer.Size;
+    const auto keepText = [&] {
+        if (dots) dots->keepTextOf(*target, glyphsFrom);
+    };
     if (translateOnly()) {
         target->AddText(f, base, p, u32(c), begin, end);
+        keepText();
         return 0;
     }
     // Rasterized at the size it shows at (ImGui bakes glyphs at any size), so a scaled text is as crisp as a style
@@ -600,6 +643,7 @@ int text(lua::State* state) {
     const float px = std::clamp(std::round(base * (upright ? xf.a : maxScale())), 1.0f, maxTextPixels);
     if (upright) {
         target->AddText(f, px, p, u32(c), begin, end);
+        keepText();
         return 0;
     }
     // Turned, mirrored or stretched: drawn upright at `px`, then its vertices mapped around its top-left corner. ImGui
@@ -619,6 +663,7 @@ int text(lua::State* state) {
     constexpr float far = 1e30f;
     f->RenderText(target, px, p, u32(c), ImVec4{-far, -far, far, far}, begin, end);
     mapVertices(from, p, m);
+    keepText();
     return 0;
 }
 
@@ -633,8 +678,10 @@ int icon(lua::State* state) {
     const Color col = colorArg(state, 6, theme().scheme.onSurfaceVariant);
     if (collapsed()) return 0;
     const ImVec2 c = map(lc);
+    const int glyphsFrom = target->VtxBuffer.Size;
     if (translateOnly()) {
         draw::drawIcon(target, name, c, size, col);
+        if (dots) dots->keepTextOf(*target, glyphsFrom);
         return 0;
     }
     const bool upright = uniformUpright();
@@ -643,6 +690,7 @@ int icon(lua::State* state) {
     draw::drawIcon(target, name, c, size * k, col);
     const float base = dp(size), px = std::min(dp(size * k), draw::maxIconPixels);
     if (!upright && base > 0.0f && px > 0.0f) mapVertices(from, c, linearOver(px / base));
+    if (dots) dots->keepTextOf(*target, glyphsFrom);
     return 0;
 }
 
@@ -771,7 +819,7 @@ int bezier(lua::State* state) {
     const ImVec2 hi{std::max({p0.x, c0.x, c1.x, p1.x}) + reach, std::max({p0.y, c0.y, c1.y, p1.y}) + reach};
     if (!draw::rectVisible(target, lo, hi)) return 0;
     curve.assign(1, p0);
-    draw::appendCubic(curve, p0, c0, c1, p1);
+    draw::appendCubic(curve, p0, c0, c1, p1, tolerance());
     strokePoints(curve, false, col, thickness);
     return 0;
 }
@@ -791,7 +839,7 @@ int quadBezier(lua::State* state) {
     const ImVec2 hi{std::max({p0.x, c.x, p1.x}) + reach, std::max({p0.y, c.y, p1.y}) + reach};
     if (!draw::rectVisible(target, lo, hi)) return 0;
     curve.assign(1, p0);
-    draw::appendQuadratic(curve, p0, c, p1);
+    draw::appendQuadratic(curve, p0, c, p1, tolerance());
     strokePoints(curve, false, col, thickness);
     return 0;
 }
@@ -945,14 +993,14 @@ Flattened flatten(const PathData& path) {
         case PathData::Op::Quad: {
             const ImVec2 cp = toPixels(v[0], v[1]), p = toPixels(v[2], v[3]);
             ensure(cp);
-            draw::appendQuadratic(f.points, current, cp, p);
+            draw::appendQuadratic(f.points, current, cp, p, tolerance());
             current = p;
             break;
         }
         case PathData::Op::Cubic: {
             const ImVec2 c0 = toPixels(v[0], v[1]), c1 = toPixels(v[2], v[3]), p = toPixels(v[4], v[5]);
             ensure(c0);
-            draw::appendCubic(f.points, current, c0, c1, p);
+            draw::appendCubic(f.points, current, c0, c1, p, tolerance());
             current = p;
             break;
         }
@@ -1195,9 +1243,12 @@ void registerPainter(lua::State* state) {
     lua::setfield(state, lua::registryIndex, pathMetaKey);
 }
 
-void beginPaint(ImDrawList* drawList, ImVec2 origin) {
+void beginPaint(ImDrawList* drawList, ImVec2 origin, draw::DotGrid* grid) {
     target = drawList;
     paintOrigin = origin;
+    dots = grid;
+    // The cells count from the display's corner, as the cell renderer counts them.
+    if (dots) dots->begin(ImGui::GetMainViewport()->Pos, drawList->GetClipRectMin(), drawList->GetClipRectMax());
     xf = {};
     saves.clear();
 }
@@ -1207,6 +1258,8 @@ void endPaint(bool finished) {
         reportError(std::format("Canvas.onPaint: {} painter:save() without its restore() (the transform is reset after "
                                 "each onPaint)",
                                 saves.size()));
+    if (dots && target) dots->emit(target, font(TextStyle::BodyMedium), fontPixels(TextStyle::BodyMedium));
+    dots = nullptr;
     target = nullptr;
     xf = {};
     saves.clear();

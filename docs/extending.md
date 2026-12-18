@@ -757,6 +757,7 @@ results, and signal arguments. Built in:
 | `bool` | any | Lua truthiness: only `nil` and `false` are false. |
 | integral types | number | Numeric strings convert. Floats truncate toward zero; out-of-range values clamp. An unsigned value above Lua's largest integer (2^63 - 1, so only a 64-bit one) pushes as a float, the nearest `double`, rather than wrapping to a negative integer; it reads back to the nearest value, clamped. |
 | `float`, `double` | number | Numeric strings convert. A `float` reads NaN as 0 and clamps finite values beyond its range; infinities stay. |
+| `imlui::Sample` | number | A float of data where NaN means "no value" (Plot's `values`: a gap): it keeps NaN, which a `float` reads as 0 so that sizes, positions and colors never see one, and two NaN samples are equal (a list with a gap doesn't read as changed every frame). |
 | `std::string` | string | Numbers convert (`7` reads as `"7"`). |
 | `std::string_view`, `const char*` | string | Push only (results, signal arguments, read-only properties). |
 | `imlui::Color` | color spec | Reads a role name, `"role/alpha"`, hex or `{r, g, b, a}`, like every color prop. Pushes `"#RRGGBB[AA]"`. |
@@ -2994,9 +2995,15 @@ the worked example (`src/imlui/features/charts/`):
 
 | File | Holds |
 |---|---|
-| `look.cppm` | the interface, `class ChartLook : public imlui::FeatureLook` (`chart`, `chartSize`, `drawOutset`, `tokenDefaults`, and `tokens()`: the resolved `ChartTokens`), the options and the token specs |
-| `neutral.cppm` | `NeutralChartLook`, the look of a skin that has none (drawn only through `skin()` and the shared tokens: its readout is the skin's tooltip, its colors scheme roles, its bar radius `controlRadius`), and `chartLook()`: `lookOf<ChartLook>("charts", neutralChartLook())` |
-| `looks/material.cppm`, `looks/fluent.cppm` | `MaterialChartLook`, `FluentChartLook`, each with a `LinkedLook` entry `{feature, skin, make}` |
+| `look.cppm` | the interface, `class ChartLook : public imlui::FeatureLook` (`chart`, `chartSize`, `drawOutset`, `tokenDefaults`, `drawsCells`, and `tokens()`: the resolved `ChartTokens`), the options and the token specs |
+| `neutral.cppm` | `NeutralChartLook`, the look of a skin that has none (drawn only through `skin()` and the shared tokens: its readout is the skin's tooltip, its colors scheme roles, its bar radius `controlRadius`), `chartLook()`: `lookOf<ChartLook>("charts", neutralChartLook())`, and `chartLookFor(cells)` |
+| `looks/material.cppm`, `looks/fluent.cppm`, `looks/terminal.cppm` | `MaterialChartLook`, `FluentChartLook`, `TerminalChartLook`, each with a `LinkedLook` entry `{feature, skin, make}` |
+
+A chart in a terminal's cells has `ChartOptions::cells` set (the Plot's `Frame::characters()`). A look that draws
+characters then says so (`drawsCells()`, false by default) and draws with `imlui.skin.terminal.tui` and braille dots
+(`imlui.draw.dots`); outside the cells it draws a window's chart (the terminal's draws its base skin's). A Plot in cells
+under a skin whose look doesn't draw cells draws with the terminal skin's look (`chartLookFor`), so a Material app shown
+in a terminal gets lines too.
 
 ```cmake
 # features/charts/CMakeLists.txt

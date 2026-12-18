@@ -11,6 +11,7 @@ import imlui.lua.errors;
 import imlui.lua.painter;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.elements.circular_progress;
 import imlui.ui.elements.busy_indicator;
@@ -117,7 +118,7 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
     EXPECT_FALSE(plain->min().has_value());
     EXPECT_FALSE(plain->max().has_value());
     Plot* set = m_h.instance<Plot>("set");
-    EXPECT_EQ(set->values(), (std::vector<float>{1.0f, 2.5f, 3.0f}));
+    EXPECT_EQ(set->values(), (std::vector<Sample>{{1.0f}, {2.5f}, {3.0f}}));
     EXPECT_EQ(set->kind(), Plot::Kind::Bars);
     EXPECT_FALSE(set->fill());
     EXPECT_EQ(set->title(), "Label");
@@ -129,7 +130,7 @@ TEST_F(DataTest, PlotPropsAndDefaults) {
     run(R"(set.title = "Title"; s.values = { 4 })");
     frames();
     EXPECT_EQ(set->title(), "Title");
-    EXPECT_EQ(set->values(), (std::vector<float>{4.0f}));
+    EXPECT_EQ(set->values(), (std::vector<Sample>{{4.0f}}));
     EXPECT_TRUE(luaui::errors().empty());
     // "histogram" isn't a kind: it is reported, and the plot keeps its bars.
     run(R"(set.kind = "histogram")");
@@ -283,6 +284,53 @@ TEST_F(DataTest, PlotOfLargeOrConstantValuesDraws) {
     run(R"(root = Probe { Plot { values = { 1e9, 1e9, 1e9 } }, Plot { values = { 5, 5 }, min = 3, max = 3 },
                          Plot { values = { 0 / 0, 1, 2 } }, Plot { values = { 3e38, -3e38 } } })");
     frames(2);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A Lua `0/0` in a Plot's values is a gap, like an infinity: it reaches the Plot as NaN (not as 0, as a size prop reads
+// it), and each window look draws it as it draws `math.huge`, not as a dip to a value.
+TEST_F(DataTest, PlotValuesKeepNaNAsAGap) {
+    const ImU32 col = parseHex("#123456").value().u32();
+    int plots = 0; // a new id each: the replaced Plot keeps its own until it is gone
+    const auto vertices = [&](std::string_view values) {
+        run(std::format(R"(root = Probe {{ Plot {{ id = "p{}", color = "#123456", fill = false, values = {} }} }})",
+                        ++plots, values));
+        frames(2);
+        int n = 0;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const auto& v : list->VtxBuffer)
+                if ((v.col & 0x00FFFFFFu) == (col & 0x00FFFFFFu)) ++n;
+        return n;
+    };
+    for (const std::string_view design : {"material", "fluent"}) {
+        run(std::format(R"(theme {{ design = "{}" }})", design));
+        ASSERT_TRUE(applyPendingTheme());
+        const int nan = vertices("{ 1, 2, 0/0, 4 }");
+        const std::vector<Sample>& kept = m_h.instance<Plot>(std::format("p{}", plots))->values();
+        ASSERT_EQ(kept.size(), 4u);
+        EXPECT_TRUE(std::isnan(kept[2].value)) << design;
+        // Read back, the gap is NaN in Lua too.
+        run("local v = root[1].values[3]; assert(v ~= v, tostring(v))");
+        EXPECT_GT(nan, 0) << design;
+        EXPECT_EQ(nan, vertices("{ 1, 2, math.huge, 4 }")) << design;
+        EXPECT_NE(nan, vertices("{ 1, 2, 0, 4 }")) << design;
+    }
+    setTheme(Theme{});
+    applyPendingTheme();
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A size given NaN keeps reading as 0, as before Plot's values kept it: the guard stays for sizes and positions.
+TEST_F(DataTest, ASizeOfNaNStillReadsAsZero) {
+    const auto size = [&](std::string_view width) {
+        run(std::format(R"(root = Probe {{ Column {{ width = {}, height = 24, Text {{ text = "x" }} }} }})", width));
+        frames(2);
+        return probeSize();
+    };
+    const ImVec2 zero = size("0");
+    const ImVec2 nan = size("0/0");
+    EXPECT_FLOAT_EQ(nan.x, zero.x);
+    EXPECT_FLOAT_EQ(nan.y, zero.y);
     EXPECT_TRUE(luaui::errors().empty());
 }
 

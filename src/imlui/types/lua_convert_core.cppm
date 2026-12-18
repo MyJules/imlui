@@ -12,8 +12,8 @@
 //   static bool equals(lua::State*, int idx, const T&); // optional: in-place comparison (see below)
 //   static std::optional<T> tryGet(lua::State*, int idx); // optional: check() and get() in one pass (see below)
 //
-// Push-only types (std::string_view, const char*) leave out check/get. Built in: bool, integers, floats, strings,
-// Color, std::optional, std::vector, std::map / std::unordered_map with string keys, std::pair, std::tuple,
+// Push-only types (std::string_view, const char*) leave out check/get. Built in: bool, integers, floats, Sample,
+// strings, Color, std::optional, std::vector, std::map / std::unordered_map with string keys, std::pair, std::tuple,
 // std::variant (std::monostate is nil), enums described by EnumNames<E>, and structs described by LuaFields<T>
 // (imlui::LuaFunction's lives in imlui.types.lua_function). They compose: a vector of structs whose fields are
 // maps of variants converts. Specialize it for other types in your own module:
@@ -366,6 +366,30 @@ struct LuaConvert<T> {
             return static_cast<T>(lua::tonumber(s, idx));
     }
     static bool equals(lua::State* s, int idx, T v) { return check(s, idx) && get(s, idx) == v; }
+};
+
+/// A number of data where NaN means "no value" (a gap in a Plot's line): unlike a float property, which reads NaN as
+/// 0 so that sizes, positions and colors never see one, a Sample keeps it. Two NaN samples are equal, so a list with
+/// a gap doesn't read as changed every frame. Its Lua type is a plain number.
+struct Sample {
+    float value = 0.0f;
+    friend bool operator==(Sample a, Sample b) {
+        return a.value == b.value || (std::isnan(a.value) && std::isnan(b.value));
+    }
+};
+
+template <>
+struct LuaConvert<Sample> {
+    static constexpr std::string_view name = "number";
+    static std::string luaType() { return "number"; }
+    static void push(lua::State* s, Sample v) { LuaConvert<float>::push(s, v.value); }
+    static bool check(lua::State* s, int idx) { return lua::isnumber(s, idx); }
+    /// Narrowed like a float (out-of-range values clamp), but NaN stays NaN.
+    static Sample get(lua::State* s, int idx) {
+        const double d = lua::tonumber(s, idx);
+        return {std::isnan(d) ? std::numeric_limits<float>::quiet_NaN() : luaui::toFloat(d)};
+    }
+    static bool equals(lua::State* s, int idx, Sample v) { return check(s, idx) && get(s, idx) == v; }
 };
 
 template <>
