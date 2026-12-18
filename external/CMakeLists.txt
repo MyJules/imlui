@@ -5,11 +5,11 @@
 # Target names. imlui is often a subproject (add_subdirectory, FetchContent), so its vendored libraries must not take
 # the names an app's own copies would use. Each library is a target named imlui_ext_<name>, reached through the alias
 # ext::<name>; nothing else in imlui names them.
-#   - Lua, ImGui, stb_image, zstd, spdlog and GoogleTest are built here from their sources (not through their own
-#     CMakeLists.txt, which would define the targets `spdlog`, `gtest`, ...), so they never clash, whatever the app
-#     adds before or after imlui.
-#   - spdlog and GoogleTest: when the app already has them (the targets spdlog::spdlog, GTest::gtest_main exist when
-#     imlui is added), imlui uses the app's copy instead of building its own, so an executable links one copy.
+#   - Lua, ImGui, stb_image, zstd and GoogleTest are built here from their sources (not through their own
+#     CMakeLists.txt, which would define the targets `gtest`, ...), so they never clash, whatever the app adds before
+#     or after imlui.
+#   - GoogleTest: when the app already has it (the target GTest::gtest_main exists when imlui is added), imlui uses the
+#     app's copy instead of building its own, so an executable links one copy.
 #   - SDL3 is the exception: its CMakeLists.txt does a lot of platform work (the per-platform drivers, Wayland protocol
 #     generation, Cocoa), so it's added with add_subdirectory and keeps its upstream target names (`SDL3-static`,
 #     `SDL3_Headers`, the aliases `SDL3::SDL3`, `SDL3::SDL3-static`, `SDL3::Headers`). When the app already has the
@@ -203,41 +203,6 @@ elseif(EMSCRIPTEN)
 endif()
 set_target_properties(imlui_ext_imgui_sdl PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui_sdl)
 add_library(ext::imgui_sdl ALIAS imlui_ext_imgui_sdl)
-
-# ---------------------------------------------------------------- spdlog 1.15.3
-# Built from its sources as spdlog's own CMakeLists.txt builds its static library with the default options: the
-# compiled library (SPDLOG_COMPILED_LIB) with the bundled fmt.
-if(TARGET spdlog::spdlog)
-    _imlui_use_app_library(spdlog spdlog::spdlog)
-else()
-    set(spdlog_dir ${CMAKE_CURRENT_SOURCE_DIR}/spdlog)
-    add_library(imlui_ext_spdlog STATIC
-        ${spdlog_dir}/src/spdlog.cpp ${spdlog_dir}/src/stdout_sinks.cpp ${spdlog_dir}/src/color_sinks.cpp
-        ${spdlog_dir}/src/file_sinks.cpp ${spdlog_dir}/src/async.cpp ${spdlog_dir}/src/cfg.cpp
-        ${spdlog_dir}/src/bundled_fmtlib_format.cpp
-    )
-    target_include_directories(imlui_ext_spdlog PUBLIC $<BUILD_INTERFACE:${spdlog_dir}/include>
-                                                       $<INSTALL_INTERFACE:${ext_include}/spdlog>)
-    target_compile_definitions(imlui_ext_spdlog PUBLIC SPDLOG_COMPILED_LIB)
-    # Smaller, with the same output (PUBLIC: every file that includes spdlog must see them as the library did):
-    # fmt's size mode (FMT_OPTIMIZE_SIZE 2: fewer inlined fast paths, no locale support, which spdlog never asks for);
-    # no default logger (spdlog's registry otherwise builds a stdout logger at start, which imlui never logs to:
-    # src/wrap/log.cppm makes its own); no thread id read per message (none of imlui's patterns prints %t).
-    target_compile_definitions(imlui_ext_spdlog PUBLIC FMT_OPTIMIZE_SIZE=2 SPDLOG_DISABLE_DEFAULT_LOGGER
-                                                       SPDLOG_NO_THREAD_ID)
-    target_link_libraries(imlui_ext_spdlog PUBLIC Threads::Threads)
-    # Android's log (liblog: __android_log_write), for the logcat sink src/wrap/log.cppm uses there; spdlog's own
-    # CMakeLists.txt links it the same way, so an app's spdlog::spdlog has it too.
-    if(ANDROID)
-        target_link_libraries(imlui_ext_spdlog PUBLIC log)
-    endif()
-    # The bundled fmt calls malloc and free without including <stdlib.h>, which Emscripten's libc++ headers don't bring.
-    if(EMSCRIPTEN)
-        target_compile_options(imlui_ext_spdlog PRIVATE "SHELL:-include stdlib.h")
-    endif()
-    set_target_properties(imlui_ext_spdlog PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_spdlog)
-    add_library(ext::spdlog ALIAS imlui_ext_spdlog)
-endif()
 
 # ---------------------------------------------------------------- GoogleTest 1.17.0
 # Only googletest/ is vendored (no gmock, docs, samples or tests). Built from its sources (gtest-all.cc, gtest_main.cc)

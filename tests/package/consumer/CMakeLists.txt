@@ -21,10 +21,9 @@ project(imlui_consumer LANGUAGES C CXX)
 # form: src/skin/, deriving from MaterialSkin) alone, consumer_no_skins `none` (it draws no UI), and, added from source,
 # consumer_ui_tests the app's choice (imlui_add_ui_tests' APP).
 #
-#   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
-#                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
-#                            not add a second `SDL3-static`) and spdlog after it (imlui's own copy must not be named
-#                            `spdlog`). See external/CMakeLists.txt.
+#   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 (imlui's vendored sources stand in for the app's copy), with
+#                            its upstream target names, added before imlui: imlui must use it, not add a second
+#                            `SDL3-static`. See external/CMakeLists.txt.
 #   IMLUI_SANITIZERS         as for imlui: the app sets nothing else; its targets get the flags by linking imlui.
 #   IMLUI_CONSUMER_UNCHOSEN  ON: also consumer_unchosen, a plain add_executable that links imlui::imlui and chooses no
 #                            skin, which must stop the configure with an error naming it (run.cmake checks it).
@@ -39,7 +38,7 @@ set(IMLUI_CONSUMER_MODE "subdirectory" CACHE STRING
 set(IMLUI_SOURCE_DIR "" CACHE PATH "imlui's source folder (subdirectory, fetchcontent)")
 set(IMLUI_GIT_REPOSITORY "" CACHE STRING "fetchcontent: a git URL to fetch instead of IMLUI_SOURCE_DIR")
 set(IMLUI_GIT_TAG "HEAD" CACHE STRING "fetchcontent: the commit, tag or branch of IMLUI_GIT_REPOSITORY")
-option(IMLUI_CONSUMER_OWN_DEPS "Add the app's own SDL3 (before imlui) and spdlog (after imlui)" OFF)
+option(IMLUI_CONSUMER_OWN_DEPS "Add the app's own SDL3 (before imlui)" OFF)
 
 if(IMLUI_CONSUMER_OWN_DEPS)
     # As an app would add SDL3 as a static library: its subsystems are left as they are.
@@ -75,9 +74,6 @@ else()
 endif()
 message(STATUS "imlui consumer: ${IMLUI_CONSUMER_MODE}, imlui ${imlui_VERSION}")
 if(IMLUI_CONSUMER_OWN_DEPS)
-    set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-    set(SPDLOG_INSTALL       OFF CACHE BOOL "" FORCE)
-    add_subdirectory(${IMLUI_SOURCE_DIR}/external/spdlog app_spdlog EXCLUDE_FROM_ALL)
     if(NOT TARGET imlui_ext_sdl3) # imlui's wrapper around the app's SDL3 (external/CMakeLists.txt)
         message(FATAL_ERROR "imlui didn't use the app's SDL3")
     endif()
@@ -108,7 +104,7 @@ imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer
               FEATURES notifications audio filedialogs twemoji AUDIO_FORMATS wav PERMISSIONS camera notifications PWA
               BACKGROUND "#101418")
 if(IMLUI_CONSUMER_OWN_DEPS)
-    target_link_libraries(consumer PRIVATE SDL3::SDL3 spdlog::spdlog) # one SDL in the executable: the app's
+    target_link_libraries(consumer PRIVATE SDL3::SDL3) # one SDL in the executable: the app's
 endif()
 imlui_set_warnings(consumer)
 imlui_set_hardening(consumer)
