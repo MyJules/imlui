@@ -15,11 +15,12 @@
                     with -Quick: the tests stage already ran it with its default cycles)
       4. asan       configure and build clang-asan [clang-linux-asan, with LeakSanitizer], then its headless tests
                     (ctest --preset clang-asan-headless [clang-linux-asan-headless])
-      5. size       configure clang-ship, build the size probes alone (target imlui_size_probes: the library and
-                    eleven small programs) and check them against the size budget (ctest -L size, tests/size/);
-                    skipped with -NoSize [skipped on Linux: the budget has no Linux toolchain]
-      6. release    with -Release only: configure and build clang-release (optimization can surface other warnings)
-                    [skipped on Linux: no Linux release preset]
+      5. size       configure clang-ship [clang-linux-ship], build the size probes alone (target imlui_size_probes:
+                    the library and thirteen small programs) and check them against the size budget (ctest -L size,
+                    tests/size/: a toolchain without an entry skips the test and prints the entry to add); skipped
+                    with -NoSize
+      6. release    with -Release only: configure and build clang-release [clang-linux-ship, the Linux Release
+                    preset] (optimization can surface other warnings)
       7. lua-check  the Lua definitions and the repo's own Lua checked by lua-language-server (target lua_check)
       8. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
                     upstream bug the target reports as a warning, not a failure (see docs/development.md); the stage
@@ -48,7 +49,7 @@
     No size stage (a clang-ship build of the library: minutes the first time).
 
 .PARAMETER Release
-    Also build the clang-release preset.
+    Also build the clang-release preset (clang-linux-ship on Linux).
 
 .PARAMETER Tidy
     Also run clang-tidy (the tidy target).
@@ -98,17 +99,18 @@ $notHere = @{}
 if ($IsWindows) {
     $presets = @{
         debug = 'clang-debug'; debugTests = 'clang-debug-headless'; asan = 'clang-asan'; asanTests = 'clang-asan-headless'
+        ship = 'clang-ship'; release = 'clang-release'
     }
 } elseif ($IsLinux) {
     $presets = @{
         debug = 'clang-linux-debug'; debugTests = 'clang-linux-debug-headless'
         asan = 'clang-linux-asan'; asanTests = 'clang-linux-asan-headless'
+        # No clang-linux-release: the ship preset is Linux's Release build (libc++ linked in, so no RPATH either).
+        ship = 'clang-linux-ship'; release = 'clang-linux-ship'
     }
     # Quoted: PowerShell would pass an unquoted -x=a.b as two arguments, -x=a and .b.
     $libcxx = if (Get-Command clang++ -ErrorAction SilentlyContinue) { clang++ -stdlib=libc++ '-print-file-name=libc++.so' }
     if ($libcxx -and [IO.Path]::IsPathRooted($libcxx)) { $configureArgs = @("-DCMAKE_BUILD_RPATH=$(Split-Path $libcxx)") }
-    $notHere.size = 'Linux: the size budget has no Linux toolchain'
-    $notHere.release = 'Linux: no Linux release preset'
     $notHere.tidy = 'Linux: the Windows check runs clang-tidy'
 } else {
     throw 'tools/check.ps1 runs on Windows and Linux'
@@ -211,14 +213,14 @@ Invoke-Stage 'asan' @(
     { ctest --preset $presets.asanTests -j $Jobs }
 )
 Invoke-Stage 'size' -skipReason $(if ($NoSize) { '-NoSize' } else { "$($notHere.size)" }) -commands @(
-    { cmake --preset clang-ship },
-    { cmake --build --preset clang-ship --target imlui_size_probes },
-    { ctest --preset clang-ship -L size -V }
+    { cmake --preset $presets.ship },
+    { cmake --build --preset $presets.ship --target imlui_size_probes },
+    { ctest --preset $presets.ship -L size -V }
 )
 if ($Release) {
     Invoke-Stage 'release' -skipReason "$($notHere.release)" -commands @(
-        { cmake --preset clang-release },
-        { cmake --build --preset clang-release }
+        { cmake --preset $presets.release },
+        { cmake --build --preset $presets.release }
     )
 }
 $luaServer = Get-Command lua-language-server -ErrorAction SilentlyContinue
