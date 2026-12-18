@@ -37,7 +37,8 @@ For every test the runner:
 
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
    temporary folder, removed afterwards. The folder is empty when the app loads, so each test sees the app's first
-   run: its [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s have their defaults. What one saved can be
+   run: its [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s have their defaults (a `setUp` can
+   [store files](#setting-it-up-in-an-app) for a test of the app's next run). What one saved can be
    read with `ui.storage.read("settings.lua")` after `t:wait(1100)` (a change is saved 1 second after the last one)
    or after `native.injectLifecycle("background")` and `t:frames(1)`. `ApplicationWindow { persist = true }` does
    nothing: the harness has no window;
@@ -162,6 +163,19 @@ export template <class Host> void install(Host& host) {
 // main.cpp:          imlui::Engine engine{...}; install(engine); return engine.run();
 // tests/ui/main.cpp: tests.setUp([](imlui::testing::TestHost& host) { install(host); });
 ```
+
+**The app's next run.** Every test starts with an empty `ui.storage`, the app's first run. `host.store(file, contents)`
+in a `setUp` puts a file there before the app loads, as an earlier run left it, so a test sees what the app does with
+what it saved (a [`savedState`](lua-api.md#savedstatefile-defaults---proxy) restored, a draft shown again):
+
+```cpp
+tests.setUp([](imlui::testing::TestHost& host) {
+    install(host);
+    if (host.test().starts_with("next_run_test.lua::")) host.store("settings.lua", "{\n    dark = true,\n}\n");
+});
+```
+
+`file` is a name as `ui.storage.write` takes it; one it would refuse fails the test. In watch mode too.
 
 In watch mode the tests share one window: `setUp` still runs before every test (a new backend each time), and its
 `host.resources()` reads what the window has mounted (the app's files, the tests', what the first test's `setUp`

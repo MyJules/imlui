@@ -18,6 +18,7 @@ import imlui.platform.clipboard;
 import imlui.platform.window;
 import imlui.runtime.clock;
 import imlui.runtime.touch_scroll;
+import imlui.storage;
 import imlui.testing.expected_errors;
 import imlui.testing.test_platform;
 import imlui.testing.watch_input;
@@ -25,6 +26,11 @@ import imlui.types.script_object;
 import imlui.types.type_builder;
 
 export namespace imlui::testing {
+
+/// Files of ui.storage a test starts with, by name (TestHost::store).
+using StoredFiles = std::vector<std::pair<std::string, std::string>>;
+/// Writes them into `folder`, the test's ui.storage. Returns what couldn't be written, "" for nothing.
+std::string writeStored(const std::filesystem::path& folder, const StoredFiles& files);
 
 class WatchSession final : public ScriptObject {
 public:
@@ -99,6 +105,9 @@ public:
     /// The current test starts: reported, the storage folder emptied, ImGui's focus and active item cleared (the
     /// window, and with it the ImGui context, stays from test to test), the real input held off.
     void begin();
+    /// What the current test's ui.storage holds when its app loads (its setUp's TestHost::store): begin() writes
+    /// them into the emptied folder.
+    void store(StoredFiles files) { m_stored = std::move(files); }
     /// The current test ended after `frames` frames: reported.
     void finish(bool passed, std::string message, int frames);
     /// Moves to the next test to run, reporting those that can't (a file that didn't load) on the way. False when
@@ -152,6 +161,7 @@ private:
     platform::CharacterWatch m_watch; ///< in the terminal
     int m_ran = 0;
     std::vector<std::string> m_failed;
+    StoredFiles m_stored;
 };
 
 } // namespace imlui::testing
@@ -159,6 +169,19 @@ private:
 module :private;
 
 namespace imlui::testing {
+
+std::string writeStored(const std::filesystem::path& folder, const StoredFiles& files) {
+    for (const auto& [name, contents] : files) {
+        if (const std::string problem = Storage::nameProblem(name); !problem.empty())
+            return std::format("setUp: TestHost::store: {}", problem);
+        const std::filesystem::path file = folder / std::filesystem::path{std::u8string{name.begin(), name.end()}};
+        std::ofstream out{file, std::ios::binary | std::ios::trunc};
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        out.close();
+        if (!out) return std::format("setUp: TestHost::store: can't write \"{}\" into the test's storage", name);
+    }
+    return {};
+}
 
 WatchSession::WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks)
     : m_tests{std::move(tests)}, m_options{std::move(options)}, m_callbacks{std::move(callbacks)} {
@@ -235,6 +258,8 @@ void WatchSession::begin() {
     if (!m_options.storage.empty())
         for (const auto& entry : std::filesystem::directory_iterator{m_options.storage, ec})
             std::filesystem::remove_all(entry.path(), ec);
+    if (const std::string problem = writeStored(m_options.storage, std::exchange(m_stored, {})); !problem.empty())
+        luaui::reportError(problem);
     // The ImGui context outlives the reload: what the last test left focused or held goes. Between frames (a load).
     if (ImGui::GetCurrentContext() != nullptr) {
         ImGui::ClearActiveID();

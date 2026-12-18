@@ -150,6 +150,12 @@ public:
     /// The resources the app's scripts read: mount more (`host.resources().mount("data:/", ...)`).
     [[nodiscard]] Resources& resources() { return m_resources; }
     [[nodiscard]] TypeRegistry& types() { return m_types; }
+    /// A file `ui.storage` holds when the app loads, as an earlier run of the app left it: the test sees the app's
+    /// next run (a `savedState` with what was saved), not its first. `file` is a name as `ui.storage.write` takes
+    /// it; one it would refuse fails the test.
+    void store(std::string file, std::string contents) { m_stored.emplace_back(std::move(file), std::move(contents)); }
+    /// What store() was given, which is then forgotten.
+    [[nodiscard]] StoredFiles takeStored() { return std::exchange(m_stored, {}); }
     template <class T>
         requires std::derived_from<T, Element> && std::default_initializable<T>
     TypeInfo& registerType(std::string name) {
@@ -170,6 +176,7 @@ private:
     Resources& m_resources;
     TypeRegistry& m_types;
     std::string m_test;
+    StoredFiles m_stored;
 };
 
 class UiTests {
@@ -826,6 +833,10 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         TestHost host{h.resources(), h.types(), test.id};
         for (const auto& setUp : m_setUps)
             setUp(host);
+        if (std::string problem = writeStored(storage.path(), host.takeStored()); !problem.empty()) {
+            out.message = std::move(problem);
+            return out;
+        }
     }
 
     const auto fail = [&](std::string message) {
@@ -1064,6 +1075,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                                      TestHost host{view, engine->types(), session.testId()};
                                      for (const auto& setUp : m_setUps)
                                          setUp(host);
+                                     session.store(host.takeStored());
                                      if (warnedLateMount) return;
                                      const std::vector<std::string> kept = engine->resources().describe();
                                      for (const std::string& mount : view.describe()) {
@@ -1125,6 +1137,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
             TestHost host{window.resources(), window.types(), session.testId()};
             for (const auto& setUp : m_setUps)
                 setUp(host);
+            session.store(host.takeStored());
         }
         window.registerType<WatchOverlay>("UiTestOverlay");
         window.registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());

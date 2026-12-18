@@ -69,6 +69,9 @@ int main(int argc, char** argv) {
         auto backend = install(host);
         // A test prepared differently by its id (as an app points the tests of one file at other data).
         if (host.test().ends_with("::a test can be prepared on its own")) backend->setValue(7);
+        // A test that starts as the app's next run: ui.storage holds a file when the app loads.
+        if (host.test().ends_with("::a test can start with what an earlier run stored"))
+            host.store("earlier.lua", "{\n    count = 3,\n}\n");
         // A mount only one test's setUp makes: headless it is there; in watch mode, where the tests share the first
         // test's mounts, it isn't applied, and the runner says so (ui_tests.watch checks the warning).
         if (host.test().ends_with("::a mount only this test makes"))
