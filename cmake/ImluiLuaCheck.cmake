@@ -9,8 +9,11 @@
 # to the generated types.lua, which declares the element classes and enums imlui.lua refers to. Checked alone,
 # imlui.lua would report those as undefined. Then it checks the editor plugin there (plugin.lua) in the language
 # server: tests/lua_check_ids.cmake runs it on the scripts in tests/lua_check/ids and compares the diagnostics with
-# their `-- expect:` marks. lua-language-server's logs go to <build>/lua-check/. Skipped when lua-language-server
-# isn't found. See docs/development.md, "Lua definitions check".
+# their `-- expect:` marks. Last, the whole repo as imlui's own editor sees it (the .luarc.json and .lua-definitions/
+# the editor host writes at the root, tests/CMakeLists.txt; not when cross-compiling, which writes neither): the
+# library's, the test runner's, the tests' and the samples' scripts, at Information level, with no diagnostic at all.
+# lua-language-server's logs go to <build>/lua-check/. Skipped when lua-language-server isn't found. See
+# docs/development.md, "Lua definitions check".
 include_guard(GLOBAL)
 find_program(IMLUI_LUA_LANGUAGE_SERVER NAMES lua-language-server)
 if(NOT IMLUI_LUA_LANGUAGE_SERVER)
@@ -19,6 +22,12 @@ if(NOT IMLUI_LUA_LANGUAGE_SERVER)
 endif()
 if(NOT TARGET imlui_smoke_host_lua_definitions)
     return()
+endif()
+set(lua_check_repo "")
+if(TARGET imlui_editor_host_lua_definitions)
+    set(lua_check_repo COMMAND ${IMLUI_LUA_LANGUAGE_SERVER} --check=${PROJECT_SOURCE_DIR} --checklevel=Information
+                               --trust_all_plugins=true --check_format=pretty
+                               --logpath=${PROJECT_BINARY_DIR}/lua-check/repo)
 endif()
 
 add_custom_target(lua_check
@@ -32,7 +41,11 @@ add_custom_target(lua_check
             -DLIBS=${PROJECT_SOURCE_DIR}/src/testing/definitions -DSRC=${PROJECT_SOURCE_DIR}/tests/ui_app
             -DEXCLUDE=^failing/ -DWORK=${PROJECT_BINARY_DIR}/lua-check/uitest
             -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake
+    ${lua_check_repo}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    COMMENT "lua-language-server --check on the Lua definitions, the editor plugin and the sample UI tests"
+    COMMENT "lua-language-server --check on the Lua definitions, the editor plugin, the sample UI tests and the repo"
     VERBATIM)
 add_dependencies(lua_check imlui_smoke_host_lua_definitions)
+if(TARGET imlui_editor_host_lua_definitions)
+    add_dependencies(lua_check imlui_editor_host_lua_definitions)
+endif()

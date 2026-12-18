@@ -198,6 +198,8 @@ local function readFile(tag)
     return read
 end
 
+-- Loads the texts of the wanted language into `texts`, and returns them.
+---@return table<string, string|table<string, string>>
 local function loadTexts()
     current = wantedLanguage()
     plural = pluralRule(current)
@@ -209,6 +211,7 @@ local function loadTexts()
         end
         native.setOwnTranslations(own)
     end
+    return texts
 end
 
 --- After a script loaded (ui.__load): imlui's own texts are translated also for one that never called tr().
@@ -233,9 +236,8 @@ function ui.tr(text, values)
     if values ~= nil and type(values) ~= "table" then
         error("tr: a table of values expected, { name = ... }, got " .. type(values), 2)
     end
-    if texts == nil then loadTexts() end
+    local found = (texts or loadTexts())[text] or text
     used = true
-    local found = texts[text] or text
     if type(found) == "table" then found = formFor(found, values and values.n) end
     if values == nil then return found end
     return (found:gsub("{([%a_][%w_]*)}", function(name)

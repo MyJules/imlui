@@ -1,6 +1,8 @@
 -- The UI test runner's sample app (tests/ui_app/CMakeLists.txt): a counter, a text field and a button whose handler
 -- fails, driven by the scripted UI tests in tests/ (imlui_ui_app_tests) and failing/ (imlui_ui_app_failing).
--- `counter` is a global so the tests can read it (a test sees the app's globals).
+-- `counter` is a global so the tests can read it (a test sees the app's globals), like the other lowercase globals
+-- below: on purpose here, so lua-language-server's lowercase-global (a missing `local`?) is off in this file.
+---@diagnostic disable: lowercase-global
 counter = state { count = 0, name = "" }
 
 -- For the queries' tests (tests/query_test.lua): rows a Repeater's delegate builds (their ids are in the delegate's

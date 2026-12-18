@@ -2,7 +2,9 @@
 -- one in a Dialog of the app's. `s.answer` is what the last one gave. Its BottomSheet and its drawer are also what
 -- sheet_test.lua uses with the keys.
 -- `s.folder`: where the buttons' dialogs open. `s.listen`: keys a test listens for, each { key, scope }; `s.heard`:
--- those that came, each followed by a space.
+-- those that came, each followed by a space. These and the other lowercase globals below are the tests' to read and
+-- call, on purpose: lua-language-server's lowercase-global (a missing `local`?) is off in this file.
+---@diagnostic disable: lowercase-global
 s = state { answer = "nothing yet", folder = nil, export = false, sheet = false, drawer = false, where = "",
             chosen = 0, listen = {}, heard = "" }
 

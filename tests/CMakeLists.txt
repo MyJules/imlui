@@ -702,7 +702,9 @@ add_subdirectory(size)
 # worktrees, the inputs that are broken on purpose (the fuzz corpus, a UI test file that doesn't compile, the scripts
 # `lua_check` expects diagnostics in), and the
 # source copies of the files the definitions folder holds (imlui.lua, plugin.lua, the features' and uitest.lua), which
-# would declare everything twice.
+# would declare everything twice. What the host can't write is in editor_host/definitions.lua (the DSL's internals,
+# the UI test runner's names), a workspace file: no app sees it. `lua_check` checks the whole repo with these
+# (cmake/ImluiLuaCheck.cmake).
 if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
