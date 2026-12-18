@@ -2412,6 +2412,8 @@ keep their size.
 |---|---|---|---|
 | `text` | string | `""` | Positional. Headline (`bodyLarge`). |
 | `supportingText` | string | `""` | Second line; makes the item two-line. |
+| `spans` | (string \| `TextSpan`)[] | `{}` | The headline as parts with a look of their own, in place of `text`: the same parts as a `Text`'s ([Rich text](#rich-text)). |
+| `supportingSpans` | (string \| `TextSpan`)[] | `{}` | The second line as parts, in place of `supportingText`; makes the item two-line. |
 | `icon` | icon | `""` | Leading icon. |
 | `trailingText` | string | `""` | Trailing label (`labelSmall`). Cut, then dropped, before the headline is cut below 64dp (above). |
 | `trailingIcon` | icon | `""` | Trailing icon. |
@@ -2419,6 +2421,16 @@ keep their size.
 | `width` | size | `0` (fill) | *Raw.* |
 
 **Signals:** `onClicked(self)`.
+
+The headline and the second line in parts, as a [`Text`](#rich-text)'s:
+
+```lua
+ListItem { spans = { "main ", { "↑2", color = "primary", bold = true } },
+           supportingSpans = { { "M", background = "tertiaryContainer" }, " src/app.lua" } }
+```
+
+They are cut with an ellipsis as the plain text is, a part without a `color` takes the item's (the selected and the
+disabled look's too), and a part's own `color` stays. A `link` part looks like a link, but a click is the item's.
 
 ---
 

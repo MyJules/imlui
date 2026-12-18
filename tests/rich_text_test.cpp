@@ -692,7 +692,7 @@ TEST_F(RichTextTest, PlainTextHasNoneOfIt) {
 
 namespace {
 
-constexpr ImU32 inkRed = imgui::col32(255, 0, 0);
+constexpr ImU32 inkRed = imgui::col32(255, 0, 0), inkGreen = imgui::col32(0, 255, 0);
 
 /// The box of what the last frame drew in `color` between the heights `top` and `bottom` (pixels).
 ImRect inked(ImU32 color, float top = -1.0e9f, float bottom = 1.0e9f) {
@@ -734,5 +734,32 @@ TEST_F(RichTextTest, AWrappedTextKeepsItsAlignOnEveryLine) {
                     EXPECT_NEAR(second.GetCenter().x, min.x + dp(200), dp(3));
                 }
             }
+    });
+}
+
+// A ListItem's headline and supporting text in parts, as a Text's, in every design: the parts in their colors, each on
+// its line of the row, the row as high as with plain text, and a long headline cut at the row's end.
+TEST_F(RichTextTest, AListItemTakesSpans) {
+    everyLook([&] {
+        show(R"(root = Column { width = 300, spacing = 0,
+            ListItem { id = "plain", "Headline", supportingText = "Supporting" },
+            ListItem { id = "t", spans = { "Head", { "line", color = "#ff0000" } },
+                       supportingSpans = { "Supp", { "orting", color = "#00ff00" } } },
+            ListItem { id = "long", width = 160,
+                       spans = { { "A headline far too long for the row it is in", color = "#ff0000" } } } })");
+        const ImVec2 min = topLeft(), size = sizeOf("t");
+        EXPECT_EQ(size.y, sizeOf("plain").y);
+        const float middle = min.y + size.y * 0.5f;
+        const ImRect head = inked(inkRed, min.y, min.y + size.y), supporting = inked(inkGreen);
+        ASSERT_LT(head.Min.x, head.Max.x);
+        ASSERT_LT(supporting.Min.x, supporting.Max.x);
+        EXPECT_LT(head.Max.y, middle + dp(4));
+        EXPECT_GT(supporting.Min.y, middle - dp(4));
+        EXPECT_LT(supporting.Max.y, min.y + size.y);
+        EXPECT_GT(head.Min.x, min.x + dp(8)); // after "Head", at the row's padding
+        const ImVec2 longMin = topLeft("long"), longSize = sizeOf("long");
+        const ImRect cut = inked(inkRed, longMin.y, longMin.y + longSize.y);
+        ASSERT_LT(cut.Min.x, cut.Max.x);
+        EXPECT_LT(cut.Max.x, longMin.x + longSize.x);
     });
 }

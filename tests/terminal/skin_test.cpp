@@ -478,4 +478,20 @@ TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
     EXPECT_NE(g.at(4, 0).bg, red);
 }
 
+// A ListItem's headline and supporting text in parts, as a Text's: a part's background under its characters.
+TEST(TerminalListItem, TakesSpans) {
+    terminal::App app = appOf("list_item_spans", R"(ListItem { width = 160,
+        spans = { "ab", { "cd", background = "#ff0000" } }, supportingSpans = { "under ", { "it", bold = true } } })");
+    const std::vector<std::string> rows = rowsOf(app);
+    ASSERT_GE(rows.size(), 2u);
+    EXPECT_TRUE(rows[0] == " abcd") << shownBy(app);
+    EXPECT_TRUE(rows[1] == " under it") << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    constexpr terminal::Rgb red{0xFF, 0x00, 0x00};
+    EXPECT_NE(g.at(2, 0).bg, red);
+    EXPECT_EQ(g.at(3, 0).bg, red);
+    EXPECT_EQ(g.at(4, 0).bg, red);
+    EXPECT_NE(g.at(5, 0).bg, red);
+}
+
 } // namespace

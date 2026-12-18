@@ -10,7 +10,12 @@ export module imlui.text.row_text;
 
 import std;
 
+import imgui;
+import imlui.color;
+import imlui.controls.styled_line;
+import imlui.draw.primitives;
 import imlui.theme.dpi;
+import imlui.theme.typography;
 
 export namespace imlui::text {
 
@@ -29,6 +34,13 @@ struct RowTextFit {
 /// `trailingWidth` wide (0: none), `gap` pixels apart. See the module comment for who yields.
 [[nodiscard]] RowTextFit fitRowText(float room, float textWidth, float trailingWidth, float gap);
 
+/// The width of a line of a row's text in `style`, pixels: `spans` when there are (a ListItem's parts), else `plain`.
+[[nodiscard]] float rowLineWidth(TextStyle style, std::string_view plain, const StyledLine* spans);
+/// Draws a line of a row's text in `style` with its top left at `at`, cut with an ellipsis at `room` pixels: `spans`
+/// when there are, the parts without a color of their own in `color`, else `plain` in `color`.
+void drawRowLine(ImDrawList* dl, TextStyle style, ImVec2 at, float room, Color color, std::string_view plain,
+                 const StyledLine* spans);
+
 } // namespace imlui::text
 
 module :private;
@@ -45,6 +57,18 @@ RowTextFit fitRowText(float room, float textWidth, float trailingWidth, float ga
     if (trailing >= std::min(trailingWidth, dp(minTrailingWidth))) return {room - gap - trailing, trailing};
     // Too tight: the trailing text is dropped.
     return {room, 0.0f};
+}
+
+float rowLineWidth(TextStyle style, std::string_view plain, const StyledLine* spans) {
+    return spans ? spans->width(style) : draw::measure(style, plain).x;
+}
+
+void drawRowLine(ImDrawList* dl, TextStyle style, ImVec2 at, float room, Color color, std::string_view plain,
+                 const StyledLine* spans) {
+    if (spans)
+        spans->draw(style, at, room, color);
+    else
+        draw::drawTextFit(dl, style, at, room, color, plain);
 }
 
 } // namespace imlui::text

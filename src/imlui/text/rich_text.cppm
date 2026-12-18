@@ -73,6 +73,9 @@ public:
     [[nodiscard]] ImVec2 size(const Options& o);
     /// Draws the text at the cursor, an item of size().
     Events draw(const Options& o);
+    /// Draws the text with its top left at `at` in the current window, without an item: what a skin draws in a
+    /// control of its own (text::SpanLine). Its links look like links but aren't tracked, and nothing is selected.
+    void paintAt(ImVec2 at, const Options& o);
 
     [[nodiscard]] bool hasSelection() const { return m_selection.end > m_selection.begin; }
     [[nodiscard]] std::string selectedText() const;
@@ -480,6 +483,17 @@ void RichText::cutLine(Place& p, const Options& o) const {
         p.cut = previousCharacter(m_text, p.cut);
         p.cutAt = l.xAt(m_text, 0, p.cut);
     }
+}
+
+void RichText::paintAt(ImVec2 at, const Options& o) {
+    if (ImGui::GetCurrentWindow()->SkipItems) return;
+    Place p;
+    p.laid = &layoutFor(o);
+    const ImVec2 size = p.laid->layout.size();
+    p.origin = {std::trunc(at.x), std::trunc(at.y)};
+    p.rect = {p.origin, {p.origin.x + (o.box ? std::max(0.0f, *o.box) : size.x), p.origin.y + size.y}};
+    cutLine(p, o);
+    paint(p, o);
 }
 
 RichText::Events RichText::draw(const Options& o) {

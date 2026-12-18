@@ -76,9 +76,12 @@ struct Ink {
 /// "[x] Label": a mark of `markCols` columns, a space and the label.
 [[nodiscard]] ImVec2 markSize(const char* label, int markCols);
 
-/// A row of a list, a menu or a navigation: "▌★ Label      trailing", and a second line under the label.
+/// A row of a list, a menu or a navigation: "▌★ Label      trailing", and a second line under the label. The label
+/// and the second line in parts (ListItemOptions::headlineSpans) where given.
 struct Row {
     std::string_view icon{}, label{}, supporting{}, trailing{}, trailingIcon{};
+    const StyledLine* labelSpans = nullptr;
+    const StyledLine* supportingSpans = nullptr;
     bool iconSlot = false, selected = false, bold = false;
 };
 void drawRow(ImDrawList* dl, ImVec2 a, ImVec2 size, const State& st, const Row& r);
@@ -259,14 +262,22 @@ void drawRow(ImDrawList* dl, ImVec2 a, ImVec2 size, const State& st, const Row& 
         right -= cols(2);
     }
     const TextStyle style = r.bold ? bold : plain;
-    const float textW = std::max(textWidth(r.label, style), textWidth(r.supporting));
+    // Whole columns, as textWidth()'s.
+    const auto lineWidth = [](std::string_view s, const StyledLine* spans, TextStyle in) {
+        return spans ? std::ceil(spans->width(in) / cellW - 0.01f) * cellW : textWidth(s, in);
+    };
+    const float textW =
+        std::max(lineWidth(r.label, r.labelSpans, style), lineWidth(r.supporting, r.supportingSpans, plain));
     const text::RowTextFit fit = text::fitRowText(right - x, textW, textWidth(r.trailing), cols(2));
     if (fit.trailing > 0.0f) {
         const std::string t = draw::fitText(plain, r.trailing, fit.trailing);
         put(dl, right - textWidth(t), a.y, ink.quiet, t);
     }
-    putFit(dl, x, a.y, fit.text, ink.fg, r.label, style);
-    putFit(dl, x, a.y + cellH, fit.text, ink.quiet, r.supporting);
+    if (fit.text > 0.0f) {
+        text::drawRowLine(dl, style, {x, a.y}, fit.text, ink.fg, r.label, r.labelSpans);
+        if (!r.supporting.empty())
+            text::drawRowLine(dl, plain, {x, a.y + cellH}, fit.text, ink.quiet, r.supporting, r.supportingSpans);
+    }
 }
 
 // ---------------------------------------------------------------- fields
