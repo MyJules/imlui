@@ -9,14 +9,18 @@ import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.text.span_line;
+import imlui.text.text_span;
 import imlui.theme.icons;
 import imlui.ui.key_pane;
+import imlui.ui.text_span;
 
 export namespace imlui {
 
 /// A one-line (56dp) or two-line (72dp) Material list item.
 ///
-/// Props:   text = "" (positional; the headline), supportingText = "", icon = "", trailingText = "",
+/// Props:   text = "" (positional; the headline), supportingText = "", spans = {}, supportingSpans = {} (parts with a
+///          look of their own, in place of `text` and `supportingText`), icon = "", trailingText = "",
 ///          trailingIcon = "", selected = false
 /// Raw:     width (fills by default)
 /// Signals: onClicked(self)
@@ -32,6 +36,12 @@ public:
     void setText(std::string text);
     [[nodiscard]] const std::string& supportingText() const; ///< a second line
     void setSupportingText(std::string text);
+    /// The headline and the second line in parts (as a Text's `spans`), in place of text() and supportingText(); empty:
+    /// those.
+    [[nodiscard]] const std::vector<text::TextSpan>& spans() const;
+    void setSpans(std::vector<text::TextSpan> spans);
+    [[nodiscard]] const std::vector<text::TextSpan>& supportingSpans() const;
+    void setSupportingSpans(std::vector<text::TextSpan> spans);
     [[nodiscard]] const std::string& icon() const; ///< leading icon
     void setIcon(std::string icon);
     [[nodiscard]] const std::string& trailingText() const;
@@ -42,8 +52,19 @@ public:
     void setSelected(bool selected);
 
 private:
+    /// A line in parts, made when there are some: a plain ListItem pays a null check for it.
+    struct Parts {
+        std::vector<text::TextSpan> spans;
+        text::SpanLine line;
+    };
+    /// `parts` set to `spans`: gone when there are none.
+    static void setParts(std::unique_ptr<Parts>& parts, std::vector<text::TextSpan> spans);
+    /// What the skin is given: the plain texts, or the parts and their plain text.
+    [[nodiscard]] ListItemOptions options(const Frame& frame) const;
+
     std::string m_text;
     std::string m_supportingText;
+    std::unique_ptr<Parts> m_spans, m_supportingSpans;
     std::string m_icon;
     std::string m_trailingText;
     std::string m_trailingIcon;
@@ -66,6 +87,12 @@ void ListItem::declare(TypeBuilder<ListItem>& type) {
         .doc("The headline (`bodyLarge`). The positional value: `ListItem { \"Inbox\" }`.")
         .property("supportingText", &ListItem::supportingText, &ListItem::setSupportingText)
         .doc("A second line; makes the item two-line.")
+        .property("spans", &ListItem::spans, &ListItem::setSpans)
+        .doc("The headline as parts with a look of their own, in place of `text`: strings and tables such as "
+             "`{ \"3\", bold = true }` (a `TextSpan`, as a `Text`'s `spans`). Cut with an ellipsis as the headline. "
+             "A link in it looks like one, but a click is the item's. Empty (default): `text`.")
+        .property("supportingSpans", &ListItem::supportingSpans, &ListItem::setSupportingSpans)
+        .doc("The second line as parts, in place of `supportingText` (as `spans`); makes the item two-line.")
         .property("icon", &ListItem::icon, &ListItem::setIcon)
         .doc("A leading icon's name; `\"\"` for none.")
         .property("trailingText", &ListItem::trailingText, &ListItem::setTrailingText)
@@ -80,10 +107,25 @@ void ListItem::declare(TypeBuilder<ListItem>& type) {
         .doc("Called when the item is clicked.");
 }
 
-void ListItem::render(Frame& frame) {
+ListItemOptions ListItem::options(const Frame& frame) const {
     ListItemOptions o;
     o.headline = m_text;
     o.supporting = m_supportingText;
+    if (m_spans) {
+        m_spans->line.setCharacters(frame.characters());
+        o.headline = m_spans->line.plain();
+        o.headlineSpans = &m_spans->line;
+    }
+    if (m_supportingSpans) {
+        m_supportingSpans->line.setCharacters(frame.characters());
+        o.supporting = m_supportingSpans->line.plain();
+        o.supportingSpans = &m_supportingSpans->line;
+    }
+    return o;
+}
+
+void ListItem::render(Frame& frame) {
+    ListItemOptions o = options(frame);
     o.leadingIcon = appIcon(m_icon);
     o.trailingText = m_trailingText;
     o.trailingIcon = appIcon(m_trailingIcon);
@@ -100,6 +142,25 @@ const std::string& ListItem::text() const { return m_text; }
 void ListItem::setText(std::string text) { m_text = std::move(text); }
 const std::string& ListItem::supportingText() const { return m_supportingText; }
 void ListItem::setSupportingText(std::string text) { m_supportingText = std::move(text); }
+const std::vector<text::TextSpan>& ListItem::spans() const {
+    static const std::vector<text::TextSpan> none;
+    return m_spans ? m_spans->spans : none;
+}
+void ListItem::setSpans(std::vector<text::TextSpan> spans) { setParts(m_spans, std::move(spans)); }
+const std::vector<text::TextSpan>& ListItem::supportingSpans() const {
+    static const std::vector<text::TextSpan> none;
+    return m_supportingSpans ? m_supportingSpans->spans : none;
+}
+void ListItem::setSupportingSpans(std::vector<text::TextSpan> spans) { setParts(m_supportingSpans, std::move(spans)); }
+void ListItem::setParts(std::unique_ptr<Parts>& parts, std::vector<text::TextSpan> spans) {
+    if (spans.empty()) {
+        parts.reset();
+        return;
+    }
+    if (!parts) parts = std::make_unique<Parts>();
+    parts->spans = spans;
+    parts->line.set(std::move(spans));
+}
 const std::string& ListItem::icon() const { return m_icon; }
 void ListItem::setIcon(std::string icon) { m_icon = std::move(icon); }
 const std::string& ListItem::trailingText() const { return m_trailingText; }
@@ -110,8 +171,7 @@ bool ListItem::selected() const { return m_selected; }
 void ListItem::setSelected(bool selected) { m_selected = selected; }
 
 std::optional<ImVec2> ListItem::intrinsicSize(const Frame& frame, float maxWidth) {
-    ListItemOptions o;
-    o.supporting = m_supportingText;
+    ListItemOptions o = options(frame);
     o.width = frame.widthIn(maxWidth);
     return skin().listItemSize(o);
 }

@@ -44,6 +44,7 @@ public:
         std::uint32_t fragment = 0, fragments = 0;
         float baseline = 0.0f;
         float above = 0.0f, below = 0.0f; ///< its reach from the baseline
+        float x = 0.0f;                   ///< where it starts: aligned in the wrap width, 0 otherwise
         float width = 0.0f;
     };
     /// The part of a run on a line.
@@ -56,9 +57,11 @@ public:
         float textX = 0.0f; ///< where its first character is
     };
 
-    /// Lays out `text`, covered by `runs` in order, wrapped at `wrapWidth` pixels (0: at line breaks only). `base` is
+    /// Lays out `text`, covered by `runs` in order, wrapped at `wrapWidth` pixels (0: at line breaks only), each line
+    /// of wrapped text `align` (0..1) of the way into the room the wrap width leaves it, on a whole pixel. `base` is
     /// the paragraph's own font.
-    void build(std::string_view text, std::vector<TextRun> runs, const TextRun& base, float wrapWidth);
+    void build(std::string_view text, std::vector<TextRun> runs, const TextRun& base, float wrapWidth,
+               float align = 0.0f);
 
     [[nodiscard]] const std::vector<Line>& lines() const { return m_lines; } ///< at least one
     [[nodiscard]] const std::vector<Fragment>& fragments() const { return m_fragments; }
@@ -245,7 +248,8 @@ void TextLayout::addLine(std::string_view text, std::uint32_t begin, std::uint32
     m_advances.push_back(advance);
 }
 
-void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const TextRun& base, float wrapWidth) {
+void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const TextRun& base, float wrapWidth,
+                       float align) {
     m_runs = std::move(runs);
     m_lines.clear();
     m_fragments.clear();
@@ -271,6 +275,17 @@ void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const T
         begin = next;
     }
     if (m_lines.empty()) addLine(text, 0, 0, 0, m_runs.size(), base);
+    if (wrapWidth > 0.0f && align > 0.0f) {
+        m_size.x = 0.0f;
+        for (Line& line : m_lines) {
+            line.x = std::floor(std::max(0.0f, wrapWidth - line.width) * align);
+            for (std::uint32_t i = line.fragment; i < line.fragment + line.fragments; ++i) {
+                m_fragments[i].x += line.x;
+                m_fragments[i].textX += line.x;
+            }
+            m_size.x = std::max(m_size.x, line.x + line.width);
+        }
+    }
     // The width as ImGui::CalcTextSize rounds it.
     m_size = {std::trunc(m_size.x + 0.99999f), m_lines.back().baseline + m_lines.back().below};
     m_advances = {};
@@ -317,7 +332,7 @@ float TextLayout::xAt(std::string_view text, std::size_t line, std::uint32_t off
                  });
         return x;
     }
-    return l.width;
+    return l.x + l.width;
 }
 
 std::uint32_t TextLayout::offsetAt(std::string_view text, std::size_t line, float x) const {

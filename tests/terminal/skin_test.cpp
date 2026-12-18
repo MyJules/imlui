@@ -548,4 +548,58 @@ TEST(TerminalSnackbar, TheBarIsTheIntentsColor) {
     }
 }
 
+/// The rows of `app`'s screen, without the blanks at their ends.
+std::vector<std::string> rowsOf(terminal::App& app) {
+    std::vector<std::string> out;
+    for (const auto line : std::views::split(shownBy(app), '\n'))
+        out.emplace_back(std::string_view{line});
+    return out;
+}
+
+// Wrapped text keeps its `align` on every line, plain and in parts: 10 columns, "one two" then "three four".
+TEST(TerminalText, AWrappedTextKeepsItsAlign) {
+    terminal::App app = appOf("wrap_align", R"(Column { width = 80, spacing = 0,
+        Text { "one two three four", wrap = true, align = "end" },
+        Text { spans = { "one ", "two three four" }, wrap = true, align = "end" },
+        Text { "one two three four", wrap = true, align = "center" } })");
+    const std::vector<std::string> rows = rowsOf(app);
+    ASSERT_GE(rows.size(), 6u);
+    EXPECT_TRUE(rows[0] == "   one two") << shownBy(app);
+    EXPECT_TRUE(rows[1] == "three four") << shownBy(app);
+    EXPECT_TRUE(rows[2] == "   one two") << shownBy(app);
+    EXPECT_TRUE(rows[3] == "three four") << shownBy(app);
+    const std::size_t centered = rows[4].find("one two"); // 1.5 columns in: one or two
+    EXPECT_TRUE(centered == 1 || centered == 2) << shownBy(app);
+    EXPECT_TRUE(rows[5] == "three four") << shownBy(app);
+}
+
+// A part with a background is drawn where its characters are, on that background, with no cell of room around it.
+TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
+    terminal::App app =
+        appOf("span_background", R"(Text { spans = { "ab", { "cd", background = "#ff0000" }, "ef" } })");
+    EXPECT_TRUE(shownBy(app).starts_with("abcdef\n")) << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    constexpr terminal::Rgb red{0xFF, 0x00, 0x00};
+    EXPECT_NE(g.at(1, 0).bg, red);
+    EXPECT_EQ(g.at(2, 0).bg, red);
+    EXPECT_EQ(g.at(3, 0).bg, red);
+    EXPECT_NE(g.at(4, 0).bg, red);
+}
+
+// A ListItem's headline and supporting text in parts, as a Text's: a part's background under its characters.
+TEST(TerminalListItem, TakesSpans) {
+    terminal::App app = appOf("list_item_spans", R"(ListItem { width = 160,
+        spans = { "ab", { "cd", background = "#ff0000" } }, supportingSpans = { "under ", { "it", bold = true } } })");
+    const std::vector<std::string> rows = rowsOf(app);
+    ASSERT_GE(rows.size(), 2u);
+    EXPECT_TRUE(rows[0] == " abcd") << shownBy(app);
+    EXPECT_TRUE(rows[1] == " under it") << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    constexpr terminal::Rgb red{0xFF, 0x00, 0x00};
+    EXPECT_NE(g.at(2, 0).bg, red);
+    EXPECT_EQ(g.at(3, 0).bg, red);
+    EXPECT_EQ(g.at(4, 0).bg, red);
+    EXPECT_NE(g.at(5, 0).bg, red);
+}
+
 } // namespace

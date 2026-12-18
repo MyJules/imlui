@@ -665,6 +665,8 @@ bool TerminalSkin::listItem(const char* id, const ListItemOptions& o) const {
                   .supporting = o.supporting,
                   .trailing = o.trailingText,
                   .trailingIcon = o.trailingIcon,
+                  .labelSpans = o.headlineSpans,
+                  .supportingSpans = o.supportingSpans,
                   .selected = o.selected});
     return clicked;
 }

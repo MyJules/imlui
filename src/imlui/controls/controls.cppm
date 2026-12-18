@@ -9,6 +9,7 @@ import std;
 
 import imlui.calendar;
 import imlui.color;
+export import imlui.controls.styled_line;
 export import imlui.input.keyboard;
 
 export namespace imlui {
@@ -268,6 +269,11 @@ struct DropdownOptions {
 /// A one- or two-line list item.
 struct ListItemOptions {
     std::string_view headline, supporting, leadingIcon, trailingText, trailingIcon;
+    /// The headline and the supporting text in parts (a ListItem's `spans`, `supportingSpans`): drawn in place of
+    /// `headline` and `supporting`, which hold their plain text (so a skin that ignores them shows that). nullptr: the
+    /// plain text.
+    const StyledLine* headlineSpans = nullptr;
+    const StyledLine* supportingSpans = nullptr;
     bool selected = false;
     float width = -1.0f;
 };

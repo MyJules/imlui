@@ -2023,14 +2023,14 @@ KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint =
 | `style` | `TextStyle`: `"displayLarge"` \| ... \| `"labelSmall"` | `"bodyLarge"` | Type-scale role, one of the 15 [type scale](theming.md#typography) names. An unknown name is reported (with the names) and the text keeps its style. |
 | `color` | color | — | Text color. Unset: the theme's text color (`onSurface`). |
 | `wrap` | bool | `false` | Wraps at the available width (a fixed `Column`'s, a `Grid` cell's, ...). In a `Row`, wrapping text takes a share of the free width and wraps at it. |
-| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width. Ignored while `wrap` is on. Aligned text fills: it is as wide as the available width (its offset and its line), and takes a share of a `Row`. |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width; with `wrap`, of each line in the width it wraps at (centered or right-aligned paragraphs, in parts too). Aligned text fills: it is as wide as the available width (its offset and its widest line), and takes a share of a `Row`. |
 | `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
 | `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at least a pixel and at most 512 (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
 | `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
 | `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
 | `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
 | `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. Unset, a common [`contextMenu`](#contextmenu) replaces the default one. |
-| `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill width takes a share of a `Row` like any fill. |
+| `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it, each line placed by `align`. A fill width takes a share of a `Row` like any fill. |
 
 **Signals:** `onLinkClicked(self, link)`: a link in the text was clicked, or chosen with Space or Enter.
 
@@ -2058,7 +2058,7 @@ A part is a string (or a number), or a table with its text first (or as `text`) 
 | `code` | bool | Inline code: in the theme's font named [`mono`](theming.md#fonts) when it declares one (imlui brings no monospace font), on a tint of the text color. |
 | `font` | string | A font the theme declares, as the `Text`'s `font`: an italic face is a font like any other. |
 | `size` | number | dp, as the `Text`'s `size`. Parts of different sizes share the line's baseline, and the line is as high as its largest. |
-| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides). |
+| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides; in a terminal, the part's characters exactly). |
 | `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
 | `link` | string | Makes the part a link: what `onLinkClicked` gets. Parts next to each other with the same one are one link. |
 
@@ -2424,6 +2424,8 @@ keep their size.
 |---|---|---|---|
 | `text` | string | `""` | Positional. Headline (`bodyLarge`). |
 | `supportingText` | string | `""` | Second line; makes the item two-line. |
+| `spans` | (string \| `TextSpan`)[] | `{}` | The headline as parts with a look of their own, in place of `text`: the same parts as a `Text`'s ([Rich text](#rich-text)). |
+| `supportingSpans` | (string \| `TextSpan`)[] | `{}` | The second line as parts, in place of `supportingText`; makes the item two-line. |
 | `icon` | icon | `""` | Leading icon. |
 | `trailingText` | string | `""` | Trailing label (`labelSmall`). Cut, then dropped, before the headline is cut below 64dp (above). |
 | `trailingIcon` | icon | `""` | Trailing icon. |
@@ -2431,6 +2433,16 @@ keep their size.
 | `width` | size | `0` (fill) | *Raw.* |
 
 **Signals:** `onClicked(self)`.
+
+The headline and the second line in parts, as a [`Text`](#rich-text)'s:
+
+```lua
+ListItem { spans = { "main ", { "↑2", color = "primary", bold = true } },
+           supportingSpans = { { "M", background = "tertiaryContainer" }, " src/app.lua" } }
+```
+
+They are cut with an ellipsis as the plain text is, a part without a `color` takes the item's (the selected and the
+disabled look's too), and a part's own `color` stays. A `link` part looks like a link, but a click is the item's.
 
 ---
 

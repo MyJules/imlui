@@ -133,8 +133,9 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     }
     // The headline and supporting line share what is left with the trailing text, the gap token apart; each is cut
     // with an ellipsis, and the trailing text yields first (text::fitRowText).
-    const float textW = std::max(draw::measure(bodyStyle, o.headline).x,
-                                 o.supporting.empty() ? 0.0f : draw::measure(captionStyle, o.supporting).x);
+    const float textW =
+        std::max(text::rowLineWidth(bodyStyle, o.headline, o.headlineSpans),
+                 o.supporting.empty() ? 0.0f : text::rowLineWidth(captionStyle, o.supporting, o.supportingSpans));
     const text::RowTextFit fit = text::fitRowText(right - x, textW, l.trailingTextW, gap(look));
     if (fit.trailing > 0) {
         const std::string trailing = draw::fitText(captionStyle, o.trailingText, fit.trailing);
@@ -143,11 +144,13 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
                        trailing);
     }
     if (o.supporting.empty()) {
-        draw::drawTextFit(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);
+        text::drawRowLine(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline,
+                          o.headlineSpans);
     } else {
         const RowLines lines = rowLines(cy);
-        draw::drawTextFit(dl, bodyStyle, {x, lines.headline}, fit.text, c.text, o.headline);
-        draw::drawTextFit(dl, captionStyle, {x, lines.supporting}, fit.text, secondary, o.supporting);
+        text::drawRowLine(dl, bodyStyle, {x, lines.headline}, fit.text, c.text, o.headline, o.headlineSpans);
+        text::drawRowLine(dl, captionStyle, {x, lines.supporting}, fit.text, secondary, o.supporting,
+                          o.supportingSpans);
     }
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;

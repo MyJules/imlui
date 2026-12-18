@@ -689,3 +689,77 @@ TEST_F(RichTextTest, PlainTextHasNoneOfIt) {
     EXPECT_EQ(selected(), "");
     check("ids.t:copy() == false");
 }
+
+namespace {
+
+constexpr ImU32 inkRed = imgui::col32(255, 0, 0), inkGreen = imgui::col32(0, 255, 0);
+
+/// The box of what the last frame drew in `color` between the heights `top` and `bottom` (pixels).
+ImRect inked(ImU32 color, float top = -1.0e9f, float bottom = 1.0e9f) {
+    ImRect r{{1.0e9f, 1.0e9f}, {-1.0e9f, -1.0e9f}};
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (v.col == color && v.pos.y >= top && v.pos.y <= bottom) r.Add(v.pos);
+    return r;
+}
+
+} // namespace
+
+// Wrapped text keeps its `align` on every line, plain and in parts: a short line and a long one end at the same x
+// ("end"), or have the same middle, the middle of the width ("center").
+TEST_F(RichTextTest, AWrappedTextKeepsItsAlignOnEveryLine) {
+    int texts = 0; // each its own id: an element replaced keeps its id until it is gone
+    everyLook([&] {
+        for (const std::string_view align : {"end", "center"})
+            for (const std::string_view content :
+                 {"'Short line\\nA much longer second line here'",
+                  "spans = { 'Short ', 'line\\nA much', ' longer second line here' }"}) {
+                SCOPED_TRACE(std::format("{} {}", align, content));
+                const std::string id = std::format("t{}", ++texts);
+                show(std::format(R"(root = Column {{ width = 400,
+                    Text {{ id = "{}", {}, wrap = true, align = "{}", color = "#ff0000" }} }})",
+                                 id, content, align));
+                const ImVec2 min = topLeft(id), size = sizeOf(id);
+                const float middle = min.y + size.y * 0.5f;
+                const ImRect first = inked(inkRed, min.y - 10.0f, middle);
+                const ImRect second = inked(inkRed, middle, min.y + size.y + 10.0f);
+                ASSERT_LT(first.Min.x, first.Max.x);
+                ASSERT_LT(second.Min.x, second.Max.x);
+                EXPECT_LT(first.GetWidth() + dp(40), second.GetWidth()); // two lines of different widths
+                if (align == "end") {
+                    EXPECT_NEAR(first.Max.x, second.Max.x, 1.01f);
+                    EXPECT_NEAR(second.Max.x, min.x + dp(400), dp(3));
+                } else {
+                    EXPECT_NEAR(first.GetCenter().x, second.GetCenter().x, dp(3));
+                    EXPECT_NEAR(second.GetCenter().x, min.x + dp(200), dp(3));
+                }
+            }
+    });
+}
+
+// A ListItem's headline and supporting text in parts, as a Text's, in every design: the parts in their colors, each on
+// its line of the row, the row as high as with plain text, and a long headline cut at the row's end.
+TEST_F(RichTextTest, AListItemTakesSpans) {
+    everyLook([&] {
+        show(R"(root = Column { width = 300, spacing = 0,
+            ListItem { id = "plain", "Headline", supportingText = "Supporting" },
+            ListItem { id = "t", spans = { "Head", { "line", color = "#ff0000" } },
+                       supportingSpans = { "Supp", { "orting", color = "#00ff00" } } },
+            ListItem { id = "long", width = 160,
+                       spans = { { "A headline far too long for the row it is in", color = "#ff0000" } } } })");
+        const ImVec2 min = topLeft(), size = sizeOf("t");
+        EXPECT_EQ(size.y, sizeOf("plain").y);
+        const float middle = min.y + size.y * 0.5f;
+        const ImRect head = inked(inkRed, min.y, min.y + size.y), supporting = inked(inkGreen);
+        ASSERT_LT(head.Min.x, head.Max.x);
+        ASSERT_LT(supporting.Min.x, supporting.Max.x);
+        EXPECT_LT(head.Max.y, middle + dp(4));
+        EXPECT_GT(supporting.Min.y, middle - dp(4));
+        EXPECT_LT(supporting.Max.y, min.y + size.y);
+        EXPECT_GT(head.Min.x, min.x + dp(8)); // after "Head", at the row's padding
+        const ImVec2 longMin = topLeft("long"), longSize = sizeOf("long");
+        const ImRect cut = inked(inkRed, longMin.y, longMin.y + longSize.y);
+        ASSERT_LT(cut.Min.x, cut.Max.x);
+        EXPECT_LT(cut.Max.x, longMin.x + longSize.x);
+    });
+}
