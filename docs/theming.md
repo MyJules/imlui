@@ -789,7 +789,8 @@ which puts an arbitrary key at a slot of its own lightness and moves every token
 contrast Fluent designed for (white text on `brandBackground`, brand text on `neutralBackground1`) whatever the seed.
 
 The **neutrals** are Fluent's greys whatever the seed: the scheme's other roles (`surface`, `onSurface`, ...) don't
-reach the Fluent colors. `colors = { ... }` overrides restyle the Material roles that Canvas painters and
+reach the Fluent colors. The other way, the design sets the scheme's `success` and `warning` roles to its status colors
+([Status colors](#color-roles)). `colors = { ... }` overrides restyle the Material roles that Canvas painters and
 `Text { color = "primary" }` use, and `primary` the brand. Every alias color below is also a token a theme or a design
 sets (`tokens = { neutralBackground1 = "#FAFAFA" }`, or a role: `"surface"`): see [Fluent's tokens](#fluents-tokens).
 
@@ -844,9 +845,18 @@ tonal palettes, each a hue and a chroma, are derived from it (the last few schem
 | neutral | seed hue | 0.008 |
 | neutral variant | seed hue | 0.018 |
 | error | 25° | 0.19 |
+| success | 145°, harmonized | 0.14 |
+| warning | 70°, harmonized | 0.15 |
+
+Material 3 has no success or warning roles: imlui adds them as Material adds an app's custom colors, a green and an
+amber **harmonized** with the primary color (Material's `MaterialColors.harmonize`): the hue is turned toward the
+seed's by half the difference, at most 15°, so a green stays a green but leans toward the app's colors (with the
+default seed `#6750A4`, hue 300°: success 160°, warning 55°). They take the tones of error's roles, so each on-color
+has the same contrast as `onError` on `error`.
 
 A grey seed (OKLCH chroma below `1e-4`, where its hue is only rounding noise) has no hue to give: every palette but
-error gets chroma 0, so the scheme is grey apart from the error roles.
+error, success and warning gets chroma 0, so the scheme is grey apart from those roles (success and warning aren't
+turned).
 
 `TonalPalette::tone(t)` maps the Material tone `t` (CIE L\*, 0 = black, 100 = white) to OKLab lightness. It is
 exact for greys. The color is then converted back to sRGB, with chroma reduced until it fits the gamut.
@@ -855,8 +865,8 @@ exact for greys. The color is then converted back to sRGB, with chroma reduced u
 
 | Role | Palette | Light | Dark |
 |---|---|---|---|
-| `primary` / `secondary` / `tertiary` / `error` | own | 40 | 80 |
-| `onPrimary` / `onSecondary` / `onTertiary` / `onError` | own | 100 | 20 |
+| `primary` / `secondary` / `tertiary` / `error` / `success` / `warning` | own | 40 | 80 |
+| `onPrimary` / `onSecondary` / `onTertiary` / `onError` / `onSuccess` / `onWarning` | own | 100 | 20 |
 | `*Container` | own | 90 | 30 |
 | `on*Container` | own | 10 | 90 |
 | `surface` | neutral | 98 | 6 |
@@ -913,7 +923,7 @@ Android's palettes have 13 stops, at tones 100, 99, 95, 90, 80, 70, ..., 10 and 
 | `accent3` | `tertiary`, `onTertiary`, `tertiaryContainer`, `onTertiaryContainer` |
 | `neutral1` | `surface`, `onSurface`, `surfaceDim`, `surfaceBright`, the `surfaceContainer*` roles, `inverseSurface`, `inverseOnSurface` |
 | `neutral2` | `surfaceVariant`, `onSurfaceVariant`, `outline`, `outlineVariant` |
-| (none) | the error roles: the generated scheme's error palette (hue 25°), as the system has none |
+| (none) | the error roles: the generated scheme's error palette (hue 25°), as the system has none; the success and warning roles: the generated scheme's palettes, harmonized with `accent1`'s hue (its tone 40) |
 
 So light `primary` is `system_accent1_600` (tone 40) and dark `primary` `system_accent1_200` (tone 80), as in a native
 app. A tone the system has no stop for (`surface`'s 98, the dark surfaces' 4 to 24) is that tone's lightness with the
@@ -969,18 +979,41 @@ draws by the clock (`Canvas { animated = true }`, `ui.time()`); `isReducedMotion
 
 ## Color roles
 
-All 34 roles, usable anywhere a color is accepted and in `theme{ colors = ... }`:
+All 42 roles, usable anywhere a color is accepted and in `theme{ colors = ... }`:
 
 `primary`, `onPrimary`, `primaryContainer`, `onPrimaryContainer`,
 `secondary`, `onSecondary`, `secondaryContainer`, `onSecondaryContainer`,
 `tertiary`, `onTertiary`, `tertiaryContainer`, `onTertiaryContainer`,
 `error`, `onError`, `errorContainer`, `onErrorContainer`,
+`success`, `onSuccess`, `successContainer`, `onSuccessContainer`,
+`warning`, `onWarning`, `warningContainer`, `onWarningContainer`,
 `surface`, `onSurface`, `surfaceVariant`, `onSurfaceVariant`,
 `surfaceDim`, `surfaceBright`,
 `surfaceContainerLowest`, `surfaceContainerLow`, `surfaceContainer`, `surfaceContainerHigh`, `surfaceContainerHighest`,
 `outline`, `outlineVariant`,
 `inverseSurface`, `inverseOnSurface`, `inversePrimary`,
 `scrim`, `shadow`.
+
+**Status colors.** `error`, `success` (what went well: saved, added, passed) and `warning` (what needs a look) are a
+family each, used the same way: the color for text, icons and strokes on a surface, or as a fill under its `on*`
+color; the container for a tinted area (a message bar, a badge, a row) with its `on*Container` text. Material 3 has
+`error` only; the other two are imlui's, made as Material's custom colors ([Scheme generation](#scheme-generation)).
+Every design has them, light and dark, and a theme or a design that doesn't set them gets the generated ones, so a
+theme that sets every role there was before keeps loading as it did:
+
+| Design | `success` light / dark | `warning` light / dark | Where they come from |
+|---|---|---|---|
+| `material` (and a design of the app's) | `#007148` / `#68E2A7` (seed `#6750A4`) | `#904800` / `#FFB37F` (seed `#6750A4`) | generated: green and amber tonal palettes harmonized with the seed, error's tones |
+| `fluent` | `#0E700E` / `#54B054` | `#BC4B09` / `#FAA06B` | Fluent 2's status colors: `statusSuccess` / `statusWarning` `foreground1`, the containers their `background1`, `on*` white / `neutralForegroundInverted` |
+| `terminal` | `#33691E` / `#9ECE6A` | `#8A5300` / `#E0AF68` | the terminal palette's green and yellow, as its `error` is its red; the containers generated |
+
+In [high contrast](#high-contrast) they are a green and an amber only where they can be read on the window (7:1), else
+the text color, as `error` is.
+
+```lua
+Text { "Saved", color = "success" }
+Text { "The disk is almost full", color = "warning" }
+```
 
 With the `design` preset (and design `"material"`), ImGui's own colors are mapped from the roles: `WindowBg` = `surface`,
 `Text` = `onSurface`, `PopupBg` = `surfaceContainer`, `FrameBg` = `surfaceContainerHighest`,

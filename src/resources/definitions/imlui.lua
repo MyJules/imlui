@@ -16,8 +16,8 @@ ui = {}
 -- Values
 -------------------------------------------------------------------------------
 
----A color spec: a scheme role (`"primary"`), `"role/alpha"` (`"primary/0.5"`), hex (`"#6750A4"`, `"#6750A480"`) or
----`{ r, g, b, a }` with components 0..1.
+---A color spec: a scheme role (`"primary"`, `"error"`, `"success"`, `"warning"`), `"role/alpha"` (`"primary/0.5"`),
+---hex (`"#6750A4"`, `"#6750A480"`) or `{ r, g, b, a }` with components 0..1.
 ---@alias Color string|number[]
 
 ---A `width` or `height`: dp, or all the space that is left.
@@ -1040,7 +1040,7 @@ function future() end
 ---@field duration? number Visible time in ms (default 4000).
 ---@field closable? boolean Shows a close icon.
 ---@field body? string More text below the message (Fluent: the toast's body under its Semibold title).
----@field intent? ToastIntent `"info"` (default), `"success"`, `"warning"` or `"error"`: the toast's icon and color under design "fluent" (Material ignores it).
+---@field intent? ToastIntent `"info"` (default), `"success"`, `"warning"` or `"error"`: the toast's icon and color under design "fluent", the bar's color under "terminal" (Material ignores it).
 
 ---Shows a brief message at the bottom of the window.
 ---@param text string

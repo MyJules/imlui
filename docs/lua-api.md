@@ -2045,7 +2045,7 @@ it.
 | `duration` | `4000` | Visible time in ms (plus a short fade). |
 | `closable` | `false` | Shows a close icon. |
 | `body` | `""` | More text below the message: under design `"fluent"` the toast's body under its Semibold title; Material shows it as further lines of the message. |
-| `intent` | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: the toast's icon and its color under design `"fluent"`. Material's snackbar has no intents and ignores it. |
+| `intent` | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: the toast's icon and its color under design `"fluent"`, the bar's color (`primary`, `success`, `warning`, `error`) under `"terminal"`. Material's snackbar has no intents and ignores it. |
 
 ```lua
 snackbar("Message archived", { action = "Undo", onAction = function() restore() end })

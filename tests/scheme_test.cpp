@@ -4,6 +4,8 @@
 import std;
 
 import imlui.color;
+import imlui.color.oklch;
+import imlui.color.tonal_palette;
 import imlui.theme.scheme;
 
 using namespace imlui;
@@ -56,10 +58,29 @@ constexpr RolePair contrastPairs[] = {
     {"tertiaryContainer", "onTertiaryContainer"},
     {"error", "onError"},
     {"errorContainer", "onErrorContainer"},
+    {"success", "onSuccess"},
+    {"successContainer", "onSuccessContainer"},
+    {"warning", "onWarning"},
+    {"warningContainer", "onWarningContainer"},
     {"surface", "onSurface"},
     {"surfaceVariant", "onSurfaceVariant"},
     {"inverseSurface", "inverseOnSurface"},
 };
+
+/// The error, success and warning roles: colored whatever the seed.
+bool statusRole(std::string_view name) {
+    for (const std::string_view status : {"error", "onError", "success", "onSuccess", "warning", "onWarning"})
+        if (name.starts_with(status)) return true;
+    return false;
+}
+
+/// The signed difference of two hues in degrees, -180..180.
+float hueDifference(float from, float to) {
+    float d = std::fmod(to - from, 360.0f);
+    if (d > 180.0f) d -= 360.0f;
+    if (d < -180.0f) d += 360.0f;
+    return d;
+}
 
 constexpr const char* seeds[] = {"#6750A4", "#006A6A", "#B3261E", "#FFD600", "#00C853", "#2962FF",
                                  "#FF6D00", "#808080", "#000000", "#FFFFFF"};
@@ -248,15 +269,52 @@ TEST(SchemeGreySeed, GivesAGreyScheme) {
         for (bool dark : {false, true}) {
             const Scheme s = generateScheme(*parseHex(hex), dark);
             for (const auto& role : roles()) {
-                if (role.name.starts_with("error") || role.name.starts_with("onError")) continue;
+                if (statusRole(role.name)) continue;
                 const Color c = s.*role.member;
                 EXPECT_NEAR(c.r, c.g, 1e-3f) << hex << " " << role.name;
                 EXPECT_NEAR(c.g, c.b, 1e-3f) << hex << " " << role.name;
             }
             EXPECT_GT(s.error.r, s.error.b + 0.2f) << hex;
+            EXPECT_GT(s.success.g, s.success.r + 0.1f) << hex;
+            EXPECT_GT(s.warning.r, s.warning.b + 0.2f) << hex;
         }
     }
     // A color one step off grey still has a hue of its own.
     const Scheme bluish = generateScheme(*parseHex("#808081"), false);
     EXPECT_GT(bluish.primary.b, bluish.primary.r + 0.1f);
+}
+
+// success and warning are Material custom colors: a green and an amber (OKLCH hue 145 and 70) harmonized with the
+// primary color, turned toward its hue by half the difference, at most 15 degrees. A grey seed has no hue: no turn.
+TEST(SchemeStatusRoles, AreHarmonizedWithThePrimary) {
+    for (const bool dark : {false, true}) {
+        const Scheme grey = generateScheme(*parseHex("#808080"), dark);
+        EXPECT_EQ(grey.success, (TonalPalette{145.0f, 0.14f}.tone(dark ? 80.0f : 40.0f)));
+        EXPECT_EQ(grey.warningContainer, (TonalPalette{70.0f, 0.15f}.tone(dark ? 30.0f : 90.0f)));
+        EXPECT_EQ(grey.onSuccessContainer, (TonalPalette{145.0f, 0.14f}.tone(dark ? 90.0f : 10.0f)));
+    }
+    for (const char* hex : seeds) {
+        const Oklch seed = toOklch(*parseHex(hex));
+        if (seed.c < achromaticChroma) continue;
+        const Scheme s = generateScheme(*parseHex(hex), false);
+        for (const auto& [role, source] : {std::pair{s.successContainer, 145.0f}, std::pair{s.warningContainer, 70.0f}}) {
+            const float turned = hueDifference(source, toOklch(role).h);
+            const float wanted = hueDifference(source, seed.h);
+            EXPECT_LE(std::abs(turned), 15.5f) << hex;
+            EXPECT_NEAR(turned, std::clamp(wanted * 0.5f, -15.0f, 15.0f), 1.0f) << hex;
+        }
+    }
+    // A seed of the green's own hue leaves it where it is.
+    const Scheme green = generateScheme(TonalPalette{145.0f, 0.15f}.tone(50.0f), false);
+    EXPECT_NEAR(toOklch(green.successContainer).h, 145.0f, 0.5f);
+}
+
+TEST(FindRole, FindsTheStatusRoles) {
+    Scheme s{};
+    EXPECT_EQ(findRole(s, "success"), &s.success);
+    EXPECT_EQ(findRole(s, "onSuccessContainer"), &s.onSuccessContainer);
+    EXPECT_EQ(findRole(s, "warning"), &s.warning);
+    EXPECT_EQ(findRole(s, "onWarning"), &s.onWarning);
+    EXPECT_EQ(findRole(s, "warningContainer"), &s.warningContainer);
+    EXPECT_EQ(roles().size(), 42u);
 }

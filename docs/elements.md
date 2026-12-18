@@ -1029,7 +1029,7 @@ by the prelude and rendered by the engine as an overlay above everything; you sh
 |---|---|---|---|
 | `text` | string | `""` | Message. Under Fluent the toast's title (Semibold). |
 | `body` | string | `""` | More text below the message; empty for none. Under Fluent the toast's body (Regular, 6dp below the title, in its column); Material's snackbar has no title and body, so its lines follow the message's in the same style. |
-| `intent` | string | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: under Fluent the toast's icon and its color ([Theming](theming.md#the-fluent-design)). Material 3's snackbar has no intents and ignores it. |
+| `intent` | string | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: under Fluent the toast's icon and its color ([Theming](theming.md#the-fluent-design)); under the `terminal` skin the bar at its left, in `primary`, `success`, `warning` or `error`. Material 3's snackbar has no intents and ignores it. |
 | `actionText` | string | `""` | Action button label; empty for none. |
 | `shownAt` | number | `-1` | Time it was shown (`ui.time()`, seconds); `< 0` hides it. Written back as `-1` once it has faded out; the action and the close icon move it back to start the fade. |
 | `duration` | number | `4000` | Visible time in ms, after a 0.18s slide-in and before a 0.15s fade. A value that isn't a finite number >= 0 is reported, and `4000` is used. |
