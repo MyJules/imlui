@@ -13,8 +13,9 @@
 #                                  (external/CMakeLists.txt), which every program links: the app's executable gets it,
 #                                  from an installed package too.
 #
-# Both empty on Android, whose toolchains pass all three already (cmake/toolchains/android-clang.cmake, as the NDK's
-# does), and under Emscripten, where wasm-ld keeps only the functions it reaches by itself.
+# Both empty on Android, whose toolchain file passes the three already and safe folding too
+# (cmake/toolchains/android-clang.cmake: -faddrsig, --icf=safe), and under Emscripten, where wasm-ld keeps only the
+# functions it reaches by itself.
 #
 # Identical code folding: lld-link's default without /DEBUG is /OPT:REF,ICF, which folds every pair of identical
 # functions and, once each variable has its own section, of identical constants, even where the program compares their
