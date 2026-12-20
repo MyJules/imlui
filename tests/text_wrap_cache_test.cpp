@@ -257,3 +257,16 @@ TEST_F(WrapCacheTextTest, AWrappedTextFollowsWhatItsLinesDependOn) {
 }
 
 } // namespace
+
+// As many lines as ImGui counts: a trailing '\n' starts none, nor does one followed only by characters that take no
+// room (a '\r'), wrapped or not.
+TEST_F(WrapCacheTest, CountsTheLinesImGuiCounts) {
+    for (const std::string_view s :
+         {"abc\n\r", "abc\r\n\r", "abc\n\r\r", "abc\n", "abc\n\n", "abc\n\n\r", "\r", "", "abc\n d", "abc def\r"}) {
+        for (const float width : {0.0f, 1000.0f, 1.0f}) {
+            const float imgui = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, width).y;
+            EXPECT_EQ(static_cast<float>(lines(s, width).size()) * ImGui::GetFontSize(), imgui)
+                << width << ": " << testing::PrintToString(std::string{s});
+        }
+    }
+}

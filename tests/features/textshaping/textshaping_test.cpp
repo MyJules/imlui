@@ -367,3 +367,20 @@ TEST_F(TextShapingTest, FlagsPairAlikeInARunOfAnyLength) {
     ASSERT_TRUE(one.has_value());
     EXPECT_EQ(one->lines.size(), 1u);
 }
+
+// A shaped text's height counts the lines ImGui counts: a last line after a '\n' only when it takes room (not one of
+// only '\r'), which is still drawn.
+TEST_F(TextShapingTest, CountsTheLinesImGuiCounts) {
+    ImFont* face = regularFace();
+    for (const std::string_view s : {"e\u0301\n\r", "e\u0301\r\n\r", "e\u0301\n\r\r", "e\u0301\n", "e\u0301\n\n",
+                                     "e\u0301\n\n\r", "e\u0301\n\re\u0301", "e\u0301\r"}) {
+        ASSERT_TRUE(text::shaper()->takes(face, s));
+        const float imgui =
+            face->CalcTextSizeA(20.0f, std::numeric_limits<float>::max(), 0.0f, s.data(), s.data() + s.size()).y;
+        EXPECT_EQ(text::textExtent(face, 20.0f, s).y, imgui) << testing::PrintToString(std::string{s});
+    }
+    const std::optional<textshaping::ShapedText> shaped = textshaping::shapeText(face, "e\u0301\n\r", 0.0f);
+    ASSERT_TRUE(shaped.has_value());
+    EXPECT_EQ(shaped->lines.size(), 2u);
+    EXPECT_TRUE(shaped->lastUncounted);
+}

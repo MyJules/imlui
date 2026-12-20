@@ -41,7 +41,8 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
 
 /// The lines ImGui lays `s` out in with the current font (ImGui::CalcTextSize's): broken at '\n' and, when `wrapWidth`
 /// is positive, wrapped at words `wrapWidth` pixels wide (the blanks after a wrap skipped). A trailing '\n' starts no
-/// line; empty text is one empty line.
+/// line, nor one followed only by characters that are 0 wide (a '\r'), as ImGui counts them; empty text is one empty
+/// line.
 [[nodiscard]] std::vector<std::string_view> textLines(std::string_view s, float wrapWidth);
 /// The lines of one text at the two widths it was last wrapped at: an element's box is asked for its size and drawn at
 /// widths that may differ. Laid out again for other bytes (another address or length), font, size, theme or context.
@@ -261,7 +262,12 @@ std::vector<std::string_view> textLines(std::string_view s, float wrapWidth) {
             start = p;
         }
     }
-    if (p > start || lines.empty()) lines.emplace_back(start, static_cast<std::size_t>(p - start));
+    // The last line only when it takes room, as ImGui counts it: after a '\n', a line of characters that are 0 wide
+    // (a '\r') isn't one. Measured only without a byte that surely is wide: a printable ASCII character or a blank.
+    const std::string_view last{start, static_cast<std::size_t>(p - start)};
+    const auto wide = [](char c) { return (c >= ' ' && c <= '~') || c == '\t'; };
+    if (lines.empty() || (!last.empty() && (std::ranges::any_of(last, wide) || textExtent(f, size, last).x > 0.0f)))
+        lines.push_back(last);
     return lines;
 }
 

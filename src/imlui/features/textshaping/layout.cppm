@@ -56,6 +56,9 @@ struct ShapedText {
     ImFont* glyphFont = nullptr;
     std::vector<ShapedLine> lines;
     float width = 0.0f;
+    /// The last line, after a '\n', is 0 wide (its characters take no room: a '\r'): drawn, but ImGui's sizes don't
+    /// count it (ImFont::CalcTextSizeA counts a last line only when it is wider than 0).
+    bool lastUncounted = false;
 };
 
 /// Whether text face `face` can have a glyph font: an atlas that loads fonts with ImGui's stb_truetype loader (not a
@@ -672,6 +675,7 @@ std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap
         if (a == text.size() && a > 0) break;
         const std::span<const std::uint32_t> paragraph{text.data() + a, b - a};
         const ShapedParagraph p = shapeParagraph(*e, paragraph);
+        const std::size_t before = out.lines.size();
         for (const LineSpan span : breakLines(p, paragraph, wrap)) {
             ShapedLine line = displayLine(p, paragraph, span);
             line.begin = offsets[a + span.begin];
@@ -679,6 +683,8 @@ std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap
             out.width = std::max(out.width, line.width);
             out.lines.push_back(std::move(line));
         }
+        out.lastUncounted =
+            a > 0 && b == text.size() && out.lines.size() == before + 1 && out.lines.back().width <= 0.0f;
         a = b + 1;
     }
     return out;

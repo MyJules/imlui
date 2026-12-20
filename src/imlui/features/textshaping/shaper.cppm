@@ -114,7 +114,7 @@ ImVec2 shapedSize(ImFont* font, float size, std::string_view s, float wrapWidth)
     const ShapedText* t = shaped(font, size, s, wrapWidth);
     if (!t)
         return font->CalcTextSizeA(size, std::numeric_limits<float>::max(), wrapWidth, s.data(), s.data() + s.size());
-    return {t->width * size, static_cast<float>(t->lines.size()) * size};
+    return {t->width * size, static_cast<float>(t->lines.size() - (t->lastUncounted ? 1 : 0)) * size};
 }
 
 const char* shapedWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth) {
