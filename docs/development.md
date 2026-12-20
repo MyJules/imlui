@@ -1213,7 +1213,7 @@ and its stores read 0). A store that knows its bytes reports them too
 `renderer.cullMemos`, `renderer.tracked`) report their slot arrays, which shrink when the entries go. The leak suite
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
-`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `bottomSheet.open`, `painter.colorSpecs`, `font.library`, `font.named`,
+`draw.capCenters`, `draw.fittedTexts`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `bottomSheet.open`, `painter.colorSpecs`, `font.library`, `font.named`,
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
@@ -1354,8 +1354,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) thirteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all eleven (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) fourteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all twelve (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at

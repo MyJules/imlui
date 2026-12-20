@@ -1,0 +1,164 @@
+// Text shaping: the core's side of it. ImGui draws a character as one glyph, which is right for most text and wrong
+// for the scripts that join, reorder or stack (Arabic, Hebrew written right to left, Devanagari) and for emoji made of
+// several characters (a family joined by zero width joiners, a flag, a skin tone). The shaper that draws those is the
+// textshaping feature's (imlui_add_app's FEATURES textshaping, src/imlui/features/textshaping/), which sets it here
+// when the program's element types are registered (LinkedFeature::registerTypes); the core refers to no feature.
+//
+// The core's text code measures, wraps and draws through the functions below instead of ImGui's. Without a shaper
+// each one is the ImGui call it stands for, so a program without the feature draws exactly as before; with one, a
+// string the shaper takes (Shaper::takes: one with a character ImGui would draw wrong) is measured, wrapped and drawn
+// by the shaper, every other string still by ImGui. Main thread only, like ImGui.
+export module imlui.text.shaping;
+
+import std;
+
+import imgui;
+
+export namespace imlui::text {
+
+/// What draws shaped text: the textshaping feature's functions. Sizes are pixels; `wrapWidth` 0 wraps at line breaks
+/// only, as ImGui's.
+struct Shaper {
+    /// Whether the shaper measures and draws `s` in `font` (else ImGui does): text with a character ImGui's one glyph
+    /// per character gets wrong. Fast for text it doesn't take.
+    bool (*takes)(ImFont* font, std::string_view s) = nullptr;
+    /// ImFont::CalcTextSizeA(size, FLT_MAX, wrapWidth, s): the widest line by the lines' height.
+    ImVec2 (*size)(ImFont* font, float size, std::string_view s, float wrapWidth) = nullptr;
+    /// ImFont::CalcWordWrapPosition: where the first line of `s` ends when wrapped `wrapWidth` wide (never inside a
+    /// cluster, at least one cluster on).
+    const char* (*wrapPosition)(ImFont* font, float size, std::string_view s, float wrapWidth) = nullptr;
+    /// ImDrawList::AddText: `s` drawn with its top left at `pos`, its lines wholly above or below `clip` skipped as
+    /// ImGui skips them (null: every line, for text whose vertices are moved afterwards).
+    void (*draw)(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
+                 const ImVec4* clip) = nullptr;
+    /// The start of the cluster (the characters that draw together: a letter and its marks, an emoji sequence) that
+    /// holds byte `at` of `s`: where text may be cut.
+    std::size_t (*clusterStart)(std::string_view s, std::size_t at) = nullptr;
+};
+
+/// Who measures and draws a string: the shaper when it takes the string (Auto), or the shaper whenever there is one
+/// (Always: a line of a text it takes, which must be drawn as the text was measured and wrapped, its plain lines too).
+enum class Shaping { Auto, Always };
+
+/// Sets the shaper (the textshaping feature, once its program registers its types; the same one again is harmless).
+/// Null: none, ImGui draws all text.
+void setShaper(const Shaper* shaper);
+/// The shaper, or null when the program doesn't link the textshaping feature.
+[[nodiscard]] const Shaper* shaper();
+/// Whether the shaper measures and draws `s` in `font` (Shaper::takes); false without one.
+[[nodiscard]] bool shapes(ImFont* font, std::string_view s);
+
+/// ImFont::CalcTextSizeA(size, FLT_MAX, wrapWidth, s), or the shaper's size of `s`.
+[[nodiscard]] ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth = 0.0f,
+                                Shaping how = Shaping::Auto);
+/// ImGui::CalcTextSize(s, false, wrapWidth) in the current font and size: textExtent() with its width rounded up as
+/// ImGui rounds it.
+[[nodiscard]] ImVec2 calcTextSize(std::string_view s, float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
+/// ImFont::CalcWordWrapPosition(size, s, wrapWidth), or the shaper's.
+[[nodiscard]] const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth);
+/// ImDrawList::AddText(font, size, pos, color, s, wrapWidth), or the shaper's drawing of `s`.
+void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
+             float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
+/// ImFont::RenderText with no clip rect, or the shaper's drawing of `s` with none: every line drawn wherever the clip
+/// rect is, for text whose vertices are moved afterwards (a Canvas's turned or stretched text).
+void addTextUnclipped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s);
+/// ImGui::TextUnformatted(s): an item as large as the text in the current font, wrapped at ImGui's wrap position
+/// (PushTextWrapPos) when there is one, drawn in the current text color.
+void textUnformatted(std::string_view s);
+/// Where `s` may be cut at or before byte `at` (at most s.size()): the start of the code point there, or with a shaper
+/// the start of its cluster.
+[[nodiscard]] std::size_t clusterStart(std::string_view s, std::size_t at);
+
+} // namespace imlui::text
+
+module :private;
+
+namespace imlui::text {
+
+namespace {
+
+constinit std::atomic<const Shaper*> shaperSet{nullptr};
+
+/// The shaper when it takes `s` in `font` (with Always: when there is one), else null.
+const Shaper* shaperFor(ImFont* font, std::string_view s, Shaping how = Shaping::Auto) {
+    const Shaper* sh = shaperSet.load(std::memory_order_relaxed);
+    return sh && font && !s.empty() && (how == Shaping::Always || sh->takes(font, s)) ? sh : nullptr;
+}
+
+} // namespace
+
+void setShaper(const Shaper* s) { shaperSet.store(s, std::memory_order_relaxed); }
+
+const Shaper* shaper() { return shaperSet.load(std::memory_order_relaxed); }
+
+bool shapes(ImFont* font, std::string_view s) { return shaperFor(font, s) != nullptr; }
+
+ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth, Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how)) return sh->size(font, size, s, wrapWidth);
+    return font->CalcTextSizeA(size, std::numeric_limits<float>::max(), wrapWidth, s.data(), s.data() + s.size());
+}
+
+ImVec2 calcTextSize(std::string_view s, float wrapWidth, Shaping how) {
+    ImFont* font = ImGui::GetFont();
+    const Shaper* sh = shaperFor(font, s, how);
+    if (!sh) return ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
+    ImVec2 size = sh->size(font, ImGui::GetFontSize(), s, wrapWidth);
+    size.x = std::trunc(size.x + 0.99999f); // as ImGui::CalcTextSize
+    return size;
+}
+
+const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth) {
+    if (const Shaper* sh = shaperFor(font, s)) return sh->wrapPosition(font, size, s, wrapWidth);
+    return font->CalcWordWrapPosition(size, s.data(), s.data() + s.size(), wrapWidth);
+}
+
+void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
+             Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how)) {
+        if ((color & imgui::colAlphaMask) != 0)
+            sh->draw(dl, font, size, pos, color, s, wrapWidth, &dl->_CmdHeader.ClipRect);
+        return;
+    }
+    dl->AddText(font, size, pos, color, s.data(), s.data() + s.size(), wrapWidth);
+}
+
+void addTextUnclipped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s) {
+    if (const Shaper* sh = shaperFor(font, s)) {
+        if ((color & imgui::colAlphaMask) != 0) sh->draw(dl, font, size, pos, color, s, 0.0f, nullptr);
+        return;
+    }
+    constexpr float far = 1e30f;
+    font->RenderText(dl, size, pos, color, ImVec4{-far, -far, far, far}, s.data(), s.data() + s.size());
+}
+
+void textUnformatted(std::string_view s) {
+    ImFont* font = ImGui::GetFont();
+    const Shaper* sh = shaperFor(font, s);
+    if (!sh) {
+        ImGui::TextUnformatted(s.data(), s.data() + s.size());
+        return;
+    }
+    // ImGui::TextEx's item for text that isn't long: on the line's text baseline, wrapped at the wrap position.
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems) return;
+    const ImVec2 pos{window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset};
+    const float wrapPos = window->DC.TextWrapPos;
+    const float wrapWidth = wrapPos >= 0.0f ? ImGui::CalcWrapWidthForPos(window->DC.CursorPos, wrapPos) : 0.0f;
+    const ImVec2 size = calcTextSize(s, wrapWidth);
+    const ImRect bb{pos, {pos.x + size.x, pos.y + size.y}};
+    ImGui::ItemSize(size, 0.0f);
+    if (!ImGui::ItemAdd(bb, 0)) return;
+    sh->draw(window->DrawList, font, ImGui::GetFontSize(), pos, ImGui::GetColorU32(ImGuiCol_Text), s, wrapWidth,
+             &window->DrawList->_CmdHeader.ClipRect);
+}
+
+std::size_t clusterStart(std::string_view s, std::size_t at) {
+    at = std::min(at, s.size());
+    if (const Shaper* sh = shaperSet.load(std::memory_order_relaxed); sh && at < s.size())
+        return sh->clusterStart(s, at);
+    while (at > 0 && at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80)
+        --at;
+    return at;
+}
+
+} // namespace imlui::text

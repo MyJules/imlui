@@ -10,6 +10,7 @@ import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
+import imlui.text.shaping;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 
@@ -37,7 +38,9 @@ std::vector<std::string_view> snackbarLines(std::string_view message, float widt
     const char* const end = p + message.size();
     while (p < end) {
         const char* const lineEnd = std::find(p, end, '\n');
-        const char* e = f ? f->CalcWordWrapPosition(size, p, lineEnd, std::max(1.0f, width)) : lineEnd;
+        const char* e =
+            f ? text::wordWrapPosition(f, size, {p, static_cast<std::size_t>(lineEnd - p)}, std::max(1.0f, width))
+              : lineEnd;
         if (e <= p || e > lineEnd) e = lineEnd; // nothing fits (no font): the rest of the line
         const char* last = e;
         while (last > p && (last[-1] == ' ' || last[-1] == '\t'))

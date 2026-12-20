@@ -33,8 +33,8 @@
 #                                imlui/skin/fluent/); not imlui.embedded.imlui, private to imlui_files, whose archive
 #                                holds the blob, nor imlui.embedded.imlui_skin_fluent and the packs' (the packs'
 #                                modules are in imlui/icons/<name>/)
-#     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, stb, zstd, miniaudio; and
-#                                googletest
+#     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, stb, zstd, miniaudio,
+#                                harfbuzz, sheenbidi; and googletest
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
 # C++20 modules aren't installed as BMIs (they depend on the compiler and its flags): the interface units are, and an
@@ -62,7 +62,7 @@ endif()
 
 # ------------------------------------------------------------------ vendored libraries and their headers
 install(TARGETS imlui_ext_lua imlui_ext_imgui imlui_ext_imgui_sdl SDL3-static SDL3_Headers imlui_ext_stb_image
-                imlui_ext_zstd imlui_ext_stb_image_write imlui_ext_miniaudio
+                imlui_ext_zstd imlui_ext_stb_image_write imlui_ext_miniaudio imlui_ext_harfbuzz imlui_ext_sheenbidi
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui
 )
@@ -95,6 +95,10 @@ install(FILES $<TARGET_PROPERTY:SDL3-static,BINARY_DIR>/include-revision/SDL3/SD
 install(FILES ${_imlui_ext}/stb/stb_image.h ${_imlui_ext}/stb/stb_image_write.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
 install(FILES ${_imlui_ext}/miniaudio/miniaudio.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/miniaudio)
+# HarfBuzz's public headers are its .h files (the .hh ones are its own).
+install(DIRECTORY ${_imlui_ext}/harfbuzz/src/ DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/harfbuzz
+        FILES_MATCHING PATTERN "*.h" PATTERN "OT" EXCLUDE PATTERN "ms-use" EXCLUDE)
+install(DIRECTORY ${_imlui_ext}/sheenbidi/Headers/SheenBidi DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/sheenbidi)
 install(FILES ${_imlui_ext}/zstd/lib/zstd.h ${_imlui_ext}/zstd/lib/zstd_errors.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
 
@@ -108,6 +112,10 @@ install(FILES ${_imlui_ext}/SDL/LICENSE.txt DESTINATION ${_imlui_licenses} RENAM
 install(FILES ${_imlui_ext}/stb/LICENSE DESTINATION ${_imlui_licenses} RENAME stb.txt)
 install(FILES ${_imlui_ext}/zstd/LICENSE DESTINATION ${_imlui_licenses} RENAME zstd.txt)
 install(FILES ${_imlui_ext}/miniaudio/LICENSE DESTINATION ${_imlui_licenses} RENAME miniaudio.txt)
+install(FILES ${_imlui_ext}/harfbuzz/COPYING DESTINATION ${_imlui_licenses} RENAME harfbuzz.txt)
+install(FILES ${_imlui_ext}/harfbuzz/src/ms-use/COPYING DESTINATION ${_imlui_licenses} RENAME harfbuzz-ms-use.txt)
+install(FILES ${_imlui_ext}/sheenbidi/LICENSE DESTINATION ${_imlui_licenses} RENAME sheenbidi.txt)
+install(FILES ${_imlui_ext}/sheenbidi/NOTICE DESTINATION ${_imlui_licenses} RENAME sheenbidi-NOTICE.txt)
 install(FILES ${_imlui_ext}/fonts/LICENSE-Roboto.txt ${_imlui_ext}/fonts/LICENSE-MaterialIcons.txt
               ${_imlui_ext}/fonts/LICENSE-Selawik.txt ${_imlui_ext}/fonts/LICENSE-NotoSans.txt
               ${_imlui_ext}/fonts/LICENSE-FluentSystemIcons.txt ${_imlui_ext}/fonts/LICENSE-Twemoji.txt

@@ -299,6 +299,33 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 set_target_properties(imlui_ext_miniaudio PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_miniaudio)
 add_library(ext::miniaudio ALIAS imlui_ext_miniaudio)
+# ---------------------------------------------------------------- HarfBuzz 15.2.0 (C++)
+# For the textshaping feature (src/imlui/features/textshaping), the only target that links it: HarfBuzz 15.2.0
+# (external/harfbuzz, the release archive harfbuzz-15.2.0.tar.xz; "Old MIT" license, COPYING; the tables generated from
+# Microsoft's USE data are MIT, src/ms-use/COPYING), stock. Only src/ is vendored, less the subsetter, the tests, the
+# generators and the integrations with other platforms' shapers and font libraries (CoreText, DirectWrite, GDI,
+# Uniscribe, FreeType, GLib, Graphite2, WebAssembly). Compiled in one file, external/imlui_harfbuzz.cc (HarfBuzz's own
+# amalgamation less those). HB_TINY, HarfBuzz's smallest predefined configuration (its CONFIG.md): the OpenType shaper
+# for every script and its own Unicode data, without AAT, the legacy `kern` table, variations, glyph names, drawing,
+# color and thread safety (the feature shapes on the main thread). PUBLIC, so the wrapper module sees the same
+# declarations.
+add_library(imlui_ext_harfbuzz STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_harfbuzz.cc)
+target_include_directories(imlui_ext_harfbuzz PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/harfbuzz/src> $<INSTALL_INTERFACE:${ext_include}/harfbuzz>)
+target_compile_definitions(imlui_ext_harfbuzz PUBLIC HB_TINY)
+set_target_properties(imlui_ext_harfbuzz PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_harfbuzz)
+add_library(ext::harfbuzz ALIAS imlui_ext_harfbuzz)
+# ---------------------------------------------------------------- SheenBidi 3.1.0 (C)
+# For the textshaping feature too: the Unicode bidirectional algorithm (external/sheenbidi, Tehreer/SheenBidi at tag
+# v3.1.0; Apache License 2.0, LICENSE and NOTICE), stock. Only Headers/ and Source/ are vendored. Compiled as its own
+# unity build (SB_CONFIG_UNITY, external/imlui_sheenbidi.c), without the experimental text API.
+add_library(imlui_ext_sheenbidi STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_sheenbidi.c)
+target_include_directories(imlui_ext_sheenbidi PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/sheenbidi/Headers> $<INSTALL_INTERFACE:${ext_include}/sheenbidi>)
+target_include_directories(imlui_ext_sheenbidi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sheenbidi/Source)
+target_compile_definitions(imlui_ext_sheenbidi PRIVATE SB_CONFIG_UNITY)
+set_target_properties(imlui_ext_sheenbidi PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_sheenbidi)
+add_library(ext::sheenbidi ALIAS imlui_ext_sheenbidi)
 # ---------------------------------------------------------------- zstd 1.5.7
 # Only lib/common, lib/compress and lib/decompress are vendored (no legacy formats, dictionary builder, programs
 # or tests). The runtime (imlui) links only the decompressor; the build-time resource tools (tools/) also link the

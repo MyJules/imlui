@@ -1182,12 +1182,18 @@ theme {
   Segoe UI Emoji: `fallback = { "app:/fonts/MyEmoji.ttf" }`. A layer in the text's own color draws gray when its glyph
   has other colors too (a color glyph isn't tinted), and a glyph whose every layer takes the text's color draws as
   text.
-- **Emoji limits.** Sequences made by joining characters show as their parts: families and other zero-width-joiner
-  sequences, flags (two regional indicator letters), skin tones (the tone after the emoji), keycaps. That needs text
-  shaping, which imlui doesn't do. Neither do a variation selector's choice between a text and an emoji look, COLR
-  version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an emoji font by default: on
-  Android, Linux, macOS and the web an app that wants emoji names `FEATURES twemoji`, or a COLR version 0 font of its
-  own in `fallback`.
+- **Emoji limits.** Without the [`textshaping` feature](features.md#textshaping), sequences made by joining
+  characters show as their parts: families and other zero-width-joiner sequences, flags (two regional indicator
+  letters), skin tones (the tone after the emoji), keycaps, and a variation selector doesn't choose between a text and
+  an emoji look. With it they are one glyph and the selector chooses, in displayed text (not in a `TextField` or rich
+  text yet). Neither draws COLR version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an
+  emoji font by default: on Android, Linux, macOS and the web an app that wants emoji names `FEATURES twemoji`, or a
+  COLR version 0 font of its own in `fallback`.
+- **Arabic, Hebrew, Devanagari and other complex scripts.** They need the [`textshaping`
+  feature](features.md#textshaping) (joined letters, right-to-left order, reordered and stacked signs) and a font that
+  has them: none of the bundled faces does. Name one in `fallback`, a system font or one the app ships. On Windows:
+  `fallback = { "system:/fonts/segoeui.ttf", "system:/fonts/Nirmala.ttc" }` (Segoe UI: Arabic, Hebrew; Nirmala UI:
+  Devanagari and the other Indic scripts).
 - **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
   once.
 - **Reuse and hot reload.** Each fallback file is read once per set applied, for all its faces. Each face (with its

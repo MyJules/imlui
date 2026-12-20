@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji)
+                   keyhints twemoji textshaping)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -382,6 +382,19 @@ imlui_add_feature_tests(imlui_feature_keyhints_tests FEATURE keyhints SKINS mate
 # Twemoji (no controls): the first emoji font, its files, and each emoji font read only when needed.
 imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS material fluent
                         SOURCES features/twemoji/twemoji_test.cpp LINKS imlui_test_support)
+# Text shaping (no controls): Arabic, Hebrew and Devanagari shaped and reordered, wrapping and cutting at clusters, the
+# glyph fonts and the cache. The scripts' fonts are the system's (skipped where it has none).
+imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKINS material fluent
+                        SOURCES features/textshaping/textshaping_test.cpp LINKS imlui_test_support)
+# Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine.
+add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp)
+target_link_libraries(imlui_textshaping_emoji_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
+imlui_set_features(imlui_textshaping_emoji_tests textshaping twemoji)
+imlui_set_skins(imlui_textshaping_emoji_tests material)
+imlui_set_warnings(imlui_textshaping_emoji_tests)
+imlui_set_hardening(imlui_textshaping_emoji_tests)
+gtest_discover_tests(imlui_textshaping_emoji_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+                     PROPERTIES LABELS feature)
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -445,9 +458,13 @@ if(NOT EMSCRIPTEN)
     set(feature_patterns_keyhints "@keyhints@imlui@" "5imlui8keyhints" "imlui::keyhints::")
     # Its files' module too: the font's bytes are its data.
     set(feature_patterns_twemoji "@twemoji@imlui@" "5imlui7twemoji" "imlui::twemoji::" "imlui_feature_twemoji")
+    # HarfBuzz's and SheenBidi's code too (C and C++ names).
+    set(feature_patterns_textshaping "@textshaping@imlui@" "5imlui11textshaping" "imlui::textshaping::" "hb_shape"
+                                     "SBAlgorithmCreate")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
-    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji)
+    foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
+                    textshaping)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -517,8 +534,8 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_charts_tests imlui_feature_audio_tests imlui_feature_filedialogs_tests
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
-                   imlui_feature_twemoji_tests imlui_audio_wav_only_tests
-                   imlui_core_only_tests)
+                   imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
+                   imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
@@ -722,7 +739,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji)
+                       docking keyhints twemoji textshaping)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)

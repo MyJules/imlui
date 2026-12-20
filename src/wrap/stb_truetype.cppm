@@ -31,6 +31,8 @@ using ::stbtt_vertex;
 constexpr unsigned char vcurve = STBTT_vcurve;
 
 int initFont(stbtt_fontinfo* info, const unsigned char* data, int offset);
+/// Where font `index` of a font file starts (a collection's, .ttc; 0 for a lone font's index 0); -1 if it has none.
+int fontOffsetForIndex(const unsigned char* data, int index);
 int findGlyphIndex(const stbtt_fontinfo* info, int codepoint);
 int getGlyphBox(const stbtt_fontinfo* info, int glyph, int* x0, int* y0, int* x1, int* y1);
 int getGlyphShape(const stbtt_fontinfo* info, int glyph, stbtt_vertex** vertices);
@@ -80,6 +82,7 @@ module :private;
 namespace stbtt {
 
 int initFont(stbtt_fontinfo* info, const unsigned char* data, int offset) { return stbtt_InitFont(info, data, offset); }
+int fontOffsetForIndex(const unsigned char* data, int index) { return stbtt_GetFontOffsetForIndex(data, index); }
 int findGlyphIndex(const stbtt_fontinfo* info, int codepoint) { return stbtt_FindGlyphIndex(info, codepoint); }
 int getGlyphBox(const stbtt_fontinfo* info, int glyph, int* x0, int* y0, int* x1, int* y1) {
     return stbtt_GetGlyphBox(info, glyph, x0, y0, x1, y1);

@@ -74,14 +74,39 @@ and the web ([Size budget](development.md#size-budget)). Left:
 - **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
   `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 
+## Text shaping
+
+Phase 1 is done on branch `text-shaping`: the optional feature [`textshaping`](features.md#textshaping) shapes and
+reorders displayed text with HarfBuzz and SheenBidi (Arabic joins, Hebrew reads right to left inside English and the
+other way, Devanagari's signs reorder and stack, joined emoji are one glyph and a variation selector picks the emoji or
+the text look), through a hook in the core (`imlui.text.shaping`) and a hidden glyph font per face, with no change to
+ImGui. How it works:
+[Architecture](architecture.md#text-shaping-feature-srcimluifeaturestextshaping-target-imluifeature_textshaping).
+Text, labels and buttons, tooltips, a Canvas's text and the snackbar are shaped, measured, wrapped and cut alike.
+
+Left:
+
+- **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
+  (`imlui.text.text_layout` lays out per character).
+- **Editing**: `TextField` and `TextArea` are ImGui's `InputText`, which places one glyph per character: the caret,
+  selection and drawing would all need the shaped layout.
+- **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
+  is still drawn from the left edge.
+- **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where
+  the bidi algorithm takes the paragraph's.
+- **ImGui's own widgets** (`Link`'s `TextLinkOpenURL`) and a **terminal**'s cells (the terminal draws characters).
+- **Fonts**: none of the bundled faces has Arabic, Hebrew or Devanagari; an app names fonts that have them in the
+  theme's `fallback` ([Fonts](theming.md#fonts)). Undecided: whether imlui should find a system font for a script by
+  itself, or offer an opt-in bundled Noto font per script.
+
 ## Next
 
 Follow-ups not scheduled yet:
 
 - **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
-  joiner sequences, flags, skin tones, keycaps) show as their parts, and a variation selector doesn't choose between a
-  character's text and emoji look: both need text shaping. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji
-  fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
+  joiner sequences, flags, skin tones, keycaps) are one glyph, and a variation selector chooses between a character's
+  text and emoji look, only with the [`textshaping` feature](#text-shaping) and not yet in rich text or a
+  `TextField`. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
   (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
   whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
   first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see

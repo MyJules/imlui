@@ -11,6 +11,7 @@ import imlui.theme.dpi;
 import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.typography;
+import imlui.text.shaping;
 import imlui.skin.material.common;
 import imlui.widgets.field;
 
@@ -108,12 +109,12 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + controlPadding(16)) - f.inputX) * labelT;
         Color lc = dis ? disabledContent() : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
         if (!floats) lc = lc.withAlpha(lc.a * (1.0f - labelT));
-        float tw = fnt->CalcTextSizeA(size, draw::hugeExtent, 0.0f, label.data(), label.data() + label.size()).x;
+        float tw = text::textExtent(fnt, size, label).x;
         if (f.outlined && labelT > 0.0f) {
             labelGapX0 = x - dp(4);
             labelGapX1 = x + tw + dp(4);
         }
-        dl->AddText(fnt, size, {x, y}, widgets::col(lc), label.data(), label.data() + label.size());
+        text::addText(dl, fnt, size, {x, y}, widgets::col(lc), label);
     }
 
     // strokeWidth at rest, inputUnderlineWidth focused (unless inputUnderline is off); 0: no outline.

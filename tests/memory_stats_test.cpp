@@ -233,6 +233,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "props.memos",
              "animation.values",
              "draw.capCenters",
+             "draw.fittedTexts",
              "fluent.shadowMeshes",
              "painter.colorSpecs",
              "font.library",

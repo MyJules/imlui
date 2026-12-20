@@ -2112,7 +2112,9 @@ With `selectable = true`, plain or rich:
 
 The selection is one `Text`'s: it doesn't go on into the next element, and selecting in one clears another's. For a long
 passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, so a hundred thousand characters in a
-`ScrollView` are fine; the text is laid out once for a width. There is no bidirectional or shaped text, as elsewhere.
+`ScrollView` are fine; the text is laid out once for a width. It isn't shaped, even with the [`textshaping`
+feature](features.md#textshaping): no joined letters, right-to-left order or joined emoji in a selectable or rich
+text yet.
 
 ```lua
 local info
