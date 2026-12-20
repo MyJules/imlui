@@ -35,22 +35,29 @@ struct Shaper {
     std::size_t (*clusterStart)(std::string_view s, std::size_t at) = nullptr;
 };
 
+/// Who measures and draws a string: the shaper when it takes the string (Auto), or the shaper whenever there is one
+/// (Always: a line of a text it takes, which must be drawn as the text was measured and wrapped, its plain lines too).
+enum class Shaping { Auto, Always };
+
 /// Sets the shaper (the textshaping feature, once its program registers its types; the same one again is harmless).
 /// Null: none, ImGui draws all text.
 void setShaper(const Shaper* shaper);
 /// The shaper, or null when the program doesn't link the textshaping feature.
 [[nodiscard]] const Shaper* shaper();
+/// Whether the shaper measures and draws `s` in `font` (Shaper::takes); false without one.
+[[nodiscard]] bool shapes(ImFont* font, std::string_view s);
 
 /// ImFont::CalcTextSizeA(size, FLT_MAX, wrapWidth, s), or the shaper's size of `s`.
-[[nodiscard]] ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth = 0.0f);
+[[nodiscard]] ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth = 0.0f,
+                                Shaping how = Shaping::Auto);
 /// ImGui::CalcTextSize(s, false, wrapWidth) in the current font and size: textExtent() with its width rounded up as
 /// ImGui rounds it.
-[[nodiscard]] ImVec2 calcTextSize(std::string_view s, float wrapWidth = 0.0f);
+[[nodiscard]] ImVec2 calcTextSize(std::string_view s, float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
 /// ImFont::CalcWordWrapPosition(size, s, wrapWidth), or the shaper's.
 [[nodiscard]] const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth);
 /// ImDrawList::AddText(font, size, pos, color, s, wrapWidth), or the shaper's drawing of `s`.
 void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
-             float wrapWidth = 0.0f);
+             float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
 /// ImGui::TextUnformatted(s): an item as large as the text in the current font, wrapped at ImGui's wrap position
 /// (PushTextWrapPos) when there is one, drawn in the current text color.
 void textUnformatted(std::string_view s);
@@ -68,10 +75,10 @@ namespace {
 
 constinit std::atomic<const Shaper*> shaperSet{nullptr};
 
-/// The shaper when it takes `s` in `font`, else null.
-const Shaper* shaperFor(ImFont* font, std::string_view s) {
+/// The shaper when it takes `s` in `font` (with Always: when there is one), else null.
+const Shaper* shaperFor(ImFont* font, std::string_view s, Shaping how = Shaping::Auto) {
     const Shaper* sh = shaperSet.load(std::memory_order_relaxed);
-    return sh && font && !s.empty() && sh->takes(font, s) ? sh : nullptr;
+    return sh && font && !s.empty() && (how == Shaping::Always || sh->takes(font, s)) ? sh : nullptr;
 }
 
 } // namespace
@@ -80,14 +87,16 @@ void setShaper(const Shaper* s) { shaperSet.store(s, std::memory_order_relaxed);
 
 const Shaper* shaper() { return shaperSet.load(std::memory_order_relaxed); }
 
-ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth) {
-    if (const Shaper* sh = shaperFor(font, s)) return sh->size(font, size, s, wrapWidth);
+bool shapes(ImFont* font, std::string_view s) { return shaperFor(font, s) != nullptr; }
+
+ImVec2 textExtent(ImFont* font, float size, std::string_view s, float wrapWidth, Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how)) return sh->size(font, size, s, wrapWidth);
     return font->CalcTextSizeA(size, std::numeric_limits<float>::max(), wrapWidth, s.data(), s.data() + s.size());
 }
 
-ImVec2 calcTextSize(std::string_view s, float wrapWidth) {
+ImVec2 calcTextSize(std::string_view s, float wrapWidth, Shaping how) {
     ImFont* font = ImGui::GetFont();
-    const Shaper* sh = shaperFor(font, s);
+    const Shaper* sh = shaperFor(font, s, how);
     if (!sh) return ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
     ImVec2 size = sh->size(font, ImGui::GetFontSize(), s, wrapWidth);
     size.x = std::trunc(size.x + 0.99999f); // as ImGui::CalcTextSize
@@ -99,8 +108,9 @@ const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float
     return font->CalcWordWrapPosition(size, s.data(), s.data() + s.size(), wrapWidth);
 }
 
-void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth) {
-    if (const Shaper* sh = shaperFor(font, s)) {
+void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
+             Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how)) {
         if ((color & imgui::colAlphaMask) != 0) sh->draw(dl, font, size, pos, color, s, wrapWidth);
         return;
     }

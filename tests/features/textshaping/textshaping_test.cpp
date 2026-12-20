@@ -17,6 +17,7 @@ import imlui.features.textshaping.unicode;
 import imlui.lua.errors;
 import imlui.test.headless_frame;
 import imlui.text.shaping;
+import imlui.text.text;
 import imlui.theme.color_font;
 import imlui.theme.font_library;
 import imlui.theme.theme;
@@ -383,4 +384,38 @@ TEST_F(TextShapingTest, CountsTheLinesImGuiCounts) {
     ASSERT_TRUE(shaped.has_value());
     EXPECT_EQ(shaped->lines.size(), 2u);
     EXPECT_TRUE(shaped->lastUncounted);
+}
+
+// Every line of a text the shaper takes is drawn by it, a line it wouldn't take alone too: a plain Latin line of a
+// wrapped paragraph is drawn kerned, as it was measured and wrapped, not wider by ImGui's advances.
+TEST_F(TextShapingTest, EveryLineOfAShapedTextIsDrawnAsMeasured) {
+    constexpr std::string_view first = "AVAVAVAVAVAVAVAVAVAVAVAVAV";
+    const std::string s = std::string{first} + " cafe\u0301";
+    ImFont* face = font(TextStyle::BodyMedium);
+    const float size = fontPixels(TextStyle::BodyMedium);
+    const float shaped = text::textExtent(face, size, first, 0.0f, text::Shaping::Always).x;
+    const float plain = text::textExtent(face, size, first).x;
+    ASSERT_GT(plain, shaped + 2.0f); // the font kerns AV
+    constexpr ImVec2 at{20.0f, 20.0f};
+    float right = 0.0f;
+    std::size_t lines = 0;
+    m_draw = [&] {
+        ImGui::SetNextWindowPos({0.0f, 0.0f});
+        ImGui::SetNextWindowSize({1000.0f, 600.0f});
+        ImGui::Begin("shaped lines");
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const int before = dl->VtxBuffer.Size;
+        ImGui::SetCursorScreenPos(at);
+        text::textBlock(s, TextStyle::BodyMedium, shaped + 10.0f);
+        for (int i = before; i < dl->VtxBuffer.Size; ++i)
+            if (dl->VtxBuffer[i].pos.y < at.y + size) right = std::max(right, dl->VtxBuffer[i].pos.x);
+        ImGui::End();
+        ImGui::PushFont(face, size);
+        lines = text::textLines(s, shaped + 10.0f).size();
+        ImGui::PopFont();
+    };
+    m_h.renderFrame("root");
+    m_draw = nullptr;
+    EXPECT_EQ(lines, 2u);
+    EXPECT_LE(right - at.x, shaped + 1.0f);
 }

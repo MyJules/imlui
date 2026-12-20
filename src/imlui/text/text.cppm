@@ -108,12 +108,14 @@ int utf8Length(unsigned char lead) {
     return 1;
 }
 
-/// Draws `lines` `advance` pixels apart from `pos` (the current font and text color), skipping those out of the clip
-/// rect. With `align` (0..1), each line is offset by that much of the room `width` leaves it.
-void drawLines(const std::vector<std::string_view>& lines, ImVec2 pos, float advance, float width = 0.0f,
-               float align = 0.0f) {
+/// Draws `lines` (of `text`) `advance` pixels apart from `pos` (the current font and text color), skipping those out
+/// of the clip rect. With `align` (0..1), each line is offset by that much of the room `width` leaves it. When the
+/// shaper takes `text`, it draws every line, those it wouldn't take alone too: they were measured and wrapped by it.
+void drawLines(std::string_view text, const std::vector<std::string_view>& lines, ImVec2 pos, float advance,
+               float width = 0.0f, float align = 0.0f) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* f = ImGui::GetFont();
+    const Shaping how = shapes(f, text) ? Shaping::Always : Shaping::Auto;
     const float size = ImGui::GetFontSize();
     const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
     const ImVec4 clip = dl->_CmdHeader.ClipRect;
@@ -127,9 +129,9 @@ void drawLines(const std::vector<std::string_view>& lines, ImVec2 pos, float adv
         if (align > 0.0f) {
             // The blanks a line wrapped at are no part of it.
             const std::string_view shown = l.substr(0, l.find_last_not_of(" \t") + 1);
-            x += alignOffset(calcTextSize(shown).x, width, align);
+            x += alignOffset(calcTextSize(shown, 0.0f, how).x, width, align);
         }
-        addText(dl, f, size, {x, y}, col, l);
+        addText(dl, f, size, {x, y}, col, l, 0.0f, how);
     }
 }
 
@@ -189,9 +191,9 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
                 const float y = p.y + window->DC.CurrLineTextBaseOffset;
                 const TextOverhangScope overhang{lineOverhang(style), y, y + h};
                 if (alignedLines)
-                    drawLines(lines, {p.x, y}, ImGui::GetFontSize() + leading, wrapWidth, align);
+                    drawLines(s, lines, {p.x, y}, ImGui::GetFontSize() + leading, wrapWidth, align);
                 else
-                    drawLines(lines, {p.x + off, y}, ImGui::GetFontSize() + leading);
+                    drawLines(s, lines, {p.x + off, y}, ImGui::GetFontSize() + leading);
             }
             ImGui::Dummy({off + size.x, h});
             if (color) ImGui::PopStyleColor();
@@ -303,7 +305,8 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     ImGui::PushClipRect({p.x, p.y - over}, {max.x, max.y + over}, true);
     const bool tooLong = !multiline && text.x > box.x;
     const std::string cut = tooLong ? draw::fitText(style, s, box.x) : std::string{};
-    drawLines(textLines(tooLong ? std::string_view{cut} : s, 0.0f), min, ImGui::GetFontSize() + leading);
+    const std::string_view shown = tooLong ? std::string_view{cut} : s;
+    drawLines(shown, textLines(shown, 0.0f), min, ImGui::GetFontSize() + leading);
     ImGui::PopClipRect();
     if (color) ImGui::PopStyleColor();
 }
@@ -319,7 +322,7 @@ void textBlock(std::string_view s, TextStyle style, float wrapWidth) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(textBlockSize(s, style, wrapWidth));
     const FontScope fs{style};
-    drawLines(textLines(s, wrapWidth), p, ImGui::GetFontSize() + extraLeading(style));
+    drawLines(s, textLines(s, wrapWidth), p, ImGui::GetFontSize() + extraLeading(style));
 }
 
 ImVec2 iconSize(float size) {
