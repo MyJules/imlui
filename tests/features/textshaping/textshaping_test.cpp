@@ -448,3 +448,25 @@ TEST_F(TextShapingTest, LinesOutsideTheClipRectAreSkipped) {
     // Lines 4 to 10 reach into the clip rect from y 100 to 200 (a line from y = 20 i to 20 i + 20).
     EXPECT_EQ(clipped, 7 * perLine);
 }
+
+// A shaped text cut with an ellipsis is cut once for its width: the next frames' fitText() find the cut, and measure
+// none of the prefixes the search measured (each a layout the shaper keeps): after the layouts are gone, only the
+// text itself is shaped again.
+TEST_F(TextShapingTest, FitTextKeepsAShapedCut) {
+    std::string s;
+    for (int i = 0; i < 20; ++i)
+        s += "cafe\u0301 ";
+    const float width = draw::measure(TextStyle::BodyMedium, s).x * 0.4f;
+    const std::string first = draw::fitText(TextStyle::BodyMedium, s, width);
+    ASSERT_FALSE(first.empty());
+    const std::size_t shapes = textshaping::shapeCount();
+    const std::size_t layouts = textshaping::shapedCacheSize();
+    for (int frame = 0; frame < 3; ++frame)
+        EXPECT_EQ(draw::fitText(TextStyle::BodyMedium, s, width), first);
+    EXPECT_EQ(textshaping::shapeCount(), shapes);
+    EXPECT_EQ(textshaping::shapedCacheSize(), layouts);
+    textshaping::faceRemoved(nullptr); // the layouts forgotten, as when the cache starts over
+    EXPECT_EQ(draw::fitText(TextStyle::BodyMedium, s, width), first);
+    EXPECT_EQ(textshaping::shapeCount(), shapes + 1);
+    EXPECT_NE(draw::fitText(TextStyle::BodyMedium, s, width * 0.5f), first); // another width, another cut
+}

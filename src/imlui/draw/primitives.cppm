@@ -138,7 +138,8 @@ std::vector<std::string> wrapLines(TextStyle style, std::string_view s, float ma
     }
     std::size_t at = 0; // where the text not placed yet starts
     while (true) {
-        while (at < s.size() && s[at] == ' ') ++at;
+        while (at < s.size() && s[at] == ' ')
+            ++at;
         if (at >= s.size()) break;
         if (static_cast<int>(lines.size()) == maxLines - 1) {
             lines.push_back(fitText(style, s.substr(at), maxWidth));
@@ -159,9 +160,61 @@ std::vector<std::string> wrapLines(TextStyle style, std::string_view s, float ma
     return lines;
 }
 
-std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
-    if (measure(style, s).x <= maxWidth) return std::string{s};
-    if (!font(style) || !(maxWidth > 0.0f)) return {};
+namespace {
+
+/// A shaped text cut to a width in a font at a size, as fittedTexts looks it up (the text not copied). The ImGui
+/// context's key and the font's FontId tell a font apart from another one that later took its address.
+struct FitKeyView {
+    std::uint64_t context = 0;
+    const ImFont* font = nullptr;
+    ImGuiID fontId = 0;
+    float size = 0.0f;
+    float width = 0.0f;
+    std::string_view text;
+    bool operator==(const FitKeyView&) const = default;
+};
+
+struct FitKey {
+    std::uint64_t context = 0;
+    const ImFont* font = nullptr;
+    ImGuiID fontId = 0;
+    float size = 0.0f;
+    float width = 0.0f;
+    std::string text;
+    [[nodiscard]] FitKeyView view() const { return {context, font, fontId, size, width, text}; }
+};
+
+struct FitKeyHash {
+    using is_transparent = void;
+    std::size_t operator()(const FitKeyView& k) const noexcept {
+        std::size_t h = std::hash<std::string_view>{}(k.text);
+        const auto mix = [&h](std::size_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+        mix(std::hash<std::uint64_t>{}(k.context));
+        mix(std::hash<const void*>{}(k.font));
+        mix(std::hash<ImGuiID>{}(k.fontId));
+        mix(std::hash<float>{}(k.size));
+        mix(std::hash<float>{}(k.width));
+        return h;
+    }
+    std::size_t operator()(const FitKey& k) const noexcept { return (*this)(k.view()); }
+};
+
+struct FitKeyEqual {
+    using is_transparent = void;
+    bool operator()(const FitKeyView& a, const FitKeyView& b) const { return a == b; }
+    bool operator()(const FitKey& a, const FitKeyView& b) const { return a.view() == b; }
+    bool operator()(const FitKeyView& a, const FitKey& b) const { return a == b.view(); }
+    bool operator()(const FitKey& a, const FitKey& b) const { return a.view() == b.view(); }
+};
+
+/// The texts fitText() cut, those the shaper takes: the search for the cut measures a dozen prefixes, each a layout the
+/// shaper would shape and keep, so a label drawn cut every frame would fill the shaper's cache with them. Bounded:
+/// emptied when it holds fittedTextLimit.
+constexpr std::size_t fittedTextLimit = 1024;
+std::unordered_map<FitKey, std::string, FitKeyHash, FitKeyEqual> fittedTexts;
+
+/// fitText()'s cut of `s`, which doesn't fit in `maxWidth`, made anew.
+std::string cutToFit(TextStyle style, std::string_view s, float maxWidth) {
     const std::string end = ellipsis(style);
     const float room = maxWidth - measure(style, end).x;
     if (room < 0.0f) return {};
@@ -180,6 +233,21 @@ std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
         head.remove_suffix(1);
     std::string line{head};
     line += end;
+    return line;
+}
+
+} // namespace
+
+std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
+    if (measure(style, s).x <= maxWidth) return std::string{s};
+    ImFont* f = font(style);
+    if (!f || !(maxWidth > 0.0f)) return {};
+    if (!text::shapes(f, s)) return cutToFit(style, s, maxWidth);
+    const FitKeyView key{contextKey(), f, f->FontId, fontPixels(style), maxWidth, s};
+    if (const auto it = fittedTexts.find(key); it != fittedTexts.end()) return it->second;
+    std::string line = cutToFit(style, s, maxWidth);
+    if (fittedTexts.size() >= fittedTextLimit) fittedTexts.clear();
+    fittedTexts.emplace(FitKey{key.context, f, key.fontId, key.size, maxWidth, std::string{s}}, line);
     return line;
 }
 
@@ -571,6 +639,9 @@ namespace {
 const bool registeredCapCenters =
     diag::registerCache("draw.capCenters", diag::Bound::cap(512),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = capCenters.size()}; });
+const bool registeredFittedTexts =
+    diag::registerCache("draw.fittedTexts", diag::Bound::cap(fittedTextLimit),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = fittedTexts.size()}; });
 
 } // namespace
 
