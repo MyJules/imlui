@@ -419,3 +419,32 @@ TEST_F(TextShapingTest, EveryLineOfAShapedTextIsDrawnAsMeasured) {
     EXPECT_EQ(lines, 2u);
     EXPECT_LE(right - at.x, shaped + 1.0f);
 }
+
+// Shaped text skips its lines outside the clip rect, as ImGui's AddText does; drawn unclipped (a Canvas's turned
+// text), every line is.
+TEST_F(TextShapingTest, LinesOutsideTheClipRectAreSkipped) {
+    ImFont* face = regularFace();
+    std::string s;
+    for (int i = 0; i < 200; ++i)
+        s += "cafe\u0301\n";
+    constexpr float size = 20.0f;
+    int clipped = 0, unclipped = 0;
+    m_draw = [&] {
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        dl->PushClipRect({0.0f, 100.0f}, {1000.0f, 200.0f});
+        int before = dl->VtxBuffer.Size;
+        text::addText(dl, face, size, {10.0f, 0.0f}, 0xFFFFFFFFu, s);
+        clipped = dl->VtxBuffer.Size - before;
+        before = dl->VtxBuffer.Size;
+        text::addTextUnclipped(dl, face, size, {10.0f, 0.0f}, 0xFFFFFFFFu, s);
+        unclipped = dl->VtxBuffer.Size - before;
+        dl->PopClipRect();
+    };
+    m_h.renderFrame("root");
+    m_draw = nullptr;
+    ASSERT_GT(unclipped, 0);
+    EXPECT_EQ(unclipped % 200, 0) << "the same glyphs on every line";
+    const int perLine = unclipped / 200;
+    // Lines 4 to 10 reach into the clip rect from y 100 to 200 (a line from y = 20 i to 20 i + 20).
+    EXPECT_EQ(clipped, 7 * perLine);
+}

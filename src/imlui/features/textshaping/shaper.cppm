@@ -144,11 +144,13 @@ const char* shapedWrapPosition(ImFont* font, float size, std::string_view s, flo
     return s.data() + std::min(end, paragraph.size());
 }
 
-void drawShaped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
-                float wrapWidth) {
+void drawShaped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
+                const ImVec4* clip) {
     const ShapedText* t = shaped(font, size, s, wrapWidth);
     if (!t) {
-        dl->AddText(font, size, pos, color, s.data(), s.data() + s.size(), wrapWidth);
+        constexpr float far = 1e30f;
+        font->RenderText(dl, size, pos, color, clip ? *clip : ImVec4{-far, -far, far, far}, s.data(),
+                         s.data() + s.size(), wrapWidth);
         return;
     }
     // At the face's density, as ImGui would draw the face.
@@ -163,6 +165,12 @@ void drawShaped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 colo
     }
     const ImU32 untinted = color | ~imgui::colAlphaMask; // a color glyph keeps its colors, with the text's alpha
     for (const ShapedLine& line : t->lines) {
+        // As ImGui's RenderText: the lines above the clip rect skipped, none drawn below it.
+        if (clip && y > clip->w) break;
+        if (clip && y + size < clip->y) {
+            y += size;
+            continue;
+        }
         for (const ShapedGlyph& g : line.glyphs) {
             const ImFontGlyph* glyph = baked->FindGlyph(g.code);
             if (!glyph || !glyph->Visible) continue;

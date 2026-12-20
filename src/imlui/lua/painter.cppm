@@ -659,12 +659,7 @@ int text(lua::State* state) {
     }
     if (!draw::rectVisible(target, lo, hi)) return 0;
     const int from = target->VtxBuffer.Size;
-    if (text::shaper() && text::shaper()->takes(f, s)) {
-        text::addText(target, f, px, p, u32(c), s); // the shaper culls nothing
-    } else {
-        constexpr float far = 1e30f;
-        f->RenderText(target, px, p, u32(c), ImVec4{-far, -far, far, far}, s.data(), s.data() + s.size());
-    }
+    text::addTextUnclipped(target, f, px, p, u32(c), s);
     mapVertices(from, p, m);
     keepText();
     return 0;

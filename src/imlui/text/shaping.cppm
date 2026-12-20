@@ -27,9 +27,10 @@ struct Shaper {
     /// ImFont::CalcWordWrapPosition: where the first line of `s` ends when wrapped `wrapWidth` wide (never inside a
     /// cluster, at least one cluster on).
     const char* (*wrapPosition)(ImFont* font, float size, std::string_view s, float wrapWidth) = nullptr;
-    /// ImDrawList::AddText: `s` drawn with its top left at `pos`.
-    void (*draw)(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
-                 float wrapWidth) = nullptr;
+    /// ImDrawList::AddText: `s` drawn with its top left at `pos`, its lines wholly above or below `clip` skipped as
+    /// ImGui skips them (null: every line, for text whose vertices are moved afterwards).
+    void (*draw)(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
+                 const ImVec4* clip) = nullptr;
     /// The start of the cluster (the characters that draw together: a letter and its marks, an emoji sequence) that
     /// holds byte `at` of `s`: where text may be cut.
     std::size_t (*clusterStart)(std::string_view s, std::size_t at) = nullptr;
@@ -58,6 +59,9 @@ void setShaper(const Shaper* shaper);
 /// ImDrawList::AddText(font, size, pos, color, s, wrapWidth), or the shaper's drawing of `s`.
 void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
              float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
+/// ImFont::RenderText with no clip rect, or the shaper's drawing of `s` with none: every line drawn wherever the clip
+/// rect is, for text whose vertices are moved afterwards (a Canvas's turned or stretched text).
+void addTextUnclipped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s);
 /// ImGui::TextUnformatted(s): an item as large as the text in the current font, wrapped at ImGui's wrap position
 /// (PushTextWrapPos) when there is one, drawn in the current text color.
 void textUnformatted(std::string_view s);
@@ -111,10 +115,20 @@ const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float
 void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s, float wrapWidth,
              Shaping how) {
     if (const Shaper* sh = shaperFor(font, s, how)) {
-        if ((color & imgui::colAlphaMask) != 0) sh->draw(dl, font, size, pos, color, s, wrapWidth);
+        if ((color & imgui::colAlphaMask) != 0)
+            sh->draw(dl, font, size, pos, color, s, wrapWidth, &dl->_CmdHeader.ClipRect);
         return;
     }
     dl->AddText(font, size, pos, color, s.data(), s.data() + s.size(), wrapWidth);
+}
+
+void addTextUnclipped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s) {
+    if (const Shaper* sh = shaperFor(font, s)) {
+        if ((color & imgui::colAlphaMask) != 0) sh->draw(dl, font, size, pos, color, s, 0.0f, nullptr);
+        return;
+    }
+    constexpr float far = 1e30f;
+    font->RenderText(dl, size, pos, color, ImVec4{-far, -far, far, far}, s.data(), s.data() + s.size());
 }
 
 void textUnformatted(std::string_view s) {
@@ -134,7 +148,8 @@ void textUnformatted(std::string_view s) {
     const ImRect bb{pos, {pos.x + size.x, pos.y + size.y}};
     ImGui::ItemSize(size, 0.0f);
     if (!ImGui::ItemAdd(bb, 0)) return;
-    sh->draw(window->DrawList, font, ImGui::GetFontSize(), pos, ImGui::GetColorU32(ImGuiCol_Text), s, wrapWidth);
+    sh->draw(window->DrawList, font, ImGui::GetFontSize(), pos, ImGui::GetColorU32(ImGuiCol_Text), s, wrapWidth,
+             &window->DrawList->_CmdHeader.ClipRect);
 }
 
 std::size_t clusterStart(std::string_view s, std::size_t at) {
