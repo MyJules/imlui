@@ -74,63 +74,39 @@ and the web ([Size budget](development.md#size-budget)). Left:
 - **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
   `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 
-## Text shaping (in progress, branch `text-shaping`)
+## Text shaping
 
-Design note for the optional feature `textshaping` (phase 1: displayed text, not editing). It becomes
-[Architecture](architecture.md) and [features](features.md) text when it lands.
+Phase 1 is done on branch `text-shaping`: the optional feature [`textshaping`](features.md#textshaping) shapes and
+reorders displayed text with HarfBuzz and SheenBidi (Arabic joins, Hebrew reads right to left inside English and the
+other way, Devanagari's signs reorder and stack, joined emoji are one glyph and a variation selector picks the emoji or
+the text look), through a hook in the core (`imlui.text.shaping`) and a hidden glyph font per face, with no change to
+ImGui. How it works:
+[Architecture](architecture.md#text-shaping-feature-srcimluifeaturestextshaping-target-imluifeature_textshaping).
+Text, labels and buttons, tooltips, a Canvas's text and the snackbar are shaped, measured, wrapped and cut alike.
 
-- **Hook in the core.** A module of the core, `imlui.text.shaping`, holds a `Shaper` (a few function pointers, null
-  by default) and the functions the core's text code calls instead of ImGui's: `textExtent` (for
-  `ImFont::CalcTextSizeA`), `calcTextSize` (`ImGui::CalcTextSize`), `addText` (`ImDrawList::AddText`),
-  `wordWrapPosition` (`ImFont::CalcWordWrapPosition`), `textUnformatted` (`ImGui::TextUnformatted`) and
-  `clusterStart` (where `fitText` may cut). Without a shaper each is the ImGui call it replaces, so a program
-  without the feature behaves as before, for one null check. With one, a string goes to the shaper only when it holds
-  a character ImGui's one-glyph-per-character drawing gets wrong (right-to-left scripts, combining marks, the scripts
-  that reorder or join, joiners, variation selectors, skin tones, regional indicators, keycaps); pure ASCII and every
-  other string still go through ImGui, unchanged. The feature sets the shaper when its program registers its types,
-  as markdown sets its parser.
-- **Glyph IDs, not code points.** ImGui's glyph cache (`ImFontBaked`) is indexed by code point, and a shaped glyph
-  (an Arabic medial form, a family emoji) has none. ImGui 1.93 maps a code point to a glyph index of a given source
-  (`ImFont::AddRemapCodepointToGlyphIndex`): the shaper gives each text face a hidden **glyph font**, an atlas font
-  with the same sources (same bytes, scales, offsets, exclusions, the color loader, the deferred emoji fonts), whose
-  code points 0x100 and up are handed out one per (source, glyph) pair the shaper meets and remapped to it. A shaped
-  glyph is then drawn as ImGui draws a character: rasterized and packed by the source's own loader, color (COLR)
-  glyphs included, at every size, cached, repacked and freed by ImGui. Its index stays small (it holds only the glyphs
-  shaped), so a baked size costs a few KB. The font library tells the shaper when it removes a face
-  (`setFontRemovedHook`), and the glyph font goes with it, before the bytes do.
-- **Runs.** Per paragraph (split at `'\n'`): bidi levels (SheenBidi, the paragraph's direction from its first strong
-  character; only when it has a right-to-left character), a source per grapheme-like cluster (base, marks, joiners
-  and what they join, variation selectors, skin tones, tags, keycap, a pair of regional indicators): the first source
-  of the face that has the base and the cluster's other characters, as ImGui picks one for a character (exclusion
-  ranges kept), with U+FE0F trying the emoji fonts first and U+FE0E trying them last; the script (HarfBuzz's Unicode
-  data, Common and Inherited take their neighbours'). A run is a stretch of one level, source and script, shaped by
-  HarfBuzz (its own OpenType shaper and Unicode data, no FreeType, ICU or glib; `HB_TINY`) with the run's paragraph
-  as context, default ignorables removed.
-- **Lines.** Each cluster's advance is summed in logical order; lines break after blanks as ImGui's do, never inside
-  a cluster (a word longer than the line is cut at a cluster). A line is reordered for display by SheenBidi's line
-  (rules L1, L2): its visual runs, and in each the shaped runs in logical or reverse order and their glyphs.
-  Positions are kept at a font size of 1, so one layout serves every size.
-- **Cache.** Text is drawn again every frame: a layout is cached by (glyph font, text, wrap width over size), and a
-  frame looks it up (a hash of the text) and walks its glyphs. Bounded: when it reaches its size it starts over, as
-  `capCenter`'s does. Registered with the cache registry.
-- **Measuring and wrapping agree with drawing** because they read the same layout: `textExtent`, `calcTextSize` and
-  `wordWrapPosition` give what `addText` draws.
-- **Scope of phase 1.** Text, labels and buttons (the skins' `draw::drawText`, `measure`, `fitText`), tooltips, a
-  Canvas's text and the snackbar. Left: rich text (`spans`, `format = "markdown"`, selectable text: per-character
-  layout in `imlui.text.text_layout`), editing (TextField, on ImGui's InputText), mirroring the layout for
-  right-to-left, a wrapped paragraph's direction (each line's own for now), and a terminal (its cells).
-- **Fonts.** The bundled faces have no Arabic, Hebrew or Devanagari. An app names fonts that have them in its theme's
-  `fallback` (Windows: `system:/fonts/segoeui.ttf` for Arabic and Hebrew, `system:/fonts/Nirmala.ttc` for
-  Devanagari); nothing is bundled.
+Left:
+
+- **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
+  (`imlui.text.text_layout` lays out per character).
+- **Editing**: `TextField` and `TextArea` are ImGui's `InputText`, which places one glyph per character: the caret,
+  selection and drawing would all need the shaped layout.
+- **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
+  is still drawn from the left edge.
+- **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where
+  the bidi algorithm takes the paragraph's.
+- **ImGui's own widgets** (`Link`'s `TextLinkOpenURL`) and a **terminal**'s cells (the terminal draws characters).
+- **Fonts**: none of the bundled faces has Arabic, Hebrew or Devanagari; an app names fonts that have them in the
+  theme's `fallback` ([Fonts](theming.md#fonts)). Undecided: whether imlui should find a system font for a script by
+  itself, or offer an opt-in bundled Noto font per script.
 
 ## Next
 
 Follow-ups not scheduled yet:
 
 - **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
-  joiner sequences, flags, skin tones, keycaps) show as their parts, and a variation selector doesn't choose between a
-  character's text and emoji look: both need text shaping. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji
-  fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
+  joiner sequences, flags, skin tones, keycaps) are one glyph, and a variation selector chooses between a character's
+  text and emoji look, only with the [`textshaping` feature](#text-shaping) and not yet in rich text or a
+  `TextField`. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
   (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
   whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
   first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see

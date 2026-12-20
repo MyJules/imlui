@@ -1604,8 +1604,9 @@ manifest must include them (`"**/*.lua"` does).
   write the text inside `tr()`.
 - **Fonts.** A letter the font lacks shows as `?`. The fonts of both designs have Latin, Greek, Cyrillic and
   Vietnamese. For another script (Chinese, Japanese, Korean) the app brings a font, as a
-  [`fallback`](theming.md#fonts). Right-to-left and joined scripts (Arabic, Hebrew, Hindi) aren't drawn
-  correctly yet.
+  [`fallback`](theming.md#fonts). Right-to-left and joined scripts (Arabic, Hebrew, Hindi) need the
+  [`textshaping` feature](features.md#textshaping) and a font in `fallback` that has them; with it a `Text`, a label
+  or a button draws them right, rich text and a `TextField` not yet, and a layout isn't mirrored for right to left.
 - **A wrong file** is reported like a script error, and its texts show in English.
 
 A UI test runs in English whatever the machine's language is; `--language uk` runs the tests in another

@@ -1354,8 +1354,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) thirteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all eleven (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) fourteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all twelve (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at

@@ -21,6 +21,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
+| [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -50,7 +51,10 @@ platform and what is in them: [Binary size](architecture.md#binary-size).
 | `docking` | 203 KB | 164 KB | 148 KB | 133 KB | 30 KB |
 | `keyhints` | 78 KB | 64 KB | 60 KB | 53 KB | 14 KB |
 | `twemoji` | 638 KB | 640 KB | 636 KB | 638 KB | 630 KB |
-| all of them | +2.11 MB | +1.95 MB | +1.80 MB | +1.56 MB | +0.87 MB |
+| `textshaping` | 428 KB | not measured | not measured | not measured | not measured |
+| all of them | +2.53 MB (+2.11 MB without `textshaping`) | +1.95 MB | +1.80 MB | +1.56 MB | +0.87 MB |
+
+`textshaping` is measured on Windows alone so far; the other platforms' figures are without it.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 
@@ -349,6 +353,45 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES twemoji)
   install). Neither Twitter nor Mozilla endorses imlui or your app; don't word the credit as if they did.
 
 `FEATURES twemoji`.
+
+## textshaping
+
+Text in the scripts ImGui's one glyph per character can't draw is shaped and reordered: Arabic letters join, Hebrew
+and Arabic read right to left (inside an English line too, and English inside them), Devanagari's vowel signs move
+before their consonant and its conjuncts stack, combining marks sit on their letter, and joined emoji are one glyph: a
+family made with zero width joiners, a flag, a skin tone, a keycap. A variation selector picks a character's look:
+`©\u{FE0F}` the emoji, `©\u{FE0E}` the text. Nothing to call: a `Text`, a label, a button, a tooltip, a Canvas's
+`p:text` and the snackbar draw such text shaped, and measure, wrap and cut it with an ellipsis the way it is drawn
+(never inside a letter and its marks or an emoji).
+
+```cmake
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES textshaping twemoji)
+```
+
+```lua
+ui.theme { fonts = { fallback = { "system:/fonts/segoeui.ttf", "system:/fonts/Nirmala.ttc" } } }
+Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍👩‍👧 🇺🇦" }
+```
+
+- **Fonts:** the shaping needs a font that has the script, and none of the bundled faces has Arabic, Hebrew or
+  Devanagari: name one in the theme's [`fallback`](theming.md#fonts), a system font (on Windows Segoe UI for Arabic
+  and Hebrew, Nirmala UI for Devanagari and the other Indic scripts) or one the app ships. Joined emoji need an emoji
+  font that has them: Segoe UI Emoji on Windows (it has no flags: Windows shows their letters), or `twemoji`.
+- **What is plain text stays ImGui's:** a string goes to the shaper only when it has a character that needs it; ASCII
+  and the scripts ImGui draws right (Latin, Greek, Cyrillic, Chinese) cost what they did. A shaped text is shaped once
+  and kept (2048 texts at most), whatever its size.
+- **Not yet:** rich text (a `Text`'s `spans` or `format = "markdown"`, selectable text, a `ListItem`'s spans),
+  editing (`TextField`, `TextArea`), the layout mirrored for a right-to-left language (a Hebrew line is drawn from the
+  left edge), a wrapped right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See
+  the [roadmap](roadmap.md#text-shaping).
+- **Size:** 428 KB on Windows: HarfBuzz about 350 KB (its smallest build, `HB_TINY`: the OpenType shaper and its own
+  Unicode data), SheenBidi about 53 KB, imlui's part about 40 KB.
+- **Licenses:** HarfBuzz "Old MIT" (with MIT tables), SheenBidi Apache 2.0 with a NOTICE; both ship in
+  `share/imlui/licenses/` of an install (`harfbuzz.txt`, `harfbuzz-ms-use.txt`, `sheenbidi.txt`,
+  `sheenbidi-NOTICE.txt`). Apache 2.0 asks that an app that ships SheenBidi passes its NOTICE on, with the licenses it
+  shows.
+
+`FEATURES textshaping`.
 
 ## Backends
 
