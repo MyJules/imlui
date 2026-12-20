@@ -347,3 +347,23 @@ TEST_F(TextShapingTest, AWrappedParagraphIsShapedOnceForItsLines) {
         EXPECT_EQ(walked[i].second, whole->lines[i].end) << i;
     }
 }
+
+// Regional indicators pair into flags from the start of their run however long it is, and what extends a cluster (a
+// variation selector) between two doesn't end the run: cutting (clusterStartIn) and the layout's lines agree.
+TEST_F(TextShapingTest, FlagsPairAlikeInARunOfAnyLength) {
+    constexpr std::string_view indicator = "\U0001F1E6"; // four bytes
+    std::string run;
+    for (int i = 0; i < 151; ++i)
+        run += indicator;
+    for (std::size_t k = 0; k < 151; ++k)
+        EXPECT_EQ(textshaping::clusterStartIn(run, 4 * k), 4 * (k - k % 2)) << k;
+    const std::optional<textshaping::ShapedText> wrapped = textshaping::shapeText(regularFace(), run, 0.01f);
+    ASSERT_TRUE(wrapped.has_value());
+    EXPECT_EQ(wrapped->lines.size(), 76u);
+    EXPECT_TRUE(linesAtClusters(*wrapped, run));
+    const std::string selected = std::string{indicator} + "\uFE0F" + std::string{indicator};
+    EXPECT_EQ(textshaping::clusterStartIn(selected, 7), 0u);
+    const std::optional<textshaping::ShapedText> one = textshaping::shapeText(regularFace(), selected, 0.01f);
+    ASSERT_TRUE(one.has_value());
+    EXPECT_EQ(one->lines.size(), 1u);
+}

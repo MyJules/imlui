@@ -179,13 +179,16 @@ std::size_t clusterStartIn(std::string_view s, std::size_t at) {
         ImTextCharFromUtf8(&c, s.data() + at, s.data() + s.size());
         const auto [before, beforeAt] = codepointBefore(s, at);
         bool joined = extendsCluster(static_cast<char32_t>(c)) || before == zeroWidthJoiner;
-        if (!joined && isRegionalIndicator(static_cast<char32_t>(c)) && isRegionalIndicator(before)) {
-            // The second of a pair when an odd number of indicators come before it.
+        if (!joined && isRegionalIndicator(static_cast<char32_t>(c))) {
+            // The second of a pair when an odd number of indicators come before it in their run, which what extends a
+            // cluster doesn't end (as the layout counts them, however long the run).
             std::size_t count = 0;
-            for (std::size_t p = at; p > 0 && count < 64;) {
+            for (std::size_t p = at; p > 0;) {
                 const auto [r, rAt] = codepointBefore(s, p);
-                if (!isRegionalIndicator(r)) break;
-                ++count;
+                if (isRegionalIndicator(r))
+                    ++count;
+                else if (!extendsCluster(r))
+                    break;
                 p = rAt;
             }
             joined = count % 2 == 1;
