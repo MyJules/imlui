@@ -6,6 +6,7 @@ import std;
 
 import imgui;
 import imlui.controls;
+import imlui.lua.errors;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -224,6 +225,12 @@ void TextField::render(Frame& frame) {
 const std::string& TextField::text() const { return m_text; }
 void TextField::setText(std::string text) {
     // The same text again (a binding's sync, the two-way write-back) isn't a change: one that was typed isn't reloaded.
+    // ImGui's input takes the text as a C string: it shows what comes before a NUL character, and the first edit
+    // wrote that over the whole text, without a word. Left out here, so `text` is what the field shows.
+    if (const std::size_t nul = text.find('\0'); nul != std::string::npos) {
+        luaui::reportError("TextField: `text` has a NUL character (\"\\0\"): the text from it on is left out");
+        text.resize(nul);
+    }
     if (text == m_text) return;
     m_text = std::move(text);
     m_scriptSet = true;

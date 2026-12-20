@@ -306,6 +306,18 @@ TEST_F(InputsTest, TextFieldPropsAndDefaults) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// ImGui's input shows a text up to a NUL character, and an edit wrote that over the rest: `text` is cut there when it
+// is set, and the script is told. Found by the audit of December 2026.
+TEST_F(InputsTest, ATextWithANulCharacterIsCutThereAndReported) {
+    run(R"(root = Probe { Column { TextField { id = "field", text = "first\0second" }, TextArea { id = "area" } } })");
+    frames();
+    EXPECT_EQ(m_h.instance<TextField>("field")->text(), "first");
+    EXPECT_TRUE(std::ranges::any_of(luaui::errors(), [](const std::string& e) { return e.contains("NUL character"); }));
+    run(R"(area.text = "a\0b")"); // the table keeps what the script wrote; the instance, what the field shows
+    frames();
+    EXPECT_EQ(m_h.instance<TextArea>("area")->text(), "a");
+}
+
 // A variant is one of the FieldVariant names: a typo is reported with the names, and the field keeps its variant.
 TEST_F(InputsTest, TextFieldReportsAnUnknownVariant) {
     run(R"(root = Probe { TextField { id = "f", variant = "outlined" } })");

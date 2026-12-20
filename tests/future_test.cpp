@@ -1743,6 +1743,16 @@ TEST_F(LuaFutureTest, AllIsCancelledByAnInputAndReleasesItsInputs) {
               "");
 }
 
+// A Lua future's progress that isn't a number (0/0) doesn't reach the C++ future that adopted it, as a promise's
+// doesn't. Found by the audit of December 2026.
+TEST_F(LuaFutureTest, AnAdoptedFuturesProgressThatIsNotANumberIsDropped) {
+    ASSERT_EQ(m_h->run("f = future(); w:keep(f); f:report(0.25); f:report(0/0)"), "");
+    ASSERT_TRUE(keptReport.has_value());
+    EXPECT_EQ(keptReport->progress(), 0.25);
+    ASSERT_EQ(m_h->run("g = future(); g:report(0/0); w:keep(g)"), "");
+    EXPECT_EQ(keptReport->progress(), std::nullopt);
+}
+
 // Dropping a future isn't letting go of it, on either side: a `next` nobody keeps and a C++ Future a method dropped
 // still count as consumers, so another consumer that lets go doesn't cancel the source.
 TEST_F(LuaFutureTest, ADroppedConsumerStillCounts) {

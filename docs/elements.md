@@ -752,7 +752,7 @@ when the title changes.
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = "fill"`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
-| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. Needs the `docking` [feature](getting-started.md#optional-features): without it `dock` is warned about once and the window floats. |
+| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning); a window already docked in a DockSpace that isn't rendered (hidden, culled) stays docked, hidden with it, and comes back with it. Setting `dock` to `nil` and back docks it anew too. The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. Needs the `docking` [feature](getting-started.md#optional-features): without it `dock` is warned about once and the window floats. |
 | `layoutName` | string | — | What a [saved dock layout](#saving-the-arrangement) names the window by: a stable identity, kept when the `title` changes (a document name, a dirty marker, a translation), which also tells apart windows with the same title. Unset: the `title`. App-wide: a second window shown with the same `layoutName` is reported. A closed window keeps its place in saved layouts until another one shows with its `layoutName`. |
 | `dockable` | bool | `true` | The user can dock the window (needs the root's `docking = true`). |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem). |
@@ -795,7 +795,7 @@ return ApplicationWindow {
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
+| `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name, and an area name can't be used twice in one layout (reported: the first stays, the second DockSpace shows nothing, the second area has no name). |
 | `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported; a `windows` or `floating` list runs to its largest index, so a `nil` in it is reported and the names after it kept. A layout nested deeper than 32 splits (one that contains itself) or of more than 1024 areas and splits is reported and left out: one area without a name. |
 | `resizable` | bool | `true` | The splitters move. One beside split areas too small to show stays until they have room. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
@@ -830,7 +830,8 @@ returns whether it did anything.
   own on `side` of it (unless `splittable = false`); alone in its area, it becomes a tab of the area on that side. So
   the same key twice takes a tab to the area beside its own.
 - `resizeArea(side, by) -> bool`: moves the area's border on `side` outwards by `by` (dp, 16); where that is the
-  DockSpace's edge, the opposite border the same way. `false` at an area's smallest size, and with `resizable = false`.
+  DockSpace's edge, the opposite border the same way. `false` at an area's smallest size, with `resizable = false`,
+  and for a `by` that isn't a number (`0/0`).
 
 **Signals:** `onLayoutChanged(self, layout)`: the user changed the arrangement (moved a splitter, docked, undocked or
 moved a window, selected a tab); `layout` is `saveLayout()`'s. Told once the mouse button is up (at the end of a
@@ -2504,7 +2505,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `text` | string | `""` | **two-way.** Content. |
+| `text` | string | `""` | **two-way.** Content. A NUL character (`"\0"`) ends it: the rest is left out, and reported. |
 | `label` | string | `""` | Floating label. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |

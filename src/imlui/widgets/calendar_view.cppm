@@ -41,6 +41,9 @@ void showView(CalendarState& st, CalendarView view);
 /// Whether there are years to show before (`by` < 0) or after the `count` shown; moveYears() shows them.
 [[nodiscard]] bool canMoveYears(const CalendarState& st, const CalendarOptions& o, int count, int by);
 void moveYears(CalendarState& st, int count, int by);
+/// The first cell of a years page that shows a year (the page at the calendar's start begins before year 1, and those
+/// cells stay empty): the page's Tab stop when the shown year isn't on it.
+[[nodiscard]] int firstYearCell(int firstYear);
 
 /// A day of the grid.
 struct CalendarDay {
@@ -168,6 +171,8 @@ bool canMoveYears(const CalendarState& st, const CalendarOptions& o, int count, 
 }
 
 void moveYears(CalendarState& st, int count, int by) { st.firstYear += count * by; }
+
+int firstYearCell(int firstYear) { return std::max(0, yearOf(calendar::minDate) - firstYear); }
 
 std::optional<CalendarDay> calendarDay(const CalendarState& st, const CalendarOptions& o, int row, int column,
                                        bool focused) {

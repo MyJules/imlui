@@ -233,7 +233,12 @@ TEST_F(TerminalDemo, TheSearchFiltersAndItsArrowsSelect) {
 
 class TerminalData : public TerminalPage {
 protected:
-    TerminalData() : TerminalPage{IMLUI_TERMINAL_DATA_DIR} {}
+    // Today pinned (the calendar brackets it), in the week before the page's 2026-12-13, so no row the tests read
+    // has it.
+    TerminalData() : TerminalPage{IMLUI_TERMINAL_DATA_DIR} {
+        app.run("os.date = function() return '2026-12-07 14:20:00' end");
+        app.frame(0.016f);
+    }
 };
 
 TEST_F(TerminalData, ATableIsARowOfCellsEach) {

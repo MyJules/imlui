@@ -170,7 +170,7 @@ void header(CalendarState& st, const CalendarOptions& o, const Layout& l, ImVec2
     if (days)
         title = formatDate(firstDay(st.month), locale.monthFormat, locale);
     else if (years)
-        title = std::format("{} - {}", st.firstYear, st.firstYear + yearsShown - 1);
+        title = std::format("{} - {}", std::max(1, st.firstYear), std::min(9999, st.firstYear + yearsShown - 1));
     else
         title = std::format("{}", static_cast<int>(st.month.year()));
     const ImVec2 ta{p.x + arrowW, p.y};
@@ -260,7 +260,8 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const Layout& l,
         const ImVec2 at{p.x + static_cast<float>(column) * cellW, p.y + static_cast<float>(row) * cellH};
         ImGui::SetCursorScreenPos(at);
         ImGui::PushID(i);
-        const bool clicked = widgets::viewButton(st, hasCurrent ? selected : i == 0, allowed, {cellW, cellH});
+        const bool clicked = widgets::viewButton(
+            st, hasCurrent ? selected : i == (years ? widgets::firstYearCell(firstYear) : 0), allowed, {cellW, cellH});
         const ItemState state = lastItem();
         const bool focused = widgets::focusVisible();
         const bool off = !allowed || state.disabled;

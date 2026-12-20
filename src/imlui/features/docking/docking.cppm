@@ -43,12 +43,26 @@ struct Area {
 /// the name on this frame (a duplicate: the first stays).
 bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner);
 
+/// Whether another owner than `owner` published `name` on this frame: a second DockSpace with the name of one that
+/// rendered already (its dock space would be ImGui's a second time).
+[[nodiscard]] bool publishedByAnother(std::string_view name, const void* owner);
+
 /// The area `name`, if it was published on this frame or the last.
 [[nodiscard]] std::optional<Area> find(std::string_view name);
 
-/// Withdraws what `owner` (a DockSpace being destroyed) published: its names and places. A later DockSpace, maybe at
-/// the same address in a new ImGui context at the same frame count (a test's), doesn't find them as its own.
+/// Withdraws what `owner` (a DockSpace being destroyed) published: its names and places, and its dock space
+/// (claimSpace). A later DockSpace, maybe at the same address in a new ImGui context at the same frame count (a
+/// test's), doesn't find them as its own.
 void withdraw(const void* owner);
+
+/// `owner` (a DockSpace) has built the dock space `space`, its only one: it lives until withdraw(), also on the frames
+/// its DockSpace doesn't render (hidden, culled).
+void claimSpace(const void* owner, ImGuiID space);
+
+/// Keeps the windows docked in the dock space `space` docked on this frame, when a living DockSpace has it
+/// (claimSpace) and didn't render yet: ImGui undocks, for good, a window that begins on a frame its dock space wasn't
+/// submitted on. Called by a docked Window before its Begin; hidden with its DockSpace, it comes back with it.
+void keepSpaceAlive(ImGuiID space);
 
 /// Where a layout puts a Window.
 struct Placement {
@@ -128,6 +142,18 @@ std::vector<NamedWindow>& windows() {
     return *list;
 }
 
+struct Space {
+    const void* owner = nullptr;
+    std::uint64_t context = 0;
+    ImGuiID space = 0;
+};
+
+/// The dock spaces of the living DockSpaces (claimSpace): one each, gone with it.
+std::vector<Space>& spaces() {
+    static auto* const list = platform::newUntilExit<std::vector<Space>>(); // never deleted, see windows()
+    return *list;
+}
+
 /// A map is swept of its stale entries once it has grown to this many, and then each time it doubled.
 constexpr std::size_t minNameSweep = 64;
 std::size_t entriesSweepAt = minNameSweep;
@@ -192,6 +218,13 @@ bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t g
     return publishIn(entries(), entriesSweepAt, name, space, node, generation, owner);
 }
 
+bool publishedByAnother(std::string_view name, const void* owner) {
+    const auto it = entries().find(name);
+    if (it == entries().end()) return false;
+    const Entry& e = it->second;
+    return e.owner != owner && e.context == contextKey() && e.frame == ImGui::GetFrameCount();
+}
+
 std::optional<Area> find(std::string_view name) {
     const Entry* e = findIn(entries(), name);
     if (!e) return std::nullopt;
@@ -205,6 +238,27 @@ std::optional<Area> find(std::string_view name) {
 void withdraw(const void* owner) {
     std::erase_if(entries(), [&](const auto& e) { return e.second.owner == owner; });
     std::erase_if(placements(), [&](const auto& e) { return e.second.owner == owner; });
+    std::erase_if(spaces(), [&](const Space& s) { return s.owner == owner; });
+}
+
+void claimSpace(const void* owner, ImGuiID space) {
+    auto& list = spaces();
+    const auto it = std::ranges::find(list, owner, &Space::owner);
+    if (it == list.end()) {
+        list.push_back(Space{.owner = owner, .context = contextKey(), .space = space});
+        return;
+    }
+    it->context = contextKey();
+    it->space = space;
+}
+
+void keepSpaceAlive(ImGuiID space) {
+    const ImGuiDockNode* node = ImGui::DockBuilderGetNode(space);
+    if (!node || node->LastFrameAlive >= ImGui::GetFrameCount()) return;
+    const std::uint64_t context = contextKey();
+    if (std::ranges::none_of(spaces(), [&](const Space& s) { return s.space == space && s.context == context; }))
+        return;
+    ImGui::DockSpace(space, {}, node->SharedFlags | ImGuiDockNodeFlags_KeepAliveOnly);
 }
 
 bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
@@ -275,7 +329,9 @@ const bool registeredEntries =
         "docking.names", diag::Bound::swept(2 * minNameSweep),
         [](const diag::CacheContext&) { return diag::CacheSize{.entries = entries().size() + placements().size()}; }) &&
     diag::registerCache("docking.windows", diag::Bound::ownedByElement(),
-                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = windows().size()}; });
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = windows().size()}; }) &&
+    diag::registerCache("docking.spaces", diag::Bound::ownedByElement(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = spaces().size()}; });
 
 } // namespace
 
