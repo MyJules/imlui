@@ -605,7 +605,8 @@ ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> 
     if (span.end <= span.begin) return line;
     std::vector<std::uint32_t> order(span.end - span.begin);
     std::iota(order.begin(), order.end(), span.begin);
-    std::vector<std::uint8_t> levels(p.levels.begin() + span.begin, p.levels.begin() + span.end);
+    std::vector<std::uint8_t> levels(p.levels.begin() + static_cast<std::ptrdiff_t>(span.begin),
+                                     p.levels.begin() + static_cast<std::ptrdiff_t>(span.end));
     // L1: the blanks at the line's end take the paragraph's level.
     for (std::size_t k = levels.size(); k-- > 0 && isBlank(static_cast<char32_t>(text[span.begin + k]));)
         levels[k] = p.baseLevel;
