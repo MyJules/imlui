@@ -750,6 +750,9 @@ using ImGui::ScrollbarEx;
 // internal: an element's press item, an item added over its rect without taking layout space (imlui.ui.renderer)
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
+// internal: shaped text's item, as ImGui::TextUnformatted makes one (imlui.text.shaping)
+using ImGui::CalcWrapWidthForPos;
+using ImGui::ItemSize;
 using ImGui::SetHoveredID;
 // internal: selectable text and its links (imlui.text.rich_text)
 using ImGui::ItemHoverable;
@@ -772,6 +775,8 @@ constexpr ImU32 col32(unsigned r, unsigned g, unsigned b, unsigned a = 255) {
 
 /// IM_COL32_A_SHIFT: where a packed color (ImU32, a vertex's `col`) keeps its alpha byte.
 inline constexpr unsigned colAlphaShift = IM_COL32_A_SHIFT;
+/// IM_COL32_A_MASK: a packed color's alpha byte.
+inline constexpr ImU32 colAlphaMask = IM_COL32_A_MASK;
 
 /// ImGui's `-FLT_MIN` idiom: "fill the remaining width" for item widths.
 inline constexpr float fillWidth = -1.175494351e-38f;

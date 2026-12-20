@@ -84,6 +84,13 @@ void setEmojiFonts(std::vector<std::string> names);
 /// ResourceData handles as long as it keeps the atlas font, so `resources` (its mounts) must outlive the font atlas.
 void resetFontLibrary(const Resources& resources);
 
+/// What is told of the atlas fonts the library takes away: each font useFontSet() removes, before it goes (its bytes
+/// still there), and nullptr when clearFontLibrary() forgets them all (the atlas is being cleared or destroyed, and
+/// its fonts with it). For what keeps something of its own per font: the textshaping feature's glyph fonts, which share
+/// a face's bytes. Null (the default): nothing is told.
+using FontRemovedHook = void (*)(ImFont* font);
+void setFontRemovedHook(FontRemovedHook hook);
+
 /// Forgets every font and the resources, so nothing is loaded until the next resetFontLibrary(), and lets go of the
 /// fonts' bytes. Call when the font atlas is cleared or destroyed (it points into those bytes), before the resources
 /// go away.
@@ -333,6 +340,9 @@ ImFont* addFace(std::span<const ResourceData> data, std::span<const ImWchar> exc
     return font;
 }
 
+/// setFontRemovedHook()'s.
+FontRemovedHook fontRemovedHook = nullptr;
+
 /// setEmojiFonts()'s. Function-local, as builtinFaces(): the linked features add theirs at static initialization.
 std::vector<std::string>& emojiFontNames() {
     static std::vector<std::string> names{"system:/fonts/seguiemj.ttf"};
@@ -509,7 +519,10 @@ void resetFontLibrary(const Resources& resources) {
     if (emojiSources.empty()) emojiSources.push_back(deferColorFont(nullptr));
 }
 
+void setFontRemovedHook(FontRemovedHook hook) { fontRemovedHook = hook; }
+
 void clearFontLibrary() {
+    if (fontRemovedHook) fontRemovedHook(nullptr);
     library = nullptr;
     // The fonts still in the atlas keep theirs, never read from now on: the resources it would be read through may go.
     for (const auto& source : emojiSources)
@@ -574,9 +587,12 @@ void useFontSet(const FontSet& set) {
     // font across frames, and the faces in use were just looked up again, so the fonts replaced by newer bytes and
     // the ones no set needs are unused now.
     for (const FontEntry& e : replaced) {
+        if (fontRemovedHook) fontRemovedHook(e.font);
         ImGui::GetIO().Fonts->RemoveFont(e.font);
-        for (const auto& [lines, font] : e.onLines)
+        for (const auto& [lines, font] : e.onLines) {
+            if (fontRemovedHook) fontRemovedHook(font);
             ImGui::GetIO().Fonts->RemoveFont(font);
+        }
     }
     replaced.clear(); // and with them the last handles to their bytes, unless another font shares them
 }

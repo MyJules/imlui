@@ -17,6 +17,7 @@ import imlui.theme.font_face_scope;
 import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.typography;
+import imlui.text.shaping;
 import imlui.theme.color_spec;
 import imlui.theme.system_colors;
 import imlui.theme.theme;
@@ -1177,7 +1178,7 @@ constexpr NativeFn nativeFns[] = {
              st = LuaConvert<TextStyle>::get(state, 2);
          }
          const FontFaceScope face{lua::type(state, 3) == lua::Type::String ? lua::tostring(state, 3) : ""};
-         ImVec2 sz = font(st)->CalcTextSizeA(fontPixels(st), 3.4e38f, 0.0f, s.data(), s.data() + s.size());
+         ImVec2 sz = text::textExtent(font(st), fontPixels(st), s);
          lua::pushnumber(state, static_cast<double>(sz.x / dpiScale()));
          lua::pushnumber(state, static_cast<double>(sz.y / dpiScale()));
          return 2;

@@ -28,6 +28,7 @@ import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.widgets.common;
 import imlui.draw.curves;
+import imlui.text.shaping;
 import imlui.draw.dots;
 import imlui.draw.gradient;
 import imlui.diag.cache_registry;
@@ -625,14 +626,12 @@ int text(lua::State* state) {
     ImFont* f = font(st);
     const float base = fontPixels(st);
     const ImVec2 p = map(lp);
-    const char* begin = s.data();
-    const char* end = begin + s.size();
     const int glyphsFrom = target->VtxBuffer.Size;
     const auto keepText = [&] {
         if (dots) dots->keepTextOf(*target, glyphsFrom);
     };
     if (translateOnly()) {
-        target->AddText(f, base, p, u32(c), begin, end);
+        text::addText(target, f, base, p, u32(c), s);
         keepText();
         return 0;
     }
@@ -642,7 +641,7 @@ int text(lua::State* state) {
     const bool upright = uniformUpright();
     const float px = std::clamp(std::round(base * (upright ? xf.a : maxScale())), 1.0f, maxTextPixels);
     if (upright) {
-        target->AddText(f, px, p, u32(c), begin, end);
+        text::addText(target, f, px, p, u32(c), s);
         keepText();
         return 0;
     }
@@ -651,7 +650,7 @@ int text(lua::State* state) {
     // with none.
     if ((u32(c) >> 24) == 0) return 0; // as AddText: nothing to see
     const std::array<float, 4> m = linearOver(px / base);
-    const ImVec2 size = f->CalcTextSizeA(px, draw::hugeExtent, 0.0f, begin, end);
+    const ImVec2 size = text::textExtent(f, px, s);
     ImVec2 lo{p}, hi{p};
     for (const ImVec2 corner : {ImVec2{size.x, 0.0f}, ImVec2{0.0f, size.y}, size}) {
         const ImVec2 q{p.x + m[0] * corner.x + m[2] * corner.y, p.y + m[1] * corner.x + m[3] * corner.y};
@@ -660,8 +659,12 @@ int text(lua::State* state) {
     }
     if (!draw::rectVisible(target, lo, hi)) return 0;
     const int from = target->VtxBuffer.Size;
-    constexpr float far = 1e30f;
-    f->RenderText(target, px, p, u32(c), ImVec4{-far, -far, far, far}, begin, end);
+    if (text::shaper() && text::shaper()->takes(f, s)) {
+        text::addText(target, f, px, p, u32(c), s); // the shaper culls nothing
+    } else {
+        constexpr float far = 1e30f;
+        f->RenderText(target, px, p, u32(c), ImVec4{-far, -far, far, far}, s.data(), s.data() + s.size());
+    }
     mapVertices(from, p, m);
     keepText();
     return 0;

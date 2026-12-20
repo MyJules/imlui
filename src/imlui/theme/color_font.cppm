@@ -60,6 +60,13 @@ void stopReading(DeferredColorFont& font);
 /// draws only the invisible characters.
 bool makeDeferredSource(ImFontConfig& cfg, DeferredColorFont& font, const ImFontAtlas& atlas);
 
+/// The font file source `src` (of an atlas font) draws from: its FontData, or for a source of a deferred font the font
+/// once it was read for that source (empty before, and when there is none). What the textshaping feature shapes with.
+[[nodiscard]] std::span<const std::byte> sourceFontBytes(const ImFontConfig& src);
+/// What a deferred source scales its font by besides its ExtraSizeScale once it is read: the font's em scale
+/// (FontMetrics::emScale; see makeDeferredSource()). 1 for any other source, and before it is read.
+[[nodiscard]] float deferredEmScale(const ImFontConfig& src);
+
 /// The characters a deferred font is read for: emoji and the pictographs, arrows and dingbats that have an emoji form.
 [[nodiscard]] bool isEmoji(char32_t c);
 
@@ -559,6 +566,21 @@ bool makeDeferredSource(ImFontConfig& cfg, DeferredColorFont& font, const ImFont
     cfg.FontDataSize = 0;
     cfg.FontDataOwnedByAtlas = false;
     return true;
+}
+
+std::span<const std::byte> sourceFontBytes(const ImFontConfig& src) {
+    if (src.FontDataSize > 0)
+        return {static_cast<const std::byte*>(src.FontData), static_cast<std::size_t>(src.FontDataSize)};
+    if (src.FontLoader != colorFontLoader(*src.DstFont->OwnerAtlas) || !src.FontLoaderData) return {};
+    const ColorSource* data = static_cast<const ColorSource*>(src.FontLoaderData);
+    return data->face ? data->face->bytes.bytes() : std::span<const std::byte>{};
+}
+
+float deferredEmScale(const ImFontConfig& src) {
+    if (src.FontDataSize > 0 || !src.FontLoaderData || src.FontLoader != colorFontLoader(*src.DstFont->OwnerAtlas))
+        return 1.0f;
+    const ColorSource* data = static_cast<const ColorSource*>(src.FontLoaderData);
+    return data->face ? data->face->emScale : 1.0f;
 }
 
 bool isEmoji(char32_t c) { return inEmojiRanges(emojiRanges, c); }

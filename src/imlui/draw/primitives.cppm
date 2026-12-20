@@ -11,6 +11,7 @@ import imlui.theme.dpi;
 import imlui.theme.icons;
 import imlui.theme.theme;
 import imlui.theme.typography;
+import imlui.text.shaping;
 import imlui.widgets.theme_access;
 import imlui.diag.cache_registry;
 
@@ -32,7 +33,8 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
 /// is too small for its dots, which are drawn no larger than it (one the font library can't correct: withWholeBoxes()).
 [[nodiscard]] std::string ellipsis(TextStyle style);
 /// `s` cut to `maxWidth` pixels in `style`: unchanged when it fits, else its longest prefix (cut between code points,
-/// trailing spaces dropped) followed by ellipsis(). Empty when not even the ellipsis fits.
+/// with a shaper between clusters: text::clusterStart(); trailing spaces dropped) followed by ellipsis(). Empty when
+/// not even the ellipsis fits.
 [[nodiscard]] std::string fitText(TextStyle style, std::string_view s, float maxWidth);
 /// `s` broken at spaces into at most `maxLines` lines of at most `maxWidth` pixels in `style` (a short label under an
 /// icon): a word too long for a line is cut like fitText(), and the last line takes the rest of `s`, cut with an
@@ -107,14 +109,12 @@ bool rectVisible(ImDrawList* dl, ImVec2 a, ImVec2 b) {
     return a.x - 1.0f < clip.z && b.x + 1.0f > clip.x && a.y - 1.0f < clip.w && b.y + 1.0f > clip.y;
 }
 
-ImVec2 measure(TextStyle style, std::string_view s) {
-    return font(style)->CalcTextSizeA(fontPixels(style), hugeExtent, 0.0f, s.data(), s.data() + s.size());
-}
+ImVec2 measure(TextStyle style, std::string_view s) { return text::textExtent(font(style), fontPixels(style), s); }
 
 void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_view s) {
     // ImGui skips the lines above and below the clip rect cheaply, but walks the glyphs of a line right of it.
     if (!rectVisible(dl, pos, {hugeExtent, hugeExtent})) return;
-    dl->AddText(font(style), fontPixels(style), pos, widgets::col(c), s.data(), s.data() + s.size());
+    text::addText(dl, font(style), fontPixels(style), pos, widgets::col(c), s);
 }
 
 std::string ellipsis(TextStyle style) {
@@ -165,10 +165,11 @@ std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
     const std::string end = ellipsis(style);
     const float room = maxWidth - measure(style, end).x;
     if (room < 0.0f) return {};
-    // The longest prefix, cut between code points, that fits before the ellipsis: a binary search over the cuts.
+    // The longest prefix, cut between clusters (code points without a shaper), that fits before the ellipsis: a
+    // binary search over the cuts.
     std::vector<std::size_t> cuts;
     for (std::size_t i = 0; i < s.size(); ++i)
-        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) cuts.push_back(i);
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && text::clusterStart(s, i) == i) cuts.push_back(i);
     std::size_t lo = 0, hi = cuts.size(); // cuts[k] with k < lo fit; the answer is in [lo, hi)
     while (lo + 1 < hi) {
         const std::size_t mid = (lo + hi) / 2;
