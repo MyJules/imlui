@@ -334,6 +334,13 @@ void DockSpace::render(Frame& frame) {
         ImGui::Dummy(size);
         return;
     }
+    if (docking::publishedByAnother(m_name, this)) {
+        // Another DockSpace's name (or one of its areas'): with the same name they would be one ImGui dock space,
+        // submitted twice in a frame. The first stays, this one shows nothing.
+        luaui::reportError(std::format("DockSpace: the name \"{}\" is used twice", m_name));
+        ImGui::Dummy(size);
+        return;
+    }
     const ImGuiID space = docking::spaceId(m_name);
     imgui::repairDockRoots(); // a window that left an area earlier on this frame (imgui::repairDockRoots)
     if (!m_restored || m_forget) restore(frame.node().state());
@@ -389,6 +396,7 @@ void DockSpace::build(const Frame& frame, ImGuiID space, ImVec2 size) {
     m_built = true;
     m_builtName = m_name;
     m_generation = docking::nextGeneration();
+    docking::claimSpace(this, space);
     m_areas.clear();
     m_placements.clear();
     m_tabs.clear();
@@ -423,7 +431,13 @@ void DockSpace::buildNode(const DockLayout::Node& node, ImGuiID id) {
         buildNode(node.children[1], second);
         return;
     }
-    if (!node.area.empty()) m_areas.emplace_back(node.area, id);
+    if (!node.area.empty()) {
+        // A name twice in the layout, or the DockSpace's own (its central area's): the first stays, this area has none.
+        if (names(node.area))
+            luaui::reportError(std::format("DockSpace: the name \"{}\" is used twice", node.area));
+        else
+            m_areas.emplace_back(node.area, id);
+    }
     for (const std::string& key : node.windows)
         m_placements.emplace_back(key, id);
     if (!node.windows.empty() || !node.selected.empty())

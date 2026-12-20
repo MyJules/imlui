@@ -382,7 +382,7 @@ TEST_F(DockingTest, ALayoutOfTooManyPartsIsReportedOnce) {
 TEST_F(DockingTest, ADeepLayoutIsRead) {
     run(R"(
         layout = { area = "deepest", windows = { "W" }, selected = "W" }
-        for _ = 1, 31 do layout = { split = "left", ratio = 0.5, "side", layout } end
+        for _ = 1, 31 do layout = { split = "left", ratio = 0.5, "side" .. _, layout } end
         root = ApplicationWindow { DockSpace { id = "ds" } })");
     m_h.renderFrame("root");
     run("local ok, why = ds:loadLayout(layout); assert(ok, why)");
@@ -399,6 +399,42 @@ TEST_F(DockingTest, ANameUsedTwiceIsReported) {
     })");
     m_h.renderFrame("root");
     EXPECT_TRUE(hasError("the name \"x\" is used twice"));
+}
+
+// Two DockSpaces with one `name` are one ImGui dock space: the second is reported and left out (ImGui asserts on a
+// dock space submitted twice in a frame). Found by the audit of December 2026.
+TEST_F(DockingTest, ADockSpaceNameUsedTwiceIsReportedAndTheSecondLeftOut) {
+    run(R"(root = ApplicationWindow {
+        DockSpace { height = 100 },
+        DockSpace { height = 100 },
+    })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(hasError("the name \"dockspace\" is used twice"));
+}
+
+// An area name twice in one layout, or the DockSpace's own: reported (the first stays).
+TEST_F(DockingTest, AnAreaNameTwiceInOneLayoutIsReported) {
+    run(R"(root = ApplicationWindow { DockSpace { name = "a", layout = { split = "left", "x", "x" } } })");
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(hasError("the name \"x\" is used twice"));
+    luaui::clearErrors();
+    run(R"(root = ApplicationWindow { DockSpace { name = "b", layout = { split = "left", "b", "y" } } })");
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(hasError("the name \"b\" is used twice"));
+}
+
+// A `by` that isn't a number (0/0) or is infinite moves nothing, and the areas keep real sizes.
+TEST_F(DockingTest, ResizeAreaByNotANumberMovesNothing) {
+    run(editor);
+    m_h.renderFrames("root", 5);
+    run("ds:focusArea('left') ds:focusArea('left')");
+    m_h.renderFrames("root", 3);
+    const float width = areaNode("ds", "scene")->Size.x;
+    run("assert(not ds:resizeArea('right', 0/0))");
+    run("assert(not ds:resizeArea('right', -1/0))");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(areaNode("ds", "scene")->Size.x, width);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
 TEST_F(DockingTest, DefaultsAndProps) {
@@ -453,6 +489,56 @@ std::string selectedTitle(const ImGuiDockNode* node) {
 }
 
 } // namespace
+
+// `dock` taken away and set again docks the window anew, as any change of it does.
+TEST_F(DockingTest, ADockSetAgainAfterNoneDocksTheWindowAnew) {
+    run(R"(
+        s = state { pinned = true }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.3, "side", "main" } },
+            Window { id = "tool", title = "Tool", dock = function() return s.pinned and "side" or nil end },
+        })");
+    m_h.renderFrames("root", 3);
+    ASSERT_TRUE(window("tool")->docked());
+    run("s.pinned = false");
+    m_h.renderFrames("root", 2);
+    moveWindow("Tool", 0);
+    m_h.renderFrames("root", 2);
+    ASSERT_FALSE(window("tool")->docked());
+    run("s.pinned = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("tool")->docked());
+}
+
+// A hidden DockSpace keeps its windows docked: they come back with it, where they were, and nothing is told.
+TEST_F(DockingTest, AHiddenDockSpaceKeepsItsWindowsDocked) {
+    run(R"(
+        s = state { shown = true }
+        changes = 0
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", visible = function() return s.shown end,
+                        layout = { split = "left", ratio = 0.3, "side", "main" },
+                        onLayoutChanged = function() changes = changes + 1 end },
+            Window { id = "w1", title = "W1", dock = "side" },
+        })");
+    m_h.renderFrames("root", 5);
+    ASSERT_TRUE(window("w1")->docked());
+    const std::string before = space("ds")->saveLayoutText().value_or("");
+    run("s.shown = false");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("w1")->docked());
+    ASSERT_NE(imguiWindow("W1"), nullptr);
+    EXPECT_TRUE(imguiWindow("W1")->Hidden); // hidden with its DockSpace
+    run("s.shown = true");
+    m_h.renderFrames("root", 5);
+    EXPECT_TRUE(window("w1")->docked());
+    EXPECT_FALSE(imguiWindow("W1")->Hidden);
+    EXPECT_EQ(space("ds")->saveLayoutText().value_or(""), before);
+    run("assert(changes == 0, changes)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
 
 TEST_F(DockingTest, SaveLayoutDescribesTheArrangement) {
     run(editor);

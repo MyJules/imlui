@@ -38,6 +38,13 @@ public:
     ImGuiID beforeBegin(const window_docking::WindowInfo& w) override {
         if (!nameWindow(m_window, w.layoutKey, w.namedLayout, w.windowId, w.dock))
             luaui::reportError(std::format("Window \"{}\": the layoutName \"{}\" is used twice", w.title, w.layoutKey));
+        // Docked in a DockSpace that isn't rendered on this frame (hidden, culled): it stays docked, hidden with it.
+        if (const ImGuiWindow* window = ImGui::FindWindowByID(w.windowId); window && window->DockNode) {
+            const ImGuiDockNode* root = window->DockNode;
+            while (root->ParentNode)
+                root = root->ParentNode;
+            keepSpaceAlive(root->ID);
+        }
         return dockIfDue(w);
     }
 
@@ -82,6 +89,10 @@ private:
                 m_warnedDock = false;
             }
             area = find(w.dock);
+        } else if (!m_dockedTo.empty()) {
+            // No `dock` any more: the same one set again later is a new one, and docks the window anew.
+            m_dockedTo.clear();
+            m_dockedGeneration = 0;
         }
         // A layout that places the window by its layoutName or title (a saved one) comes first, once per build.
         if (const std::optional<Placement> placed = placement(w.layoutKey);

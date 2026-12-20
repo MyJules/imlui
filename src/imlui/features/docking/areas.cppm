@@ -182,7 +182,7 @@ bool moveBorder(ImGuiDockNode& area, ImGuiDir side, float by) {
     ImGuiDockNode &first = *split->ChildNodes[0], &second = *split->ChildNodes[1];
     const float most = towardsEnd(side) ? slack(second, axis, false) : slack(first, axis, true);
     const float moved = std::trunc(std::min(by, most));
-    if (moved < 1.0f) return false;
+    if (!(moved >= 1.0f)) return false; // less than a pixel, or not a number (0/0 from a script)
     const float delta = towardsEnd(side) ? moved : -moved;
     (axis == 0 ? first.SizeRef.x : first.SizeRef.y) = along(first.Size, axis) + delta;
     (axis == 0 ? second.SizeRef.x : second.SizeRef.y) = along(second.Size, axis) - delta;
