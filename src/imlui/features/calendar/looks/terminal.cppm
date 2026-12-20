@@ -116,9 +116,10 @@ void tuiCalendarHeader(CalendarState& st, const CalendarOptions& o, ImVec2 p, in
             widgets::moveMonths(st, o, days ? by : 12 * by);
     };
     const bool canBack = can(-1), canOn = can(1);
-    const std::string title = days    ? formatDate(firstDay(st.month), locale.monthFormat, locale)
-                              : years ? std::format("{} - {}", st.firstYear, st.firstYear + tuiYearsShown - 1)
-                                      : std::format("{}", static_cast<int>(st.month.year()));
+    const std::string title =
+        days    ? formatDate(firstDay(st.month), locale.monthFormat, locale)
+        : years ? std::format("{} - {}", std::max(1, st.firstYear), std::min(9999, st.firstYear + tuiYearsShown - 1))
+                : std::format("{}", static_cast<int>(st.month.year()));
     if (tuiHeaderButton("##previous", p, tuiArrowCols, canBack, "◂", tui::plain)) move(-1);
     widgets::notePart(parts, "previous");
     if (tuiHeaderButton("##title", {p.x + tui::cols(tuiArrowCols), p.y}, columns - 2 * tuiArrowCols, true, title,
@@ -191,7 +192,8 @@ void tuiMonthsOrYears(CalendarState& st, const CalendarOptions& o, ImVec2 p, int
         ImGui::SetCursorScreenPos(at);
         ImGui::PushID(i);
         const bool clicked =
-            widgets::viewButton(st, hasCurrent ? selected : i == 0, allowed, {tui::cols(cellCols), tui::cellH});
+            widgets::viewButton(st, hasCurrent ? selected : i == (years ? widgets::firstYearCell(firstYear) : 0),
+                                allowed, {tui::cols(cellCols), tui::cellH});
         tui::State state = tui::itemState();
         state.disabled = state.disabled || !allowed;
         ImGui::PopID();

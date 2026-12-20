@@ -274,7 +274,8 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const CalendarLa
                         p.y + static_cast<float>(i / viewColumns) * cellH};
         ImGui::SetCursorScreenPos(at);
         ImGui::PushID(i);
-        const bool clicked = widgets::viewButton(st, hasCurrent ? selected : i == 0, allowed, {cellW, cellH});
+        const bool clicked = widgets::viewButton(
+            st, hasCurrent ? selected : i == (years ? widgets::firstYearCell(firstYear) : 0), allowed, {cellW, cellH});
         const Interaction in = lastItemInteraction();
         const bool off = !allowed || widgets::itemDisabled();
         ImGui::PopID();

@@ -79,8 +79,9 @@ LocaleOptions app;
 Locale current;
 std::uint64_t generation = 1;
 
-/// `english` translated, all of them or nothing; `may` is left out of that: "May" is a short name too, so its full
-/// one's translation says nothing about the others.
+void setShortMonths(std::array<std::string, 12>& out, const std::vector<std::string>& full);
+
+/// `english` translated, all of them or nothing.
 template <std::size_t N>
 std::optional<std::vector<std::string>> translatedNames(const std::array<std::string_view, N>& english) {
     std::vector<std::string> names;
@@ -98,6 +99,13 @@ LocaleOptions translated() {
     const auto word = [](std::string_view english) { return std::optional{std::string{language::text(english)}}; };
     o.months = translatedNames(language::monthNames);
     o.monthsShort = translatedNames(language::shortMonthNames);
+    if (o.months && o.monthsShort) {
+        // "May" is the full name and the short one, and a translation has one text for it: the full name's. The short
+        // one is made from it, as all of them are when they aren't translated.
+        std::array<std::string, 12> made;
+        setShortMonths(made, *o.months);
+        (*o.monthsShort)[4] = std::move(made[4]);
+    }
     o.weekdays = translatedNames(language::weekdayNames);
     o.weekdaysShort = translatedNames(language::shortWeekdayNames);
     o.am = word("AM");

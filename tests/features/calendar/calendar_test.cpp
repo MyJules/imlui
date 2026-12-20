@@ -27,6 +27,7 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.widgets.calendar_view;
 
 using namespace imlui;
 
@@ -184,6 +185,25 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsTheCalendarUnderEachSkin) {
             }
     }
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The years page at the calendar's start begins before year 1: its empty cells aren't its Tab stop (no year drawn
+// was one, so Tab passed the years by). Found by the audit of December 2026.
+TEST_F(CalendarFeatureTest, TheFirstYearsPageHasATabStop) {
+    EXPECT_EQ(widgets::firstYearCell(2020), 0);
+    EXPECT_EQ(widgets::firstYearCell(1), 0);
+    EXPECT_EQ(widgets::firstYearCell(-8), 9); // -8 .. 0 are empty: year 1 is the tenth cell
+    CalendarOptions o = options();
+    CalendarState st;
+    st.view = CalendarView::Years;
+    st.month = calendar::monthOf(day);
+    st.focus = day;
+    st.selected = day;
+    st.firstYear = -8;
+    CalendarResult res;
+    EXPECT_GT(drawn([&] { res = calendar::neutralCalendarLook().calendar("##neutral", st, o); }), 0);
+    EXPECT_TRUE(hasPart(res.parts, "0001"));
+    EXPECT_FALSE(hasPart(res.parts, "0000"));
 }
 
 // Its date popup holds the calendar (and Clear); its time popup is the skin's menu, a row per step (15 minutes when

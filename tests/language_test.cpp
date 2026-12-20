@@ -254,6 +254,27 @@ TEST_F(LanguageTest, ThePickersWords) {
     EXPECT_EQ(calendar::appLocale().cancel, "Скасувати");
 }
 
+// "May" is a month's full name and its short one, with one text in a translation: with the short names translated too,
+// May's short name is made from the full one, not the full one itself. Found by the audit of December 2026.
+TEST_F(LanguageTest, TheShortNameOfMayIsNotItsFullName) {
+    std::string file = "return {\n";
+    constexpr std::array months{"Січень", "Лютий",   "Березень", "Квітень", "Травень",  "Червень",
+                                "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"};
+    constexpr std::array shorts{"січ.", "лют.", "бер.", "кві.", "",     "чер.",
+                                "лип.", "сер.", "вер.", "жов.", "лис.", "гру."};
+    for (std::size_t i = 0; i < months.size(); ++i) {
+        file += std::format("['{}'] = '{}',\n", language::monthNames.at(i), months.at(i));
+        if (i != 4) file += std::format("['{}'] = '{}',\n", language::shortMonthNames.at(i), shorts.at(i));
+    }
+    mount({{"translations/uk.lua", file + "}"}});
+    run("native.setLanguageChoice('uk')");
+    load();
+    const calendar::Locale& l = calendar::appLocale();
+    EXPECT_EQ(l.months[4], "Травень");
+    EXPECT_EQ(l.monthsShort[3], "кві.");
+    EXPECT_EQ(l.monthsShort[4], "Тра");
+}
+
 // The list an app translates from holds every word of the English locale.
 TEST(LanguageOwnTextsTest, HoldThePickersWords) {
     const std::vector<std::string_view> own = language::ownTexts();

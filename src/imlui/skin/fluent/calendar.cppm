@@ -283,9 +283,9 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(i);
         const bool selected = m == shown;
-        const bool clicked = widgets::viewButton(st, hasCurrent ? selected : i == 0,
-                                                 years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m),
-                                                 {b.x - a.x, b.y - a.y});
+        const bool clicked = widgets::viewButton(
+            st, hasCurrent ? selected : i == (years ? widgets::firstYearCell(firstYear) : 0),
+            years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m), {b.x - a.x, b.y - a.y});
         const ItemState item = itemState();
         ImGui::PopID();
         widgets::notePart(parts,
