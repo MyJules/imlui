@@ -2503,7 +2503,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `text` | string | `""` | **two-way.** Content. |
+| `text` | string | `""` | **two-way.** Content. A NUL character (`"\0"`) ends it: the rest is left out, and reported. |
 | `label` | string | `""` | Floating label. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
