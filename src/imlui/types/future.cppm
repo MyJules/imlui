@@ -777,7 +777,8 @@ void Core::receive(lua::State* state) {
     } else if (kind == "cancelled") {
         cancelFromLua(state);
     } else if (kind == "progress" && lua::isnumber(state, 2)) {
-        setProgress(lua::tonumber(state, 2));
+        // Not a number (0/0) is dropped, as Sender::progress() drops it.
+        if (const double value = lua::tonumber(state, 2); !std::isnan(value)) setProgress(value);
     }
 }
 
