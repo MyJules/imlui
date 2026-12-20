@@ -78,10 +78,26 @@ struct ShapedKeyEqual {
 std::unordered_map<ShapedKey, ShapedText, ShapedKeyHash, ShapedKeyEqual> shapedCache;
 std::size_t shapes = 0;
 
+/// The paragraph shapedWrapPosition() last shaped, and its lines' bytes. A walk over a wrapped text's lines
+/// (text::textLines(), the snackbar's) asks for each line's end with the rest of the paragraph from that line on:
+/// answered from the paragraph's layout, instead of shaping every rest again (a paragraph of n lines would be shaped n
+/// times, each rest a layout of its own in the cache).
+struct WrapWalk {
+    const ImFont* face = nullptr;
+    ImGuiID faceId = 0;
+    float wrap = 0.0f;
+    std::string paragraph;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> lines; ///< each line's begin and end in `paragraph`
+};
+WrapWalk wrapWalk;
+
+/// The cache's wrap: the wrap width over the size (one layout serves every size), 0 for none.
+float wrapOverSize(float size, float wrapWidth) { return wrapWidth > 0.0f && size > 0.0f ? wrapWidth / size : 0.0f; }
+
 /// The layout of `s` in `face` wrapped `wrapWidth` pixels wide at `size` (0: at line breaks), cached; null when the
 /// face can't be shaped.
 const ShapedText* shaped(ImFont* face, float size, std::string_view s, float wrapWidth) {
-    const float wrap = wrapWidth > 0.0f && size > 0.0f ? wrapWidth / size : 0.0f;
+    const float wrap = wrapOverSize(size, wrapWidth);
     const ShapedKeyView key{face, face->FontId, wrap, s};
     if (const auto it = shapedCache.find(key); it != shapedCache.end()) return &it->second;
     std::optional<ShapedText> t = shapeText(face, s, wrap);
@@ -104,8 +120,25 @@ ImVec2 shapedSize(ImFont* font, float size, std::string_view s, float wrapWidth)
 const char* shapedWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth) {
     // The first paragraph's first line; ImGui's walk asks again after it.
     const std::string_view paragraph = s.substr(0, s.find('\n'));
+    const float wrap = wrapOverSize(size, wrapWidth);
+    // The rest of the paragraph shaped last, from the start of one of its lines: that line's end.
+    if (wrapWalk.face == font && wrapWalk.faceId == font->FontId && wrapWalk.wrap == wrap && !paragraph.empty() &&
+        wrapWalk.paragraph.ends_with(paragraph)) {
+        const auto at = static_cast<std::uint32_t>(wrapWalk.paragraph.size() - paragraph.size());
+        const auto line =
+            std::ranges::lower_bound(wrapWalk.lines, at, {}, &std::pair<std::uint32_t, std::uint32_t>::first);
+        if (line != wrapWalk.lines.end() && line->first == at && line->second > at)
+            return s.data() + (line->second - at);
+    }
     const ShapedText* t = shaped(font, size, paragraph, wrapWidth);
     if (!t) return font->CalcWordWrapPosition(size, s.data(), s.data() + s.size(), wrapWidth);
+    wrapWalk.face = font;
+    wrapWalk.faceId = font->FontId;
+    wrapWalk.wrap = wrap;
+    wrapWalk.paragraph.assign(paragraph);
+    wrapWalk.lines.clear();
+    for (const ShapedLine& l : t->lines)
+        wrapWalk.lines.emplace_back(l.begin, l.end);
     std::size_t end = t->lines.empty() ? paragraph.size() : t->lines.front().end;
     if (end == 0 && !paragraph.empty()) end = std::max<std::size_t>(1, t->lines.size() > 1 ? t->lines[1].begin : 1);
     return s.data() + std::min(end, paragraph.size());
@@ -168,6 +201,7 @@ const text::Shaper& shaper() { return featureShaper; }
 void faceRemoved(ImFont* face) {
     forgetGlyphFonts(face);
     shapedCache.clear();
+    wrapWalk = {};
 }
 
 std::size_t shapedCacheSize() { return shapedCache.size(); }

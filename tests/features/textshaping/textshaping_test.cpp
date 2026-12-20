@@ -313,3 +313,37 @@ TEST_F(TextShapingTest, TextElementIsShaped) {
     EXPECT_GT(textshaping::shapeCount(), start);
     EXPECT_NE(textshaping::glyphFontOf(regularFace()), nullptr);
 }
+
+// A walk over a wrapped paragraph's lines (text::textLines(), the snackbar's) asks for each line's end with the rest of
+// the paragraph: the paragraph is shaped once, and the lines are its layout's, not one layout for every rest.
+TEST_F(TextShapingTest, AWrappedParagraphIsShapedOnceForItsLines) {
+    ImFont* face = regularFace();
+    std::string s;
+    for (int i = 0; i < 60; ++i)
+        s += "Cafe\u0301 cre\u0300me ";
+    constexpr float size = 20.0f, wrapWidth = 150.0f;
+    const std::size_t start = textshaping::shapeCount();
+    std::vector<std::pair<std::size_t, std::size_t>> walked;
+    for (int frame = 0; frame < 2; ++frame) {
+        walked.clear();
+        const char* p = s.data();
+        const char* end = p + s.size();
+        while (p < end) {
+            const char* eol = text::wordWrapPosition(face, size, {p, static_cast<std::size_t>(end - p)}, wrapWidth);
+            ASSERT_GT(eol, p);
+            walked.emplace_back(static_cast<std::size_t>(p - s.data()), static_cast<std::size_t>(eol - s.data()));
+            p = eol;
+            while (p < end && *p == ' ')
+                ++p;
+        }
+    }
+    EXPECT_EQ(textshaping::shapeCount(), start + 1);
+    const std::optional<textshaping::ShapedText> whole = textshaping::shapeText(face, s, wrapWidth / size);
+    ASSERT_TRUE(whole.has_value());
+    ASSERT_GT(whole->lines.size(), 10u);
+    ASSERT_EQ(walked.size(), whole->lines.size());
+    for (std::size_t i = 0; i < walked.size(); ++i) {
+        EXPECT_EQ(walked[i].first, whole->lines[i].begin) << i;
+        EXPECT_EQ(walked[i].second, whole->lines[i].end) << i;
+    }
+}
