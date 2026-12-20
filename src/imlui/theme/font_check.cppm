@@ -406,7 +406,10 @@ Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     switch (format) {
     case 0: length = r.u16(at + 2), needed = 6 + 256; break;
     case 4: length = r.u16(at + 2), needed = 16 + 4 * std::size_t{r.u16(at + 6)}; break;
-    case 6: length = r.u16(at + 2), needed = 10 + 2 * std::size_t{r.u16(at + 8)}; break;
+    case 6:
+        if (room < 10) return "the character map is broken"; // its count lies after the 8 bytes checked
+        length = r.u16(at + 2), needed = 10 + 2 * std::size_t{r.u16(at + 8)};
+        break;
     case 12:
     case 13:
         if (room < 16) return "the character map is broken";
@@ -837,12 +840,20 @@ Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int>
 /// the baseline at small sizes, and stb_truetype's rasterizer asserts when an edge of the outline lies wholly above its
 /// bitmap's first row (it clamps such edges only for bitmaps that start elsewhere; found by the `font` fuzz target).
 /// So the outline must not rise above the baseline. Real fonts' boxes are often a few units off their outlines, but
-/// none of these glyphs rises above the baseline.
-Problem checkTops(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs) {
+/// none of these glyphs rises above the baseline. Decoding them all may take maxTopsWork, by `work` (Outlines'): each
+/// glyph alone is within Outlines::maxWork, but thousands of small composite glyphs of one heavy part took minutes
+/// (found by the audit of December 2026). Real fonts have few such glyphs, of a few hundred units each.
+constexpr std::uint64_t maxTopsWork = std::uint64_t{1} << 26;
+
+Problem checkTops(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs,
+                  const std::function<std::uint64_t(int)>& work) {
+    std::uint64_t decoded = 0;
     for (const int glyph : glyphs) {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         if (!stbtt::getGlyphBox(&info, glyph, &x0, &y0, &x1, &y1) || y1 > 0) continue;
         if ((x0 == 0 && x1 == 0) || (y0 == 0 && y1 == 0)) continue; // never drawn (see Outlines)
+        decoded += work(glyph);
+        if (decoded > maxTopsWork) return std::string{"the outlines below the baseline are too complex"};
         stbtt::stbtt_vertex* vertices = nullptr;
         const int count = stbtt::getGlyphShape(&info, glyph, &vertices);
         // The rasterizer flattens each curve into points on it: its top is an end or the extremum in between.
@@ -893,6 +904,20 @@ Problem checkColorGlyphs(const stbtt::stbtt_fontinfo& info, const ColorTables& c
                          std::int64_t size, std::uint64_t maxWork,
                          const std::function<std::uint64_t(int)>& work) {
     if (colors.empty()) return std::nullopt;
+    // A layer's box, measured once: a CFF glyph's box is its whole charstring run, and any number of color glyphs may
+    // share a layer (65 000 of them with one heavy layer took minutes; found by the audit of December 2026).
+    struct LayerBox {
+        bool drawn = false;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::unordered_map<int, LayerBox> boxes;
+    const auto boxOf = [&](int layer) -> const LayerBox& {
+        const auto [it, added] = boxes.try_emplace(layer);
+        if (added)
+            it->second.drawn =
+                stbtt::getGlyphBox(&info, layer, &it->second.x0, &it->second.y0, &it->second.x1, &it->second.y1) != 0;
+        return it->second;
+    };
     for (const int glyph : drawable) {
         const std::vector<ColorLayer> layers = colors.layersOf(glyph);
         std::optional<std::array<std::int64_t, 4>> box;
@@ -900,8 +925,9 @@ Problem checkColorGlyphs(const stbtt::stbtt_fontinfo& info, const ColorTables& c
         std::int64_t area = 0; // at most 1024 layers of 65536 by 65536 units: no overflow
         for (const ColorLayer& layer : layers) {
             total += work(layer.glyph);
-            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-            if (!stbtt::getGlyphBox(&info, layer.glyph, &x0, &y0, &x1, &y1)) continue; // an empty glyph
+            const LayerBox& measured = boxOf(layer.glyph);
+            if (!measured.drawn) continue; // an empty glyph
+            const int x0 = measured.x0, y0 = measured.y0, x1 = measured.x1, y1 = measured.y1;
             area += std::max<std::int64_t>(0, std::int64_t{x1} - x0) * std::max<std::int64_t>(0, std::int64_t{y1} - y0);
             if (!box) box = std::array<std::int64_t, 4>{x0, y0, x1, y1};
             *box = {std::min<std::int64_t>((*box)[0], x0), std::min<std::int64_t>((*box)[1], y0),
@@ -992,7 +1018,7 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
         const std::vector<int> drawn = withLayers(*drawable, *colors);
         Outlines outlines{r, glyf->offset, std::move(starts), size};
         if (auto p = outlines.check(drawn)) return p;
-        if (auto p = checkTops(info, drawn)) return p;
+        if (auto p = checkTops(info, drawn, [&](int glyph) { return outlines.work(glyph); })) return p;
         return checkColorGlyphs(info, *colors, *drawable, size, 4 * Outlines::maxWork,
                                 [&](int glyph) { return outlines.work(glyph); });
     }

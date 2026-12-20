@@ -1268,6 +1268,45 @@ TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
               "the outline of glyph 2 rises above its box");
 }
 
+// Found by the audit of December 2026. A format 6 character map cut off before its count, at the end of the file: the
+// count was read past the data (the sanitizer build tells; the answer is the same).
+TEST(FontCheck, AFormat6MapCutBeforeItsCountAtTheEndOfTheFile) {
+    std::string font = minimalFont(Bytes{}.u16(6).u16(8).u16(0).u16('A').s, 1);
+    // 'cmap' is the first table record (at 12): moved to the end of the file, its 12 byte header and the 8 of the map.
+    ASSERT_EQ(font.substr(12, 4), "cmap");
+    const std::size_t offset =
+        (std::size_t{static_cast<unsigned char>(font[22])} << 8) | static_cast<unsigned char>(font[23]);
+    const std::string cmap = font.substr(offset, 20);
+    writeU16(font, 20, 0);
+    writeU16(font, 22, static_cast<std::uint32_t>(font.size()));
+    font += cmap;
+    const std::vector<std::byte> exact{bytesOf(font).begin(), bytesOf(font).end()}; // no room after the last byte
+    EXPECT_EQ(checkFont(exact), "the character map is broken");
+}
+
+// Found by the audit of December 2026. Each glyph alone is within the outline limits, but decoding every glyph that
+// lies below the baseline (checkTops) had no limit for all of them: many small composite glyphs of one heavy part.
+TEST(FontCheck, TheGlyphsBelowTheBaselineHaveAWorkLimitTogether) {
+    const Box below{0, -300, 1000, 0};
+    std::vector<std::tuple<std::int32_t, std::int32_t, bool>> points;
+    for (std::int32_t i = 0; i < 1000; ++i)
+        points.emplace_back(i, i % 2 ? -10 : -20, true);
+    const std::string heavy = contourGlyph(points, below);
+    const std::string many = glyphHeader(-1, below).s + compositeGlyph(std::vector<std::uint32_t>(60, 1)).substr(10);
+    const std::string one = glyphHeader(-1, below).s + compositeGlyph({2}).substr(10);
+    const auto problem = [&](std::uint32_t count) {
+        std::vector<std::string> outlines{"", heavy, many};
+        std::vector<std::uint32_t> mapped;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            outlines.push_back(one);
+            mapped.push_back(3 + i);
+        }
+        return checkFont(bytesOf(minimalFont(format6(mapped), 3 + count, outlines))).value_or("(accepted)");
+    };
+    EXPECT_EQ(problem(2), "(accepted)");
+    EXPECT_EQ(problem(200), "the outlines below the baseline are too complex");
+}
+
 TEST(FontCheck, OnlyGlyphsImGuiCanDrawAreChecked) {
     // ImGui asks for glyphs by code point alone (stbtt_FindGlyphIndex), and loads nothing for glyph 0, a code point
     // the font lacks. So a glyph nothing maps to is never measured, decoded or drawn, unless a composite glyph that
