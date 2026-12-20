@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui;
+import imlui.text.shaping;
 import imlui.types.lua_definitions;
 import imlui.ui.window_docking;
 import imlui.testing;
@@ -37,6 +38,18 @@ TEST(CoreOnlyTest, LinksNoFeature) {
     imlui::testing::HeadlessFrame h;
     EXPECT_FALSE(h.resources().exists("imlui:/fonts/Twemoji.Mozilla.ttf"));
     EXPECT_FALSE(h.resources().exists("imlui:/fonts/LICENSE-Twemoji.txt"));
+}
+
+// Nor the text shaping: no shaper, and text is measured as ImGui measures it.
+TEST(CoreOnlyTest, TextShapingIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    EXPECT_EQ(linkedFeature("textshaping"), nullptr);
+    EXPECT_EQ(text::shaper(), nullptr);
+    ImFont* font = ImGui::GetIO().Fonts->Fonts[0];
+    constexpr std::string_view s = "abc \u05D0\u05D1\u05D2 \u0633\u0644\u0627\u0645";
+    EXPECT_EQ(text::textExtent(font, 20.0f, s).x,
+              font->CalcTextSizeA(20.0f, std::numeric_limits<float>::max(), 0.0f, s.data(), s.data() + s.size()).x);
+    EXPECT_EQ(text::clusterStart("e\xCC\x81", 1), 1u); // no clusters: every byte is a place to cut
 }
 
 // Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,
