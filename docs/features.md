@@ -51,10 +51,8 @@ platform and what is in them: [Binary size](architecture.md#binary-size).
 | `docking` | 203 KB | 164 KB | 148 KB | 133 KB | 30 KB |
 | `keyhints` | 78 KB | 64 KB | 60 KB | 53 KB | 14 KB |
 | `twemoji` | 638 KB | 640 KB | 636 KB | 638 KB | 630 KB |
-| `textshaping` | 428 KB | not measured | not measured | not measured | not measured |
-| all of them | +2.53 MB (+2.11 MB without `textshaping`) | +1.95 MB | +1.80 MB | +1.56 MB | +0.87 MB |
-
-`textshaping` is measured on Windows alone so far; the other platforms' figures are without it.
+| `textshaping` | 428 KB | 449 KB | 420 KB | 400 KB | 108 KB |
+| all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.39 MB (+1.95 MB) | +2.21 MB (+1.80 MB) | +1.95 MB (+1.56 MB) | +0.98 MB (+0.87 MB) |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 
@@ -384,7 +382,8 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
   editing (`TextField`, `TextArea`), the layout mirrored for a right-to-left language (a Hebrew line is drawn from the
   left edge), a wrapped right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See
   the [roadmap](roadmap.md#text-shaping).
-- **Size:** 428 KB on Windows: HarfBuzz about 350 KB (its smallest build, `HB_TINY`: the OpenType shaper and its own
+- **Size:** 428 KB on Windows, 449 KB on Linux, 420 KB in an Android APK (arm64-v8a), 400 KB on the web (108 KB
+  brotli): on Windows HarfBuzz about 350 KB (its smallest build, `HB_TINY`: the OpenType shaper and its own
   Unicode data), SheenBidi about 53 KB, imlui's part about 40 KB.
 - **Licenses:** HarfBuzz "Old MIT" (with MIT tables), SheenBidi Apache 2.0 with a NOTICE; both ship in
   `share/imlui/licenses/` of an install (`harfbuzz.txt`, `harfbuzz-ms-use.txt`, `sheenbidi.txt`,

@@ -3810,7 +3810,8 @@ travel in an archive.
 | `docking` | +164 KB | +66 KB |
 | `keyhints` | +64 KB | +29 KB |
 | `twemoji` | +640 KB | +633 KB |
-| all eleven | 8.54 MB | 4.48 MB |
+| `textshaping` | +449 KB | +202 KB |
+| all twelve | 9.01 MB | 4.69 MB |
 
 What the core holds (its link map, relinked with lld): imlui's core 2.52 MB, Dear ImGui 649 KB, SDL 625 KB (X11
 and the dummy and offscreen drivers, Vulkan and the GPU API), Material's fonts and icons 656 KB (the embedded data),
@@ -3844,7 +3845,8 @@ icon and the signature.
 | `docking` | +147 KB | +64 KB | +148 KB | +159 KB | +160 KB |
 | `keyhints` | +59 KB | +29 KB | +60 KB | +64 KB | +64 KB |
 | `twemoji` | +637 KB | +634 KB | +636 KB | +637 KB | +636 KB |
-| all eleven | 7.71 MB | 4.22 MB | 7.84 MB | 8.07 MB | 8.21 MB |
+| `textshaping` | +418 KB | +190 KB | +420 KB | +434 KB | +432 KB |
+| all twelve | 8.14 MB | 4.42 MB | 8.27 MB | 8.52 MB | 8.65 MB |
 
 What the core holds (arm64-v8a, the library's link map; each library's share counts its unwind entries): imlui's core
 2.41 MB, Dear ImGui 603 KB, libc++ 569 KB (static, with libc++abi; 122 KB of it the tables and code `std::format` and
@@ -3891,7 +3893,8 @@ embedded as everywhere else, so there is no `.data` file to fetch).
 | `docking` | +133 KB | — | +133 KB | +41 KB | +30 KB |
 | `keyhints` | +53 KB | — | +53 KB | +18 KB | +14 KB |
 | `twemoji` | +638 KB | — | +638 KB | +634 KB | +630 KB |
-| all eleven | 6.15 MB | 187 KB | 6.33 MB | 3.24 MB | 2.72 MB |
+| `textshaping` | +400 KB | — | +400 KB | +139 KB | +108 KB |
+| all twelve | 6.55 MB | 187 KB | 6.74 MB | 3.37 MB | 2.84 MB |
 
 What the core holds (the link map before `wasm-opt`: 5.39 MB, then 4.60 MB): imlui's core 2.42 MB, Dear ImGui 622 KB,
 Material's fonts and icons 656 KB, Lua 346 KB, libc++ 297 KB (107 KB of it `std::format`'s floating-point tables,
