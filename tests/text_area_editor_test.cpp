@@ -476,6 +476,31 @@ TEST_F(TextAreaEditorTest, APasswordKeepsItsLinesAndDoesntWrap) {
     EXPECT_NE(test::HeadlessFrame::clipboardText(), m_value);
 }
 
+// An input method's composition in a wrapped line is laid out with the text, its candidates at its start, on its line;
+// a field going away while it composes has the input method's canceled.
+TEST_F(TextAreaEditorTest, ACompositionWrapsWithTheLineAndEndsWithTheField) {
+    text_edit::endComposition();
+    (void)text_edit::takeCompositionCancel();
+    m_value = "one\ntwo";
+    activate();
+    press({ImGuiMod_Ctrl, ImGuiKey_End});
+    frames();
+    EXPECT_EQ(lines(), 2);
+    const std::string composed(80, 'x'); // more than a line's width
+    text_edit::setComposition(composed, -1, 0);
+    frames(2);
+    EXPECT_GT(lines(), 2) << "the layout follows the text shown";
+    EXPECT_EQ(m_value, "one\ntwo");
+    EXPECT_FLOAT_EQ(m_ime.InputPos.y, std::trunc(m_origin.y + m_advance)) << "its start's line";
+    EXPECT_NEAR(m_ime.InputPos.x, std::trunc(m_origin.x + width("two")) - 1.0f, 1.0f);
+    EXPECT_FALSE(text_edit::takeCompositionCancel());
+    m_shown = false; // the field goes away while it composes
+    frames(2);
+    EXPECT_TRUE(text_edit::takeCompositionCancel());
+    EXPECT_TRUE(text_edit::composition().text.empty());
+    EXPECT_EQ(m_value, "one\ntwo");
+}
+
 // The shaper's lines: the editors measure, hit, select and draw each line as the shaper (the textshaping feature's)
 // draws it, with Segoe UI as the fallback for Hebrew.
 class ShapedTextEditorTest : public ::testing::Test {

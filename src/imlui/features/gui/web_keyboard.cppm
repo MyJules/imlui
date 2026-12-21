@@ -3,8 +3,10 @@
 // its own way (it replaces the word being typed, corrects the one before it, moves the caret), so the field holds the
 // same text and selection as the text input being edited, and TextMirror carries each side's changes to the other:
 // imlui's editor's (every text field and TextArea) through imlui.input.text_edit_state, an ImGui InputText's (a
-// SpinBox's InputScalar, an app's own InputText) through its state. Used by imlui.platform.text_input only; the rest
-// of the module does nothing outside a browser.
+// SpinBox's InputScalar, an app's own InputText) through its state. A keyboard's word being composed is in the page's
+// field like any text (the page reports no composition): it is typed into the input as it changes, not shown as a
+// composition; the input's text the mirror reads leaves a composition out (text_edit::text()). Used by
+// imlui.platform.text_input only; the rest of the module does nothing outside a browser.
 module;
 
 #include "imgui.h"

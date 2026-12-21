@@ -390,6 +390,210 @@ TEST_F(TextEditorTest, TheMirrorSetsTheTextAndTheSelection) {
     EXPECT_EQ(m_value, "a-bc");
 }
 
+// ------------------------------------------------------------------ an input method's composition
+
+namespace {
+
+/// The field, with an input method's composition the platform would report (text_edit::setComposition), none left
+/// from another test.
+class TextEditorCompositionTest : public TextEditorTest {
+protected:
+    void SetUp() override {
+        TextEditorTest::SetUp();
+        text_edit::endComposition();
+        (void)text_edit::takeCompositionCancel();
+    }
+    void TearDown() override {
+        text_edit::endComposition();
+        (void)text_edit::takeCompositionCancel();
+    }
+    void compose(const char* utf8, int cursor = -1, int length = 0) {
+        text_edit::setComposition(utf8, cursor, length);
+        frames();
+    }
+    /// The input method commits `utf8`: its composition ends and the text comes typed, in one frame (as SDL sends
+    /// them).
+    void commit(const char* utf8) {
+        text_edit::endComposition();
+        type(utf8);
+    }
+    [[nodiscard]] static float width(std::string_view s) {
+        return ImGui::CalcTextSize(s.data(), s.data() + s.size()).x;
+    }
+};
+
+/// The vertices of a filled rectangle: an underline.
+constexpr int rectVertices = 4;
+
+} // namespace
+
+TEST_F(TextEditorCompositionTest, TheConversionOfCharactersToBytes) {
+    text_edit::setComposition("\u304b\u306a", 1, 1); // two kana, the second being converted
+    EXPECT_EQ(text_edit::composition().caret, 3u);
+    EXPECT_EQ(text_edit::composition().targetBegin, 3u);
+    EXPECT_EQ(text_edit::composition().targetEnd, 6u);
+    const std::uint64_t revision = text_edit::compositionRevision();
+    text_edit::setComposition("\u304b\u306a", 1, 1);
+    EXPECT_EQ(text_edit::compositionRevision(), revision) << "the same: no change";
+    text_edit::setComposition("ab", -1, 0);
+    EXPECT_EQ(text_edit::composition().caret, 2u);
+    EXPECT_EQ(text_edit::composition().targetBegin, text_edit::composition().targetEnd);
+    text_edit::setComposition("ab", 5, 2); // past its end
+    EXPECT_EQ(text_edit::composition().caret, 2u);
+    EXPECT_EQ(text_edit::composition().targetEnd, 2u);
+    text_edit::setComposition("", 0, 0);
+    EXPECT_TRUE(text_edit::composition().text.empty());
+    EXPECT_GT(text_edit::compositionRevision(), revision);
+}
+
+TEST_F(TextEditorCompositionTest, ItShowsInlineUnderlinedButIsntTheValue) {
+    activate();
+    frames();
+    const int plain = m_drawVertices;
+    m_seen = {};
+    compose("ka");
+    EXPECT_EQ(m_value, "hello world");
+    EXPECT_FALSE(m_seen.changed);
+    EXPECT_EQ(text_edit::text(), std::optional<std::string_view>{"hello world"});
+    const int composing = m_drawVertices;
+    EXPECT_GT(composing, plain) << "its letters and its line";
+    // The candidates show at its start.
+    EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) - 1.0f, 1.0f);
+    compose("kana", 2, 2); // "na" being converted: the candidates show there, and it has a thick line
+    EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) + width("ka") - 1.0f, 1.0f);
+    commit("ka");
+    frames(); // the value written back during the last one: measured again
+    EXPECT_EQ(m_value, "hello worldka");
+    EXPECT_TRUE(m_seen.changed);
+    EXPECT_EQ(composing - m_drawVertices, rectVertices) << "the same letters, without the line";
+    EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) - 1.0f, 1.0f) << "the caret again";
+}
+
+TEST_F(TextEditorCompositionTest, ACommitIsOneUndoStep) {
+    activate();
+    type("x");
+    compose("a");
+    compose("ab");
+    EXPECT_EQ(m_value, "hello worldx");
+    commit("ab");
+    EXPECT_EQ(m_value, "hello worldxab");
+    type("y"); // no pause, but a step of its own after the commit
+    EXPECT_EQ(m_value, "hello worldxaby");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "hello worldxab");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "hello worldx");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "hello world");
+}
+
+TEST_F(TextEditorCompositionTest, ACanceledOneLeavesTheTextAsItWas) {
+    activate();
+    frames();
+    const int plain = m_drawVertices;
+    compose("ab");
+    EXPECT_GT(m_drawVertices, plain);
+    text_edit::endComposition(); // nothing committed
+    frames();
+    EXPECT_EQ(m_value, "hello world");
+    EXPECT_EQ(m_drawVertices, plain);
+    EXPECT_FALSE(text_edit::takeCompositionCancel()) << "the input method's own end";
+}
+
+TEST_F(TextEditorCompositionTest, ItTakesThePlaceOfTheSelection) {
+    activate();
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    compose("ab");
+    EXPECT_EQ(m_value, "hello world");
+    text_edit::endComposition();
+    frames();
+    ASSERT_TRUE(text_edit::selection().has_value());
+    EXPECT_EQ(text_edit::selection()->begin(), 0u) << "canceled, the selection is still there";
+    EXPECT_EQ(text_edit::selection()->end(), m_value.size());
+    compose("ab");
+    commit("ab");
+    EXPECT_EQ(m_value, "ab");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "hello world");
+}
+
+TEST_F(TextEditorCompositionTest, TheInputMethodOwnsTheKeysWhileItComposes) {
+    activate();
+    compose("ab");
+    const int composing = m_drawVertices;
+    press({ImGuiKey_Backspace});
+    press({ImGuiKey_LeftArrow});
+    press({ImGuiKey_Enter});
+    EXPECT_TRUE(active()) << "Enter is the input method's";
+    EXPECT_FALSE(m_seen.accepted);
+    EXPECT_EQ(m_value, "hello world");
+    EXPECT_EQ(m_drawVertices, composing) << "still composing, the caret where it was";
+    EXPECT_FALSE(text_edit::takeCompositionCancel());
+    press({ImGuiKey_Escape}); // drops the composition, not the editing
+    EXPECT_TRUE(active());
+    EXPECT_FALSE(m_seen.canceled);
+    EXPECT_TRUE(text_edit::composition().text.empty());
+    EXPECT_TRUE(text_edit::takeCompositionCancel()) << "the input method's canceled too";
+    press({ImGuiKey_Escape});
+    EXPECT_FALSE(active());
+    EXPECT_EQ(m_value, "hello world");
+}
+
+TEST_F(TextEditorCompositionTest, AClickCancelsIt) {
+    activate();
+    compose("ab");
+    click(xAt(5), midY()); // in the field: the caret goes there
+    EXPECT_TRUE(active());
+    EXPECT_TRUE(text_edit::takeCompositionCancel());
+    type("_");
+    EXPECT_EQ(m_value, "hello_ world");
+    compose("cd");
+    click(m_max.x + 50.0f, midY()); // elsewhere: the editing ends
+    EXPECT_FALSE(active());
+    EXPECT_EQ(m_value, "hello_ world");
+    EXPECT_TRUE(text_edit::takeCompositionCancel());
+}
+
+TEST_F(TextEditorCompositionTest, OneOfBeforeIsntShownInAFieldActivatedLater) {
+    activate();
+    frames();
+    const int plain = m_drawVertices;
+    click(m_max.x + 50.0f, midY()); // ends the editing
+    ASSERT_FALSE(active());
+    text_edit::setComposition("ab", -1, 0); // no field takes it
+    frames();
+    EXPECT_TRUE(text_edit::takeCompositionCancel()) << "no text input being edited: canceled";
+    text_edit::setComposition("ab", -1, 0);
+    activate();
+    frames();
+    EXPECT_EQ(m_drawVertices, plain);
+    EXPECT_EQ(m_value, "hello world");
+}
+
+TEST_F(TextEditorCompositionTest, APasswordFieldDoesntShowIt) {
+    m_options.password = true;
+    m_value = "secret";
+    activate();
+    frames();
+    const int plain = m_drawVertices;
+    compose("ab");
+    EXPECT_EQ(m_drawVertices, plain) << "not even as bullets";
+    EXPECT_EQ(m_value, "secret");
+    EXPECT_FALSE(text_edit::takeCompositionCancel()) << "the input method goes on";
+    commit("ab");
+    EXPECT_EQ(m_value, "secretab");
+}
+
+TEST_F(TextEditorCompositionTest, AReadOnlyFieldTakesNone) {
+    m_options.readOnly = true;
+    activate();
+    frames();
+    const int plain = m_drawVertices;
+    compose("ab");
+    EXPECT_EQ(m_drawVertices, plain);
+    EXPECT_EQ(m_value, "hello world");
+}
+
 // ------------------------------------------------------------------ through a TextField
 
 namespace {
@@ -461,4 +665,29 @@ TEST_F(TextEditorFieldTest, TabMovesOnAndSelectsTheNextText) {
     io.AddInputCharacter('?');
     frames(2);
     run(R"(assert(s.a == "?", s.a))");
+}
+
+// What an input method composes isn't the field's text until it commits it: no onTextChanged, the bound value as it
+// was.
+TEST_F(TextEditorFieldTest, ACompositionChangesNothingUntilItIsCommitted) {
+    text_edit::endComposition();
+    (void)text_edit::takeCompositionCancel();
+    run(R"(
+        s = state { t = "" }
+        changes = 0
+        root = Column { TextField { id = "f", text = bind(s, "t"),
+                                    onTextChanged = function() changes = changes + 1 end } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    text_edit::setComposition("ni", -1, 0);
+    frames(2);
+    text_edit::setComposition("\u306b", -1, 0);
+    frames(2);
+    run(R"(assert(s.t == "", s.t); assert(changes == 0, changes))");
+    text_edit::endComposition();
+    ImGui::GetIO().AddInputCharactersUTF8("\u306b");
+    frames(2);
+    run(R"(assert(s.t == "\u{306b}", s.t); assert(changes == 1, changes))");
+    EXPECT_TRUE(luaui::errors().empty());
 }

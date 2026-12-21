@@ -28,6 +28,14 @@
 // again; else (the keyboard's hide key) the editing ends. A tap on a field already being edited asks for it too
 // (keyboard::requestShow()), if it is hidden.
 //
+// An input method's composition (SDL_EVENT_TEXT_EDITING; the system draws none, as SdlWindow sets
+// SDL_HINT_IME_IMPLEMENTED_UI to "composition", but the candidates stay the system's) goes to
+// imlui.input.text_edit_state (handleTextInputEvent()), where the field being edited shows it; what the input method
+// commits comes as text (SDL_EVENT_TEXT_INPUT, the ImGui backend's). The field dropping the composition (a click,
+// Escape, the editing ending) cancels the input method's (syncTextInput(): SDL_ClearComposition), as SDL_StopTextInput
+// does. Android's keyboards and a phone's browser send none: their text being composed comes as typed text (SDL's input
+// connection, the page's field).
+//
 // In a browser the keyboard is imlui.platform.web_keyboard's: started and stopped with SDL's text input, which has none
 // there. The page reports its height (imlui_web_keyboard_inset) and that it went, and the same follows as above.
 //
@@ -103,11 +111,12 @@ void uninstallTextInput();
 /// Call before the ImGui backend handles `event`: a key after text the page's field got comes after that text (Enter
 /// takes it). Only in a browser.
 void beforeKeyEvent(const SDL_Event& event);
-/// An event from the queue: the keyboard shown or hidden, its height changed. True for those (the loop renders a
-/// frame).
+/// An event from the queue: the keyboard shown or hidden, its height changed, an input method's composition. True for
+/// those (the loop renders a frame).
 bool handleTextInputEvent(const SDL_Event& event);
-/// Before each frame (before the backend's NewFrame): a field that asks for another keyboard gets it, a stop held back
-/// for Next goes once the focus landed elsewhere (or nowhere), a keyboard asked for again shows.
+/// Before each frame (before the backend's NewFrame): a composition the field dropped is canceled, a field that asks
+/// for another keyboard gets it, a stop held back for Next goes once the focus landed elsewhere (or nowhere), a
+/// keyboard asked for again shows.
 void syncTextInput();
 
 } // namespace imlui::platform
@@ -462,6 +471,10 @@ bool handleTextInputEvent(const SDL_Event& event) {
         return true;
     }
     switch (event.type) {
+    case SDL_EVENT_TEXT_EDITING:
+        // Its start and length are characters (code points; Windows counts UTF-16 units, the same but past U+FFFF).
+        text_edit::setComposition(event.edit.text ? event.edit.text : "", event.edit.start, event.edit.length);
+        return true;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_DISPLAY_ORIENTATION: resizedAt = std::max<std::uint64_t>(SDL_GetTicks(), 1); return false;
@@ -495,6 +508,7 @@ bool handleTextInputEvent(const SDL_Event& event) {
 
 void syncTextInput() {
     if (!imeWindow || !ImGui::GetCurrentContext()) return;
+    if (text_edit::takeCompositionCancel() && SDL_TextInputActive(imeWindow)) SDL_ClearComposition(imeWindow);
     if (withheld && !keyboard::hopping()) {
         auto [viewport, data] = *std::exchange(withheld, std::nullopt);
         forward(ImGui::GetCurrentContext(), viewport, &data);

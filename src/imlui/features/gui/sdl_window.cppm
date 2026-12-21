@@ -456,6 +456,9 @@ bool SdlWindow::create(const Config& cfg) {
     // first and turn the second into a quit event).
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    // An input method's composition is drawn in the field (imlui's text editor), not in a window of the system's; its
+    // candidates are the system's.
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     startup::mark("until SdlWindow::create");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         logSdlError("SDL_Init");

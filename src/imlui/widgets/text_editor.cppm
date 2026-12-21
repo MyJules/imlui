@@ -13,6 +13,15 @@
 // caller sets while it is edited is shown only when it says so (TextEditorOptions::reload); otherwise the editor writes
 // its own text back.
 //
+// An input method's composition (imlui.input.text_edit_state's, which the platform reports) is shown inline in place of
+// the selection, underlined in the text's color (the part being converted twice as thick), the caret where the input
+// method puts it; the IME data then point at its start (or the converted part's), where the candidates show. It isn't
+// the value: the value, the change it reports and the undo history only get the text the input method commits, which
+// comes typed (one undo step). While it composes the input method owns the keys: the editor edits nothing with them,
+// but Escape drops the composition. A click, Escape, the editing ending all cancel it, as SDL does when the text input
+// stops (and the platform cancels the input method's: text_edit::cancelComposition()). A password field doesn't show it
+// (what it commits goes in), a read-only one takes none.
+//
 // What is edited lives in one EditorState (an EditBuffer: the text, the selection, the undo history; an EditLayout:
 // where the caret and the selection are), for the field being edited: made when a field activates, kept a few frames
 // after it ends (Tab to a button and Shift + Tab back keep the caret, as ImGui keeps its state) and dropped then, or
@@ -134,6 +143,8 @@ constexpr char editorBullet = '*';
 constexpr std::size_t editorCullBytes = 512;
 /// The layouts of inactive multi-line fields kept at most (areaLayouts).
 constexpr std::size_t areaLayoutsKept = 16;
+/// The line under a composition, and under the part of it being converted (dp).
+constexpr float compositionLineDp = 1.0f, compositionTargetLineDp = 2.0f;
 
 /// What a drag of the press selects by: characters, words (after a double click or a long press), paragraphs (after a
 /// multi-line triple click), everything (after a single line's triple click).
@@ -175,6 +186,8 @@ struct EditorState {
     /// (set by the first of them, dropped by any other move or edit).
     text::EditLayout::Affinity affinity = text::EditLayout::Affinity::Downstream;
     std::optional<float> desiredX;
+    /// text_edit::compositionRevision() last taken: the input method's composition is shown once for each change.
+    std::uint64_t compositionRevision = 0;
 };
 
 std::unique_ptr<EditorState> editorState;
@@ -391,6 +404,42 @@ void editorStartUnit(EditorState& st, EditorUnit unit) {
     st.unitAnchor = {s.begin(), s.end()};
 }
 
+/// Underlines the composition being shown in `b`, laid out in `l`: a thin line in `color` under all of it, a thick one
+/// under the part the input method converts (`c`'s target). `top` is the text's top left on the screen (scrolled),
+/// `lead` how far below a line's top its letters are; only the lines in the band [bandTop, bandBottom) of the text, and
+/// what shows in `clip`.
+void editorUnderlineComposition(ImDrawList* dl, const text::EditBuffer& b, const text::EditLayout& l,
+                                const text_edit::Composition& c, ImVec2 top, float lead, float bandTop,
+                                float bandBottom, const ImRect& clip, ImU32 color) {
+    const text::EditBuffer::Range range = b.compositionRange();
+    const float fontSize = ImGui::GetFontSize();
+    std::vector<text::EditLayout::Rect> rects;
+    const auto underline = [&](std::uint32_t from, std::uint32_t to, float thickness) {
+        rects.clear();
+        l.selectionRects(from, to, bandTop, bandBottom, rects);
+        for (const text::EditLayout::Rect& r : rects) {
+            const float bottom = std::trunc(top.y + r.min.y + lead + fontSize);
+            ImRect box{top.x + editorCeil(r.min.x), bottom - thickness, 0.0f, bottom};
+            box.Max.x = box.Min.x + editorCeil(r.max.x - r.min.x);
+            box.ClipWith(clip);
+            if (box.Min.x < box.Max.x) dl->AddRectFilled(box.Min, box.Max, color);
+        }
+    };
+    underline(range.begin, range.end, std::max(1.0f, std::round(dp(compositionLineDp))));
+    // The converted part, as the input method counts it in its text (the buffer's is the same but for an invalid byte).
+    const std::uint32_t from = std::min(range.begin + c.targetBegin, range.end);
+    const std::uint32_t to = std::min(range.begin + c.targetEnd, range.end);
+    if (from < to) underline(b.snap(from), b.snap(to), std::max(1.0f, std::round(dp(compositionTargetLineDp))));
+}
+
+/// Where the input method's candidates show while it composes: the start of the part it converts, or of the
+/// composition (an offset in the buffer's displayText()).
+std::uint32_t editorCompositionAnchor(const text::EditBuffer& b) {
+    const text::EditBuffer::Range range = b.compositionRange();
+    const text_edit::Composition& c = text_edit::composition();
+    return c.targetBegin < c.targetEnd ? std::min(range.begin + c.targetBegin, range.end) : range.begin;
+}
+
 /// Where a multi-line editor's text is: in its child window, `origin` the screen position of the text's top left (the
 /// frame padding in, not scrolled), `scroll` how far it is scrolled, `clip` what shows of it.
 struct EditorView {
@@ -532,6 +581,10 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         if (scrolling && (st->suspended || (st->seenFrame == frameCount - 1 && !st->pressActivated))) {
             st->suspended = true;
             st->seenFrame = frameCount; // kept as long as it scrolls
+            if (st->buffer.composing()) { // the editing is held: so is the input method, which drops it
+                st->buffer.cancelComposition();
+                text_edit::cancelComposition();
+            }
         } else if (st->suspended && g.ActiveId == 0 && !io.MouseDown[0])
             resume = true;
         else if (st->suspended && g.ActiveId != 0 && !scrolling)
@@ -573,6 +626,9 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                          ((byNav && (!recycle || (g.NavActivateFlags & ImGuiActivateFlags_TryToPreserveState) == 0)) ||
                           (userClicked && io.KeyCtrl)));
         }
+        // A composition of before (another field's, or of this one's last editing) isn't this editing's.
+        st->buffer.cancelComposition();
+        st->compositionRevision = text_edit::compositionRevision();
         ImGui::SetActiveID(id, window);
         ImGui::SetFocusID(id, window);
         ImGui::FocusWindow(window);
@@ -733,6 +789,10 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         const bool ignoreCharacters = (io.KeyCtrl && !io.KeyAlt) || (osx && io.KeyCtrl);
         if (io.InputQueueCharacters.Size > 0) {
             if (!ignoreCharacters && !readOnly && !byNav) {
+                // The text an input method commits (the composition shown, or one that ended since the last frame) is
+                // an undo step of its own.
+                const bool committed = b.composing() || text_edit::compositionRevision() != st->compositionRevision;
+                if (committed) b.breakUndo();
                 for (const ImWchar c : io.InputQueueCharacters) {
                     const auto code = static_cast<unsigned int>(c);
                     if (!editorTypable(code, multiline)) continue;
@@ -747,6 +807,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                         st->desiredX.reset();
                     }
                 }
+                if (committed) b.breakUndo();
             }
             io.InputQueueCharacters.resize(0);
         }
@@ -758,7 +819,9 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         const bool shift = io.KeyShift;
         const bool wordMove = osx ? io.KeyAlt : io.KeyCtrl;
         const bool startEnd = osx && io.KeyCtrl && !io.KeySuper && !io.KeyAlt; // macOS: Cmd + arrows
-        if (o.reportArrows && !multiline) res.arrow = wasActive ? editorArrow() : ArrowKey::None;
+        // While an input method composes, its keys are its own (a platform that sends them anyway).
+        const bool composing = b.composing();
+        if (o.reportArrows && !multiline) res.arrow = wasActive && !composing ? editorArrow() : ArrowKey::None;
         // Asked for whether they apply or not, so their routes stay the editor's (a window's Ctrl + A doesn't fire).
         const auto repeat = ImGuiInputFlags_Repeat;
         // Several lines copy and cut only a selection; a single line all of it when nothing is selected.
@@ -811,7 +874,11 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         bool keepsDesired = false; // a move by lines: Up and Down after it keep its x
         text::EditLayout::Affinity affinity = text::EditLayout::Affinity::Downstream;
         float scrollBy = 0.0f; // several lines: the view moves too (Page Up / Down, Ctrl + Up / Down)
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
+        if (composing) {
+            // Nothing is edited, nor does the editing end; Escape drops the composition (the input method's too).
+            if (cancel) b.cancelComposition();
+            moved = false;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
             if (res.arrow == ArrowKey::Left)
                 moved = false;
             else if (startEnd && multiline)
@@ -955,6 +1022,29 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         res.arrow = editorArrow();
     }
 
+    // The input method's composition, after the text typed this frame (the text it committed before it): a change is
+    // shown; the editor dropping it (a click, Escape, the editing ending) cancels the input method's.
+    const bool takesComposition = !readOnly && !o.password;
+    if (g.ActiveId == id) {
+        text::EditBuffer& b = st->buffer;
+        if (!takesComposition || clearActive) {
+            b.cancelComposition();
+            if (clearActive) text_edit::cancelComposition();
+        } else if (text_edit::compositionRevision() != st->compositionRevision) {
+            const text_edit::Composition& c = text_edit::composition();
+            if (c.text.empty())
+                b.cancelComposition();
+            else
+                b.setComposition(c.text, c.caret);
+            st->follow = true;
+            st->caretAnim = -caretBlinkHold;
+            st->desiredX.reset();
+        } else if (!b.composing()) {
+            text_edit::cancelComposition(); // nothing when the input method composes nothing
+        }
+        st->compositionRevision = text_edit::compositionRevision();
+    }
+
     // Escape puts back the text the editing began with; the value follows the editor's text (ImGui's live edit).
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer;
@@ -1037,6 +1127,9 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                 editorDrawLine(dl, font, g.FontSize, origin, textColor,
                                l.lineCount() == 1 ? l.lineText(0, scratch) : b.displayText(), clip,
                                l.lineRange(0).shaping);
+            if (b.composing())
+                editorUnderlineComposition(dl, b, l, text_edit::composition(), origin, 0.0f, 0.0f, g.FontSize, frame,
+                                           textColor);
             // The caret, blinking.
             st->caretAnim += io.DeltaTime;
             const bool caretShown = !io.ConfigInputTextCursorBlink || st->caretAnim <= 0.0f ||
@@ -1047,13 +1140,17 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                 dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
                              ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
                              ImDrawFlags_StrokeInside);
-            // Where the IME shows (a pixel left, so its own caret covers this one), and the platform's text input
-            // on; not for a field that takes no text.
+            // Where the IME shows (a pixel left, so its own caret covers this one; while it composes, at the start of
+            // what it converts), and the platform's text input on; not for a field that takes no text.
             if (!readOnly && g.ActiveId == id) {
+                const float imeX =
+                    b.composing()
+                        ? std::trunc(drawPos.x + l.caretPos({.offset = editorCompositionAnchor(b)}).x - st->scrollX)
+                        : caret.x;
                 ImGuiPlatformImeData& ime = g.PlatformImeData;
                 ime.WantVisible = true;
                 ime.WantTextInput = true;
-                ime.InputPos = {caret.x - 1.0f, caret.y - g.FontSize};
+                ime.InputPos = {imeX - 1.0f, caret.y - g.FontSize};
                 ime.InputLineHeight = g.FontSize;
                 ime.ViewportId = window->Viewport->ID;
             }
@@ -1138,6 +1235,9 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             editorDrawLine(dl, font, g.FontSize, {top.x, top.y + r.y + lead}, textColor, l->lineText(n, scratch),
                            view.clip, r.shaping);
         }
+        if (editing && st->buffer.composing())
+            editorUnderlineComposition(dl, st->buffer, *l, text_edit::composition(), top, lead, bandTop, bandBottom,
+                                       {view.clip.x, view.clip.y, view.clip.z, view.clip.w}, textColor);
     }
     if (editing) {
         // The caret, blinking, a line advance high (as InputText's on the design's lines); at the view's right edge
@@ -1153,12 +1253,19 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
                          ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
                          ImDrawFlags_StrokeInside);
-        // The IME's place: the caret's line, a line advance high (keyboard_reveal keeps it above a phone's keyboard).
+        // The IME's place: the caret's line, a line advance high (keyboard_reveal keeps it above a phone's keyboard);
+        // while it composes, the start of what it converts, on its line.
         if (!readOnly && g.ActiveId == id) {
+            ImVec2 imeAt = at;
+            if (st->buffer.composing()) {
+                const text::EditLayout::Caret start = l->caretPos({.offset = editorCompositionAnchor(st->buffer)});
+                imeAt = {std::trunc(top.x + (wraps ? std::min(start.x, wrapWidth) : start.x)),
+                         std::trunc(top.y + start.y)};
+            }
             ImGuiPlatformImeData& ime = g.PlatformImeData;
             ime.WantVisible = true;
             ime.WantTextInput = true;
-            ime.InputPos = {at.x - 1.0f, at.y};
+            ime.InputPos = {imeAt.x - 1.0f, imeAt.y};
             ime.InputLineHeight = advance;
             ime.ViewportId = window->Viewport->ID;
         }

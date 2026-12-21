@@ -2541,6 +2541,16 @@ selection. Under a finger a drag scrolls the view, and a long press (half a seco
 Ctrl + A, C, X, V, Ctrl + Z to undo and Ctrl + Y or Ctrl + Shift + Z to redo (an undo puts back the selection the edit
 replaced); the history lasts while the field is being edited.
 
+**An input method's composition** (Japanese, Chinese or Korean IME, a dead key on some systems) shows in the field,
+where it is typed, underlined in the text's color (the part being converted underlined twice as thick), the caret where
+the input method puts it; the input method's candidates show under its start. What is being composed isn't the
+`text`: no `onTextChanged`, nothing in the undo history, until the input method commits it, which comes as typed text,
+one undo step. While it composes the input method has the keys (Enter, Backspace, the arrows are its own); Escape
+drops the composition, a second one ends the editing. A click, in the field or elsewhere, Tab or the field ending
+drops it too (what SDL does when the text input stops: the composition is canceled, not committed). A password
+field doesn't show it (what is committed goes in); a read-only one takes none. Android's keyboards and a phone's
+browser send no composition: the word being typed comes in as text, as before.
+
 **Several lines** (a `TextArea`): its lines are the design's line height apart (the body text's, as a `Text`'s lines;
 the same whether it is edited or not), and the text scrolls in the area, with a scrollbar when it is longer, the wheel
 and a finger (a fling too; at its end the view around it scrolls on). Long lines wrap (`wrap`).

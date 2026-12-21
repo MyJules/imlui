@@ -106,15 +106,18 @@ selection rectangles on a shaped line, several on a line in bidi text), the sing
 (`imlui.widgets.text_editor`): every skin's `TextField` and `TextArea` and the time picker's boxes use it, with
 `InputText`'s behaviour, each line drawn as it was measured (shaped or not); a `TextArea` wraps long lines by default,
 its lines the design's line height apart, scrolled in its own view (Up/Down, Page Up/Down, the mouse and a finger);
-in a terminal a wide character (CJK, emoji) takes two cells, the caret after it two on. `imlui.input.text_edit_state`
-tells the keyboard modules, the web keyboard's mirror and the focus about either kind of input
-([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
+in a terminal a wide character (CJK, emoji) takes two cells, the caret after it two on. An input method's composition
+shows in the field, underlined, until it is committed (SDL's text editing events; the system draws none).
+`imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's mirror and the focus about either kind of
+input ([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
 
 Left, in order:
 
-- **Platform keyboards**: an input method's composition shown in the field (the editor has it, nothing feeds it yet);
-  the new field tried on Android, in a phone's browser (the web keyboard's mirror follows it, tested on a desktop
-  only) and with a real IME (Windows, macOS).
+- **Platform keyboards**: the new field tried on Android, in a phone's browser (the web keyboard's mirror follows it,
+  tested on a desktop only) and with a real IME (Windows, macOS, Linux: the composition is tested with synthetic
+  events only). Android's keyboards and a phone's browser compose too, but send it as typed text (SDL's input
+  connection, the page's field): showing their word being composed underlined would need the activity's and the
+  page's side to report it. macOS: SDL can't cancel the IME's composition when the field drops it.
 - **Right-to-left editing**: a right-to-left paragraph laid out from the right (see
   [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
   testing are done.
