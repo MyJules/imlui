@@ -72,14 +72,10 @@ export using ::ImGuiWindowFlags_ChildWindow;
 export using ::ImGuiWindowFlags_Popup;
 export using ::ImGuiWindowFlags_Tooltip;
 export using ::ImGuiWindowFlags_Modal;
-export using ::ImGuiInputTextCallback;
 // ImGui's string and data hashes: the id of an element's animated prop, its name hashed with the element's id as the
 // seed (imlui.types.transition), and of a color's channel (imlui.runtime.animation)
 export using ::ImHashStr;
 export using ::ImHashData;
-export using ::ImGuiInputTextCallbackData;
-// internal: a text field being edited reloads a text set by the script, its caret kept (imlui.widgets.text_field)
-export using ::ImGuiInputTextState;
 // internal: a card's first-frame content height (SetNextWindowContentSize) grows by the padding inside its window
 // (imlui.widgets.card)
 export using ::ImGuiNextWindowDataFlags_HasContentSize;
@@ -90,8 +86,6 @@ export using ::ImGuiCond;
 export using ::ImGuiStyleVar;
 export using ::ImGuiWindowFlags;
 export using ::ImGuiChildFlags;
-export using ::ImGuiInputTextFlags;
-export using ::ImGuiSliderFlags;
 export using ::ImGuiTreeNodeFlags;
 export using ::ImGuiSelectableFlags;
 export using ::ImGuiTableFlags;
@@ -101,7 +95,6 @@ export using ::ImGuiTableColumnFlags_WidthStretch;
 export using ::ImGuiTabBarFlags;
 export using ::ImGuiTabItemFlags;
 export using ::ImGuiComboFlags;
-export using ::ImGuiColorEditFlags;
 export using ::ImGuiHoveredFlags;
 export using ::ImGuiPopupFlags;
 export using ::ImGuiConfigFlags;
@@ -264,22 +257,6 @@ export using ::ImGuiChildFlags_AutoResizeX;
 export using ::ImGuiChildFlags_AutoResizeY;
 export using ::ImGuiChildFlags_NavFlattened;
 
-export using ::ImGuiInputTextFlags_;
-export using ::ImGuiInputTextFlags_None;
-export using ::ImGuiInputTextFlags_EnterReturnsTrue;
-export using ::ImGuiInputTextFlags_Password;
-export using ::ImGuiInputTextFlags_ReadOnly;
-export using ::ImGuiInputTextFlags_CallbackResize;
-export using ::ImGuiInputTextFlags_CallbackHistory;
-export using ::ImGuiInputTextFlags_CallbackAlways;
-export using ::ImGuiInputTextFlags_CallbackCharFilter;
-export using ::ImGuiInputTextFlags_AutoSelectAll;
-export using ::ImGuiInputTextFlags_Multiline; // internal: a raw multi-line input's keyboard (imlui.platform.text_input)
-
-export using ::ImGuiSliderFlags_;
-export using ::ImGuiSliderFlags_None;
-export using ::ImGuiSliderFlags_AlwaysClamp;
-
 export using ::ImGuiTreeNodeFlags_;
 export using ::ImGuiTreeNodeFlags_None;
 export using ::ImGuiTreeNodeFlags_DefaultOpen;
@@ -425,19 +402,6 @@ export using ::ImGuiContextHookType_NewFramePre;
 export using ::ImGuiContextHookType_NewFramePost;
 export using ::ImGuiContextHookType_EndFramePre;
 export using ::ImGuiContextHookType_Shutdown;
-
-export using ::ImGuiColorEditFlags_;
-export using ::ImGuiColorEditFlags_None;
-export using ::ImGuiColorEditFlags_NoAlpha;
-export using ::ImGuiColorEditFlags_NoInputs;
-export using ::ImGuiColorEditFlags_AlphaBar;
-export using ::ImGuiColorEditFlags_NoSidePreview;
-export using ::ImGuiColorEditFlags_NoSmallPreview;
-export using ::ImGuiColorEditFlags_NoLabel;
-export using ::ImGuiColorEditFlags_PickerHueWheel;
-export using ::ImGuiColorEditFlags_PickerHueBar;
-export using ::ImGuiColorEditFlags_DisplayHex;
-export using ::ImGuiColorEditFlags_NoTooltip;
 
 export using ::ImGuiMouseSource_Mouse;
 export using ::ImGuiMouseSource_TouchScreen;
@@ -646,20 +610,6 @@ using ImGui::ProgressBar;
 using ImGui::BeginCombo;
 using ImGui::EndCombo;
 using ImGui::Combo;
-using ImGui::InputText;
-using ImGui::InputTextMultiline;
-using ImGui::InputTextWithHint;
-using ImGui::InputInt;
-using ImGui::InputFloat;
-using ImGui::InputDouble;
-using ImGui::SliderFloat;
-using ImGui::SliderInt;
-using ImGui::DragFloat;
-using ImGui::ColorEdit4;
-using ImGui::ColorEdit3;
-using ImGui::ColorPicker3;
-using ImGui::ColorPicker4;
-using ImGui::InputScalar;
 using ImGui::TreeNode;
 using ImGui::TreeNodeEx;
 using ImGui::TreePop;
@@ -752,7 +702,6 @@ using ImGui::PopItemFlag;
 using ImGui::GetActiveID;
 using ImGui::SetActiveID;
 using ImGui::ClearActiveID;
-using ImGui::GetInputTextState;
 // internal: Back closes the top popup, as ImGui's Escape does (imlui.runtime.back_press)
 using ImGui::ClosePopupToLevel;
 using ImGui::KeepAliveID;

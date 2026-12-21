@@ -273,7 +273,7 @@ void pushInputStyle(const Look& look, bool dis, float margin) {
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, (dis ? c.neutralForegroundDisabled : c.neutralForeground4).vec4());
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, c.neutralForeground1.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, margin});
-    // The box draws its own border: the InputText inside it has none (ImGui's style gives frames the stroke width).
+    // The box draws its own border: the editor inside it has none (ImGui's style gives frames the stroke width).
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     // Disabled, the text is neutralForegroundDisabled as it is: ImGui's disabled alpha (BeginDisabled) would dim it a
     // second time, to 1.2:1 on the field. Undone only where ImGui dimmed (not in an inert scope, an exiting element's,

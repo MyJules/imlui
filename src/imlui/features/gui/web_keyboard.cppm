@@ -2,15 +2,14 @@
 // field: web/imlui.lib.js has an invisible one, focused while a text input is edited. The keyboard edits that field in
 // its own way (it replaces the word being typed, corrects the one before it, moves the caret), so the field holds the
 // same text and selection as the text input being edited, and TextMirror carries each side's changes to the other:
-// imlui's editor's (every text field and TextArea, a SpinBox's number) through imlui.input.text_edit_state, an ImGui
-// InputText's (the ImGuiDemo element's, an app's own) through its state. A keyboard's word being composed is in the
-// page's field like any text (the page reports no composition): it is typed into the input as it changes, not shown as
-// a composition; the input's text the mirror reads leaves a composition out (text_edit::text()). Used by
-// imlui.platform.text_input only; the rest of the module does nothing outside a browser.
+// imlui's editor's (every text field and TextArea, a SpinBox's number) through imlui.input.text_edit_state. An ImGui
+// InputText (the ImGuiDemo element's demo window) isn't mirrored: a phone's keyboard can't edit it in a browser. A
+// keyboard's word being composed is in the page's field like any text (the page reports no composition): it is typed
+// into the input as it changes, not shown as a composition; the input's text the mirror reads leaves a composition out
+// (text_edit::text()). Used by imlui.platform.text_input only; the rest of the module does nothing outside a browser.
 module;
 
 #include "imgui.h"
-#include "imgui_internal.h" // ImGuiInputTextState
 
 #if defined(__EMSCRIPTEN__)
 #include <stdlib.h>
@@ -100,42 +99,22 @@ namespace {
 
 bool continues(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
-/// The text input being edited, when it takes text: imlui's editor (no ImGui state) or ImGui's InputText.
-struct EditedInput {
-    ImGuiID id = 0;
-    ImGuiInputTextState* imgui = nullptr;
-};
-
-std::optional<EditedInput> activeInput() {
+/// imlui's editor being edited, when it takes text: its item.
+std::optional<ImGuiID> activeInput() {
     const ImGuiID id = text_edit::activeId();
-    if (id == 0 || text_edit::readOnly()) return std::nullopt;
-    if (text_edit::text()) return EditedInput{.id = id};
-    ImGuiInputTextState* state = ImGui::GetInputTextState(id);
-    return state ? std::optional{EditedInput{.id = id, .imgui = state}} : std::nullopt;
+    if (id == 0 || text_edit::readOnly() || !text_edit::text()) return std::nullopt;
+    return id;
 }
 
-MirroredText textOf(const EditedInput& input) {
-    if (const ImGuiInputTextState* state = input.imgui) {
-        MirroredText out{.text{state->TextA.Data ? state->TextA.Data : "", static_cast<std::size_t>(state->TextLen)}};
-        if (state->HasSelection())
-            std::tie(out.start, out.end) = std::minmax({state->GetSelectionStart(), state->GetSelectionEnd()});
-        else
-            out.start = out.end = state->GetCursorPos();
-        return out;
-    }
+/// The text and selection of the editor being edited.
+MirroredText editedText() {
     const auto sel = text_edit::selection().value_or(text::EditBuffer::Selection{});
     return {.text{text_edit::text().value_or("")},
             .start = static_cast<int>(sel.begin()),
             .end = static_cast<int>(sel.end())};
 }
 
-void select(const EditedInput& input, int start, int end) {
-    if (ImGuiInputTextState* state = input.imgui) {
-        state->SetSelection(start, end);
-        state->CursorFollow = true;
-        state->CursorAnimReset();
-        return;
-    }
+void select(int start, int end) {
     text_edit::select(static_cast<std::uint32_t>(start), static_cast<std::uint32_t>(end));
 }
 
@@ -190,22 +169,22 @@ TextEdit textEdit(std::string_view from, std::string_view to, std::size_t caret)
 
 std::optional<MirroredText> TextMirror::sync(std::optional<MirroredText> typed) {
     if (typed) m_typed = std::move(typed);
-    const std::optional<EditedInput> input = activeInput();
+    const std::optional<ImGuiID> input = activeInput();
     if (!input) {
         *this = {};
         return std::nullopt;
     }
-    MirroredText now = textOf(*input);
-    if (input->id != m_id) {
+    MirroredText now = editedText();
+    if (*input != m_id) {
         *this = {};
-        m_id = input->id;
+        m_id = *input;
         m_page = now;
         return now;
     }
     if (m_waiting > 0) {
         if (now.text == m_page.text) {
             m_waiting = 0;
-            if (now != m_page) select(*input, m_page.start, m_page.end); // typed in the middle of a word it replaced
+            if (now != m_page) select(m_page.start, m_page.end); // typed in the middle of a word it replaced
             now = m_page;
         } else if (--m_waiting > 0) {
             return std::nullopt;
@@ -215,7 +194,7 @@ std::optional<MirroredText> TextMirror::sync(std::optional<MirroredText> typed) 
         m_page = *std::exchange(m_typed, std::nullopt);
         if (m_page.text != now.text) {
             const TextEdit edit = textEdit(now.text, m_page.text, static_cast<std::size_t>(m_page.end));
-            select(*input, static_cast<int>(edit.start), static_cast<int>(edit.end));
+            select(static_cast<int>(edit.start), static_cast<int>(edit.end));
             ImGuiIO& io = ImGui::GetIO();
             if (!edit.text.empty()) {
                 io.AddInputCharactersUTF8(edit.text.c_str());
@@ -225,7 +204,7 @@ std::optional<MirroredText> TextMirror::sync(std::optional<MirroredText> typed) 
             }
             m_waiting = 4; // ImGui takes a key's release a frame later; a filter may leave the text as it was
         } else if (now != m_page) {
-            select(*input, m_page.start, m_page.end);
+            select(m_page.start, m_page.end);
         }
         return std::nullopt;
     }

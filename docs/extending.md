@@ -231,7 +231,7 @@ never the window's current width (which would keep the window from ever shrinkin
 item that spans the window but needs its own width (a menu row) takes `layout::claimWidth(natural)`: the fill width,
 which grows to the widest claim from the next frame on. For begin/end APIs, `layout::pushBox(box)` and
 `layout::popBox()` do the same as a `BoxScope`; pop before `ImGui::End()`/`EndPopup()`. A box also sets ImGui's item
-width and text wrap position, so **raw ImGui widgets follow it**: `ImGui::SliderFloat` takes the box's width and
+width and text wrap position, so **raw ImGui widgets follow it**: `ImGui::Combo` takes the box's width and
 `ImGui::TextWrapped` wraps at its edge, inside a fixed `Column` too. (Plain `ImGui::Text` wraps there as well while a
 box is pushed; `text::text` without `wrap` stays on one line.)
 

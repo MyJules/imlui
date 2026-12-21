@@ -8,6 +8,7 @@ import std;
 import imgui;
 import imlui.platform.sdl_window;
 import imlui.test.window_events;
+import imlui.widgets.text_editor;
 
 using imlui::platform::GraphicsApi;
 using Window = imlui::platform::SdlWindow;
@@ -32,8 +33,7 @@ protected:
         if (field) {
             ImGui::Begin("window");
             if (ImGui::GetActiveID() == 0) ImGui::SetKeyboardFocusHere();
-            static std::array<char, 32> text{};
-            ImGui::InputText("field", text.data(), text.size());
+            imlui::widgets::textEditor("field", m_text, 0.0f);
             ImGui::End();
         }
         m_window.endFrame(0.0f, 0.0f, 0.0f);
@@ -47,6 +47,7 @@ protected:
     }
 
     Window m_window;
+    std::string m_text; ///< the field's
 };
 
 } // namespace

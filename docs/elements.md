@@ -1064,6 +1064,12 @@ Dear ImGui's demo window, for debugging. Non-visual. Only in builds with `IMLUI_
 builds ([options](getting-started.md#1-adding-imlui-to-your-project)); in a build you ship (`IMLUI_DEV_PATHS=OFF`)
 the element is still there but draws nothing.
 
+Its text inputs are ImGui's own `InputText`, the only ones left in imlui: they take a hardware keyboard (and SDL's
+text input) on the desktop, but none of what imlui's text editor gets from imlui: no on-screen keyboard type (a
+multi-line or password input asks for plain text), no mirror in a phone's browser (its keyboard can't edit them), no
+scrolling into view above an on-screen keyboard, and no input method composition shown in the field (the system draws
+none either: the composed text arrives when it is committed).
+
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `open` | bool | `true` | **two-way.** Closing the window writes `false`. |

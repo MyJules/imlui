@@ -1,10 +1,10 @@
 // What the rest of imlui may ask about the text input being edited, in place of ImGui::GetInputTextState: whether an
 // item is one, its kind, its text and selection, and setting them (the web keyboard's mirror).
 //
-// Two kinds of text input exist: imlui's own editor (imlui.widgets.text_editor: every text field and TextArea, a
-// SpinBox's number, the time picker's boxes) registers the field it edits here (attach() / detach()), and ImGui's
-// InputText (the ImGuiDemo element's, an app's own) keeps its state in ImGui. editing(), activeId(), readOnly(),
-// multiline() and password() answer for both; text(), selection(), select() and setText() for imlui's editor only.
+// imlui's own editor (imlui.widgets.text_editor: every text field and TextArea, a SpinBox's number, the time picker's
+// boxes) registers the field it edits here (attach() / detach()). ImGui's InputText (the ImGuiDemo element's demo
+// window) isn't one: it gets SDL's text input from ImGui's IME data and the keys as any ImGui item does, but nothing
+// here answers for it (no keyboard type, web mirror, keyboard reveal or inline composition).
 //
 // An input method's composition (the text a Japanese, Chinese or Korean IME, or a dead key, composes before it commits
 // it) passes through here too: the platform reports it (setComposition(), endComposition(): imlui.platform.text_input,
@@ -34,8 +34,8 @@ void attach(const Editor& editor);
 /// The editor of `id` is gone.
 void detach(ImGuiID id);
 
-/// Whether `id` is a text input being edited (or the last one, kept for a few frames after it was): imlui's editor's
-/// field, or ImGui's InputText's (ImGui::GetInputTextState). Ask with the active item's ID for "being edited now".
+/// Whether `id` is imlui's editor's field being edited (or the last one, kept for a few frames after it was). Ask with
+/// the active item's ID for "being edited now".
 [[nodiscard]] bool editing(ImGuiID id);
 /// The active item when it is a text input (editing() of it); 0 when none is.
 [[nodiscard]] ImGuiID activeId();
@@ -44,17 +44,16 @@ void detach(ImGuiID id);
 [[nodiscard]] bool readOnly();
 [[nodiscard]] bool multiline();
 [[nodiscard]] bool password();
-/// The text of imlui's editor being edited, as it is now (a composition left out); nullopt when the text input being
-/// edited isn't imlui's.
+/// The text of imlui's editor being edited, as it is now (a composition left out); nullopt when none is.
 [[nodiscard]] std::optional<std::string_view> text();
 /// Its selection (bytes of text()); the caret alone when nothing is selected.
 [[nodiscard]] std::optional<text::EditBuffer::Selection> selection();
 /// Selects [anchor, caret) (bytes, snapped to clusters) in imlui's editor being edited; the view follows the caret on
-/// its next frame. False when the text input being edited isn't imlui's.
+/// its next frame. False when none is being edited.
 bool select(std::uint32_t anchor, std::uint32_t caret);
 /// Sets the text of imlui's editor being edited and selects [anchor, caret) in it (bytes, snapped to clusters). The
-/// field reports the text as an edit on its next frame. Clears the undo history (EditBuffer::setText). False when the
-/// text input being edited isn't imlui's.
+/// field reports the text as an edit on its next frame. Clears the undo history (EditBuffer::setText). False when none
+/// is being edited.
 bool setText(std::string_view text, std::uint32_t anchor, std::uint32_t caret);
 
 /// What an input method composes: its text, the caret in it and the part it converts (bytes of `text`; targetBegin ==
@@ -116,12 +115,6 @@ text::EditBuffer* editedBuffer() {
     return id != 0 && editorAttached.id == id && editorAttachedIn == contextKey() ? editorAttached.buffer : nullptr;
 }
 
-/// ImGui's InputText state of the active item, null when it isn't one.
-const ImGuiInputTextState* editedImGuiInput() {
-    if (!ImGui::GetCurrentContext()) return nullptr;
-    return ImGui::GetInputTextState(ImGui::GetActiveID());
-}
-
 } // namespace
 
 void attach(const Editor& editor) {
@@ -137,8 +130,7 @@ void detach(ImGuiID id) {
 
 bool editing(ImGuiID id) {
     if (id == 0 || !ImGui::GetCurrentContext()) return false;
-    if (editorAttached.id == id && editorAttachedIn == contextKey()) return true;
-    return ImGui::GetInputTextState(id) != nullptr;
+    return editorAttached.id == id && editorAttachedIn == contextKey();
 }
 
 ImGuiID activeId() {
@@ -148,21 +140,15 @@ ImGuiID activeId() {
 }
 
 bool readOnly() {
-    if (const text::EditBuffer* b = editedBuffer()) return b->options().readOnly;
-    const ImGuiInputTextState* s = editedImGuiInput();
-    return s && (s->Flags & ImGuiInputTextFlags_ReadOnly) != 0;
+    const text::EditBuffer* b = editedBuffer();
+    return b && b->options().readOnly;
 }
 
-bool multiline() {
-    if (editedBuffer()) return editorAttached.multiline;
-    const ImGuiInputTextState* s = editedImGuiInput();
-    return s && (s->Flags & ImGuiInputTextFlags_Multiline) != 0;
-}
+bool multiline() { return editedBuffer() && editorAttached.multiline; }
 
 bool password() {
-    if (const text::EditBuffer* b = editedBuffer()) return b->options().password;
-    const ImGuiInputTextState* s = editedImGuiInput();
-    return s && (s->Flags & ImGuiInputTextFlags_Password) != 0;
+    const text::EditBuffer* b = editedBuffer();
+    return b && b->options().password;
 }
 
 std::optional<std::string_view> text() {
