@@ -635,6 +635,11 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         ImGui::SetFocusID(id, window);
         ImGui::FocusWindow(window);
         if (byNav) ImGui::SetNavCursorVisibleAfterMove();
+        // An Enter held since before (the one that ended the last field, or brought the focus here) doesn't repeat into
+        // this editing, as line breaks or as an accept: it counts again once it was let go.
+        for (const ImGuiKey key : {ImGuiKey_Enter, ImGuiKey_KeypadEnter})
+            if (ImGui::IsKeyDown(key))
+                ImGui::SetKeyOwner(key, ImGui::GetID("##heldBefore"), ImGuiInputFlags_LockUntilRelease);
     }
     if (g.ActiveId == id && st == nullptr) ImGui::ClearActiveID(); // made active by something else: nothing to edit
 

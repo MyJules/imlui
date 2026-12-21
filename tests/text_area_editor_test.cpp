@@ -159,6 +159,24 @@ TEST_F(TextAreaEditorTest, EnterTypesALineBreakAndCtrlEnterEnds) {
     EXPECT_EQ(m_value, "ab\nc\n\nd");
 }
 
+// An Enter held since before the field was active (the one that ended another field, held on) types nothing until it
+// is let go: a second of ImGui's key repeat made line breaks.
+TEST_F(TextAreaEditorTest, AnEnterHeldFromBeforeDoesntRepeatIntoIt) {
+    m_value = "ab";
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frames();
+    activate();
+    frames(60); // past ImGui's repeat delay, at its rate
+    EXPECT_EQ(m_value, "ab");
+    EXPECT_TRUE(active());
+    io.AddKeyEvent(ImGuiKey_Enter, false);
+    frames();
+    press({ImGuiKey_End});
+    press({ImGuiKey_Enter});
+    EXPECT_EQ(m_value, "ab\n");
+}
+
 TEST_F(TextAreaEditorTest, UpAndDownKeepTheirXOverShortLines) {
     m_value = "abcdefgh\nab\nabcdefgh";
     activate();

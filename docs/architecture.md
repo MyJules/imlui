@@ -295,7 +295,11 @@ then only has to bring the field into its windows' visible part.
   it each frame (`syncTextInput()`, from `Window::beginFrame`): SDL's properties updated and, on Android, the
   input restarted with the new type (`androidRestartInputCommand`), the keyboard staying up. A keyboard shown again
   after the keyboard's own hide key comes with the new field's type: `ImluiTextEdit`, which keeps the focus then,
-  restarts the input when SDL gives it another type.
+  restarts the input when SDL gives it another type. A key held since before a field was edited doesn't repeat into
+  it: `ImluiTextEdit` drops the system's repeats of a key it didn't see go down (`dispatchKeyEventPreIme`), and the
+  text editor locks an Enter already down when the field activates until its release
+  (`ImGuiInputFlags_LockUntilRelease`), on every platform. Neither SDL's surface nor `ImluiTextEdit` shows Android's
+  focus highlight, which covered the whole app once a hardware key ended a field (SDL focuses its surface then).
 - **Next**: a single-line field accepted with `ImeAction::Next` (Enter: Android's action key sends it) calls
   `keyboard::focusNext()`; the next text input submitted on that frame (not read-only, disabled or inert) calls
   `ImGui::SetKeyboardFocusHere()`, and while the focus is on its way (`hopping()`, a few frames at most) the stop the

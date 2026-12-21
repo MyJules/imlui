@@ -232,6 +232,7 @@ public class ImluiActivity extends SDLActivity {
         public Surface(Context context) {
             super(context);
             followKeyboard();
+            noFocusHighlight(this);
         }
 
         /**
@@ -429,6 +430,17 @@ public class ImluiActivity extends SDLActivity {
         mLayout.addView(edit, new RelativeLayout.LayoutParams(0, 0));
         mTextEdit = edit;
         return edit;
+    }
+
+    /**
+     * Turns off the translucent box Android draws over a focused view while the window is out of touch mode (after a
+     * hardware key). SDL gives its surface the focus back when it hides the keyboard, so a field ended with a keyboard's
+     * Enter left the whole app covered by it until the next touch. imlui draws its own focus.
+     */
+    public static void noFocusHighlight(View view) {
+        if (Build.VERSION.SDK_INT >= 26 /* Android 8.0 (O) */) {
+            view.setDefaultFocusHighlightEnabled(false);
+        }
     }
 
     /** Tells the C++ side the IME's inset over the window's bottom edge, when it changed (Android 11 and later). */
