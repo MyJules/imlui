@@ -171,6 +171,32 @@ TEST(TerminalTextField, FocusedTellsWhichFieldHasTheFocus) {
     EXPECT_NO_THROW(app.run("assert(not a.focused and b.focused, 'b')"));
 }
 
+// Tab goes from a field to the fields in a scroll view and on past them, the view no stop between them (it was: Tab
+// stopped on the view, Enter went into it and Tab then stayed there). A view without a control is still a stop.
+TEST(TerminalScrollView, TabGoesStraightToTheFieldsInIt) {
+    terminal::App app = appOf("scroll_tab", R"(Column { spacing = 0,
+        TextField { id = "a", width = 96, text = "", focused = false },
+        ScrollView { id = "view", height = 32, contentY = 0, spacing = 0,
+            TextField { id = "b", width = 96, text = "", focused = false },
+            TextField { id = "c", width = 96, text = "", focused = false },
+            TextField { id = "d", width = 96, text = "", focused = false } },
+        ScrollView { height = 16, Text "no\ncontrol\nhere" },
+        TextField { id = "e", width = 96, text = "", focused = false } })");
+    static_cast<void>(shownBy(app));
+    for (const std::string_view field : {"a", "b", "c", "d"}) {
+        terminal::play(app, "Tab");
+        static_cast<void>(shownBy(app));
+        EXPECT_NO_THROW(app.run(std::format("assert({}.focused, '{}')", field, field))) << shownBy(app);
+    }
+    EXPECT_NO_THROW(app.run("assert(view.contentY > 0, 'd was brought into view')")) << shownBy(app);
+    terminal::play(app, "Tab"); // the view without a control
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(not d.focused and not e.focused, 'the second view')")) << shownBy(app);
+    terminal::play(app, "Tab");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(e.focused, 'e')")) << shownBy(app);
+}
+
 // A click on a row takes the focus from the field above it; the field's onFocusedChanged hides the field's row and
 // shows a title instead (imlui-git's search). The press still goes to the row that was under the pointer.
 TEST(TerminalTextField, AFocusHandlerMovesNothingUnderAPress) {

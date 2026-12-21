@@ -111,6 +111,8 @@ protected:
     /// A position set from a script (contentY, scrollTo...) drops a positionViewAtIndex() that hasn't landed: the
     /// last request wins.
     void scrollRequested() override;
+    /// One Tab stop, which Enter goes into (the arrows then go through the items).
+    [[nodiscard]] bool tabsThroughContent() const override { return false; }
 
 private:
     /// renderContent() without a delegate: the own children, stacked by ScrollView, with followBottom and positions.

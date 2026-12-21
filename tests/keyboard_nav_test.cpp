@@ -234,3 +234,50 @@ TEST_P(KeyboardNavTest, TabAfterAReload) {
 
 INSTANTIATE_TEST_SUITE_P(Skins, KeyboardNavTest, ::testing::Values("material", "fluent"),
                          [](const ::testing::TestParamInfo<const char*>& info) { return std::string{info.param}; });
+
+// Tab goes through the controls of a scrolling view as through the page's, and on past them; the view scrolls to the
+// one with the focus. The view itself is no stop on the way (it was: Enter went into it, and Tab then stayed there).
+TEST_P(KeyboardNavTest, TabGoesThroughAViewsControlsAndOnPastThem) {
+    run(buttons);
+    run(R"(
+        root = Column {
+            hit "a",
+            ScrollView { id = "view", height = 80, contentY = 0, Column { hit "b", Spacer { height = 100 }, hit "c" } },
+            hit "d",
+        })");
+    m_h.renderFrames("root", 2);
+    for (const std::string_view name : {"a", "b", "c", "d"}) {
+        press("Tab");
+        expectFocus(name);
+    }
+    check("assert(ui.ids.view.contentY > 0, ui.ids.view.contentY)"); // c was brought into view
+    shiftTab();
+    expectFocus("c");
+    shiftTab();
+    expectFocus("b");
+    check("assert(ui.ids.view.contentY == 0, ui.ids.view.contentY)");
+}
+
+// A view with no control in it is a Tab stop, so the keyboard can scroll it: Enter goes into it, then the arrows and
+// Page Down scroll it. Tab goes on past it.
+TEST_P(KeyboardNavTest, AViewWithoutControlsIsATabStopTheKeysScroll) {
+    run(buttons);
+    run(R"(
+        local lines = {}
+        for i = 1, 40 do lines[i] = "line " .. i end
+        root = Column {
+            hit "a",
+            ScrollView { id = "view", height = 80, contentY = 0, Text { table.concat(lines, "\n") } },
+            hit "b",
+        })");
+    m_h.renderFrames("root", 2);
+    press("Tab");
+    expectFocus("a");
+    press("Tab");
+    expectFocus(""); // the view
+    press("Down");
+    press("PageDown");
+    check("assert(ui.ids.view.contentY > 0, ui.ids.view.contentY)");
+    press("Tab");
+    expectFocus("b");
+}

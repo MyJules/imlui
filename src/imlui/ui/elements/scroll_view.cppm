@@ -164,6 +164,9 @@ protected:
     /// A script set the position (contentX/Y, scrollTo...): a subclass drops its own pending scroll (a ListView's
     /// positionViewAtIndex), so the last request wins.
     virtual void scrollRequested() {}
+    /// Whether Tab goes straight to the controls in the view (once it has any), the view no stop of its own. A ListView
+    /// is one stop, which Enter goes into: Tab doesn't walk through each of its items.
+    [[nodiscard]] virtual bool tabsThroughContent() const { return true; }
     /// Drops a position a script set that hasn't been applied yet (the subclass's own request came after it).
     void dropScrollRequest();
 
@@ -407,6 +410,13 @@ void ScrollView::render(Frame& frame) {
     const std::optional<LaidOutWidth> before = track ? laidOutWidth(m_childWindow) : std::nullopt;
     const bool fitted = m_scrollable && before && before->content <= before->room;
     if (fitted) wf &= ~ImGuiWindowFlags_HorizontalScrollbar;
+    // A view with controls in it (last frame) isn't a stop of its own: Tab and the arrows go straight to its controls,
+    // and on past them, and ImGui scrolls the view to the one with the focus. One without is a stop, which Enter goes
+    // into, so the keys scroll it (ImGui's child window navigation; a view without a control can be scrolled no
+    // other way by the keyboard).
+    if (const ImGuiWindow* last = m_childWindow != 0 ? ImGui::FindWindowByID(m_childWindow) : nullptr;
+        last && last->DC.NavLayersActiveMask != 0 && tabsThroughContent())
+        cf |= ImGuiChildFlags_NavFlattened;
     if (m_restoreContent.x > 0.0f || m_restoreContent.y > 0.0f) {
         // A view restoreUiState() gave a scroll: its new window starts with the content size its predecessor had,
         // so the scroll isn't clamped to nothing on its first frame (once: ImGui measures it from then on).

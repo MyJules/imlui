@@ -1276,6 +1276,12 @@ goes on to the view around it, once ImGui lets go of the row (a moment after the
 wheel already scrolling the page keeps scrolling the page as the row slides under the mouse. Ctrl + wheel still zooms,
 and a touch screen still drags.
 
+**Keyboard.** Tab and the arrows go straight to the controls in a ScrollView and on past them, as if they were the
+page's; the view scrolls to the one with the focus. A view with no control in it that scrolls is a stop of its own:
+Enter goes into it, the arrows and Page Up / Down then scroll it, and Tab goes on past it. A
+[`ListView`](#listview) is always one stop, which Enter goes into, so Tab doesn't go through each of its items. The
+same in a window and in a terminal.
+
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
 another parent, for example after a [`Responsive`](lua-api.md#responsive--compact-medium-expanded-large-extralarge-)
 or size-class layout switch), its ImGui window is a new one; the element then restores the last horizontal and
