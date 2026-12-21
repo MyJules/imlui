@@ -1022,6 +1022,7 @@ void Engine::shutdown() {
     m_requestedRenderer = platform::GraphicsApi::Auto;
     m_requestedTitleBar = true;
     clearFontLibrary();
+    clearIcons(); // their fonts went with the atlas, and the resources may go with the config
     // The background pool: tokens stopped, queued tasks dropped, workers joined (or detached after a second). After
     // the window went, so a slow task doesn't keep it on screen; after the state closed, so the elements' own tasks
     // were already stopped by their deaths. What they posted meanwhile is dropped (their objects are dead or unused).

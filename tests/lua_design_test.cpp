@@ -28,6 +28,7 @@ import imlui.theme.theme;
 import imlui.theme.theme_for;
 import imlui.theme.typography;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
 import imlui.test.memory_mount;
 
 using namespace imlui;
@@ -90,6 +91,7 @@ protected:
         return std::ranges::any_of(errors, [&](const std::string& e) { return e.starts_with(prefix); });
     }
 
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 

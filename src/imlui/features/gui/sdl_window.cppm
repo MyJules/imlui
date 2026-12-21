@@ -656,6 +656,7 @@ void SdlWindow::destroy() {
             wakePending = false;
         }
         setOsServices({});
+        stopFollowingDrops(); // a drop target wanted or unwanted later (a script's next state) leaves SDL alone
         SDL_Quit();
         m_sdlInitialized = false;
     }

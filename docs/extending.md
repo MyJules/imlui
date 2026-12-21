@@ -2261,7 +2261,9 @@ theme { design = "square" }
   from the next frame, never in the middle of one: replacing the active design's skin makes it again from the new
   factory, while registering another name leaves the active instance alone. Registering a skin under the name of a
   design a script registered (`registerDesign`) takes the name: the Lua design goes, and a reload doesn't clear the
-  skin's. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
+  skin's. `unregisterSkin(name)` removes one (a plugin unloading its skin): a theme naming it draws the default
+  design from the next frame; the design registered under the name stays (`unregisterDesign`), and a skin a Lua
+  design still draws with stays (it returns false). `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
   built in C++ with an unknown `design` draws the default design, the first skin the build chose (and logs a
   warning).
 - **Use the drawing helpers.** `draw::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `widgets::scheme()`,
@@ -3165,7 +3167,7 @@ skeleton.
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
 | `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `RenderHost::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |
-| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`, `skinOf`, `designNames`, `registerSkinAlias` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`), `themeFor` (`imlui.theme.theme_for`) ([Registering a design](#registering-a-design)) |
+| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `unregisterSkin`, `hasSkin`, `skinNames`, `skinOf`, `designNames`, `registerSkinAlias` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`), `themeFor` (`imlui.theme.theme_for`) ([Registering a design](#registering-a-design)) |
 
 `Engine` forwards `registerType<T>(name)` and both `registerSingleton(name, obj)` overloads to its registry, which
 `types()` returns. All of these come with `import imlui;`.

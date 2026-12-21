@@ -20,6 +20,7 @@ import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.material;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
 import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
@@ -69,6 +70,7 @@ protected:
         return vertices;
     }
 
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 

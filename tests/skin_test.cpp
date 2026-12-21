@@ -21,6 +21,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
 import imlui.skin.material;
 
 using namespace imlui;
@@ -144,6 +145,7 @@ protected:
         ASSERT_TRUE(applyPendingTheme());
     }
 
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 
@@ -279,6 +281,32 @@ TEST_F(SkinTest, ARegistrationTakesEffectFromTheNextFrame) {
     m_h.renderFrames("root", 1);
     EXPECT_NE(&skin(), before);
     EXPECT_EQ(skin().name(), "test");
+}
+
+// unregisterSkin() removes a skin, never while a design alias draws with it; a theme naming it then draws with the
+// default design's skin from the next frame. Its design stays until unregisterDesign().
+TEST_F(SkinTest, AnUnregisteredSkinIsGone) {
+    registerSkin("gone", Design{designFor("material")}, [] { return std::make_unique<TestSkin>(); });
+    ASSERT_TRUE(registerSkinAlias("goneAlias", "gone"));
+    applyTheme(R"(theme { design = "gone" })");
+    EXPECT_EQ(skin().name(), "test");
+
+    EXPECT_FALSE(unregisterSkin("gone")); // "goneAlias" draws with it
+    EXPECT_TRUE(hasSkin("gone"));
+    EXPECT_TRUE(removeSkinAlias("goneAlias"));
+    EXPECT_TRUE(unregisterSkin("gone"));
+    EXPECT_FALSE(unregisterSkin("gone"));
+    EXPECT_FALSE(unregisterSkin("nothing"));
+    EXPECT_FALSE(hasSkin("gone"));
+    EXPECT_FALSE(skinOf("gone"));
+    EXPECT_FALSE(std::ranges::contains(skinNames(), std::string{"gone"}));
+    EXPECT_FALSE(std::ranges::contains(designNames(), std::string{"gone"}, &DesignName::name));
+    EXPECT_TRUE(hasDesign("gone"));
+    EXPECT_EQ(skin().name(), "test"); // still this frame
+    run(R"(root = Column {})");
+    m_h.renderFrames("root", 1);
+    EXPECT_EQ(skin().name(), "material"); // the default design's
+    EXPECT_TRUE(unregisterDesign("gone"));
 }
 
 // The controls inside a Material composite go through the skin: a skin that overrides iconButton, menuItem and

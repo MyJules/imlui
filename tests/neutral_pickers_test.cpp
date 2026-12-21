@@ -19,6 +19,7 @@ import imlui.skin;
 import imlui.testing.headless_frame;
 import imlui.testing.rasterizer;
 import imlui.testing.snapshots;
+import imlui.test.scoped_skins;
 import imlui.theme.theme;
 import example.plain_skin;
 
@@ -120,6 +121,7 @@ protected:
         .testFile = "neutral_pickers_test",
         .testName = std::string{::testing::UnitTest::GetInstance()->current_test_info()->name()},
     });
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     imlui::testing::HeadlessFrame m_h{imlui::testing::HeadlessFrame::Options{
         .width = width,
         .height = height,

@@ -112,9 +112,10 @@ set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*")
 set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
 # The tests of a window's icon (window_icon_test.cpp, Windows only), of its renderer starting again
 # (window_recovery_test.cpp), of its vsync pauses (window_vsync_test.cpp) and of SDL_GPU's texture uploads
-# (gpu_texture_uploads_test.cpp) open a window or a GPU device: label `gl`, as the smoke tests below.
-set(window_suite
-    "WindowIconTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*:GpuTextureUploadsWindowTest.*")
+# (gpu_texture_uploads_test.cpp) and what SDL is told of drops once a window is gone (drop_events_test.cpp) open a
+# window or a GPU device: label `gl`, as the smoke tests below.
+set(window_suite "WindowIconTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*")
+string(APPEND window_suite ":GpuTextureUploadsWindowTest.*:DropEventsWindowTest.*")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
     TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
