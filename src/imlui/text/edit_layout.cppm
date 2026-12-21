@@ -1,0 +1,517 @@
+// EditLayout: where an editor's text is: its visual lines, the caret, what a point hits and the selection's rectangles,
+// for plain text in one font and size that changes on every keystroke and may be long (a TextArea with a megabyte of
+// log). No ImGui item and no drawing: the widget draws the lines visibleLines() names.
+//
+// Paragraphs and lines. The text is cut at its '\n's into paragraphs; a paragraph index (the byte offset of each one's
+// start) is rebuilt when the caller's revision number changes, a memchr walk over the text. A paragraph is one visual
+// line, or with a wrap width several: it wraps between words by ImGui's rules (ImFont::CalcWordWrapPosition), as
+// text::textLines() wraps it, the blanks a line wrapped at hanging past its end (they are on the line, not shown). A
+// word longer than the width is cut at a cluster boundary (text::clusterStart), at least one cluster a line.
+//
+// What it costs. Without wrapping, a paragraph is exactly one line, so the line count and the total height need no
+// paragraph measured; a paragraph is laid out (its lines and their widths) only when a query asks about it, and kept in
+// a cache of at most `cachedParagraphs` paragraphs (the least recently used dropped). With a wrap width, the line count
+// needs every paragraph's: they are all counted when the text, the font, the size or the width changes (a walk over the
+// whole text, as long as ImGui's measuring of it), and only the counts are kept, the lines of the cached paragraphs.
+// size()'s width is the widest line laid out since that change, so without wrapping it grows as lines come into view.
+//
+// Measuring. One place answers how a line measures (the private EditMeasure): the x of an offset on a line, the offset
+// closest to an x, and where a line wraps. It uses ImGui's metrics, one glyph per character, and puts positions only at
+// cluster boundaries; a shaped line (text::Shaper) can later answer the same three questions.
+//
+// Offsets are bytes of the text, which must be valid UTF-8 with '\n' line breaks and no '\r', under 4 GiB. Positions
+// are whole pixels down and fractions across, from the layout's top left: line n's top is n line advances down, its
+// text a font size high. Password mode: every cluster measures as one bullet, the offsets staying those of the real
+// text, and the text never wraps (as ImGui's InputText: no word wrap with a password). Main thread only, like ImGui.
+export module imlui.text.edit_layout;
+
+import std;
+
+import imgui;
+import imlui.text.shaping;
+import imlui.text.text_layout;
+
+export namespace imlui::text {
+
+class EditLayout {
+public:
+    /// Which line an offset at a soft wrap is on: it ends one visual line and starts the next. Upstream: the end of the
+    /// line before (End on it); Downstream: the start of the next. Anywhere else both mean the one line it is on.
+    enum class Affinity : std::uint8_t { Downstream, Upstream };
+    /// A caret position: an offset at a cluster boundary, and the side of a soft wrap it is on.
+    struct Position {
+        std::uint32_t offset = 0;
+        Affinity affinity = Affinity::Downstream;
+        bool operator==(const Position&) const = default;
+    };
+    /// How the text measures. Lines are laid out again when the font, the size, the wrap width or the bullet change.
+    struct Style {
+        ImFont* font = nullptr;
+        float size = 0.0f;        ///< the font's size in pixels
+        float lineAdvance = 0.0f; ///< from a line's top to the next's, pixels (whole)
+        float wrapWidth = 0.0f;   ///< pixels; 0: lines break at '\n' only
+        unsigned int bullet = 0;  ///< password mode: the code point every cluster shows as; 0: the text itself
+    };
+    /// A visual line.
+    struct LineRange {
+        std::uint32_t begin = 0, end = 0; ///< what it shows: without the blanks it wrapped at and the line break
+        std::uint32_t next = 0;           ///< where the next line begins (past the '\n'; the text's size for the last)
+        float y = 0.0f;                   ///< its top
+        float width = 0.0f;               ///< of what it shows
+    };
+    struct Caret {
+        float x = 0.0f, y = 0.0f; ///< its top
+        float height = 0.0f;      ///< the font size
+    };
+    struct Rect {
+        ImVec2 min{}, max{};
+    };
+    /// Lines [first, last).
+    struct Lines {
+        std::size_t first = 0, last = 0;
+    };
+
+    /// How many paragraphs keep their lines at most.
+    static constexpr std::size_t cachedParagraphs = 512;
+
+    /// Takes the text to lay out, which must stay valid and unchanged until the next update(). `revision` is the
+    /// caller's: a different one says the text changed (the same one with other bytes is a caller's error). Cheap when
+    /// nothing changed: call it every frame.
+    void update(std::string_view text, std::uint64_t revision, const Style& style);
+
+    /// The widest line laid out since the text, the font, the size or the wrap width changed, by the total height.
+    [[nodiscard]] ImVec2 size() const;
+    /// At least one: an empty text, or one ending with '\n', has an empty last line.
+    [[nodiscard]] std::size_t lineCount() const;
+    /// The visual line `at` is on (an offset past the text: the last).
+    [[nodiscard]] std::size_t lineOf(Position at) const;
+    [[nodiscard]] LineRange lineRange(std::size_t line) const;
+    /// What `line` shows: the text's bytes, or in password mode its bullets (written into `scratch`).
+    [[nodiscard]] std::string_view lineText(std::size_t line, std::string& scratch) const;
+    [[nodiscard]] Caret caretPos(Position at) const;
+    /// The cluster boundary closest to (x, y): on the line under y (the first above it, the last below it), Upstream
+    /// at the end of a line that wraps.
+    [[nodiscard]] Position offsetAt(float x, float y) const;
+    /// Up and Down: the position closest to `desiredX` on the line above / below; from the first line up, the text's
+    /// start; from the last line down, its end.
+    [[nodiscard]] Position offsetAbove(Position at, float desiredX) const;
+    [[nodiscard]] Position offsetBelow(Position at, float desiredX) const;
+    /// Page Up / Page Down: as many lines as fit in `height` (at least one) up (negative) or down, stopping at the
+    /// first / last line, and from there at the text's start / end.
+    [[nodiscard]] Position offsetPaged(Position at, float desiredX, float height) const;
+    /// Home and End on the visual line: its start; its end (Upstream where it wraps, the paragraph's end otherwise).
+    [[nodiscard]] Position lineStart(Position at) const;
+    [[nodiscard]] Position lineEnd(Position at) const;
+    /// Appends to `out` a rectangle a line advance high for each visual line holding a part of [from, to) and in the
+    /// band [yTop, yBottom); a selected line break adds half a space's width, as ImGui's InputText shows it.
+    void selectionRects(std::uint32_t from, std::uint32_t to, float yTop, float yBottom, std::vector<Rect>& out) const;
+    /// The lines in the band [yTop, yBottom): those to draw (lineRange() and lineText() each).
+    [[nodiscard]] Lines visibleLines(float yTop, float yBottom) const;
+
+    [[nodiscard]] std::size_t paragraphCount() const { return m_starts.size(); }
+    /// How many times a paragraph was measured (laid out, or its lines counted) since this layout was made: the work it
+    /// did, for tests and diagnostics.
+    [[nodiscard]] std::size_t paragraphsMeasured() const { return m_measured; }
+
+private:
+    struct Line {
+        std::uint32_t begin = 0, end = 0, next = 0;
+        float width = 0.0f;
+    };
+    struct Paragraph {
+        std::vector<Line> lines;
+        std::uint64_t used = 0;
+    };
+    /// A visual line and what holds it.
+    struct LineRef {
+        std::size_t line = 0, paragraph = 0;
+        const Line* at = nullptr;
+        bool last = false;          ///< the paragraph's last line
+        std::uint32_t caretEnd = 0; ///< the farthest caret offset on it: `next` where it wraps, the paragraph's end
+    };
+
+    [[nodiscard]] bool wraps() const;
+    [[nodiscard]] std::uint32_t paragraphStart(std::size_t paragraph) const { return m_starts[paragraph]; }
+    [[nodiscard]] std::uint32_t paragraphEnd(std::size_t paragraph) const;
+    [[nodiscard]] std::size_t paragraphOf(std::uint32_t offset) const;
+    [[nodiscard]] std::size_t paragraphOfLine(std::size_t line) const;
+    [[nodiscard]] std::size_t firstLine(std::size_t paragraph) const;
+    /// The paragraph's lines, laid out now or from the cache.
+    [[nodiscard]] const Paragraph& paragraph(std::size_t paragraph) const;
+    /// Lays out a paragraph: its line count, and its lines into `out` when given.
+    std::size_t layOut(std::size_t paragraph, std::vector<Line>* out) const;
+    [[nodiscard]] LineRef lineRef(std::size_t line) const;
+    [[nodiscard]] float top(std::size_t line) const;
+    [[nodiscard]] float advance() const;
+    /// The x of `offset` on the line.
+    [[nodiscard]] float xOf(const LineRef& line, std::uint32_t offset) const;
+    /// The position on `line` closest to x.
+    [[nodiscard]] Position onLine(std::size_t line, float x) const;
+    [[nodiscard]] Position moveLines(Position at, float desiredX, std::ptrdiff_t lines) const;
+
+    std::string_view m_text;
+    std::uint64_t m_revision = 0;
+    bool m_built = false;
+    Style m_style{};
+    std::vector<std::uint32_t> m_starts{0}; ///< each paragraph's first byte
+    std::vector<std::uint32_t> m_lines;     ///< with wrapping: each paragraph's first line, then the line count
+    mutable std::unordered_map<std::uint32_t, Paragraph> m_cache;
+    mutable std::uint64_t m_tick = 0;
+    mutable float m_widest = 0.0f;
+    mutable std::size_t m_measured = 0;
+};
+
+} // namespace imlui::text
+
+module :private;
+
+namespace imlui::text {
+
+namespace {
+
+/// The seam between the layout and how a line of a paragraph measures: offsets are the paragraph's. This one uses
+/// ImGui's metrics (one glyph per character, walkText) and puts positions only at cluster boundaries.
+class EditMeasure {
+public:
+    EditMeasure(const EditLayout::Style& style, std::string_view paragraph)
+        : m_style{style}, m_paragraph{paragraph}, m_shaped{shaper() != nullptr} {
+        if (style.bullet != 0) {
+            ImFontBaked* baked = style.font->GetFontBaked(style.size);
+            m_bulletAdvance = baked->GetCharAdvance(static_cast<ImWchar>(style.bullet)) * style.size / baked->Size;
+        }
+    }
+
+    /// The x of `offset` (a cluster boundary) on the line starting at `begin`.
+    [[nodiscard]] float xOf(std::uint32_t begin, std::uint32_t offset) const {
+        float x = 0.0f;
+        clusters(begin, offset, [&](std::uint32_t, std::uint32_t, float w) {
+            x += w;
+            return true;
+        });
+        return x;
+    }
+
+    /// The cluster boundary in [begin, end] closest to x.
+    [[nodiscard]] std::uint32_t offsetAt(std::uint32_t begin, std::uint32_t end, float x) const {
+        std::uint32_t found = end;
+        float at = 0.0f;
+        clusters(begin, end, [&](std::uint32_t offset, std::uint32_t, float w) {
+            if (x < at + w * 0.5f) {
+                found = offset;
+                return false;
+            }
+            at += w;
+            return true;
+        });
+        return found;
+    }
+
+    /// Where the line from `begin` ends wrapped `width` wide, before the blanks it wraps at: the paragraph's end when
+    /// the rest fits, else a cluster boundary at least one cluster on.
+    [[nodiscard]] std::uint32_t wrapEnd(std::uint32_t begin, float width) const {
+        const auto size = static_cast<std::uint32_t>(m_paragraph.size());
+        const char* p = m_paragraph.data();
+        auto end = static_cast<std::uint32_t>(
+            m_style.font->CalcWordWrapPosition(m_style.size, p + begin, p + size, width) - p);
+        if (end >= size) return size;
+        if (end > begin && boundary(end)) return end;
+        if (end > begin) {
+            if (const auto start = static_cast<std::uint32_t>(clusterStart(m_paragraph, end)); start > begin)
+                return start;
+        }
+        // Nothing fits (or the cut falls in the first cluster): the first cluster.
+        std::uint32_t first = size;
+        clusters(begin, size, [&](std::uint32_t, std::uint32_t next, float) {
+            first = next;
+            return false;
+        });
+        return first;
+    }
+
+    /// How many clusters [begin, end) holds.
+    [[nodiscard]] std::size_t clusterCount(std::uint32_t begin, std::uint32_t end) const {
+        std::size_t n = 0;
+        clusters(begin, end, [&](std::uint32_t, std::uint32_t, float) {
+            ++n;
+            return true;
+        });
+        return n;
+    }
+
+private:
+    [[nodiscard]] bool boundary(std::uint32_t at) const {
+        if (at >= m_paragraph.size()) return true;
+        if ((static_cast<unsigned char>(m_paragraph[at]) & 0xC0) == 0x80) return false;
+        return !m_shaped || clusterStart(m_paragraph, at) == at;
+    }
+
+    /// Calls f(begin, end, advance) for each cluster of [begin, end), until it returns false.
+    template <class F>
+    void clusters(std::uint32_t begin, std::uint32_t end, F&& f) const {
+        std::uint32_t start = begin;
+        float advance = 0.0f;
+        bool going = true;
+        const bool password = m_style.bullet != 0;
+        walkText(m_paragraph, begin, end, m_style.font, m_style.size, [&](std::uint32_t at, std::uint32_t, float w) {
+            if (at != start && boundary(at)) {
+                if (!f(start, at, password ? m_bulletAdvance : advance)) {
+                    going = false;
+                    return false;
+                }
+                start = at;
+                advance = 0.0f;
+            }
+            advance += w;
+            return true;
+        });
+        if (going && start < end) f(start, end, password ? m_bulletAdvance : advance);
+    }
+
+    const EditLayout::Style& m_style;
+    std::string_view m_paragraph;
+    bool m_shaped = false;
+    float m_bulletAdvance = 0.0f;
+};
+
+bool editMeasureChanged(const EditLayout::Style& a, const EditLayout::Style& b) {
+    return a.font != b.font || a.size != b.size || a.wrapWidth != b.wrapWidth || a.bullet != b.bullet;
+}
+
+} // namespace
+
+void EditLayout::update(std::string_view text, std::uint64_t revision, const Style& style) {
+    const bool textChanged = !m_built || revision != m_revision;
+    const bool measureChanged = editMeasureChanged(style, m_style);
+    m_text = text;
+    m_style = style;
+    m_revision = revision;
+    m_built = true;
+    if (textChanged) {
+        m_starts.clear();
+        m_starts.push_back(0);
+        for (std::size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1))
+            m_starts.push_back(static_cast<std::uint32_t>(at + 1));
+    }
+    if (!textChanged && !measureChanged) return;
+    m_cache.clear();
+    m_widest = 0.0f;
+    m_lines.clear();
+    if (wraps()) {
+        m_lines.reserve(m_starts.size() + 1);
+        std::uint32_t count = 0;
+        for (std::size_t p = 0; p < m_starts.size(); ++p) {
+            m_lines.push_back(count);
+            count += static_cast<std::uint32_t>(layOut(p, nullptr));
+        }
+        m_lines.push_back(count);
+    }
+}
+
+bool EditLayout::wraps() const { return m_style.wrapWidth > 0.0f && m_style.bullet == 0; }
+
+std::uint32_t EditLayout::paragraphEnd(std::size_t paragraph) const {
+    return paragraph + 1 < m_starts.size() ? m_starts[paragraph + 1] - 1 : static_cast<std::uint32_t>(m_text.size());
+}
+
+std::size_t EditLayout::paragraphOf(std::uint32_t offset) const {
+    const auto it = std::ranges::upper_bound(m_starts, offset);
+    return static_cast<std::size_t>(it - m_starts.begin()) - 1;
+}
+
+std::size_t EditLayout::paragraphOfLine(std::size_t line) const {
+    if (!wraps()) return line;
+    const auto it = std::ranges::upper_bound(m_lines.begin(), m_lines.end() - 1, line);
+    return static_cast<std::size_t>(it - m_lines.begin()) - 1;
+}
+
+std::size_t EditLayout::firstLine(std::size_t paragraph) const { return wraps() ? m_lines[paragraph] : paragraph; }
+
+std::size_t EditLayout::lineCount() const { return wraps() ? m_lines.back() : m_starts.size(); }
+
+float EditLayout::advance() const { return std::max(1.0f, m_style.lineAdvance); }
+
+float EditLayout::top(std::size_t line) const {
+    return static_cast<float>(std::floor(static_cast<double>(line) * static_cast<double>(advance())));
+}
+
+std::size_t EditLayout::layOut(std::size_t paragraph, std::vector<Line>* out) const {
+    ++m_measured;
+    const std::uint32_t base = paragraphStart(paragraph), size = paragraphEnd(paragraph) - base;
+    const std::uint32_t after =
+        paragraph + 1 < m_starts.size() ? m_starts[paragraph + 1] : static_cast<std::uint32_t>(m_text.size());
+    const EditMeasure measure{m_style, m_text.substr(base, size)};
+    if (!wraps()) {
+        if (out) out->push_back({.begin = base, .end = base + size, .next = after, .width = measure.xOf(0, size)});
+        return 1;
+    }
+    const std::string_view text = m_text.substr(base, size);
+    std::size_t count = 0;
+    for (std::uint32_t begin = 0;;) {
+        const std::uint32_t end = measure.wrapEnd(begin, m_style.wrapWidth);
+        std::uint32_t next = end;
+        while (next < size && (text[next] == ' ' || text[next] == '\t'))
+            ++next;
+        // Blanks a line wrapped at that run to the paragraph's end start no line: they hang past this one's end.
+        const bool last = next >= size;
+        if (out)
+            out->push_back({.begin = base + begin,
+                            .end = base + end,
+                            .next = last ? after : base + next,
+                            .width = measure.xOf(begin, end)});
+        ++count;
+        if (last) return count;
+        begin = next;
+    }
+}
+
+const EditLayout::Paragraph& EditLayout::paragraph(std::size_t index) const {
+    const auto key = static_cast<std::uint32_t>(index);
+    if (const auto it = m_cache.find(key); it != m_cache.end()) {
+        it->second.used = ++m_tick;
+        return it->second;
+    }
+    if (m_cache.size() >= cachedParagraphs) {
+        // Drops the least recently used: a query holds only the paragraphs it touched last.
+        const auto oldest = std::ranges::min_element(m_cache, {}, [](const auto& e) { return e.second.used; });
+        m_cache.erase(oldest);
+    }
+    Paragraph& p = m_cache[key];
+    layOut(index, &p.lines);
+    for (const Line& line : p.lines)
+        m_widest = std::max(m_widest, line.width);
+    p.used = ++m_tick;
+    return p;
+}
+
+EditLayout::LineRef EditLayout::lineRef(std::size_t line) const {
+    line = std::min(line, lineCount() - 1);
+    const std::size_t p = paragraphOfLine(line);
+    const Paragraph& par = paragraph(p);
+    const std::size_t index = std::min(line - firstLine(p), par.lines.size() - 1);
+    LineRef ref{.line = line, .paragraph = p, .at = &par.lines[index], .last = index + 1 == par.lines.size()};
+    ref.caretEnd = ref.last ? paragraphEnd(p) : ref.at->next;
+    return ref;
+}
+
+ImVec2 EditLayout::size() const { return {m_widest, top(lineCount() - 1) + m_style.size}; }
+
+std::size_t EditLayout::lineOf(Position at) const {
+    const std::uint32_t offset = std::min(at.offset, static_cast<std::uint32_t>(m_text.size()));
+    const std::size_t p = paragraphOf(offset);
+    if (!wraps()) return p;
+    const std::vector<Line>& lines = paragraph(p).lines;
+    auto index = static_cast<std::size_t>(std::ranges::upper_bound(lines, offset, {}, &Line::begin) - lines.begin());
+    index = index == 0 ? 0 : index - 1;
+    if (index > 0 && at.affinity == Affinity::Upstream && lines[index].begin == offset) --index;
+    return firstLine(p) + index;
+}
+
+EditLayout::LineRange EditLayout::lineRange(std::size_t line) const {
+    const LineRef ref = lineRef(line);
+    return {
+        .begin = ref.at->begin, .end = ref.at->end, .next = ref.at->next, .y = top(ref.line), .width = ref.at->width};
+}
+
+std::string_view EditLayout::lineText(std::size_t line, std::string& scratch) const {
+    const LineRef ref = lineRef(line);
+    const std::string_view shown = m_text.substr(ref.at->begin, ref.at->end - ref.at->begin);
+    if (m_style.bullet == 0) return shown;
+    const std::uint32_t base = paragraphStart(ref.paragraph);
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base)};
+    std::array<char, 5> bullet{};
+    const auto bytes = static_cast<std::size_t>(ImTextCharToUtf8(bullet.data(), m_style.bullet));
+    scratch.clear();
+    for (std::size_t n = measure.clusterCount(ref.at->begin - base, ref.at->end - base); n > 0; --n)
+        scratch.append(bullet.data(), bytes);
+    return scratch;
+}
+
+float EditLayout::xOf(const LineRef& line, std::uint32_t offset) const {
+    const std::uint32_t base = paragraphStart(line.paragraph);
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(line.paragraph) - base)};
+    offset = std::clamp(offset, line.at->begin, line.caretEnd);
+    return measure.xOf(line.at->begin - base, offset - base);
+}
+
+EditLayout::Caret EditLayout::caretPos(Position at) const {
+    const LineRef ref = lineRef(lineOf(at));
+    return {.x = xOf(ref, at.offset), .y = top(ref.line), .height = m_style.size};
+}
+
+EditLayout::Position EditLayout::onLine(std::size_t line, float x) const {
+    const LineRef ref = lineRef(line);
+    const std::uint32_t base = paragraphStart(ref.paragraph);
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base)};
+    const std::uint32_t offset = base + measure.offsetAt(ref.at->begin - base, ref.caretEnd - base, x);
+    return {.offset = offset,
+            .affinity = offset == ref.caretEnd && !ref.last ? Affinity::Upstream : Affinity::Downstream};
+}
+
+EditLayout::Position EditLayout::offsetAt(float x, float y) const {
+    const double line = std::floor(static_cast<double>(y) / static_cast<double>(advance()));
+    const auto last = static_cast<double>(lineCount() - 1);
+    return onLine(static_cast<std::size_t>(std::clamp(line, 0.0, last)), x);
+}
+
+EditLayout::Position EditLayout::moveLines(Position at, float desiredX, std::ptrdiff_t lines) const {
+    const auto from = static_cast<std::ptrdiff_t>(lineOf(at));
+    const std::ptrdiff_t to = std::clamp(from + lines, std::ptrdiff_t{0}, static_cast<std::ptrdiff_t>(lineCount()) - 1);
+    if (lines == 0) return at;
+    if (to == from) return {.offset = lines < 0 ? 0u : static_cast<std::uint32_t>(m_text.size())};
+    return onLine(static_cast<std::size_t>(to), desiredX);
+}
+
+EditLayout::Position EditLayout::offsetAbove(Position at, float desiredX) const { return moveLines(at, desiredX, -1); }
+
+EditLayout::Position EditLayout::offsetBelow(Position at, float desiredX) const { return moveLines(at, desiredX, 1); }
+
+EditLayout::Position EditLayout::offsetPaged(Position at, float desiredX, float height) const {
+    if (height == 0.0f) return at;
+    const auto lines = std::max<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(std::abs(height) / advance()));
+    return moveLines(at, desiredX, height < 0.0f ? -lines : lines);
+}
+
+EditLayout::Position EditLayout::lineStart(Position at) const { return {.offset = lineRef(lineOf(at)).at->begin}; }
+
+EditLayout::Position EditLayout::lineEnd(Position at) const {
+    const LineRef ref = lineRef(lineOf(at));
+    return {.offset = ref.caretEnd, .affinity = ref.last ? Affinity::Downstream : Affinity::Upstream};
+}
+
+void EditLayout::selectionRects(std::uint32_t from, std::uint32_t to, float yTop, float yBottom,
+                                std::vector<Rect>& out) const {
+    const auto size = static_cast<std::uint32_t>(m_text.size());
+    from = std::min(from, size);
+    to = std::min(to, size);
+    if (from > to) std::swap(from, to);
+    if (from == to) return;
+    const Lines band = visibleLines(yTop, yBottom);
+    const std::size_t first = std::max(band.first, lineOf({.offset = from}));
+    const std::size_t last = std::min(band.last, lineOf({.offset = to, .affinity = Affinity::Upstream}) + 1);
+    if (first >= last) return;
+    // ImGui's (InputTextEx): half a space, in whole pixels.
+    ImFontBaked* baked = m_style.font->GetFontBaked(m_style.size);
+    const float eolWidth = std::trunc(baked->GetCharAdvance(' ') * m_style.size / baked->Size * 0.5f);
+    for (std::size_t line = first; line < last; ++line) {
+        const LineRef ref = lineRef(line);
+        const float x0 = from > ref.at->begin ? xOf(ref, from) : 0.0f;
+        float x1 = xOf(ref, std::min(to, ref.caretEnd));
+        if (ref.last && to > ref.caretEnd) x1 += eolWidth; // its line break is selected
+        if (x1 <= x0) continue;
+        const float y = top(line);
+        out.push_back({.min = {x0, y}, .max = {x1, y + advance()}});
+    }
+}
+
+EditLayout::Lines EditLayout::visibleLines(float yTop, float yBottom) const {
+    // Line n is in the band when its top is above yBottom and its bottom (a font size or a line advance down) below
+    // yTop.
+    const auto adv = static_cast<double>(advance());
+    const double height = std::max(adv, static_cast<double>(m_style.size));
+    const auto count = static_cast<double>(lineCount());
+    const double first = std::clamp(std::floor((static_cast<double>(yTop) - height) / adv) + 1.0, 0.0, count);
+    const double last = std::clamp(std::ceil(static_cast<double>(yBottom) / adv), first, count);
+    return {static_cast<std::size_t>(first), static_cast<std::size_t>(last)};
+}
+
+} // namespace imlui::text
