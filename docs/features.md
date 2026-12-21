@@ -16,7 +16,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 103 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
-| [`colorpicker`](#colorpicker) | The `ColorPicker` element | 98 KB | all | — |
+| [`colorpicker`](#colorpicker) | The `ColorPicker` element | 43 KB | all | — |
 | [`table`](#table) | The `Table` and `TreeNode` elements: sortable tables of rows, and trees | 97 KB | all | — |
 | [`docking`](#docking) | The `DockSpace` element: Windows docked into areas and tabs, saved layouts | 210 KB | all | — |
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
@@ -46,7 +46,7 @@ platform and what is in them: [Binary size](architecture.md#binary-size).
 | `filedialogs` | 102 KB | 92 KB | 80 KB | 62 KB | 21 KB |
 | `markdown` | 12 KB | 12 KB | 8 KB | 10 KB | 3 KB |
 | `calendar` | 284 KB | 212 KB | 196 KB | 167 KB | 40 KB |
-| `colorpicker` | 96 KB | 100 KB | 84 KB | 69 KB | 20 KB |
+| `colorpicker` | 43 KB | 100 KB | 84 KB | 69 KB | 20 KB |
 | `table` | 97 KB | 84 KB | 84 KB | 68 KB | 19 KB |
 | `docking` | 203 KB | 164 KB | 148 KB | 133 KB | 30 KB |
 | `keyhints` | 78 KB | 64 KB | 60 KB | 53 KB | 14 KB |
@@ -263,8 +263,9 @@ TimePicker { label = "Leaving at", time = bind(trip, "at"), minuteStep = 15 }
 
 ## colorpicker
 
-A swatch with the hex value; clicking it opens a picker with a hue bar, a hex field and, with `alpha = true`, an alpha
-bar.
+A swatch with the hex value; clicking it opens a picker with a saturation/value square, a hue bar, a hex field and,
+with `alpha = true`, an alpha bar. The picker is imlui's own: it no longer brings ImGui's color editor and text input
+with it (43 KB on Windows, 96 KB before; the other platforms' figures in the table above are from before).
 
 ```lua
 local s = state { accent = "#006A6A" }

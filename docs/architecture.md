@@ -3804,24 +3804,26 @@ web, and fails when the core or a feature is heavier than `tests/size/budget.cma
 
 #### Windows
 
-`clang-ship`, the executable (lld-link, the MSVC runtime and standard library as DLLs, no debug information).
+`clang-ship`, the executable (lld-link, the MSVC runtime and standard library as DLLs, no debug information). The
+core, `colorpicker` and all twelve measured again with imlui's own text editor and color picker (the core grew by
+about 55 KB; `colorpicker` no longer links ImGui's color editor and `InputText`).
 
 | Probe | Executable |
 |---|---|
-| core (no feature) | 6.47 MB |
+| core (no feature) | 6.53 MB |
 | `notifications` | +174 KB |
 | `charts` | +58 KB |
 | `audio` | +465 KB |
 | `filedialogs` | +102 KB |
 | `markdown` | +12 KB |
 | `calendar` | +284 KB |
-| `colorpicker` | +96 KB |
+| `colorpicker` | +43 KB |
 | `table` | +97 KB |
 | `docking` | +203 KB |
 | `keyhints` | +78 KB |
 | `twemoji` | +638 KB |
 | `textshaping` | +428 KB |
-| all twelve | 9.01 MB |
+| all twelve | 9.02 MB |
 
 #### Linux
 
