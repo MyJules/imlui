@@ -16,13 +16,19 @@
 // size()'s width is the widest line laid out since that change, so without wrapping it grows as lines come into view.
 //
 // Measuring. One place answers how a line measures (the private EditMeasure): the x of an offset on a line, the offset
-// closest to an x, and where a line wraps. It uses ImGui's metrics, one glyph per character, and puts positions only at
-// cluster boundaries; a shaped line (text::Shaper) can later answer the same three questions.
+// closest to an x, the stretches a range is drawn in, and where a line wraps. A paragraph the shaper takes
+// (text::shapes(), the textshaping feature) is the shaper's: it wraps where text::wordWrapPosition() wraps it (as
+// text::textLines() does), and each of its visual lines is shaped alone, as the widget draws it (LineRange::shaping,
+// Shaping::Always), for its width, its carets (logical: the caret at an offset is at the leading edge of the cluster
+// starting there, see text::Shaper), what an x hits and its selection, which in bidi text can be several rectangles on
+// one line. A right-to-left line is still laid out from the left edge. Every other paragraph uses ImGui's metrics, one
+// glyph per character. Positions are only at cluster boundaries.
 //
 // Offsets are bytes of the text, which must be valid UTF-8 with '\n' line breaks and no '\r', under 4 GiB. Positions
 // are whole pixels down and fractions across, from the layout's top left: line n's top is n line advances down, its
 // text a font size high. Password mode: every cluster measures as one bullet, the offsets staying those of the real
-// text, and the text never wraps (as ImGui's InputText: no word wrap with a password). Main thread only, like ImGui.
+// text, and the text never wraps (as ImGui's InputText: no word wrap with a password) nor is shaped. Main thread only,
+// like ImGui.
 export module imlui.text.edit_layout;
 
 import std;
@@ -58,6 +64,9 @@ public:
         std::uint32_t next = 0;           ///< where the next line begins (past the '\n'; the text's size for the last)
         float y = 0.0f;                   ///< its top
         float width = 0.0f;               ///< of what it shows
+        /// How to measure and draw lineText() (text::addText's `how`), so it is drawn as it was laid out: Always for a
+        /// line of a paragraph the shaper took (its plain lines too), Auto for the others.
+        Shaping shaping = Shaping::Auto;
     };
     struct Caret {
         float x = 0.0f, y = 0.0f; ///< its top
@@ -78,6 +87,9 @@ public:
     /// caller's: a different one says the text changed (the same one with other bytes is a caller's error). Cheap when
     /// nothing changed: call it every frame.
     void update(std::string_view text, std::uint64_t revision, const Style& style);
+    /// The next update() lays the whole text out again, whatever changed: for what changes how text measures behind
+    /// the same font pointer (the font atlas rebuilt, a new DPI scale). Until then the queries answer as before.
+    void invalidate();
 
     /// The widest line laid out since the text, the font, the size or the wrap width changed, by the total height.
     [[nodiscard]] ImVec2 size() const;
@@ -102,8 +114,10 @@ public:
     /// Home and End on the visual line: its start; its end (Upstream where it wraps, the paragraph's end otherwise).
     [[nodiscard]] Position lineStart(Position at) const;
     [[nodiscard]] Position lineEnd(Position at) const;
-    /// Appends to `out` a rectangle a line advance high for each visual line holding a part of [from, to) and in the
-    /// band [yTop, yBottom); a selected line break adds half a space's width, as ImGui's InputText shows it.
+    /// Appends to `out` rectangles a line advance high for each visual line holding a part of [from, to) and in the
+    /// band [yTop, yBottom), left to right on a line: one, or on a shaped line one for each stretch the part is drawn
+    /// in (several when it crosses a change of direction); a selected line break adds half a space's width at the
+    /// line's right end, as ImGui's InputText shows it.
     void selectionRects(std::uint32_t from, std::uint32_t to, float yTop, float yBottom, std::vector<Rect>& out) const;
     /// The lines in the band [yTop, yBottom): those to draw (lineRange() and lineText() each).
     [[nodiscard]] Lines visibleLines(float yTop, float yBottom) const;
@@ -121,12 +135,14 @@ private:
     struct Paragraph {
         std::vector<Line> lines;
         std::uint64_t used = 0;
+        bool shaped = false; ///< the shaper took it
     };
     /// A visual line and what holds it.
     struct LineRef {
         std::size_t line = 0, paragraph = 0;
         const Line* at = nullptr;
         bool last = false;          ///< the paragraph's last line
+        bool shaped = false;        ///< its paragraph's
         std::uint32_t caretEnd = 0; ///< the farthest caret offset on it: `next` where it wraps, the paragraph's end
     };
 
@@ -139,7 +155,9 @@ private:
     /// The paragraph's lines, laid out now or from the cache.
     [[nodiscard]] const Paragraph& paragraph(std::size_t paragraph) const;
     /// Lays out a paragraph: its line count, and its lines into `out` when given.
-    std::size_t layOut(std::size_t paragraph, std::vector<Line>* out) const;
+    std::size_t layOut(std::size_t paragraph, Paragraph* out) const;
+    /// Whether the shaper measures and draws the paragraph.
+    [[nodiscard]] bool shaped(std::size_t paragraph) const;
     [[nodiscard]] LineRef lineRef(std::size_t line) const;
     [[nodiscard]] float top(std::size_t line) const;
     [[nodiscard]] float advance() const;
@@ -169,50 +187,81 @@ namespace imlui::text {
 
 namespace {
 
-/// The seam between the layout and how a line of a paragraph measures: offsets are the paragraph's. This one uses
-/// ImGui's metrics (one glyph per character, walkText) and puts positions only at cluster boundaries.
+/// The seam between the layout and how a line of a paragraph measures: offsets are the paragraph's, a line is the
+/// bytes [begin, end) it shows and the blanks it wrapped at hang past `end` (up to its caret end). A paragraph the
+/// shaper took measures each line as the shaper draws it alone (Shaping::Always), the blanks after it by ImGui's
+/// advances; the others by ImGui's metrics (one glyph per character, walkText). Positions are only at cluster
+/// boundaries.
 class EditMeasure {
 public:
-    EditMeasure(const EditLayout::Style& style, std::string_view paragraph)
-        : m_style{style}, m_paragraph{paragraph}, m_shaped{shaper() != nullptr} {
+    EditMeasure(const EditLayout::Style& style, std::string_view paragraph, bool shaped)
+        : m_style{style}, m_paragraph{paragraph}, m_clusters{shaper() != nullptr}, m_shaped{shaped} {
         if (style.bullet != 0) {
             ImFontBaked* baked = style.font->GetFontBaked(style.size);
             m_bulletAdvance = baked->GetCharAdvance(static_cast<ImWchar>(style.bullet)) * style.size / baked->Size;
         }
     }
 
-    /// The x of `offset` (a cluster boundary) on the line starting at `begin`.
-    [[nodiscard]] float xOf(std::uint32_t begin, std::uint32_t offset) const {
-        float x = 0.0f;
-        clusters(begin, offset, [&](std::uint32_t, std::uint32_t, float w) {
-            x += w;
-            return true;
-        });
-        return x;
+    /// The width of the line [begin, end).
+    [[nodiscard]] float width(std::uint32_t begin, std::uint32_t end) const {
+        if (!m_shaped) return plainX(begin, end);
+        return textExtent(m_style.font, m_style.size, line(begin, end), 0.0f, Shaping::Always).x;
     }
 
-    /// The cluster boundary in [begin, end] closest to x.
-    [[nodiscard]] std::uint32_t offsetAt(std::uint32_t begin, std::uint32_t end, float x) const {
-        std::uint32_t found = end;
-        float at = 0.0f;
-        clusters(begin, end, [&](std::uint32_t offset, std::uint32_t, float w) {
-            if (x < at + w * 0.5f) {
-                found = offset;
-                return false;
-            }
-            at += w;
-            return true;
-        });
-        return found;
+    /// The x of `offset` (a cluster boundary, at least `begin`) on the line [begin, end).
+    [[nodiscard]] float xOf(std::uint32_t begin, std::uint32_t end, std::uint32_t offset) const {
+        if (!m_shaped) return plainX(begin, offset);
+        if (offset <= end) return caretX(m_style.font, m_style.size, line(begin, end), offset - begin, Shaping::Always);
+        return width(begin, end) + plainX(end, offset);
+    }
+
+    /// The cluster boundary in [begin, caretEnd] closest to x on the line [begin, end).
+    [[nodiscard]] std::uint32_t offsetAt(std::uint32_t begin, std::uint32_t end, std::uint32_t caretEnd,
+                                         float x) const {
+        if (!m_shaped) return closest(begin, caretEnd, 0.0f, x);
+        if (caretEnd > end) {
+            // Right of the line, past half its first blank: among the blanks hanging past it (`end` itself is the
+            // line's, its caret at the trailing edge of its last cluster).
+            if (const float w = width(begin, end); x > w)
+                if (const std::uint32_t blank = closest(end, caretEnd, w, x); blank > end) return blank;
+        }
+        return begin +
+               static_cast<std::uint32_t>(offsetAtX(m_style.font, m_style.size, line(begin, end), x, Shaping::Always));
+    }
+
+    /// Appends to `out` the stretches [from, to) (within [begin, caretEnd]) of the line [begin, end) is drawn in, left
+    /// to right.
+    void spans(std::uint32_t begin, std::uint32_t end, std::uint32_t from, std::uint32_t to,
+               std::vector<XRange>& out) const {
+        if (from >= to) return;
+        if (!m_shaped) {
+            out.push_back({plainX(begin, from), plainX(begin, to)});
+            return;
+        }
+        const std::size_t first = out.size();
+        if (from < end)
+            selectionSpans(m_style.font, m_style.size, line(begin, end), from - begin, std::min(to, end) - begin, out,
+                           Shaping::Always);
+        if (to > end) {
+            // The blanks hanging past the line, on its right.
+            const float w = width(begin, end);
+            const XRange blanks{w + plainX(end, std::max(from, end)), w + plainX(end, to)};
+            if (out.size() > first && out.back().max + 1e-3f >= blanks.min)
+                out.back().max = std::max(out.back().max, blanks.max);
+            else
+                out.push_back(blanks);
+        }
     }
 
     /// Where the line from `begin` ends wrapped `width` wide, before the blanks it wraps at: the paragraph's end when
     /// the rest fits, else a cluster boundary at least one cluster on.
-    [[nodiscard]] std::uint32_t wrapEnd(std::uint32_t begin, float width) const {
+    [[nodiscard]] std::uint32_t wrapEnd(std::uint32_t begin, float wrapWidth) const {
         const auto size = static_cast<std::uint32_t>(m_paragraph.size());
         const char* p = m_paragraph.data();
-        auto end = static_cast<std::uint32_t>(
-            m_style.font->CalcWordWrapPosition(m_style.size, p + begin, p + size, width) - p);
+        // A shaped paragraph wraps as text::textLines() wraps it: the shaper's position when it takes the rest.
+        const char* at = m_shaped ? wordWrapPosition(m_style.font, m_style.size, m_paragraph.substr(begin), wrapWidth)
+                                  : m_style.font->CalcWordWrapPosition(m_style.size, p + begin, p + size, wrapWidth);
+        const auto end = static_cast<std::uint32_t>(at - p);
         if (end >= size) return size;
         if (end > begin && boundary(end)) return end;
         if (end > begin) {
@@ -239,10 +288,39 @@ public:
     }
 
 private:
+    [[nodiscard]] std::string_view line(std::uint32_t begin, std::uint32_t end) const {
+        return m_paragraph.substr(begin, end - begin);
+    }
+
+    /// The sum of ImGui's advances of [begin, offset) (bullets in password mode).
+    [[nodiscard]] float plainX(std::uint32_t begin, std::uint32_t offset) const {
+        float x = 0.0f;
+        clusters(begin, offset, [&](std::uint32_t, std::uint32_t, float w) {
+            x += w;
+            return true;
+        });
+        return x;
+    }
+
+    /// The cluster boundary in [begin, end] closest to x by ImGui's advances, `begin` being at x0.
+    [[nodiscard]] std::uint32_t closest(std::uint32_t begin, std::uint32_t end, float x0, float x) const {
+        std::uint32_t found = end;
+        float at = x0;
+        clusters(begin, end, [&](std::uint32_t offset, std::uint32_t, float w) {
+            if (x < at + w * 0.5f) {
+                found = offset;
+                return false;
+            }
+            at += w;
+            return true;
+        });
+        return found;
+    }
+
     [[nodiscard]] bool boundary(std::uint32_t at) const {
         if (at >= m_paragraph.size()) return true;
         if ((static_cast<unsigned char>(m_paragraph[at]) & 0xC0) == 0x80) return false;
-        return !m_shaped || clusterStart(m_paragraph, at) == at;
+        return !m_clusters || clusterStart(m_paragraph, at) == at;
     }
 
     /// Calls f(begin, end, advance) for each cluster of [begin, end), until it returns false.
@@ -269,7 +347,8 @@ private:
 
     const EditLayout::Style& m_style;
     std::string_view m_paragraph;
-    bool m_shaped = false;
+    bool m_clusters = false; ///< a shaper is set: clusters are its (text::clusterStart), not code points
+    bool m_shaped = false;   ///< the shaper measures the paragraph
     float m_bulletAdvance = 0.0f;
 };
 
@@ -278,6 +357,8 @@ bool editMeasureChanged(const EditLayout::Style& a, const EditLayout::Style& b) 
 }
 
 } // namespace
+
+void EditLayout::invalidate() { m_built = false; }
 
 void EditLayout::update(std::string_view text, std::uint64_t revision, const Style& style) {
     const bool textChanged = !m_built || revision != m_revision;
@@ -334,14 +415,22 @@ float EditLayout::top(std::size_t line) const {
     return static_cast<float>(std::floor(static_cast<double>(line) * static_cast<double>(advance())));
 }
 
-std::size_t EditLayout::layOut(std::size_t paragraph, std::vector<Line>* out) const {
+bool EditLayout::shaped(std::size_t paragraph) const {
+    const std::uint32_t base = paragraphStart(paragraph);
+    return m_style.bullet == 0 && shapes(m_style.font, m_text.substr(base, paragraphEnd(paragraph) - base));
+}
+
+std::size_t EditLayout::layOut(std::size_t paragraph, Paragraph* out) const {
     ++m_measured;
     const std::uint32_t base = paragraphStart(paragraph), size = paragraphEnd(paragraph) - base;
     const std::uint32_t after =
         paragraph + 1 < m_starts.size() ? m_starts[paragraph + 1] : static_cast<std::uint32_t>(m_text.size());
-    const EditMeasure measure{m_style, m_text.substr(base, size)};
+    const bool isShaped = shaped(paragraph);
+    if (out) out->shaped = isShaped;
+    const EditMeasure measure{m_style, m_text.substr(base, size), isShaped};
     if (!wraps()) {
-        if (out) out->push_back({.begin = base, .end = base + size, .next = after, .width = measure.xOf(0, size)});
+        if (out)
+            out->lines.push_back({.begin = base, .end = base + size, .next = after, .width = measure.width(0, size)});
         return 1;
     }
     const std::string_view text = m_text.substr(base, size);
@@ -354,10 +443,10 @@ std::size_t EditLayout::layOut(std::size_t paragraph, std::vector<Line>* out) co
         // Blanks a line wrapped at that run to the paragraph's end start no line: they hang past this one's end.
         const bool last = next >= size;
         if (out)
-            out->push_back({.begin = base + begin,
-                            .end = base + end,
-                            .next = last ? after : base + next,
-                            .width = measure.xOf(begin, end)});
+            out->lines.push_back({.begin = base + begin,
+                                  .end = base + end,
+                                  .next = last ? after : base + next,
+                                  .width = measure.width(begin, end)});
         ++count;
         if (last) return count;
         begin = next;
@@ -376,7 +465,7 @@ const EditLayout::Paragraph& EditLayout::paragraph(std::size_t index) const {
         m_cache.erase(oldest);
     }
     Paragraph& p = m_cache[key];
-    layOut(index, &p.lines);
+    layOut(index, &p);
     for (const Line& line : p.lines)
         m_widest = std::max(m_widest, line.width);
     p.used = ++m_tick;
@@ -388,7 +477,11 @@ EditLayout::LineRef EditLayout::lineRef(std::size_t line) const {
     const std::size_t p = paragraphOfLine(line);
     const Paragraph& par = paragraph(p);
     const std::size_t index = std::min(line - firstLine(p), par.lines.size() - 1);
-    LineRef ref{.line = line, .paragraph = p, .at = &par.lines[index], .last = index + 1 == par.lines.size()};
+    LineRef ref{.line = line,
+                .paragraph = p,
+                .at = &par.lines[index],
+                .last = index + 1 == par.lines.size(),
+                .shaped = par.shaped};
     ref.caretEnd = ref.last ? paragraphEnd(p) : ref.at->next;
     return ref;
 }
@@ -408,8 +501,12 @@ std::size_t EditLayout::lineOf(Position at) const {
 
 EditLayout::LineRange EditLayout::lineRange(std::size_t line) const {
     const LineRef ref = lineRef(line);
-    return {
-        .begin = ref.at->begin, .end = ref.at->end, .next = ref.at->next, .y = top(ref.line), .width = ref.at->width};
+    return {.begin = ref.at->begin,
+            .end = ref.at->end,
+            .next = ref.at->next,
+            .y = top(ref.line),
+            .width = ref.at->width,
+            .shaping = ref.shaped ? Shaping::Always : Shaping::Auto};
 }
 
 std::string_view EditLayout::lineText(std::size_t line, std::string& scratch) const {
@@ -417,7 +514,7 @@ std::string_view EditLayout::lineText(std::size_t line, std::string& scratch) co
     const std::string_view shown = m_text.substr(ref.at->begin, ref.at->end - ref.at->begin);
     if (m_style.bullet == 0) return shown;
     const std::uint32_t base = paragraphStart(ref.paragraph);
-    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base)};
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base), false};
     std::array<char, 5> bullet{};
     const auto bytes = static_cast<std::size_t>(ImTextCharToUtf8(bullet.data(), m_style.bullet));
     scratch.clear();
@@ -428,9 +525,9 @@ std::string_view EditLayout::lineText(std::size_t line, std::string& scratch) co
 
 float EditLayout::xOf(const LineRef& line, std::uint32_t offset) const {
     const std::uint32_t base = paragraphStart(line.paragraph);
-    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(line.paragraph) - base)};
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(line.paragraph) - base), line.shaped};
     offset = std::clamp(offset, line.at->begin, line.caretEnd);
-    return measure.xOf(line.at->begin - base, offset - base);
+    return measure.xOf(line.at->begin - base, line.at->end - base, offset - base);
 }
 
 EditLayout::Caret EditLayout::caretPos(Position at) const {
@@ -441,8 +538,9 @@ EditLayout::Caret EditLayout::caretPos(Position at) const {
 EditLayout::Position EditLayout::onLine(std::size_t line, float x) const {
     const LineRef ref = lineRef(line);
     const std::uint32_t base = paragraphStart(ref.paragraph);
-    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base)};
-    const std::uint32_t offset = base + measure.offsetAt(ref.at->begin - base, ref.caretEnd - base, x);
+    const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base), ref.shaped};
+    const std::uint32_t offset =
+        base + measure.offsetAt(ref.at->begin - base, ref.at->end - base, ref.caretEnd - base, x);
     return {.offset = offset,
             .affinity = offset == ref.caretEnd && !ref.last ? Affinity::Upstream : Affinity::Downstream};
 }
@@ -492,14 +590,25 @@ void EditLayout::selectionRects(std::uint32_t from, std::uint32_t to, float yTop
     // ImGui's (InputTextEx): half a space, in whole pixels.
     ImFontBaked* baked = m_style.font->GetFontBaked(m_style.size);
     const float eolWidth = std::trunc(baked->GetCharAdvance(' ') * m_style.size / baked->Size * 0.5f);
+    std::vector<XRange> spans;
     for (std::size_t line = first; line < last; ++line) {
         const LineRef ref = lineRef(line);
-        const float x0 = from > ref.at->begin ? xOf(ref, from) : 0.0f;
-        float x1 = xOf(ref, std::min(to, ref.caretEnd));
-        if (ref.last && to > ref.caretEnd) x1 += eolWidth; // its line break is selected
-        if (x1 <= x0) continue;
+        const std::uint32_t base = paragraphStart(ref.paragraph);
+        const EditMeasure measure{m_style, m_text.substr(base, paragraphEnd(ref.paragraph) - base), ref.shaped};
+        const std::uint32_t begin = ref.at->begin - base, end = ref.at->end - base;
+        spans.clear();
+        measure.spans(begin, end, std::max(from, ref.at->begin) - base, std::min(to, ref.caretEnd) - base, spans);
+        if (ref.last && to > ref.caretEnd) {
+            // Its line break is selected: at the line's right end.
+            const float right = std::max(measure.width(begin, end), measure.xOf(begin, end, ref.caretEnd - base));
+            if (!spans.empty() && spans.back().max + 1e-3f >= right)
+                spans.back().max = std::max(spans.back().max, right) + eolWidth;
+            else
+                spans.push_back({right, right + eolWidth});
+        }
         const float y = top(line);
-        out.push_back({.min = {x0, y}, .max = {x1, y + advance()}});
+        for (const XRange& s : spans)
+            if (s.max > s.min) out.push_back({.min = {s.min, y}, .max = {s.max, y + advance()}});
     }
 }
 

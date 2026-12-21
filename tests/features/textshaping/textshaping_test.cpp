@@ -2,8 +2,9 @@
 // linked, and it takes only the text ImGui would draw wrong; an Arabic word gets its joined forms, a Devanagari vowel
 // sign goes before its consonant, Hebrew in an English line (and English in a Hebrew one) is put in display order;
 // lines wrap and text is cut only between clusters; measuring agrees with drawing; a text is shaped once, whatever
-// its size; a face's glyph font goes with it; a Text element draws shaped text. The scripts' fonts are the system's,
-// named in the theme's fallback as an app does (Segoe UI, Nirmala UI): a test is skipped where they aren't there.
+// its size; a face's glyph font goes with it; a Text element draws shaped text; an editor's carets, hits and selections
+// on a shaped line. The scripts' fonts are the system's, named in the theme's fallback as an app does (Segoe UI,
+// Nirmala UI, Arial): a test is skipped where they aren't there.
 #include <gtest/gtest.h>
 
 import std;
@@ -30,6 +31,7 @@ namespace {
 
 constexpr std::string_view segoeUi = "system:/fonts/segoeui.ttf";
 constexpr std::string_view nirmala = "system:/fonts/Nirmala.ttc";
+constexpr std::string_view arial = "system:/fonts/arial.ttf";
 
 /// A glyph of a shaped line as the font has it: which of the face's sources, and its glyph there.
 struct FontGlyph {
@@ -469,4 +471,201 @@ TEST_F(TextShapingTest, FitTextKeepsAShapedCut) {
     EXPECT_EQ(draw::fitText(TextStyle::BodyMedium, s, width), first);
     EXPECT_EQ(textshaping::shapeCount(), shapes + 1);
     EXPECT_NE(draw::fitText(TextStyle::BodyMedium, s, width * 0.5f), first); // another width, another cut
+}
+
+// ---------------------------------------------------------------- an editor's queries: carets, hits, selections
+
+namespace {
+
+/// The cluster boundaries of `s` (its end too): where a caret may be.
+std::vector<std::size_t> caretStops(std::string_view s) {
+    std::vector<std::size_t> stops;
+    for (std::size_t o = 0; o < s.size(); ++o)
+        if (textshaping::clusterStartIn(s, o) == o) stops.push_back(o);
+    stops.push_back(s.size());
+    return stops;
+}
+
+constexpr float caretSize = 20.0f;
+
+float caretAt(ImFont* face, std::string_view s, std::size_t offset) {
+    return text::caretX(face, caretSize, s, offset, text::Shaping::Always);
+}
+
+std::size_t hitAt(ImFont* face, std::string_view s, float x) {
+    return text::offsetAtX(face, caretSize, s, x, text::Shaping::Always);
+}
+
+std::vector<text::XRange> spansOf(ImFont* face, std::string_view s, std::size_t from, std::size_t to) {
+    std::vector<text::XRange> out;
+    text::selectionSpans(face, caretSize, s, from, to, out, text::Shaping::Always);
+    return out;
+}
+
+/// What hits the caret of every stop of `s` give: the stop itself, or (where two stops' carets are at one x, at a
+/// change of direction) a stop whose caret is at that x.
+void expectHitsRoundTrip(ImFont* face, std::string_view s) {
+    for (const std::size_t o : caretStops(s)) {
+        const float x = caretAt(face, s, o);
+        const std::size_t hit = hitAt(face, s, x);
+        EXPECT_TRUE(hit == s.size() || textshaping::clusterStartIn(s, hit) == hit) << hit;
+        EXPECT_NEAR(caretAt(face, s, hit), x, 0.001f) << "offset " << o << " hit " << hit;
+    }
+}
+
+} // namespace
+
+// In left-to-right text the caret moves right at every cluster, the line's end is its width, and a hit at a caret
+// gives its offset back; selections are one stretch.
+TEST_F(TextShapingTest, CaretXGrowsInLeftToRightText) {
+    ImFont* face = regularFace();
+    constexpr std::string_view s = "Hello, cafe\u0301 AVA world";
+    ASSERT_TRUE(text::shapes(face, s));
+    float before = -1.0f;
+    for (const std::size_t o : caretStops(s)) {
+        const float x = caretAt(face, s, o);
+        EXPECT_GT(x, before) << o;
+        before = x;
+        EXPECT_EQ(hitAt(face, s, x), o);
+    }
+    EXPECT_FLOAT_EQ(before, text::textExtent(face, caretSize, s, 0.0f, text::Shaping::Always).x);
+    EXPECT_EQ(caretAt(face, s, 11), caretAt(face, s, 10)) << "inside e + acute: the cluster's start";
+    EXPECT_EQ(hitAt(face, s, -100.0f), 0u);
+    EXPECT_EQ(hitAt(face, s, 1.0e5f), s.size());
+    const std::vector<text::XRange> spans = spansOf(face, s, 7, 13);
+    ASSERT_EQ(spans.size(), 1u);
+    EXPECT_FLOAT_EQ(spans[0].min, caretAt(face, s, 7));
+    EXPECT_FLOAT_EQ(spans[0].max, caretAt(face, s, 13));
+    // Without a shaper's layout, ImGui's advances: the same answers for text the shaper doesn't take.
+    EXPECT_FLOAT_EQ(text::caretX(face, caretSize, "abc", 3), text::textExtent(face, caretSize, "abc").x);
+}
+
+// Hebrew in an English line: "abc " then the Hebrew word right to left then " def". The caret at the Hebrew word's
+// start is at its right edge (its first letter's leading edge), where the space after it starts too.
+TEST_F(TextShapingTest, CaretsInHebrewInsideEnglish) {
+    ImFont* face = faceWith({segoeUi});
+    SKIP_WITHOUT(face, segoeUi);
+    constexpr std::string_view s = "abc \u05D0\u05D1\u05D2 def"; // alef 4, bet 6, gimel 8, space 10, def 11
+    const auto x = [&](std::size_t o) { return caretAt(face, s, o); };
+    EXPECT_EQ(x(0), 0.0f);
+    EXPECT_LT(x(0), x(1));
+    EXPECT_LT(x(2), x(3));
+    EXPECT_LT(x(3), x(8)); // gimel's start is its right edge: the space before it and gimel itself are left of it
+    EXPECT_LT(x(8), x(6));
+    EXPECT_LT(x(6), x(4));
+    EXPECT_FLOAT_EQ(x(4), x(10));
+    EXPECT_LT(x(10), x(11));
+    EXPECT_LT(x(13), x(14));
+    EXPECT_FLOAT_EQ(x(14), text::textExtent(face, caretSize, s).x);
+    // A hit at each caret: its offset, but at the Hebrew word's right edge, where the space's caret is too.
+    for (const std::size_t o : {0u, 1u, 3u, 6u, 8u, 10u, 11u, 14u})
+        EXPECT_EQ(hitAt(face, s, x(o)), o) << o;
+    expectHitsRoundTrip(face, s);
+    // Halfway into a Hebrew letter from the right: its start; from the left: its end.
+    const float alefMid = (x(4) + x(6)) * 0.5f;
+    EXPECT_EQ(hitAt(face, s, alefMid + 0.5f), 4u);
+    EXPECT_EQ(hitAt(face, s, alefMid - 0.5f), 6u);
+    // "c alef bet": c and the space, then (with gimel between, not selected) bet and alef: two stretches.
+    const std::vector<text::XRange> spans = spansOf(face, s, 2, 8);
+    ASSERT_EQ(spans.size(), 2u);
+    EXPECT_FLOAT_EQ(spans[0].min, x(2));
+    EXPECT_LT(spans[0].max, spans[1].min);
+    EXPECT_FLOAT_EQ(spans[1].min, x(8));
+    EXPECT_FLOAT_EQ(spans[1].max, x(4));
+    // The Hebrew word and " def" are side by side: one stretch to the line's end.
+    const std::vector<text::XRange> rest = spansOf(face, s, 4, 14);
+    ASSERT_EQ(rest.size(), 1u);
+    EXPECT_FLOAT_EQ(rest[0].max, x(14));
+}
+
+// English in a Hebrew line (its first strong letter is Hebrew): visually "abc", a space, bet, alef. The line's end
+// (after "abc") is the trailing edge of c, its last cluster in logical order; a hit there gives it back, not the
+// space's end, whose caret is at a's leading edge.
+TEST_F(TextShapingTest, CaretsInEnglishInsideHebrew) {
+    ImFont* face = faceWith({segoeUi});
+    SKIP_WITHOUT(face, segoeUi);
+    constexpr std::string_view s = "\u05D0\u05D1 abc"; // alef 0, bet 2, space 4, abc 5
+    const auto x = [&](std::size_t o) { return caretAt(face, s, o); };
+    const float width = text::textExtent(face, caretSize, s).x;
+    EXPECT_FLOAT_EQ(x(0), width);
+    EXPECT_EQ(x(5), 0.0f);
+    EXPECT_LT(x(5), x(6));
+    EXPECT_LT(x(6), x(7));
+    EXPECT_LT(x(7), x(8));
+    EXPECT_LT(x(8), x(4));
+    EXPECT_LT(x(4), x(2));
+    EXPECT_LT(x(2), x(0));
+    for (const std::size_t o : caretStops(s))
+        EXPECT_EQ(hitAt(face, s, x(o)), o) << o;
+    expectHitsRoundTrip(face, s);
+    // Bet, the space and a: a on the left, the space and bet together on its right.
+    const std::vector<text::XRange> spans = spansOf(face, s, 2, 6);
+    ASSERT_EQ(spans.size(), 2u);
+    EXPECT_FLOAT_EQ(spans[0].min, 0.0f);
+    EXPECT_FLOAT_EQ(spans[0].max, x(6));
+    EXPECT_FLOAT_EQ(spans[1].min, x(8));
+    EXPECT_FLOAT_EQ(spans[1].max, x(2));
+}
+
+// Lam alef is one glyph in Arial (two in Segoe UI), one HarfBuzz cluster of two clusters: each letter gets half of it,
+// lam (first) the right half, so the caret between them is in its middle. Every caret of a joined Arabic word is a
+// cluster boundary, right to left.
+TEST_F(TextShapingTest, ALigatureIsSharedByItsClusters) {
+    ImFont* face = faceWith({arial});
+    SKIP_WITHOUT(face, arial);
+    constexpr std::string_view lamAlef = "\u0644\u0627";
+    ASSERT_EQ(glyphsOf(face, lamAlef).size(), 1u) << "the font has the lam alef ligature";
+    const float width = text::textExtent(face, caretSize, lamAlef).x;
+    EXPECT_FLOAT_EQ(caretAt(face, lamAlef, 0), width);
+    EXPECT_NEAR(caretAt(face, lamAlef, 2), width * 0.5f, 0.001f);
+    EXPECT_FLOAT_EQ(caretAt(face, lamAlef, 4), 0.0f);
+    expectHitsRoundTrip(face, lamAlef);
+    const std::vector<text::XRange> lam = spansOf(face, lamAlef, 0, 2);
+    ASSERT_EQ(lam.size(), 1u);
+    EXPECT_NEAR(lam[0].min, width * 0.5f, 0.001f);
+    EXPECT_FLOAT_EQ(lam[0].max, width);
+    constexpr std::string_view salam = "\u0633\u0644\u0627\u0645"; // seen, lam, alef, meem: lam alef inside
+    float before = std::numeric_limits<float>::max();
+    for (const std::size_t o : caretStops(salam)) {
+        const float x = caretAt(face, salam, o);
+        EXPECT_LT(x, before) << o;
+        before = x;
+        EXPECT_EQ(hitAt(face, salam, x), o) << o;
+    }
+}
+
+// Devanagari: ki is one cluster (ka and the vowel sign drawn before it): one caret stop for it, whatever x is hit.
+TEST_F(TextShapingTest, ADevanagariClusterIsOneCaretStop) {
+    ImFont* face = faceWith({nirmala});
+    SKIP_WITHOUT(face, nirmala);
+    constexpr std::string_view s = "\u0915\u093F\u0915\u093F"; // two clusters of 6 bytes
+    ASSERT_EQ(caretStops(s), (std::vector<std::size_t>{0, 6, 12}));
+    const float width = text::textExtent(face, caretSize, s).x;
+    EXPECT_EQ(caretAt(face, s, 0), 0.0f);
+    EXPECT_GT(caretAt(face, s, 6), 0.0f);
+    EXPECT_LT(caretAt(face, s, 6), width);
+    EXPECT_FLOAT_EQ(caretAt(face, s, 12), width);
+    for (float x = -5.0f; x < width + 5.0f; x += 0.5f) {
+        const std::size_t hit = hitAt(face, s, x);
+        EXPECT_TRUE(hit == 0 || hit == 6 || hit == 12) << x << ": " << hit;
+    }
+    expectHitsRoundTrip(face, s);
+    const std::vector<text::XRange> first = spansOf(face, s, 0, 6);
+    ASSERT_EQ(first.size(), 1u);
+    EXPECT_FLOAT_EQ(first[0].max, caretAt(face, s, 6));
+}
+
+// A line's queries shape it once, with its clusters, and its drawing uses that layout too.
+TEST_F(TextShapingTest, AnEditedLineIsShapedOnce) {
+    ImFont* face = regularFace();
+    constexpr std::string_view s = "edited cafe\u0301 line";
+    (void)text::textExtent(face, caretSize, s); // drawn before it was edited: a layout without clusters
+    const std::size_t start = textshaping::shapeCount();
+    for (int frame = 0; frame < 3; ++frame) {
+        (void)caretAt(face, s, 7);
+        (void)hitAt(face, s, 30.0f);
+        (void)spansOf(face, s, 0, 6);
+        (void)text::textExtent(face, caretSize, s, 0.0f, text::Shaping::Always);
+    }
+    EXPECT_EQ(textshaping::shapeCount(), start + 1);
 }

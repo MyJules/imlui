@@ -108,3 +108,23 @@ TEST_F(TextShapingEmojiTest, WrappingKeepsAnEmojiWhole) {
     EXPECT_EQ(wrapped->lines[1].begin, family.size());
     EXPECT_EQ(wrapped->lines[2].begin, 2 * family.size());
 }
+
+// A family joined by zero width joiners is one caret stop: the caret goes from before it to after it, and no x hits
+// inside it.
+TEST_F(TextShapingEmojiTest, AZwjFamilyIsOneCaretStop) {
+    ImFont* face = regularFace();
+    const std::string s = std::string{"a"} + std::string{family} + "b";
+    const std::size_t after = 1 + family.size();
+    constexpr float size = 20.0f;
+    const float width = text::textExtent(face, size, s).x;
+    const float x0 = text::caretX(face, size, s, 1), x1 = text::caretX(face, size, s, after);
+    EXPECT_GT(x0, 0.0f);
+    EXPECT_GT(x1, x0);
+    EXPECT_LT(x1, width);
+    for (float x = -2.0f; x < width + 2.0f; x += 0.5f) {
+        const std::size_t hit = text::offsetAtX(face, size, s, x);
+        EXPECT_TRUE(hit == 0 || hit == 1 || hit == after || hit == s.size()) << x << ": " << hit;
+    }
+    EXPECT_EQ(text::offsetAtX(face, size, s, x1 - 1.0f), after);
+    EXPECT_EQ(text::offsetAtX(face, size, s, x0 + 1.0f), 1u);
+}
