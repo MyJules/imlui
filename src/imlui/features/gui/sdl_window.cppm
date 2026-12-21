@@ -1232,8 +1232,10 @@ void SdlWindow::setTitle(const std::string& title) {
 bool SdlWindow::setIcon(std::span<const std::uint8_t> rgba, int width, int height) {
     if (width <= 0 || height <= 0 || rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
         return false;
-#if defined(__ANDROID__)
-    return true; // no window icon on Android (the launcher shows the app's): SDL_SetWindowIcon would only fail
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    // No window icon: Android's launcher shows the APK's, a browser's tab the page's. SDL_SetWindowIcon would only fail
+    // (Android has none; in a browser SDL makes it the page's icon, as a PNG it can't write without STB).
+    return true;
 #else
     if (!m_window) { // set when open() creates it
         if (!m_imguiReady) return false;
