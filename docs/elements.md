@@ -2547,8 +2547,8 @@ as it is typed. Setting the text it already has changes nothing.
 [`focus()`](#focus) starts the editing from a script.
 **Editing** (imlui's own editor, in both): a click puts the caret, a drag selects, a double click selects a word (a
 drag after it goes on by words), a triple click selects all (in a `TextArea`, the paragraph), Shift + click extends the
-selection. Under a finger a drag scrolls the view, and a long press (half a second) selects the word, as in
-[selectable text](#text). The keys are ImGui's: Ctrl + arrows by words, Ctrl + Backspace / Delete erase a word,
+selection. Under a finger a tap puts the caret when the finger lifts, a drag scrolls the view and leaves the caret
+where it was, and a long press (half a second) selects the word, as in [selectable text](#text). The keys are ImGui's: Ctrl + arrows by words, Ctrl + Backspace / Delete erase a word,
 Ctrl + A, C, X, V, Ctrl + Z to undo and Ctrl + Y or Ctrl + Shift + Z to redo (an undo puts back the selection the edit
 replaced); the history lasts while the field is being edited.
 

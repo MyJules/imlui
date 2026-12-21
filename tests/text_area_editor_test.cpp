@@ -279,6 +279,42 @@ TEST_F(TextAreaEditorTest, ADragAcrossLinesSelectsAndScrollsPastTheEdge) {
     EXPECT_EQ(selected(), kept);
 }
 
+TEST_F(TextAreaEditorTest, AFingerScrollsTheTextBeingEditedAndLeavesTheCaret) {
+    m_value = numbered(40);
+    activate();
+    const std::uint32_t was = caret();
+    // A finger dragged up over the text, a frame a step, lifted where it stopped: a scroll, not a tap.
+    const ImVec2 from = at(4, 20.0f);
+    constexpr float step = 12.0f;
+    constexpr int steps = 8;
+    ASSERT_EQ(m_h.run(std::format("native.injectTouch(1, 'down', {}, {})", from.x, from.y)), "");
+    frames(2);
+    for (int i = 1; i <= steps; ++i) {
+        ASSERT_EQ(m_h.run(std::format("native.injectTouch(1, 'move', {}, {})", from.x,
+                                      from.y - step * static_cast<float>(i))),
+                  "");
+        frames();
+    }
+    ASSERT_EQ(m_h.run(std::format("native.injectTouch(1, 'up', {}, {})", from.x, from.y - step * steps)), "");
+    // The view flings on a moment, the editing held, and goes on once it stops.
+    frames(120);
+    EXPECT_GT(m_scrollY, 0.0f);
+    EXPECT_TRUE(active());
+    EXPECT_EQ(caret(), was);
+    EXPECT_EQ(selected(), "");
+    // A tap puts the caret where it was, once the finger is let go.
+    const std::size_t line = 2 + static_cast<std::size_t>(m_scrollY / m_advance);
+    const ImVec2 tap = at(line, 0.5f);
+    ASSERT_EQ(m_h.run(std::format("native.injectTouch(1, 'down', {}, {})", tap.x, tap.y)), "");
+    frames(2);
+    EXPECT_EQ(caret(), was);
+    ASSERT_EQ(m_h.run(std::format("native.injectTouch(1, 'up', {}, {})", tap.x, tap.y)), "");
+    frames(2);
+    EXPECT_TRUE(active());
+    const std::string tapped = std::format("line {}", line);
+    EXPECT_EQ(m_value.substr(caret(), tapped.size()), tapped);
+}
+
 TEST_F(TextAreaEditorTest, ATripleClickSelectsAParagraphAndADragGoesByParagraphs) {
     m_value = "one two\nthree four\nfive six";
     activate();

@@ -44,8 +44,9 @@
 //
 // Mouse: a click puts the caret, a drag selects (and scrolls, on as long as the mouse is held past an edge), a double
 // click selects a word and a drag after it goes by words, a triple click selects all (several lines: the paragraph, and
-// a drag goes by paragraphs), Shift + click extends. Under a finger a press puts the caret, a drag is left to the views
-// that scroll, and a long press selects the word (a drag after it goes by words), as selectable text does.
+// a drag goes by paragraphs), Shift + click extends. Under a finger a tap puts the caret (when the finger is let go: a
+// drag is left to the views that scroll, and leaves the caret where it was), and a long press selects the word (a drag
+// after it goes by words), as selectable text does.
 // Main thread only, like ImGui.
 export module imlui.widgets.text_editor;
 
@@ -178,7 +179,7 @@ struct EditorState {
     EditorUnit unit = EditorUnit::Character;
     text::EditBuffer::Range unitAnchor; ///< what the press selected first: a drag keeps it selected
     EditorTouch touch = EditorTouch::None;
-    std::uint32_t touched = 0;         ///< where the finger's press is
+    text::EditLayout::Position touched; ///< where the finger's press is: the caret's, if it is let go as a tap
     int seenFrame = 0;                 ///< the last frame it was active
     double editedAt = -1e9;            ///< when it was last typed in or erased (ImGui's time)
     text::EditBuffer::Selection drawn; ///< the selection last drawn: another one set from outside is followed
@@ -581,6 +582,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         if (scrolling && (st->suspended || (st->seenFrame == frameCount - 1 && !st->pressActivated))) {
             st->suspended = true;
             st->seenFrame = frameCount; // kept as long as it scrolls
+            st->touch = EditorTouch::None; // the finger scrolls: no tap, its caret isn't placed
             if (st->buffer.composing()) { // the editing is held: so is the input method, which drops it
                 st->buffer.cancelComposition();
                 text_edit::cancelComposition();
@@ -723,14 +725,16 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         } else if (io.MouseClicked[0] && !st->selectAllLock) {
             if (hovered) {
                 const text::EditLayout::Position at = mouseAt();
-                setCaret(at, io.KeyShift);
+                // A finger's press puts the caret only once it is let go as a tap: a drag scrolls (the caret
+                // stays), a long press selects the word.
+                if (!touch) setCaret(at, io.KeyShift);
                 st->desiredX.reset();
                 editorStartUnit(*st, EditorUnit::Character);
                 st->unitAnchor = {b.selection().anchor, b.selection().anchor};
                 st->pressed = true;
                 st->pressByTouch = touch;
                 st->touch = touch ? EditorTouch::Watching : EditorTouch::None;
-                st->touched = at.offset;
+                st->touched = at;
                 st->caretAnim = -caretBlinkHold;
             }
         } else if (io.MouseDown[0] && st->pressed && !st->selectAllLock) {
@@ -745,7 +749,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                         requestFrameAfter(static_cast<double>(left));
                     } else {
                         touch::claimPress(); // the finger is the selection's from here on: no view scrolls with it
-                        b.selectWordAt(st->touched);
+                        b.selectWordAt(st->touched.offset);
                         editorStartUnit(*st, EditorUnit::Word);
                         st->touch = EditorTouch::Selecting;
                         st->follow = true;
@@ -778,6 +782,15 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             }
         }
         if (!io.MouseDown[0]) {
+            // A finger let go where it pressed, before a long press: a tap, which puts the caret there.
+            const float slop = dp(touch::slopDp);
+            if (st->pressed && st->pressByTouch && st->touch == EditorTouch::Watching && touch::owner() == 0 &&
+                io.MouseDragMaxDistanceSqr[0] <= slop * slop) {
+                setCaret(st->touched, false);
+                st->desiredX.reset();
+                st->follow = true;
+                st->caretAnim = -caretBlinkHold;
+            }
             st->pressed = false;
             st->pressActivated = false;
             st->touch = EditorTouch::None;
