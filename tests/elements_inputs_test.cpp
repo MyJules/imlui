@@ -272,7 +272,7 @@ TEST_F(InputsTest, SpinBoxWithMinAboveMaxDoesntClamp) {
     click(a.x + 40.0f, a.y + 28.0f); // into the number, which selects it all
     ImGui::GetIO().AddInputCharacter('7');
     frames(2);
-    run(R"(ui.native.injectKey("Enter", true); ui.native.injectKey("Enter", false))"); // InputScalar applies it now
+    run(R"(ui.native.injectKey("Enter", true); ui.native.injectKey("Enter", false))"); // the number is read now
     frames(3);
     run(R"(assert(s.v == 7, tostring(s.v)))");
 }

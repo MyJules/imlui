@@ -1,9 +1,17 @@
 // Numeric field with decrement / increment icon buttons.
+//
+// The number is typed in imlui's own text editor (widgets::textEditor), as ImGui's InputScalar did it before: shown
+// with `decimals` decimals ("%.<decimals>f"), all of it selected when the editing begins, and read back only when the
+// editing ends (Enter, Tab, a click elsewhere, the window losing the focus; Escape puts the text it began with back,
+// and that is read), as InputScalar without ImGuiItemFlags_LiveEditOnInputScalar. What is read is the number at the
+// text's start, as sscanf's %lf reads it (spinBoxParse()); a text without one leaves the value alone. Only what a
+// number is written with may be typed: digits, a decimal point (',' as '.'), signs and an exponent.
 export module imlui.widgets.spin_box;
 
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.controls;
@@ -12,6 +20,7 @@ import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.field;
 import imlui.widgets.slider;
+import imlui.widgets.text_editor;
 import imlui.input.keyboard;
 
 export namespace imlui::widgets {
@@ -37,9 +46,18 @@ struct SpinBoxInput {
     bool disabled = false; ///< itemDisabled()
 };
 /// Submits the spin box's input ("##value") at the cursor, `width` wide, in the skin's pushed style: `*v` with
-/// `decimals` decimals (spinBoxApply() then checks what was typed). Stores whether it is active, for spinBoxFocused().
-/// While it is edited it asks for a number keyboard (with a decimal point when `decimals` > 0, and a minus key).
+/// `decimals` decimals, the number typed written to `*v` when the editing ends (spinBoxApply() then checks it). Stores
+/// whether it is active, for spinBoxFocused(). While it is edited it asks for a number keyboard (with a decimal point
+/// when `decimals` > 0, and a minus key).
 SpinBoxInput spinBoxInput(double* v, int decimals, float width);
+/// `v` as a spin box shows it: `decimals` decimals (at least 0), as printf's "%.<decimals>f".
+[[nodiscard]] std::string spinBoxText(double v, int decimals);
+/// The number a spin box's text starts with, as ImGui's InputScalar read it (sscanf's "%lf"): blanks before it
+/// skipped, a ',' read as a decimal point, the longest number at the start (the rest ignored); nullopt when it starts
+/// with none or the number is out of a double's range. "inf" and "nan" are numbers (spinBoxApply() drops them).
+[[nodiscard]] std::optional<double> spinBoxParse(std::string_view text);
+/// Whether `c` may be typed in a spin box: what a number is written with (digits, '.', ',', '+', '-', 'e', 'E').
+[[nodiscard]] bool spinBoxTypable(char32_t c);
 
 } // namespace imlui::widgets
 
@@ -68,11 +86,62 @@ bool spinBoxApply(double* v, double old, int steps, double step, double vmin, do
 
 bool spinBoxFocused() { return ImGui::GetStateStorage()->GetBool(ImGui::GetID("##focused"), false); }
 
+namespace {
+
+/// The text of the spin box being edited: kept from frame to frame while it is (the editor writes it back each frame),
+/// and on the frame the editing ends, when it is read.
+struct SpinEdit {
+    ImGuiID id = 0;
+    std::uint64_t context = 0;
+    int frame = 0;
+    std::string text;
+};
+SpinEdit spinEdit;
+
+} // namespace
+
+std::string spinBoxText(double v, int decimals) { return std::format("{:.{}f}", v, std::max(0, decimals)); }
+
+bool spinBoxTypable(char32_t c) {
+    return (c >= U'0' && c <= U'9') || c == U'.' || c == U',' || c == U'+' || c == U'-' || c == U'e' || c == U'E';
+}
+
+std::optional<double> spinBoxParse(std::string_view text) {
+    std::string s{text};
+    std::ranges::replace(s, ',', '.');
+    std::size_t at = s.find_first_not_of(" \t");
+    if (at == std::string::npos) return std::nullopt;
+    // A '+' sign, which from_chars doesn't take; not before another sign (sscanf reads none then).
+    if (s[at] == '+') {
+        ++at;
+        if (at < s.size() && (s[at] == '+' || s[at] == '-')) return std::nullopt;
+    }
+    double v = 0.0;
+    const auto [end, error] = std::from_chars(s.data() + at, s.data() + s.size(), v);
+    if (error != std::errc{}) return std::nullopt;
+    return v;
+}
+
 SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
-    ImGui::SetNextItemWidth(width);
-    char fmt[16];
-    std::snprintf(fmt, sizeof fmt, "%%.%df", std::max(0, decimals));
-    ImGui::InputScalar("##value", ImGuiDataType_Double, v, nullptr, nullptr, fmt); // spinBoxApply() checks the value
+    const ImGuiID id = ImGui::GetID("##value");
+    const std::uint64_t context = contextKey();
+    const int frame = ImGui::GetFrameCount();
+    // The text being edited (or that was, last frame: the editing may have ended before this call, by Tab or a lost
+    // focus), else the value.
+    const bool kept = spinEdit.id == id && spinEdit.context == context && frame - spinEdit.frame <= 1;
+    std::string text = kept ? std::move(spinEdit.text) : spinBoxText(*v, decimals);
+    TextEditorOptions o;
+    o.selectAllOnActivate = true; // as InputScalar: the text all selected as the editing begins
+    o.filter = spinBoxTypable;
+    textEditor("##value", text, width, o);
+    if (ImGui::IsItemActive()) {
+        spinEdit = {.id = id, .context = context, .frame = frame, .text = std::move(text)};
+    } else {
+        if (kept && ImGui::IsItemDeactivated()) {
+            if (const std::optional<double> typed = spinBoxParse(text)) *v = *typed; // spinBoxApply() checks it
+        }
+        if (spinEdit.id == id) spinEdit = {};
+    }
     SpinBoxInput in;
     in.active = ImGui::IsItemActive();
     in.hovered = ImGui::IsItemHovered();

@@ -122,7 +122,10 @@ Left, in order:
   [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
   testing are done.
 - **Removing the old path**: the ImGui half of `text_edit_state` and of the web keyboard's mirror, once no input is
-  ImGui's: a `SpinBox`'s number box (`ImGui::InputScalar`) and the `ImGuiDemo` element's are the last.
+  ImGui's. A `SpinBox`'s number is imlui's editor now; what is left of ImGui's `InputText` is the `ImGuiDemo` element's
+  demo window and an app's own ImGui calls (the `imgui` module exports `InputText`, `InputScalar`, `SliderFloat`,
+  `DragFloat`, `ColorEdit4`... whose Ctrl + click or inputs reach it). `InputTextEx` stays linked anyway while
+  `ImGui::ColorPicker4` (the color picker's, with `NoInputs`) refers to `ColorEdit4`'s inputs, and the demo window.
 - **The Lua API** (decided): the selection as props, `maxLength`, an input filter, and undo / redo methods for
   scripts (the editor has them all; nothing reaches Lua yet).
 

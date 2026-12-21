@@ -2495,6 +2495,11 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 **Signals:** `onValueChanged(self, value)` when the user changes the value (typing or the buttons).
 **Two-way:** `value`.
+**Typing** (imlui's own [text editor](#textfield--textarea), its keys, selection, undo and input method's composition):
+the whole number is selected when the editing begins, and what is typed is read when it ends (Enter, Tab, a click
+elsewhere, the window losing the focus), not while it is typed; Escape puts the value's text back. Only what a number
+is written with can be typed: digits, a decimal point (`,` is read as one), `+`, `-` and an exponent's `e`. The
+number at the text's start is taken (`12abc` is 12, as it was); a text without one leaves the value as it was.
 
 ### TextField / TextArea
 

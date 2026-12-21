@@ -645,7 +645,7 @@ TEST_F(WidgetsTest, SpinBoxTypedNanIsIgnored) {
         });
     };
     ImGuiIO& io = ImGui::GetIO();
-    // Clicks into the number (which selects it all), types `text` and presses Enter (InputScalar applies it then).
+    // Clicks into the number (which selects it all), types `text` and presses Enter (the number is read then).
     const auto type = [&](std::string_view text) {
         render();
         io.AddMousePosEvent(at.x + dp(30), at.y + dp(28));
@@ -673,6 +673,95 @@ TEST_F(WidgetsTest, SpinBoxTypedNanIsIgnored) {
     type("7");
     EXPECT_EQ(v, 7.0);
     EXPECT_TRUE(changed);
+}
+
+// The text a spin box shows, what may be typed in it and the number read back from it (as InputScalar's sscanf read
+// it).
+TEST_F(WidgetsTest, SpinBoxTextParsingAndTyping) {
+    EXPECT_EQ(widgets::spinBoxText(1.5, 2), "1.50");
+    EXPECT_EQ(widgets::spinBoxText(3.14159, 3), "3.142");
+    EXPECT_EQ(widgets::spinBoxText(2.0, 0), "2");
+    EXPECT_EQ(widgets::spinBoxText(2.0, -3), "2") << "no decimals below 0";
+    EXPECT_EQ(widgets::spinBoxParse("  12.5"), std::optional{12.5});
+    EXPECT_EQ(widgets::spinBoxParse("1,5"), std::optional{1.5}) << "a comma is a decimal point";
+    EXPECT_EQ(widgets::spinBoxParse("+7"), std::optional{7.0});
+    EXPECT_EQ(widgets::spinBoxParse("-3e2"), std::optional{-300.0});
+    EXPECT_EQ(widgets::spinBoxParse("12-4"), std::optional{12.0}) << "the number at the start";
+    EXPECT_EQ(widgets::spinBoxParse("1e"), std::optional{1.0});
+    EXPECT_EQ(widgets::spinBoxParse("1.2.3"), std::optional{1.2});
+    for (const std::string_view none : {"", "   ", ".", "-", "e5", "+-1", "1e999"})
+        EXPECT_EQ(widgets::spinBoxParse(none), std::nullopt) << none;
+    for (const char32_t c : {U'0', U'9', U'.', U',', U'+', U'-', U'e', U'E'})
+        EXPECT_TRUE(widgets::spinBoxTypable(c));
+    for (const char32_t c : {U'a', U'x', U' ', U'n', U'*', U'\u0661'})
+        EXPECT_FALSE(widgets::spinBoxTypable(c));
+}
+
+// A spin box's number is imlui's text editor: the typed text is read when the editing ends (Enter, a click elsewhere,
+// Tab), not while it is typed; Escape puts the value's text back; letters aren't typed.
+TEST_F(WidgetsTest, SpinBoxReadsTheNumberWhenTheEditingEnds) {
+    double v = 3.0;
+    int decimals = 0;
+    bool changed = false;
+    ImVec2 at{};
+    ImGuiID input = 0;
+    const auto render = [&] {
+        frame([&] {
+            at = ImGui::GetCursorScreenPos();
+            changed = md::spinBox("##spin", &v, 0.0, 100.0, 1.0, decimals, {}) || changed;
+            ImGui::PushID("##spin");
+            input = ImGui::GetID("##value");
+            ImGui::PopID();
+            ImGui::Button("elsewhere");
+        });
+    };
+    ImGuiIO& io = ImGui::GetIO();
+    const auto clickAt = [&](ImVec2 p) {
+        io.AddMousePosEvent(p.x, p.y);
+        render();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        render();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        render();
+    };
+    const auto key = [&](ImGuiKey k) {
+        io.AddKeyEvent(k, true);
+        render();
+        io.AddKeyEvent(k, false);
+        render();
+    };
+    const auto edit = [&](const char* typed) {
+        render();
+        clickAt({at.x + dp(30), at.y + dp(28)}); // into the number, which selects it all
+        ASSERT_EQ(ImGui::GetActiveID(), input);
+        io.AddInputCharactersUTF8(typed);
+        render();
+    };
+    edit("x12y");
+    EXPECT_EQ(v, 3.0) << "not while it is typed";
+    EXPECT_FALSE(changed);
+    key(ImGuiKey_Enter);
+    EXPECT_EQ(v, 12.0) << "the letters weren't typed";
+    EXPECT_TRUE(changed);
+    changed = false;
+    edit("40");
+    clickAt({at.x + dp(30), at.y + dp(80)}); // elsewhere: below the box
+    EXPECT_NE(ImGui::GetActiveID(), input);
+    EXPECT_EQ(v, 40.0);
+    EXPECT_TRUE(changed);
+    changed = false;
+    edit("77");
+    key(ImGuiKey_Escape);
+    EXPECT_EQ(v, 40.0) << "Escape: the text it began with";
+    EXPECT_FALSE(changed);
+    decimals = 1;
+    edit("4,5");
+    key(ImGuiKey_Enter);
+    EXPECT_EQ(v, 4.5);
+    edit("");
+    key(ImGuiKey_Backspace);
+    key(ImGuiKey_Enter);
+    EXPECT_EQ(v, 4.5) << "an empty text leaves the value";
 }
 
 // ------------------------------------------------------------------ Slider

@@ -1,6 +1,6 @@
 // imlui's own text editor: an ImGui item that edits a std::string, in place of ImGui's InputText: a single line (every
-// skin's text field, through widgets::textFieldInput, and the time picker's boxes) and several lines (every skin's
-// TextArea, textAreaEditor()).
+// skin's text field, through widgets::textFieldInput, a spin box's number, widgets::spinBoxInput, and the time picker's
+// boxes) and several lines (every skin's TextArea, textAreaEditor()).
 //
 // It behaves as ImGui's InputText (imgui_widgets.cpp, InputTextEx) does, which it was checked against: it is a tab stop
 // (ImGuiItemFlags_Inputable) and activates on a click, a Tab, keyboard navigation (Enter or Space on it) and
