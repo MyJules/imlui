@@ -100,34 +100,37 @@ Left:
 
 ## Text editor
 
-imlui's own text editor, replacing ImGui's `InputText` in phases. Done: an editable text without drawing
+imlui's own text editor, in place of ImGui's `InputText`. Done: an editable text without drawing
 (`imlui.text.edit_buffer`), its layout in one font (`imlui.text.edit_layout`, the shaper's carets, hit testing and
 selection rectangles on a shaped line, several on a line in bidi text), the single-line editor and the multi-line one
-(`imlui.widgets.text_editor`): every skin's `TextField` and `TextArea` and the time picker's boxes use it, with
-`InputText`'s behaviour, each line drawn as it was measured (shaped or not); a `TextArea` wraps long lines by default,
-its lines the design's line height apart, scrolled in its own view (Up/Down, Page Up/Down, the mouse and a finger);
-in a terminal a wide character (CJK, emoji) takes two cells, the caret after it two on. An input method's composition
-shows in the field, underlined, until it is committed (SDL's text editing events; the system draws none).
-`imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's mirror and the focus about either kind of
-input ([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
+(`imlui.widgets.text_editor`): every skin's `TextField` and `TextArea`, a `SpinBox`'s number and the time picker's
+boxes use it, with `InputText`'s behaviour, each line drawn as it was measured (shaped or not); a `TextArea` wraps
+long lines by default, its lines the design's line height apart, scrolled in its own view (Up/Down, Page Up/Down, the
+mouse and a finger); in a terminal a wide character (CJK, emoji) takes two cells, the caret after it two on. An input
+method's composition shows in the field, underlined, until it is committed (SDL's text editing events; the system
+draws none). The `ColorPicker`'s picker is imlui's own (`widgets::colorPicker`, drawn as ImGui's `ColorPicker4` was),
+so no element uses `InputText` and a ship build doesn't link `InputTextEx`. The old path is gone:
+`imlui.input.text_edit_state` and the web keyboard's mirror answer for imlui's editor only, and the `imgui` module no
+longer exports ImGui's text inputs (`InputText`, `InputScalar`, `SliderFloat`, `DragFloat`, `ColorEdit4`, ... whose
+Ctrl + click or inputs reach `InputText`). What is left of `InputText` is the `ImGuiDemo` element's demo window (dev
+builds only), which keeps a hardware keyboard on the desktop and nothing of imlui's own
+([ImGuiDemo](elements.md#imguidemo)). `imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's
+mirror and the focus about the field being edited
+([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
 
 Left, in order:
 
-- **Platform keyboards**: the new field tried on Android, in a phone's browser (the web keyboard's mirror follows it,
-  tested on a desktop only) and with a real IME (Windows, macOS, Linux: the composition is tested with synthetic
-  events only). Android's keyboards and a phone's browser compose too, but send it as typed text (SDL's input
-  connection, the page's field): showing their word being composed underlined would need the activity's and the
-  page's side to report it. macOS: SDL can't cancel the IME's composition when the field drops it.
+- **The Lua API** (decided, next): the selection as props, a method and a signal; `maxLength`; an input filter; and
+  `undo()` / `redo()` with `canUndo` / `canRedo` for scripts (the editor has them all; nothing reaches Lua yet).
+- **Platforms not verified yet**: the new field tried on Android, in a phone's browser (the web keyboard's mirror
+  follows it, tested on a desktop only) and with a real IME (Windows, macOS, Linux: the composition is tested with
+  synthetic events only); the color picker by touch on a device (tested with injected touches). Android's keyboards
+  and a phone's browser compose too, but send it as typed text (SDL's input connection, the page's field): showing
+  their word being composed underlined would need the activity's and the page's side to report it. macOS: SDL can't
+  cancel the IME's composition when the field drops it.
 - **Right-to-left editing**: a right-to-left paragraph laid out from the right (see
   [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
   testing are done.
-- **Removing the old path**: the ImGui half of `text_edit_state` and of the web keyboard's mirror, once no input is
-  ImGui's. A `SpinBox`'s number is imlui's editor now; what is left of ImGui's `InputText` is the `ImGuiDemo` element's
-  demo window and an app's own ImGui calls (the `imgui` module exports `InputText`, `InputScalar`, `SliderFloat`,
-  `DragFloat`, `ColorEdit4`... whose Ctrl + click or inputs reach it). `InputTextEx` stays linked anyway while
-  `ImGui::ColorPicker4` (the color picker's, with `NoInputs`) refers to `ColorEdit4`'s inputs, and the demo window.
-- **The Lua API** (decided): the selection as props, `maxLength`, an input filter, and undo / redo methods for
-  scripts (the editor has them all; nothing reaches Lua yet).
 
 ## Next
 
