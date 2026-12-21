@@ -562,3 +562,30 @@ TEST_F(ScrollPositionTest, WheelScrollsASidewaysRow) {
     EXPECT_GT(view("page").scroll().y, 0.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// The ApplicationWindow's `scrollbars` are the default of its state's views: a new state (a reload, a test's next
+// harness) starts with bars, whatever the one before had.
+TEST(ScrollbarsDefaultTest, ANewStateStartsWithBars) {
+    const auto scrollWindow = [] {
+        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if ((w->Flags & ImGuiWindowFlags_ChildWindow) && w->Active &&
+                std::string_view{w->Name}.find("##scroll") != std::string_view::npos &&
+                std::string_view{w->Name}.find("##viewOverlay") == std::string_view::npos)
+                return w;
+        return static_cast<ImGuiWindow*>(nullptr);
+    };
+    constexpr std::string_view view =
+        R"(ScrollView { id = "view", width = 300, height = 200, spacing = 0, Spacer { width = 100, height = 1000 } })";
+    {
+        test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+        ASSERT_EQ(h.run(std::format(R"(root = ApplicationWindow {{ scrollbars = "overlay", {} }})", view)), "");
+        h.renderFrames("root", 3);
+        ASSERT_NE(scrollWindow(), nullptr);
+        EXPECT_FALSE(scrollWindow()->ScrollbarY);
+    }
+    test::HeadlessFrame next{test::HeadlessFrame::Options{.builtins = true}};
+    ASSERT_EQ(next.run(std::format("root = {}", view)), "");
+    next.renderFrames("root", 3);
+    ASSERT_NE(scrollWindow(), nullptr);
+    EXPECT_TRUE(scrollWindow()->ScrollbarY);
+}

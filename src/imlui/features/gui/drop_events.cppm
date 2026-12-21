@@ -35,6 +35,9 @@ bool forwardDropEvent(const SDL_Event& event);
 /// Whether the system lets the user drop on the app's windows: as drop::dropsWanted() says, from now on and whenever it
 /// changes. Before the first window is made.
 void followWantedDrops();
+/// Stops followWantedDrops(): what the app wants is no longer passed to SDL. Before SDL_Quit(), which frees what SDL
+/// keeps for the events it was told to disable: telling it after would make that again, which nothing frees.
+void stopFollowingDrops();
 
 } // namespace imlui::platform
 
@@ -122,5 +125,7 @@ void followWantedDrops() {
     acceptDrops(drop::dropsWanted());
     drop::setWantHandler(&acceptDrops);
 }
+
+void stopFollowingDrops() { drop::setWantHandler(nullptr); }
 
 } // namespace imlui::platform

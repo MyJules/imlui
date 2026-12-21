@@ -33,6 +33,8 @@ import imlui.runtime.animation;
 import imlui.runtime.clock;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
+import imlui.controls;
+import imlui.ui.scroll_indicator;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
@@ -1580,6 +1582,7 @@ int openNative(lua::State* state) {
 
 void registerNative(lua::State* state, NativeHooks* hooks) {
     cull::setEnabled(true); // a new state (a reload) starts with the default
+    setDefaultScrollbars(Scrollbars::Bars); // and bars, until its ApplicationWindow sets its own
     // And with no injected finger or pen held (a test's state doesn't reach the next one). What they pressed is let go:
     // when this state's load fails, the old one keeps running, and ImGui's left button mustn't stay down for it.
     if (ImGui::GetCurrentContext()) {

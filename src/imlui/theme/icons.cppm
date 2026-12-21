@@ -34,6 +34,11 @@ export namespace imlui {
 /// resources. A pack whose font or codepoints can't be read is logged and draws nothing. Call after loadFonts() (which
 /// clears the font atlas).
 void loadIcons(const Resources& resources);
+/// Forgets the packs' fonts and the resources loadIcons() read from, and lets go of the fonts' bytes: until the next
+/// loadIcons() no pack has a font (iconPackFont() is nullptr), and a pack added meanwhile is loaded then. The code
+/// points read stay. Call when the font atlas is cleared or destroyed, before the resources go away, as
+/// clearFontLibrary().
+void clearIcons();
 
 /// Adds `pack` after the linked ones, or replaces the pack of its name where it is (a linked one included): an app's
 /// or a test's own pack at run time. Loaded at once when loadIcons() ran. Main thread, between frames.
@@ -339,6 +344,16 @@ void loadIcons(const Resources& resources) {
     s.retired.clear();
     for (const auto& e : s.packs)
         loadPack(*e, resources);
+}
+
+void clearIcons() {
+    IconState& s = iconState();
+    s.resources = nullptr;
+    s.retired.clear();
+    for (const auto& e : s.packs) {
+        e->font = nullptr;
+        e->bytes = {};
+    }
 }
 
 void addIconPack(IconPack pack) { insertPack(packs(), std::move(pack)); }

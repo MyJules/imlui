@@ -74,6 +74,7 @@ import imlui.types.presence;
 import imlui.types.transition;
 import imlui.test.churn;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
 import imlui.test.scoped_env;
 import imlui.testing.leak_metrics;
 import example.flat_skin;
@@ -469,6 +470,7 @@ protected:
     } m_dropPosts;
     std::string m_scenario; ///< churn()'s, for the bound check's failures
     test::TempDir m_storage;
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{
         .builtins = true, .fullDebug = true, .storageDir = m_storage.path(), .textureBackend = true}};
     float m_themeScale = 0.0f;

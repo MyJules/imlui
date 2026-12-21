@@ -8,6 +8,7 @@ import std;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.theme.icons;
+import imlui.test.headless_frame;
 import imlui.test.memory_mount;
 
 using namespace imlui;
@@ -69,4 +70,27 @@ TEST(Icons, ARemovedPackIsGone) {
     EXPECT_EQ(findIconPack("removed_pack"), nullptr);
     EXPECT_FALSE(std::ranges::contains(iconPackNames(), std::string{"removed_pack"}));
     EXPECT_FALSE(removeIconPack("removed_pack"));
+}
+
+// The packs' fonts go with the atlas they are in, and the resources they were read from with their owner: a harness, or
+// the Engine, clears them (clearIcons()) before both go. A pack added after reads nothing until the next loadIcons(),
+// where it read the gone resources (a crash, when a test that adds a pack ran after one with a harness).
+TEST(Icons, AFinishedHarnessLeavesNoFontsOrResources) {
+    {
+        test::HeadlessFrame h;
+        ASSERT_NE(iconPackFont("material"), nullptr);
+    }
+    EXPECT_EQ(iconPackFont("material"), nullptr);
+    EXPECT_NE(iconPackCode("material", "close"), 0u); // the code points stay
+    addIconPack({.name = "late_pack",
+                 .font = "test:/icons/none.ttf",
+                 .codepoints = "test:/icons/none.codepoints",
+                 .sizes = {},
+                 .centerInk = true});
+    EXPECT_EQ(iconPackFont("late_pack"), nullptr);
+    EXPECT_EQ(iconPackCode("late_pack", "one"), 0u);
+    EXPECT_TRUE(removeIconPack("late_pack"));
+
+    test::HeadlessFrame next; // loads them again
+    EXPECT_NE(iconPackFont("material"), nullptr);
 }
