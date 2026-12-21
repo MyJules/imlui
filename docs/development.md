@@ -1811,6 +1811,16 @@ What one test leaves must not reach the next (the suite runs ~2000 tests in one 
   again, for the old one. The harness calls `forgetContext()` before it destroys its context. A new store keyed by
   context uses `contextKey()` too.
 
+The harness doesn't touch what a test registers by name. A fixture that registers a skin (`registerSkin`, the
+example skin's `registerFlatSkin()`) or runs a script that registers a Lua design (`registerDesign`) makes a
+`test::ScopedSkins` (`imlui.test.scoped_skins`) its first member: when it goes it clears the Lua designs and removes
+the skins registered since it was made (`unregisterSkin`), with the design under each one's name, so a test that
+lists the skins and designs (`linked_skins_test.cpp`) sees only the linked ones.
+
+ctest runs each test in a process of its own (`gtest_discover_tests`), so it doesn't see a test that only fails after
+another one: run the whole executable (`build/clang-debug/bin/imlui_tests.exe`, with `--gtest_shuffle` too) before
+merging something that keeps state between tests.
+
 Hunting a leak between tests: run the suite with `--gtest_shuffle --gtest_random_seed=<n>` (and `--gtest_repeat`), and
 bisect the tests that run before the failing one with `--gtest_filter` (whole suites first, then single tests) until
 one test alone before it makes it fail.

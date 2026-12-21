@@ -12,6 +12,7 @@ import imlui;
 import imlui.skin.material;
 import example.flat_skin;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
 
 using namespace imlui;
 
@@ -100,6 +101,7 @@ protected:
         });
     }
 
+    test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 

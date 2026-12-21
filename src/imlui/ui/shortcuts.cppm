@@ -131,6 +131,7 @@ struct ShortcutState {
     std::unordered_map<std::uint64_t, ScriptObject*> live;
     std::vector<LayerWatch> watches;
     std::uint64_t signature = 0; ///< of the last frame's active list, to tell a change
+    std::uint64_t signatureContext = 0; ///< the contextKey() of that frame
 };
 
 /// A watched element not asked about for this many frames is forgotten.
@@ -356,6 +357,12 @@ void finishFrame() {
     });
     watchedCount = s.watches.size();
 
+    // Another context (the next window's, a test's next harness) starts from none: its first frame doesn't take the
+    // list of the one before for its own, which changed.
+    if (s.signatureContext != s.last.context) {
+        s.signatureContext = s.last.context;
+        s.signature = 0;
+    }
     if (const std::uint64_t signature = signatureOf(s.last); signature != s.signature) {
         s.signature = signature;
         requestFrame(); // what shows the list (KeyHints) shows this one

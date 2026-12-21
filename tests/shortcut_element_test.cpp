@@ -492,6 +492,20 @@ TEST_F(ShortcutElementTest, AChangedListAsksForAFrame) {
     EXPECT_FALSE(frameRequested());
 }
 
+// The list is a context's: the next one's first frame, with no Shortcut, asks for no frame because the one before had
+// some (a test's harness after another's, an idle app that saves its state on a timer).
+TEST(ShortcutContextTest, AnotherContextStartsWithNoList) {
+    {
+        test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+        ASSERT_EQ(h.run(R"(root = Column { Shortcut { "F5", onActivated = function() end } })"), "");
+        h.renderFrames("root", 3);
+    }
+    test::HeadlessFrame next{test::HeadlessFrame::Options{.builtins = true}};
+    ASSERT_EQ(next.run("root = Column {}"), "");
+    next.renderFrame("root");
+    EXPECT_FALSE(frameRequested());
+}
+
 // ui.shortcuts() from a coroutine (an async body, a UI test's): its element tables go onto the coroutine's stack.
 TEST_F(ShortcutElementTest, ShortcutsWorksFromACoroutine) {
     run(R"(

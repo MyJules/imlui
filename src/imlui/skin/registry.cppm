@@ -62,6 +62,12 @@ bool registerSkinAlias(std::string name, std::string_view base);
 /// Removes the alias `name`; false when there is none.
 bool removeSkinAlias(std::string_view name);
 
+/// Removes the skin registered under `name` (a linked one included); false when there is none, or when a design alias
+/// still draws with it (removeSkinAlias() those first). The design registered under `name` stays (unregisterDesign()).
+/// Takes effect as registerSkin() does: a theme naming it draws with the default design's skin, warned, from then on.
+/// What a plugin unloading its skin, or a test that registered one, calls.
+bool unregisterSkin(std::string_view name);
+
 /// Whether a skin is registered under `name` (skinNames(): a skin itself, not an alias).
 [[nodiscard]] bool hasSkin(std::string_view name);
 
@@ -376,6 +382,18 @@ bool removeSkinAlias(std::string_view name) {
     const auto it = reg.aliases.find(name);
     if (it == reg.aliases.end()) return false;
     reg.aliases.erase(it);
+    ++reg.version;
+    reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
+    return true;
+}
+
+bool unregisterSkin(std::string_view name) {
+    registerBuiltIns(); // first: a built-in registered later would bring the name back
+    Registry& reg = registry();
+    const auto it = reg.factories.find(name);
+    if (it == reg.factories.end()) return false;
+    if (std::ranges::contains(reg.aliases | std::views::values, name)) return false;
+    reg.factories.erase(it);
     ++reg.version;
     reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
     return true;

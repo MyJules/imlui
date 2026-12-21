@@ -357,6 +357,7 @@ HeadlessFrame::~HeadlessFrame() {
         applyPendingTheme();
     }
     clearFontLibrary(); // its fonts are this context's, its resources this harness's
+    clearIcons();       // the same for the icon packs' fonts
     windows::clear();   // the windows the closed state's elements released go with the context
     forgetContext(m_context); // a context made where this one was gets a key of its own
     ImGui::DestroyContext(m_context);
