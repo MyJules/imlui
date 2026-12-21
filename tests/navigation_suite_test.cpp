@@ -12,6 +12,7 @@ import std;
 import imgui;
 import lua;
 import imlui.input.keyboard;
+import imlui.input.text_edit_state;
 import imlui.lua.errors;
 import imlui.runtime.safe_area;
 import imlui.ui.size_class;
@@ -333,7 +334,7 @@ constexpr float phoneH = 914.0f, gestureBar = 24.0f, barH = 80.0f;
 constexpr float safeBottom = phoneH - gestureBar;
 
 /// A text input is being edited.
-[[nodiscard]] bool editing() { return ImGui::GetInputTextState(ImGui::GetActiveID()) != nullptr; }
+[[nodiscard]] bool editing() { return imlui::text_edit::editing(ImGui::GetActiveID()); }
 
 } // namespace
 

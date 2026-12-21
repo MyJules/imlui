@@ -333,6 +333,12 @@ export using ::ImGuiItemFlags_;
 export using ::ImGuiItemFlags_Disabled;
 export using ::ImGuiItemFlags_NoTabStop;
 export using ::ImGuiItemFlags_NoNav;
+// internals: imlui's text editor is an item as ImGui's InputText is (imlui.widgets.text_editor)
+export using ::ImGuiItemFlags_Inputable;
+export using ::ImGuiItemFlags_ReadOnly;
+export using ::ImGuiItemFlags_NoNavDisableMouseHover;
+export using ::ImGuiActivateFlags_TryToPreserveState;
+export using ::ImGuiPlatformImeData;
 // internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
 export using ::ImRect;
 export using ::ImTextCharToUtf8;   // internal: a typed character (imlui.ui.key_pane)
@@ -358,6 +364,10 @@ export using ::ImGuiKey_KeypadAdd;
 export using ::ImGuiKey_None;
 export using ::ImGuiKey_A;
 export using ::ImGuiKey_C;
+export using ::ImGuiKey_V; // a text editor's clipboard and undo keys
+export using ::ImGuiKey_X;
+export using ::ImGuiKey_Y;
+export using ::ImGuiKey_Z;
 export using ::ImGuiKey_Tab;
 export using ::ImGuiKey_LeftArrow;
 export using ::ImGuiKey_RightArrow;
@@ -478,6 +488,7 @@ export using ::ImDrawFlags_RoundMask_;
 export using ::ImDrawFlags_Closed;
 export using ::ImDrawFlags_AALineEnds;
 export using ::ImDrawFlags_TextNoPixelSnap; // a part of a line starts at a fraction of a pixel (rich text)
+export using ::ImDrawFlags_StrokeInside;    // a text editor's caret, as InputText draws it
 
 // --------------------------------------------------------------- functions
 export namespace ImGui {
@@ -762,6 +773,13 @@ using ImGui::NavMoveRequestSubmit;
 using ImGui::ScrollToRect;
 using ImGui::SetMouseCursor;
 using ImGui::SetClipboardText;
+// internal: imlui's text editor, an item drawn as ImGui's InputText (imlui.widgets.text_editor)
+using ImGui::CalcItemSize;
+using ImGui::GetClipboardText;
+using ImGui::MarkItemEdited;
+using ImGui::RenderFrame;
+using ImGui::RenderNavCursor;
+using ImGui::SetNavCursorVisibleAfterMove;
 // internal: the dock look's per-frame pass (imlui.features.docking.dock_chrome)
 using ImGui::AddContextHook;
 } // namespace ImGui

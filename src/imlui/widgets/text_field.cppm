@@ -16,6 +16,8 @@ import imlui.widgets.field;
 import imlui.runtime.focus_request;
 import imlui.runtime.frame_request;
 import imlui.input.keyboard;
+import imlui.input.text_edit_state;
+import imlui.widgets.text_editor;
 
 export namespace imlui::widgets {
 
@@ -76,29 +78,6 @@ namespace imlui::widgets {
 
 namespace {
 
-/// What the input's callback works on: the text, and for a field that hands its arrow keys on, the arrow pressed and
-/// where the caret was before ImGui moved it.
-struct InputCallback {
-    std::string* value = nullptr;
-    ArrowKey arrow = ArrowKey::None;
-    int cursor = 0, selectionStart = 0, selectionEnd = 0;
-};
-
-int inputCallback(ImGuiInputTextCallbackData* data) {
-    const auto* c = static_cast<const InputCallback*>(data->UserData);
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        c->value->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = c->value->data();
-    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways &&
-               (c->arrow == ArrowKey::Left || c->arrow == ArrowKey::Right)) {
-        // ImGui's input reads Left and Right itself, whoever owns them: the caret is put back before it is drawn.
-        data->CursorPos = c->cursor;
-        data->SelectionStart = c->selectionStart;
-        data->SelectionEnd = c->selectionEnd;
-    }
-    return 0;
-}
-
 /// A FieldOpener::Button's input: a button over the whole box, and the text (or `hint`) where the input would be, in
 /// the font, the colors and the frame padding the skin pushed.
 void openerButton(TextFieldState& st, std::string_view value, const TextFieldOptions& o, float width,
@@ -123,24 +102,14 @@ void openerButton(TextFieldState& st, std::string_view value, const TextFieldOpt
     st.storage->SetBool(st.focusKey, st.active);
 }
 
-/// Has the input `state` show `value` on this frame, the caret where it was: at most at its end, and not inside a UTF-8
-/// sequence (ImGui's positions are bytes). ImGui's ReloadUserBufAndKeepSelection puts the caret at the selection's end,
-/// which without a selection is wherever the last one ended.
+/// Has the multi-line input `state` show `value` on this frame, the caret where it was: at most at its end, and not
+/// inside a UTF-8 sequence (ImGui's positions are bytes). ImGui's ReloadUserBufAndKeepSelection puts the caret at the
+/// selection's end, which without a selection is wherever the last one ended.
 void reloadKeepingCaret(ImGuiInputTextState& state, std::string_view value) {
     std::size_t caret = std::min(static_cast<std::size_t>(std::max(0, state.GetCursorPos())), value.size());
     while (caret > 0 && caret < value.size() && (static_cast<unsigned char>(value[caret]) & 0xC0) == 0x80) --caret;
     state.WantReloadUserBuf = true;
     state.ReloadSelectionStart = state.ReloadSelectionEnd = static_cast<int>(caret);
-}
-
-/// The plain arrow key pressed this frame (repeats too), if any.
-ArrowKey pressedArrow() {
-    if (ImGui::GetIO().KeyMods != ImGuiMod_None) return ArrowKey::None;
-    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) return ArrowKey::Left;
-    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) return ArrowKey::Right;
-    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) return ArrowKey::Up;
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) return ArrowKey::Down;
-    return ArrowKey::None;
 }
 
 } // namespace
@@ -174,56 +143,59 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
         openerButton(st, value, o, size.x, hint, res);
         return;
     }
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
-    if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
-    if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
     const bool clickFocus = st.storage->GetBool(st.clickFocusKey, false);
     if (clickFocus) st.storage->SetBool(st.clickFocusKey, false);
     // The field after one accepted with Next takes the focus (and the keyboard stays up); a read-only, disabled or
     // inert one isn't typed in, so it lets the next one take it.
     const bool inert = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
-    auto* edited = ImGui::GetInputTextState(ImGui::GetID("##input")); // null unless it is being edited
+    const ImGuiID inputId = ImGui::GetID("##input");
+    const bool editing = ImGui::GetActiveID() == inputId && text_edit::editing(inputId);
     const bool asked = focus::take();
-    // ImGui shows its own copy of the text while it is edited, and writes it over `value` when they differ.
-    if ((asked || o.reload != FieldReload::None) && edited && ImGui::GetActiveID() == edited->ID) {
-        if (asked || o.reload == FieldReload::SelectAll) edited->ReloadUserBufAndSelectAll();
-        else reloadKeepingCaret(*edited, value);
-    } else if (clickFocus || nextFocus || (asked && !inert)) {
-        // ImGui brings the caret back in the field edited last. Asked for, the field starts with its text selected.
-        if (asked && edited && !o.multiline) edited->ID = 0;
+    const auto takeFocus = [&] {
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);
-    }
+    };
     if (o.multiline) {
+        ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
+        if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
+        if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
+        // ImGui shows its own copy of the text while it is edited, and writes it over `value` when they differ.
+        auto* edited = ImGui::GetInputTextState(inputId); // null unless it is being edited
+        if ((asked || o.reload != FieldReload::None) && editing) {
+            if (asked || o.reload == FieldReload::SelectAll)
+                edited->ReloadUserBufAndSelectAll();
+            else
+                reloadKeepingCaret(*edited, value);
+        } else if (clickFocus || nextFocus || (asked && !inert)) {
+            takeFocus(); // ImGui brings the caret back in the field edited last
+        }
         const int children = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
         res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, size, flags,
                                                 field::inputResizeCallback, &value);
         windows::noteChildWindowsSince(children); // the child window ImGui scrolls a multiline input in
+        res.canceled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     } else {
-        flags |= ImGuiInputTextFlags_EnterReturnsTrue;
-        ImGui::SetNextItemWidth(size.x);
-        // ImGui takes a C string; one buffer, reused (the UI runs on one thread), saves an allocation per field and
-        // frame.
-        static std::string hintBuffer;
-        hintBuffer.assign(hint);
-        InputCallback callback{.value = &value};
-        if (o.arrowKeys) {
-            // History makes Up and Down the input's (they don't move the keyboard focus), Always sees Left and Right.
-            flags |= ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackAlways;
-            if (edited && ImGui::GetActiveID() == edited->ID) {
-                callback.arrow = res.arrow = pressedArrow();
-                callback.cursor = edited->GetCursorPos();
-                callback.selectionStart = edited->GetSelectionStart();
-                callback.selectionEnd = edited->GetSelectionEnd();
-            }
+        TextEditorOptions e{.hint = hint,
+                            .password = o.password && !st.reveal,
+                            .readOnly = o.readOnly,
+                            // The arrow keys are the handler's: Up and Down don't move the keyboard focus either.
+                            .reportArrows = o.arrowKeys,
+                            .ownVerticalArrows = o.arrowKeys};
+        if (editing) {
+            e.reload = asked ? FieldReload::SelectAll : o.reload;
+        } else if (clickFocus || nextFocus || (asked && !inert)) {
+            // The editor keeps the caret of the field edited last; asked for, the field starts with its text selected.
+            if (asked) forgetTextEditor(inputId);
+            takeFocus();
         }
-        res.accepted = ImGui::InputTextWithHint("##input", hintBuffer.c_str(), value.data(), value.capacity() + 1,
-                                                flags, inputCallback, &callback);
-        res.changed = ImGui::IsItemEdited();
+        const TextEditorResult r = textEditor("##input", value, size.x, e);
+        res.changed = r.changed;
+        res.accepted = r.accepted;
+        res.canceled = r.canceled;
+        res.arrow = r.arrow;
     }
     res.committed = ImGui::IsItemDeactivatedAfterEdit();
-    res.canceled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     st.active = ImGui::IsItemActive();
     st.disabled = itemDisabled();
     st.hovered = ImGui::IsItemHovered();

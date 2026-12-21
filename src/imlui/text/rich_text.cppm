@@ -36,9 +36,6 @@ import imlui.text.text_span;
 
 export namespace imlui::text {
 
-/// How long a finger rests on selectable text (seconds) before it selects the word under it.
-inline constexpr float textLongPress = 0.5f;
-
 class RichText {
 public:
     /// The paragraph's look, in the fonts of the scope (FontFaceScope, TextSizeScope).
@@ -848,7 +845,7 @@ void RichText::trackPress(const Place& p, ImGuiID id, Events& events) {
     }
     if (m_pressByTouch && m_press == Press::Watching) {
         const float slop = dp(touch::slopDp);
-        const float left = textLongPress - io.MouseDownDuration[0];
+        const float left = touch::longPress - io.MouseDownDuration[0];
         if (io.MouseDragMaxDistanceSqr[0] > slop * slop) {
             m_press = Press::None;
         } else if (left > 0.0f) {

@@ -2533,6 +2533,12 @@ began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
 the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
 as it is typed. Setting the text it already has changes nothing.
 [`focus()`](#focus) starts the editing from a script.
+**Editing a single line** (imlui's own editor; a `TextArea` is still ImGui's): a click puts the caret, a drag selects,
+a double click selects a word (a drag after it goes on by words), a triple click selects all, Shift + click extends
+the selection. Under a finger a drag scrolls the view, and a long press (half a second) selects the word, as in
+[selectable text](#text). The keys are ImGui's: Ctrl + arrows by words, Ctrl + Backspace / Delete erase a word,
+Ctrl + A, C, X, V, Ctrl + Z to undo and Ctrl + Y or Ctrl + Shift + Z to redo (an undo puts back the selection the edit
+replaced); the history lasts while the field is being edited.
 
 ```lua
 -- A search field that keeps the focus while the arrows and Enter work on the results.

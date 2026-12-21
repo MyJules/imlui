@@ -10,6 +10,7 @@ import std;
 import imgui;
 import lua;
 import imlui.input.keyboard;
+import imlui.input.text_edit_state;
 import imlui.lua.errors;
 import imlui.platform.text_input;
 import imlui.runtime.safe_area;
@@ -80,7 +81,7 @@ protected:
         frames(4);
     }
     /// A text input is being edited.
-    [[nodiscard]] static bool editing() { return ImGui::GetInputTextState(ImGui::GetActiveID()) != nullptr; }
+    [[nodiscard]] static bool editing() { return imlui::text_edit::editing(ImGui::GetActiveID()); }
     /// The bottom of `element`'s rect, in dp from the window's top.
     double bottomOf(const std::string& element) {
         return number("ui.rectOf(" + element + ").y + ui.rectOf(" + element + ").height");
@@ -265,7 +266,7 @@ TEST_F(KeyboardTest, NextMovesTheFocusToTheNextField) {
     EXPECT_EQ(string("accepted[1]"), "a");
     // The read-only field is passed over: B takes the focus, and the typing.
     ASSERT_TRUE(editing());
-    EXPECT_FALSE(keyboard::hopping()); // landed
+    EXPECT_FALSE(keyboard::hopping());                          // landed
     EXPECT_FALSE(ImGui::GetCurrentContext()->NavCursorVisible); // no navigation frame from the action key's Enter
     run(R"(ui.native.injectText("two"))");
     frames(2);

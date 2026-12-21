@@ -14,6 +14,7 @@ export import imlui.text.rich_text;
 export import imlui.widgets.slider;
 export import imlui.widgets.field;
 export import imlui.widgets.text_field;
+export import imlui.widgets.text_editor;
 export import imlui.widgets.anchored_popup;
 export import imlui.widgets.menu;
 export import imlui.widgets.spin_box;

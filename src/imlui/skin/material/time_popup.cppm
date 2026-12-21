@@ -21,6 +21,7 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.skin.material.calendar;
 import imlui.widgets.calendar_view;
+import imlui.widgets.text_editor;
 import imlui.skin.material.common;
 import imlui.skin.material.nested_controls;
 
@@ -69,45 +70,26 @@ void writeTime(TimePopupState& st, const calendar::Time& t, const calendar::Loca
     st.pm = t.hour >= 12;
 }
 
-/// What a box's input callback works on.
+/// What a box's editor reports of what was typed.
 struct BoxInput {
-    BoxRange range;
     bool typed = false; ///< a digit was typed
     char period = '\0'; ///< 'a' or 'p' typed
 };
 
-int boxCallback(ImGuiInputTextCallbackData* data) {
-    auto* in = static_cast<BoxInput*>(data->UserData);
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
-        if (data->EventChar >= '0' && data->EventChar <= '9') {
-            in->typed = true;
-            return 0;
-        }
-        if (data->EventChar == 'a' || data->EventChar == 'A') in->period = 'a';
-        if (data->EventChar == 'p' || data->EventChar == 'P') in->period = 'p';
-        return 1;
+/// Up (`by` 1) or Down (-1) on a box showing `text`: the next multiple of the step, round the ends; empty or not a
+/// number: the range's start.
+std::array<char, 3> stepBox(std::string_view text, const BoxRange& r, int by) {
+    int value = 0;
+    if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc{}) {
+        value = r.min;
+    } else {
+        value = by > 0 ? (value / r.step + 1) * r.step : ((value + r.step - 1) / r.step - 1) * r.step;
+        if (value > r.max) value = r.min;
+        if (value < r.min) value = r.max - r.max % r.step;
     }
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
-        const BoxRange& r = in->range;
-        int value = 0;
-        const bool has = std::from_chars(data->Buf, data->Buf + data->BufTextLen, value).ec == std::errc{};
-        if (!has)
-            value = r.min;
-        else {
-            // To the next multiple of the step, round the ends.
-            const int by = data->EventKey == ImGuiKey_UpArrow ? 1 : -1;
-            const int at = by > 0 ? (value / r.step + 1) * r.step : ((value + r.step - 1) / r.step - 1) * r.step;
-            value = at;
-            if (value > r.max) value = r.min;
-            if (value < r.min) value = r.max - r.max % r.step;
-        }
-        std::array<char, 3> text{};
-        writeBox(text, value);
-        data->DeleteChars(0, data->BufTextLen);
-        data->InsertChars(0, text.data());
-        data->SelectAll();
-    }
-    return 0;
+    std::array<char, 3> out{};
+    writeBox(out, value);
+    return out;
 }
 
 /// What a box did this frame.
@@ -148,16 +130,39 @@ BoxResult box(const char* id, std::array<char, 3>& text, const BoxRange& range, 
     ImGui::PushStyleColor(ImGuiCol_Text, fg.vec4());
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, (error ? s.error : s.primary).vec4());
     if (grabFocus) ImGui::SetKeyboardFocusHere();
-    BoxInput input{.range = range};
-    ImGui::SetNextItemWidth(size.x);
-    res.accepted = ImGui::InputText(id, text.data(), text.size(),
-                                    ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue |
-                                        ImGuiInputTextFlags_CallbackCharFilter | ImGuiInputTextFlags_CallbackHistory,
-                                    boxCallback, &input);
+    BoxInput input;
+    // Digits go in, A and P pick the period; everything selected when it takes the focus, Up and Down step it.
+    widgets::TextEditorOptions e;
+    e.selectAllOnActivate = true;
+    e.ownVerticalArrows = true;
+    e.maxLength = 2;
+    e.filter = [&input](char32_t c) {
+        if (c >= '0' && c <= '9') {
+            input.typed = true;
+            return true;
+        }
+        if (c == 'a' || c == 'A') input.period = 'a';
+        if (c == 'p' || c == 'P') input.period = 'p';
+        return false;
+    };
+    std::string boxText{text.data()};
+    if (focused) {
+        // Stepped: the box shows the new number, selected.
+        const int by = ImGui::IsKeyPressed(ImGuiKey_UpArrow) ? 1 : ImGui::IsKeyPressed(ImGuiKey_DownArrow) ? -1 : 0;
+        if (by != 0) {
+            boxText = stepBox(boxText, range, by).data();
+            e.reload = FieldReload::SelectAll;
+        }
+    }
+    const widgets::TextEditorResult r = widgets::textEditor(id, boxText, size.x, e);
+    res.accepted = r.accepted;
+    boxText.resize(std::min<std::size_t>(boxText.size(), 2));
+    text = {};
+    std::ranges::copy(boxText, text.begin());
     ImGui::PopStyleColor(6);
     ImGui::PopStyleVar();
     ImGui::PopFont();
-    res.canceled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    res.canceled = r.canceled;
     res.period = input.period;
     if (ImGui::IsItemActive()) {
         keyboard::Options keys;

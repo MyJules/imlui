@@ -13,6 +13,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.input.text_edit_state;
 import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.widgets;
@@ -383,7 +384,7 @@ bool keyboardFocus() {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     if (g.NavId == 0) return false;
     if (g.NavCursorVisible) return true;
-    return g.ActiveId == g.NavId && ImGui::GetInputTextState(g.ActiveId) != nullptr;
+    return g.ActiveId == g.NavId && text_edit::editing(g.ActiveId);
 }
 
 /// The tooltip of the element whose group is the last item, hovered. Out of renderElement, whose frame is on the native

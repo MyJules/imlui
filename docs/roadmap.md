@@ -88,8 +88,9 @@ Left:
 
 - **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
   (`imlui.text.text_layout` lays out per character).
-- **Editing**: `TextField` and `TextArea` are ImGui's `InputText`, which places one glyph per character: the caret,
-  selection and drawing would all need the shaped layout.
+- **Editing**: a `TextField`'s caret and selection are laid out one glyph per character (imlui's
+  [text editor](#text-editor) draws the text shaped, so they can be off in a shaped text); a `TextArea` is ImGui's
+  `InputText`. Both need the shaped layout.
 - **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
   is still drawn from the left edge.
 - **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where
@@ -98,6 +99,29 @@ Left:
 - **Fonts**: none of the bundled faces has Arabic, Hebrew or Devanagari; an app names fonts that have them in the
   theme's `fallback` ([Fonts](theming.md#fonts)). Undecided: whether imlui should find a system font for a script by
   itself, or offer an opt-in bundled Noto font per script.
+
+## Text editor
+
+imlui's own text editor, replacing ImGui's `InputText` in phases. Done: an editable text without drawing
+(`imlui.text.edit_buffer`), its layout in one font (`imlui.text.edit_layout`), and the single-line editor
+(`imlui.widgets.text_editor`): every skin's `TextField` and the time picker's boxes use it, with `InputText`'s
+behaviour, and `imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's mirror and the focus about
+either kind of input ([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
+
+Left, in order:
+
+- **Multi-line**: `TextArea` on the new editor, wrapping long lines by default (Up/Down, Page Up/Down, scrolling).
+- **Platform keyboards**: an input method's composition shown in the field (the editor has it, nothing feeds it yet);
+  the new field tried on Android, in a phone's browser (the web keyboard's mirror follows it, tested on a desktop
+  only) and with a real IME (Windows, macOS).
+- **Shaped editing**: the caret, selection and hit testing on the shaped layout (the [`textshaping`](#text-shaping)
+  feature), right-to-left text.
+- **A terminal**: wide characters (CJK, emoji) take two cells: the caret and selection over them checked in the
+  terminal's cells.
+- **Removing the old path**: `InputText`'s callback, `TextFieldOptions::reload` through ImGui's state and the ImGui
+  half of `text_edit_state`, once no input is ImGui's.
+- **The Lua API** (decided): the selection as props, `maxLength`, an input filter, and undo / redo methods for
+  scripts (the editor has them all; nothing reaches Lua yet).
 
 ## Next
 

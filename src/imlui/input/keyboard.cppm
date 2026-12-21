@@ -24,6 +24,7 @@ export module imlui.input.keyboard;
 import std;
 
 import imgui;
+import imlui.input.text_edit_state;
 import imlui.runtime.context_key;
 import imlui.theme.dpi;
 
@@ -132,11 +133,7 @@ bool frameVisible = false;
 int frameCount() { return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0; }
 
 /// The ID of the text input being edited, 0 when none is.
-ImGuiID activeTextInput() {
-    if (!ImGui::GetCurrentContext()) return 0;
-    const ImGuiID id = ImGui::GetActiveID();
-    return ImGui::GetInputTextState(id) != nullptr ? id : 0;
-}
+ImGuiID activeTextInput() { return text_edit::activeId(); }
 
 } // namespace
 

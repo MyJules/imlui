@@ -20,6 +20,7 @@ import std;
 import imgui;
 import imlui.runtime.context_key;
 import imlui.input.keyboard;
+import imlui.input.text_edit_state;
 import imlui.theme.dpi;
 
 export namespace imlui::keyboard {
@@ -131,8 +132,7 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
         lastWork = work;
         workChangedFrame = frame;
     }
-    if (id == 0 || g.ActiveIdIsAlive == id || frame - workChangedFrame > resizeHoldFrames ||
-        ImGui::GetInputTextState(id) == nullptr)
+    if (id == 0 || g.ActiveIdIsAlive == id || frame - workChangedFrame > resizeHoldFrames || !text_edit::editing(id))
         return false;
     ImGui::KeepAliveID(id);
     g.PlatformImeData = g.PlatformImeDataPrev;
@@ -175,8 +175,7 @@ bool keepActiveInputInView() {
     if (!g) return false;
     const ImGuiID id = ImGui::GetActiveID();
     if (holdThroughResize(*g, id)) return true;
-    if (!visible() || ImGui::GetInputTextState(id) == nullptr || g->ActiveIdWindow == nullptr ||
-        !g->PlatformImeData.WantVisible) {
+    if (!visible() || !text_edit::editing(id) || g->ActiveIdWindow == nullptr || !g->PlatformImeData.WantVisible) {
         revealedId = 0;
         return false;
     }

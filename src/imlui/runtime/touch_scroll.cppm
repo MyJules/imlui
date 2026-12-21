@@ -66,6 +66,8 @@ export namespace imlui::touch {
 
 /// How far a touch moves (dp) before a scroll view takes it.
 inline constexpr float slopDp = 8.0f;
+/// How long a finger rests on text (seconds) before it selects the word under it: selectable text, a text field.
+inline constexpr float longPress = 0.5f;
 /// The slowest release (dp per second) that flings.
 inline constexpr float minFlingDp = 50.0f;
 /// A fling stops below this speed (dp per second).

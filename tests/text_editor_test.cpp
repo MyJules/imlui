@@ -1,0 +1,464 @@
+// imlui's own single-line text editor (imlui.widgets.text_editor), as an ImGui item drawn in a window of its own after
+// the tree, and through a TextField: typing, the caret's keys, selecting by keys and the mouse, the clipboard, undo,
+// Escape and Enter, Tab, password and read-only fields, the hint, scrolling, reloads, arrow keys, the keys it owns, the
+// IME data and its state's lifetime (imlui.input.text_edit_state).
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.controls;
+import imlui.input.text_edit_state;
+import imlui.lua.errors;
+import imlui.widgets.text_editor;
+import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
+
+using namespace imlui;
+
+namespace {
+
+/// A field in a window over the tree, edited through ImGui's io as a user would.
+class TextEditorTest : public ::testing::Test {
+protected:
+    void SetUp() override { ASSERT_EQ(m_h.run("root = Column {}"), ""); }
+
+    /// What a frame of the field gave.
+    struct Seen {
+        bool changed = false;
+        bool accepted = false;
+        bool canceled = false;
+        ArrowKey arrow = ArrowKey::None;
+    };
+
+    void frames(int n = 1) { m_h.renderFrames("root", n); }
+
+    /// A press and release of `keys` (modifiers first), a frame each.
+    void press(std::initializer_list<ImGuiKey> keys) {
+        ImGuiIO& io = ImGui::GetIO();
+        for (const ImGuiKey k : keys)
+            io.AddKeyEvent(k, true);
+        frames();
+        for (const ImGuiKey k : keys)
+            io.AddKeyEvent(k, false);
+        frames();
+    }
+    void type(const char* utf8) {
+        ImGui::GetIO().AddInputCharactersUTF8(utf8);
+        frames();
+    }
+    /// The screen x of byte `offset` of the value (ASCII), in the field as it is not scrolled.
+    [[nodiscard]] float xAt(std::size_t offset) const { return m_textX + m_prefix[offset]; }
+    [[nodiscard]] float midY() const { return (m_min.y + m_max.y) * 0.5f; }
+    void mouseTo(float x, float y) {
+        ImGui::GetIO().AddMousePosEvent(x, y);
+        frames();
+    }
+    void mouseButton(bool down) {
+        ImGui::GetIO().AddMouseButtonEvent(0, down);
+        frames();
+    }
+    void click(float x, float y) {
+        mouseTo(x, y);
+        mouseButton(true);
+        mouseButton(false);
+    }
+    /// Activates the field with a click at its end.
+    void activate() {
+        frames();
+        click(m_max.x - 4.0f, midY());
+        frames();
+        ASSERT_TRUE(active());
+    }
+    [[nodiscard]] bool active() const { return ImGui::GetActiveID() == m_id && m_id != 0; }
+
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true, .afterTree = [this] { draw(); }}};
+    std::string m_value = "hello world";
+    widgets::TextEditorOptions m_options;
+    float m_width = 300.0f;
+    Seen m_seen;         ///< since the test last cleared it
+    ImGuiID m_id = 0;    ///< the field's
+    ImVec2 m_min, m_max; ///< the field's frame
+    float m_textX = 0.0f;
+    std::vector<float> m_prefix; ///< the width of the value's first n bytes, for each n
+    ImGuiPlatformImeData m_ime{};
+    int m_drawVertices = 0; ///< the window's vertices after the field
+
+private:
+    void draw() {
+        ImGui::SetNextWindowPos({0.0f, 300.0f});
+        ImGui::SetNextWindowSize({400.0f, 120.0f});
+        ImGui::Begin("editors", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        const ImGuiStyle& style = ImGui::GetStyle();
+        m_prefix.clear();
+        for (std::size_t n = 0; n <= m_value.size(); ++n)
+            m_prefix.push_back(n == 0 ? 0.0f : ImGui::CalcTextSize(m_value.c_str(), m_value.c_str() + n).x);
+        const widgets::TextEditorResult r = widgets::textEditor("##field", m_value, m_width, m_options);
+        m_id = ImGui::GetItemID();
+        m_min = ImGui::GetItemRectMin();
+        m_max = ImGui::GetItemRectMax();
+        m_textX = m_min.x + style.FramePadding.x;
+        m_ime = ImGui::GetCurrentContext()->PlatformImeData;
+        m_drawVertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+        m_seen.changed |= r.changed;
+        m_seen.accepted |= r.accepted;
+        m_seen.canceled |= r.canceled;
+        if (r.arrow != ArrowKey::None) m_seen.arrow = r.arrow;
+        ImGui::End();
+    }
+};
+
+} // namespace
+
+TEST_F(TextEditorTest, TypingWritesTheValueBack) {
+    m_value.clear();
+    activate();
+    type("hi");
+    EXPECT_EQ(m_value, "hi");
+    EXPECT_TRUE(m_seen.changed);
+    m_seen = {};
+    frames(3);
+    EXPECT_FALSE(m_seen.changed) << "no edit, no change";
+    type("\t\x7F"); // a tab and DEL are not typed in a single line
+    EXPECT_EQ(m_value, "hi");
+}
+
+TEST_F(TextEditorTest, CaretKeysMoveAndSelect) {
+    activate(); // the caret at the end
+    press({ImGuiKey_Home});
+    type("A");
+    EXPECT_EQ(m_value, "Ahello world");
+    press({ImGuiKey_End});
+    press({ImGuiKey_LeftArrow});
+    type("B");
+    EXPECT_EQ(m_value, "Ahello worlBd");
+    press({ImGuiMod_Ctrl, ImGuiKey_LeftArrow}); // a word back: before "worlBd"
+    type("C");
+    EXPECT_EQ(m_value, "Ahello CworlBd");
+    press({ImGuiMod_Shift, ImGuiKey_Home}); // selects back to the start
+    type("D");
+    EXPECT_EQ(m_value, "DworlBd");
+    press({ImGuiKey_Backspace});
+    EXPECT_EQ(m_value, "worlBd");
+    press({ImGuiKey_Delete});
+    EXPECT_EQ(m_value, "orlBd");
+}
+
+TEST_F(TextEditorTest, WordErasing) {
+    activate();
+    press({ImGuiMod_Ctrl, ImGuiKey_Backspace});
+    EXPECT_EQ(m_value, "hello ");
+    type("there");
+    press({ImGuiKey_Home});
+    press({ImGuiMod_Ctrl, ImGuiKey_Delete}); // to the next word's start
+    EXPECT_EQ(m_value, "there");
+}
+
+TEST_F(TextEditorTest, AClickPutsTheCaret) {
+    activate();
+    click(xAt(5), midY());
+    type("X");
+    EXPECT_EQ(m_value, "helloX world");
+}
+
+TEST_F(TextEditorTest, ADragSelects) {
+    activate();
+    mouseTo(xAt(0) + 1.0f, midY());
+    mouseButton(true);
+    mouseTo(xAt(5), midY());
+    mouseButton(false);
+    type("Y");
+    EXPECT_EQ(m_value, "Y world");
+}
+
+TEST_F(TextEditorTest, ADoubleClickSelectsAWordAndATripleClickAll) {
+    activate();
+    frames(30); // the activating click isn't counted in
+    const float x = xAt(8);
+    click(x, midY());
+    click(x, midY());
+    type("Z");
+    EXPECT_EQ(m_value, "hello Z");
+
+    frames(30);
+    click(xAt(2), midY());
+    click(xAt(2), midY());
+    click(xAt(2), midY());
+    type("all");
+    EXPECT_EQ(m_value, "all");
+}
+
+TEST_F(TextEditorTest, AShiftClickExtendsTheSelection) {
+    activate();
+    click(xAt(2), midY());
+    frames(30);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    click(xAt(8), midY());
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+    frames();
+    type("-");
+    EXPECT_EQ(m_value, "he-rld");
+}
+
+TEST_F(TextEditorTest, ClipboardCopyCutAndPaste) {
+    activate();
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    press({ImGuiMod_Ctrl, ImGuiKey_C});
+    EXPECT_EQ(test::HeadlessFrame::clipboardText(), "hello world");
+    press({ImGuiKey_End});
+    press({ImGuiMod_Shift, ImGuiMod_Ctrl, ImGuiKey_LeftArrow}); // "world"
+    press({ImGuiMod_Ctrl, ImGuiKey_X});
+    EXPECT_EQ(m_value, "hello ");
+    EXPECT_EQ(test::HeadlessFrame::clipboardText(), "world");
+    press({ImGuiKey_Home});
+    press({ImGuiMod_Ctrl, ImGuiKey_V});
+    EXPECT_EQ(m_value, "worldhello ");
+    press({ImGuiMod_Shift, ImGuiKey_Insert}); // the other paste
+    EXPECT_EQ(m_value, "worldworldhello ");
+}
+
+TEST_F(TextEditorTest, UndoAndRedo) {
+    m_value.clear();
+    activate();
+    type("one");
+    m_h.advanceTime(2.0); // a pause: what follows is a step of its own
+    type(" two");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "one");
+    press({ImGuiMod_Ctrl, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "");
+    press({ImGuiMod_Ctrl, ImGuiKey_Y});
+    EXPECT_EQ(m_value, "one");
+    press({ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiKey_Z});
+    EXPECT_EQ(m_value, "one two");
+}
+
+TEST_F(TextEditorTest, EscapeRestoresTheTextAndEnds) {
+    activate();
+    type("!");
+    EXPECT_EQ(m_value, "hello world!");
+    m_seen = {};
+    press({ImGuiKey_Escape});
+    EXPECT_EQ(m_value, "hello world");
+    EXPECT_TRUE(m_seen.canceled);
+    EXPECT_TRUE(m_seen.changed);
+    EXPECT_FALSE(m_seen.accepted);
+    EXPECT_FALSE(active());
+}
+
+TEST_F(TextEditorTest, EnterAcceptsAndEnds) {
+    activate();
+    type("!");
+    m_seen = {};
+    press({ImGuiKey_Enter});
+    EXPECT_TRUE(m_seen.accepted);
+    EXPECT_FALSE(m_seen.canceled);
+    EXPECT_EQ(m_value, "hello world!");
+    EXPECT_FALSE(active());
+}
+
+TEST_F(TextEditorTest, APasswordShowsBulletsAndCopiesNothing) {
+    m_options.password = true;
+    m_value = "secret";
+    activate();
+    type("!");
+    EXPECT_EQ(m_value, "secret!");
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    press({ImGuiMod_Ctrl, ImGuiKey_C});
+    press({ImGuiMod_Ctrl, ImGuiKey_X});
+    EXPECT_EQ(test::HeadlessFrame::clipboardText(), "");
+    EXPECT_EQ(m_value, "secret!") << "nothing cut";
+    press({ImGuiMod_Ctrl, ImGuiKey_LeftArrow}); // over the whole text
+    type("<");
+    EXPECT_EQ(m_value, "<secret!");
+}
+
+TEST_F(TextEditorTest, AReadOnlyFieldSelectsAndCopiesButDoesntChange) {
+    m_options.readOnly = true;
+    activate();
+    type("x");
+    press({ImGuiKey_Backspace});
+    press({ImGuiMod_Ctrl, ImGuiKey_X});
+    EXPECT_EQ(m_value, "hello world");
+    EXPECT_FALSE(m_seen.changed);
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    press({ImGuiMod_Ctrl, ImGuiKey_C});
+    EXPECT_EQ(test::HeadlessFrame::clipboardText(), "hello world");
+    EXPECT_FALSE(m_ime.WantTextInput) << "no text input for a field that takes none";
+}
+
+TEST_F(TextEditorTest, TheHintShowsWhileTheTextIsEmpty) {
+    m_value.clear();
+    frames(2);
+    const int without = m_drawVertices;
+    m_options.hint = "Search";
+    frames();
+    EXPECT_GT(m_drawVertices, without);
+    activate();
+    EXPECT_GT(m_drawVertices, without) << "while edited too";
+    type("a");
+    EXPECT_EQ(m_value, "a");
+}
+
+TEST_F(TextEditorTest, ScrollingKeepsTheCaretInView) {
+    m_width = 60.0f;
+    m_value.clear();
+    activate();
+    type("the quick brown fox jumps over the lazy dog");
+    frames();
+    EXPECT_GE(m_ime.InputPos.x + 1.0f, m_min.x);
+    EXPECT_LE(m_ime.InputPos.x + 1.0f, m_max.x) << "the caret at the end, in view";
+    press({ImGuiKey_Home});
+    EXPECT_GE(m_ime.InputPos.x + 1.0f, m_min.x);
+    EXPECT_LE(m_ime.InputPos.x + 1.0f, m_min.x + 10.0f) << "back at the start";
+}
+
+TEST_F(TextEditorTest, AReloadKeepsTheCaretOrSelectsAll) {
+    activate();
+    press({ImGuiKey_Home});
+    press({ImGuiKey_RightArrow});
+    m_value = "HELLO WORLD";
+    m_options.reload = FieldReload::KeepCaret;
+    frames();
+    m_options.reload = FieldReload::None;
+    type("_");
+    EXPECT_EQ(m_value, "H_ELLO WORLD");
+
+    m_value = "new";
+    m_options.reload = FieldReload::SelectAll;
+    frames();
+    m_options.reload = FieldReload::None;
+    type("z");
+    EXPECT_EQ(m_value, "z");
+}
+
+TEST_F(TextEditorTest, AValueSetWithoutAReloadIsOverwritten) {
+    activate();
+    m_value = "outside";
+    frames();
+    EXPECT_EQ(m_value, "hello world") << "the editor's text is written back, as ImGui's live edit";
+}
+
+TEST_F(TextEditorTest, ReportedArrowsLeaveTheCaret) {
+    m_options.reportArrows = true;
+    m_options.ownVerticalArrows = true;
+    activate();
+    press({ImGuiKey_LeftArrow});
+    EXPECT_EQ(m_seen.arrow, ArrowKey::Left);
+    press({ImGuiKey_DownArrow});
+    EXPECT_EQ(m_seen.arrow, ArrowKey::Down);
+    EXPECT_TRUE(active()) << "Down didn't move the focus";
+    type("!");
+    EXPECT_EQ(m_value, "hello world!");
+}
+
+TEST_F(TextEditorTest, TheImeDataFollowTheCaretWhileActive) {
+    frames(2);
+    EXPECT_FALSE(m_ime.WantTextInput);
+    activate();
+    EXPECT_TRUE(m_ime.WantTextInput);
+    EXPECT_TRUE(m_ime.WantVisible);
+    EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) - 1.0f, 1.0f);
+    EXPECT_GE(m_ime.InputPos.y, m_min.y);
+    EXPECT_GT(m_ime.InputLineHeight, 0.0f);
+    EXPECT_TRUE(ImGui::GetIO().WantTextInput);
+}
+
+TEST_F(TextEditorTest, TheStateIsKeptAWhileAfterTheEditingThenDropped) {
+    activate();
+    EXPECT_TRUE(text_edit::editing(m_id));
+    EXPECT_EQ(text_edit::activeId(), m_id);
+    EXPECT_EQ(text_edit::text(), std::optional<std::string_view>{"hello world"});
+    EXPECT_FALSE(text_edit::multiline());
+    press({ImGuiKey_Enter});
+    EXPECT_EQ(text_edit::activeId(), 0u);
+    EXPECT_TRUE(text_edit::editing(m_id)) << "kept, to come back to";
+    frames(130);
+    EXPECT_FALSE(text_edit::editing(m_id));
+}
+
+TEST_F(TextEditorTest, TheMirrorSetsTheTextAndTheSelection) {
+    activate();
+    EXPECT_TRUE(text_edit::select(0, 5));
+    frames();
+    type("bye");
+    EXPECT_EQ(m_value, "bye world");
+    EXPECT_TRUE(text_edit::setText("abc", 1, 1));
+    frames();
+    EXPECT_EQ(m_value, "abc");
+    type("-");
+    EXPECT_EQ(m_value, "a-bc");
+}
+
+// ------------------------------------------------------------------ through a TextField
+
+namespace {
+
+class TextEditorFieldTest : public ::testing::Test {
+protected:
+    void SetUp() override { m_h.registerType<test::LastItemProbe>("Probe"); }
+    void run(const std::string& code) { ASSERT_EQ(m_h.run(code), ""); }
+    void frames(int n = 1) { m_h.renderFrames("root", n); }
+
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
+};
+
+} // namespace
+
+TEST_F(TextEditorFieldTest, AShortcutDoesntFireForAKeyTheFieldOwns) {
+    run(R"(
+        s = state { t = "text" }
+        fired = 0
+        root = Column { Probe { TextField { id = "f", text = bind(s, "t") } },
+                        Shortcut { "Ctrl+A", onActivated = function() fired = fired + 1 end },
+                        Shortcut { "Home", onActivated = function() fired = fired + 10 end } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    for (const ImGuiKey k : {ImGuiKey_Home, ImGuiKey_A}) {
+        if (k == ImGuiKey_A) io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(k, true);
+        frames();
+        io.AddKeyEvent(k, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        frames();
+    }
+    io.AddInputCharacter('x');
+    frames(2);
+    run(R"(assert(fired == 0, fired); assert(s.t == "x", s.t))"); // Ctrl+A selected all: replaced
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// (Tab goes through imlui's own tab_focus, around the tree: a field drawn after it isn't reached.)
+TEST_F(TextEditorFieldTest, TabMovesOnAndSelectsTheNextText) {
+    run(R"(
+        s = state { a = "first", b = "second" }
+        root = Column { TextField { id = "f", text = bind(s, "a") }, TextField { id = "g", text = bind(s, "b") } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_End, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_End, false);
+    io.AddInputCharacter('!');
+    frames(2);
+    io.AddKeyEvent(ImGuiKey_Tab, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_Tab, false);
+    frames(2);
+    io.AddInputCharacter('x');
+    frames(2);
+    run(R"(assert(s.a == "first!", s.a); assert(s.b == "x", s.b))"); // the second's text was selected: replaced
+    // Shift+Tab back: selected again, the state kept being the second field's (ImGui keeps one too).
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    io.AddKeyEvent(ImGuiKey_Tab, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_Tab, false);
+    io.AddKeyEvent(ImGuiMod_Shift, false);
+    frames(2);
+    io.AddInputCharacter('?');
+    frames(2);
+    run(R"(assert(s.a == "?", s.a))");
+}

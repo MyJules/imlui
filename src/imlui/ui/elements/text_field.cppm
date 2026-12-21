@@ -198,12 +198,13 @@ void TextField::render(Frame& frame) {
     o.showEnd = frame.node().has("__showEnd"); // internal: the file picker's path
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
-    // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the
-    // buffer only on an edit (and grows it through the resize callback), which `changed` reports, and the skins' text
-    // fields run no Lua, so nothing else touches m_text during the call. Lua runs after it: notify() and the signals
-    // (a handler may set `text` again; setText assigns m_text, and the field shows it on the next frame).
-    // A text set by the script while the field is edited is reloaded into ImGui's copy, or ImGui would write its own
-    // back as an edit on every frame (and the script's text would show only once the editing ended).
+    // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): the input (imlui's
+    // text editor; ImGui's InputTextMultiline for a TextArea, growing it through the resize callback) writes it only on
+    // an edit, which `changed` reports, and the skins' text fields run no Lua, so nothing else touches m_text during
+    // the call. Lua runs after it: notify() and the signals (a handler may set `text` again; setText assigns m_text,
+    // and the field shows it on the next frame).
+    // A text set by the script while the field is edited is reloaded into the input's copy, or the input would write
+    // its own back as an edit on every frame (and the script's text would show only once the editing ended).
     o.reload = m_scriptSet ? FieldReload::KeepCaret : FieldReload::None;
     m_scriptSet = false;
     const TextFieldResult res = skin().textField("##tf", m_text, o);
@@ -225,8 +226,8 @@ void TextField::render(Frame& frame) {
 const std::string& TextField::text() const { return m_text; }
 void TextField::setText(std::string text) {
     // The same text again (a binding's sync, the two-way write-back) isn't a change: one that was typed isn't reloaded.
-    // ImGui's input takes the text as a C string: it shows what comes before a NUL character, and the first edit
-    // wrote that over the whole text, without a word. Left out here, so `text` is what the field shows.
+    // ImGui's multi-line input takes the text as a C string: it shows what comes before a NUL character, and the first
+    // edit wrote that over the whole text, without a word. Left out here, so `text` is what the field shows.
     if (const std::size_t nul = text.find('\0'); nul != std::string::npos) {
         luaui::reportError("TextField: `text` has a NUL character (\"\\0\"): the text from it on is left out");
         text.resize(nul);
