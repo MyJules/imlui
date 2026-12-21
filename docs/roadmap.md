@@ -122,12 +122,21 @@ Left, in order:
 
 - **The Lua API** (decided, next): the selection as props, a method and a signal; `maxLength`; an input filter; and
   `undo()` / `redo()` with `canUndo` / `canRedo` for scripts (the editor has them all; nothing reaches Lua yet).
-- **Platforms not verified yet**: the new field tried on Android, in a phone's browser (the web keyboard's mirror
-  follows it, tested on a desktop only) and with a real IME (Windows, macOS, Linux: the composition is tested with
-  synthetic events only); the color picker by touch on a device (tested with injected touches). Android's keyboards
-  and a phone's browser compose too, but send it as typed text (SDL's input connection, the page's field): showing
-  their word being composed underlined would need the activity's and the page's side to report it. macOS: SDL can't
-  cancel the IME's composition when the field drops it.
+- **Platforms**: tried by hand (2026-12-21) in a test app with a `TextField` of each kind, a `TextArea`, a
+  `SpinBox` and a `ColorPicker`, besides each platform's tests. **Linux** (WSL, X11, Clang 22): the headless tests
+  and, in a terminal (tmux), typing with wide characters, selecting, copy and paste, Enter to the next field, the
+  `TextArea` wrapping and following its caret, the `SpinBox`. **Web**, desktop Chrome (headless, driven through its
+  DevTools protocol): the mouse and the keys, the clipboard, the `TextArea`, the `SpinBox`, the picker; with touch
+  emulation the page's field (its `inputmode`, `enterkeyhint`), typed and replaced words and a long press.
+  **Android**, the emulator (API 36, x86_64, Gboard): each field's keyboard and action key, Next and Done, typing and
+  suggestions, a tap and a long press, the keyboard reveal, a finger scrolling a `TextArea`, the number pad, the
+  picker by a finger. **A phone's browser**: Chrome in that emulator, the same. Three fixes came of it (a finger
+  scrolling a `TextArea` moved its caret, a finger's drag on the picker scrolled the page, a long press in Chrome on
+  Android ended the editing). Not verified: real phones and tablets (only the emulator), Safari and iPhones, macOS,
+  a real IME on any platform (the composition is tested with synthetic events only), Wayland, a hardware keyboard on
+  a phone. Android's keyboards and a phone's browser compose too, but send it as typed text (SDL's input connection,
+  the page's field): showing their word being composed underlined would need the activity's and the page's side to
+  report it. macOS: SDL can't cancel the IME's composition when the field drops it.
 - **Right-to-left editing**: a right-to-left paragraph laid out from the right (see
   [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
   testing are done.
