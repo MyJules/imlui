@@ -138,6 +138,59 @@ test('what can\'t be stored is a warning, never an exception', async () => {
     assert.equal(page.stored.get('/b'), 'two');
 });
 
+/** A page with a canvas and the keyboard's field focused for a finger, and how often the app heard it went. */
+function keyboardPage() {
+    const page = { hidden: 0, focused: null };
+    const element = (tagName) => {
+        const it = new EventTarget();
+        Object.assign(it, {
+            tagName, style: {}, setAttribute() {}, remove() {},
+            focus() {
+                if (page.focused === it) return;
+                const was = page.focused;
+                page.focused = it;
+                was?.dispatchEvent(Object.assign(new Event('blur'), { relatedTarget: it }));
+            },
+        });
+        return it;
+    };
+    page.canvas = element('canvas');
+    page.window = new EventTarget();
+    page.finger = (type, touches) => page.window.dispatchEvent(Object.assign(new Event(type), { touches }));
+    page.lib = load({
+        window: page.window,
+        document: {
+            createElement: element,
+            body: { append() {} },
+            hasFocus: () => true,
+            get activeElement() { return page.focused; },
+            addEventListener() {},
+        },
+        navigator: { userAgent: 'Android' },
+        Module: { canvas: page.canvas },
+        UTF8ToString: (text) => text,
+        _imlui_web_is_mobile: () => true,
+        _imlui_web_keyboard_hidden: () => { page.hidden += 1; },
+    });
+    page.lib.imlui_web_keyboard_listen();
+    page.lib.imlui_web_keyboard_show('text', 'done', 'none', false, false, false, false);
+    page.field = page.focused;
+    return page;
+}
+
+test('a finger held on the canvas keeps the keyboard when Chrome focuses the canvas for its long press', () => {
+    const page = keyboardPage();
+    assert.equal(page.field.tagName, 'textarea'); // the faked createElement's name
+    page.finger('touchstart', [{}]);
+    page.canvas.focus(); // Chrome's long press
+    assert.equal(page.focused, page.field);
+    assert.equal(page.hidden, 0);
+    page.finger('touchend', []);
+
+    page.canvas.focus(); // no finger down: the field lost the focus, the keyboard goes
+    assert.equal(page.hidden, 1);
+});
+
 test('a lost WebGL context is asked back, and the page told when it stays away', () => {
     let timer = null; // the one the page has at most
     const wait = () => { timer?.(); timer = null; };

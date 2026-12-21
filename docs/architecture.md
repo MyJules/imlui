@@ -332,7 +332,9 @@ then only has to bring the field into its windows' visible part.
   `imlui.input.text_edit_state`; the `ImGuiDemo` element's ImGui `InputText` isn't mirrored): before each frame `TextMirror`
   compares them, selects in the input what the user replaced and types the new text over it,
   or sets the page's field when the app changed the text. Its height is what the visual viewport lacks of the page's;
-  shown and hidden are pushed as SDL's events, and the rest is as on Android.
+  shown and hidden are pushed as SDL's events, and the rest is as on Android. The field losing the focus is the
+  keyboard hidden, but for the canvas taking it while a finger is down: Chrome on Android focuses the canvas for a
+  long press (no `mousedown` to refuse), which is the editor's (it selects a word), so the field takes the focus back.
 - **Android** (`ImluiActivity`, [Getting started](getting-started.md#android)): the window's soft input
   mode is `adjustResize`, which edge to edge neither resizes nor pans it; `ImluiActivity.Surface` reports the IME's
   window inset (`WindowInsets.Type.ime()`), frame by frame while it slides (a `WindowInsetsAnimation` callback), to

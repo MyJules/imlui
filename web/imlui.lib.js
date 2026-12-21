@@ -191,6 +191,7 @@ addToLibrary({
         known: '', // what the app knows the field to hold: state()
         attributes: '',
         touch: false, // the user's last press was no mouse's
+        fingers: 0, // on the screen now
         inset: 0,
         listening: false,
         owns: (element) => !!element && element === imluiKeyboard.field,
@@ -217,9 +218,16 @@ addToLibrary({
                 'margin: 0; opacity: 0; pointer-events: none; resize: none; overflow: hidden; white-space: pre;' +
                 'font-size: 16px';
             field.addEventListener('input', imluiKeyboard.changed);
-            field.addEventListener('blur', () => {
+            field.addEventListener('blur', (event) => {
                 // Not when the app let go of it, nor when the user went to another tab.
-                if (imluiKeyboard.owns(field) && document.hasFocus()) _imlui_web_keyboard_hidden();
+                if (!imluiKeyboard.owns(field) || !document.hasFocus()) return;
+                // Chrome on Android focuses the canvas for a finger's long press on it, with no mousedown to refuse:
+                // the press is the app's (it selects a word), so the field keeps the focus and the keyboard stays.
+                if (imluiKeyboard.fingers > 0 && event.relatedTarget === Module['canvas']) {
+                    field.focus({ preventScroll: true });
+                    return;
+                }
+                _imlui_web_keyboard_hidden();
             });
             return field;
         },
@@ -254,6 +262,10 @@ addToLibrary({
         Module['canvas'].addEventListener('mousedown', (event) => {
             if (imluiKeyboard.focused()) event.preventDefault();
         });
+        const fingers = ({ touches }) => { imluiKeyboard.fingers = touches.length; };
+        window.addEventListener('touchstart', fingers, true);
+        window.addEventListener('touchcancel', fingers, true);
+        window.addEventListener('touchend', fingers, true);
         // Safari shows the keyboard only for a focus() in an event like this one, also of the field that has the focus.
         window.addEventListener('touchend', () => {
             if (imluiKeyboard.inset === 0) imluiKeyboard.field?.focus({ preventScroll: true });
