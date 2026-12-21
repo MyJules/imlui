@@ -225,3 +225,78 @@ test('a lost WebGL context is asked back, and the page told when it stays away',
     send('webglcontextlost');
     assert.equal(changes.length, 4);
 });
+
+/** A keyboard event as a browser makes one, with the fields the library reads. */
+class KeyboardEvent extends Event {
+    constructor(type, init = {}) {
+        super(type, { bubbles: true, cancelable: true });
+        this.key = init.key ?? '';
+        this.code = init.code ?? '';
+        this.keyCode = init.keyCode ?? 0;
+        for (const flag of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey', 'isComposing']) this[flag] = !!init[flag];
+    }
+}
+
+/** A page with the keys' listeners, a desktop's (no keyboard field), and what SDL's own listener after them saw. */
+function keysPage() {
+    const page = { window: new EventTarget(), sdl: [], pasted: [] };
+    page.lib = load({
+        window: page.window,
+        Element: class {},
+        KeyboardEvent,
+        Module: {},
+        stringToNewUTF8: (text) => text,
+        _free() {},
+        _imlui_web_pasted: (text) => page.sdl.push(`pasted ${text}`),
+    });
+    page.lib.imlui_web_listen();
+    page.window.addEventListener('keydown', ({ key, ctrlKey }) => page.sdl.push(`down ${ctrlKey ? 'Ctrl+' : ''}${key}`));
+    page.window.addEventListener('keyup', ({ key }) => page.sdl.push(`up ${key}`));
+    const key = (type, name, code, ctrl) => page.window.dispatchEvent(
+        new KeyboardEvent(type, { key: name, code, ctrlKey: ctrl, keyCode: name.toUpperCase().charCodeAt(0) }));
+    page.down = (name, code, ctrl = false) => key('keydown', name, code, ctrl);
+    page.up = (name, code, ctrl = false) => key('keyup', name, code, ctrl);
+    page.paste = (text) => {
+        const event = new Event('paste', { cancelable: true });
+        event.clipboardData = { getData: () => text };
+        page.window.dispatchEvent(event);
+    };
+    page.wait = () => new Promise((resolve) => setTimeout(resolve, 150));
+    return page;
+}
+
+test('a paste\'s key waits for the paste event, and goes to SDL after the text', async () => {
+    const page = keysPage();
+    page.down('Control', 'ControlLeft', true);
+    page.down('v', 'KeyV', true);
+    assert.deepEqual(page.sdl, ['down Ctrl+Control']); // held
+    page.paste('text');
+    page.up('v', 'KeyV', true);
+    page.up('Control', 'ControlLeft');
+    await page.wait();
+    assert.deepEqual(page.sdl, ['down Ctrl+Control', 'pasted text', 'down Ctrl+v', 'up v', 'up Control']);
+});
+
+test('Ctrl+V let go before the wait ends, with no paste event, keeps its order: V isn\'t left pressed', async () => {
+    const page = keysPage();
+    page.down('Control', 'ControlLeft', true);
+    page.down('v', 'KeyV', true);
+    page.up('v', 'KeyV', true);
+    page.up('Control', 'ControlLeft');
+    assert.deepEqual(page.sdl, ['down Ctrl+Control', 'down Ctrl+v', 'up v', 'up Control']);
+    await page.wait(); // and nothing comes after
+    assert.equal(page.sdl.length, 4);
+});
+
+test('a key pressed while a paste\'s key waits comes after it', async () => {
+    const page = keysPage();
+    page.down('Control', 'ControlLeft', true);
+    page.down('v', 'KeyV', true);
+    page.down('c', 'KeyC', true);
+    assert.deepEqual(page.sdl, ['down Ctrl+Control', 'down Ctrl+v', 'down Ctrl+c']);
+    page.up('c', 'KeyC', true);
+    page.up('v', 'KeyV', true);
+    page.up('Control', 'ControlLeft');
+    await page.wait();
+    assert.deepEqual(page.sdl.slice(3), ['up c', 'up v', 'up Control']);
+});

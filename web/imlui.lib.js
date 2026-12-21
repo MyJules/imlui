@@ -440,9 +440,11 @@ addToLibrary({
             replaying = false;
             return true;
         };
+        let heldTimer = 0;
         const replay = () => {
             const event = held;
             held = null;
+            clearTimeout(heldTimer);
             if (!event) return;
             replaying = true;
             event.target.dispatchEvent(new KeyboardEvent('keydown', event));
@@ -450,6 +452,9 @@ addToLibrary({
         };
         window.addEventListener('keydown', (event) => {
             if (replaying || elsewhere(event.target)) return;
+            // The browser sends the paste event right after its key's keydown: by the next key there is none to wait for.
+            // SDL gets the held key first, so the order stays.
+            replay();
             if (types(event)) {
                 event.stopImmediatePropagation();
                 return;
@@ -471,12 +476,15 @@ addToLibrary({
             event.stopImmediatePropagation();
             if (imluiKeyboard.owns(event.target)) return; // the browser pastes into the keyboard's field
             held = event;
-            setTimeout(replay, 100); // no paste event came: the key alone
+            heldTimer = setTimeout(replay, 100); // no paste event came: the key alone
         }, true);
         window.addEventListener('keypress', (event) => { if (types(event)) event.stopImmediatePropagation(); }, true);
-        // Every key's release goes to SDL: it may have been pressed before the field had the focus.
+        // Every key's release goes to SDL: it may have been pressed before the field had the focus. A held key goes
+        // before it (released within the wait, it would come after its own release and stay pressed in SDL).
         window.addEventListener('keyup', (event) => {
-            if (!replaying && imluiKeyboard.owns(event.target)) withCode(event);
+            if (replaying) return;
+            if (!elsewhere(event.target)) replay();
+            if (imluiKeyboard.owns(event.target)) withCode(event);
         }, true);
         window.addEventListener('paste', (event) => {
             if (elsewhere(event.target)) return;
