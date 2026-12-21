@@ -503,7 +503,8 @@ TextFieldResult TerminalSkin::textField(const char* id, std::string& value, cons
     if (lead) tui::putIcon(dl, a.x + tui::cellW, a.y, ink.quiet, o.leadingIcon);
     ImGui::SetCursorScreenPos({inputX, a.y});
     {
-        const tui::InputStyle style{ink, o.multiline};
+        const tui::InputStyle style{ink};
+        if (o.multiline) st.lineAdvance = tui::cellH; // a row a line
         widgets::textFieldInput(st, value, o, {o.multiline ? room : tui::inputWidth(room), f.boxH}, o.placeholder, res);
     }
     if (o.showEnd && !st.active && tui::textWidth(value) > room) {
@@ -561,7 +562,7 @@ bool TerminalSkin::spinBox(const char* id, double* v, double vmin, double vmax, 
     ImGui::SetCursorScreenPos({a.x + tui::cellW + off.x, a.y + off.y});
     widgets::SpinBoxInput in;
     {
-        const tui::InputStyle style{ink, false};
+        const tui::InputStyle style{ink};
         in = widgets::spinBoxInput(v, decimals, std::max(tui::cellW, buttonsX - a.x - tui::cols(2)));
     }
     tui::FieldFocus focus = in.active ? tui::FieldFocus::Editing : tui::FieldFocus::None;

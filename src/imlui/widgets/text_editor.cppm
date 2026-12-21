@@ -1,27 +1,42 @@
-// imlui's own text editor: an ImGui item that edits a std::string, in place of ImGui's InputText. This is its single
-// line (every skin's text field, through widgets::textFieldInput, and the time picker's boxes); a multi-line field
-// still uses ImGui's InputTextMultiline.
+// imlui's own text editor: an ImGui item that edits a std::string, in place of ImGui's InputText: a single line (every
+// skin's text field, through widgets::textFieldInput, and the time picker's boxes) and several lines (every skin's
+// TextArea, textAreaEditor()).
 //
-// It behaves as ImGui's single-line InputText (imgui_widgets.cpp, InputTextEx) does, which it was checked against: it
-// is a tab stop (ImGuiItemFlags_Inputable) and activates on a click, a Tab, keyboard navigation (Enter or Space on it)
-// and SetKeyboardFocusHere(), the last three with the text selected; it ends with a click elsewhere, Tab, Enter
-// (accepted), Escape (canceled: the text goes back to what it was when the editing began) and the window losing the
-// focus. While active it owns the keys an input owns, takes the typed characters (io.InputQueueCharacters) through
-// ImGui's filters, edits by ImGui's keys (macOS's too, io.ConfigMacOSXBehaviors), scrolls sideways to keep the caret in
-// view, blinks the caret, and sets ImGui's IME data (g.PlatformImeData, so io.WantTextInput) as InputText does. The
-// value is written back as it is edited (ImGui's live edit), and a text the caller sets while it is edited is shown
-// only when it says so (TextEditorOptions::reload); otherwise the editor writes its own text back.
+// It behaves as ImGui's InputText (imgui_widgets.cpp, InputTextEx) does, which it was checked against: it is a tab stop
+// (ImGuiItemFlags_Inputable) and activates on a click, a Tab, keyboard navigation (Enter or Space on it) and
+// SetKeyboardFocusHere(), a single line's with the text selected; it ends with a click elsewhere, Tab, Enter (a single
+// line's; Ctrl + Enter a multi-line one's: accepted), Escape (canceled: the text goes back to what it was when the
+// editing began) and the window losing the focus. While active it owns the keys an input owns, takes the typed
+// characters (io.InputQueueCharacters) through ImGui's filters, edits by ImGui's keys (macOS's too,
+// io.ConfigMacOSXBehaviors), keeps the caret in view, blinks the caret, and sets ImGui's IME data (g.PlatformImeData,
+// so io.WantTextInput) as InputText does. The value is written back as it is edited (ImGui's live edit), and a text the
+// caller sets while it is edited is shown only when it says so (TextEditorOptions::reload); otherwise the editor writes
+// its own text back.
 //
 // What is edited lives in one EditorState (an EditBuffer: the text, the selection, the undo history; an EditLayout:
 // where the caret and the selection are), for the field being edited: made when a field activates, kept a few frames
 // after it ends (Tab to a button and Shift + Tab back keep the caret, as ImGui keeps its state) and dropped then, or
-// when another field activates. So the undo history lives while the field is edited, as ImGui's does. A field not being
-// edited draws its string (text::addText, so the shaper draws what it takes) and keeps nothing.
+// when another field activates. So the undo history lives while the field is edited, as ImGui's does. A single line not
+// being edited draws its string (text::addText, so the shaper draws what it takes) and keeps nothing.
 // imlui.input.text_edit_state tells the rest of imlui about the field being edited.
 //
-// Mouse: a click puts the caret, a drag selects (and scrolls), a double click selects a word and a drag after it goes
-// by words, a triple click selects all, Shift + click extends. Under a finger a press puts the caret, a drag is left to
-// the views that scroll, and a long press selects the word (a drag after it goes by words), as selectable text does.
+// Several lines. The text scrolls in a child window of the item's ID, as InputTextMultiline's does, so the scrollbar,
+// the wheel and a finger (imlui.runtime.touch_scroll: a drag, a fling, the views around it taking what it can't) scroll
+// it as any view; where it is scrolled is the child window's (ImGui keeps it, and the element's windows::Owner deletes
+// it with the element: the caller notes the child, windows::noteChildWindowsSince). Long lines wrap at the view's width
+// (TextEditorOptions::wrap), less a vertical scrollbar while one shows: ImGui decides that from the last frame's
+// content, and a narrower width never makes fewer lines, so it can't flip back and forth. Unwrapped, a line scrolls
+// sideways to the caret as a single line does (no scrollbar, as InputText). Lines are TextEditorOptions::lineAdvance
+// apart (the design's line height, as text::text spaces its lines), each one's letters centered in it; only the lines
+// in view are laid out and drawn (EditLayout::visibleLines), and an inactive field's layout is kept in a small cache
+// (areaLayouts: an LRU of 16, by item, dropped after 120 frames unused, its text told apart by a hash) so a long text
+// isn't laid out again every frame. Dragging the scrollbar or a finger scrolling the view doesn't end the editing: it
+// goes on once they let go, as InputText's does.
+//
+// Mouse: a click puts the caret, a drag selects (and scrolls, on as long as the mouse is held past an edge), a double
+// click selects a word and a drag after it goes by words, a triple click selects all (several lines: the paragraph, and
+// a drag goes by paragraphs), Shift + click extends. Under a finger a press puts the caret, a drag is left to the views
+// that scroll, and a long press selects the word (a drag after it goes by words), as selectable text does.
 // Main thread only, like ImGui.
 export module imlui.widgets.text_editor;
 
@@ -46,31 +61,38 @@ export namespace imlui::widgets {
 struct TextEditorOptions {
     /// Shown in ImGuiCol_TextDisabled while the text is empty.
     std::string_view hint;
-    /// Shows a '*' for each character, copies and cuts nothing, and moves by words over the whole text.
+    /// Shows a '*' for each character, copies and cuts nothing, and moves by words over the whole text. Several lines
+    /// keep their line breaks and don't wrap.
     bool password = false;
     /// Selectable and copyable, not editable (also with ImGuiItemFlags_ReadOnly).
     bool readOnly = false;
     /// Every activation (a click too) selects the whole text (ImGui's AutoSelectAll).
     bool selectAllOnActivate = false;
     /// The plain Left and Right keys (no modifier, repeats too) are reported in TextEditorResult::arrow, the caret
-    /// staying where it is; Up and Down too, with ownVerticalArrows.
+    /// staying where it is; Up and Down too, with ownVerticalArrows. A single line's.
     bool reportArrows = false;
-    /// Up and Down are the editor's while it is active: keyboard navigation doesn't move the focus with them.
+    /// Up and Down are the editor's while it is active: keyboard navigation doesn't move the focus with them (several
+    /// lines own them anyway).
     bool ownVerticalArrows = false;
     /// The value set from outside while it is edited: shown, all selected or the caret kept. EditBuffer::setText clears
     /// the undo history: a reload starts a new one.
     FieldReload reload = FieldReload::None;
     /// At most this many characters typed or pasted.
     std::optional<std::uint32_t> maxLength = std::nullopt;
-    /// Whether a character typed or pasted may go in; empty: all may. Called only during textEditor().
+    /// Whether a character typed or pasted may go in; empty: all may. Called only during the editor's call.
     std::function<bool(char32_t)> filter = nullptr;
+    /// Several lines: long lines wrap at the view's width; false: they scroll sideways.
+    bool wrap = true;
+    /// Several lines: pixels from a line's top to the next one's (the text style's lineAdvance(), whole pixels); 0 or
+    /// less than the font size: the font size, ImGui's.
+    float lineAdvance = 0.0f;
 };
 
 /// What a text editor did this frame. ImGui's item queries tell the rest (IsItemActive, IsItemHovered,
 /// IsItemActivated, IsItemDeactivated, IsItemDeactivatedAfterEdit, IsItemEdited).
 struct TextEditorResult {
     bool changed = false;            ///< the value was written (an edit, or Escape putting it back)
-    bool accepted = false;           ///< Enter ended the editing
+    bool accepted = false;           ///< Enter (several lines: Ctrl + Enter) ended the editing
     bool canceled = false;           ///< Escape ended the editing
     ArrowKey arrow = ArrowKey::None; ///< TextEditorOptions::reportArrows
 };
@@ -80,9 +102,17 @@ struct TextEditorResult {
 /// in ImGuiCol_FrameBg as InputText draws it). The text is in ImGuiCol_Text, the selection in ImGuiCol_TextSelectedBg,
 /// the caret in ImGuiCol_InputTextCursor.
 TextEditorResult textEditor(const char* id, std::string& value, float width, const TextEditorOptions& o = {});
+/// Edits `value` in a multi-line item `id` at the cursor, `size` large (ImGui's item size rules; a height of 0: eight
+/// lines), as textEditor() does, its text in a child window of the item's ID (ImGuiCol_FrameBg its background, the
+/// frame's rounding and border size its own, FramePadding around the text). Enter types a line break, Ctrl + Enter
+/// ends the editing; Up, Down, Page Up and Page Down move by lines, Home and End to a visual line's ends.
+TextEditorResult textAreaEditor(const char* id, std::string& value, ImVec2 size, const TextEditorOptions& o = {});
 /// Drops what is kept of the editor of item `id` when it isn't active: its next activation starts afresh (a focus
 /// request selects the whole text, which a kept editor's caret would otherwise stay instead of).
 void forgetTextEditor(ImGuiID id);
+/// How many paragraphs the layout of the multi-line editor `id` measured (text::EditLayout::paragraphsMeasured): its
+/// editor's while it is edited, else the one it is drawn with; 0 when it has none. For tests.
+[[nodiscard]] std::size_t textAreaParagraphsMeasured(ImGuiID id);
 
 } // namespace imlui::widgets
 
@@ -102,10 +132,12 @@ constexpr float caretBlinkPeriod = 1.2f, caretBlinkOn = 0.8f, caretBlinkHold = 0
 constexpr char editorBullet = '*';
 /// A longer text is drawn from its first character in view, not from its start.
 constexpr std::size_t editorCullBytes = 512;
+/// The layouts of inactive multi-line fields kept at most (areaLayouts).
+constexpr std::size_t areaLayoutsKept = 16;
 
-/// What a drag of the press selects by: characters, words (after a double click or a long press), everything (after a
-/// triple click).
-enum class EditorUnit { Character, Word, All };
+/// What a drag of the press selects by: characters, words (after a double click or a long press), paragraphs (after a
+/// multi-line triple click), everything (after a single line's triple click).
+enum class EditorUnit { Character, Word, Paragraph, All };
 /// A finger's press: watched (a tap, a scroll or a long press), or selecting by words after a long press.
 enum class EditorTouch { None, Watching, Selecting };
 
@@ -128,6 +160,10 @@ struct EditorState {
     bool selectAllLock = false;
     bool pressed = false; ///< a press that began on the text: a drag selects
     bool pressByTouch = false;
+    bool pressActivated = false; ///< the press now held made the field active
+    /// Several lines: the scrollbar or a finger scrolls the view of the field being edited; the editing goes on when
+    /// they let go.
+    bool suspended = false;
     EditorUnit unit = EditorUnit::Character;
     text::EditBuffer::Range unitAnchor; ///< what the press selected first: a drag keeps it selected
     EditorTouch touch = EditorTouch::None;
@@ -135,6 +171,10 @@ struct EditorState {
     int seenFrame = 0;                 ///< the last frame it was active
     double editedAt = -1e9;            ///< when it was last typed in or erased (ImGui's time)
     text::EditBuffer::Selection drawn; ///< the selection last drawn: another one set from outside is followed
+    /// Several lines: the caret's side of a soft wrap (End on a wrapped line stays on it), and the x Up and Down keep
+    /// (set by the first of them, dropped by any other move or edit).
+    text::EditLayout::Affinity affinity = text::EditLayout::Affinity::Downstream;
+    std::optional<float> desiredX;
 };
 
 std::unique_ptr<EditorState> editorState;
@@ -154,6 +194,71 @@ const bool editorRegistered = diag::registerCache(
             editorState.reset();
     });
 
+/// The layout an inactive multi-line field is drawn with, kept between frames: its text is told apart by its size and
+/// a hash of its bytes (a few hundred microseconds for a megabyte in a debug build), not laid out again.
+struct AreaLayout {
+    ImGuiID id = 0;
+    std::uint64_t context = 0;
+    text::EditLayout layout;
+    std::size_t bytes = 0;
+    std::uint64_t hash = 0;
+    std::uint64_t revision = 0;
+    int seenFrame = 0;
+};
+
+std::vector<std::unique_ptr<AreaLayout>> areaLayouts;
+
+const bool areaLayoutsRegistered = diag::registerCache(
+    "widgets.textAreaLayouts", diag::Bound::lru(areaLayoutsKept, editorKeepFrames),
+    [](const diag::CacheContext&) {
+        std::size_t bytes = 0;
+        for (const auto& a : areaLayouts)
+            bytes += sizeof(AreaLayout) + a->layout.paragraphCount() * sizeof(std::uint32_t) * 2;
+        return diag::CacheSize{.entries = areaLayouts.size(), .bytes = bytes};
+    },
+    [] { areaLayouts.clear(); });
+
+/// The layout kept for the multi-line field `id` (a new one when there is none), the least recently used one and those
+/// unused for editorKeepFrames dropped.
+AreaLayout& areaLayout(ImGuiID id) {
+    const std::uint64_t context = contextKey();
+    const int frame = ImGui::GetFrameCount();
+    std::erase_if(areaLayouts, [&](const auto& a) {
+        return a->context != context || frame - a->seenFrame > editorKeepFrames || frame < a->seenFrame;
+    });
+    const auto it = std::ranges::find_if(areaLayouts, [&](const auto& a) { return a->id == id; });
+    if (it != areaLayouts.end()) {
+        (*it)->seenFrame = frame;
+        return **it;
+    }
+    if (areaLayouts.size() >= areaLayoutsKept)
+        areaLayouts.erase(std::ranges::min_element(areaLayouts, {}, [](const auto& a) { return a->seenFrame; }));
+    auto& added = areaLayouts.emplace_back(std::make_unique<AreaLayout>());
+    added->id = id;
+    added->context = context;
+    added->seenFrame = frame;
+    return *added;
+}
+
+/// A hash of `s`, 32 bytes at a time in four lanes (few steps: cheap in a debug build too): tells a text that changed
+/// from the one laid out.
+std::uint64_t editorHash(std::string_view s) {
+    constexpr std::uint64_t multiplier = 0x9E3779B97F4A7C15ULL;
+    std::array<std::uint64_t, 4> lanes{s.size(), 1, 2, 3};
+    std::size_t at = 0;
+    for (std::array<std::uint64_t, 4> words{}; at + sizeof(words) <= s.size(); at += sizeof(words)) {
+        std::memcpy(words.data(), s.data() + at, sizeof(words));
+        lanes[0] = (lanes[0] ^ words[0]) * multiplier;
+        lanes[1] = (lanes[1] ^ words[1]) * multiplier;
+        lanes[2] = (lanes[2] ^ words[2]) * multiplier;
+        lanes[3] = (lanes[3] ^ words[3]) * multiplier;
+    }
+    std::uint64_t h = lanes[0] ^ std::rotl(lanes[1], 16) ^ std::rotl(lanes[2], 32) ^ std::rotl(lanes[3], 48);
+    for (; at < s.size(); ++at)
+        h = (h ^ static_cast<unsigned char>(s[at])) * multiplier;
+    return h ^ (h >> 32);
+}
+
 /// Drops the editor kept for a field that ended a while ago, or of another context.
 void dropStaleEditor() {
     if (!editorState) return;
@@ -163,8 +268,8 @@ void dropStaleEditor() {
     if (otherContext || stale) editorState.reset();
 }
 
-text::EditBuffer::Options editorOptions(const TextEditorOptions& o, bool readOnly) {
-    return {.singleLine = true,
+text::EditBuffer::Options editorOptions(const TextEditorOptions& o, bool readOnly, bool multiline) {
+    return {.singleLine = !multiline,
             .readOnly = readOnly,
             .password = o.password,
             .wordEnds = ImGui::GetIO().ConfigMacOSXBehaviors,
@@ -172,22 +277,22 @@ text::EditBuffer::Options editorOptions(const TextEditorOptions& o, bool readOnl
             .filter = o.filter};
 }
 
-text::EditLayout::Style editorLayoutStyle(bool password) {
-    const float size = ImGui::GetFontSize();
+text::EditLayout::Style editorLayoutStyle(bool password, float advance, float wrapWidth) {
     return {.font = ImGui::GetFont(),
-            .size = size,
-            .lineAdvance = size,
-            .wrapWidth = 0.0f,
+            .size = ImGui::GetFontSize(),
+            .lineAdvance = advance,
+            .wrapWidth = wrapWidth,
             .bullet = password ? static_cast<unsigned int>(editorBullet) : 0u};
 }
 
 /// ImGui::CalcTextSize's rounding of a width: up to a whole pixel.
 float editorCeil(float w) { return std::trunc(w + 0.99999f); }
 
-/// Whether a typed character goes in, as ImGui's InputTextFilterCharacter decides for a single line before its own
-/// filters: no control characters (a tab neither), no DEL (macOS's Backspace), nothing of the private use area (keys
-/// some backends send as characters).
-bool editorTypable(unsigned int c) {
+/// Whether a typed character goes in, as ImGui's InputTextFilterCharacter decides before its own filters: no control
+/// characters (a tab neither: Tab moves the focus; a line break only in several lines), no DEL (macOS's Backspace),
+/// nothing of the private use area (keys some backends send as characters).
+bool editorTypable(unsigned int c, bool multiline) {
+    if (c == '\n') return multiline;
     if (c < 0x20 || c == 0x7F) return false;
     if (c >= 0xE000 && c <= 0xF8FF) return false;
     return c <= 0x10FFFF;
@@ -219,13 +324,14 @@ std::string editorBullets(std::string_view s) {
 }
 
 /// Draws a line of text with its top left at `origin` (ImGui truncates it to whole pixels), clipped to `clip` as
-/// InputText clips it. A long line not shaped is drawn from its first character in view to its last.
+/// InputText clips it, measured and drawn as `how` says (an EditLayout line's LineRange::shaping). A long line not
+/// shaped is drawn from its first character in view to its last.
 void editorDrawLine(ImDrawList* dl, ImFont* font, float size, ImVec2 origin, ImU32 color, std::string_view s,
-                    const ImVec4& clip) {
+                    const ImVec4& clip, text::Shaping how = text::Shaping::Auto) {
     if (s.empty() || (color & imgui::colAlphaMask) == 0) return;
-    if (text::shapes(font, s)) {
+    if (how == text::Shaping::Always ? text::shaper() != nullptr : text::shapes(font, s)) {
         dl->PushClipRect({clip.x, clip.y}, {clip.z, clip.w}, true);
-        text::addText(dl, font, size, origin, color, s);
+        text::addText(dl, font, size, origin, color, s, 0.0f, how);
         dl->PopClipRect();
         return;
     }
@@ -262,13 +368,17 @@ void editorDragTo(EditorState& st, std::uint32_t offset) {
     switch (st.unit) {
     case EditorUnit::Character: b.moveTo(offset, true); break;
     case EditorUnit::All: break;
-    case EditorUnit::Word: {
-        b.selectWordAt(offset);
-        const text::EditBuffer::Selection word = b.selection();
-        if (offset < st.unitAnchor.begin)
-            b.select(st.unitAnchor.end, word.begin());
+    case EditorUnit::Word:
+    case EditorUnit::Paragraph: {
+        if (st.unit == EditorUnit::Word)
+            b.selectWordAt(offset);
         else
-            b.select(st.unitAnchor.begin, word.end());
+            b.selectParagraphAt(offset);
+        const text::EditBuffer::Selection unit = b.selection();
+        if (offset < st.unitAnchor.begin)
+            b.select(st.unitAnchor.end, unit.begin());
+        else
+            b.select(st.unitAnchor.begin, unit.end());
         break;
     }
     }
@@ -281,13 +391,111 @@ void editorStartUnit(EditorState& st, EditorUnit unit) {
     st.unitAnchor = {s.begin(), s.end()};
 }
 
-} // namespace
+/// Where a multi-line editor's text is: in its child window, `origin` the screen position of the text's top left (the
+/// frame padding in, not scrolled), `scroll` how far it is scrolled, `clip` what shows of it.
+struct EditorView {
+    ImGuiWindow* window = nullptr; ///< the child window (a single line: the item's)
+    ImVec2 origin{};
+    ImVec2 scroll{};
+    ImVec2 inner{}; ///< the view's size, less a vertical scrollbar
+    ImVec4 clip{};
+    float scrollMaxY = 0.0f;
+};
 
-void forgetTextEditor(ImGuiID id) {
-    if (editorState && editorState->id == id && ImGui::GetActiveID() != id) editorState.reset();
+/// The editor's item, as InputTextEx makes it. Several lines open a group and a child window (`view.window`), which
+/// editorEnd() closes. False when it isn't submitted (clipped, or the window skips its items): nothing is left open.
+bool editorBegin(const char* label, ImVec2 sizeArg, float lineHeight, bool multiline, ImGuiID& id, ImRect& frame,
+                 EditorView& view) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* window = g.CurrentWindow;
+    const ImGuiStyle& style = g.Style;
+    if (multiline) ImGui::BeginGroup(); // before the ID: the group takes the child window's scrollbar in
+    id = window->GetID(label);
+    const ImVec2 frameSize = ImGui::CalcItemSize(
+        sizeArg, ImGui::CalcItemWidth(), (multiline ? lineHeight * 8.0f : g.FontSize) + style.FramePadding.y * 2.0f);
+    const ImVec2 pos = window->DC.CursorPos;
+    frame = {pos, {pos.x + frameSize.x, pos.y + frameSize.y}};
+    if (!multiline) {
+        ImGui::ItemSize(frame, style.FramePadding.y);
+        view = {.window = window, .inner = frameSize};
+        return ImGui::ItemAdd(frame, id, &frame, ImGuiItemFlags_Inputable);
+    }
+    ImGui::ItemSize(frame, style.FramePadding.y);
+    const bool keep =
+        g.ActiveId == id || g.NavActivateId == id || (editorState && editorState->id == id && editorState->suspended);
+    if (!ImGui::ItemAdd(frame, id, &frame, ImGuiItemFlags_Inputable) && !keep) {
+        ImGui::EndGroup();
+        return false;
+    }
+    const auto item = g.LastItemData;
+    window->DC.CursorPos = pos;
+    // A finger's scroll of this frame: applied once the window began (a field's view isn't scrolled by the app).
+    const ImVec2 touchMove = touch::scrollDelta(id);
+    // Not activated again by the navigation in BeginChild while it is active.
+    const ImGuiID navActivate = g.NavActivateId;
+    if (g.ActiveId == id) g.NavActivateId = 0;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, style.Colors[ImGuiCol_FrameBg]);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.FrameRounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, style.FrameBorderSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0f, 0.0f}); // the hover reaches the padding's edges
+    const bool shown = ImGui::BeginChildEx(label, id, frameSize, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove);
+    g.NavActivateId = navActivate;
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor();
+    if (!shown && !keep) {
+        ImGui::EndChild();
+        ImGui::EndGroup();
+        return false;
+    }
+    ImGuiWindow* child = g.CurrentWindow;
+    child->DC.NavLayersActiveMaskNext |= static_cast<short>(1 << child->DC.NavLayerCurrent); // EndChild's nav item
+    child->DC.CursorPos.x += style.FramePadding.x;
+    child->DC.CursorPos.y += style.FramePadding.y;
+    view.window = child;
+    view.origin = {child->DC.CursorPos.x + child->Scroll.x, child->DC.CursorPos.y + child->Scroll.y};
+    view.scrollMaxY = child->ScrollMax.y;
+    view.scroll = {0.0f, std::clamp(child->Scroll.y + touchMove.y, 0.0f, std::max(0.0f, view.scrollMaxY))};
+    view.inner = {frameSize.x - child->ScrollbarSizes.x, frameSize.y - child->ScrollbarSizes.y};
+    ImRect clip{frame.Min, {frame.Min.x + view.inner.x, frame.Min.y + view.inner.y}};
+    clip.ClipWith(child->ClipRect);
+    view.clip = {clip.Min.x, clip.Min.y, clip.Max.x, clip.Max.y};
+    // The item is the editor's again (BeginChild made the child window the last item).
+    g.LastItemData.ID = id;
+    g.LastItemData.ItemFlags = item.ItemFlags;
+    g.LastItemData.StatusFlags = item.StatusFlags;
+    // Touch: the view scrolls with a finger, nested in the views around it.
+    const bool over = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    touch::scrolled(id, view.scroll, {0.0f, view.scrollMaxY}, child->InnerRect.GetSize());
+    touch::offer(id, over, false, view.scrollMaxY > 0.0f);
+    touch::holdActive(id);
+    touch::wheelOver(child->ID, over, view.scroll, {0.0f, view.scrollMaxY});
+    (void)touch::overscroll(id); // not drawn: the text stops at its ends
+    return true;
 }
 
-TextEditorResult textEditor(const char* label, std::string& value, float width, const TextEditorOptions& o) {
+/// Closes what editorBegin() opened for several lines: the child window, as tall as the text (`textHeight`) with the
+/// frame padding around it, scrolled to `view.scroll`, and the group; the item is the editor's again.
+void editorEnd(ImGuiID id, const EditorView& view, float textHeight) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* child = view.window;
+    child->Scroll.y = view.scroll.y;
+    auto item = g.LastItemData;
+    ImGui::Dummy({0.0f, textHeight + g.Style.FramePadding.y});
+    // A focus request reaches the editor's item through the child's (EndChild's), not a tab stop of its own.
+    g.NextItemData.ItemFlagsSet |= static_cast<ImGuiItemFlags>(ImGuiItemFlags_Inputable) | ImGuiItemFlags_NoTabStop;
+    ImGui::EndChild();
+    item.StatusFlags |= g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredWindow;
+    ImGui::EndGroup();
+    if (g.LastItemData.ID == 0 || g.LastItemData.ID != ImGui::GetWindowScrollbarID(child, ImGuiAxis_Y)) {
+        g.LastItemData.ID = id;
+        g.LastItemData.ItemFlags = item.ItemFlags;
+        g.LastItemData.StatusFlags = item.StatusFlags;
+    }
+}
+
+/// The editor of both kinds: a single line (`multiline` false) or several.
+TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeArg, const TextEditorOptions& o,
+                            bool multiline) {
     TextEditorResult res;
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return res;
@@ -296,48 +504,75 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
     const ImGuiStyle& style = g.Style;
     dropStaleEditor();
 
-    const ImGuiID id = window->GetID(label);
-    const ImVec2 frameSize =
-        ImGui::CalcItemSize({width, 0.0f}, ImGui::CalcItemWidth(), g.FontSize + style.FramePadding.y * 2.0f);
-    const ImVec2 pos = window->DC.CursorPos;
-    const ImRect frame{pos, {pos.x + frameSize.x, pos.y + frameSize.y}};
-    ImGui::ItemSize(frame, style.FramePadding.y);
-    if (!ImGui::ItemAdd(frame, id, &frame, ImGuiItemFlags_Inputable)) return res;
+    const float advance = multiline ? std::max(g.FontSize, std::round(o.lineAdvance)) : g.FontSize;
+    ImGuiID id = 0;
+    ImRect frame;
+    EditorView view;
+    if (!editorBegin(label, sizeArg, advance, multiline, id, frame, view)) return res;
     bool hovered = ImGui::ItemHoverable(frame, id, g.LastItemData.ItemFlags | ImGuiItemFlags_NoNavDisableMouseHover);
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
     if (hovered && g.NavHighlightItemUnderNav) hovered = false;
 
     const bool readOnly = o.readOnly || (g.LastItemData.ItemFlags & ImGuiItemFlags_ReadOnly) != 0;
     const bool osx = io.ConfigMacOSXBehaviors;
+    const int frameCount = ImGui::GetFrameCount();
     EditorState* st = editorState && editorState->id == id ? editorState.get() : nullptr;
     const bool wasActive = g.ActiveId == id && st != nullptr;
+    // Wrapped at the view's width less a vertical scrollbar (ImGui shows it from the last frame's content height).
+    const bool wraps = multiline && o.wrap && !o.password; // a password's bullets don't wrap
+    const float wrapWidth = wraps ? std::max(1.0f, view.inner.x - style.FramePadding.x) : 0.0f;
+    const text::EditLayout::Style layoutStyle = editorLayoutStyle(o.password, advance, wrapWidth);
+
+    // Several lines: the scrollbar or a finger scrolling the view of the field being edited holds the editing, which
+    // goes on when they let go (not when the press that scrolls it is the one that activated it).
+    bool resume = false;
+    if (multiline && st != nullptr && g.ActiveId != id) {
+        const ImGuiID scrollbar = ImGui::GetWindowScrollbarID(view.window, ImGuiAxis_Y);
+        const bool scrolling = (g.ActiveId != 0 && g.ActiveId == scrollbar) || touch::owner() == id;
+        if (scrolling && (st->suspended || (st->seenFrame == frameCount - 1 && !st->pressActivated))) {
+            st->suspended = true;
+            st->seenFrame = frameCount; // kept as long as it scrolls
+        } else if (st->suspended && g.ActiveId == 0 && !io.MouseDown[0])
+            resume = true;
+        else if (st->suspended && g.ActiveId != 0 && !scrolling)
+            st->suspended = false; // something else took the press
+    }
 
     // Activation: a click, keyboard navigation (Tab, Enter or Space on it, SetKeyboardFocusHere), or Enter again with
     // io.ConfigInputTextEnterKeepActive.
     const bool userClicked = hovered && io.MouseClicked[0];
     const bool byNav = g.ActiveId != id && g.NavActivateId == id;
     const bool byReactivate = g.InputTextReactivateId == id;
-    const bool makeActive = userClicked || byNav || byReactivate;
+    const bool makeActive = userClicked || byNav || byReactivate || resume;
     bool selectAll = false;
     if (makeActive && g.ActiveId != id) {
-        // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile.
-        const bool recycle = st != nullptr && st->buffer.text() == value;
-        if (!recycle) {
-            editorState.reset(); // its detach() first, then the new one's attach()
-            editorState = std::make_unique<EditorState>();
-            st = editorState.get();
-            st->id = id;
-            st->context = contextKey();
-            st->buffer.setOptions(editorOptions(o, readOnly));
-            st->buffer.setText(value);
+        if (resume) {
+            st->suspended = false;
+            text_edit::attach({.id = id, .buffer = &st->buffer, .multiline = multiline});
+        } else {
+            // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile.
+            const bool recycle = st != nullptr && st->buffer.text() == value;
+            if (!recycle) {
+                editorState.reset(); // its detach() first, then the new one's attach()
+                editorState = std::make_unique<EditorState>();
+                st = editorState.get();
+                st->id = id;
+                st->context = contextKey();
+                st->buffer.setOptions(editorOptions(o, readOnly, multiline));
+                st->buffer.setText(value);
+            }
+            text_edit::attach({.id = id, .buffer = &st->buffer, .multiline = multiline});
+            st->suspended = false;
+            st->revertTo = value;
+            st->scrollX = 0.0f;
+            st->caretAnim = -caretBlinkHold;
+            st->pressActivated = userClicked;
+            // A single line's text is selected when the keyboard brings it in (InputText's; not several lines').
+            selectAll = o.selectAllOnActivate ||
+                        (!multiline &&
+                         ((byNav && (!recycle || (g.NavActivateFlags & ImGuiActivateFlags_TryToPreserveState) == 0)) ||
+                          (userClicked && io.KeyCtrl)));
         }
-        text_edit::attach({.id = id, .buffer = &st->buffer, .multiline = false});
-        st->revertTo = value;
-        st->scrollX = 0.0f;
-        st->caretAnim = -caretBlinkHold;
-        selectAll = o.selectAllOnActivate ||
-                    (byNav && (!recycle || (g.NavActivateFlags & ImGuiActivateFlags_TryToPreserveState) == 0)) ||
-                    (userClicked && io.KeyCtrl);
         ImGui::SetActiveID(id, window);
         ImGui::SetFocusID(id, window);
         ImGui::FocusWindow(window);
@@ -352,19 +587,25 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             ImGui::SetKeyOwner(key, id);
         if (userClicked) ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
         g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
-        if (o.ownVerticalArrows) {
+        if (multiline || o.ownVerticalArrows) {
             g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Up) | (1 << ImGuiDir_Down);
             ImGui::SetKeyOwner(ImGuiKey_UpArrow, id);
             ImGui::SetKeyOwner(ImGuiKey_DownArrow, id);
         }
+        if (multiline) {
+            ImGui::SetKeyOwner(ImGuiKey_PageUp, id);
+            ImGui::SetKeyOwner(ImGuiKey_PageDown, id);
+        }
         if (osx) ImGui::SetKeyOwner(ImGuiMod_Alt, id);
 
-        st->seenFrame = ImGui::GetFrameCount();
-        st->buffer.setOptions(editorOptions(o, readOnly));
+        st->seenFrame = frameCount;
+        st->buffer.setOptions(editorOptions(o, readOnly, multiline));
         text::EditBuffer& b = st->buffer;
         if (wasActive && b.selection() != st->drawn) { // selected through text_edit::select() (the web's keyboard)
             st->follow = true;
             st->caretAnim = -caretBlinkHold;
+            st->affinity = text::EditLayout::Affinity::Downstream;
+            st->desiredX.reset();
         }
         if (o.reload == FieldReload::SelectAll) {
             b.setTextSelectAll(value);
@@ -380,13 +621,27 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
     bool clearActive = g.ActiveId == id && io.MouseClicked[0] && !makeActive;
     bool accepted = false, revert = false;
 
+    // The layout of the text as it is now (call again after an edit).
+    const auto relayout = [&] { st->layout.update(st->buffer.displayText(), st->buffer.revision(), layoutStyle); };
+    const auto caretAt = [&] {
+        return text::EditLayout::Position{.offset = st->buffer.caret(), .affinity = st->affinity};
+    };
+    const auto setCaret = [&](text::EditLayout::Position p, bool extend) {
+        st->buffer.moveTo(p.offset, extend);
+        st->affinity = p.affinity;
+    };
+
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer;
         // Hovering another item doesn't end the editing; pressing it does.
         g.ActiveIdAllowOverlap = !io.MouseDown[0];
-        st->layout.update(b.displayText(), b.revision(), editorLayoutStyle(o.password));
-        const float mouseX = io.MousePos.x - frame.Min.x - style.FramePadding.x + st->scrollX;
-        const auto mouseOffset = [&] { return st->layout.offsetAt(mouseX, g.FontSize * 0.5f).offset; };
+        relayout();
+        // The mouse in the text's coordinates; a single line's on its middle.
+        const ImVec2 mouse{io.MousePos.x - (multiline ? view.origin.x : frame.Min.x + style.FramePadding.x) +
+                               st->scrollX,
+                           multiline ? io.MousePos.y - view.origin.y + view.scroll.y : g.FontSize * 0.5f};
+        const auto mouseAt = [&] { return st->layout.offsetAt(mouse.x, mouse.y); };
+        const auto mouseOffset = [&] { return mouseAt().offset; };
         const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
         if (selectAll) {
             b.selectAll();
@@ -396,24 +651,30 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             if ((io.MouseClickedCount[0] - 2) % 2 == 0) {
                 b.selectWordAt(at);
                 editorStartUnit(*st, EditorUnit::Word);
+            } else if (multiline) {
+                b.selectParagraphAt(at);
+                editorStartUnit(*st, EditorUnit::Paragraph);
             } else {
                 b.selectAll();
                 editorStartUnit(*st, EditorUnit::All);
             }
+            st->affinity = text::EditLayout::Affinity::Downstream;
+            st->desiredX.reset();
             st->pressed = true;
             st->pressByTouch = touch;
             st->touch = EditorTouch::None;
             st->caretAnim = -caretBlinkHold;
         } else if (io.MouseClicked[0] && !st->selectAllLock) {
             if (hovered) {
-                const std::uint32_t at = mouseOffset();
-                b.moveTo(at, io.KeyShift);
+                const text::EditLayout::Position at = mouseAt();
+                setCaret(at, io.KeyShift);
+                st->desiredX.reset();
                 editorStartUnit(*st, EditorUnit::Character);
                 st->unitAnchor = {b.selection().anchor, b.selection().anchor};
                 st->pressed = true;
                 st->pressByTouch = touch;
                 st->touch = touch ? EditorTouch::Watching : EditorTouch::None;
-                st->touched = at;
+                st->touched = at.offset;
                 st->caretAnim = -caretBlinkHold;
             }
         } else if (io.MouseDown[0] && st->pressed && !st->selectAllLock) {
@@ -440,14 +701,29 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
                     st->follow = true;
                     st->caretAnim = -caretBlinkHold;
                 }
-            } else if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
-                editorDragTo(*st, mouseOffset());
-                st->follow = true;
-                st->caretAnim = -caretBlinkHold;
+            } else {
+                // Several lines: held past the view's top or bottom edge (or a side of an unwrapped text), the drag
+                // goes on selecting, and the view scrolling, on every frame.
+                const bool outside =
+                    multiline && (io.MousePos.y < view.clip.y || io.MousePos.y >= view.clip.w ||
+                                  (!wraps && (io.MousePos.x < view.clip.x || io.MousePos.x >= view.clip.z)));
+                if (outside || io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
+                    if (st->unit == EditorUnit::Character) {
+                        setCaret(mouseAt(), true);
+                    } else {
+                        editorDragTo(*st, mouseOffset());
+                        st->affinity = text::EditLayout::Affinity::Downstream;
+                    }
+                    st->desiredX.reset();
+                    st->follow = true;
+                    st->caretAnim = -caretBlinkHold;
+                    if (outside) requestFrame();
+                }
             }
         }
         if (!io.MouseDown[0]) {
             st->pressed = false;
+            st->pressActivated = false;
             st->touch = EditorTouch::None;
             st->selectAllLock = false;
         }
@@ -459,7 +735,7 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             if (!ignoreCharacters && !readOnly && !byNav) {
                 for (const ImWchar c : io.InputQueueCharacters) {
                     const auto code = static_cast<unsigned int>(c);
-                    if (!editorTypable(code)) continue;
+                    if (!editorTypable(code, multiline)) continue;
                     std::array<char, 5> utf8{};
                     const int n = ImTextCharToUtf8(utf8.data(), code);
                     if (g.Time - st->editedAt >= editorUndoPause) b.breakUndo();
@@ -467,6 +743,8 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
                         st->editedAt = g.Time;
                         st->follow = true;
                         st->caretAnim = -caretBlinkHold;
+                        st->affinity = text::EditLayout::Affinity::Downstream;
+                        st->desiredX.reset();
                     }
                 }
             }
@@ -480,15 +758,17 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
         const bool shift = io.KeyShift;
         const bool wordMove = osx ? io.KeyAlt : io.KeyCtrl;
         const bool startEnd = osx && io.KeyCtrl && !io.KeySuper && !io.KeyAlt; // macOS: Cmd + arrows
-        if (o.reportArrows) res.arrow = wasActive ? editorArrow() : ArrowKey::None;
+        if (o.reportArrows && !multiline) res.arrow = wasActive ? editorArrow() : ArrowKey::None;
         // Asked for whether they apply or not, so their routes stay the editor's (a window's Ctrl + A doesn't fire).
         const auto repeat = ImGuiInputFlags_Repeat;
+        // Several lines copy and cut only a selection; a single line all of it when nothing is selected.
+        const bool someText = !multiline || b.hasSelection();
         const bool cut = (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_X, repeat, id) ||
                           ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_Delete, repeat, id)) &&
-                         !readOnly && !o.password;
+                         !readOnly && !o.password && someText;
         const bool copy = (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C, 0, id) ||
                            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Insert, 0, id)) &&
-                          !o.password;
+                          !o.password && someText;
         const bool paste = (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_V, repeat, id) ||
                             ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_Insert, repeat, id)) &&
                            !readOnly;
@@ -511,10 +791,31 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
         const auto edited = [&](bool did) {
             if (did) st->editedAt = g.Time;
         };
-        bool moved = true; // the caret moved or the text changed: it shows, and the view follows it
+        // A move by lines (Up, Down, Page Up, Page Down) keeps the x the first of them started from.
+        const auto byLines = [&](auto&& to) {
+            relayout();
+            const text::EditLayout::Position at = caretAt();
+            const float x = st->desiredX.value_or(st->layout.caretPos(at).x);
+            setCaret(to(at, x), shift);
+            st->desiredX = x;
+        };
+        const auto toLineStart = [&] {
+            relayout();
+            setCaret(st->layout.lineStart(caretAt()), shift);
+        };
+        const auto toLineEnd = [&] {
+            relayout();
+            setCaret(st->layout.lineEnd(caretAt()), shift);
+        };
+        bool moved = true;         // the caret moved or the text changed: it shows, and the view follows it
+        bool keepsDesired = false; // a move by lines: Up and Down after it keep its x
+        text::EditLayout::Affinity affinity = text::EditLayout::Affinity::Downstream;
+        float scrollBy = 0.0f; // several lines: the view moves too (Page Up / Down, Ctrl + Up / Down)
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
             if (res.arrow == ArrowKey::Left)
                 moved = false;
+            else if (startEnd && multiline)
+                toLineStart();
             else if (startEnd)
                 b.moveToParagraphStart(shift);
             else if (wordMove)
@@ -522,24 +823,65 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             else
                 b.moveToPreviousCluster(shift);
         } else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
-            if (res.arrow == ArrowKey::Right)
+            if (res.arrow == ArrowKey::Right) {
                 moved = false;
-            else if (startEnd)
+            } else if (startEnd && multiline) {
+                toLineEnd();
+                affinity = st->affinity;
+            } else if (startEnd) {
                 b.moveToParagraphEnd(shift);
-            else if (wordMove)
+            } else if (wordMove) {
                 b.moveToNextWord(shift);
-            else
+            } else {
                 b.moveToNextCluster(shift);
+            }
+        } else if (multiline && ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+            if (startEnd) {
+                b.moveToTextStart(shift);
+            } else if (io.KeyCtrl) {
+                scrollBy = -advance; // the view a line up, the caret where it is
+                moved = false;
+            } else {
+                byLines([&](auto at, float x) { return st->layout.offsetAbove(at, x); });
+                keepsDesired = true;
+                affinity = st->affinity;
+            }
+        } else if (multiline && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+            if (startEnd) {
+                b.moveToTextEnd(shift);
+            } else if (io.KeyCtrl) {
+                scrollBy = advance;
+                moved = false;
+            } else {
+                byLines([&](auto at, float x) { return st->layout.offsetBelow(at, x); });
+                keepsDesired = true;
+                affinity = st->affinity;
+            }
+        } else if (multiline && (ImGui::IsKeyPressed(ImGuiKey_PageUp) || ImGui::IsKeyPressed(ImGuiKey_PageDown))) {
+            // By as many lines as the view shows, the view with them.
+            const float page = std::max(advance, view.inner.y - style.FramePadding.y * 2.0f);
+            const float lines = std::max(1.0f, std::floor(page / advance));
+            const float by = ImGui::IsKeyPressed(ImGuiKey_PageUp) ? -page : page;
+            byLines([&](auto at, float x) { return st->layout.offsetPaged(at, x, by); });
+            scrollBy = (by < 0.0f ? -lines : lines) * advance;
+            keepsDesired = true;
+            affinity = st->affinity;
         } else if (ImGui::IsKeyPressed(ImGuiKey_Home)) {
             if (io.KeyCtrl)
                 b.moveToTextStart(shift);
+            else if (multiline)
+                toLineStart();
             else
                 b.moveToParagraphStart(shift);
         } else if (ImGui::IsKeyPressed(ImGuiKey_End)) {
-            if (io.KeyCtrl)
+            if (io.KeyCtrl) {
                 b.moveToTextEnd(shift);
-            else
+            } else if (multiline) {
+                toLineEnd();
+                affinity = st->affinity;
+            } else {
                 b.moveToParagraphEnd(shift);
+            }
         } else if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !readOnly && !cut) {
             erasing();
             edited(wordMove ? b.eraseWordForward() : b.eraseForward());
@@ -548,14 +890,26 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             if (wordMove) {
                 edited(b.eraseWordBackward());
             } else if (osx && io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !b.hasSelection()) {
-                b.moveToParagraphStart(true); // macOS: Cmd + Backspace erases to the line's start
+                // macOS: Cmd + Backspace erases to the line's start
+                if (multiline)
+                    toLineStart();
+                else
+                    b.moveToParagraphStart(true);
                 edited(b.eraseSelection());
             } else {
                 edited(b.eraseBackward());
             }
+        } else if (multiline && (enter || shiftEnter) && !ctrlEnter) {
+            // A line break (keypad Enter too), as typed.
+            if (!readOnly) {
+                if (g.Time - st->editedAt >= editorUndoPause) b.breakUndo();
+                edited(b.insert("\n"));
+            } else {
+                moved = false;
+            }
         } else if (enter || ctrlEnter || shiftEnter) {
             accepted = clearActive = true;
-            if (io.ConfigInputTextEnterKeepActive && !ctrlEnter && !shiftEnter) {
+            if (!multiline && io.ConfigInputTextEnterKeepActive && !ctrlEnter && !shiftEnter) {
                 b.selectAll();
                 g.InputTextReactivateId = id; // active again on the next frame, everything selected
             }
@@ -580,9 +934,10 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
             }
         } else if (paste) {
             if (const char* clipboard = ImGui::GetClipboardText()) {
-                // A tab isn't typed in a single line, pasted neither (ImGui's filter): a line break becomes a space.
+                // A tab isn't typed in a single line, pasted neither (ImGui's filter), and a line break becomes a
+                // space; several lines take them as they are.
                 std::string pasted{clipboard};
-                std::erase(pasted, '\t');
+                if (!multiline) std::erase(pasted, '\t');
                 edited(b.insert(pasted, text::EditBuffer::Input::Pasted));
             }
         } else {
@@ -591,8 +946,12 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
         if (moved) {
             st->follow = true;
             st->caretAnim = -caretBlinkHold;
+            st->affinity = affinity;
+            if (!keepsDesired) st->desiredX.reset();
         }
-    } else if (g.ActiveId == id && o.reportArrows && wasActive) {
+        if (scrollBy != 0.0f)
+            view.scroll.y = std::clamp(view.scroll.y + scrollBy, 0.0f, std::max(0.0f, view.scrollMaxY));
+    } else if (g.ActiveId == id && o.reportArrows && !multiline && wasActive) {
         res.arrow = editorArrow();
     }
 
@@ -615,88 +974,219 @@ TextEditorResult textEditor(const char* label, std::string& value, float width, 
     res.canceled = revert;
     if (g.ActiveId == id && clearActive) ImGui::ClearActiveID();
 
-    // ---- drawing, as InputText draws a single line
-    ImGui::RenderNavCursor(frame, id);
-    ImGui::RenderFrame(frame.Min, frame.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), true, style.FrameRounding);
-    ImDrawList* dl = window->DrawList;
-    const ImVec2 drawPos{frame.Min.x + style.FramePadding.x, frame.Min.y + style.FramePadding.y};
-    const ImVec4 clip{frame.Min.x, frame.Min.y, frame.Max.x, frame.Max.y};
-    const bool editing = g.ActiveId == id && st != nullptr;
+    ImDrawList* dl = view.window->DrawList;
+    ImFont* font = ImGui::GetFont();
+    // Shows the caret and the selection: being edited, or held by a scroll of its view.
+    const bool editing = st != nullptr && (g.ActiveId == id || (multiline && st->suspended));
     const std::string_view shown = editing && !readOnly ? st->buffer.displayText() : std::string_view{value};
     const bool showHint = !o.hint.empty() && shown.empty();
-    const bool bullets = o.password && !showHint;
-    ImFont* font = ImGui::GetFont();
     const ImU32 textColor = ImGui::GetColorU32(showHint ? ImGuiCol_TextDisabled : ImGuiCol_Text);
-    if (!editing) {
-        if (showHint)
-            editorDrawLine(dl, font, g.FontSize, drawPos, textColor, o.hint, clip);
-        else if (bullets)
-            editorDrawLine(dl, font, g.FontSize, drawPos, textColor, editorBullets(shown), clip);
-        else
-            editorDrawLine(dl, font, g.FontSize, drawPos, textColor, shown, clip);
-    } else {
-        text::EditBuffer& b = st->buffer;
-        text::EditLayout& l = st->layout;
-        l.update(b.displayText(), b.revision(), editorLayoutStyle(o.password));
-        const text::EditBuffer::Selection sel = b.displaySelection();
-        st->drawn = b.selection();
-        const float caretX = l.caretPos({.offset = sel.caret}).x;
-        if (st->follow) {
-            // Scrolls by a quarter of the width to keep the caret in view.
-            const float step = frameSize.x * 0.25f, visible = frameSize.x - style.FramePadding.x;
-            if (caretX < st->scrollX)
-                st->scrollX = std::trunc(std::max(0.0f, caretX - step));
-            else if (caretX - visible >= st->scrollX)
-                st->scrollX = std::trunc(caretX - visible + step);
-            st->follow = false;
-        }
-        if (!sel.empty()) {
-            std::vector<text::EditLayout::Rect> rects;
-            l.selectionRects(sel.begin(), sel.end(), 0.0f, g.FontSize, rects);
-            const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
-            for (const text::EditLayout::Rect& r : rects) {
-                // InputText's single-line selection: a pixel above the text and two below it.
-                ImRect box;
-                box.Min.x = drawPos.x - st->scrollX + editorCeil(r.min.x);
-                box.Max.x = box.Min.x + editorCeil(r.max.x - r.min.x);
-                box.Min.y = drawPos.y - 1.0f;
-                box.Max.y = drawPos.y + g.FontSize + 2.0f;
-                box.ClipWith(frame);
-                dl->AddRectFilled(box.Min, box.Max, color);
+
+    if (!multiline) {
+        // ---- a single line, as InputText draws it
+        ImGui::RenderNavCursor(frame, id);
+        ImGui::RenderFrame(frame.Min, frame.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), true, style.FrameRounding);
+        const ImVec2 drawPos{frame.Min.x + style.FramePadding.x, frame.Min.y + style.FramePadding.y};
+        const ImVec4 clip{frame.Min.x, frame.Min.y, frame.Max.x, frame.Max.y};
+        const bool bullets = o.password && !showHint;
+        if (!editing) {
+            if (showHint)
+                editorDrawLine(dl, font, g.FontSize, drawPos, textColor, o.hint, clip);
+            else if (bullets)
+                editorDrawLine(dl, font, g.FontSize, drawPos, textColor, editorBullets(shown), clip);
+            else
+                editorDrawLine(dl, font, g.FontSize, drawPos, textColor, shown, clip);
+        } else {
+            text::EditBuffer& b = st->buffer;
+            text::EditLayout& l = st->layout;
+            relayout();
+            const text::EditBuffer::Selection sel = b.displaySelection();
+            st->drawn = b.selection();
+            const float caretX = l.caretPos({.offset = sel.caret}).x;
+            if (st->follow) {
+                // Scrolls by a quarter of the width to keep the caret in view.
+                const float step = frame.GetWidth() * 0.25f, visible = frame.GetWidth() - style.FramePadding.x;
+                if (caretX < st->scrollX)
+                    st->scrollX = std::trunc(std::max(0.0f, caretX - step));
+                else if (caretX - visible >= st->scrollX)
+                    st->scrollX = std::trunc(caretX - visible + step);
+                st->follow = false;
+            }
+            if (!sel.empty()) {
+                std::vector<text::EditLayout::Rect> rects;
+                l.selectionRects(sel.begin(), sel.end(), 0.0f, g.FontSize, rects);
+                const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
+                for (const text::EditLayout::Rect& r : rects) {
+                    // InputText's single-line selection: a pixel above the text and two below it.
+                    ImRect box;
+                    box.Min.x = drawPos.x - st->scrollX + editorCeil(r.min.x);
+                    box.Max.x = box.Min.x + editorCeil(r.max.x - r.min.x);
+                    box.Min.y = drawPos.y - 1.0f;
+                    box.Max.y = drawPos.y + g.FontSize + 2.0f;
+                    box.ClipWith(frame);
+                    dl->AddRectFilled(box.Min, box.Max, color);
+                }
+            }
+            const ImVec2 origin{drawPos.x - st->scrollX, drawPos.y};
+            std::string scratch;
+            if (showHint)
+                editorDrawLine(dl, font, g.FontSize, origin, textColor, o.hint, clip);
+            else
+                // As the layout measured it (its first line: a single line has no other, but for a line break set
+                // from outside, which the layout and InputText both show as one).
+                editorDrawLine(dl, font, g.FontSize, origin, textColor,
+                               l.lineCount() == 1 ? l.lineText(0, scratch) : b.displayText(), clip,
+                               l.lineRange(0).shaping);
+            // The caret, blinking.
+            st->caretAnim += io.DeltaTime;
+            const bool caretShown = !io.ConfigInputTextCursorBlink || st->caretAnim <= 0.0f ||
+                                    std::fmod(st->caretAnim, caretBlinkPeriod) <= caretBlinkOn;
+            const ImVec2 caret{std::trunc(drawPos.x + caretX - st->scrollX), std::trunc(drawPos.y + g.FontSize)};
+            const ImRect caretRect{caret.x, caret.y - g.FontSize + 1.0f, caret.x + 1.0f, caret.y - 1.0f};
+            if (caretShown && caretRect.Overlaps(frame))
+                dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
+                             ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
+                             ImDrawFlags_StrokeInside);
+            // Where the IME shows (a pixel left, so its own caret covers this one), and the platform's text input
+            // on; not for a field that takes no text.
+            if (!readOnly && g.ActiveId == id) {
+                ImGuiPlatformImeData& ime = g.PlatformImeData;
+                ime.WantVisible = true;
+                ime.WantTextInput = true;
+                ime.InputPos = {caret.x - 1.0f, caret.y - g.FontSize};
+                ime.InputLineHeight = g.FontSize;
+                ime.ViewportId = window->Viewport->ID;
             }
         }
-        const ImVec2 origin{drawPos.x - st->scrollX, drawPos.y};
-        if (showHint) {
-            editorDrawLine(dl, font, g.FontSize, origin, textColor, o.hint, clip);
-        } else if (bullets) {
-            std::string scratch;
-            editorDrawLine(dl, font, g.FontSize, origin, textColor, l.lineText(0, scratch), clip);
-        } else {
-            editorDrawLine(dl, font, g.FontSize, origin, textColor, b.displayText(), clip);
+        if (res.changed) ImGui::MarkItemEdited(id);
+        return res;
+    }
+
+    // ---- several lines, in the child window: the lines in view, the selection under them, the caret
+    // Each line's letters in the middle of its line (the font size high, in a line advance).
+    const float lead = std::floor((advance - g.FontSize) * 0.5f);
+    text::EditLayout* l = nullptr;
+    std::uint32_t caretOffset = 0;
+    text::EditBuffer::Selection sel;
+    if (editing) {
+        relayout();
+        l = &st->layout;
+        sel = st->buffer.displaySelection();
+        st->drawn = st->buffer.selection();
+        caretOffset = sel.caret;
+    } else {
+        AreaLayout& a = areaLayout(id);
+        const std::uint64_t hash = editorHash(shown);
+        if (hash != a.hash || shown.size() != a.bytes) {
+            a.hash = hash;
+            a.bytes = shown.size();
+            ++a.revision;
         }
-        // The caret, blinking.
+        a.layout.update(shown, a.revision, layoutStyle);
+        l = &a.layout;
+    }
+    const auto lineCount = static_cast<float>(l->lineCount());
+    const float textHeight = lineCount * advance;
+    // The caret: kept in view after it moved, a line up or down and a quarter of the width sideways (unwrapped).
+    text::EditLayout::Caret caret{};
+    if (editing) {
+        caret = l->caretPos({.offset = caretOffset, .affinity = st->affinity});
+        if (st->follow) {
+            const float visibleH = view.inner.y - style.FramePadding.y * 2.0f;
+            if (caret.y < view.scroll.y)
+                view.scroll.y = caret.y;
+            else if (caret.y + advance - visibleH > view.scroll.y)
+                view.scroll.y = caret.y + advance - visibleH;
+            view.scroll.y = std::clamp(view.scroll.y, 0.0f,
+                                       std::max(0.0f, textHeight + style.FramePadding.y * 2.0f - view.inner.y));
+            if (wraps) {
+                st->scrollX = 0.0f;
+            } else {
+                const float step = view.inner.x * 0.25f, visible = view.inner.x - style.FramePadding.x;
+                if (caret.x < st->scrollX)
+                    st->scrollX = std::trunc(std::max(0.0f, caret.x - step));
+                else if (caret.x - visible >= st->scrollX)
+                    st->scrollX = std::trunc(caret.x - visible + step);
+            }
+            st->follow = false;
+        }
+    }
+    const float scrollX = editing ? st->scrollX : 0.0f; // inactive, an unwrapped text shows its start (InputText's)
+    const ImVec2 top{view.origin.x - scrollX, view.origin.y - view.scroll.y}; // the text's top left on the screen
+    const float bandTop = view.clip.y - top.y, bandBottom = view.clip.w - top.y;
+    if (editing && !sel.empty()) {
+        std::vector<text::EditLayout::Rect> rects;
+        l->selectionRects(sel.begin(), sel.end(), bandTop, bandBottom, rects);
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
+        const ImRect clip{view.clip.x, view.clip.y, view.clip.z, view.clip.w};
+        for (const text::EditLayout::Rect& r : rects) {
+            ImRect box{top.x + editorCeil(r.min.x), top.y + r.min.y, 0.0f, top.y + r.max.y};
+            box.Max.x = box.Min.x + editorCeil(r.max.x - r.min.x);
+            box.ClipWith(clip);
+            dl->AddRectFilled(box.Min, box.Max, color);
+        }
+    }
+    if (showHint) {
+        // The hint's first line, where the text's would be.
+        const std::string_view hint = o.hint.substr(0, o.hint.find('\n'));
+        editorDrawLine(dl, font, g.FontSize, {top.x, top.y + lead}, textColor, hint, view.clip);
+    } else {
+        const text::EditLayout::Lines lines = l->visibleLines(bandTop, bandBottom);
+        std::string scratch;
+        for (std::size_t n = lines.first; n < lines.last; ++n) {
+            const text::EditLayout::LineRange r = l->lineRange(n);
+            editorDrawLine(dl, font, g.FontSize, {top.x, top.y + r.y + lead}, textColor, l->lineText(n, scratch),
+                           view.clip, r.shaping);
+        }
+    }
+    if (editing) {
+        // The caret, blinking, a line advance high (as InputText's on the design's lines); at the view's right edge
+        // at most (the blanks a line wrapped at hang past it).
         st->caretAnim += io.DeltaTime;
         const bool caretShown = !io.ConfigInputTextCursorBlink || st->caretAnim <= 0.0f ||
                                 std::fmod(st->caretAnim, caretBlinkPeriod) <= caretBlinkOn;
-        const ImVec2 caret{std::trunc(drawPos.x + caretX - st->scrollX), std::trunc(drawPos.y + g.FontSize)};
-        const ImRect caretRect{caret.x, caret.y - g.FontSize + 1.0f, caret.x + 1.0f, caret.y - 1.0f};
-        if (caretShown && caretRect.Overlaps(frame))
+        const float x = wraps ? std::min(caret.x, wrapWidth) : caret.x;
+        const ImVec2 at{std::trunc(top.x + x), std::trunc(top.y + caret.y)};
+        const ImRect caretRect{at.x, at.y + 1.0f, at.x + 1.0f, at.y + advance - 1.0f};
+        const ImRect clip{view.clip.x, view.clip.y, view.clip.z, view.clip.w};
+        if (caretShown && caretRect.Overlaps(clip))
             dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
                          ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
                          ImDrawFlags_StrokeInside);
-        // Where the IME shows (a pixel left, so its own caret covers this one), and the platform's text input on; not
-        // for a field that takes no text.
-        if (!readOnly) {
+        // The IME's place: the caret's line, a line advance high (keyboard_reveal keeps it above a phone's keyboard).
+        if (!readOnly && g.ActiveId == id) {
             ImGuiPlatformImeData& ime = g.PlatformImeData;
             ime.WantVisible = true;
             ime.WantTextInput = true;
-            ime.InputPos = {caret.x - 1.0f, caret.y - g.FontSize};
-            ime.InputLineHeight = g.FontSize;
+            ime.InputPos = {at.x - 1.0f, at.y};
+            ime.InputLineHeight = advance;
             ime.ViewportId = window->Viewport->ID;
         }
     }
+    editorEnd(id, view, textHeight);
     if (res.changed) ImGui::MarkItemEdited(id);
     return res;
+}
+
+} // namespace
+
+void forgetTextEditor(ImGuiID id) {
+    if (editorState && editorState->id == id && ImGui::GetActiveID() != id) editorState.reset();
+}
+
+std::size_t textAreaParagraphsMeasured(ImGuiID id) {
+    if (editorState && editorState->id == id && ImGui::GetActiveID() == id)
+        return editorState->layout.paragraphsMeasured();
+    const auto it = std::ranges::find_if(areaLayouts, [&](const auto& a) { return a->id == id; });
+    return it != areaLayouts.end() ? (*it)->layout.paragraphsMeasured() : 0;
+}
+
+TextEditorResult textEditor(const char* id, std::string& value, float width, const TextEditorOptions& o) {
+    return editorItem(id, value, {width, 0.0f}, o, false);
+}
+
+TextEditorResult textAreaEditor(const char* id, std::string& value, ImVec2 size, const TextEditorOptions& o) {
+    return editorItem(id, value, size, o, true);
 }
 
 } // namespace imlui::widgets

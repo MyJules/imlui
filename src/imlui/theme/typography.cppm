@@ -120,14 +120,6 @@ void pushFont(TextStyle s);
 /// clips a line (an input, a cut text) leaves this much around it. Whole pixels.
 [[nodiscard]] float lineOverhang(TextStyle s);
 
-/// Like pushFont(s), but ImGui's lines are lineAdvance(s) high, for a multi-line input: ImGui spaces its lines by the
-/// font size and has no line height of its own. ImGui::PopFont() after. The same letters as pushFont(s)'s, each
-/// centered in its line.
-void pushMultilineFont(TextStyle s);
-/// ImGui::GetFontSize() inside pushMultilineFont(s), without pushing it: lineAdvance(s), at most maxTextPixels;
-/// linePixels(s) when the type scale gives no line height or the face isn't the font library's.
-[[nodiscard]] float multilinePixels(TextStyle s);
-
 } // namespace imlui
 
 module :private;
@@ -216,28 +208,7 @@ float lineAdvance(TextStyle s) {
     return std::max(line, std::round(line * info.lineHeight / info.size));
 }
 
-namespace {
-
-/// The face of `s` on its type scale's lines; nullptr without a line height.
-ImFont* multilineFace(TextStyle s) {
-    const TextStyleInfo& info = textStyleInfo(s);
-    return info.size > 0 ? faceOnLines(font(s), info.lineHeight / info.size) : nullptr;
-}
-
-} // namespace
-
 float lineOverhang(TextStyle s) { return std::ceil(linePixels(s) * 0.2f); }
-
-float multilinePixels(TextStyle s) {
-    return multilineFace(s) ? std::min(lineAdvance(s), maxTextPixels) : linePixels(s);
-}
-
-void pushMultilineFont(TextStyle s) {
-    ImFont* face = multilineFace(s);
-    if (!face) return pushFont(s);
-    const ImGuiStyle& st = ImGui::GetStyle();
-    ImGui::PushFont(face, multilinePixels(s) / (st.FontScaleMain * st.FontScaleDpi));
-}
 
 float linePixels(TextStyle s) {
     // IM_ROUND, then ImGui's clamp: (float)(int)(v + 0.5f) is floor(v + 0.5f) for the positive sizes here.

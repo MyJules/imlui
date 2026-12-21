@@ -337,6 +337,7 @@ export using ::ImGuiItemFlags_NoNav;
 export using ::ImGuiItemFlags_Inputable;
 export using ::ImGuiItemFlags_ReadOnly;
 export using ::ImGuiItemFlags_NoNavDisableMouseHover;
+export using ::ImGuiItemStatusFlags_HoveredWindow; // a multi-line editor's item, hovered through its child window
 export using ::ImGuiActivateFlags_TryToPreserveState;
 export using ::ImGuiPlatformImeData;
 // internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
@@ -774,6 +775,7 @@ using ImGui::ScrollToRect;
 using ImGui::SetMouseCursor;
 using ImGui::SetClipboardText;
 // internal: imlui's text editor, an item drawn as ImGui's InputText (imlui.widgets.text_editor)
+using ImGui::BeginChildEx; // a multi-line editor's text scrolls in a child window of the item's ID, as InputText's
 using ImGui::CalcItemSize;
 using ImGui::GetClipboardText;
 using ImGui::MarkItemEdited;

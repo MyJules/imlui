@@ -41,8 +41,7 @@ each small:
   stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot
   per row (an `icon` prop), not menu-wide as v9's hasIcons does.
 - **Motion**: the toast's stack room (CollapseDelayed's size phase).
-- **Text**: a `TextArea`'s editing lines keep ImGui's spacing (ImGui's multi-line input lays them out); text of more
-  than 2000 bytes without wrapping too.
+- **Text**: a text of more than 2000 bytes without wrapping keeps ImGui's line spacing.
 - Screenshots against Fluent UI React's storybook, side by side.
 
 ## Audit fixes
@@ -82,17 +81,14 @@ other way, Devanagari's signs reorder and stack, joined emoji are one glyph and 
 the text look), through a hook in the core (`imlui.text.shaping`) and a hidden glyph font per face, with no change to
 ImGui. How it works:
 [Architecture](architecture.md#text-shaping-feature-srcimluifeaturestextshaping-target-imluifeature_textshaping).
-Text, labels and buttons, tooltips, a Canvas's text and the snackbar are shaped, measured, wrapped and cut alike.
+Text, labels and buttons, tooltips, a Canvas's text and the snackbar are shaped, measured, wrapped and cut alike. A
+`TextField` and a `TextArea` edit on the shaper's lines: the caret, the hit testing and the selection (two rectangles
+where a selection crosses a change of direction) are where the shaper draws ([text editor](#text-editor)).
 
 Left:
 
 - **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
   (`imlui.text.text_layout` lays out per character).
-- **Editing**: a `TextField` is imlui's [text editor](#text-editor): `EditLayout` wraps a paragraph the shaper takes
-  as `text::textLines()` does and gets each line's carets (logical order, a ligature shared by its clusters), hit
-  testing and selection rectangles (several on a line in bidi text) from the shaper (`text::caretX`, `offsetAtX`,
-  `selectionSpans`). Left: the widget drawing each line as it was measured (`LineRange::shaping`) with tests of a
-  shaped field, and a `TextArea`, which is still ImGui's `InputText`.
 - **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
   is still drawn from the left edge.
 - **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where
@@ -105,23 +101,25 @@ Left:
 ## Text editor
 
 imlui's own text editor, replacing ImGui's `InputText` in phases. Done: an editable text without drawing
-(`imlui.text.edit_buffer`), its layout in one font (`imlui.text.edit_layout`), and the single-line editor
-(`imlui.widgets.text_editor`): every skin's `TextField` and the time picker's boxes use it, with `InputText`'s
-behaviour, and `imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's mirror and the focus about
-either kind of input ([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
+(`imlui.text.edit_buffer`), its layout in one font (`imlui.text.edit_layout`, the shaper's carets, hit testing and
+selection rectangles on a shaped line, several on a line in bidi text), the single-line editor and the multi-line one
+(`imlui.widgets.text_editor`): every skin's `TextField` and `TextArea` and the time picker's boxes use it, with
+`InputText`'s behaviour, each line drawn as it was measured (shaped or not); a `TextArea` wraps long lines by default,
+its lines the design's line height apart, scrolled in its own view (Up/Down, Page Up/Down, the mouse and a finger);
+in a terminal a wide character (CJK, emoji) takes two cells, the caret after it two on. `imlui.input.text_edit_state`
+tells the keyboard modules, the web keyboard's mirror and the focus about either kind of input
+([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
 
 Left, in order:
 
-- **Multi-line**: `TextArea` on the new editor, wrapping long lines by default (Up/Down, Page Up/Down, scrolling).
 - **Platform keyboards**: an input method's composition shown in the field (the editor has it, nothing feeds it yet);
   the new field tried on Android, in a phone's browser (the web keyboard's mirror follows it, tested on a desktop
   only) and with a real IME (Windows, macOS).
-- **Shaped editing**: the caret, selection and hit testing on the shaped layout (the [`textshaping`](#text-shaping)
-  feature), right-to-left text.
-- **A terminal**: wide characters (CJK, emoji) take two cells: the caret and selection over them checked in the
-  terminal's cells.
-- **Removing the old path**: `InputText`'s callback, `TextFieldOptions::reload` through ImGui's state and the ImGui
-  half of `text_edit_state`, once no input is ImGui's.
+- **Right-to-left editing**: a right-to-left paragraph laid out from the right (see
+  [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
+  testing are done.
+- **Removing the old path**: the ImGui half of `text_edit_state` and of the web keyboard's mirror, once no input is
+  ImGui's: a `SpinBox`'s number box (`ImGui::InputScalar`) and the `ImGuiDemo` element's are the last.
 - **The Lua API** (decided): the selection as props, `maxLength`, an input filter, and undo / redo methods for
   scripts (the editor has them all; nothing reaches Lua yet).
 

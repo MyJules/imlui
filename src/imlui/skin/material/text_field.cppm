@@ -39,7 +39,7 @@ namespace {
 struct TextFieldLayout {
     float w = 0.0f;
     float h = 0.0f;
-    float lineH = 0.0f;  ///< the input's line (bodyLarge; a multiline input's is a line height)
+    float lineH = 0.0f;  ///< the input's line (bodyLarge; a multiline input's is its line advance)
     float inputY = 0.0f; ///< the input's top, from the container's
     bool trail = false;  ///< a trailing icon button (also a password's visibility toggle)
     ImVec2 size;         ///< the whole: the container, what overhangs it (a tall font, a short multiline field), the
@@ -52,7 +52,7 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : controlHeight(16);
     l.trail = showsIcon(widgets::textFieldTrailingIcon(o, false));
     // GetFontSize() inside the font pushed for the input, without the push.
-    l.lineH = o.multiline ? multilinePixels(TextStyle::BodyLarge) : linePixels(TextStyle::BodyLarge);
+    l.lineH = o.multiline ? lineAdvance(TextStyle::BodyLarge) : linePixels(TextStyle::BodyLarge);
     const bool hasLabel = !o.label.empty();
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
     // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field), closer in a
@@ -114,10 +114,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     // Body text at bodyLarge, vertically placed per variant.
     const float lineH = l.lineH, inputY = l.inputY;
     const float margin = o.multiline ? 0.0f : widgets::field::inputMargin(h, inputY, TextStyle::BodyLarge);
-    if (o.multiline)
-        pushMultilineFont(TextStyle::BodyLarge);
-    else
-        pushFont(TextStyle::BodyLarge);
+    pushFont(TextStyle::BodyLarge);
+    if (o.multiline) st.lineAdvance = lineH;
 
     ImGui::SetCursorScreenPos({f.inputX, f.p.y + inputY - margin});
     ImGui::PushStyleColor(ImGuiCol_FrameBg, Color{0, 0, 0, 0}.vec4());

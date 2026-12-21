@@ -2500,8 +2500,8 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 
 A text field with a label (Material: 56dp, `controlHeight` + 16dp, see [tokens](theming.md#tokens-under-material),
 the label floating; Fluent: 32dp, a terminal: one row, the label a line above). `TextArea` extends `TextField`: the same props and signals,
-multi-line, but for the single-line ones, which it doesn't have: `placeholderText`, `imeAction`, `arrowKeys`,
-`onAccepted` and `onArrowPressed`. Clicking anywhere in the container (but the trailing icon) focuses the input.
+multi-line (a terminal: a row a line), with `wrap`, but for the single-line ones, which it doesn't have:
+`placeholderText`, `imeAction`, `arrowKeys`, `onAccepted` and `onArrowPressed`. Clicking anywhere in the container (but the trailing icon) focuses the input.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2523,6 +2523,7 @@ multi-line, but for the single-line ones, which it doesn't have: `placeholderTex
 | `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Not on a `TextArea`.** |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
+| `wrap` | bool | `true` | **`TextArea` only.** Long lines wrap at the area's width, between words (a word longer than the width is cut). `false`: a line is as long as it is, and the view scrolls sideways to the caret while the area is edited. A `password` never wraps. |
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
 (not on a `TextArea`), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
@@ -2533,12 +2534,31 @@ began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
 the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
 as it is typed. Setting the text it already has changes nothing.
 [`focus()`](#focus) starts the editing from a script.
-**Editing a single line** (imlui's own editor; a `TextArea` is still ImGui's): a click puts the caret, a drag selects,
-a double click selects a word (a drag after it goes on by words), a triple click selects all, Shift + click extends
-the selection. Under a finger a drag scrolls the view, and a long press (half a second) selects the word, as in
+**Editing** (imlui's own editor, in both): a click puts the caret, a drag selects, a double click selects a word (a
+drag after it goes on by words), a triple click selects all (in a `TextArea`, the paragraph), Shift + click extends the
+selection. Under a finger a drag scrolls the view, and a long press (half a second) selects the word, as in
 [selectable text](#text). The keys are ImGui's: Ctrl + arrows by words, Ctrl + Backspace / Delete erase a word,
 Ctrl + A, C, X, V, Ctrl + Z to undo and Ctrl + Y or Ctrl + Shift + Z to redo (an undo puts back the selection the edit
 replaced); the history lasts while the field is being edited.
+
+**Several lines** (a `TextArea`): its lines are the design's line height apart (the body text's, as a `Text`'s lines;
+the same whether it is edited or not), and the text scrolls in the area, with a scrollbar when it is longer, the wheel
+and a finger (a fling too; at its end the view around it scrolls on). Long lines wrap (`wrap`).
+
+| Key / mouse | In a `TextArea` |
+|---|---|
+| Enter, Shift + Enter, keypad Enter | A new line. Ctrl + Enter ends the editing (no `onAccepted`: a `TextArea` has none). |
+| Tab, Shift + Tab | The next or previous control, as in a single line (a tab isn't typed; a pasted one is kept). |
+| Up, Down | A line up or down, as near the same x as it has: over a shorter line and on, the caret comes back to where it started from. Ctrl + Up / Down scroll the view a line, the caret staying. |
+| Page Up, Page Down | As many lines as the area shows, the view with them. |
+| Home, End | The start or end of the line as it shows (a wrapped line's: End stays on it). Ctrl + Home / End: the text's start and end. |
+| Shift + any of them | Extends the selection. |
+| a drag | Selects across lines; held above or below the area (or beside an unwrapped one), it scrolls on and selects. |
+| a triple click | Selects the paragraph (to its line break); a drag after it goes on by paragraphs. |
+
+Copy and cut need a selection in a `TextArea` (a single line without one copies all of it). On macOS, Cmd + Left /
+Right go to the line's ends and Cmd + Up / Down to the text's. Dragging the scrollbar, or a finger scrolling the
+area's text, doesn't end the editing. An area keeps where it is scrolled when the editing ends and when it begins again.
 
 ```lua
 -- A search field that keeps the focus while the arrows and Enter work on the results.

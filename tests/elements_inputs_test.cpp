@@ -442,6 +442,28 @@ TEST_F(InputsTest, TextAreaHasNoSingleLineMembers) {
     EXPECT_TRUE(area.fillsWidth(nullptr));
 }
 
+// A TextArea wraps its long lines unless `wrap` is false; a single-line field has no `wrap`. A value that isn't a
+// boolean goes as any boolean prop's does (readOnly's).
+TEST_F(InputsTest, TextAreaWrapsUnlessWrapIsFalse) {
+    run(R"(root = Probe { Column { TextArea { id = "a" }, TextArea { id = "b", wrap = false } } })");
+    frames();
+    EXPECT_TRUE(m_h.instance<TextArea>("a")->wrap());
+    EXPECT_FALSE(m_h.instance<TextArea>("b")->wrap());
+    EXPECT_EQ(m_h.types().find("TextField")->findProperty("wrap"), nullptr);
+    run(R"(a.wrap = false; b.wrap = true; assert(a.wrap == false and b.wrap == true))");
+    frames();
+    EXPECT_FALSE(m_h.instance<TextArea>("a")->wrap());
+    EXPECT_TRUE(m_h.instance<TextArea>("b")->wrap());
+    EXPECT_TRUE(luaui::errors().empty());
+    run(R"(a.readOnly = "no")");
+    frames();
+    const std::size_t readOnlyErrors = luaui::errors().size();
+    run(R"(a.wrap = "no")");
+    frames();
+    EXPECT_EQ(m_h.instance<TextArea>("a")->wrap(), m_h.instance<TextArea>("a")->readOnly());
+    EXPECT_EQ(luaui::errors().size(), readOnlyErrors * 2);
+}
+
 TEST_F(InputsTest, TextFieldFocusTakesTypingAndSelectsTheText) {
     run(R"(
         s = state { t = "old" }

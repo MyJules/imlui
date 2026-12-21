@@ -1,10 +1,10 @@
 // The on-screen keyboard in a phone's browser. SDL has none there, and a browser shows its keyboard only for an HTML
 // field: web/imlui.lib.js has an invisible one, focused while a text input is edited. The keyboard edits that field in
 // its own way (it replaces the word being typed, corrects the one before it, moves the caret), so the field holds the
-// same text and selection as the text input being edited, and TextMirror carries each side's changes to the other: an
-// ImGui InputText's (a multi-line field) through its state, imlui's editor's (a single-line field) through
-// imlui.input.text_edit_state. Used by imlui.platform.text_input only; the rest of the module does nothing outside a
-// browser.
+// same text and selection as the text input being edited, and TextMirror carries each side's changes to the other:
+// imlui's editor's (every text field and TextArea) through imlui.input.text_edit_state, an ImGui InputText's (a
+// SpinBox's InputScalar, an app's own InputText) through its state. Used by imlui.platform.text_input only; the rest
+// of the module does nothing outside a browser.
 module;
 
 #include "imgui.h"

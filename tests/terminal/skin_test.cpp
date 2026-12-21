@@ -199,6 +199,33 @@ TEST(TerminalTextField, AFocusHandlerMovesNothingUnderAPress) {
     EXPECT_NO_THROW(app.run("assert(presses == 1, 'presses: ' .. presses)")) << shownBy(app);
 }
 
+// A TextArea's lines are rows; a wide character takes two cells (the caret after it two on), and a long line wraps
+// at the area's width between words.
+TEST(TerminalTextArea, ItsLinesAreRows) {
+    terminal::App app = appOf("text_area", R"(TextArea { id = "a", width = 160, height = 80, text = "" })");
+    static_cast<void>(shownBy(app));
+    terminal::play(app, "Tab type:abc Enter type:\u65E5\u672Cx Enter type:one_two_three_four_five_six");
+    const std::string shown = shownBy(app);
+    const auto lines = std::views::split(shown, '\n') | std::ranges::to<std::vector<std::string>>();
+    const auto first = std::ranges::find_if(lines, [](const std::string& l) { return l.contains("abc"); });
+    ASSERT_NE(first, lines.end()) << shown;
+    const auto y = static_cast<std::size_t>(first - lines.begin());
+    const std::size_t x = first->find("abc");
+    ASSERT_GE(lines.size(), y + 4) << shown;
+    EXPECT_EQ(lines[y + 1].substr(x), "\u65E5\u672Cx") << shown;
+    EXPECT_TRUE(lines[y + 2].substr(x).starts_with("one two")) << shown;
+    EXPECT_FALSE(lines[y + 2].contains("six")) << shown;
+    EXPECT_TRUE(lines[y + 3].contains("six") || (lines.size() > y + 4 && lines[y + 4].contains("six"))) << shown;
+    // The caret after the wide characters: two cells each.
+    terminal::play(app, "Ctrl+Home Down End");
+    static_cast<void>(shownBy(app));
+    const auto column = static_cast<int>(std::ranges::count_if(first->substr(0, x), [](char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) != 0x80; // the characters before it, each a cell
+    }));
+    ASSERT_TRUE(app.grid().cursor.has_value()) << shown;
+    EXPECT_EQ(*app.grid().cursor, (std::pair{column + 5, static_cast<int>(y) + 1})) << shown;
+}
+
 TEST(TerminalDropdown, TheArrowsGoOnFromItsValue) {
     terminal::App app =
         appOf("dropdown", R"(ComboBox { width = 96, options = { "one", "two", "three" }, value = "two" })");

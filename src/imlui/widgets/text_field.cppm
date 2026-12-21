@@ -36,8 +36,10 @@ struct TextFieldState {
     bool active = false;   ///< being edited
     bool disabled = false; ///< itemDisabled()
     bool hovered = false;
-    // Set by the skin before textFieldInput(): the box, which a FieldOpener::Button's button covers.
+    // Set by the skin before textFieldInput(): the box, which a FieldOpener::Button's button covers, and how far apart
+    // a multi-line input's lines are (the text style's lineAdvance(); 0: the font size).
     ImVec2 boxMin{}, boxMax{};
+    float lineAdvance = 0.0f;
 };
 /// Reads the field's focus and reveal state.
 [[nodiscard]] TextFieldState textFieldState();
@@ -102,16 +104,6 @@ void openerButton(TextFieldState& st, std::string_view value, const TextFieldOpt
     st.storage->SetBool(st.focusKey, st.active);
 }
 
-/// Has the multi-line input `state` show `value` on this frame, the caret where it was: at most at its end, and not
-/// inside a UTF-8 sequence (ImGui's positions are bytes). ImGui's ReloadUserBufAndKeepSelection puts the caret at the
-/// selection's end, which without a selection is wherever the last one ended.
-void reloadKeepingCaret(ImGuiInputTextState& state, std::string_view value) {
-    std::size_t caret = std::min(static_cast<std::size_t>(std::max(0, state.GetCursorPos())), value.size());
-    while (caret > 0 && caret < value.size() && (static_cast<unsigned char>(value[caret]) & 0xC0) == 0x80) --caret;
-    state.WantReloadUserBuf = true;
-    state.ReloadSelectionStart = state.ReloadSelectionEnd = static_cast<int>(caret);
-}
-
 } // namespace
 
 std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal, std::string_view show,
@@ -156,39 +148,30 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);
     };
+    TextEditorOptions e{.hint = o.multiline ? std::string_view{} : hint, // a TextArea has no placeholder
+                        .password = o.password && !st.reveal,
+                        .readOnly = o.readOnly,
+                        // The arrow keys are the handler's: Up and Down don't move the keyboard focus either.
+                        .reportArrows = o.arrowKeys && !o.multiline,
+                        .ownVerticalArrows = o.arrowKeys && !o.multiline,
+                        .wrap = o.wrap,
+                        .lineAdvance = st.lineAdvance};
+    if (editing) {
+        e.reload = asked ? FieldReload::SelectAll : o.reload;
+    } else if (clickFocus || nextFocus || (asked && !inert)) {
+        // The editor keeps the caret of the field edited last; asked for, a single line starts with its text selected
+        // (several lines come back to their caret, as InputText's).
+        if (asked && !o.multiline) forgetTextEditor(inputId);
+        takeFocus();
+    }
     if (o.multiline) {
-        ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
-        if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
-        if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
-        // ImGui shows its own copy of the text while it is edited, and writes it over `value` when they differ.
-        auto* edited = ImGui::GetInputTextState(inputId); // null unless it is being edited
-        if ((asked || o.reload != FieldReload::None) && editing) {
-            if (asked || o.reload == FieldReload::SelectAll)
-                edited->ReloadUserBufAndSelectAll();
-            else
-                reloadKeepingCaret(*edited, value);
-        } else if (clickFocus || nextFocus || (asked && !inert)) {
-            takeFocus(); // ImGui brings the caret back in the field edited last
-        }
         const int children = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
-        res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, size, flags,
-                                                field::inputResizeCallback, &value);
-        windows::noteChildWindowsSince(children); // the child window ImGui scrolls a multiline input in
-        res.canceled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const TextEditorResult r = textAreaEditor("##input", value, size, e);
+        windows::noteChildWindowsSince(children); // the child window the text scrolls in
+        // Ctrl + Enter ends the editing as a click elsewhere does: a TextArea has no onAccepted.
+        res.changed = r.changed;
+        res.canceled = r.canceled;
     } else {
-        TextEditorOptions e{.hint = hint,
-                            .password = o.password && !st.reveal,
-                            .readOnly = o.readOnly,
-                            // The arrow keys are the handler's: Up and Down don't move the keyboard focus either.
-                            .reportArrows = o.arrowKeys,
-                            .ownVerticalArrows = o.arrowKeys};
-        if (editing) {
-            e.reload = asked ? FieldReload::SelectAll : o.reload;
-        } else if (clickFocus || nextFocus || (asked && !inert)) {
-            // The editor keeps the caret of the field edited last; asked for, the field starts with its text selected.
-            if (asked) forgetTextEditor(inputId);
-            takeFocus();
-        }
         const TextEditorResult r = textEditor("##input", value, size.x, e);
         res.changed = r.changed;
         res.accepted = r.accepted;

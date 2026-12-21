@@ -260,9 +260,9 @@ void drawDescription(ImDrawList* dl, const Look& look, ImVec2 at, float w, std::
 }
 
 /// Pushes the colors an input's ImGui item is drawn with: no frame (the box is drawn around it), Fluent's text and
-/// placeholder colors, the caret, and no ImGui nav rectangle; its font, on lines of its line height when `multiline`,
-/// and the `margin` above and below a single line (widgets::field::inputMargin()). popInputStyle() after.
-void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = false) {
+/// placeholder colors, the caret, and no ImGui nav rectangle; its font, and the `margin` above and below a single line
+/// (widgets::field::inputMargin()). popInputStyle() after.
+void pushInputStyle(const Look& look, bool dis, float margin) {
     const Colors& c = look.colors;
     ImGui::PushStyleColor(ImGuiCol_FrameBg, inputsClear.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, inputsClear.vec4());
@@ -281,10 +281,7 @@ void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = f
     const ImGuiStyle& style = ImGui::GetStyle();
     const bool undim = dis && widgets::disabledDimmed() && style.DisabledAlpha > 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, undim ? std::min(1.0f, style.Alpha / style.DisabledAlpha) : style.Alpha);
-    if (multiline)
-        pushMultilineFont(bodyStyle);
-    else
-        pushFont(bodyStyle);
+    pushFont(bodyStyle);
 }
 
 void popInputStyle() {
@@ -396,7 +393,7 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     l.box = fieldBox(look, fieldWidth(o.width, dp(280), o.field), o.label, o.field);
     l.w = l.box.controlW;
     l.headerH = l.box.headerH;
-    l.lineH = o.multiline ? multilinePixels(bodyStyle) : linePixels(bodyStyle);
+    l.lineH = o.multiline ? lineAdvance(bodyStyle) : linePixels(bodyStyle);
     const float ch = controlHeight(look);
     if (o.multiline) {
         // `height` is the header and the box, like md's container (its label is inside).
@@ -502,7 +499,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     drawInputBox(dl, look, a, b, {.focused = st.focused, .hovered = hovered, .disabled = scopeDis, .error = o.error});
 
     ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy - l.inputMargin});
-    pushInputStyle(look, scopeDis, l.inputMargin, o.multiline);
+    pushInputStyle(look, scopeDis, l.inputMargin);
+    if (o.multiline) st.lineAdvance = l.lineH;
     // The label is above the box, so the placeholder shows whenever the text is empty (v9's).
     widgets::textFieldInput(st, value, o, {inputW, l.inputH}, o.placeholder, res);
     const bool active = st.active, dis = st.disabled;

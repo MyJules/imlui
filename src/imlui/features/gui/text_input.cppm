@@ -37,7 +37,7 @@ module;
 #include <SDL3/SDL.h>
 
 #include "imgui.h"
-#include "imgui_internal.h" // ImGuiContext::InputTextState: a raw text input's flags
+#include "imgui_internal.h" // ImGuiContext::PlatformImeData
 
 #if defined(__ANDROID__)
 #include <jni.h>
@@ -50,6 +50,7 @@ export module imlui.platform.text_input;
 import std;
 
 import imlui.input.keyboard;
+import imlui.input.text_edit_state;
 import imlui.log;
 import imlui.platform.web_keyboard;
 
@@ -185,15 +186,13 @@ std::atomic<std::uint32_t> insetEventType{0};
 std::atomic<bool> insetEventPending{false};
 std::mutex insetMutex;
 
-/// What the active text input asked for; a raw ImGui input (no request) gets plain text, multi-line or password as
-/// its flags say.
+/// What the active text input asked for; one that asked nothing (an editor or ImGui input used as it is) gets plain
+/// text, multi-line or password as it is.
 keyboard::Options currentOptions() {
     if (const std::optional<keyboard::Options> asked = keyboard::requested()) return *asked;
     keyboard::Options o;
-    if (const ImGuiContext* g = ImGui::GetCurrentContext(); g && g->InputTextState.ID == g->ActiveId) {
-        o.multiline = (g->InputTextState.Flags & ImGuiInputTextFlags_Multiline) != 0;
-        o.password = (g->InputTextState.Flags & ImGuiInputTextFlags_Password) != 0;
-    }
+    o.multiline = text_edit::multiline();
+    o.password = text_edit::password();
     return o;
 }
 

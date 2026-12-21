@@ -378,10 +378,12 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 - **What is plain text stays ImGui's:** a string goes to the shaper only when it has a character that needs it; ASCII
   and the scripts ImGui draws right (Latin, Greek, Cyrillic, Chinese) cost what they did. A shaped text is shaped once
   and kept (2048 texts at most), whatever its size.
-- **Not yet:** rich text (a `Text`'s `spans` or `format = "markdown"`, selectable text, a `ListItem`'s spans),
-  editing (`TextField`, `TextArea`), the layout mirrored for a right-to-left language (a Hebrew line is drawn from the
-  left edge), a wrapped right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See
-  the [roadmap](roadmap.md#text-shaping).
+- **Editing:** a `TextField` and a `TextArea` draw, measure and hit their lines as the shaper does: the caret moves
+  by clusters, Backspace erases one, and a selection across a change of direction is two rectangles.
+- **Not yet:** rich text (a `Text`'s `spans` or `format = "markdown"`, selectable text, a `ListItem`'s spans), the
+  layout mirrored for a right-to-left language (a Hebrew line is drawn from the left edge, in a field too), a wrapped
+  right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See the
+  [roadmap](roadmap.md#text-shaping).
 - **Size:** 428 KB on Windows, 449 KB on Linux, 420 KB in an Android APK (arm64-v8a), 400 KB on the web (108 KB
   brotli): on Windows HarfBuzz about 350 KB (its smallest build, `HB_TINY`: the OpenType shaper and its own
   Unicode data), SheenBidi about 53 KB, imlui's part about 40 KB.

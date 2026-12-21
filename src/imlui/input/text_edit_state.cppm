@@ -1,9 +1,9 @@
 // What the rest of imlui may ask about the text input being edited, in place of ImGui::GetInputTextState: whether an
 // item is one, its kind, its text and selection, and setting them (the web keyboard's mirror).
 //
-// Two kinds of text input exist while imlui's own editor replaces ImGui's InputText: imlui's (imlui.widgets.
-// text_editor, every single-line text field) registers the field it edits here (attach() / detach()), and ImGui's
-// InputText (a multi-line field, a SpinBox's InputScalar) keeps its state in ImGui. editing(), activeId(), readOnly(),
+// Two kinds of text input exist: imlui's own editor (imlui.widgets.text_editor: every text field and TextArea, the
+// time picker's boxes) registers the field it edits here (attach() / detach()), and ImGui's InputText (a SpinBox's
+// InputScalar, the ImGuiDemo element's, an app's own) keeps its state in ImGui. editing(), activeId(), readOnly(),
 // multiline() and password() answer for both; text(), selection(), select() and setText() for imlui's editor only. Main
 // thread only, like ImGui.
 export module imlui.input.text_edit_state;

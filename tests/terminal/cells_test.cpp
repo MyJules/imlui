@@ -107,11 +107,16 @@ TEST_F(TerminalCells, TextMeasuresWholeCellsAtEverySize) {
 }
 
 TEST_F(TerminalCells, FacesAddedLaterAreInCellsToo) {
-    show([](ImDrawList*) {
-        ImFont* later = imlui::faceOnLines(imlui::regularFace(), 1.5f);
-        ASSERT_NE(later, nullptr);
-        EXPECT_EQ(later->CalcTextSizeA(16.0f, 1e9f, 0.0f, "abc").x, 3 * 8.0f);
-    });
+    show([](ImDrawList*) {});
+    // A face the atlas didn't have (a new fallback list makes another font of the same file).
+    imlui::FontSet later;
+    later.regular = "imlui:/fonts/Roboto-Medium.ttf";
+    later.fallback = {"imlui:/fonts/Roboto-Regular.ttf"};
+    ImFont* before = imlui::regularFace();
+    EXPECT_TRUE(imlui::loadFontSet(later).empty());
+    imlui::useFontSet(later);
+    ASSERT_NE(imlui::regularFace(), before);
+    show([](ImDrawList*) { EXPECT_EQ(imlui::regularFace()->CalcTextSizeA(16.0f, 1e9f, 0.0f, "abc").x, 3 * 8.0f); });
 }
 
 TEST_F(TerminalCells, KnowsHowWideCharactersAre) {

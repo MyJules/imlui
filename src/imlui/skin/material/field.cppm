@@ -101,7 +101,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         const float size = floats ? big + (small - big) * labelT : big;
         ImFont* fnt = font(TextStyle::BodyLarge);
         // At rest in a multiline field: in the middle of the input's first line.
-        const float firstLine = dp(16) + (multilinePixels(TextStyle::BodyLarge) - big) * 0.5f;
+        const float firstLine = dp(16) + (lineAdvance(TextStyle::BodyLarge) - big) * 0.5f;
         const float restY = multiline ? p.y + firstLine : p.y + (f.h - big) * 0.5f;
         const float topY = f.outlined ? p.y - small * 0.5f : p.y + (multiline ? dp(8) : filledAt.labelTop);
         const float y = floats ? restY + (topY - restY) * labelT : restY;

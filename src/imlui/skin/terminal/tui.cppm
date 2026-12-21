@@ -108,7 +108,7 @@ void drawFieldTexts(ImDrawList* dl, ImVec2 p, const Field& f, std::string_view l
 /// ImGui's input style for a field: the cells' own background, the text in `ink`.
 class InputStyle {
 public:
-    InputStyle(const Ink& ink, bool multiline);
+    explicit InputStyle(const Ink& ink);
     ~InputStyle();
     InputStyle(const InputStyle&) = delete;
     InputStyle& operator=(const InputStyle&) = delete;
@@ -324,7 +324,7 @@ void drawFieldTexts(ImDrawList* dl, ImVec2 p, const Field& f, std::string_view l
     putFit(dl, p.x, p.y + f.labelH + f.boxH, f.w, disabled ? dim() : error ? s.error : s.onSurfaceVariant, supporting);
 }
 
-InputStyle::InputStyle(const Ink& ink, bool multiline) {
+InputStyle::InputStyle(const Ink& ink) {
     const ImGuiStyle& style = ImGui::GetStyle();
     // The disabled colors are explicit, so ImGui's dimming comes off.
     const bool undim = widgets::field::scopeDisabled() && widgets::disabledDimmed() && style.DisabledAlpha > 0.0f;
@@ -335,10 +335,7 @@ InputStyle::InputStyle(const Ink& ink, bool multiline) {
         ImGui::PushStyleColor(c, none.vec4());
     ImGui::PushStyleColor(ImGuiCol_Text, ink.fg.vec4());
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, ink.quiet.vec4());
-    if (multiline)
-        pushMultilineFont(plain);
-    else
-        pushFont(plain);
+    pushFont(plain);
 }
 InputStyle::~InputStyle() {
     ImGui::PopFont();

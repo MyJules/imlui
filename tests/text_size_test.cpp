@@ -304,8 +304,8 @@ TEST_F(TextSizeTest, AccentsAndDescendersArentClipped) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A TextArea's lines are its design's line heights apart (ImGui's input has only its font size: the font library gives
-// it the face on higher lines), in letters of the same size as everywhere, centered in their lines.
+// A TextArea's lines are its design's line heights apart (lineAdvance(), as a Text's lines), in letters of the same
+// font and size as everywhere, centered in their lines.
 TEST_F(TextSizeTest, AMultilineInputTakesTheLineHeight) {
     struct Design {
         std::string_view name;
@@ -321,37 +321,20 @@ TEST_F(TextSizeTest, AMultilineInputTakesTheLineHeight) {
             reapplyTheme();
             run(R"(root = Column { TextArea { text = "Hg\nHg\nHg", width = 200, height = 120 } })");
             m_h.renderFrames("root", 3);
-            const float line = multilinePixels(d.style), px = linePixels(d.style);
+            const float line = lineAdvance(d.style), px = linePixels(d.style);
             EXPECT_FLOAT_EQ(line, d.line * scale);
-            ImFont* lined = faceOnLines(font(d.style), line / px);
-            ASSERT_NE(lined, nullptr);
-            EXPECT_EQ(faceOnLines(font(d.style), line / px), lined); // one per line height
-            EXPECT_NEAR(widthAt(lined, line, sample), widthAt(font(d.style), px, sample), 0.1f);
             m_h.renderFrame("root"); // the atlas, and with it the texture coordinates, may have moved since
-            const std::vector<ImVec2> h = drawnWhole(lined, line, 'H');
+            const std::vector<ImVec2> h = drawnWhole(font(d.style), px, 'H');
             ASSERT_EQ(h.size(), 3u);
             EXPECT_FLOAT_EQ(h[1].y - h[0].y, line);
             EXPECT_FLOAT_EQ(h[2].y - h[1].y, line);
-            EXPECT_EQ(drawnWhole(lined, line, 'g').size(), 3u);
-            // The capitals are in the middle of the line, within a pixel and a half (both baselines are whole pixels).
-            const ImFontGlyph& g = glyphAt(lined, line, 'H');
-            EXPECT_NEAR((g.Y0 + g.Y1) * 0.5f, line * 0.5f, 0.06f * line + 1.0f);
+            EXPECT_EQ(drawnWhole(font(d.style), px, 'g').size(), 3u);
+            // The capitals are in the middle of the line, within a pixel and a half: the font size's line, half the
+            // rest of the line advance (whole pixels) down.
+            const ImFontGlyph& g = glyphAt(font(d.style), px, 'H');
+            EXPECT_NEAR(std::floor((line - px) * 0.5f) + (g.Y0 + g.Y1) * 0.5f, line * 0.5f, 0.06f * line + 1.0f);
         }
     }
-    EXPECT_EQ(faceOnLines(regularFace(), 1.0f), nullptr);
-    EXPECT_EQ(faceOnLines(nullptr, 1.5f), nullptr);
-}
-
-// The faces on higher lines go with their face when a theme no longer uses it.
-TEST_F(TextSizeTest, TheFacesOnLinesGoWithTheirFace) {
-    const int before = ImGui::GetIO().Fonts->Fonts.Size;
-    ImFont* face = load(file("imlui:/fonts/Selawik-Regular.ttf"));
-    ASSERT_NE(faceOnLines(face, 1.5f), nullptr);
-    ASSERT_NE(faceOnLines(face, 1.25f), nullptr);
-    EXPECT_EQ(ImGui::GetIO().Fonts->Fonts.Size, before + 3);
-    useFontSet({});
-    useFontSet({});
-    EXPECT_EQ(ImGui::GetIO().Fonts->Fonts.Size, before);
 }
 
 // Text under half a pixel, by its `size` or by the zoom and the fontScale, is drawn and measured at one pixel as

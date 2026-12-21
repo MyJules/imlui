@@ -131,6 +131,8 @@ struct TextFieldOptions {
     std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
     FieldOptions field;
     bool outlined = false, password = false, multiline = false, readOnly = false, error = false;
+    /// Several lines: long lines wrap at the field's width; false: they scroll sideways.
+    bool wrap = true;
     /// resolveSize values (itemWidth): a width of 0 is the natural 280dp, -1 fills (the TextField element passes -1
     /// when its width is unset).
     float width = 0, height = 0;
@@ -158,7 +160,7 @@ enum class ArrowKey { None, Left, Right, Up, Down };
 /// What a text field did this frame.
 struct TextFieldResult {
     bool changed = false;
-    bool accepted = false;           ///< Enter pressed (single line)
+    bool accepted = false;           ///< Enter pressed (a single line's)
     bool canceled = false;           ///< Escape pressed while it was edited, which ended the editing
     bool committed = false;          ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
     bool trailingClicked = false;    ///< trailing icon clicked

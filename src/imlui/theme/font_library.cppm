@@ -118,12 +118,6 @@ void useFontSet(const FontSet& set);
 /// Whether the set in use declares `name` (true also when that font failed to load: the error was reported then).
 [[nodiscard]] bool declaresFont(std::string_view name);
 
-/// `face` (a font of this library) on lines `lines` times its size apart, for ImGui's multi-line input, whose lines are
-/// as high as the font size: pushed at `lines` times a text size, it draws what `face` draws at that text size,
-/// centered in its higher line. Loaded on first use (safe inside a frame) and kept as long as `face`. nullptr when
-/// `face` isn't the library's or `lines` isn't above 1.
-[[nodiscard]] ImFont* faceOnLines(ImFont* face, float lines);
-
 /// Atlas fonts the library holds (cached and replaced-but-not-yet-removed); for tests. Bounded by the fonts of the
 /// last two sets used and of the loadFontSet() calls since the last useFontSet().
 [[nodiscard]] std::size_t libraryFontCount();
@@ -168,7 +162,6 @@ struct FontEntry {
     /// The useFontSet() call (`setsUsed`) that last needed it, or that a loadFontSet() since needed it for.
     std::uint64_t lastUse = 0;
     std::vector<ImWchar> excluded; ///< what the companions replace of the face: ranges, as ImGui's (no end mark)
-    std::map<float, ImFont*> onLines; ///< faceOnLines()'s, by line height; a design has one or two
     /// The emoji fonts merged into it (its sources point to them: kept alive as long as they are).
     std::vector<std::shared_ptr<DeferredColorFont>> emoji;
 };
@@ -283,10 +276,9 @@ std::optional<ResourceData> readTextFont(std::string_view name, std::string& err
     return bytes;
 }
 
-/// `joiners`: the emoji font follows, and draws isInvisibleJoiner()'s characters in place of this font. `excluded`: more
-/// that this font doesn't draw (FontEntry::excluded).
-ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset, bool joiners,
-                std::span<const ImWchar> excluded = {}) {
+/// `joiners`: the emoji font follows, and draws isInvisibleJoiner()'s characters in place of this font. `excluded`:
+/// more that this font doesn't draw (FontEntry::excluded).
+ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, bool joiners, std::span<const ImWchar> excluded = {}) {
     ImFontConfig cfg;
     std::vector<ImWchar> ranges{excluded.begin(), excluded.end()};
     if (joiners)
@@ -303,8 +295,7 @@ ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float
     cfg.FontDataOwnedByAtlas = false;
     // The em is as large as the size asked for, not the font's height (ascender to descender): each font by its own
     // ratio, so a merged fallback's letters are as large as the face's. ImGui's line stays as high as the size.
-    cfg.ExtraSizeScale = fontMetrics(bytes.bytes()).emScale / lines;
-    cfg.GlyphOffset.y = offset;
+    cfg.ExtraSizeScale = fontMetrics(bytes.bytes()).emScale;
     if (mergeInto) {
         cfg.MergeMode = true;
         cfg.DstFont = mergeInto;
@@ -313,18 +304,15 @@ ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float
                                                       static_cast<int>(bytes.size()), referencePixels, &cfg);
 }
 
-/// Adds the atlas font of a face and its fallbacks (`data` and `excluded`, as FontEntry's; empty fonts left out), its em
-/// the font size over `lines` (see faceOnLines()); nullptr when the face can't be added.
-ImFont* addFace(std::span<const ResourceData> data, std::span<const ImWchar> excluded, float lines = 1.0f) {
-    // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
-    // height centered in this one. One offset for all, as the fallbacks share the face's baseline.
-    const float offset = (0.5f - fontMetrics(data.front().bytes()).baseline) * (1.0f - 1.0f / lines) * referencePixels;
+/// Adds the atlas font of a face and its fallbacks (`data` and `excluded`, as FontEntry's; empty fonts left out);
+/// nullptr when the face can't be added.
+ImFont* addFace(std::span<const ResourceData> data, std::span<const ImWchar> excluded) {
     // The emoji fonts last (none in a terminal, whose cells ignore the fonts).
     const bool emoji = !emojiSources.empty() && colorFontLoader(*ImGui::GetIO().Fonts);
-    ImFont* font = addFont(data.front(), nullptr, lines, offset, emoji, excluded);
+    ImFont* font = addFont(data.front(), nullptr, emoji, excluded);
     if (!font) return nullptr;
     for (const ResourceData& fallback : data.subspan(1))
-        if (!fallback.empty()) addFont(fallback, font, lines, offset, emoji);
+        if (!fallback.empty()) addFont(fallback, font, emoji);
     // In order: ImGui asks the next one only for what the one before lacks. Each one's em scale is applied when it is
     // read (makeDeferredSource()).
     for (const auto& source : emojiSources) {
@@ -333,8 +321,6 @@ ImFont* addFace(std::span<const ResourceData> data, std::span<const ImWchar> exc
         cfg.MergeMode = true;
         cfg.DstFont = font;
         cfg.SizePixels = referencePixels;
-        cfg.ExtraSizeScale = 1.0f / lines;
-        cfg.GlyphOffset.y = offset;
         if (makeDeferredSource(cfg, *source, *ImGui::GetIO().Fonts)) ImGui::GetIO().Fonts->AddFont(&cfg);
     }
     return font;
@@ -589,10 +575,6 @@ void useFontSet(const FontSet& set) {
     for (const FontEntry& e : replaced) {
         if (fontRemovedHook) fontRemovedHook(e.font);
         ImGui::GetIO().Fonts->RemoveFont(e.font);
-        for (const auto& [lines, font] : e.onLines) {
-            if (fontRemovedHook) fontRemovedHook(font);
-            ImGui::GetIO().Fonts->RemoveFont(font);
-        }
     }
     replaced.clear(); // and with them the last handles to their bytes, unless another font shares them
 }
@@ -609,15 +591,6 @@ ImFont* namedFont(std::string_view name) {
 
 bool declaresFont(std::string_view name) {
     return currentNamed.contains(name) || name == "regular" || name == "medium";
-}
-
-ImFont* faceOnLines(ImFont* face, float lines) {
-    if (!face || !(lines > 1.0f) || !std::isfinite(lines)) return nullptr;
-    const auto it = std::ranges::find(cache, face, [](const auto& e) { return e.second.font; });
-    if (it == cache.end()) return nullptr;
-    const auto [font, added] = it->second.onLines.try_emplace(lines, nullptr);
-    if (added) font->second = addFace(it->second.data, it->second.excluded, lines);
-    return font->second;
 }
 
 std::size_t libraryFontCount() { return cache.size() + replaced.size(); }
