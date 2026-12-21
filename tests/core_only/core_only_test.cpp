@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui;
+import imlui.text.edit_layout;
 import imlui.text.shaping;
 import imlui.types.lua_definitions;
 import imlui.ui.window_docking;
@@ -50,6 +51,28 @@ TEST(CoreOnlyTest, TextShapingIsNotLinked) {
     EXPECT_EQ(text::textExtent(font, 20.0f, s).x,
               font->CalcTextSizeA(20.0f, std::numeric_limits<float>::max(), 0.0f, s.data(), s.data() + s.size()).x);
     EXPECT_EQ(text::clusterStart("e\xCC\x81", 1), 1u); // no clusters: every byte is a place to cut
+}
+
+// Without the shaper an editor's layout measures every paragraph by ImGui's advances, Hebrew too, and the caret
+// queries are ImGui's (text::caretX, offsetAtX, selectionSpans).
+TEST(CoreOnlyTest, AnEditorsLayoutIsImGuis) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    ASSERT_EQ(text::shaper(), nullptr);
+    ImFont* font = ImGui::GetIO().Fonts->Fonts[0];
+    constexpr float size = 20.0f;
+    constexpr std::string_view s = "abc \u05D0\u05D1\u05D2 def";
+    text::EditLayout l;
+    l.update(s, 1, {.font = font, .size = size, .lineAdvance = 24.0f});
+    EXPECT_EQ(l.lineRange(0).shaping, text::Shaping::Auto);
+    const float imgui = font->CalcTextSizeA(size, std::numeric_limits<float>::max(), 0.0f, s.data(), s.data() + 6).x;
+    EXPECT_FLOAT_EQ(l.caretPos({.offset = 6}).x, imgui);
+    EXPECT_FLOAT_EQ(text::caretX(font, size, s, 6), imgui);
+    EXPECT_EQ(text::offsetAtX(font, size, s, imgui + 0.1f), 6u);
+    EXPECT_EQ(l.offsetAt(imgui + 0.1f, 1.0f).offset, 6u);
+    std::vector<text::XRange> spans;
+    text::selectionSpans(font, size, s, 2, 8, spans);
+    ASSERT_EQ(spans.size(), 1u);
+    EXPECT_FLOAT_EQ(spans[0].max, text::caretX(font, size, s, 8));
 }
 
 // Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,
@@ -388,7 +411,8 @@ TEST(CoreOnlyTest, TheProgramNamesTheFeatureNamesItMadeItsOwn) {
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "imlui_core_only_own_names";
     ASSERT_EQ(writeLuaDefinitions(registry, dir, "---@meta imlui\n"), "");
     std::string text;
-    if (std::ifstream in{dir / "own_names.txt", std::ios::binary}; in) text.assign(std::istreambuf_iterator<char>{in}, {});
+    if (std::ifstream in{dir / "own_names.txt", std::ios::binary}; in)
+        text.assign(std::istreambuf_iterator<char>{in}, {});
     std::error_code ignored;
     std::filesystem::remove_all(dir, ignored);
     EXPECT_EQ(text, "DatePicker\naudio\n");

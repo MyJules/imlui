@@ -88,9 +88,11 @@ Left:
 
 - **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
   (`imlui.text.text_layout` lays out per character).
-- **Editing**: a `TextField`'s caret and selection are laid out one glyph per character (imlui's
-  [text editor](#text-editor) draws the text shaped, so they can be off in a shaped text); a `TextArea` is ImGui's
-  `InputText`. Both need the shaped layout.
+- **Editing**: a `TextField` is imlui's [text editor](#text-editor): `EditLayout` wraps a paragraph the shaper takes
+  as `text::textLines()` does and gets each line's carets (logical order, a ligature shared by its clusters), hit
+  testing and selection rectangles (several on a line in bidi text) from the shaper (`text::caretX`, `offsetAtX`,
+  `selectionSpans`). Left: the widget drawing each line as it was measured (`LineRange::shaping`) with tests of a
+  shaped field, and a `TextArea`, which is still ImGui's `InputText`.
 - **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
   is still drawn from the left edge.
 - **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where

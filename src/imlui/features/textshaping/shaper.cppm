@@ -3,6 +3,10 @@
 // its face, its text and its wrap width over its size (positions are at a font size of 1, so one layout serves every
 // size): a frame hashes the text, finds the layout and walks its glyphs. The cache is bounded: when it reaches
 // shapedCacheLimit layouts it starts over, and it is emptied when a glyph font goes (its code points with it).
+//
+// An editor's queries (the caret's x, the offset at an x, the selection's stretches: text::Shaper's) are about one
+// line, drawn alone: they use the same cache, the line's layout made with its clusters (where each is drawn), so a line
+// the editor measures and draws every frame is shaped once.
 export module imlui.features.textshaping.shaper;
 
 import std;
@@ -186,12 +190,111 @@ void drawShaped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 colo
 
 std::size_t shapedClusterStart(std::string_view s, std::size_t at) { return clusterStartIn(s, at); }
 
+/// Line `s` (no wrap) shaped with its clusters, for an editor's queries, from the cache: a layout of `s` there without
+/// them (drawn before it was edited) is shaped again with them and takes its place, so drawing and the queries share
+/// one layout. Null when the face can't be shaped.
+const ShapedLine* shapedLineWithClusters(ImFont* face, std::string_view s) {
+    const ShapedKeyView key{face, face->FontId, 0.0f, s};
+    const auto it = shapedCache.find(key);
+    if (it != shapedCache.end() && it->second.withClusters) return &it->second.lines.front();
+    std::optional<ShapedText> t = shapeText(face, s, 0.0f, true);
+    if (!t) return nullptr;
+    ++shapes;
+    if (it != shapedCache.end()) {
+        it->second = std::move(*t);
+        return &it->second.lines.front();
+    }
+    if (shapedCache.size() >= shapedCacheLimit) shapedCache.clear();
+    const auto [added, inserted] =
+        shapedCache.emplace(ShapedKey{face, face->FontId, 0.0f, std::string{s}}, std::move(*t));
+    return &added->second.lines.front();
+}
+
+/// The x of the caret at byte `offset` of `line` (bytes [0, size)), at a font size of 1: the leading edge of the
+/// cluster that starts there (else of the piece that holds it), at the line's end the trailing edge of its last cluster
+/// in logical order.
+float lineCaretX(const ShapedLine& line, std::size_t size, std::size_t offset) {
+    if (line.clusters.empty()) return 0.0f;
+    if (offset >= size) {
+        const ShapedCluster& last = *std::ranges::max_element(line.clusters, {}, &ShapedCluster::begin);
+        return last.rightToLeft ? last.left : last.right;
+    }
+    const ShapedCluster* at = nullptr;
+    for (const ShapedCluster& c : line.clusters) {
+        if (c.begin == offset && c.start) {
+            at = &c;
+            break;
+        }
+        if (c.begin <= offset && offset < c.end && (!at || c.begin > at->begin)) at = &c;
+    }
+    if (!at) return 0.0f;
+    return at->rightToLeft ? at->right : at->left;
+}
+
+std::optional<float> shapedCaretX(ImFont* font, float size, std::string_view s, std::size_t offset) {
+    const ShapedLine* line = shapedLineWithClusters(font, s);
+    if (!line) return std::nullopt;
+    return lineCaretX(*line, s.size(), offset) * size;
+}
+
+std::optional<std::size_t> shapedOffsetAtX(ImFont* font, float size, std::string_view s, float x) {
+    const ShapedLine* line = shapedLineWithClusters(font, s);
+    if (!line) return std::nullopt;
+    const std::vector<ShapedCluster>& pieces = line->clusters;
+    if (pieces.empty()) return std::size_t{0};
+    const float at = size > 0.0f ? x / size : 0.0f;
+    // The piece under x: the first that ends right of it, else the last.
+    const auto under = static_cast<std::size_t>(
+        std::ranges::find_if(pieces, [&](const ShapedCluster& c) { return at < c.right; }) - pieces.begin());
+    const std::size_t index = std::min(under, pieces.size() - 1);
+    // Its nearer edge, as the offset on that side of it: a left-to-right piece starts on its left.
+    const bool leftHalf = at < (pieces[index].left + pieces[index].right) * 0.5f;
+    const auto offsetAtEdge = [&](const ShapedCluster& c, bool left) {
+        const std::size_t offset = left != c.rightToLeft ? c.begin : c.end;
+        return offset < s.size() ? clusterStartIn(s, offset) : offset; // the start of a cluster HarfBuzz split
+    };
+    const float edge = leftHalf ? pieces[index].left : pieces[index].right;
+    const std::size_t offset = offsetAtEdge(pieces[index], leftHalf);
+    // Where the direction changes, the offset on this side may have its caret elsewhere (at its own cluster's leading
+    // edge), while the neighbour across the edge has one there: its offset, so the caret lands where the click was.
+    constexpr float same = 1e-6f;
+    if (std::abs(lineCaretX(*line, s.size(), offset) - edge) > same) {
+        const std::size_t other = leftHalf ? index - 1 : index + 1;
+        if (other < pieces.size()) {
+            const std::size_t across = offsetAtEdge(pieces[other], !leftHalf);
+            if (std::abs(lineCaretX(*line, s.size(), across) - edge) <= same) return across;
+        }
+    }
+    return offset;
+}
+
+bool shapedSelectionSpans(ImFont* font, float size, std::string_view s, std::size_t from, std::size_t to,
+                          std::vector<text::XRange>& out) {
+    const ShapedLine* line = shapedLineWithClusters(font, s);
+    if (!line) return false;
+    // A hair over touching: pieces side by side meet at sums of advances, which may round apart.
+    constexpr float touching = 1e-3f;
+    const std::size_t first = out.size();
+    for (const ShapedCluster& c : line->clusters) {
+        if (c.begin < from || c.begin >= to || !(c.right > c.left)) continue;
+        const text::XRange r{c.left * size, c.right * size};
+        if (out.size() > first && r.min <= out.back().max + touching)
+            out.back().max = std::max(out.back().max, r.max);
+        else
+            out.push_back(r);
+    }
+    return true;
+}
+
 constexpr text::Shaper featureShaper{
     .takes = &shaperTakes,
     .size = &shapedSize,
     .wrapPosition = &shapedWrapPosition,
     .draw = &drawShaped,
     .clusterStart = &shapedClusterStart,
+    .caretX = &shapedCaretX,
+    .offsetAtX = &shapedOffsetAtX,
+    .selectionSpans = &shapedSelectionSpans,
 };
 
 // The cache registry (imlui.diag.cache_registry): the layouts (bounded by shapedCacheLimit) and the glyph fonts (one

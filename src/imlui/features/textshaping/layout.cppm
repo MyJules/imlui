@@ -41,6 +41,19 @@ struct ShapedGlyph {
     float y = 0.0f;
 };
 
+/// Where a caret's piece of a shaped line is drawn: a cluster (unicode.cppm's: what the caret steps over), or a share
+/// of one HarfBuzz cluster that holds several (a ligature such as lam alef, divided evenly among them in its
+/// direction). At a font size of 1, x from the line's start.
+struct ShapedCluster {
+    std::uint32_t begin = 0; ///< its bytes in the text
+    std::uint32_t end = 0;
+    float left = 0.0f;
+    float right = 0.0f;
+    bool rightToLeft = false; ///< its logical start is at its right edge
+    /// A cluster starts at `begin` (a caret may be there); false for the rest of a cluster HarfBuzz split in two.
+    bool start = true;
+};
+
 /// A line of shaped text in display order: its bytes in the text (without the blanks a wrap skips) and its width at a
 /// font size of 1.
 struct ShapedLine {
@@ -48,6 +61,7 @@ struct ShapedLine {
     std::uint32_t end = 0;
     float width = 0.0f;
     std::vector<ShapedGlyph> glyphs;
+    std::vector<ShapedCluster> clusters; ///< left to right, when shapeText() was asked for them
 };
 
 /// A text shaped in one face: its lines (as many as ImGui gives it: a '\n' at the end starts none), the widest line's
@@ -59,14 +73,16 @@ struct ShapedText {
     /// The last line, after a '\n', is 0 wide (its characters take no room: a '\r'): drawn, but ImGui's sizes don't
     /// count it (ImFont::CalcTextSizeA counts a last line only when it is wider than 0).
     bool lastUncounted = false;
+    bool withClusters = false; ///< its lines have their clusters (an editor's caret queries)
 };
 
 /// Whether text face `face` can have a glyph font: an atlas that loads fonts with ImGui's stb_truetype loader (not a
 /// terminal's cells).
 [[nodiscard]] bool canShape(ImFont* face);
-/// `s` shaped in face `face`, its lines wrapped `wrap` wide at a font size of 1 (0: at line breaks only); nullopt when
-/// the face can't have a glyph font.
-[[nodiscard]] std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap);
+/// `s` shaped in face `face`, its lines wrapped `wrap` wide at a font size of 1 (0: at line breaks only), with each
+/// line's clusters when `withClusters`; nullopt when the face can't have a glyph font.
+[[nodiscard]] std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap,
+                                                  bool withClusters = false);
 /// Removes the glyph font of `face` from the atlas (before the face goes, with its bytes); nullptr: forgets all of them
 /// without touching the atlas (it is being cleared or destroyed, and they go with it).
 void forgetGlyphFonts(ImFont* face);
@@ -302,6 +318,7 @@ struct ShapedParagraph {
     std::vector<float> advance;           ///< per code point: its HarfBuzz cluster's advance, on its first one
     std::vector<std::uint32_t> clusterOf; ///< per code point: the code point its HarfBuzz cluster starts at
     std::vector<char> breakable;          ///< per code point: a line may start there (a cluster's start)
+    std::vector<char> clusterStarts;      ///< per code point: a cluster of ours (unicode.cppm's) starts there
     std::vector<std::pair<std::uint32_t, std::uint32_t>> glyphsOf; ///< per HarfBuzz cluster start: run, first glyph
     std::vector<std::uint32_t> glyphCount;                         ///< per HarfBuzz cluster start
 };
@@ -537,6 +554,7 @@ ShapedParagraph shapeParagraph(GlyphFontEntry& e, std::span<const std::uint32_t>
         p.clusterOf[i] = current;
         p.breakable[i] = hbStarts[i] && starts[i] ? 1 : 0;
     }
+    p.clusterStarts = std::move(starts);
     return p;
 }
 
@@ -599,8 +617,35 @@ std::vector<LineSpan> breakLines(const ShapedParagraph& p, std::span<const std::
     return lines;
 }
 
-/// Line `span` of paragraph `p` in display order: its glyphs placed from x 0, and its width.
-ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> text, LineSpan span) {
+/// Adds to `line` the caret pieces of the HarfBuzz cluster at code point `c` (of the line ending at `lineEnd`), drawn
+/// from `left` to `right`: one per cluster of ours starting in it (and one for the rest of a cluster begun before it),
+/// sharing its width evenly, left to right. Their bytes are the paragraph's code point indices, made bytes later.
+void addCaretPieces(const ShapedParagraph& p, std::uint32_t c, std::uint32_t lineEnd, float left, float right,
+                    bool rightToLeft, ShapedLine& line) {
+    std::array<std::uint32_t, 16> cuts{};
+    std::size_t n = 0;
+    cuts[n++] = c;
+    std::uint32_t end = c + 1;
+    for (; end < lineEnd && p.clusterOf[end] == c; ++end)
+        if (p.clusterStarts[end] && n + 1 < cuts.size()) cuts[n++] = end;
+    cuts[n] = end;
+    const float share = (right - left) / static_cast<float>(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        // Left to right: the logical first piece is on the left of a left-to-right cluster, on the right of the other.
+        const std::size_t j = rightToLeft ? n - 1 - i : i;
+        line.clusters.push_back({.begin = cuts[j],
+                                 .end = cuts[j + 1],
+                                 .left = left + share * static_cast<float>(i),
+                                 .right = i + 1 == n ? right : left + share * static_cast<float>(i + 1),
+                                 .rightToLeft = rightToLeft,
+                                 .start = p.clusterStarts[cuts[j]] != 0});
+    }
+}
+
+/// Line `span` of paragraph `p` in display order: its glyphs placed from x 0, its width, and its caret pieces when
+/// `withClusters`.
+ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> text, LineSpan span,
+                       bool withClusters) {
     ShapedLine line;
     if (span.end <= span.begin) return line;
     std::vector<std::uint32_t> order(span.end - span.begin);
@@ -610,6 +655,9 @@ ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> 
     // L1: the blanks at the line's end take the paragraph's level.
     for (std::size_t k = levels.size(); k-- > 0 && isBlank(static_cast<char32_t>(text[span.begin + k]));)
         levels[k] = p.baseLevel;
+    // The level each code point is put in order by: its direction on the line.
+    std::vector<std::uint8_t> lineLevels;
+    if (withClusters) lineLevels = levels;
     // L2: from the highest level to the lowest odd one, each stretch at that level or higher reversed.
     const std::uint8_t highest = levels.empty() ? 0 : *std::ranges::max_element(levels);
     std::uint8_t lowestOdd = 255;
@@ -638,12 +686,14 @@ ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> 
         const std::uint32_t c = p.clusterOf[k];
         if (c == last) continue;
         last = c;
+        const float left = x;
         const auto [run, first] = p.glyphsOf[c];
         for (std::uint32_t g = 0; g < p.glyphCount[c]; ++g) {
             const RunGlyph& glyph = p.runs[run].glyphs[first + g];
             line.glyphs.push_back({glyph.code, x + glyph.x, glyph.y});
             x += glyph.advance;
         }
+        if (withClusters) addCaretPieces(p, c, span.end, left, x, lineLevels[c - span.begin] % 2 == 1, line);
     }
     line.width = x;
     return line;
@@ -653,7 +703,7 @@ ShapedLine displayLine(const ShapedParagraph& p, std::span<const std::uint32_t> 
 
 bool canShape(ImFont* face) { return face && face->OwnerAtlas && atlasLoadsWithStb(*face->OwnerAtlas); }
 
-std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap) {
+std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap, bool withClusters) {
     if (!canShape(face)) return std::nullopt;
     GlyphFontEntry* e = glyphFontEntry(face);
     if (!e) return std::nullopt;
@@ -668,6 +718,7 @@ std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap
                                           : static_cast<std::uint32_t>(codepoints[i]);
     ShapedText out;
     out.glyphFont = e->glyphs;
+    out.withClusters = withClusters;
     for (std::size_t a = 0; a <= text.size();) {
         std::size_t b = a;
         while (b < text.size() && text[b] != '\n')
@@ -678,9 +729,13 @@ std::optional<ShapedText> shapeText(ImFont* face, std::string_view s, float wrap
         const ShapedParagraph p = shapeParagraph(*e, paragraph);
         const std::size_t before = out.lines.size();
         for (const LineSpan span : breakLines(p, paragraph, wrap)) {
-            ShapedLine line = displayLine(p, paragraph, span);
+            ShapedLine line = displayLine(p, paragraph, span, withClusters);
             line.begin = offsets[a + span.begin];
             line.end = offsets[a + span.end];
+            for (ShapedCluster& c : line.clusters) {
+                c.begin = offsets[a + c.begin];
+                c.end = offsets[a + c.end];
+            }
             out.width = std::max(out.width, line.width);
             out.lines.push_back(std::move(line));
         }

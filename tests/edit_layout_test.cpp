@@ -1,16 +1,21 @@
 // EditLayout (imlui.text.edit_layout): an editor's lines, caret, hit testing and selection agree with each other and
-// with ImGui's measuring and wrapping, and a long text answers about one place without measuring the rest.
+// with ImGui's measuring and wrapping, and a long text answers about one place without measuring the rest. A paragraph
+// the shaper takes (the textshaping feature's, which this program links) is the shaper's: wrapped as text::textLines()
+// wraps it, its lines measured, hit and selected as the shaper draws each alone, several rectangles where a selection
+// crosses a change of direction.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
+import imlui.features.textshaping.shaper;
 import imlui.test.headless_frame;
 import imlui.theme.font_library;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
 import imlui.text.edit_layout;
+import imlui.text.shaping;
 import imlui.text.text;
 
 using namespace imlui;
@@ -73,6 +78,45 @@ protected:
 
     std::unique_ptr<test::HeadlessFrame> m_h;
 };
+
+/// With the textshaping feature's shaper (whether it is set depends on the tests before) and Segoe UI as the fallback
+/// font, for Hebrew and Arabic glyphs (where it isn't there, they are the fallback character's: the layout must agree
+/// with the shaper all the same).
+class ShapedEditLayoutTest : public EditLayoutTest {
+protected:
+    void SetUp() override {
+        m_shaper = text::shaper();
+        text::setShaper(&textshaping::shaper());
+        m_h =
+            std::make_unique<test::HeadlessFrame>(test::HeadlessFrame::Options{.builtins = true, .systemFonts = true});
+        ASSERT_EQ(m_h->run("root = Column {}"), "");
+        (void)m_h->run("ui.theme { fonts = { fallback = { 'system:/fonts/segoeui.ttf' } } }");
+        applyPendingTheme();
+        ImGui::NewFrame();
+        pushFont(TextStyle::BodyMedium);
+    }
+    void TearDown() override {
+        EditLayoutTest::TearDown();
+        text::setShaper(m_shaper);
+    }
+
+    static std::string_view paragraphOf(std::string_view text, const Layout& l, std::size_t line) {
+        const Layout::LineRange r = l.lineRange(line);
+        std::size_t begin = text.rfind('\n', r.begin == 0 ? std::string_view::npos : r.begin - 1);
+        begin = begin == std::string_view::npos || r.begin == 0 ? 0 : begin + 1;
+        const std::size_t end = std::min(text.find('\n', r.begin), text.size());
+        return text.substr(begin, end - begin);
+    }
+    static float size() { return linePixels(TextStyle::BodyMedium); }
+    static float caretOnLine(std::string_view lineText, std::size_t offset) {
+        return text::caretX(font(TextStyle::BodyMedium), size(), lineText, offset, text::Shaping::Always);
+    }
+
+    const text::Shaper* m_shaper = nullptr;
+};
+
+constexpr std::string_view hebrewInEnglish = "abc \u05D0\u05D1\u05D2 def"; // alef 4, bet 6, gimel 8, space 10
+constexpr std::string_view arabicWord = "\u0633\u0644\u0627\u0645";
 
 } // namespace
 
@@ -368,4 +412,161 @@ TEST_F(EditLayoutTest, ARevisionOrAWidthLaysOutAgain) {
     l.update(text, 2, style());
     EXPECT_EQ(l.lineCount(), 2u);
     EXPECT_EQ(l.lineRange(1).begin, 19u);
+}
+
+// Each paragraph the shaper takes wraps as text::textLines() wraps it (and plain ones as ImGui does, in the same text),
+// its lines drawn and measured by the shaper (Shaping::Always).
+TEST_F(ShapedEditLayoutTest, ShapedParagraphsWrapAsTextLines) {
+    std::mt19937 random{11};
+    constexpr std::array<std::string_view, 13> pieces{"word",
+                                                      " ",
+                                                      "  ",
+                                                      "\n",
+                                                      "longerword",
+                                                      "\u05E9\u05DC\u05D5\u05DD",
+                                                      "\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6",
+                                                      arabicWord,
+                                                      "cafe\u0301",
+                                                      "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
+                                                      ", ",
+                                                      "\u0915\u093F",
+                                                      "averyverylongwordthatfitsnoline"};
+    ImFont* f = font(TextStyle::BodyMedium);
+    std::size_t shapedLines = 0;
+    for (int i = 0; i < 300; ++i) {
+        std::string text;
+        for (std::uint32_t n = random() % 16; n > 0; --n)
+            text += pieces[random() % pieces.size()];
+        const float wrap = static_cast<float>(random() % 200 + 1);
+        // The lines of each paragraph alone: text::textLines() of the whole text would wrap a plain paragraph with
+        // the shaper when a later one needs it (it asks with the rest of the text).
+        std::vector<std::string> expected;
+        for (std::size_t begin = 0;;) {
+            const std::size_t end = std::min(text.find('\n', begin), text.size());
+            const std::string_view paragraph = std::string_view{text}.substr(begin, end - begin);
+            const std::vector<std::string_view> lines = text::textLines(paragraph, wrap);
+            for (const std::string_view line : lines)
+                expected.emplace_back(line);
+            if (lines.empty()) expected.emplace_back();
+            if (end >= text.size()) break;
+            begin = end + 1;
+        }
+        const Layout l = layout(text, wrap);
+        ASSERT_EQ(linesOf(text, l), expected) << "wrapped at " << wrap << ": " << text;
+        std::string scratch;
+        for (std::size_t line = 0; line < l.lineCount(); ++line) {
+            const Layout::LineRange r = l.lineRange(line);
+            const bool shaped = text::shapes(f, paragraphOf(text, l, line));
+            ASSERT_EQ(r.shaping, shaped ? text::Shaping::Always : text::Shaping::Auto) << line << ": " << text;
+            if (!shaped) continue;
+            ++shapedLines;
+            const std::string_view shown = l.lineText(line, scratch);
+            EXPECT_FLOAT_EQ(r.width, text::textExtent(f, size(), shown, 0.0f, text::Shaping::Always).x);
+        }
+    }
+    EXPECT_GT(shapedLines, 100u);
+}
+
+// On a shaped line the caret is the shaper's (logical: the leading edge of the cluster at the offset), and a hit at
+// a caret gives a position whose caret is there, on the same line, whether the line wraps or not.
+TEST_F(ShapedEditLayoutTest, CaretsAndHitsOnShapedLines) {
+    const std::string text = std::string{hebrewInEnglish} + "\nplain line\n" + std::string{arabicWord} + " and " +
+                             std::string{hebrewInEnglish} + " cafe\u0301 end";
+    const Layout one = layout(text);
+    ASSERT_EQ(one.lineCount(), 3u);
+    EXPECT_EQ(one.lineRange(0).shaping, text::Shaping::Always);
+    EXPECT_EQ(one.lineRange(1).shaping, text::Shaping::Auto);
+    EXPECT_EQ(one.lineRange(2).shaping, text::Shaping::Always);
+    for (const std::uint32_t o : {0u, 3u, 4u, 6u, 8u, 10u, 14u})
+        EXPECT_FLOAT_EQ(one.caretPos({.offset = o}).x, caretOnLine(hebrewInEnglish, o)) << o;
+    EXPECT_LT(one.caretPos({.offset = 8}).x, one.caretPos({.offset = 6}).x);     // right to left
+    EXPECT_NEAR(one.caretPos({.offset = 20}).x, advances(text, 15, 20), 0.001f); // the plain line: ImGui's
+    for (const float wrap : {0.0f, 140.0f, 90.0f}) {
+        const Layout l = layout(text, wrap);
+        std::string scratch;
+        for (std::uint32_t o = 0; o <= text.size(); ++o) {
+            if (o < text.size() && text::clusterStart(text, o) != o) continue;
+            for (const Affinity a : {Affinity::Downstream, Affinity::Upstream}) {
+                const Position at{.offset = o, .affinity = a};
+                const Layout::Caret c = l.caretPos(at);
+                const Position back = l.offsetAt(c.x, c.y + 1.0f);
+                EXPECT_EQ(l.lineOf(back), l.lineOf(at)) << "wrap " << wrap << " offset " << o;
+                EXPECT_NEAR(l.caretPos(back).x, c.x, 0.001f) << "wrap " << wrap << " offset " << o;
+                EXPECT_TRUE(back.offset == text.size() || text::clusterStart(text, back.offset) == back.offset);
+            }
+        }
+        for (std::size_t line = 0; line < l.lineCount(); ++line) {
+            const Layout::LineRange r = l.lineRange(line);
+            const std::string_view shown = l.lineText(line, scratch);
+            if (r.shaping != text::Shaping::Always) continue;
+            // What a line shows is measured as the shaper draws it alone.
+            for (std::uint32_t o = r.begin; o <= r.end; ++o)
+                if (o == r.end || text::clusterStart(text, o) == o)
+                    EXPECT_FLOAT_EQ(
+                        l.caretPos({.offset = o, .affinity = o == r.end ? Affinity::Upstream : Affinity::Downstream}).x,
+                        caretOnLine(shown, o - r.begin))
+                        << "wrap " << wrap << " offset " << o;
+        }
+    }
+}
+
+// A selection crossing a change of direction is two rectangles on the line; one reaching past the line's end adds its
+// line break at the line's right end.
+TEST_F(ShapedEditLayoutTest, SelectionRectsOnAShapedLine) {
+    const std::string text = std::string{hebrewInEnglish} + "\nnext";
+    const Layout l = layout(text);
+    std::vector<Layout::Rect> rects;
+    l.selectionRects(2, 8, -1000.0f, 1000.0f, rects); // c, the space, alef, bet: gimel between them isn't selected
+    ASSERT_EQ(rects.size(), 2u);
+    std::vector<text::XRange> spans;
+    text::selectionSpans(font(TextStyle::BodyMedium), size(), hebrewInEnglish, 2, 8, spans, text::Shaping::Always);
+    ASSERT_EQ(spans.size(), 2u);
+    for (std::size_t i = 0; i < 2; ++i) {
+        EXPECT_FLOAT_EQ(rects[i].min.x, spans[i].min);
+        EXPECT_FLOAT_EQ(rects[i].max.x, spans[i].max);
+        EXPECT_EQ(rects[i].min.y, 0.0f);
+        EXPECT_EQ(rects[i].max.y, advance());
+    }
+    EXPECT_LT(rects[0].max.x, rects[1].min.x);
+    EXPECT_FLOAT_EQ(rects[1].max.x, l.caretPos({.offset = 4}).x);
+    // From c over the line break: one stretch to the line's right end, and the break's half space.
+    ImFontBaked* baked = font(TextStyle::BodyMedium)->GetFontBaked(size());
+    const float eol = std::trunc(baked->GetCharAdvance(' ') * size() / baked->Size * 0.5f);
+    rects.clear();
+    l.selectionRects(2, 16, -1000.0f, 1000.0f, rects);
+    ASSERT_EQ(rects.size(), 2u);
+    EXPECT_FLOAT_EQ(rects[0].min.x, l.caretPos({.offset = 2}).x);
+    EXPECT_FLOAT_EQ(rects[0].max.x, l.lineRange(0).width + eol);
+    EXPECT_EQ(rects[1].min.x, 0.0f);
+    EXPECT_EQ(rects[1].min.y, advance());
+    // Only the Hebrew word: one rectangle, from its left (gimel's) to its right (alef's) edge.
+    rects.clear();
+    l.selectionRects(4, 10, -1000.0f, 1000.0f, rects);
+    ASSERT_EQ(rects.size(), 1u);
+    EXPECT_FLOAT_EQ(rects[0].max.x, l.caretPos({.offset = 4}).x);
+}
+
+// A paragraph the shaper doesn't take, and a password, keep ImGui's metrics; invalidate() lays the text out again.
+TEST_F(ShapedEditLayoutTest, PlainParagraphsAndPasswordsAreNotShaped) {
+    const std::string text = "plain AVAV\n" + std::string{hebrewInEnglish};
+    const Layout l = layout(text);
+    EXPECT_EQ(l.lineRange(0).shaping, text::Shaping::Auto);
+    EXPECT_NEAR(l.lineRange(0).width, advances(text, 0, 10), 0.001f);
+    EXPECT_EQ(l.lineRange(1).shaping, text::Shaping::Always);
+    constexpr unsigned int bullet = 0x2022;
+    const Layout password = layout(hebrewInEnglish, 0.0f, bullet);
+    EXPECT_EQ(password.lineRange(0).shaping, text::Shaping::Auto);
+    ImFontBaked* baked = font(TextStyle::BodyMedium)->GetFontBaked(size());
+    const float w = baked->GetCharAdvance(static_cast<ImWchar>(bullet)) * size() / baked->Size;
+    EXPECT_NEAR(password.caretPos({.offset = 6}).x, 5.0f * w, 0.001f); // logical order: the fifth cluster
+    EXPECT_NEAR(password.lineRange(0).width, 11.0f * w, 0.001f);
+
+    Layout again;
+    again.update(text, 1, style(100.0f));
+    const std::size_t measured = again.paragraphsMeasured();
+    again.update(text, 1, style(100.0f));
+    EXPECT_EQ(again.paragraphsMeasured(), measured);
+    again.invalidate();
+    again.update(text, 1, style(100.0f));
+    EXPECT_EQ(again.paragraphsMeasured(), measured + 2); // both paragraphs' lines counted again
 }
