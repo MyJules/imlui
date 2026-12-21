@@ -23,6 +23,8 @@ import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.theme.dpi;
+import imlui.widgets.color_field;
 
 using namespace imlui;
 
@@ -41,6 +43,45 @@ protected:
     /// Moves the mouse to (x, y) and clicks there, a frame for each step.
     void click(float x, float y) { m_h.click("root", x, y); }
     [[nodiscard]] Probe& probe() { return *m_h.instance<Probe>("root"); }
+    /// The mouse (`pointer` "mouse") or a finger ("touch") at (x, y), pressed or not, then three frames.
+    void pointer(std::string_view kind, float x, float y, bool down) {
+        if (kind == "touch")
+            run(std::format("native.injectTouch(1, '{}', {}, {})", down ? "move" : "up", x, y));
+        else
+            run(std::format("native.injectMouse({}, {}, {})", x, y, down));
+        frames(3);
+    }
+    /// A press at `from` by the mouse or a finger, dragged to `to` in steps and let go there.
+    void drag(std::string_view kind, ImVec2 from, ImVec2 to) {
+        if (kind == "touch") {
+            run(std::format("native.injectTouch(1, 'down', {}, {})", from.x, from.y));
+            frames(3);
+        } else {
+            pointer(kind, from.x, from.y, false);
+            pointer(kind, from.x, from.y, true);
+        }
+        constexpr int steps = 4;
+        for (int i = 1; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / steps;
+            pointer(kind, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, true);
+        }
+        pointer(kind, to.x, to.y, false);
+    }
+    /// Opens the Material ColorPicker in the probe (a click on its field); returns the picker's top left, 16 dp inside
+    /// the popup.
+    ImVec2 openColorPicker() {
+        frames(2);
+        const ImVec2 a = probe().min(), b = probe().max();
+        click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        frames(3);
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        if (g.OpenPopupStack.Size == 0) {
+            ADD_FAILURE() << "the picker didn't open";
+            return {};
+        }
+        const ImVec2 popup = g.OpenPopupStack.back().Window->Pos;
+        return {popup.x + dp(16), popup.y + dp(16)};
+    }
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
@@ -700,6 +741,101 @@ TEST_F(InputsTest, ColorPickerPickingWritesBackHexAndEmitsColorChanged) {
     run(R"(assert(type(s.c) == "string" and s.c:match("^#%x%x%x%x%x%x$") and s.c ~= "#FFFFFF", tostring(s.c)))");
     run(R"(assert(got == s.c, tostring(got)))");
     run(R"(assert(calls == 1, calls))"); // once per pick
+}
+
+// imlui's picker (widgets::colorPicker): a press on the square picks the saturation (across) and the value (down) in
+// the hue, and a drag goes on picking, clamped to the square, by the mouse or a finger. Through black and back the
+// hue is the one picked, not black's (none: red).
+TEST_F(InputsTest, ColorPickerSquarePicksByAPressAndADrag) {
+    for (const std::string_view kind : {"mouse", "touch"}) {
+        SCOPED_TRACE(kind);
+        run(R"(
+            s = state { c = "#3366CC" }
+            calls = 0
+            root = Probe { ColorPicker { color = bind(s, "c"), onColorChanged = function() calls = calls + 1 end } })");
+        const ImVec2 o = openColorPicker();
+        const widgets::ColorPickerLayout l = widgets::colorPickerLayout(dp(240), false);
+        const ImVec2 middle{o.x + l.square * 0.5f, o.y + l.square * 0.5f};
+        drag(kind, middle, {o.x + l.square + 30.0f, o.y - 30.0f}); // past the top right: clamped to it
+        run(R"(assert(s.c == "#0055FF", s.c))");                   // the hue (220°) at its fullest
+        drag(kind, {o.x + l.square - 2.0f, o.y + 2.0f}, {o.x - 30.0f, o.y + l.square + 30.0f});
+        run(R"(assert(s.c == "#000000", s.c))");
+        drag(kind, {o.x + 2.0f, o.y + l.square - 2.0f}, {o.x + l.square, o.y});
+        run(R"(assert(s.c == "#0055FF", s.c))"); // black's hue was the one picked
+        run("assert(calls > 2, calls)");
+        // Let go, the pointer moving over the square changes nothing.
+        run("calls = 0");
+        pointer(kind, middle.x, middle.y, false);
+        run(R"(assert(s.c == "#0055FF" and calls == 0, s.c))");
+        EXPECT_TRUE(luaui::errors().empty());
+    }
+}
+
+// The hue bar: red at the top, round the hues to red at the bottom; the saturation and the value stay. ImGui takes
+// the mouse at whole pixels.
+TEST_F(InputsTest, ColorPickerHueBarPicksTheHue) {
+    run(R"(
+        s = state { c = "#3366CC" }
+        root = Probe { ColorPicker { color = bind(s, "c") } })");
+    const ImVec2 o = openColorPicker();
+    const widgets::ColorPickerLayout l = widgets::colorPickerLayout(dp(240), false);
+    const float x = o.x + l.hueX + l.bar * 0.5f;
+    drag("mouse", {x, o.y + l.square * 0.25f}, {x, o.y - 20.0f}); // past the top: hue 0
+    run(R"(assert(s.c == "#CC3333", s.c))");
+    constexpr float down = 94.0f; // about half way: cyan
+    drag("mouse", {x, o.y}, {x, o.y + down});
+    Color picked{0, 0, 0, 1};
+    ImGui::ColorConvertHSVtoRGB(down / (l.square - 1.0f), 0.75f, 0.8f, picked.r, picked.g, picked.b);
+    run(std::format(R"(assert(s.c == "{}", s.c))", toHex(picked)));
+    EXPECT_EQ(toHex(picked).substr(0, 3), "#33"); // cyan's red
+}
+
+// The alpha bar, with `alpha`: opaque at the top, clear at the bottom, the color kept.
+TEST_F(InputsTest, ColorPickerAlphaBarPicksTheAlpha) {
+    run(R"(
+        s = state { c = "#3366CC" }
+        root = Probe { ColorPicker { color = bind(s, "c"), alpha = true } })");
+    const ImVec2 o = openColorPicker();
+    const widgets::ColorPickerLayout l = widgets::colorPickerLayout(dp(240), true);
+    EXPECT_LT(l.square, widgets::colorPickerLayout(dp(240), false).square); // room for the second bar
+    const float x = o.x + l.alphaX + l.bar * 0.5f;
+    drag("mouse", {x, o.y}, {x, o.y + l.square + 20.0f}); // past the bottom: clear
+    run(R"(assert(s.c == "#3366CC00", s.c))");
+    constexpr float down = 47.0f; // about a quarter of the way down
+    drag("mouse", {x, o.y + l.square - 1.0f}, {x, o.y + down});
+    const Color picked = parseHex("#3366CC")->withAlpha(1.0f - down / (l.square - 1.0f));
+    run(std::format(R"(assert(s.c == "{}", s.c))", toHex(picked)));
+}
+
+// A color's place on the square picks that color again (within a pixel's step): the cursor's saturation and value
+// are the color's.
+TEST_F(InputsTest, ColorPickerPicksBackTheColorItShows) {
+    run(R"(
+        function near(a, b)
+            for i = 2, 6, 2 do
+                if math.abs(tonumber(a:sub(i, i + 1), 16) - tonumber(b:sub(i, i + 1), 16)) > 2 then return false end
+            end
+            return true
+        end)");
+    for (const std::string_view hex : {"#336699", "#C0FFEE", "#804020", "#FFFFFF"}) {
+        SCOPED_TRACE(hex);
+        run(std::format(R"(
+            s = state {{ c = "{}" }}
+            root = Probe {{ ColorPicker {{ color = bind(s, "c") }} }})",
+                        hex));
+        const ImVec2 o = openColorPicker();
+        const widgets::ColorPickerLayout l = widgets::colorPickerLayout(dp(240), false);
+        const Color c = *parseHex(hex);
+        float h = 0, sat = 0, v = 0;
+        ImGui::ColorConvertRGBtoHSV(c.r, c.g, c.b, h, sat, v);
+        const ImVec2 at{o.x + std::round(sat * (l.square - 1.0f)), o.y + std::round((1.0f - v) * (l.square - 1.0f))};
+        pointer("mouse", at.x, at.y, false);
+        pointer("mouse", at.x, at.y, true);
+        pointer("mouse", at.x, at.y, false);
+        run(std::format(R"(assert(near(s.c, "{}"), s.c))", hex));
+        click(1.0f, 1.0f); // closes the popup
+        frames(3);
+    }
 }
 
 TEST_F(InputsTest, ColorPickerWithoutAlphaKeepsHexInputOpaque) {

@@ -922,6 +922,26 @@ TEST_F(WidgetsTest, HexInputAppliesCompleteColorsWhileTyping) {
     EXPECT_EQ(toHex(c), "#11223344");
 }
 
+// The picker is drawn with vertex colors, as ImGui's was: the square's corners white, the hue, and black; the hue bar's
+// stops; the alpha bar's checkerboard only with `alpha`. Drawn without a press, the color stays.
+TEST_F(WidgetsTest, ColorPickerDrawsItsGradientsWithVertexColors) {
+    for (const bool alpha : {false, true}) {
+        Color c = *parseHex("#3366CC");
+        std::vector<Vertex> drawn;
+        bool changed = true;
+        frame([&] { drawn = verticesOf([&] { changed = widgets::colorPicker("##pick", &c, alpha, 240.0f); }); });
+        EXPECT_FALSE(changed);
+        EXPECT_EQ(toHex(c), "#3366CC");
+        Color hue{0, 0, 0, 1};
+        float h = 0, s = 0, v = 0;
+        ImGui::ColorConvertRGBtoHSV(c.r, c.g, c.b, h, s, v);
+        ImGui::ColorConvertHSVtoRGB(h, 1.0f, 1.0f, hue.r, hue.g, hue.b);
+        for (const Color corner : {Color{1, 1, 1, 1}, hue, Color{0, 0, 0, 1}, Color{1, 0, 1, 1}, Color{0, 1, 1, 1}})
+            EXPECT_TRUE(hasColor(drawn, corner)) << toHex(corner);
+        EXPECT_EQ(hasColor(drawn, *parseHex("#CCCCCC")), alpha); // the checkerboard's light squares
+    }
+}
+
 // The picker body keeps a short form typed in the hex box until the edit ends, then applies it; the box's own buffer
 // (made from the color each frame) doesn't hold it by then.
 TEST_F(WidgetsTest, ColorPickerBodyCommitsShortHexWhenTheEditEnds) {

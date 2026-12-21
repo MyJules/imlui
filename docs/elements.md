@@ -2617,7 +2617,10 @@ ComboBox { label = "Size", options = { "Small", "Medium", "Large" }, value = bin
 
 ### ColorPicker
 
-A swatch with the hex value. Clicking it opens a picker popup with a hue bar and a hex field. Part of the
+A swatch with the hex value. Clicking it opens a picker popup: a saturation/value square, a hue bar (an alpha bar
+too with `alpha`) and a hex field. A press on the square or a bar picks there and a drag (the mouse or a finger) goes
+on picking; the keyboard reaches the hex field, not the square and bars. The picker is imlui's own, drawn as Dear
+ImGui's `ColorPicker4` with a hue bar was (the right-click menu ImGui's had, to switch to a hue wheel, is gone). Part of the
 `colorpicker` [feature](getting-started.md#optional-features): a program has it when its build names
 `FEATURES colorpicker`; elsewhere `ColorPicker` raises "the colorpicker feature isn't linked". Each skin draws it with
 its color field look (Material's, Fluent's, or for a skin without one the neutral look: the skin's own text field

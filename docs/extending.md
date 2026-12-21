@@ -2274,7 +2274,7 @@ theme { design = "square" }
   `imlui.widgets.*` modules export them for every skin (Material and Fluent draw with them):
   `widgets::spinBoxApply`/`spinStepSize` (a spin box's value),
   `widgets::sliderRange`/`sliderDragTo`/`sliderFraction`/`sliderStops`/`sliderStopAt` (a slider's drag, snap and ticks),
-  `widgets::colorPickerBody` (a color field's popup content, with your hex box; `widgets::colorHexBox` is that box alone), `widgets::beginModal`/
+  `widgets::colorPickerBody` (a color field's popup content, with your hex box; `widgets::colorPicker` is the picker alone, `widgets::colorHexBox` the box alone), `widgets::beginModal`/
   `closeModalOnRequest` (a dialog's open and close rules; `modalCloseRequested` and `closeModal` apart, for a dialog
   that plays an exit before it goes), `widgets::beginModalDrawerWindow`/`beginModalDrawerSheet` (a modal drawer's slide,
   window and dismissal), `imlui.widgets.calendar_view` (a calendar's days, limits, keyboard and month and year views:
