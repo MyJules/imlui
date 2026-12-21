@@ -116,12 +116,13 @@ SavedHue savedHue;
 /// `c` faded by the style's alpha (a popup fading in), packed.
 [[nodiscard]] ImU32 styled(const Color& c) { return c.withAlpha(c.a * ImGui::GetStyle().Alpha).u32(); }
 
-/// Where the pointer picks on the last item, a part of the picker held down (`active`): as sliderPointerX() does, a
-/// touch press that a scroll view may still take picks only when it lifts as a tap.
+/// Where the pointer picks on the last item, a part of the picker held down (`active`). A finger on a part is the
+/// picker's (touch::claimPress()): a drag picks in two directions on the square, along the scroll's own on the bars,
+/// so the scroll view under the popup doesn't take it and scroll the page instead.
 [[nodiscard]] std::optional<ImVec2> pickingPointer(bool active) {
-    if (active && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !touch::pressHeld()) return ImGui::GetMousePos();
-    if (ImGui::IsItemDeactivated() && touch::heldTap()) return ImGui::GetMousePos();
-    return std::nullopt;
+    if (!active || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) return std::nullopt;
+    touch::claimPress();
+    return ImGui::GetMousePos();
 }
 
 /// `offset` along a part `length` long, 0..1 (ImGui's: the last pixel is 1).

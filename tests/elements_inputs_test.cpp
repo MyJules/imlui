@@ -771,6 +771,28 @@ TEST_F(InputsTest, ColorPickerSquarePicksByAPressAndADrag) {
     }
 }
 
+// A finger dragged on the picker in a page that scrolls picks: the drag is the picker's, not the scroll view's under
+// its popup (which took it and scrolled the page, the color left as it was).
+TEST_F(InputsTest, AFingerDragsThePickerInAPageThatScrolls) {
+    run(R"(
+        s = state { c = "#3366CC" }
+        root = Probe { ScrollView { height = 400, ColorPicker { color = bind(s, "c") }, Spacer { height = 2000 } } })");
+    frames(2);
+    const ImVec2 a = probe().min();
+    click(a.x + 60.0f, a.y + 20.0f); // the field, at the page's top
+    frames(3);
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ASSERT_GT(g.OpenPopupStack.Size, 0) << "the picker didn't open";
+    const ImVec2 o{g.OpenPopupStack.back().Window->Pos.x + dp(16), g.OpenPopupStack.back().Window->Pos.y + dp(16)};
+    const widgets::ColorPickerLayout l = widgets::colorPickerLayout(dp(240), false);
+    drag("touch", {o.x + l.square * 0.5f, o.y + l.square * 0.5f}, {o.x + l.square - 1.0f, o.y});
+    run(R"(assert(s.c == "#0055FF", s.c))"); // the square's top right
+    const float x = o.x + l.hueX + l.bar * 0.5f;
+    drag("touch", {x, o.y + l.square * 0.5f}, {x, o.y - 20.0f}); // the hue bar, along the page's scroll
+    run(R"(assert(s.c == "#FF0000", s.c))");
+    EXPECT_EQ(g.OpenPopupStack.Size, 1); // the popup stayed where it was, open
+}
+
 // The hue bar: red at the top, round the hues to red at the bottom; the saturation and the value stay. ImGui takes
 // the mouse at whole pixels.
 TEST_F(InputsTest, ColorPickerHueBarPicksTheHue) {
