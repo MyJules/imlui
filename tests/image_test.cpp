@@ -1166,10 +1166,16 @@ TEST(ImageCache, SweepsIdleImagesWithoutFrames) {
 }
 
 // Evicting gives the memory back: 30 decoded 1920 x 620 images (4.5 MiB each, a game's hero image) released by the
-// idle time leave the process's private bytes where they were before them. Without an upload the CPU pixels are what
-// the textures hold; uploaded by a (simulated) backend, the pixels go right after the upload, and an evicted texture
-// is destroyed by the backend in the frame after the eviction, then deleted: by the budget and by clear() alike.
+// idle time leave the memory the heaps hold from the OS where it was before them. Without an upload the CPU pixels
+// are what the textures hold; uploaded by a (simulated) backend, the pixels go right after the upload, and an evicted
+// texture is destroyed by the backend in the frame after the eviction, then deleted (by the budget, by clear()).
+//
+// The heaps' committed bytes, not the process's private bytes: a test before this one that made a GPU device (the `gl`
+// tests: gpu_texture_uploads_test.cpp) leaves 75 to 110 MB of the graphics driver's mappings, which the OS takes back
+// about 6 s after the device went, with no thread of the process; the private bytes then fell during this test as often
+// as not (269 MB before the images, 229 MB with them). Where the heaps can't tell (Android), the private bytes.
 TEST(ImageCache, EvictionGivesTheMemoryBack) {
+    const auto heldFromOs = [] { return platform::heapCommittedBytes().or_else(platform::privateBytes); };
     test::HeadlessFrame h;
     h.resources().mount("app:/", std::make_shared<SamePngMount>(rawPng(1920, 620)));
     ImageCache& cache = h.images();
@@ -1177,18 +1183,18 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
     h.renderFrame("nothing");
     const int textures = registeredTextures();
     const auto hero = [](int i) { return std::format("app:/hero{}.png", i); };
-    const std::optional<std::size_t> before = platform::privateBytes();
+    const std::optional<std::size_t> before = heldFromOs();
     for (int i = 0; i < 30; ++i)
         ASSERT_TRUE(cache.get(hero(i)).ready()) << cache.get(hero(i)).error();
     EXPECT_EQ(cache.bytes(), std::size_t{30} * 1920 * 620 * 4);
-    const std::optional<std::size_t> loaded = platform::privateBytes();
+    const std::optional<std::size_t> loaded = heldFromOs();
     h.renderFrame("nothing");
     h.advanceTime(6.0);
     h.renderFrame("nothing"); // their idle time ran out: released (never uploaded: deleted at once)
     EXPECT_EQ(cache.bytes(), 0u);
     EXPECT_TRUE(cache.names().empty());
     EXPECT_EQ(registeredTextures(), textures);
-    const std::optional<std::size_t> after = platform::privateBytes();
+    const std::optional<std::size_t> after = heldFromOs();
     if (before && loaded && after && !IMLUI_TEST_ASAN && !IMLUI_TEST_HEAP_KEEPS_FREED) {
         EXPECT_GT(*loaded, *before + (std::size_t{100} << 20)) << "the decoded pixels were counted";
         EXPECT_LT(*after, *before + (std::size_t{16} << 20)) << "released: the memory went back";
@@ -1209,7 +1215,7 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
             EXPECT_EQ(t->Pixels, nullptr);
         }
     EXPECT_EQ(uploaded, 30);
-    const std::optional<std::size_t> onGpu = platform::privateBytes();
+    const std::optional<std::size_t> onGpu = heldFromOs();
     if (before && onGpu && !IMLUI_TEST_ASAN && !IMLUI_TEST_HEAP_KEEPS_FREED)
         EXPECT_LT(*onGpu, *before + (std::size_t{16} << 20)) << "the pixels live on the GPU only";
     cache.setBudget(std::size_t{3} * 1920 * 620 * 4); // the budget: 27 of them go

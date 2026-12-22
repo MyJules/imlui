@@ -1825,6 +1825,14 @@ Hunting a leak between tests: run the suite with `--gtest_shuffle --gtest_random
 bisect the tests that run before the failing one with `--gtest_filter` (whole suites first, then single tests) until
 one test alone before it makes it fail.
 
+A test that checks memory going back to the OS doesn't compare the process's private bytes (`platform::privateBytes()`)
+before and after: they hold what earlier tests left for the OS to take back late. A `gl` test that made a GPU device
+(`gpu_texture_uploads_test.cpp`) leaves 75 to 110 MB of the graphics driver's mappings, which the OS unmaps about 6 s
+after the device went, with no thread of the process; a measurement in that window sees the private bytes fall by
+that much. Compare `platform::heapCommittedBytes()` instead (what the heaps hold from the OS, free space they haven't
+given back included), with the private bytes only where it is nullopt, as `ImageCache.EvictionGivesTheMemoryBack`
+does.
+
 Two test elements in `tests/support/` are shared by the element tests; register them under any name
 (`h.registerType<test::LastItemProbe>("Probe")`):
 

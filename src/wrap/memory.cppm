@@ -28,6 +28,12 @@ export namespace imlui::platform {
 /// the heaps' free and overhead space: what the program holds there, apart from how fragmented the heaps are. nullopt
 /// where the OS can't tell. Walks the heap list: a few times a second, not per frame.
 [[nodiscard]] std::optional<std::size_t> heapBytes();
+/// The memory the process's heaps hold from the OS now: heapBytes() with the heaps' free space they haven't given back
+/// (on Windows every heap's committed bytes, the big blocks it maps on their own included; with glibc, malloc's arenas
+/// and its mapped blocks). Unlike privateBytes(), it leaves out what the process holds outside its heaps (a graphics
+/// driver's mappings, which the OS may take back seconds after the device went), so it shows whether freed memory went
+/// back to the OS. nullopt where the OS can't tell. Walks the heap list, like heapBytes().
+[[nodiscard]] std::optional<std::size_t> heapCommittedBytes();
 
 } // namespace imlui::platform
 
@@ -36,6 +42,22 @@ module :private;
 namespace imlui::platform {
 
 namespace {
+
+#if defined(_WIN32)
+/// `field` of HeapSummary() over every heap of the process, added up; nullopt when they can't all be listed.
+std::optional<std::size_t> heapSummaryTotal(SIZE_T HEAP_SUMMARY::* field) {
+    std::array<HANDLE, 64> heaps{};
+    const DWORD count = GetProcessHeaps(static_cast<DWORD>(heaps.size()), heaps.data());
+    if (count == 0 || count > heaps.size()) return std::nullopt; // more heaps than room: not a total
+    std::size_t total = 0;
+    for (DWORD i = 0; i < count; ++i) {
+        HEAP_SUMMARY summary{};
+        summary.cb = sizeof summary;
+        if (HeapSummary(heaps[i], 0, &summary)) total += summary.*field;
+    }
+    return total;
+}
+#endif
 
 #if defined(__linux__)
 /// The fields `names` of /proc/self/status ("RssAnon:     1234 kB"), in bytes, in the order asked; nullopt when the
@@ -105,21 +127,23 @@ std::optional<std::size_t> privateWorkingSet() {
 
 std::optional<std::size_t> heapBytes() {
 #if defined(_WIN32)
-    std::array<HANDLE, 64> heaps{};
-    const DWORD count = GetProcessHeaps(static_cast<DWORD>(heaps.size()), heaps.data());
-    if (count == 0 || count > heaps.size()) return std::nullopt; // more heaps than room: not a total
-    std::size_t total = 0;
-    for (DWORD i = 0; i < count; ++i) {
-        HEAP_SUMMARY summary{};
-        summary.cb = sizeof summary;
-        if (HeapSummary(heaps[i], 0, &summary)) total += summary.cbAllocated;
-    }
-    return total;
+    return heapSummaryTotal(&HEAP_SUMMARY::cbAllocated);
 #elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
     // malloc's arenas (the bytes in use) and the blocks it mapped on their own. A library that maps memory itself (a
     // GL driver) isn't counted: privateBytes() sees it.
     const struct mallinfo2 info = mallinfo2();
     return info.uordblks + info.hblkhd;
+#else
+    return std::nullopt;
+#endif
+}
+
+std::optional<std::size_t> heapCommittedBytes() {
+#if defined(_WIN32)
+    return heapSummaryTotal(&HEAP_SUMMARY::cbCommitted);
+#elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+    const struct mallinfo2 info = mallinfo2();
+    return info.arena + info.hblkhd;
 #else
     return std::nullopt;
 #endif
