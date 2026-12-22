@@ -1166,7 +1166,10 @@ The passes over a container's children also share what they learn of each child.
 over as a `RenderHost::ChildRef`, which answers `shown()`, `kind()`, `identity()`, `width()` and `fillsWidth()`. The
 answers are looked up once a frame and reused by later passes, until a handler runs or the child list changes
 (details: `imlui.types.render_host`, `RenderHost::ChildRef`, `RenderHost::ChildMemo`). Like the sync skip below, this trusts
-`luaui::changes()`: a write that bypassed the count reaches the layout's questions on the next frame.
+`luaui::changes()`: a write that bypassed the count reaches the layout's questions on the next frame. What can't change
+while the same table with the same instance is at a place (whether it is an element, an inline container, and its
+metatable's class) is kept across frames too (`RenderHost::ChildShape`), see [Culling](#culling). A memo no walk used
+for `layout::ageSweepFrames` frames is dropped.
 
 Children whose table has `__inline = true` (`Repeater`, `If`, `Loader`, `Responsive`) are **spliced into the parent**: their
 own children are laid out as direct children of the parent. That's why a `Repeater` inside a `Row` flows
@@ -1375,7 +1378,11 @@ renders.
 
 A container walks its children through `Renderer::Culling`, which remembers them by position from the last frame, so
 a long list's culled children cost a few table reads and a cache lookup each (details: `imlui.ui.renderer`,
-`Renderer::Culling`). A culled child's cached size is kept but not re-recorded. Sizes depend on width and DPI scale:
+`Renderer::Culling`). The walk itself keeps each child's *shape* across frames (`RenderHost::ChildShape`: whether it is
+an element and an inline container, and what its metatable is to property reads), valid while the same table with the
+same instance is at its place, so a culled child costs four Lua reads: the child from the list, its `__native` (the
+instance's id, which the culling memo takes from the walk), its metatable (no read of the metatable's marker), and its
+`visible`. A culled child's cached size is kept but not re-recorded. Sizes depend on width and DPI scale:
 on a frame where the stack's width or `dpiScale()` changed, nothing in or above the view is culled until sizes settle
 again, and what is below the view is laid out by its last size but has to settle again too (`layout::unsettle`), a few
 children a frame: a page made narrower doesn't keep the old width of what is out of view. Turn culling
@@ -1415,7 +1422,10 @@ Limits:
 - `visible` is still read for every child (a hidden one takes no space), so a `visible` binding runs.
 - `self.parent` links, ids and element lifetimes are kept by the Lua side and don't depend on rendering.
   `Repeater` still builds every delegate (`__children` runs over the whole model). The stack still walks every
-  child, which is the cost left for a very long list.
+  child, which is the cost left for a very long list. It can't jump over a run of culled children by their summed
+  heights: a handler (or any Lua) may write a culled child's `visible`, or put another table at a place in the list,
+  with nothing to see it by but the child itself (a raw write leaves no trace, and `luaui::changes()` moves on every
+  frame), so each child is still read. A long list that needs that is a `ListView`.
 
 ### Element identity
 

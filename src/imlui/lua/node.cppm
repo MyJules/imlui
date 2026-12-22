@@ -74,8 +74,29 @@ inline const lua::Key sharedMeta{sharedMetaMarker};
 
 class Node {
 public:
+    /// What a table's metatable is to property reads (pushRaw): not looked at yet (Unknown); none, or one shared by a
+    /// type's elements (sharedMetaMarker), so an absent field is nil (Skip); or the table's own, whose __index answers
+    /// (Index).
+    enum class Meta : std::uint8_t { Unknown, Skip, Index };
+    /// A table's metatable as classifyMeta() last saw it: its address (null: none) and what it was.
+    struct MetaSeen {
+        const void* metatable = nullptr;
+        Meta meta = Meta::Unknown;
+    };
+
     /// Wraps the table at stack index `idx` (converted to an absolute index).
     Node(lua::State* state, int idx);
+    /// The same, for a table whose metatable is known to be `meta` to property reads (classifyMeta()): an absent field
+    /// is read without looking at the metatable again. Unknown: looked at on the first absent field, as Node(state, idx).
+    Node(lua::State* state, int idx, Meta meta);
+
+    /// What the metatable of the table at `idx` is to property reads: one getmetatable when the table has none or has
+    /// the one `seen` names (whose class is taken from `seen`, its marker not read again), else its marker read too.
+    /// `seen` is updated to what it found. A metatable at the address `seen` names is the one seen while a table holds
+    /// it, for a table that held it all along: a type's shared metatable (Skip) lives as long as its state, so no other
+    /// metatable can take its address meanwhile; a script's that was collected and replaced by another at its address
+    /// is still read through (Index), the slower read that is right for any metatable.
+    [[nodiscard]] static Meta classifyMeta(lua::State* state, int idx, MetaSeen& seen);
 
     [[nodiscard]] lua::State* state() const;
     [[nodiscard]] int index() const;
@@ -134,11 +155,9 @@ private:
     /// The boolean on top (of type `t`; `def` for nil), popped.
     bool popBoolean(lua::Type t, bool def) const;
 
-    /// What the table's metatable is to property reads, found at the first read of a field the table lacks.
-    enum class Meta : std::uint8_t { Unknown, Skip, Index };
-
     lua::State* m_state;
     int m_index;
+    /// What the table's metatable is to property reads: given, or found at the first read of a field the table lacks.
     mutable Meta m_meta = Meta::Unknown;
 };
 
@@ -172,6 +191,22 @@ lua::Type pushRawField(lua::State* state, int idx, const char* key) {
 } // namespace
 
 Node::Node(lua::State* state, int idx) : m_state{state}, m_index{lua::absindex(state, idx)} {}
+Node::Node(lua::State* state, int idx, Meta meta) : m_state{state}, m_index{lua::absindex(state, idx)}, m_meta{meta} {}
+
+Node::Meta Node::classifyMeta(lua::State* state, int idx, MetaSeen& seen) {
+    if (lua::getmetatable(state, idx) == 0) {
+        seen = {nullptr, Meta::Skip};
+        return Meta::Skip;
+    }
+    const void* metatable = lua::topointer(state, -1);
+    if (seen.meta == Meta::Unknown || seen.metatable != metatable) {
+        seen.metatable = metatable;
+        seen.meta = lua::rawget(state, -1, keys::sharedMeta) == lua::Type::Nil ? Meta::Index : Meta::Skip;
+        lua::pop(state); // the marker
+    }
+    lua::pop(state); // the metatable
+    return seen.meta;
+}
 
 lua::State* Node::state() const { return m_state; }
 int Node::index() const { return m_index; }
@@ -192,11 +227,8 @@ lua::Type Node::pushRaw(const lua::Key& key) const {
 lua::Type Node::pushRawRest(lua::Type t, const char* key) const {
     if (t != lua::Type::Nil || m_meta == Meta::Skip) return t;
     if (m_meta == Meta::Unknown) {
-        m_meta = Meta::Skip; // no metatable, or a shared one
-        if (lua::getmetatable(m_state, m_index) != 0) {
-            if (lua::rawget(m_state, -1, keys::sharedMeta) == lua::Type::Nil) m_meta = Meta::Index; // nil, meta, marker
-            lua::pop(m_state, 2); // nil
-        }
+        MetaSeen seen;
+        m_meta = classifyMeta(m_state, m_index, seen); // (the nil stays on top)
         if (m_meta == Meta::Skip) return t;
     }
     lua::pop(m_state);

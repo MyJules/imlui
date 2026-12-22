@@ -186,7 +186,7 @@ void StackPass::child(const ChildRef& ref) {
         return;
     }
     if (!ref.shown()) return;
-    const Node c{m_state, ref.index()};
+    const Node c = ref.node(); // (with its metatable's class, when the walk knew it)
     if (!m_first) gapBefore();
     // A fill height in a stack with a height of its own: resolved in its share (the box's bottom).
     std::optional<layout::BoxScope> share;
@@ -338,15 +338,13 @@ float renderStack(Renderer& renderer, const Node& node, std::optional<double> sp
 std::optional<ImVec2> stackSize(Renderer& renderer, const Node& node, float maxWidth, std::optional<double> spacing) {
     const float align = alignFactor(stackAlign(node));
     if (align > 0.0f && layout::shrinkToFit()) return std::nullopt; // aligned in last frame's widest child
-    lua::State* state = node.state();
     const float lineGap = ImGui::GetStyle().ItemSpacing.y;
     // The width aligned in `maxWidth` (in a box, renderStack aligns the children in its width), and the widest child.
     float width = 0.0f, widest = 0.0f, bottom = 0.0f, y = 0.0f;
     bool first = true, known = true, fills = false;
     renderer.forEachChild(node, [&](const ChildRef& ref) {
         if (!known || ref.kind() != Renderer::Types::Kind::Visual || !ref.shown()) return;
-        const int idx = ref.index();
-        const Node c{state, idx};
+        const Node c = ref.node();
         if (!first && spacing) y += static_cast<float>(*spacing) * dpiScale() - lineGap;
         const std::optional<ImVec2> size = renderer.intrinsicSize(c, maxWidth);
         if (!size) {

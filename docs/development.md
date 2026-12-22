@@ -1930,7 +1930,9 @@ every frame; `rectangles`, count small rounded `Rectangle`s laid out on top of e
 `offsetX`/`offsetY`, and `cardboxes`, the same squares as filled `Card`s; `loader`, `controls` with a `Loader` whose item function builds a new `Text` on every call, so an item is
 dropped every frame while the page's `Timer` ticks; `items` and `itemskey`, a `Repeater` over a Lua table of count
 small item tables (static `Text`s) without and with a `key` function, so its frames are the `Repeater`'s walk over an
-unchanged model; `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
+unchanged model; `scroll`, a `ScrollView` 600 dp tall of count static `Text`s built by the script, scrolled on by
+40 dp on every `anim` frame, so its frames are the stack's walk over a long page's children, most of them
+[culled](architecture.md#culling) (`--count 10000` for a long page); `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
 `string.format` and `tostring`, built in `page.lua` so their free names are looked up as an app script's are) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under the default design (`--design fluent`:
 another design's look, `theme { design = ... }` before each scenario). Per scenario and count it prints the time to build the
@@ -1968,6 +1970,7 @@ build/clang-release/bin/imlui_bench controls listview --count 1000   # some scen
 build/clang-release/bin/imlui_bench nested --count 100,1000 --frames 300 --warmup 20 --size 1920x1080
 build/clang-release/bin/imlui_bench cards --count 200 --design fluent --size 1600x3200   # every card in view
 build/clang-release/bin/imlui_bench rectangles cardboxes --count 1000    # a moving shape against a Card
+build/clang-release/bin/imlui_bench scroll --count 10000             # a long culled page, scrolled
 build/clang-release/bin/imlui_bench model modelkey luarows luarowskey modelend modelsparse --rows 100000
 build/clang-release/bin/imlui_bench drop --count 10000                # memory after leaving a big page
 ```

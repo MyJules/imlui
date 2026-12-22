@@ -27,6 +27,7 @@ import imlui.diag.cache_registry;
 import imlui.runtime.id_map;
 import imlui.runtime.layout_cache;
 import imlui.types.props;
+import imlui.types.transition;
 
 export namespace imlui {
 
@@ -136,7 +137,12 @@ public:
 
         [[nodiscard]] lua::State* state() const { return m_state; }
         [[nodiscard]] int index() const { return m_index; }
-        [[nodiscard]] luaui::Node node() const { return {m_state, m_index}; }
+        /// Its table, with what its metatable is to property reads when the walk knew it (ChildShape) and no handler
+        /// ran since (one may have given the table another metatable).
+        [[nodiscard]] luaui::Node node() const;
+        /// Its instance's id as transition::elementKey() reads it (`__native`, no instance created): 0 without one. The
+        /// one the walk read when it did (and found an instance), else read now.
+        [[nodiscard]] std::uint64_t instanceKey() const;
         /// imlui::shown(): its `visible`.
         [[nodiscard]] bool shown() const;
         /// Types::kind(): what the element is, without creating its instance.
@@ -175,6 +181,10 @@ public:
         RenderHost* m_renderer;
         lua::State* m_state;
         int m_index;
+        /// Whether the walk records facts (fact()); a Reuse walk's child has the memo for its shape only. Here, in the
+        /// space after m_index, and nothing more of the shape in the ChildRef: one is on the native stack at every
+        /// level of nesting, several times in a debug build, and RendererDepth's tests fail when a level grows.
+        bool m_facts = false;
         ChildMemo* m_memo = nullptr; ///< null: nothing remembered
         std::size_t m_pos = 0;       ///< its place in m_memo
     };
@@ -268,12 +278,34 @@ private:
     /// What the passes over a container's children on a frame learned of them (ChildRef), by their place in the walk
     /// (inline containers' children spliced in, the inline containers themselves too). Kept per container table;
     /// each fact holds the frame, the luaui::changes() and the child table it was taken at, so a handler that ran
-    /// since, or a child list that changed (another table at a place), has the child looked up again.
+    /// since, or a child list that changed (another table at a place), has the child looked up again. Besides the
+    /// facts of a frame, it keeps the children's ChildShapes across frames.
+    ///
+    /// A ChildShape is what stays true of a child for as long as the same table with the same instance is at its place:
+    /// whether it is an element and an inline container (`__type` and `__inline`, which an element gets when it is
+    /// built and keeps), and its metatable as property reads take it (luaui::Node::classifyMeta). So a walk over a
+    /// long page whose children are mostly culled (a Reuse pass, with no facts of this frame) reads `__native` for a
+    /// child instead of `__type` and `__inline`, hands that id on (ChildRef::instanceKey: the culling memo reads no
+    /// `__native` again), and gives the child's Node its metatable's class after one getmetatable (an absent `visible`
+    /// costs no read of the metatable's marker). Not kept: `visible`, or anything else a script writes to the table (a
+    /// raw write leaves no trace, and ui.__tick moves luaui::changes() on every frame), so a child's `visible` is still
+    /// read on every frame.
+    struct ChildShape {
+        const void* table = nullptr;
+        std::uint64_t instance = 0; ///< its instance's id (transition::elementKey); 0: the shape is never used
+        bool element = false;       ///< it has a `__type`
+        bool inl = false;           ///< `__inline`
+        luaui::Node::MetaSeen meta; ///< (Unknown until a walk found the shape again)
+        /// luaui::changes() when a walk last read `instance` at this place: until a handler runs, a ChildRef takes the
+        /// instance and the metatable's class from here (ChildRef::instanceKey, node).
+        std::uint64_t changes = 0;
+    };
     struct ChildMemo {
         lua::State* state = nullptr;
         int frame = -1; ///< the last frame a walk used it
         int walks = 0;  ///< walks of it running (a container that holds itself, cut at maxDepth)
         std::vector<ChildRef::Fact> facts;
+        std::vector<ChildShape> shapes; ///< by place, across frames (each validated by its table and instance)
     };
     struct ChildMemos {
         std::uint64_t context = 0; ///< the key of the ImGui context the memos are of (contextKey())
@@ -499,10 +531,39 @@ RenderHost::ChildRef::ChildRef(RenderHost& renderer, lua::State* state, int idx)
     : m_renderer{&renderer}, m_state{state}, m_index{lua::absindex(state, idx)} {}
 
 RenderHost::ChildRef::ChildRef(RenderHost& renderer, lua::State* state, int idx, ChildMemo* memo, std::size_t pos)
-    : m_renderer{&renderer}, m_state{state}, m_index{idx}, m_memo{memo}, m_pos{pos} {}
+    : m_renderer{&renderer}, m_state{state}, m_index{idx}, m_facts{memo != nullptr}, m_memo{memo}, m_pos{pos} {}
+
+namespace {
+
+/// The shape at `pos` of `shapes` when a walk read it for `table` and no handler ran since, else null. (Another table
+/// may be there: a walk of the same container inside this one, for a container that holds itself.)
+template <class Shapes>
+auto currentShape(const Shapes& shapes, std::size_t pos, const void* table) -> decltype(shapes.data()) {
+    if (pos >= shapes.size()) return nullptr;
+    const auto& s = shapes[pos];
+    return s.instance != 0 && s.table == table && s.changes == luaui::changes() ? &s : nullptr;
+}
+
+} // namespace
+
+luaui::Node RenderHost::ChildRef::node() const {
+    if (m_memo)
+        if (const ChildShape* s = currentShape(m_memo->shapes, m_pos, lua::topointer(m_state, m_index)))
+            return {m_state, m_index, s->meta.meta};
+    return {m_state, m_index};
+}
+
+// The key the walk read, while no handler ran since. An instance the walk didn't find may have been made meanwhile
+// (identity()), so 0 is read again.
+std::uint64_t RenderHost::ChildRef::instanceKey() const {
+    if (m_memo)
+        if (const ChildShape* s = currentShape(m_memo->shapes, m_pos, lua::topointer(m_state, m_index)))
+            return s->instance;
+    return transition::elementKey(luaui::Node{m_state, m_index});
+}
 
 RenderHost::ChildRef::Fact* RenderHost::ChildRef::fact() const {
-    if (!m_memo || m_pos >= m_memo->facts.size()) return nullptr;
+    if (!m_facts || m_pos >= m_memo->facts.size()) return nullptr;
     Fact& f = m_memo->facts[m_pos];
     if (f.frame < 0 || f.frame != memoFrame() || f.changes != luaui::changes() ||
         f.table != lua::topointer(m_state, m_index))
@@ -568,32 +629,31 @@ RenderHost::ChildWalk::ChildWalk(RenderHost& renderer, const Node& node, Memo mo
             memos.context = context;
             memos.swept = frame;
         }
-        // Containers that stopped rendering leave their memo, whose facts are of an old frame: dropped every
-        // layout::ageSweepFrames.
+        // Containers that stopped rendering leave their memo: dropped once no walk used it for layout::ageSweepFrames,
+        // checked every ageSweepFrames (and at once when the frame count went back: a context whose frames count from
+        // 0 again). Not "not used on this frame": the sweep runs at the first walk of a frame, before any other memo
+        // was used on it, and would drop them all, the children's shapes with them.
         if (frame - memos.swept >= layout::ageSweepFrames || frame < memos.swept) {
+            const bool back = frame < memos.swept;
             memos.swept = frame;
-            memos.byTable.eraseIf(
-                [&](std::uint64_t, const std::unique_ptr<ChildMemo>& m) { return m->frame != frame; });
+            memos.byTable.eraseIf([&](std::uint64_t, const std::unique_ptr<ChildMemo>& m) {
+                return back || frame - m->frame >= layout::ageSweepFrames;
+            });
         }
     } else if (memos.context != context) {
         return;
     }
+    // Made by every walk, a Reuse one too: it keeps the children's shapes for the next frames (a long page's stack
+    // walks its children only in its render, a Reuse pass). A Reuse walk records no facts.
     const auto key = reinterpret_cast<std::uintptr_t>(node.ptr());
-    ChildMemo* found = nullptr;
-    if (m_record) {
-        std::unique_ptr<ChildMemo>& slot = memos.byTable[key];
-        if (!slot) slot = std::make_unique<ChildMemo>();
-        found = slot.get();
-    } else {
-        const std::unique_ptr<ChildMemo>* slot = memos.byTable.find(key);
-        if (!slot || (*slot)->state != m_state || (*slot)->frame != frame) return; // nothing of this frame to reuse
-        found = slot->get();
-    }
-    ChildMemo& memo = *found;
+    std::unique_ptr<ChildMemo>& slot = memos.byTable[key];
+    if (!slot) slot = std::make_unique<ChildMemo>();
+    ChildMemo& memo = *slot;
     if (memo.state != m_state) {
         if (memo.walks > 0) return; // (another state's walk of a table at this address: none to share)
         memo.state = m_state;
         memo.facts.clear();
+        memo.shapes.clear();
     }
     memo.frame = frame;
     ++memo.walks;
@@ -605,8 +665,10 @@ RenderHost::ChildWalk::~ChildWalk() {
     if (!m_memo) return;
     --m_memo->walks;
     --m_renderer.m_childMemos.walks;
-    // A shorter child list than at the last walk: its facts past the end are of children no longer there.
-    if (m_record && m_memo->walks == 0 && m_memo->facts.size() > m_pos) m_memo->facts.resize(m_pos);
+    // A shorter child list than at the last walk: its facts and shapes past the end are of children no longer there.
+    if (m_memo->walks > 0) return;
+    if (m_record && m_memo->facts.size() > m_pos) m_memo->facts.resize(m_pos);
+    if (m_memo->shapes.size() > m_pos) m_memo->shapes.resize(m_pos);
 }
 
 RenderHost::ChildWalk::Item RenderHost::ChildWalk::next(int idx) {
@@ -634,17 +696,34 @@ RenderHost::ChildWalk::Item RenderHost::ChildWalk::next(int idx) {
     const std::uint64_t changes = luaui::changes();
     if (pos < m_memo->facts.size()) {
         const ChildRef::Fact& f = m_memo->facts[pos];
-        if (f.table == table && f.frame == frame && f.changes == changes)
+        if (f.table == table && f.frame == frame && f.changes == changes) {
             return {f.element, f.inl, ChildRef{m_renderer, m_state, idx, m_memo, pos}};
+        }
     }
-    if (!m_record) {
-        Item item{false, false, ChildRef{m_renderer, m_state, idx, nullptr, 0}};
-        look(item.element, item.inl);
-        return item;
-    }
-    if (pos >= m_memo->facts.size()) m_memo->facts.resize(pos + 1);
+    // Its shape from an earlier walk (ChildShape), when the same table with the same instance is at this place: no
+    // `__type` and `__inline` read, and its metatable classified by one getmetatable.
     Item item{false, false, ChildRef{m_renderer, m_state, idx, m_memo, pos}};
-    look(item.element, item.inl); // (a `__type` read through a script's __index runs Lua: `f` is looked up again)
+    item.ref.m_facts = m_record;
+    const std::uint64_t instance = transition::elementKey(Node{m_state, idx});
+    if (pos >= m_memo->shapes.size()) m_memo->shapes.resize(pos + 1);
+    if (ChildShape& s = m_memo->shapes[pos]; instance != 0 && s.instance == instance && s.table == table) {
+        item.element = s.element;
+        item.inl = s.inl;
+        (void)Node::classifyMeta(m_state, idx, s.meta); // (runs no Lua)
+        s.changes = changes;
+    } else {
+        look(item.element, item.inl); // (a `__type` read through a script's __index runs Lua: indexed again below)
+        if (pos < m_memo->shapes.size())
+            m_memo->shapes[pos] = {
+                .table = table,
+                .instance = instance,
+                .element = item.element,
+                .inl = item.inl,
+                .meta = {},
+                .changes = changes};
+    }
+    if (!m_record) return item;
+    if (pos >= m_memo->facts.size()) m_memo->facts.resize(pos + 1);
     ChildRef::Fact& g = m_memo->facts[pos];
     g = ChildRef::Fact{};
     g.table = table;

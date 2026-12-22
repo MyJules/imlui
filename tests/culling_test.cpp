@@ -63,16 +63,23 @@ public:
         if (m_y >= 0.0f) ImGui::SetScrollY(m_y);
         m_maxY = ImGui::GetScrollMaxY();
         m_scrollY = ImGui::GetScrollY();
+        m_top = ImGui::GetWindowPos().y;
+        m_bottom = m_top + ImGui::GetWindowSize().y;
     }
     [[nodiscard]] float y() const { return m_y; }
     void setY(float y) { m_y = y; }
     [[nodiscard]] float maxY() const { return m_maxY; }
     [[nodiscard]] float scrollY() const { return m_scrollY; }
+    /// The screen y of the window it renders in (its view), top and bottom.
+    [[nodiscard]] float top() const { return m_top; }
+    [[nodiscard]] float bottom() const { return m_bottom; }
 
 private:
     float m_y = -1.0f;
     float m_maxY = 0.0f;
     float m_scrollY = 0.0f;
+    float m_top = 0.0f;
+    float m_bottom = 0.0f;
 };
 
 /// A tree of every stack kind around boxes of mixed heights, 400 dp tall: `n` items in a ScrollView, each a Column,
@@ -110,8 +117,35 @@ constexpr const char* gridTree = R"(
 
 struct Snapshot {
     std::vector<ImVec2> positions; ///< of the boxes b1..bN that rendered on the last frame (-1, -1: not rendered)
+    std::vector<bool> rendered;    ///< whether each rendered on the last frame (a position above the view is < 0 too)
+    std::vector<float> heights;    ///< each box's `h`
     float maxScroll = 0.0f;
+    float top = 0.0f; ///< the scroller's view (Scroller::top, bottom)
+    float bottom = 0.0f;
 };
+
+/// Each shot taken with culling on (`on`) shows what the same shot with it off (`off`) does: the same scroll range,
+/// no box rendered that doesn't render with culling off, each one rendered at the position it has with culling off,
+/// and every box in view with culling off rendered (none skipped by mistake).
+void expectSameShots(const std::vector<Snapshot>& on, const std::vector<Snapshot>& off) {
+    ASSERT_EQ(on.size(), off.size());
+    for (std::size_t s = 0; s < on.size(); ++s) {
+        EXPECT_FLOAT_EQ(on[s].maxScroll, off[s].maxScroll) << "shot " << s;
+        ASSERT_EQ(on[s].positions.size(), off[s].positions.size());
+        for (std::size_t i = 0; i < on[s].positions.size(); ++i) {
+            const ImVec2 a = on[s].positions[i], b = off[s].positions[i];
+            if (on[s].rendered[i]) {
+                EXPECT_TRUE(off[s].rendered[i]) << "shot " << s << " b" << i + 1 << " rendered only with culling on";
+                EXPECT_FLOAT_EQ(a.x, b.x) << "shot " << s << " b" << i + 1;
+                EXPECT_FLOAT_EQ(a.y, b.y) << "shot " << s << " b" << i + 1;
+            }
+            // In view (a pixel inside it, not touching its edges) with culling off: rendered with it on.
+            const bool inView = off[s].rendered[i] && b.y + off[s].heights[i] > off[s].top + 1.0f &&
+                                b.y < off[s].bottom - 1.0f;
+            if (inView) EXPECT_TRUE(on[s].rendered[i]) << "shot " << s << " b" << i + 1 << " in view but culled";
+        }
+    }
+}
 
 class CullingTest : public ::testing::Test {
 protected:
@@ -153,9 +187,15 @@ protected:
         Snapshot s;
         for (int i = 1; i <= n; ++i) {
             Box& b = box("b" + std::to_string(i));
-            s.positions.push_back(b.renders() > before[static_cast<std::size_t>(i)] ? b.pos() : ImVec2{-1.0f, -1.0f});
+            const bool rendered = b.renders() > before[static_cast<std::size_t>(i)];
+            s.positions.push_back(rendered ? b.pos() : ImVec2{-1.0f, -1.0f});
+            s.rendered.push_back(rendered);
+            s.heights.push_back(b.h());
         }
-        s.maxScroll = m_h->instance<Scroller>("scroller")->maxY();
+        const Scroller* scroller = m_h->instance<Scroller>("scroller");
+        s.maxScroll = scroller->maxY();
+        s.top = scroller->top();
+        s.bottom = scroller->bottom();
         return s;
     }
 
@@ -532,4 +572,161 @@ TEST_F(CullingTest, ADialogAddedBelowTheViewBeforeItWasMeasuredOpens) {
         EXPECT_GT(box("inDialog").renders(), 0) << layout;
         EXPECT_TRUE(luaui::errors().empty()) << layout;
     }
+}
+
+// What a script changes in a child out of view shows on the next frame, as with culling off: a child far below hidden
+// and shown again (`visible` written, a `visible` binding, its own metatable whose __index answers `visible`), an inline
+// container hidden and shown, a child removed below the view and one inserted above it; a height changed while culled
+// shows once the child is back in view. The stack's walk keeps what it knows of each child across frames (its shape:
+// element, inline, its metatable's class), but none of these. Then large jumps show exactly the children in view.
+TEST_F(CullingTest, ChangesToChildrenOutOfViewShowOnTheNextFrame) {
+    constexpr int n = 300;
+    const std::string tree = std::string{"N = "} + std::to_string(n) + R"(
+        scroll = state { y = -1 }
+        hide = state { v = false }
+        local kids = { height = 300, spacing = 2, Scroller { id = "scroller", y = function() return scroll.y end } }
+        for i = 1, 150 do kids[#kids + 1] = named("b" .. i, Box { h = 10 + i % 4 * 5 }) end
+        kids[#kids + 1] = named("mid", Repeater { model = 20, delegate = function(i) return Box { h = 12 } end })
+        for i = 151, N do
+            kids[#kids + 1] = named("b" .. i, Box { h = 10 + i % 4 * 5,
+                                                    visible = i == 270 and function() return not hide.v end or nil })
+        end
+        root = named("sv", ScrollView(kids)))";
+    const auto sequence = [&](bool culling) {
+        start();
+        run(tree);
+        if (!culling) run("ui.setCulling(false)");
+        m_h->renderFrames("root", 40); // every size settled
+        std::vector<Snapshot> shots;
+        shots.push_back(snapshot(n, -1.0f, 2));
+        const auto after = [&](std::string_view code) {
+            run(code);
+            shots.push_back(snapshot(n, -1.0f, 1)); // the frame after the change
+            shots.push_back(snapshot(n, -1.0f, 1)); // and its scroll range (the Scroller reads it as a frame starts)
+        };
+        after("b250.visible = false");
+        after("b250.visible = true");
+        after("setmetatable(b260, { __index = { visible = false } })"); // the same table and instance
+        after("hide.v = true");                                         // b270's binding
+        after("mid.visible = false");
+        after("mid.visible = true");
+        after("for k, v in ipairs(sv) do if v == b280 then table.remove(sv, k) break end end");
+        shots.push_back(snapshot(n, 2000.0f, 2)); // the middle
+        after("table.insert(sv, 3, Box { h = 50 })"); // above the view, never measured: renders
+        run("b230.h = 60");                           // culled: not synced until it is back in view
+        (void)snapshot(n, 4650.0f, 2);                // b230 in view: its new height (the range follows a frame later)
+        shots.push_back(snapshot(n, -1.0f, 1));
+        shots.push_back(snapshot(n, -1.0f, 1));
+        for (const float y : {1e6f, 20.0f, 3000.0f, 5200.0f, 0.0f})
+            shots.push_back(snapshot(n, y, 2));
+        return shots;
+    };
+    const std::vector<Snapshot> on = sequence(true);
+    EXPECT_TRUE(luaui::errors().empty());
+    const std::vector<Snapshot> off = sequence(false);
+    expectSameShots(on, off);
+    EXPECT_FALSE(on.front().rendered[249]); // b250 was culled at the top
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A long list scrolled by jumps of thousands of pixels, up and down: every child in view renders where it would with
+// culling off, and the scroll range is the same.
+TEST_F(CullingTest, LargeJumpsShowExactlyTheChildrenInView) {
+    constexpr int n = 1000;
+    const std::string tree = std::string{"N = "} + std::to_string(n) + R"(
+        scroll = state { y = -1 }
+        root = ScrollView { height = 300, spacing = 0,
+            Scroller { id = "scroller", y = function() return scroll.y end },
+            Repeater { model = N, delegate = function(i) return named("b" .. i, Box { h = 8 + i * 7 % 23 }) end } })";
+    const auto sequence = [&](bool culling) {
+        start();
+        run(tree);
+        if (!culling) run("ui.setCulling(false)");
+        m_h->renderFrames("root", 40); // every size settled
+        std::vector<Snapshot> shots;
+        for (const float y : {9000.0f, 1500.0f, 1e6f, 20.0f, 12000.0f, 4000.0f, 16000.0f, 0.0f})
+            shots.push_back(snapshot(n, y, 2));
+        return shots;
+    };
+    const std::vector<Snapshot> on = sequence(true);
+    const std::vector<Snapshot> off = sequence(false);
+    expectSameShots(on, off);
+    int culled = 0;
+    for (const bool r : on[0].rendered)
+        culled += r ? 0 : 1;
+    EXPECT_GT(culled, n / 2);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A Shortcut in the middle of a long page, thousands of pixels from the view: non-visual, it renders where it is
+// whatever the children around it, which are culled, and its key fires from the top and the bottom of the page.
+TEST_F(CullingTest, AShortcutAmongCulledChildrenFires) {
+    run(R"(
+        fired = 0
+        scroll = state { y = -1 }
+        root = ScrollView { height = 200,
+            Scroller { id = "scroller", y = function() return scroll.y end },
+            Repeater { model = 150, delegate = function(i) return named("b" .. i, Box { h = 30 }) end },
+            Shortcut { "F6", onActivated = function() fired = fired + 1 end },
+            Repeater { model = 150, delegate = function(i) return Box { h = 30 } end } })");
+    m_h->renderFrames("root", 4);
+    const auto press = [&] {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F6, true);
+        m_h->renderFrame("root");
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F6, false);
+        m_h->renderFrames("root", 2);
+    };
+    const int far = box("b140").renders();
+    press();
+    EXPECT_EQ(readNumber("fired"), 1);
+    EXPECT_EQ(box("b140").renders(), far); // culled meanwhile
+    run("scroll.y = 1e6");
+    m_h->renderFrame("root");
+    run("scroll.y = -1");
+    m_h->renderFrames("root", 2);
+    EXPECT_GT(m_h->instance<Scroller>("scroller")->scrollY(), 8000.0f);
+    press();
+    EXPECT_EQ(readNumber("fired"), 2);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A long page with an inline container (a Repeater) in the middle: focus() on a culled child brings it into view and
+// gives it the keyboard focus; the arrow keys move the focus past the bottom of the view, which scrolls along.
+TEST_F(CullingTest, FocusAndArrowKeysReachCulledChildren) {
+    run(R"(
+        pressed = ""
+        rows = {}
+        for i = 1, 200 do rows[i] = Button { "Row " .. i, onClicked = function() pressed = pressed .. i end } end
+        local kids = { id = "view", height = 200 }
+        for i = 1, 100 do kids[#kids + 1] = rows[i] end
+        kids[#kids + 1] = Repeater { model = 50, delegate = function(i) return Box { h = 20 } end }
+        for i = 101, 200 do kids[#kids + 1] = rows[i] end
+        root = ScrollView(kids))");
+    const auto press = [&](std::string_view key) {
+        run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
+        m_h->renderFrames("root", 4);
+    };
+    const auto inView = [&](int row) {
+        EXPECT_EQ(m_h->run(std::format(R"(
+            local r, v = rectOf(rows[{0}]), rectOf(view)
+            assert(r and r.y >= v.y and r.y + r.height <= v.y + v.height, "row {0}: " .. tostring(r and r.y)))",
+                                       row)),
+                  "");
+    };
+    m_h->renderFrames("root", 4);
+    run(R"(assert(not rectOf(rows[150])); rows[150]:focus())"); // culled, after the Repeater
+    m_h->renderFrames("root", 8);
+    inView(150);
+    press("Enter");
+    run(R"(assert(pressed == "150", pressed); pressed = "")");
+
+    run("rows[1]:focus()");
+    m_h->renderFrames("root", 8);
+    for (int i = 0; i < 12; ++i)
+        press("Down"); // row 13: below the first view
+    inView(13);
+    run("assert(not rectOf(rows[1]))"); // scrolled away, culled
+    press("Enter");
+    run(R"(assert(pressed == "13", pressed))");
+    EXPECT_TRUE(luaui::errors().empty());
 }

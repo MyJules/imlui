@@ -22,7 +22,9 @@
 //
 // loader is `controls` with a Loader whose item function builds a new Text on every call (a dropped item every frame,
 // with the page's Timer ticking); items and itemskey are a Repeater over a Lua table of `--count` small item tables
-// (static Texts) without and with a `key` function, what the Repeater's walk over an unchanged model costs; stdlib is
+// (static Texts) without and with a `key` function, what the Repeater's walk over an unchanged model costs; scroll is a
+// ScrollView of `--count` static Texts built by the script, scrolled on every animated frame (a stack's walk over a long
+// page's children, most of them culled: try --count 10000); stdlib is
 // a page of bindings that call math, string and tostring (built in page.lua, so their free names are looked up as an
 // app script's are).
 //
@@ -404,7 +406,7 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
     std::cerr << "usage: imlui_bench [scenario...] [--count n[,n...]] [--rows n] [--frames n] [--warmup n] "
                  "[--size WxH] [--design name]\n"
                  "scenarios: tiles controls eager listview table nested plots cards rectangles cardboxes loader "
-                 "items itemskey stdlib, and the list-model ones "
+                 "items itemskey scroll stdlib, and the list-model ones "
                  "model "
                  "modelkey luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big "
                  "page; not in the default list)\n";
@@ -456,8 +458,8 @@ Options parseArgs(int argc, char** argv) {
     if (o.scenarios.empty())
         o.scenarios = {"tiles",    "controls", "eager",   "listview",   "table",    "nested",
                        "plots",    "cards",    "rectangles", "cardboxes", "loader", "items",
-                       "itemskey", "stdlib",   "model",   "modelkey",   "luarows",  "luarowskey",
-                       "modelend", "modelsparse"};
+                       "itemskey", "scroll",   "stdlib",  "model",      "modelkey", "luarows",
+                       "luarowskey", "modelend", "modelsparse"};
     return o;
 }
 

@@ -747,8 +747,9 @@ bool Renderer::Culling::next(const ChildRef& child) {
         return child.kind() == Types::Kind::Visual;
     }
     const void* table = lua::topointer(m_state, child.index());
-    // One raw read of `__native` (the hook the type registry installs): no instance is created for a culled child.
-    const std::uint64_t id = transition::elementKey(child.node());
+    // `__native` as the walk read it (ChildRef::instanceKey, else one raw read): no instance is created for a culled
+    // child.
+    const std::uint64_t id = child.instanceKey();
     const std::size_t i = m_index++;
     if (i < m_children->size() && (*m_children)[i].table == table && (*m_children)[i].id == id) {
         m_hit = true;

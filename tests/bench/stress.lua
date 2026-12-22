@@ -209,10 +209,26 @@ local function items(count, keyed)
 end
 local function itemsKeyed(count) return items(count, true) end
 
+-- A ScrollView 600 dp tall of `count` static Texts built by the script (no Repeater: no model walk), most of them culled,
+-- scrolled on by 40 dp on every animated frame (and back to the top past the end): the cost of a stack's walk over a
+-- long page's children, culled or not.
+local function scrolled(count)
+    local rows = {}
+    for i = 1, count do rows[i] = Text { text = "Row " .. i } end
+    rows.height, rows.spacing = 600, 0
+    local view = ScrollView(rows)
+    return Column {
+        spacing = 0,
+        Timer { interval = 16, running = function() return s.animate end,
+                onTriggered = function() view:scrollTo(nil, (s.tick * 40) % (count * 20)) end },
+        view,
+    }
+end
+
 local builders = {
     tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
     plots = plots, cards = cards, rectangles = rectangles, cardboxes = cardboxes, loader = loader,
-    items = items, itemskey = itemsKeyed,
+    items = items, itemskey = itemsKeyed, scroll = scrolled,
 }
 
 -- The global the harness reads (the header), on purpose.
@@ -220,7 +236,7 @@ local builders = {
 stress = {
     s = s,
     scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "rectangles",
-                  "cardboxes", "loader", "items", "itemskey" },
+                  "cardboxes", "loader", "items", "itemskey", "scroll" },
     -- `content`: the scenario's element, when page.lua builds it (scenarios whose code must run in a UI script's own
     -- environment); otherwise the builder of `name` builds it.
     build = function(name, count, content)
