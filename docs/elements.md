@@ -2679,7 +2679,7 @@ showing the hex value with the swatch at its end; [Feature looks](extending.md#f
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
-| `label` | string | `""` | |
+| `label` | string | `""` | Material shows it in the field, above the hex value: one wider than the field is cut with an ellipsis before the palette icon. Fluent's sits above the box (`labelPosition`), cut at the field's width, as its other fields' labels. |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
 | `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |

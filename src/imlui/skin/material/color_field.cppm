@@ -82,14 +82,16 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     draw::fillRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(widgets::shape().small), c->withAlpha(1.0f));
     draw::strokeRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(widgets::shape().small), s.outlineVariant, dp(1));
     const float tx = sw.x + dp(40) + dp(16);
+    // The label and the hex end 16dp before the palette icon, cut with an ellipsis in a field narrower than they are.
+    const float room = p.x + w - dp(16) - dp(24) - dp(16) - tx;
     if (!label.empty()) {
-        draw::drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)},
-                       dis ? md::disabledContent() : s.onSurfaceVariant, label);
-        draw::drawText(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)},
-                       dis ? md::disabledContent() : s.onSurface, hex);
+        draw::drawTextFit(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)}, room,
+                          dis ? md::disabledContent() : s.onSurfaceVariant, label);
+        draw::drawTextFit(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)}, room,
+                          dis ? md::disabledContent() : s.onSurface, hex);
     } else {
-        draw::drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? md::disabledContent() : s.onSurface,
-                        hex);
+        draw::drawTextFit(dl, TextStyle::BodyLarge, {tx, draw::textTop(TextStyle::BodyLarge, p.y + h * 0.5f)}, room,
+                          dis ? md::disabledContent() : s.onSurface, hex);
     }
     draw::drawIcon(dl, "palette", {p.x + w - dp(16) - dp(12), p.y + h * 0.5f}, 24.0f,
                    dis ? md::disabledContent() : s.onSurfaceVariant);

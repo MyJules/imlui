@@ -153,3 +153,58 @@ TEST_F(ColorPickerTest, TheNeutralLookDrawsUnderEachSkin) {
     }
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// A label wider than the field is cut before the field's end, not drawn under Material's palette icon and past the
+// border: Material's with an ellipsis, Fluent's (above the box) at the field's width. Whatever the label, the field
+// draws nothing further right than with a short one, and nothing past its item rect but what drawOutset() allows.
+TEST_F(ColorPickerTest, ALongLabelStaysInsideTheField) {
+    constexpr float width = 200.0f;
+    for (const std::string_view design : {"material", "fluent"}) {
+        applyTheme(std::format(R"(theme {{ design = "{}" }})", design));
+        const colorpicker::ColorFieldLook& look = colorpicker::colorFieldLook();
+        ImVec2 min, max;
+        // The left and right ends of what it draws that shows: each triangle within its command's clip rect.
+        const auto extent = [&](std::string_view label) {
+            float left = 3.4e38f, right = -3.4e38f;
+            Color c{0.2f, 0.4f, 0.6f, 1.0f};
+            EXPECT_GT(drawn([&] {
+                          ImDrawList* dl = ImGui::GetWindowDrawList();
+                          // No clip around it but the ones it pushes: the element's own would hide what spills over.
+                          dl->PushClipRect({-1e5f, -1e5f}, {1e5f, 1e5f}, false);
+                          const auto from = static_cast<unsigned>(dl->IdxBuffer.Size);
+                          (void)look.colorField("##long", &c, label, false, width, {});
+                          min = ImGui::GetItemRectMin();
+                          max = ImGui::GetItemRectMax();
+                          dl->PopClipRect();
+                          for (const ImDrawCmd& cmd : dl->CmdBuffer)
+                              for (unsigned i = std::max(cmd.IdxOffset, from); i + 3 <= cmd.IdxOffset + cmd.ElemCount;
+                                   i += 3) {
+                                  float lo = 3.4e38f, hi = -3.4e38f;
+                                  for (unsigned k = 0; k < 3; ++k) {
+                                      const ImDrawVert& v = dl->VtxBuffer[static_cast<int>(
+                                          cmd.VtxOffset + dl->IdxBuffer[static_cast<int>(i + k)])];
+                                      if ((v.col >> 24) == 0) continue;
+                                      lo = std::min(lo, v.pos.x);
+                                      hi = std::max(hi, v.pos.x);
+                                  }
+                                  lo = std::max(lo, cmd.ClipRect.x);
+                                  hi = std::min(hi, cmd.ClipRect.z);
+                                  if (lo > hi) continue;
+                                  left = std::min(left, lo);
+                                  right = std::max(right, hi);
+                              }
+                      }),
+                      0)
+                << design;
+            return std::pair{left, right};
+        };
+        const auto [shortLeft, shortRight] = extent("Accent");
+        const auto [left, right] = extent("Its hex field types here too, and then some more words");
+        EXPECT_FLOAT_EQ(max.x - min.x, width) << design;
+        constexpr float fringe = 1.0f; // an anti-aliased edge's
+        EXPECT_LE(right, shortRight + fringe) << design;
+        const Outset o = look.drawOutset();
+        EXPECT_LE(right, max.x + o.right + fringe) << design;
+        EXPECT_GE(left, min.x - o.left - fringe) << design;
+    }
+}
