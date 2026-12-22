@@ -299,6 +299,34 @@ TEST_F(MixerTest, PauseKeepsThePlaceAndSeekMovesIt) {
     EXPECT_EQ(ended.back(), p);
 }
 
+TEST_F(MixerTest, APausedVoiceStoppedWithAFadeEndsAtOnce) {
+    // Paused, the voice is silent and render() skips it: a fade would never finish, and the voice would stay forever.
+    auto [id, state] = mixer.play(constant(10000, 1.0f), {});
+    render(mixer, 100);
+    mixer.pause(id);
+    render(mixer, 10);
+    mixer.stop(id, 0.5f);
+    auto out = render(mixer, 10);
+    EXPECT_FLOAT_EQ(out[0], 0.0f);
+    EXPECT_EQ(ended, std::vector<VoiceId>{id});
+    EXPECT_FALSE(state->playing.load());
+    EXPECT_FALSE(state->paused.load()); // ended, not paused
+    EXPECT_EQ(mixer.voiceCount(), 0u);
+    // Paused while fading out to stop: ends at once too.
+    auto [fading, fadingState] = mixer.play(constant(100000, 1.0f), {});
+    render(mixer, 10);
+    mixer.stop(fading, 1.0f);
+    render(mixer, 10);
+    EXPECT_TRUE(fadingState->playing.load());
+    mixer.pause(fading);
+    render(mixer, 10);
+    EXPECT_EQ(ended.back(), fading);
+    EXPECT_FALSE(fadingState->playing.load());
+    EXPECT_FALSE(fadingState->paused.load());
+    EXPECT_EQ(mixer.voiceCount(), 0u);
+    EXPECT_EQ(ended.size(), 2u);
+}
+
 TEST_F(MixerTest, HeldIsSilentAndWaits) {
     auto [id, state] = mixer.play(constant(1000, 1.0f), {});
     mixer.setHeld(true);
@@ -414,6 +442,22 @@ TEST_F(ServiceTest, SeekAndStopOnAStream) {
     stop(*voice, 0);
     (void)renderOffline(100);
     EXPECT_EQ(takeEnded().size(), 1u);
+}
+
+TEST_F(ServiceTest, AnEndAsksForAFrame) {
+    // The loop renders no frame for a wake that isn't input, and the end is read by a frame's tick: what the audio
+    // thread posts must ask for one, or an idle app's onEnded waits for the next mouse move.
+    auto sound = load(*readFile("tone.wav"), "tone.wav", false);
+    ASSERT_TRUE(sound);
+    auto voice = play(*sound, {});
+    ASSERT_TRUE(voice);
+    clearFrameRequests();
+    (void)renderOffline(48000 / 2);
+    EXPECT_TRUE(std::isinf(secondsUntilFrame()));
+    EXPECT_GE(runPosted(), 1u);
+    EXPECT_EQ(secondsUntilFrame(), 0.0);
+    EXPECT_EQ(takeEnded(), std::vector<VoiceId>{*voice});
+    clearFrameRequests();
 }
 
 TEST_F(ServiceTest, ANewStateStopsEverything) {

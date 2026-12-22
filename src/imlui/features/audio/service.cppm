@@ -5,13 +5,14 @@
 // A sound is decoded at load (a short one: converted to the mixer's format, every voice shares the samples) or
 // streamed (a long one: its file stays encoded in memory, each voice decodes it as it plays, on the audio thread). The
 // device is opened at the first play, on the output chosen (the system's default unless setOutput named one), and
-// closed by shutdown(). A voice that ends is reported to the main thread: post() wakes the loop, and takeEnded() gives
-// the ids.
+// closed by shutdown(). A voice that ends is reported to the main thread: a posted function asks for a frame (a wake
+// alone renders none), and that frame's tick gives the ids (takeEnded()).
 //
 // Device changes: miniaudio reports a playing device that moved to another (the default output changed, `rerouted`)
 // and one that stopped on its own (unplugged, `stopped`); a lost device is reopened on the default. It has no event for
 // a device plugged in or removed, so while watchDevices(true) the device list is read again every two seconds, on the
-// main thread (WASAPI's enumeration wants the thread's COM). Either sets the flag takeDevicesChanged() reads.
+// main thread (WASAPI's enumeration wants the thread's COM). Either sets the flag takeDevicesChanged() reads, and asks
+// for the frame whose tick reads it.
 // Android: the device stops while the app is in the background (SDL's app events) and starts again after. A browser
 // starts the page's audio suspended: the voices wait, silent, until the user's first click or tap, when miniaudio
 // resumes it (the autoplay rule).
@@ -32,6 +33,7 @@ import std;
 import imlui.features.audio.decoders;
 import imlui.features.audio.mixer;
 import imlui.log;
+import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 
 export namespace imlui::audio {
@@ -148,6 +150,10 @@ struct Voice {
     std::shared_ptr<VoiceState> state;
 };
 
+/// Posted from the audio thread (main thread when it runs): what it reports (an end, a device change) is read by the
+/// Lua tick of a frame, and the loop renders none for a wake that isn't input.
+void askFrameForAudio() { requestFrame(); }
+
 /// A device miniaudio listed, and the id imlui gives it.
 struct KnownDevice {
     ma_device_id id;
@@ -193,7 +199,8 @@ struct State {
                 wasEmpty = ended.empty();
                 ended.insert(ended.end(), ids.begin(), ids.end());
             }
-            if (wasEmpty) post([] {}); // wakes the loop, whose frame reads them (takeEnded)
+            // A wake alone renders no frame: the posted function asks for the one whose tick reads them (takeEnded).
+            if (wasEmpty) post(&askFrameForAudio);
         });
     }
 };
@@ -211,10 +218,10 @@ void notificationCallback(const ma_device_notification* notification) {
     auto& s = *static_cast<State*>(notification->pDevice->pUserData);
     switch (notification->type) {
     case ma_device_notification_type_rerouted: // the default output changed, and the device followed it
-        if (!s.devicesChanged.exchange(true)) post([] {});
+        if (!s.devicesChanged.exchange(true)) post(&askFrameForAudio);
         break;
     case ma_device_notification_type_stopped: // ours (closing, the background), or the device went away
-        if (!s.closing.load() && !s.backgrounded.load() && !s.deviceLost.exchange(true)) post([] {});
+        if (!s.closing.load() && !s.backgrounded.load() && !s.deviceLost.exchange(true)) post(&askFrameForAudio);
         break;
     default: break;
     }
@@ -350,7 +357,8 @@ void lookAtDevices() {
     std::string now = describeOutputs(listOutputs(s));
     if (now != s.lastDevices) {
         s.lastDevices = std::move(now);
-        s.devicesChanged = true; // read by this wake's frame
+        s.devicesChanged = true;
+        requestFrame(); // the frame whose tick reads it: the ticker's wake renders none
     }
 }
 

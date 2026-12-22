@@ -5,7 +5,8 @@
 // Threads: render() runs on the audio thread (miniaudio's data callback); everything else is called from the main thread and only
 // queues a command, which the next render() applies, so a voice changes at a buffer's start. What the main thread reads
 // back (a voice's position, whether it plays) is in its VoiceState, atomics the audio thread publishes after each
-// buffer. A voice that ends (its source ran out, not looping, or a fade-out to stop finished) is reported once through
+// buffer. A voice that ends (its source ran out, not looping; a fade-out to stop finished; or it was stopped while
+// paused, or paused while fading out to stop, which end it at once) is reported once through
 // the ended handler, called on the audio thread at the end of render(): it must be quick and thread-safe.
 export module imlui.features.audio.mixer;
 
@@ -260,18 +261,23 @@ void Mixer::apply(Command& c) {
     if (!v) return;
     switch (c.kind) {
     case K::Stop:
-        if (c.a > 0) {
-            v->target = 0;
+        v->target = 0;
+        v->stopAtTarget = true;
+        // A paused voice is silent: nothing to fade, and render() skips it, so a fade would never end it.
+        if (c.a > 0 && !v->paused) {
             v->step = stepFor(v->gain, 0, c.a);
-            v->stopAtTarget = true;
         } else {
-            v->target = v->gain = 0;
+            v->gain = 0;
             v->step = 0;
-            v->stopAtTarget = true;
-            v->paused = false; // so render() ends it now, paused or not
+            v->paused = false; // so render() ends it now
         }
         break;
     case K::Pause:
+        if (v->stopAtTarget) { // fading out to stop: paused, the fade would never end it; it ends now
+            v->gain = 0;
+            v->step = 0;
+            break;
+        }
         v->paused = true;
         v->state->paused.store(true);
         break;
@@ -348,6 +354,7 @@ void Mixer::render(float* out, std::size_t frames) {
         v->state->position.store(v->position);
         v->state->gain.store(v->gain);
         if (finished) {
+            v->state->paused.store(false); // a paused voice stopped: it isn't paused any more, it ended
             v->state->playing.store(false);
             m_ended.push_back(v->id);
         }

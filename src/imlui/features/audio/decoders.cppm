@@ -97,6 +97,13 @@ constexpr int maxChannels = 8;
 /// The backend's frames read at a time when converting (ma_decoder reads about as many).
 constexpr std::size_t cacheFrameCount = 1024;
 
+/// The seek table an MP3 decoder builds at open (other formats ignore it). Without one, every seek decodes from the
+/// cursor (from the start for a backward one), on the audio thread: dragging a seek bar over a long streamed MP3 made
+/// dropouts. With it a seek starts from the nearest point, a 512th of the file before (under half a second of a
+/// four-minute song). Building it reads the frame headers twice more at open, as the length (below) does once already,
+/// without decoding the audio; the table is 24 bytes a point.
+constexpr ma_uint32 mp3SeekPoints = 512;
+
 bool usable(int channels, int rate) { return channels >= 1 && channels <= maxChannels && rate >= 1000 && rate <= 384000; }
 
 const FormatDecoder* linkedDecoder(Format format) {
@@ -189,7 +196,7 @@ std::expected<std::unique_ptr<Decoder>, std::string> openDecoder(std::shared_ptr
     Decoder& d = *decoder;
     d.m_bytes = std::move(bytes);
     d.m_vtable = linked->backend;
-    const ma_decoding_backend_config backendConfig = ma_decoding_backend_config_init(ma_format_f32, 0);
+    const ma_decoding_backend_config backendConfig = ma_decoding_backend_config_init(ma_format_f32, mp3SeekPoints);
     if (d.m_vtable->onInitMemory(nullptr, d.m_bytes->data(), d.m_bytes->size(), &backendConfig, nullptr,
                                  &d.m_backend) != MA_SUCCESS) {
         d.m_backend = nullptr;
