@@ -1,7 +1,7 @@
 // imlui's own single-line text editor (imlui.widgets.text_editor), as an ImGui item drawn in a window of its own after
 // the tree, and through a TextField: typing, the caret's keys, selecting by keys and the mouse, the clipboard, undo,
 // Escape and Enter, Tab, password and read-only fields, the hint, scrolling, reloads, arrow keys, the keys it owns, the
-// IME data and its state's lifetime (imlui.input.text_edit_state).
+// IME data, the frames the caret's blink asks for, and its state's lifetime (imlui.input.text_edit_state).
 #include <gtest/gtest.h>
 
 import std;
@@ -10,6 +10,7 @@ import imgui;
 import imlui.controls;
 import imlui.input.text_edit_state;
 import imlui.lua.errors;
+import imlui.runtime.frame_request;
 import imlui.widgets.text_editor;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
@@ -362,6 +363,36 @@ TEST_F(TextEditorTest, TheImeDataFollowTheCaretWhileActive) {
     EXPECT_GE(m_ime.InputPos.y, m_min.y);
     EXPECT_GT(m_ime.InputLineHeight, 0.0f);
     EXPECT_TRUE(ImGui::GetIO().WantTextInput);
+}
+
+// An idle field with the focus renders a frame where its caret turns off or on, not one every 100 ms (the engine's
+// blanket request it replaced): the caret is shown 0.8 s of every 1.2 s, and held on 0.3 s after it moved.
+TEST_F(TextEditorTest, TheCaretAsksForAFrameOnlyWhereItBlinks) {
+    activate(); // the caret just put by the click: held on
+    frames();
+    const int on = m_drawVertices;
+    const double toOff = secondsUntilFrame();
+    EXPECT_GT(toOff, 0.9) << "the hold and the shown part of the period, less the frames since the click";
+    EXPECT_LT(toOff, 1.11);
+
+    const auto dt = static_cast<double>(m_h.deltaTime());
+    m_h.advanceTime(toOff - dt); // the frame lands where it was asked for
+    frames();
+    EXPECT_LT(m_drawVertices, on) << "the caret is off";
+    const double toOn = secondsUntilFrame();
+    EXPECT_NEAR(toOn, 0.4, 0.002) << "off for the rest of the period";
+
+    m_h.advanceTime(toOn - dt);
+    frames();
+    EXPECT_EQ(m_drawVertices, on) << "the caret is on again";
+    EXPECT_NEAR(secondsUntilFrame(), 0.8, 0.002) << "on for 0.8 s: nothing asked for meanwhile";
+
+    // Not blinking: shown, and no frame asked for.
+    ImGui::GetIO().ConfigInputTextCursorBlink = false;
+    m_h.advanceTime(1.0); // past the frame it asked for, where it would be off
+    frames();
+    EXPECT_EQ(m_drawVertices, on);
+    EXPECT_TRUE(std::isinf(secondsUntilFrame()));
 }
 
 TEST_F(TextEditorTest, TheStateIsKeptAWhileAfterTheEditingThenDropped) {

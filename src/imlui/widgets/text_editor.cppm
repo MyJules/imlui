@@ -8,7 +8,8 @@
 // line's; Ctrl + Enter a multi-line one's: accepted), Escape (canceled: the text goes back to what it was when the
 // editing began) and the window losing the focus. While active it owns the keys an input owns, takes the typed
 // characters (io.InputQueueCharacters) through ImGui's filters, edits by ImGui's keys (macOS's too,
-// io.ConfigMacOSXBehaviors), keeps the caret in view, blinks the caret, and sets ImGui's IME data (g.PlatformImeData,
+// io.ConfigMacOSXBehaviors), keeps the caret in view, blinks the caret (asking for the frame of each blink only:
+// secondsToCaretBlink), and sets ImGui's IME data (g.PlatformImeData,
 // so io.WantTextInput) as InputText does. The value is written back as it is edited (ImGui's live edit), and a text the
 // caller sets while it is edited is shown only when it says so (TextEditorOptions::reload); otherwise the editor writes
 // its own text back.
@@ -127,6 +128,11 @@ void forgetTextEditor(ImGuiID id);
 /// How many paragraphs the layout of the multi-line editor `id` measured (text::EditLayout::paragraphsMeasured): its
 /// editor's while it is edited, else the one it is drawn with; 0 when it has none. For tests.
 [[nodiscard]] std::size_t textAreaParagraphsMeasured(ImGuiID id);
+/// Seconds until a caret drawn with blink time `caretAnim` (the editor's, or ImGui's ImGuiInputTextState::CursorAnim:
+/// the same blink) turns on or off, a few milliseconds past that edge so the frame finds it turned; +infinity when the
+/// caret doesn't blink (io.ConfigInputTextCursorBlink off). For requestFrameAfter: a field idling with the focus renders
+/// a frame at each edge, not more.
+[[nodiscard]] double secondsToCaretBlink(float caretAnim);
 
 } // namespace imlui::widgets
 
@@ -142,6 +148,9 @@ constexpr int editorKeepFrames = 120;
 constexpr double editorUndoPause = 1.0;
 /// ImGui's caret blink: shown for 0.8 s of every 1.2 s, and for 0.3 s after it moved.
 constexpr float caretBlinkPeriod = 1.2f, caretBlinkOn = 0.8f, caretBlinkHold = 0.3f;
+/// How late (seconds) the frame for a caret blink is asked for: past the edge whatever the rounding of the blink time
+/// (a float summed from the frames' DeltaTime), so that frame doesn't find the caret a hair short of it and ask again.
+constexpr double caretBlinkLate = 0.005;
 /// What a password shows for each character: ImGui's (PushPasswordFont).
 constexpr char editorBullet = '*';
 /// A longer text is drawn from its first character in view, not from its start.
@@ -1172,10 +1181,14 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                                     std::fmod(st->caretAnim, caretBlinkPeriod) <= caretBlinkOn;
             const ImVec2 caret{std::trunc(drawPos.x + caretX - st->scrollX), std::trunc(drawPos.y + g.FontSize)};
             const ImRect caretRect{caret.x, caret.y - g.FontSize + 1.0f, caret.x + 1.0f, caret.y - 1.0f};
-            if (caretShown && caretRect.Overlaps(frame))
-                dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
-                             ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
-                             ImDrawFlags_StrokeInside);
+            if (caretRect.Overlaps(frame)) {
+                if (caretShown)
+                    dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
+                                 ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
+                                 ImDrawFlags_StrokeInside);
+                // The frame where it blinks next: an idle field asks for nothing else.
+                requestFrameAfter(secondsToCaretBlink(st->caretAnim));
+            }
             // Where the IME shows (a pixel left, so its own caret covers this one; while it composes, at the start of
             // what it converts), and the platform's text input on; not for a field that takes no text.
             if (!readOnly && g.ActiveId == id) {
@@ -1285,10 +1298,14 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         const ImVec2 at{std::trunc(top.x + x), std::trunc(top.y + caret.y)};
         const ImRect caretRect{at.x, at.y + 1.0f, at.x + 1.0f, at.y + advance - 1.0f};
         const ImRect clip{view.clip.x, view.clip.y, view.clip.z, view.clip.w};
-        if (caretShown && caretRect.Overlaps(clip))
-            dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
-                         ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
-                         ImDrawFlags_StrokeInside);
+        if (caretRect.Overlaps(clip)) {
+            if (caretShown)
+                dl->AddLineV(caretRect.Min.x, caretRect.Min.y, caretRect.Max.y,
+                             ImGui::GetColorU32(ImGuiCol_InputTextCursor), style.InputTextCursorSize,
+                             ImDrawFlags_StrokeInside);
+            // The frame where it blinks next: an idle field asks for nothing else.
+            requestFrameAfter(secondsToCaretBlink(st->caretAnim));
+        }
         // The IME's place: the caret's line, a line advance high (keyboard_reveal keeps it above a phone's keyboard);
         // while it composes, the start of what it converts, on its line.
         if (!readOnly && g.ActiveId == id) {
@@ -1312,6 +1329,14 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
 }
 
 } // namespace
+
+double secondsToCaretBlink(float caretAnim) {
+    if (!ImGui::GetIO().ConfigInputTextCursorBlink) return std::numeric_limits<double>::infinity();
+    // Held (below 0) and the first caretBlinkOn of a period: on until caretBlinkOn; then off until the period's end.
+    const float phase = caretAnim <= 0.0f ? caretAnim : std::fmod(caretAnim, caretBlinkPeriod);
+    const float edge = phase <= caretBlinkOn ? caretBlinkOn : caretBlinkPeriod;
+    return static_cast<double>(edge - phase) + caretBlinkLate;
+}
 
 void forgetTextEditor(ImGuiID id) {
     if (editorState && editorState->id == id && ImGui::GetActiveID() != id) editorState.reset();

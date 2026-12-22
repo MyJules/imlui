@@ -340,8 +340,6 @@ constexpr double settleSeconds = 0.3;
 constexpr double screenshotSettleLimit = 5.0;
 /// Changed .lua files are looked for this often.
 constexpr double fileCheckSeconds = 0.4;
-/// While a text field is active: frames for the caret blink.
-constexpr double caretBlinkSeconds = 0.1;
 /// While minimized, the loop wakes at most this often.
 constexpr double minimizedSeconds = 0.1;
 
@@ -1130,8 +1128,10 @@ void Engine::renderPass() {
     }
     // After the tree, outside it: a window of its own, which asks for frames only while open.
     if (m_memoryOverlay) m_memoryOverlay->frame(m_state, clockTime());
-    const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);
+    // ImGui's own InputText (the ImGuiDemo element's demo window) blinks its caret without asking for frames: the frame
+    // of its next blink. imlui's text editor asks for its own.
+    if (const ImGuiContext& g = *ImGui::GetCurrentContext(); g.ActiveId != 0 && g.InputTextState.ID == g.ActiveId)
+        requestFrameAfter(widgets::secondsToCaretBlink(g.InputTextState.CursorAnim));
     // Held buttons: repeat buttons, drags that pause, press animations.
     if (ImGui::IsAnyMouseDown()) requestFrameAfter(1.0 / 30.0);
     // The frame's drag areas, for the hit test the OS runs between frames (imlui.ui.window_drag).

@@ -239,7 +239,8 @@ Follow-ups not scheduled yet:
 - `ui.scheme()` returns a fresh copy of the ~50 roles each call, so a script that changes its copy changes nothing
   else. It costs 1.5 µs in a release build (a role's name as a color, or `color.resolve("primary")`: 0.2 µs), so a
   hundred bindings that call it take 0.15 ms of a frame.
-- Text-caret blink is driven by 100 ms frame requests (approximate).
+- The text caret asks for a frame at each blink, on and off (`widgets::secondsToCaretBlink`), so a field idling with the
+  focus renders two frames every 1.2 s.
 - Monitor DPI changes are handled but can't be verified on a single-monitor 100 % setup.
 - Injected mouse positions are overridden by the real cursor while the window is focused and the cursor is
   outside it (ImGui's SDL backend reads the global mouse then). The UI tests' watch mode works around it (it keeps
