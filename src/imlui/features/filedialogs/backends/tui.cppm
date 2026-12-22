@@ -229,7 +229,7 @@ int listFolder(lua::State* state) {
     const std::string about = path;
     pickerDiskCalls().run(
         about,
-        [promise, path = std::move(path)](const std::stop_token& ending, const MayAsk&) {
+        [promise, path = std::move(path)](const std::stop_token& ending, const MayAsk& mayAsk) {
             if (promise.stopToken().stop_requested()) return; // cancelled before it began
             runDiskCallHook(path);
             // Two reasons to stop, the app's end and the script's cancel, and one token for the work.
@@ -237,7 +237,7 @@ int listFolder(lua::State* state) {
             const auto end = [&stop] { stop.request_stop(); };
             const std::stop_callback ended{ending, end};
             const std::stop_callback cancelled{promise.stopToken(), end};
-            std::expected<FolderListing, std::string> listing = filedialogs::listFolder(path, stop.get_token());
+            std::expected<FolderListing, std::string> listing = filedialogs::listFolder(path, stop.get_token(), mayAsk);
             if (listing)
                 promise.resolve(*std::move(listing));
             else

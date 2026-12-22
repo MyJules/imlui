@@ -2906,14 +2906,18 @@ store `fileDialogs.open`, cap 1). Who shows the one that is open:
 number, and the open dialogs with their filter strings are in a store never destroyed; in a browser the page's own
 picker, the files copied to `/files/<n>/` in memory as dropped ones are, core `$imluiFiles`), `.backends.tui` the picker's
 eight `imlui.native` functions, `.backends.tui.folders` what it shows of the disk (`listFolder`: folders first, then by name with the digits by
-value, on Windows with `FindFirstFileEx`, which gives each entry's attributes and size without another call;
+value, on Windows with `FindFirstFileEx`, which gives each entry's attributes and size without another call, elsewhere
+with `readdir`, whose entry says what it is: a folder in it is never looked at, so a dead mount in the folder listed
+doesn't hold the listing, a file is for its size, and a link, which may lead anywhere, after `MayAsk` allowed it;
 `startFolder`, `resolvePath`; these three answer with a future, so a drive that is gone, a network share or a dead
 mount, never holds the UI; `folderPlaces` and `parentFolder`, from a path's text, ask no drive; its messages are for the
 user), `.backends.tui.disk_calls` the threads those three run on (`DiskCalls`), never the background runner's, whose
 Tasks lane the whole app shares: two workers; a call that hasn't returned after `diskCallTimeout` (5 s) fails with "The
 drive isn't answering" from a watchdog thread, its worker is left in it (detached, holding only its own copies and
 promise) and a new one takes over; until it returns, a call under its root (the drive, the network share, elsewhere the
-path itself, from the text) fails at once, and the work's `MayAsk` passes over such paths (where the picker opens);
+mount the path is on, `rootAmong` over `/proc/self/mounts`, and on the root file system or where the mounts aren't
+known the path itself; from the text) fails at once, and the work's `MayAsk` passes over such paths (where the picker
+opens, a link in a folder listed);
 past `stuckDiskCallLimit` (4) workers left in stuck calls every call fails at once; `shutdownBackground()` ends these
 threads too (`addBackgroundShutdown`), `.user_file`
 (`readUserFile`, `writeUserFile` through `imlui.platform.atomic_file` or in place, in a browser in memory and as a

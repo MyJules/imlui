@@ -14,6 +14,8 @@ module;
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <cerrno>
+#include <dirent.h> // readdir: what an entry is, without looking at it
 #include <pwd.h>    // getpwuid: the home folder without $HOME
 #include <unistd.h> // getuid
 #endif
@@ -65,7 +67,13 @@ constexpr std::string_view tooManyNotAnswering = "Too many drives aren't answeri
 /// The contents of the folder `path` (absolute), or why they can't be read. A link counts as what it leads to, a broken
 /// one as a file; a name that isn't valid UTF-8 is left out. Ends early, with an error nobody needs, once `stop` is
 /// asked to.
-[[nodiscard]] std::expected<FolderListing, std::string> listFolder(std::string_view path, const std::stop_token& stop);
+///
+/// Elsewhere than on Windows, a folder in it isn't looked at (the folder's own list says what it is): a mount in it
+/// whose server is gone would hold the listing of the folder it is in. A link is (it may lead anywhere), after
+/// `mayAsk` was asked about it: one that leads to a drive that doesn't answer is then that drive's to hold up, not
+/// this folder's, and a link `mayAsk` refuses is listed as a file.
+[[nodiscard]] std::expected<FolderListing, std::string> listFolder(std::string_view path, const std::stop_token& stop,
+                                                                   const MayAsk& mayAsk = {});
 
 /// The order of two names: without their case, the digits by value ("a2" before "a10").
 [[nodiscard]] std::strong_ordering compareNames(std::string_view a, std::string_view b);
@@ -304,20 +312,46 @@ std::optional<Look> whatIsAt(const fs::path& path) {
     return look;
 }
 
-/// The entries of the folder `path`, in the system's order.
-Entries readFolder(const fs::path& path, const std::stop_token& stop) {
+/// The entries of the folder `path`, in the system's order. readdir() rather than std::filesystem's iterator: it says
+/// what an entry is (d_type) without a look at the entry, so a folder in `path` is never looked at: a mount whose
+/// server is gone (a hard NFS mount) would hold the listing of the folder it is in. A file is looked at for its size
+/// (it is on `path`'s drive); a link, or an entry the file system doesn't tell the type of, after `mayAsk` was asked
+/// about it (see listFolder()).
+Entries readFolder(const fs::path& path, const std::stop_token& stop, const MayAsk& mayAsk) {
+    struct Closing {
+        void operator()(DIR* dir) const { ::closedir(dir); }
+    };
+    const std::unique_ptr<DIR, Closing> dir{::opendir(path.c_str())};
+    if (!dir) return std::unexpected{whyNot(std::error_code{errno, std::generic_category()})};
+    const auto asked = [&](const fs::path& about) {
+        return !mayAsk || mayAsk(toText(about).value_or(std::string{}));
+    };
     std::vector<FolderEntry> entries;
-    std::error_code ec;
-    for (auto it = fs::directory_iterator{path, ec}; !ec && it != fs::directory_iterator{}; it.increment(ec)) {
+    for (;;) {
         if (stop.stop_requested()) return entries;
-        std::optional<std::string> name = toText(it->path().filename());
+        errno = 0;
+        const dirent* entry = ::readdir(dir.get());
+        if (!entry) {
+            if (errno != 0) return std::unexpected{whyNot(std::error_code{errno, std::generic_category()})};
+            return entries;
+        }
+        const std::string_view raw{entry->d_name};
+        if (raw == "." || raw == "..") continue;
+        const fs::path at = path / raw;
+        std::optional<std::string> name = toText(at.filename());
         if (!name) continue;
+        Look look;
+        if (entry->d_type == DT_DIR) {
+            look.folder = true;
+        } else if (entry->d_type == DT_REG) {
+            look = whatIsAt(at).value_or(Look{});
+        } else if (asked(at)) {
+            look = whatIsAt(at).value_or(Look{});
+            (void)asked(path); // the listing is this folder's again
+        }
         const bool hidden = name->starts_with('.');
-        const Look look = whatIsAt(it->path()).value_or(Look{});
         entries.push_back({.name = *std::move(name), .folder = look.folder, .hidden = hidden, .size = look.size});
     }
-    if (ec) return std::unexpected{whyNot(ec)};
-    return entries;
 }
 
 fs::path homeFolder() {
@@ -449,11 +483,17 @@ std::strong_ordering compareNames(std::string_view a, std::string_view b) {
     return a <=> b;
 }
 
-std::expected<FolderListing, std::string> listFolder(std::string_view path, const std::stop_token& stop) {
+std::expected<FolderListing, std::string> listFolder(std::string_view path, const std::stop_token& stop,
+                                                     const MayAsk& mayAsk) {
     const std::optional<fs::path> given = toPath(path);
     if (!given || !given->is_absolute()) return std::unexpected{std::string{noFolder}};
     const fs::path folder = normalized(*given);
+#if defined(_WIN32)
+    (void)mayAsk; // FindFirstFileEx gives each entry's attributes and size: none is looked at
     Entries entries = readFolder(folder, stop);
+#else
+    Entries entries = readFolder(folder, stop, mayAsk);
+#endif
     if (!entries) return std::unexpected{std::move(entries).error()};
     if (stop.stop_requested()) return std::unexpected{std::string{"cancelled"}};
 

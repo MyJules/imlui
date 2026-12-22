@@ -418,6 +418,37 @@ TEST(FolderListingTest, ALinkIsWhatItLeadsTo) {
     EXPECT_EQ(listing->parent, nativePath(dir.path())); // the way back is the way there
 }
 
+#if !defined(_WIN32)
+// A listing looks at no folder in it (the folder's own list says what each is): a mount whose server is gone, in the
+// folder listed, would hold the listing. It looks at a link, which may lead anywhere, after it asked: a link it may not
+// look at is listed as a file, and the listing is the folder's own again after each.
+TEST(FolderListingTest, AListingLooksAtNoFolderInItAndAsksBeforeALink) {
+    const test::TempDir dir;
+    dir.write("sub/a.txt", "x");
+    dir.write("file.txt", "12345");
+    if (!dir.linkFolder("link", "sub")) GTEST_SKIP() << "no links can be made here";
+    const std::string folder = nativePath(dir.path());
+    std::vector<std::string> asked;
+    const std::stop_source stop;
+    auto listing = filedialogs::listFolder(folder, stop.get_token(), [&](std::string_view path) {
+        asked.emplace_back(path);
+        return true;
+    });
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(asked, (std::vector<std::string>{folder + "/link", folder}));
+    EXPECT_TRUE(entryOf(*listing, "sub")->folder);
+    EXPECT_TRUE(entryOf(*listing, "link")->folder);
+    EXPECT_EQ(entryOf(*listing, "file.txt")->size, 5u);
+
+    listing = filedialogs::listFolder(folder, stop.get_token(), [](std::string_view) { return false; });
+    ASSERT_TRUE(listing) << listing.error();
+    ASSERT_EQ(listing->entries.size(), 3u);
+    EXPECT_TRUE(entryOf(*listing, "sub")->folder);
+    EXPECT_FALSE(entryOf(*listing, "link")->folder); // not looked at
+    EXPECT_EQ(entryOf(*listing, "file.txt")->size, 5u);
+}
+#endif
+
 TEST(FolderListingTest, WhyAFolderCantBeRead) {
     const test::TempDir dir;
     dir.write("file.txt", "x");
@@ -793,9 +824,21 @@ TEST(PickerDiskCallsTest, TheRootACallHoldsUp) {
     EXPECT_EQ(root(R"(\\?\UNC\server\share\a)"), R"(\\server\share)");
     EXPECT_EQ(root(R"(\\?\D:\a)"), "D:");
 #else
-    EXPECT_EQ(root("/mnt/nfs/a/"), "/mnt/nfs/a");
-    EXPECT_EQ(root("/mnt//nfs/./a"), "/mnt/nfs/a");
-    EXPECT_EQ(root("/"), "/");
+    // The mount a path is on, so that a dead one fails as a whole; on the root file system, the path itself.
+    const std::vector<std::string> mounts{"/", "/mnt/nfs", "/mnt/nfs/inner", "/media/a b", "relative"};
+    const auto among = [&](std::string_view path) { return DiskCalls::rootAmong(path, mounts); };
+    EXPECT_EQ(among("/mnt/nfs/a/"), "/mnt/nfs");
+    EXPECT_EQ(among("/mnt//nfs/./a/b"), "/mnt/nfs");
+    EXPECT_EQ(among("/mnt/nfs"), "/mnt/nfs");
+    EXPECT_EQ(among("/mnt/nfs/inner/x"), "/mnt/nfs/inner");
+    EXPECT_EQ(among("/mnt/nfsx/a"), "/mnt/nfsx/a"); // a name that begins like a mount's
+    EXPECT_EQ(among("/media/a b/c"), "/media/a b");
+    EXPECT_EQ(among("/home/u/x/"), "/home/u/x");
+    EXPECT_EQ(among("/mnt"), "/mnt");
+    EXPECT_EQ(among("/"), "/");
+    EXPECT_EQ(among("relative/x"), "");
+    EXPECT_EQ(DiskCalls::rootAmong("/a/b/", {}), "/a/b");
+    EXPECT_EQ(root("/imlui-no-such-mount/a/"), "/imlui-no-such-mount/a"); // with the system's mounts
 #endif
 }
 

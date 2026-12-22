@@ -9,9 +9,10 @@
 //  - a call that hasn't returned after `timeout` (diskCallTimeout) is stuck: a watchdog thread fails it with
 //    driveNotAnswering, its worker is left in it (detached), and a new worker takes the calls after it;
 //  - while a call is stuck its root is too: the drive ("C:"), the network share ("\\server\share") or, elsewhere than
-//    on Windows, the path itself, all from the text alone (rootOf()). A call on a path under it fails at once, rather
-//    than block one more thread; the work's MayAsk says so for each path it would look at, so a call that looks at
-//    several (where the picker opens) passes over those;
+//    on Windows, the mount the path is on (from /proc/self/mounts, on Linux and Android) and, on the root file system
+//    or where the mounts aren't known, the path itself; all from the text alone (rootOf()). A call on a path under it
+//    fails at once, rather than block one more thread; the work's MayAsk says so for each path it would look at, so a
+//    call that looks at several (where the picker opens, a link in a folder listed) passes over those;
 //  - once `stuckLimit` workers (stuckDiskCallLimit) are left in stuck calls, every call fails at once
 //    (tooManyNotAnswering) and those waiting too, until one comes back. So there are at most stuckLimit + 2 * threads
 //    workers, and the watchdog;
@@ -90,9 +91,15 @@ public:
     [[nodiscard]] std::size_t stuckCount() const;
 
     /// What a stuck call on `path` holds up, from its text alone: on Windows its drive ("C:") or network share
-    /// ("\\server\share", in lower case), elsewhere the path itself without a separator at its end; "" for a path that
-    /// isn't absolute (nothing is held up).
+    /// ("\\server\share", in lower case), elsewhere rootAmong() the system's mount points (Linux and Android: those
+    /// /proc/self/mounts lists, read at most once a second; none elsewhere); "" for a path that isn't absolute (nothing
+    /// is held up).
     [[nodiscard]] static std::string rootOf(std::string_view path);
+    /// Elsewhere than on Windows (there: rootOf()): the longest of `mountPoints` that `path` is or is under, so that
+    /// every path on a mount whose server is gone fails at once after the first; the path itself (normalized, without
+    /// a separator at its end) when that is "/" or none: a call stuck on the root file system holds up its own path
+    /// and what is under it, not the whole system.
+    [[nodiscard]] static std::string rootAmong(std::string_view path, std::span<const std::string> mountPoints);
 
 private:
     /// The current set of threads, made when there is none.
@@ -159,6 +166,46 @@ bool isUnderRoot(std::string_view root, std::string_view stuckRoot) {
     return root.size() == stuckRoot.size() || isPathSeparator(stuckRoot.back()) ||
            isPathSeparator(root[stuckRoot.size()]);
 }
+
+#if !defined(_WIN32)
+/// The mount points of the system, as /proc/self/mounts lists them (Linux, Android; none elsewhere, or when it can't
+/// be read). Reading it asks no mount. Kept for a second: a listing asks about every link in a folder.
+std::vector<std::string> systemMountPoints() {
+    static std::mutex mutex;
+    static std::vector<std::string> points;
+    static std::optional<DiskCallClock::time_point> read;
+    const std::scoped_lock lock{mutex};
+    const DiskCallClock::time_point now = DiskCallClock::now();
+    if (read && now - *read < std::chrono::seconds{1}) return points;
+    read = now;
+    points.clear();
+#if defined(__linux__)
+    std::ifstream mounts{"/proc/self/mounts"};
+    for (std::string line; std::getline(mounts, line);) {
+        // "device mountpoint type options 0 0": a space, tab, newline or backslash in a name is \040, \011, \012, \134.
+        const std::size_t from = line.find(' ');
+        if (from == std::string::npos) continue;
+        const std::size_t to = line.find(' ', from + 1);
+        const std::size_t length = to == std::string::npos ? to : to - from - 1;
+        const std::string_view field = std::string_view{line}.substr(from + 1, length);
+        std::string point;
+        for (std::size_t i = 0; i < field.size(); ++i) {
+            const auto octal = [&](std::size_t at) {
+                return at < field.size() && field[at] >= '0' && field[at] <= '7';
+            };
+            if (field[i] == '\\' && octal(i + 1) && octal(i + 2) && octal(i + 3)) {
+                point += static_cast<char>((field[i + 1] - '0') * 64 + (field[i + 2] - '0') * 8 + (field[i + 3] - '0'));
+                i += 3;
+            } else {
+                point += field[i];
+            }
+        }
+        if (point.starts_with('/')) points.push_back(std::move(point));
+    }
+#endif
+    return points;
+}
+#endif
 
 /// Whether a call on `root` must fail at once. With the shared lock held.
 bool isStuckRoot(const DiskCallsShared& shared, std::string_view root) {
@@ -429,11 +476,23 @@ std::string DiskCalls::rootOf(std::string_view path) {
         return {static_cast<char>(text[0] >= 'a' ? text[0] - 'a' + 'A' : text[0]), ':'};
     return {};
 #else
+    return rootAmong(path, systemMountPoints());
+#endif
+}
+
+std::string DiskCalls::rootAmong(std::string_view path, std::span<const std::string> mountPoints) {
+#if defined(_WIN32)
+    (void)mountPoints;
+    return rootOf(path);
+#else
     if (!path.starts_with('/')) return {};
     std::string text = std::filesystem::path{std::string{path}}.lexically_normal().native();
     while (text.size() > 1 && text.ends_with('/'))
         text.pop_back();
-    return text;
+    std::string_view mount;
+    for (const std::string& point : mountPoints)
+        if (point.size() > 1 && point.size() > mount.size() && isUnderRoot(text, point)) mount = point;
+    return mount.empty() ? text : std::string{mount};
 #endif
 }
 
