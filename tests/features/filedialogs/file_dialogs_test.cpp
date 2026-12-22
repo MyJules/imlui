@@ -3,7 +3,9 @@
 // dialogs, the Lua functions (pickFile(), pickFiles(), pickSaveFile(), pickFolder(), readFile(), writeFile()) and the
 // UI tests' injected dialogs in the headless harness, the picker's side (a dialog that Lua shows, and what it shows of
 // the disk: imlui.features.filedialogs.backends.tui.folders), and reading and writing a file by its path
-// (imlui.features.filedialogs.user_file). No test shows a real dialog: without a window the platform's refuses.
+// (imlui.features.filedialogs.user_file), and the threads the picker asks the disk on, where a call may never return
+// (imlui.features.filedialogs.backends.tui.disk_calls). No test shows a real dialog: without a window the platform's
+// refuses.
 #include <gtest/gtest.h>
 
 import std;
@@ -12,8 +14,11 @@ import imlui.features.filedialogs.dialogs;
 import imlui.features.linked;
 import imlui.lua.errors;
 import imlui.features.filedialogs.backends.gui;
+import imlui.features.filedialogs.backends.tui;
+import imlui.features.filedialogs.backends.tui.disk_calls;
 import imlui.features.filedialogs.backends.tui.folders;
 import imlui.features.filedialogs.user_file;
+import imlui.runtime.background;
 import imlui.runtime.main_thread;
 import imlui.types.future;
 import imlui.test.file_lock;
@@ -68,7 +73,7 @@ protected:
     }
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), "") << code; }
     void check(std::string_view condition) {
-        EXPECT_EQ(m_h.run(std::format("assert({0}, [[failed: {0}]])", condition)), "") << condition;
+        EXPECT_EQ(m_h.run(std::format("assert({0}, [==[failed: {0}]==])", condition)), "") << condition;
     }
     /// The error `code` raises.
     std::string raised(std::string_view code) { return m_h.run(code); }
@@ -663,6 +668,301 @@ TEST_F(FileDialogsTest, ThePickersLuaFunctions) {
     check("f.value == folder");
     run("f = native.startFolder(); f:cancel()");
     check("f.state == 'cancelled'");
+}
+
+namespace {
+
+using namespace std::chrono_literals;
+using filedialogs::DiskCalls;
+
+/// Holds the disk calls that wait on it, as a drive that never answers, until it opens. Shared with the calls: one
+/// left in a stuck call may wake after its test.
+class DiskGate {
+public:
+    void wait() {
+        std::unique_lock lock{m_mutex};
+        ++m_waiting;
+        m_changed.notify_all();
+        m_changed.wait(lock, [&] { return m_open; });
+    }
+    void open() {
+        {
+            const std::scoped_lock lock{m_mutex};
+            m_open = true;
+        }
+        m_changed.notify_all();
+    }
+    /// Whether `count` calls came to it, within a few seconds.
+    [[nodiscard]] bool reached(std::size_t count) {
+        std::unique_lock lock{m_mutex};
+        return m_changed.wait_for(lock, 10s, [&] { return m_waiting >= count; });
+    }
+    /// The calls that came to it so far.
+    [[nodiscard]] std::size_t waiting() {
+        const std::scoped_lock lock{m_mutex};
+        return m_waiting;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::size_t m_waiting = 0;
+    bool m_open = false;
+};
+
+/// Opens the gate when the test ends, however it ends: no thread stays held.
+struct GateOpener {
+    std::shared_ptr<DiskGate> gate;
+    ~GateOpener() { gate->open(); }
+};
+
+/// What became of a disk call: "" while it runs, "done", or why it failed. The first answer counts, as a future's.
+class DiskAnswer {
+public:
+    void set(std::string text) {
+        {
+            const std::scoped_lock lock{m_mutex};
+            if (m_text.empty()) m_text = std::move(text);
+        }
+        m_settled.notify_all();
+    }
+    [[nodiscard]] std::string now() {
+        const std::scoped_lock lock{m_mutex};
+        return m_text;
+    }
+    /// The answer, once there is one (within a few seconds).
+    [[nodiscard]] std::string waited() {
+        std::unique_lock lock{m_mutex};
+        m_settled.wait_for(lock, 10s, [&] { return !m_text.empty(); });
+        return m_text;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_settled;
+    std::string m_text;
+};
+
+/// A call about `path` that waits for `gate` (none: it doesn't) and answers "done".
+std::shared_ptr<DiskAnswer> diskCall(DiskCalls& calls, std::string_view path, std::shared_ptr<DiskGate> gate = {}) {
+    auto answer = std::make_shared<DiskAnswer>();
+    calls.run(
+        path,
+        [answer, gate](const std::stop_token&, const filedialogs::MayAsk&) {
+            if (gate) gate->wait();
+            answer->set("done");
+        },
+        [answer](std::string message) { answer->set(std::move(message)); });
+    return answer;
+}
+
+/// A path on drive `drive`: on Windows its letter; elsewhere, where the root a stuck call holds up is its path, a
+/// folder of its own (`rest` "a/b" is under "a").
+std::string onDrive(char drive, std::string_view rest = "a") {
+#if defined(_WIN32)
+    return std::format("{}:\\{}", drive, rest);
+#else
+    return std::format("/imlui-drive-{}/{}", drive, rest);
+#endif
+}
+
+/// Whether `condition` comes true within a few seconds.
+bool eventually(const std::function<bool()>& condition) {
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+const std::string driveNotAnswering{filedialogs::driveNotAnswering};
+
+} // namespace
+
+TEST(PickerDiskCallsTest, TheRootACallHoldsUp) {
+    const auto root = [](std::string_view path) { return DiskCalls::rootOf(path); };
+    EXPECT_EQ(root(""), "");
+    EXPECT_EQ(root("relative/x"), "");
+#if defined(_WIN32)
+    EXPECT_EQ(root(R"(C:\a\b)"), "C:");
+    EXPECT_EQ(root("c:/a"), "C:");
+    EXPECT_EQ(root("c:"), "C:");
+    EXPECT_EQ(root(R"(\\Server\Share\a\b)"), R"(\\server\share)");
+    EXPECT_EQ(root("//server/share"), R"(\\server\share)");
+    EXPECT_EQ(root(R"(\\?\UNC\server\share\a)"), R"(\\server\share)");
+    EXPECT_EQ(root(R"(\\?\D:\a)"), "D:");
+#else
+    EXPECT_EQ(root("/mnt/nfs/a/"), "/mnt/nfs/a");
+    EXPECT_EQ(root("/mnt//nfs/./a"), "/mnt/nfs/a");
+    EXPECT_EQ(root("/"), "/");
+#endif
+}
+
+// A call that hasn't come back may only be slow: until its timeout it holds its worker and nothing else.
+TEST(PickerDiskCallsTest, ACallThatHangsHoldsUpNoOtherDrive) {
+    DiskCalls calls{DiskCalls::Options{.threads = 2, .timeout = 60s, .stuckLimit = 4}};
+    const auto gate = std::make_shared<DiskGate>();
+    const GateOpener opener{gate};
+    const auto hanging = diskCall(calls, onDrive('Q'), gate);
+    ASSERT_TRUE(gate->reached(1));
+    EXPECT_EQ(diskCall(calls, onDrive('R'))->waited(), "done");
+    EXPECT_EQ(diskCall(calls, onDrive('Q', "a/b"))->waited(), "done"); // its drive too: it isn't stuck yet
+    EXPECT_EQ(hanging->now(), "");
+    EXPECT_EQ(calls.stuckCount(), 0u);
+    gate->open();
+    EXPECT_EQ(hanging->waited(), "done");
+}
+
+TEST(PickerDiskCallsTest, AStuckCallFailsAndItsDriveFailsAtOnceUntilItReturns) {
+    DiskCalls calls{DiskCalls::Options{.threads = 2, .timeout = 100ms, .stuckLimit = 4}};
+    const auto gate = std::make_shared<DiskGate>();
+    const GateOpener opener{gate};
+    const auto stuck = diskCall(calls, onDrive('Q'), gate);
+    EXPECT_EQ(stuck->waited(), driveNotAnswering); // after the timeout, from the watchdog
+    EXPECT_EQ(calls.stuckCount(), 1u);
+
+    // Under its drive a call fails at once, here, and takes no thread.
+    EXPECT_EQ(diskCall(calls, onDrive('Q', "a/b"), gate)->now(), driveNotAnswering);
+    EXPECT_EQ(gate->waiting(), 1u);
+    // Other drives answer, on the workers left and the one that took the stuck one's place.
+    EXPECT_EQ(diskCall(calls, onDrive('R'))->waited(), "done");
+    EXPECT_EQ(diskCall(calls, onDrive('R'))->waited(), "done");
+    // A call that looks at several paths (where the picker opens) is told which it mustn't ask.
+    const auto asked = std::make_shared<DiskAnswer>();
+    calls.run(
+        {},
+        [asked](const std::stop_token&, const filedialogs::MayAsk& mayAsk) {
+            const bool stuckOne = mayAsk(onDrive('Q', "a/c"));
+            const bool other = mayAsk(onDrive('R'));
+            asked->set(std::format("{} {}", stuckOne, other));
+        },
+        [asked](std::string message) { asked->set(std::move(message)); });
+    EXPECT_EQ(asked->waited(), "false true");
+
+    // Once it comes back its drive is free again; what it answered late counts for nothing.
+    gate->open();
+    EXPECT_TRUE(eventually([&] { return calls.stuckCount() == 0; }));
+    EXPECT_EQ(diskCall(calls, onDrive('Q', "a/b"))->waited(), "done");
+    EXPECT_EQ(stuck->now(), driveNotAnswering);
+}
+
+TEST(PickerDiskCallsTest, PastTheLimitOfStuckCallsEveryCallFailsAtOnce) {
+    DiskCalls calls{DiskCalls::Options{.threads = 2, .timeout = 50ms, .stuckLimit = 3}};
+    const auto gate = std::make_shared<DiskGate>();
+    const GateOpener opener{gate};
+    for (const char drive : {'Q', 'R', 'S'})
+        EXPECT_EQ(diskCall(calls, onDrive(drive), gate)->waited(), driveNotAnswering) << drive;
+    EXPECT_EQ(calls.stuckCount(), 3u);
+    // A drive that would answer too: no thread is started for it.
+    EXPECT_EQ(diskCall(calls, onDrive('T'), gate)->now(), std::string{filedialogs::tooManyNotAnswering});
+    EXPECT_EQ(gate->waiting(), 3u);
+    gate->open();
+    EXPECT_TRUE(eventually([&] { return calls.stuckCount() == 0; }));
+    EXPECT_EQ(diskCall(calls, onDrive('T'))->waited(), "done");
+}
+
+// As shutdownBackground(): a call that doesn't end in time is left to end when it can, with the state it uses.
+TEST(PickerDiskCallsTest, AShutdownWaitsForAHangingCallNoLongerThanItSays) {
+    auto calls = std::make_unique<DiskCalls>(DiskCalls::Options{.threads = 2, .timeout = 60s, .stuckLimit = 4});
+    const auto gate = std::make_shared<DiskGate>();
+    const GateOpener opener{gate};
+    const auto hanging = diskCall(*calls, onDrive('Q'), gate);
+    ASSERT_TRUE(gate->reached(1));
+    const auto began = std::chrono::steady_clock::now();
+    calls->shutdown(began + 200ms);
+    const auto took = std::chrono::steady_clock::now() - began;
+    EXPECT_GE(took, 150ms);
+    EXPECT_LT(took, backgroundShutdownWait);
+    EXPECT_EQ(diskCall(*calls, onDrive('R'))->waited(), "done"); // calls after it start new threads
+    calls.reset();                                               // those end at once: the hanging one isn't theirs
+    gate->open();
+    EXPECT_EQ(hanging->waited(), "done");
+}
+
+namespace {
+
+/// Puts the picker's disk calls back as they were when the test ends: the gate open, no hook, the usual options.
+struct PickerDiskReset {
+    std::shared_ptr<DiskGate> gate;
+    ~PickerDiskReset() {
+        gate->open();
+        filedialogs::backends::tui::setDiskCallHook({});
+        filedialogs::backends::tui::pickerDiskCalls().restart({});
+    }
+};
+
+} // namespace
+
+// The picker's calls on drives that never answer take none of the background runner's workers, which the whole app
+// shares: as many as it has, each on a drive of its own, and a runAsync still runs.
+TEST_F(FileDialogsTest, ThePickersDiskCallsTakeNoneOfTheRunnersWorkers) {
+    using filedialogs::backends::tui::pickerDiskCalls;
+    setBackend(std::nullopt);
+    const std::size_t count = backgroundThreadLimit() + 1;
+    pickerDiskCalls().restart({.threads = 2, .timeout = 100ms, .stuckLimit = count + 1});
+    auto gate = std::make_shared<DiskGate>();
+    const PickerDiskReset restore{gate};
+    filedialogs::backends::tui::setDiskCallHook([gate](std::string_view) { gate->wait(); });
+    // Paths that fail at once once the gate opens: not UTF-8, so no drive is asked.
+#if defined(_WIN32)
+    const auto luaPath = [](char drive) { return std::format(R"("{}:\\\255")", drive); };
+    const auto luaPathUnder = [](char drive) { return std::format(R"("{}:\\x\\\255")", drive); };
+#else
+    const auto luaPath = [](char drive) { return std::format(R"("/imlui-drive-{}/\255")", drive); };
+    const auto luaPathUnder = [](char drive) { return std::format(R"("/imlui-drive-{}/\255/x")", drive); };
+#endif
+    run("f = {}");
+    for (std::size_t i = 0; i < count; ++i)
+        run(std::format("f[{0}] = native.listFolder({1}); f[{0}]:catch(function() end)", i + 1,
+                        luaPath(static_cast<char>('A' + i))));
+    ASSERT_TRUE(gate->reached(2)); // the picker's two workers are held
+
+    const auto ran = std::make_shared<std::atomic<bool>>(false);
+    runInBackground([ran](std::stop_token) { *ran = true; });
+    EXPECT_TRUE(eventually([&] { return ran->load(); }));
+
+    // Each fails after its timeout, two at a time, and a worker each is left in them.
+    const auto settled = [&](std::string_view futures) {
+        const std::string all = std::format("for _, x in ipairs({}) do assert(x.state ~= 'pending') end", futures);
+        return eventually([&] {
+            runPosted();
+            return m_h.run(all).empty();
+        });
+    };
+    EXPECT_TRUE(settled("f"));
+    for (std::size_t i = 0; i < count; ++i)
+        check(std::format("f[{}].state == 'failed' and tostring(f[{}].error):find([[{}]], 1, true)", i + 1, i + 1,
+                          driveNotAnswering));
+    EXPECT_EQ(pickerDiskCalls().stuckCount(), count);
+    EXPECT_EQ(gate->waiting(), count);
+    // Under a drive that isn't answering, a call fails at once.
+    run(std::format("g = native.listFolder({}); g:catch(function() end)", luaPathUnder('A')));
+    EXPECT_TRUE(settled("{ g }"));
+    check(std::format("tostring(g.error):find([[{}]], 1, true)", driveNotAnswering));
+    EXPECT_EQ(gate->waiting(), count);
+
+    // Once they come back, their drives are asked again.
+    gate->open();
+    EXPECT_TRUE(eventually([&] { return pickerDiskCalls().stuckCount() == 0; }));
+    run(std::format("g = native.listFolder({}); g:catch(function() end)", luaPathUnder('A')));
+    EXPECT_TRUE(settled("{ g }"));
+    check("g.state == 'failed' and tostring(g.error):find('There is no such folder', 1, true)");
+
+    // The runner's shutdown ends the picker's threads too, waiting for a call no longer than for its own.
+    pickerDiskCalls().restart({.threads = 2, .timeout = 60s, .stuckLimit = 4});
+    auto held = std::make_shared<DiskGate>();
+    const GateOpener opener{held};
+    filedialogs::backends::tui::setDiskCallHook([held](std::string_view) { held->wait(); });
+    run(std::format("h = native.listFolder({}); h:catch(function() end)", luaPath('B')));
+    ASSERT_TRUE(held->reached(1));
+    const auto began = std::chrono::steady_clock::now();
+    shutdownBackground(200ms);
+    const auto took = std::chrono::steady_clock::now() - began;
+    EXPECT_GE(took, 150ms);
+    EXPECT_LT(took, backgroundShutdownWait);
+    held->open(); // it then fails, to nobody's harm: what it uses is its own
+    EXPECT_TRUE(settled("{ h }"));
 }
 
 TEST(FileDialogLocationTest, FolderAndName) {

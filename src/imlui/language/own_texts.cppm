@@ -24,7 +24,7 @@ inline constexpr std::array<std::string_view, 10> pickerTexts{"OK",          "Ca
                                                               "Minute",      "Second"};
 /// The file picker a terminal shows (the filedialogs feature's picker.lua), and why a folder or a name doesn't do (its
 /// folders.cppm).
-inline constexpr std::array<std::string_view, 33> filePickerTexts{
+inline constexpr std::array<std::string_view, 35> filePickerTexts{
     "Open a file",
     "Open files",
     "Save as",
@@ -52,6 +52,8 @@ inline constexpr std::array<std::string_view, 33> filePickerTexts{
     "This is not a folder",
     "The drive is empty or not ready",
     "The network folder can't be reached",
+    "The drive isn't answering",
+    "Too many drives aren't answering",
     "Type a name or a path",
     "There is no home folder",
     "This is not a path",

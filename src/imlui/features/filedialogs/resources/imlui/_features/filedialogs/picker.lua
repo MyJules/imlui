@@ -13,7 +13,9 @@
 -- (native.parentFolder). While a folder or where it opens is on its way the list says "Reading...", while a typed path
 -- is looked at the button waits (and a second Enter does nothing), and all the while the picker takes keys: Escape,
 -- another folder, another path. An answer the user went on from (another folder, an edited path or name, the picker
--- closed) is dropped.
+-- closed) is dropped. A drive that doesn't answer at all (a call stuck in the OS) fails after a few seconds, and at once
+-- from then on, with "The drive isn't answering" (C++: imlui.features.filedialogs.backends.tui.disk_calls): shown where
+-- the listing's or the typed path's message is, or, for where it opens, over the places it then shows.
 --
 -- It returns open(request), which returns the picker: { number, update(), close() }.
 local ui, dsl = ...
@@ -95,6 +97,7 @@ local function open(request)
     local sizes                -- layout()'s
 
     local list, pathField, nameField, cancelReplace
+    local showPlaces
 
     local function answer(value)
         if not s.open then return end
@@ -187,7 +190,8 @@ local function open(request)
     end
 
     -- Where it opens, looked for in the background (the last folder may be on a drive that is gone): a listing with no
-    -- path until then. A path typed meanwhile stays in its field.
+    -- path until then. A path typed meanwhile stays in its field. When it never comes (its drive isn't answering): the
+    -- places, with why.
     local function loadStart()
         local listing = { since = native.time(), future = native.startFolder(request.folder) }
         pending = listing
@@ -195,6 +199,13 @@ local function open(request)
             if pending ~= listing then return end
             pending = nil
             load(path, nil, s.path ~= "")
+        end, function(message)
+            if pending ~= listing then return end
+            pending = nil
+            local typed = s.path
+            showPlaces()
+            if typed ~= "" then s.path = typed end
+            s.pathError = tr(tostring(message))
         end)
         native.requestFrame(READING_AFTER)
         changed()
@@ -233,7 +244,7 @@ local function open(request)
     end
 
     -- The drives and the home folder: what is above a root.
-    local function showPlaces(select)
+    function showPlaces(select)
         stopListing()
         local entries, at = {}, nil
         for i, place in ipairs(native.folderPlaces()) do

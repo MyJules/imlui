@@ -2,7 +2,9 @@
 // contents, the places to start from, and what a typed path means. Paths are absolute, in UTF-8, with the system's
 // separators, and only a root's ends in one. Any thread. What reads a folder or follows a path (listFolder(),
 // startFolder(), resolvePath()) may take long, tens of seconds for a network share that is gone and forever for a hard
-// NFS mount, so the picker calls them on the background runner only; folderPlaces() and parentFolder() ask no drive.
+// NFS mount, so the picker calls them on threads of their own only (imlui.features.filedialogs.backends.tui.disk_calls);
+// folderPlaces() and parentFolder() ask no drive. startFolder() and resolvePath() take a MayAsk, asked before each path
+// they would look at: a drive whose call never returned isn't asked again.
 //
 // The messages are for the user: the picker shows them as they are.
 module;
@@ -50,6 +52,16 @@ struct ResolvedPath {
     Kind kind = Kind::Nothing; ///< Nothing: nothing is there, or it can't be looked at
 };
 
+/// Asked with a path (absolute, normalized) before it is looked at: false when it mustn't be, as its drive isn't
+/// answering. An empty one: every path may be.
+using MayAsk = std::function<bool(std::string_view path)>;
+
+/// Why a call failed whose drive doesn't answer: one that ran too long, or one on a drive that a call of before still
+/// hasn't come back from.
+constexpr std::string_view driveNotAnswering = "The drive isn't answering";
+/// Why a call failed at once: so many calls haven't come back that no more are started.
+constexpr std::string_view tooManyNotAnswering = "Too many drives aren't answering";
+
 /// The contents of the folder `path` (absolute), or why they can't be read. A link counts as what it leads to, a broken
 /// one as a file; a name that isn't valid UTF-8 is left out. Ends early, with an error nobody needs, once `stop` is
 /// asked to.
@@ -67,13 +79,14 @@ struct ResolvedPath {
 [[nodiscard]] std::optional<std::string> parentFolder(std::string_view path);
 
 /// The first of these that is a folder: `wanted` (relative to the working directory; "" for none), `last`, the working
-/// directory, the home folder; else a root.
-[[nodiscard]] std::string startFolder(std::string_view wanted, std::string_view last);
+/// directory, the home folder; else a root. One that `mayAsk` refuses is passed over.
+[[nodiscard]] std::string startFolder(std::string_view wanted, std::string_view last, const MayAsk& mayAsk = {});
 
 /// What `typed` means in the folder `folder` (absolute): an absolute or relative path, `~` or `~/x`, the quotes around
 /// it dropped, `..` resolved; or why it can't be a path. A name that is in the folder just as it is typed (" a", `~`,
-/// one in quotes) means itself.
-[[nodiscard]] std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, std::string_view typed);
+/// one in quotes) means itself. A path that `mayAsk` refuses fails with driveNotAnswering.
+[[nodiscard]] std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, std::string_view typed,
+                                                                   const MayAsk& mayAsk = {});
 
 } // namespace imlui::filedialogs
 
@@ -412,10 +425,15 @@ ResolvedPath resolved(const fs::path& path) {
                                    : Kind::File};
 }
 
-/// `folder` made absolute, when it is a folder with a path in UTF-8.
+/// Whether `path` (normalized) may be looked at: `mayAsk`'s answer, yes without one.
+bool mayLookAt(const fs::path& path, const MayAsk& mayAsk) {
+    return !mayAsk || mayAsk(toText(path).value_or(std::string{}));
+}
+
+/// `folder` (normalized), when it is a folder with a path in UTF-8.
 std::optional<std::string> usableFolder(const fs::path& folder) {
     if (folder.empty()) return std::nullopt;
-    ResolvedPath at = resolved(normalized(folder));
+    ResolvedPath at = resolved(folder);
     if (at.kind != ResolvedPath::Kind::Folder || at.path.empty()) return std::nullopt;
     return std::move(at.path);
 }
@@ -494,20 +512,30 @@ std::optional<std::string> parentFolder(std::string_view path) {
     return toText(folder.parent_path());
 }
 
-std::string startFolder(std::string_view wanted, std::string_view last) {
+std::string startFolder(std::string_view wanted, std::string_view last, const MayAsk& mayAsk) {
     if (!wanted.empty()) {
-        if (const std::optional<fs::path> path = toPath(wanted))
-            if (std::optional<std::string> folder = usableFolder(*path)) return *std::move(folder);
-        log::warn("file dialog: '{}' isn't a folder: it opens elsewhere", wanted);
+        const std::optional<fs::path> path = toPath(wanted);
+        const fs::path folder = path && !path->empty() ? normalized(*path) : fs::path{};
+        if (!folder.empty() && !mayLookAt(folder, mayAsk)) {
+            log::warn("file dialog: '{}' is on a drive that isn't answering: it opens elsewhere", wanted);
+        } else {
+            if (std::optional<std::string> usable = usableFolder(folder)) return *std::move(usable);
+            log::warn("file dialog: '{}' isn't a folder: it opens elsewhere", wanted);
+        }
     }
     std::error_code ec;
-    for (const fs::path& path : {toPath(last).value_or(fs::path{}), fs::current_path(ec), homeFolder()})
-        if (std::optional<std::string> folder = usableFolder(path)) return *std::move(folder);
+    for (const fs::path& path : {toPath(last).value_or(fs::path{}), fs::current_path(ec), homeFolder()}) {
+        if (path.empty()) continue;
+        const fs::path folder = normalized(path);
+        if (!mayLookAt(folder, mayAsk)) continue;
+        if (std::optional<std::string> usable = usableFolder(folder)) return *std::move(usable);
+    }
     const std::vector<FolderPlace> places = folderPlaces();
     return places.empty() ? std::string{} : places.back().path;
 }
 
-std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, std::string_view typed) {
+std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, std::string_view typed,
+                                                     const MayAsk& mayAsk) {
     const std::optional<fs::path> base = toPath(folder);
     if (!base || !base->is_absolute()) return std::unexpected{std::string{noFolder}};
     const std::optional<fs::path> name = toPath(typed);
@@ -519,13 +547,14 @@ std::expected<ResolvedPath, std::string> resolvePath(std::string_view folder, st
     // A name from the folder's list, whatever it looks like.
     if (!typed.empty() && typed != "." && typed != ".." && std::ranges::none_of(typed, isSeparator)) {
         const fs::path itself = normalized(*base / *name);
-        if (itself.filename() == *name && problemWith(itself).empty())
+        if (itself.filename() == *name && problemWith(itself).empty() && mayLookAt(itself, mayAsk))
             if (ResolvedPath at = resolved(itself); at.kind != ResolvedPath::Kind::Nothing) return at;
     }
     const std::expected<fs::path, std::string> path = expanded(*base, typed);
     if (!path) return std::unexpected{path.error()};
     const fs::path full = normalized(*path);
     if (std::string problem = problemWith(full); !problem.empty()) return std::unexpected{std::move(problem)};
+    if (!mayLookAt(full, mayAsk)) return std::unexpected{std::string{driveNotAnswering}};
     return resolved(full);
 }
 

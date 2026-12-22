@@ -6,19 +6,22 @@
 //
 // Nothing here asks a drive on the main thread: one that is gone (a network share, a dead NFS mount) would hold the
 // whole UI for the network's timeout, or for ever. What looks at the disk (startFolder, listFolder, resolvePath) runs on
-// the background runner and answers with a future; the picker shows "Reading..." meanwhile and drops an answer it no
-// longer wants (it cancels the future). A call the OS can't end keeps its worker until it returns: at the app's end
-// shutdownBackground() waits a moment for it, then leaves it, and it holds nothing but its own copies of the strings and
-// its promise, whose answer then finds nobody. folderPlaces and parentFolder ask no drive.
+// the picker's own threads (pickerDiskCalls(), imlui.features.filedialogs.backends.tui.disk_calls), never the background
+// runner's, and answers with a future; the picker shows "Reading..." meanwhile and drops an answer it no longer wants
+// (it cancels the future). A call the OS can't end fails after a few seconds ("The drive isn't answering") and its
+// thread is left in it, holding nothing but its own copies of the strings and its promise, whose answer then finds
+// nobody; until it returns, calls on its drive fail at once. folderPlaces and parentFolder ask no drive.
 export module imlui.features.filedialogs.backends.tui;
 
 import std;
 
 import lua;
+import imlui.features.filedialogs.backends.tui.disk_calls;
 import imlui.features.filedialogs.backends.tui.folders;
 import imlui.features.filedialogs.dialogs;
 import imlui.features.filedialogs.lua_functions;
 import imlui.features.linked;
+import imlui.platform.leak_report;
 import imlui.runtime.background;
 import imlui.types.future;
 import imlui.types.lua_convert;
@@ -51,6 +54,14 @@ int parentFolder(lua::State* state);
 
 /// The functions above, by their names in `imlui.native`.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
+
+/// The threads startFolder, listFolder and resolvePath ask the disk on; made at the first call, shut down by every
+/// shutdownBackground(). Never destroyed.
+[[nodiscard]] DiskCalls& pickerDiskCalls();
+
+/// Tests: `hook` runs on the thread of each of startFolder's, listFolder's and resolvePath's calls before it asks the
+/// drive, with the path it is about (the folder wanted, the folder, the path typed); an empty one: none. Thread-safe.
+void setDiskCallHook(std::function<void(std::string_view path)> hook);
 
 /// The part in a program's generated list (linkedBackendParts()). Nothing to switch: gui's part takes the dialogs while
 /// the app is shown in a window.
@@ -120,7 +131,52 @@ std::string_view stringArgument(lua::State* state, int idx, std::string_view fun
     return lua::tostring(state, idx);
 }
 
+/// setDiskCallHook()'s. Never destroyed: a thread left in a stuck call may still look at it as the process exits.
+struct PickerDiskHook {
+    std::mutex mutex;
+    std::function<void(std::string_view)> hook;
+};
+
+PickerDiskHook& pickerDiskHook() {
+    static PickerDiskHook* const instance =
+        platform::newUntilExit<PickerDiskHook>([](PickerDiskHook& h) { h.hook = nullptr; });
+    return *instance;
+}
+
+void runDiskCallHook(std::string_view path) {
+    std::function<void(std::string_view)> hook;
+    {
+        PickerDiskHook& h = pickerDiskHook();
+        const std::scoped_lock lock{h.mutex};
+        hook = h.hook;
+    }
+    if (hook) hook(path);
+}
+
+/// A call's failure: its future's.
+template <class T>
+DiskCalls::Failed rejecting(const Promise<T>& promise) {
+    return [promise](std::string message) { promise.reject(std::move(message)); };
+}
+
 } // namespace
+
+DiskCalls& pickerDiskCalls() {
+    // Never deleted (a thread left in a stuck call holds its own state, not this). Nothing to release before the exit
+    // leak report: shutdownBackground() ended its threads, and without it they are reported as the runner's are.
+    static DiskCalls* const instance = [] {
+        DiskCalls* const made = platform::newUntilExit<DiskCalls>([](DiskCalls&) {});
+        addBackgroundShutdown([made](std::chrono::steady_clock::time_point deadline) { made->shutdown(deadline); });
+        return made;
+    }();
+    return *instance;
+}
+
+void setDiskCallHook(std::function<void(std::string_view path)> hook) {
+    PickerDiskHook& h = pickerDiskHook();
+    const std::scoped_lock lock{h.mutex};
+    h.hook = std::move(hook);
+}
 
 int shownFileDialog(lua::State* state) {
     const std::optional<file_dialogs::Shown> shown = file_dialogs::shownDialog();
@@ -152,11 +208,17 @@ int closeFileDialog(lua::State* state) {
 int startFolder(lua::State* state) {
     std::string wanted{lua::isnoneornil(state, 1) ? std::string_view{} : stringArgument(state, 1, "startFolder")};
     auto [promise, future] = makePromise<std::string>();
-    // The last folder is the service's, read here: the worker has copies of all it uses.
-    runInBackground([promise, wanted = std::move(wanted), last = file_dialogs::lastFolder()](const std::stop_token&) {
-        if (promise.stopToken().stop_requested()) return; // cancelled before it began
-        promise.resolve(filedialogs::startFolder(wanted, last));
-    });
+    // The last folder is the service's, read here: the worker has copies of all it uses. No path to refuse it for: it
+    // looks at several, and passes over those on a drive that isn't answering.
+    pickerDiskCalls().run(
+        {},
+        [promise, wanted = std::move(wanted), last = file_dialogs::lastFolder()](const std::stop_token&,
+                                                                                 const MayAsk& mayAsk) {
+            if (promise.stopToken().stop_requested()) return; // cancelled before it began
+            runDiskCallHook(wanted);
+            promise.resolve(filedialogs::startFolder(wanted, last, mayAsk));
+        },
+        rejecting(promise));
     LuaConvert<Future<std::string>>::push(state, future);
     return 1;
 }
@@ -164,18 +226,24 @@ int startFolder(lua::State* state) {
 int listFolder(lua::State* state) {
     auto [promise, future] = makePromise<FolderListing>();
     std::string path{stringArgument(state, 1, "listFolder")};
-    runInBackground([promise, path = std::move(path)](const std::stop_token& ending) {
-        // Two reasons to stop, the app's end and the script's cancel, and one token for the work.
-        std::stop_source stop;
-        const auto end = [&stop] { stop.request_stop(); };
-        const std::stop_callback ended{ending, end};
-        const std::stop_callback cancelled{promise.stopToken(), end};
-        std::expected<FolderListing, std::string> listing = filedialogs::listFolder(path, stop.get_token());
-        if (listing)
-            promise.resolve(*std::move(listing));
-        else
-            promise.reject(std::move(listing).error());
-    });
+    const std::string about = path;
+    pickerDiskCalls().run(
+        about,
+        [promise, path = std::move(path)](const std::stop_token& ending, const MayAsk&) {
+            if (promise.stopToken().stop_requested()) return; // cancelled before it began
+            runDiskCallHook(path);
+            // Two reasons to stop, the app's end and the script's cancel, and one token for the work.
+            std::stop_source stop;
+            const auto end = [&stop] { stop.request_stop(); };
+            const std::stop_callback ended{ending, end};
+            const std::stop_callback cancelled{promise.stopToken(), end};
+            std::expected<FolderListing, std::string> listing = filedialogs::listFolder(path, stop.get_token());
+            if (listing)
+                promise.resolve(*std::move(listing));
+            else
+                promise.reject(std::move(listing).error());
+        },
+        rejecting(promise));
     LuaConvert<Future<FolderListing>>::push(state, future);
     return 1;
 }
@@ -199,16 +267,21 @@ int resolvePath(lua::State* state) {
     if (!lua::isnoneornil(state, 1)) folder = std::string{stringArgument(state, 1, "resolvePath")};
     std::string typed{stringArgument(state, 2, "resolvePath")};
     auto [promise, future] = makePromise<ResolvedPath>();
-    runInBackground([promise, folder = std::move(folder), typed = std::move(typed),
-                     last = file_dialogs::lastFolder()](const std::stop_token&) {
-        if (promise.stopToken().stop_requested()) return; // cancelled before it began
-        const std::string base = folder ? *folder : filedialogs::startFolder("", last);
-        std::expected<ResolvedPath, std::string> at = filedialogs::resolvePath(base, typed);
-        if (at)
-            promise.resolve(*std::move(at));
-        else
-            promise.reject(std::move(at).error());
-    });
+    // No path to refuse it for: a path typed while the folder's drive isn't answering may lead elsewhere.
+    pickerDiskCalls().run(
+        {},
+        [promise, folder = std::move(folder), typed = std::move(typed),
+         last = file_dialogs::lastFolder()](const std::stop_token&, const MayAsk& mayAsk) {
+            if (promise.stopToken().stop_requested()) return; // cancelled before it began
+            runDiskCallHook(typed);
+            const std::string base = folder ? *folder : filedialogs::startFolder("", last, mayAsk);
+            std::expected<ResolvedPath, std::string> at = filedialogs::resolvePath(base, typed, mayAsk);
+            if (at)
+                promise.resolve(*std::move(at));
+            else
+                promise.reject(std::move(at).error());
+        },
+        rejecting(promise));
     LuaConvert<Future<ResolvedPath>>::push(state, future);
     return 1;
 }

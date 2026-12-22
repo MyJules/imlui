@@ -2033,7 +2033,9 @@ went):
 3. Queued tasks are dropped: destroyed without running.
 4. If every running task returns within 1 s (`backgroundShutdownWait`; `shutdownBackground(wait)` takes another),
    the workers are joined. Otherwise they are detached: each ends after its current task, keeping the pool's state
-   alive itself.
+   alive itself. Threads a subsystem keeps for itself end with these: `addBackgroundShutdown(fn)` makes every
+   shutdown call `fn(deadline)` before it waits (the file picker's disk calls, whose threads may block in the OS for
+   good, do).
 
 So a task should poll its token and return soon after it stops; one that doesn't delays the exit by at most the
 wait. A pool never shut down (no `Engine::run()`, or work queued after it returned) is not joined: the OS ends its

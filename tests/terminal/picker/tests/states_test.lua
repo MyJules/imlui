@@ -155,6 +155,46 @@ test("where it opens never comes: the picker reads, takes keys, and Escape close
     expect(s.answer):eq("cancelled")
 end)
 
+-- What C++ answers for a drive whose calls never come back (imlui.features.filedialogs.backends.tui.disk_calls): after
+-- a few seconds, and at once from then on.
+local NOT_ANSWERING = "The drive isn't answering"
+
+test("a folder whose drive isn't answering says so, and the user goes elsewhere", function(t)
+    local held = holdListings()
+    ask(pickFile, {})
+    firstListing(t, held)
+    t:wait(250)
+    expect({ text = "Reading..." }):visible() -- merely slow, until C++ gives up on it
+    held[1].future:reject(NOT_ANSWERING)
+    steps.says(t, NOT_ANSWERING)
+    expect({ text = "Reading..." }):hidden()
+    t:press("Backspace") -- up, from the path's text: no drive is asked for it
+    t:waitUntil(function() return #held == 2 end)
+    expect(held[2].path):eq(native.parentFolder(held[1].path))
+    held[2].future:reject(NOT_ANSWERING) -- the same drive: at once
+    t:frames(2)
+    local path = { type = "TextField", index = 1 }
+    steps.fill(t, path, files:path("docs")) -- another path
+    t:press("Enter")
+    t:waitUntil(function() return #held == 3 end)
+    held[3].future:resolve({ path = held[3].path, entries = { { name = "letter.txt", folder = false, hidden = false } } })
+    at(t, "letter.txt")
+    t:press("Escape")
+    steps.cancelled(t)
+end)
+
+test("where it opens never comes from a drive that isn't answering: the places, and why", function(t)
+    local starts = hold("startFolder")
+    ask(pickFile, {})
+    t:wait(250)
+    expect({ text = "Reading..." }):visible()
+    starts[1].future:reject(NOT_ANSWERING)
+    steps.says(t, NOT_ANSWERING)
+    expect(row(native.folderPlaces()[1].name)):visible()
+    t:press("Escape")
+    steps.cancelled(t)
+end)
+
 test("up from a folder whose start never comes: the places", function(t)
     hold("startFolder")
     ask(pickFile, {})

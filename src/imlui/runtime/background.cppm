@@ -16,7 +16,9 @@
 //  1. the pool is detached: work queued from then on starts a new pool;
 //  2. every task's stop token is stopped (running tasks see it; their stop callbacks run on the calling thread);
 //  3. queued tasks are dropped: destroyed on the calling thread without running;
-//  4. the workers end: they are joined if every running task returns within `wait`, otherwise they are detached and
+//  4. the shutdowns added with addBackgroundShutdown run, with the deadline the lanes are waited for until: threads a
+//     subsystem keeps for itself (the file picker's disk calls) end with the runner's;
+//  5. the workers end: they are joined if every running task returns within `wait`, otherwise they are detached and
 //     each ends after its current task, holding the pool's state alive itself (nothing it uses is destroyed).
 // So a task should poll its stop token and return soon after it stops. A pool never shut down (no Engine::run(), or
 // work queued after it returned) is never joined: the OS ends its threads at process exit. Its state is never
@@ -64,6 +66,11 @@ void runInBackground(std::function<void(std::stop_token)> work, BackgroundLane l
 /// new pool. Must not be called from a background task.
 void shutdownBackground(std::chrono::milliseconds wait = backgroundShutdownWait);
 
+/// Thread-safe: every shutdownBackground() from now on calls `shutdown(deadline)` too, on its thread, after it stopped
+/// the lanes' tokens; `deadline` is when it stops waiting for the lanes' workers. For threads a subsystem keeps for
+/// itself, to end with the runner's (and be waited for no longer). Kept for the process's life.
+void addBackgroundShutdown(std::function<void(std::chrono::steady_clock::time_point deadline)> shutdown);
+
 /// The most worker threads the pool runs: std::thread::hardware_concurrency() - 1, clamped to [2, 8].
 [[nodiscard]] std::size_t backgroundThreadLimit();
 
@@ -108,12 +115,16 @@ constexpr std::size_t laneCount = 2;
 struct Runner {
     std::mutex mutex;
     std::array<std::shared_ptr<Pool>, laneCount> pools;
+    std::vector<std::function<void(std::chrono::steady_clock::time_point)>> shutdowns; ///< addBackgroundShutdown()
 };
 
 Runner& runner() {
-    // Never deleted. Nothing to release before the exit leak report: a pool shut down is no longer here, and one never
-    // shut down still has its workers (it's reported).
-    static Runner* const instance = platform::newUntilExit<Runner>([](Runner&) {});
+    // Never deleted. Only the shutdowns added to release before the exit leak report: a pool shut down is no longer
+    // here, and one never shut down still has its workers (it's reported).
+    static Runner* const instance = platform::newUntilExit<Runner>([](Runner& r) {
+        r.shutdowns.clear();
+        r.shutdowns.shrink_to_fit();
+    });
     return *instance;
 }
 
@@ -237,12 +248,21 @@ void runInBackground(std::function<void(std::stop_token)> work, BackgroundLane l
     pool->wake.notify_one();
 }
 
+void addBackgroundShutdown(std::function<void(std::chrono::steady_clock::time_point deadline)> shutdown) {
+    if (!shutdown) return;
+    Runner& r = runner();
+    std::scoped_lock lock{r.mutex};
+    r.shutdowns.push_back(std::move(shutdown));
+}
+
 void shutdownBackground(std::chrono::milliseconds wait) {
     std::array<std::shared_ptr<Pool>, laneCount> pools;
+    std::vector<std::function<void(std::chrono::steady_clock::time_point)>> shutdowns;
     {
         Runner& r = runner();
         std::scoped_lock lock{r.mutex};
         pools.swap(r.pools);
+        shutdowns = r.shutdowns; // called without the lock: one may queue work
     }
     std::deque<Task> dropped;
     std::vector<std::thread> threads;
@@ -262,8 +282,10 @@ void shutdownBackground(std::chrono::milliseconds wait) {
         pool->stop.request_stop(); // outside the pool's lock: the tasks' stop callbacks run here
     }
     dropped.clear(); // likewise: a capture's destructor may queue work (into a new pool)
-    // One deadline for both lanes.
+    // One deadline for both lanes, and for the shutdowns added.
     const auto deadline = std::chrono::steady_clock::now() + wait;
+    for (const auto& shutdown : shutdowns)
+        shutdown(deadline);
     bool ended = true;
     for (const auto& pool : pools) {
         if (!pool) continue;

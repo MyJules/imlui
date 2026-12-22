@@ -8,10 +8,11 @@ imlui_feature(filedialogs DESCRIPTION "pickFile, pickSaveFile, pickFolder (the f
 # and a window: one for the terminal alone has no SDL. On Android, where an app always has a window, the files too are
 # read through SDL (user_file.cppm).
 imlui_feature_backend(filedialogs gui LINKS ext::sdl3)
-# imlui's own picker (backends/tui.cppm; tui/folders.cppm: what it shows of the disk), only in a program with a terminal
-# too: where there is the tui backend (src/imlui/features/tui/CMakeLists.txt).
+# imlui's own picker (backends/tui.cppm; tui/folders.cppm: what it shows of the disk; tui/disk_calls.cppm: the threads
+# it asks the disk on), only in a program with a terminal too: where there is the tui backend
+# (src/imlui/features/tui/CMakeLists.txt).
 if(NOT (ANDROID OR EMSCRIPTEN OR IOS))
-    imlui_feature_backend(filedialogs tui MODULES backends/tui/folders.cppm)
+    imlui_feature_backend(filedialogs tui MODULES backends/tui/folders.cppm backends/tui/disk_calls.cppm)
 endif()
 if(ANDROID)
     target_link_libraries(imlui_feature_filedialogs_core PRIVATE ext::sdl3)
