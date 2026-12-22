@@ -35,24 +35,26 @@ with each feature alone, in a ship build of each, December 2026: what is shipped
 Linux; the APK on Android; on the web the `.wasm` and `.js`, raw and as a browser downloads them, brotli). Code costs
 less on the web than elsewhere (`wasm-opt`, and brotli on top); data costs the same everywhere: `twemoji` is a
 compressed font, 634.5 KB of its 637 KB on Windows, and doesn't compress further. How the programs are made on each
-platform and what is in them: [Binary size](architecture.md#binary-size).
+platform and what is in them: [Binary size](architecture.md#binary-size). The core and `colorpicker`, and all of them
+on Linux, Android and the web, are measured again with imlui's own text editor (its Lua API included) and color
+picker; Windows' "all of them" is from before.
 
 | Feature | Windows | Linux | Android (arm64-v8a APK) | Web (`.wasm` + `.js`) | Web, brotli |
 |---|---|---|---|---|---|
-| (the core) | 6.47 MB | 6.59 MB | 6.04 MB | 4.77 MB | 1.85 MB |
+| (the core) | 6.57 MB | 6.70 MB | 6.13 MB | 4.85 MB | 1.87 MB |
 | `notifications` | 174 KB | 96 KB | 76 KB | 44 KB | 11 KB |
 | `charts` | 58 KB | 56 KB | 48 KB | 39 KB | 8 KB |
 | `audio` | 465 KB | 497 KB | 448 KB | 341 KB | 99 KB |
 | `filedialogs` | 102 KB | 92 KB | 80 KB | 62 KB | 21 KB |
 | `markdown` | 12 KB | 12 KB | 8 KB | 10 KB | 3 KB |
 | `calendar` | 284 KB | 212 KB | 196 KB | 167 KB | 40 KB |
-| `colorpicker` | 43 KB | 100 KB | 84 KB | 69 KB | 20 KB |
+| `colorpicker` | 43 KB | 44 KB | 36 KB | 31 KB | 10 KB |
 | `table` | 97 KB | 84 KB | 84 KB | 68 KB | 19 KB |
 | `docking` | 203 KB | 164 KB | 148 KB | 133 KB | 30 KB |
 | `keyhints` | 78 KB | 64 KB | 60 KB | 53 KB | 14 KB |
 | `twemoji` | 638 KB | 640 KB | 636 KB | 638 KB | 630 KB |
 | `textshaping` | 428 KB | 449 KB | 420 KB | 400 KB | 108 KB |
-| all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.39 MB (+1.95 MB) | +2.21 MB (+1.80 MB) | +1.95 MB (+1.56 MB) | +0.98 MB (+0.87 MB) |
+| all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.34 MB (+1.90 MB) | +2.17 MB (+1.76 MB) | +1.91 MB (+1.52 MB) | +0.96 MB (+0.85 MB) |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
 
@@ -265,7 +267,8 @@ TimePicker { label = "Leaving at", time = bind(trip, "at"), minuteStep = 15 }
 
 A swatch with the hex value; clicking it opens a picker with a saturation/value square, a hue bar, a hex field and,
 with `alpha = true`, an alpha bar. The picker is imlui's own: it no longer brings ImGui's color editor and text input
-with it (43 KB on Windows, 96 KB before; the other platforms' figures in the table above are from before).
+with it (43 KB on Windows, 96 KB before; Linux 44 KB, 100 before; an Android APK 36 KB, 84 before; the web 31 KB,
+69 before).
 
 ```lua
 local s = state { accent = "#006A6A" }

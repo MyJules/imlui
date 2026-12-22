@@ -11,8 +11,8 @@ imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
-                  CORE 6353537 ALL 8675971
-                  FEATURES notifications 81920 charts 53248 audio 462849 filedialogs 81921 markdown 12291 calendar 200707 colorpicker 86019 table 86019 docking 155648 keyhints 61443 twemoji 651267 textshaping 430083)
+                  CORE 6431361 ALL 8675971
+                  FEATURES notifications 81920 charts 53248 audio 462849 filedialogs 81921 markdown 12291 calendar 200707 colorpicker 36867 table 86019 docking 155648 keyhints 61443 twemoji 651267 textshaping 430083)
 
 # Android x86_64 (the emulator), android-x86_64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
@@ -21,12 +21,12 @@ imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
-                  CORE 5019920 ALL 7064546
-                  FEATURES notifications 44583 charts 41338 audio 349517 filedialogs 63862 markdown 10724 calendar 170683 colorpicker 70308 table 69940 docking 139650 keyhints 54258 twemoji 653197 textshaping 409376)
+                  CORE 5083181 ALL 7064546
+                  FEATURES notifications 44583 charts 41338 audio 349517 filedialogs 63862 markdown 10724 calendar 170683 colorpicker 31936 table 69940 docking 139650 keyhints 54258 twemoji 653197 textshaping 409376)
 
 # Linux, clang-linux-ship (stripped, libc++ linked in), GNU ld 2.46, SDL with X11 only: WSL2 (Ubuntu 26.04) with the X11
 # dev files unpacked by hand (docs/development.md, "Building on Linux"), December 2026. CI's runner builds SDL with X11,
 # Wayland and KMSDRM: another toolchain, with no entry yet.
 imlui_size_budget(TOOLCHAIN "Linux Clang 22.1.7 static libc++ SDL X11"
-                  CORE 6938992 ALL 9443808
-                  FEATURES notifications 94224 charts 57408 audio 508640 filedialogs 90160 markdown 12288 calendar 213056 colorpicker 98336 table 90112 docking 176160 keyhints 65536 twemoji 651264 textshaping 459968)
+                  CORE 7020896 ALL 9443808
+                  FEATURES notifications 94224 charts 57408 audio 508640 filedialogs 90160 markdown 12288 calendar 213056 colorpicker 45072 table 90112 docking 176160 keyhints 65536 twemoji 651264 textshaping 459968)

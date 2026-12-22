@@ -3812,11 +3812,12 @@ web, and fails when the core or a feature is heavier than `tests/size/budget.cma
 
 `clang-ship`, the executable (lld-link, the MSVC runtime and standard library as DLLs, no debug information). The
 core, `colorpicker` and all twelve measured again with imlui's own text editor and color picker (the core grew by
-about 55 KB; `colorpicker` no longer links ImGui's color editor and `InputText`).
+about 55 KB; `colorpicker` no longer links ImGui's color editor and `InputText`), and the core again with the text
+fields' Lua API (+44 KB).
 
 | Probe | Executable |
 |---|---|
-| core (no feature) | 6.53 MB |
+| core (no feature) | 6.57 MB |
 | `notifications` | +174 KB |
 | `charts` | +58 KB |
 | `audio` | +465 KB |
@@ -3835,34 +3836,36 @@ about 55 KB; `colorpicker` no longer links ImGui's color editor and `InputText`)
 
 `clang-linux-ship`, the executable: stripped (`-s`), libc++ and libc++abi linked in statically (the program needs
 glibc and the system's libraries only), GNU ld, SDL with X11 alone (WSL2 with the X11 dev files). gzip as it would
-travel in an archive.
+travel in an archive. The core, `colorpicker` and all twelve measured again with imlui's own text editor (its Lua API
+included) and color picker.
 
 | Probe | Executable | gzip -9 |
 |---|---|---|
-| core (no feature) | 6.59 MB | 3.26 MB |
+| core (no feature) | 6.70 MB | 3.31 MB |
 | `notifications` | +96 KB | +42 KB |
 | `charts` | +56 KB | +22 KB |
 | `audio` | +497 KB | +236 KB |
 | `filedialogs` | +92 KB | +43 KB |
 | `markdown` | +12 KB | +5 KB |
 | `calendar` | +212 KB | +92 KB |
-| `colorpicker` | +100 KB | +46 KB |
+| `colorpicker` | +44 KB | +18 KB |
 | `table` | +84 KB | +41 KB |
 | `docking` | +164 KB | +66 KB |
 | `keyhints` | +64 KB | +29 KB |
 | `twemoji` | +640 KB | +633 KB |
 | `textshaping` | +449 KB | +202 KB |
-| all twelve | 9.01 MB | 4.69 MB |
+| all twelve | 9.03 MB | 4.70 MB |
 
 What the core holds (its link map, relinked with lld): imlui's core 2.52 MB, Dear ImGui 649 KB, SDL 625 KB (X11
 and the dummy and offscreen drivers, Vulkan and the GPU API), Material's fonts and icons 656 KB (the embedded data),
 libc++ 405 KB and libc++abi 148 KB, Lua 347 KB, zstd 122 KB (its x86-64 decoders twice, with and without BMI2), and
 the unwind tables and other linker sections. Unstripped, the executable is 8.48 MB: the symbol table.
 
-The linker matters: on the core (stripped) GNU ld gives 6.59 MB, lld 6.56 MB, lld with `--icf=safe` 6.42 MB (-179 KB;
-with every feature -207 KB), lld with full `--icf=all` 6.38 MB. `cmake/ImluiSections.cmake` adds `--icf=safe` to a
-program that links with lld (`CMAKE_LINKER_TYPE=LLD`, or a clang whose default linker is lld). The preset keeps GNU
-ld: the LLVM release archive's `ld.lld` needs `libxml2.so.2`, which a newer distribution (Ubuntu 26.04) no longer has.
+The linker matters: on the core (stripped, before the text editor) GNU ld gives 6.59 MB, lld 6.56 MB, lld with
+`--icf=safe` 6.42 MB (-179 KB; with every feature -207 KB), lld with full `--icf=all` 6.38 MB.
+`cmake/ImluiSections.cmake` adds `--icf=safe` to a program that links with lld (`CMAKE_LINKER_TYPE=LLD`, or a clang
+whose default linker is lld). The preset keeps GNU ld: the LLVM release archive's `ld.lld` needs `libxml2.so.2`,
+which a newer distribution (Ubuntu 26.04) no longer has.
 
 #### Android
 
@@ -3870,24 +3873,25 @@ ld: the LLVM release archive's `ld.lld` needs `libxml2.so.2`, which a newer dist
 APK: `llvm-strip --strip-unneeded`), its gzip (about what a store download carries, as an APK's library is stored
 uncompressed so that it can be mapped in place) and the APK, signed with the debug key. The APK is the library plus
 about 120 KB: `classes.dex` (SDL's Java and imlui's, 103 KB; the notifications feature adds 3 KB), the manifest, the
-icon and the signature.
+icon and the signature. On arm64-v8a the core, `colorpicker` and all twelve measured again with imlui's own text
+editor (its Lua API included) and color picker; the x86_64 columns are from before.
 
 | Probe | arm64-v8a `libmain.so` | gzip -9 | APK | x86_64 `libmain.so` | APK |
 |---|---|---|---|---|---|
-| core (no feature) | 5.92 MB | 3.04 MB | 6.04 MB | 6.18 MB | 6.30 MB |
+| core (no feature) | 6.01 MB | 3.08 MB | 6.13 MB | 6.18 MB | 6.30 MB |
 | `notifications` | +62 KB | +26 KB | +76 KB | +64 KB | +80 KB |
 | `charts` | +50 KB | +22 KB | +48 KB | +51 KB | +52 KB |
 | `audio` | +449 KB | +229 KB | +448 KB | +501 KB | +500 KB |
 | `filedialogs` | +80 KB | +38 KB | +80 KB | +83 KB | +84 KB |
 | `markdown` | +11 KB | +6 KB | +8 KB | +13 KB | +12 KB |
 | `calendar` | +195 KB | +89 KB | +196 KB | +212 KB | +212 KB |
-| `colorpicker` | +85 KB | +42 KB | +84 KB | +96 KB | +96 KB |
+| `colorpicker` | +39 KB | +19 KB | +36 KB | +96 KB | +96 KB |
 | `table` | +83 KB | +41 KB | +84 KB | +87 KB | +88 KB |
 | `docking` | +147 KB | +64 KB | +148 KB | +159 KB | +160 KB |
 | `keyhints` | +59 KB | +29 KB | +60 KB | +64 KB | +64 KB |
 | `twemoji` | +637 KB | +634 KB | +636 KB | +637 KB | +636 KB |
 | `textshaping` | +418 KB | +190 KB | +420 KB | +434 KB | +432 KB |
-| all twelve | 8.14 MB | 4.42 MB | 8.27 MB | 8.52 MB | 8.65 MB |
+| all twelve | 8.17 MB | 4.43 MB | 8.30 MB | 8.52 MB | 8.65 MB |
 
 What the core holds (arm64-v8a, the library's link map; each library's share counts its unwind entries): imlui's core
 2.41 MB, Dear ImGui 603 KB, libc++ 569 KB (static, with libc++abi; 122 KB of it the tables and code `std::format` and
@@ -3918,24 +3922,25 @@ What a ship build has there, and why:
 
 `web-size`: `index.wasm` and `index.js` (the page and the icon are the same for every probe), raw and as a
 browser downloads them, gzip -9 and brotli -11 (a server compresses them so; resources travel inside the `.wasm`,
-embedded as everywhere else, so there is no `.data` file to fetch).
+embedded as everywhere else, so there is no `.data` file to fetch). The core, `colorpicker` and all twelve measured
+again with imlui's own text editor (its Lua API included) and color picker.
 
 | Probe | `.wasm` | `.js` | Together | gzip | brotli |
 |---|---|---|---|---|---|
-| core (no feature) | 4.60 MB | 179 KB | 4.77 MB | 2.26 MB | 1.85 MB |
+| core (no feature) | 4.67 MB | 180 KB | 4.85 MB | 2.28 MB | 1.87 MB |
 | `notifications` | +44 KB | — | +44 KB | +16 KB | +11 KB |
 | `charts` | +39 KB | — | +39 KB | +11 KB | +8 KB |
 | `audio` | +335 KB | +6 KB | +341 KB | +130 KB | +99 KB |
 | `filedialogs` | +61 KB | +2 KB | +62 KB | +26 KB | +21 KB |
 | `markdown` | +10 KB | — | +10 KB | +5 KB | +3 KB |
 | `calendar` | +167 KB | — | +167 KB | +58 KB | +40 KB |
-| `colorpicker` | +69 KB | — | +69 KB | +27 KB | +20 KB |
+| `colorpicker` | +31 KB | — | +31 KB | +11 KB | +10 KB |
 | `table` | +68 KB | — | +68 KB | +25 KB | +19 KB |
 | `docking` | +133 KB | — | +133 KB | +41 KB | +30 KB |
 | `keyhints` | +53 KB | — | +53 KB | +18 KB | +14 KB |
 | `twemoji` | +638 KB | — | +638 KB | +634 KB | +630 KB |
 | `textshaping` | +400 KB | — | +400 KB | +139 KB | +108 KB |
-| all twelve | 6.55 MB | 187 KB | 6.74 MB | 3.37 MB | 2.84 MB |
+| all twelve | 6.58 MB | 187 KB | 6.76 MB | 3.37 MB | 2.83 MB |
 
 What the core holds (the link map before `wasm-opt`: 5.39 MB, then 4.60 MB): imlui's core 2.42 MB, Dear ImGui 622 KB,
 Material's fonts and icons 656 KB, Lua 346 KB, libc++ 297 KB (107 KB of it `std::format`'s floating-point tables,
