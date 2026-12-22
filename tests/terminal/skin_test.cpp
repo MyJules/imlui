@@ -700,13 +700,16 @@ TEST(TerminalText, AWrappedTextKeepsItsAlign) {
 }
 
 // A field's label longer than the field (12 columns) is cut with an ellipsis within them, the box's columns: nothing of
-// it lands beside the field, in each field, required or not.
+// it lands beside the field, in each field, required or not. A required one keeps its " *" after the ellipsis.
 TEST(TerminalField, ALongLabelStaysWithinTheFieldsColumns) {
     constexpr std::string_view fields[] = {
         "TextField { {} }",
         "TextArea { height = 32, {} }",
         R"(ComboBox { options = { "a", "b" }, value = "a", {} })",
         "SpinBox { value = 3, {} }",
+        R"(DatePicker { date = "2026-01-15", {} })",
+        R"(TimePicker { time = "09:30", {} })",
+        R"(ColorPicker { color = "#336699", {} })",
     };
     int n = 0;
     for (const std::string_view field : fields)
@@ -720,10 +723,19 @@ TEST(TerminalField, ALongLabelStaysWithinTheFieldsColumns) {
             ASSERT_FALSE(rows.empty());
             const std::string& label = rows[0];
             EXPECT_TRUE(label.starts_with("A label")) << shownBy(app);
-            EXPECT_TRUE(label.contains("…")) << shownBy(app);
+            EXPECT_TRUE(label.ends_with(required ? "… *" : "…")) << shownBy(app);
             const auto columns = std::ranges::count_if(label, [](char c) { return (c & 0xC0) != 0x80; });
             EXPECT_LE(columns, 12) << shownBy(app);
         }
+}
+
+// A required field too narrow for even an ellipsis before its " *": the asterisk alone.
+TEST(TerminalField, ANarrowRequiredFieldShowsTheAsteriskAlone) {
+    terminal::App app =
+        appOf("narrow_required", R"(Row { TextField { width = 16, label = "A label", required = true } })");
+    const std::vector<std::string> rows = rowsOf(app);
+    ASSERT_FALSE(rows.empty());
+    EXPECT_TRUE(rows[0] == "*") << shownBy(app);
 }
 
 // A part with a background is drawn where its characters are, on that background, with no cell of room around it.

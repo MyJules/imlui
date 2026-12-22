@@ -2523,13 +2523,13 @@ multi-line (a terminal: a row a line), with `wrap`, but for the single-line ones
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | **two-way.** Content. A NUL character (`"\0"`) ends it: the rest is left out, and reported. |
-| `label` | string | `""` | Floating label. One wider than its room is cut with an ellipsis: under Material the room ends where the text does (before the trailing icon), at rest and floating, and while it moves between the two the cut follows its size; the `required` asterisk stays after the cut, and an outlined field's notch is as wide as what is drawn. Fluent's label above the box ends at the field's width, the terminal's with an ellipsis. |
+| `label` | string | `""` | Floating label. One wider than its room is cut with an ellipsis: under Material the room ends where the text does (before the trailing icon), at rest and floating, and while it moves between the two the cut follows its size; the `required` asterisk stays after the cut, and an outlined field's notch is as wide as what is drawn. Fluent's label is cut with an ellipsis at the field's width (above the box) or at its column's less the 12dp gap (`labelPosition = "side"`), the terminal's at the field's columns; in each look a `required` label keeps its asterisk after the cut. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `icon`, `trailingIcon` | icon | `""` | The icons before and after the text. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
-| `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
+| `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. A label cut to its room keeps the asterisk after the ellipsis, as after a whole label (Material `Lab…*`, Fluent `Lab…` and the red `*` 4dp after, the terminal `Lab… *`); only the asterisk when not even an ellipsis fits before it. |
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | `LabelPosition`. `"side"`, in Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. An unknown name is reported. |
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
 | `readOnly` | bool | `false` | |
@@ -2679,7 +2679,7 @@ showing the hex value with the swatch at its end; [Feature looks](extending.md#f
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
-| `label` | string | `""` | Material shows it in the field, above the hex value: one wider than the field is cut with an ellipsis before the palette icon. Fluent's sits above the box (`labelPosition`), cut at the field's width, as its other fields' labels. |
+| `label` | string | `""` | Material shows it in the field, above the hex value: one wider than the field is cut with an ellipsis before the palette icon. Fluent's sits above the box (`labelPosition`), cut with an ellipsis at the field's width, as its other fields' labels. A `required` label keeps its asterisk after the cut. |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
 | `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |

@@ -11,6 +11,9 @@ import imlui.controls;
 import imlui.draw.primitives;
 import imlui.runtime.animation;
 import imlui.skin;
+import imlui.skin.fluent;
+import imlui.skin.fluent.inputs;
+import imlui.skin.fluent.look;
 import imlui.skin.material;
 import imlui.test.headless_frame;
 import imlui.text.shaping;
@@ -31,12 +34,20 @@ constexpr std::string_view longLabel = "A label that is much longer than the fie
 constexpr float fringe = 1.0f; ///< an anti-aliased edge's
 constexpr float far = 3.4e38f;
 
+/// A glyph drawn: where in the font atlas (its top-left UV), where on screen, in which color.
+struct Glyph {
+    ImVec2 uv;
+    float left = 0, right = 0;
+    ImU32 col = 0;
+};
+
 /// What one call drew into the window's draw list, each triangle within its command's clip rect, its transparent
 /// vertices (an anti-aliased fringe) left out.
 struct Drawn {
     float textLeft = far, textRight = -far; ///< the glyphs' (UVs spanning rows of the atlas: neither its white pixel
                                             ///< nor an anti-aliased line's row)
     int glyphs = 0;
+    std::vector<Glyph> glyphList;                 ///< one a triangle (two a glyph)
     float left = far, right = -far;               ///< everything's
     std::vector<std::pair<float, float>> topEdge; ///< the shapes' x spans within 3px of the top edge at `top`
 };
@@ -55,15 +66,18 @@ Drawn collect(F&& draw, float top) {
     for (const ImDrawCmd& cmd : dl->CmdBuffer)
         for (unsigned i = std::max(cmd.IdxOffset, from); i + 3 <= cmd.IdxOffset + cmd.ElemCount; i += 3) {
             float lo = far, hi = -far, loY = far, hiY = -far;
-            float loV = far, hiV = -far;
+            float loU = far, loV = far, hiV = -far;
+            ImU32 col = 0;
             for (unsigned k = 0; k < 3; ++k) {
                 const ImDrawVert& v =
                     dl->VtxBuffer[static_cast<int>(cmd.VtxOffset + dl->IdxBuffer[static_cast<int>(i + k)])];
                 if (v.uv.x != white.x || v.uv.y != white.y) {
+                    loU = std::min(loU, v.uv.x);
                     loV = std::min(loV, v.uv.y);
                     hiV = std::max(hiV, v.uv.y);
                 }
                 if ((v.col >> 24) == 0) continue;
+                col = v.col;
                 lo = std::min(lo, v.pos.x);
                 hi = std::max(hi, v.pos.x);
                 loY = std::min(loY, v.pos.y);
@@ -79,6 +93,7 @@ Drawn collect(F&& draw, float top) {
                 d.textLeft = std::min(d.textLeft, lo);
                 d.textRight = std::max(d.textRight, hi);
                 ++d.glyphs; // two triangles a glyph
+                d.glyphList.push_back({{loU, loV}, lo, hi, col});
             } else if (loY >= top - 1.0f && hiY <= top + 3.0f && std::max(loY, cmd.ClipRect.y) <= top + 3.0f) {
                 d.topEdge.emplace_back(lo, hi);
             }
@@ -343,5 +358,81 @@ TEST_F(FieldLabelElementsTest, ALongLabelStaysInsideEachField) {
                         EXPECT_LE(longOne.m_drawn.right, longOne.m_max.x + o.right + fringe) << where;
                         EXPECT_GE(longOne.m_drawn.left, longOne.m_min.x - o.left - fringe) << where;
                     }
+    }
+}
+
+namespace {
+
+/// The glyphs of `ch` among `drawn`'s, told by their place in the font atlas: `ch` in any style's font at any style's
+/// size that has it loaded (none loaded here, which could grow the atlas and move what was drawn).
+std::vector<Glyph> glyphsOf(const Drawn& drawn, ImWchar ch) {
+    std::vector<ImVec2> uvs;
+    constexpr int styles = static_cast<int>(TextStyle::Count);
+    for (int s = 0; s < styles; ++s)
+        for (int z = 0; z < styles; ++z) {
+            ImFontBaked* baked = font(static_cast<TextStyle>(s))->GetFontBaked(fontPixels(static_cast<TextStyle>(z)));
+            if (!baked || !baked->IsGlyphLoaded(ch)) continue;
+            if (const ImFontGlyph* g = baked->FindGlyphNoFallback(ch)) uvs.push_back({g->U0, g->V0});
+        }
+    std::vector<Glyph> out;
+    for (std::size_t i = 0; i + 1 < drawn.glyphList.size(); i += 2) { // two triangles a glyph
+        const Glyph& g = drawn.glyphList[i];
+        if (std::ranges::any_of(uvs, [&](ImVec2 uv) { return uv.x == g.uv.x && uv.y == g.uv.y; })) out.push_back(g);
+    }
+    return out;
+}
+
+} // namespace
+
+// A long required label keeps its asterisk: in every field, under Material (in the field, at rest and floating) and
+// Fluent (above the box, and in the side column), empty or with a value, the label is cut with an ellipsis and one
+// asterisk is drawn after it, inside the label's room: the field's width, Fluent's side column less its 12dp gap.
+// Fluent's is its red one.
+TEST_F(FieldLabelElementsTest, ALongRequiredLabelKeepsItsAsterisk) {
+    const std::string_view controls[] = {
+        "TextField {{ {0} }}",
+        R"(TextField {{ text = "Ada", {0} }})",
+        R"(TextArea {{ text = "Ada", {0} }})",
+        R"(TextField {{ trailingIcon = "search", icon = "person", {0} }})",
+        R"(ComboBox {{ options = {{ "a", "b" }}, value = "a", {0} }})",
+        "SpinBox {{ value = 3, {0} }}",
+        R"(DatePicker {{ date = "2026-01-15", {0} }})",
+        R"(TimePicker {{ time = "09:30", {0} }})",
+        R"(ColorPicker {{ color = "#336699", {0} }})",
+    };
+    for (const std::string_view design : {"material", "fluent"}) {
+        run(std::format(R"(theme {{ design = "{}" }})", design));
+        ASSERT_TRUE(applyPendingTheme());
+        const bool fluentLook = design == "fluent";
+        const std::string end = draw::ellipsis(fluentLook ? fluent::bodyStyle : TextStyle::BodyLarge);
+        const ImWchar ellipsisChar = end == "..." ? ImWchar{'.'} : ImWchar{0x2026};
+        for (const std::string_view control : controls)
+            for (const std::string_view position : {"top", "side"}) {
+                const std::string props = std::format(
+                    R"(width = 200, label = "{}", required = true, labelPosition = "{}")", longLabel, position);
+                const std::string element = std::vformat(control, std::make_format_args(props));
+                run(std::format("root = LabelExtent {{ {} }}", element));
+                m_h.renderFrames("root", 30); // the label settled
+                const LabelExtent& e = *m_h.instance<LabelExtent>("root");
+                const std::string where = std::format("{} {} {}", design, element, position);
+                float roomEnd = e.m_max.x;
+                if (fluentLook && position == "side")
+                    roomEnd = e.m_min.x + std::round(dp(200) * fluent::horizontalLabelFraction) - dp(12);
+                const std::vector<Glyph> stars = glyphsOf(e.m_drawn, '*');
+                EXPECT_EQ(stars.size(), 1u) << where;
+                if (stars.size() != 1) continue;
+                const Glyph& star = stars.front();
+                EXPECT_LE(star.right, roomEnd + fringe) << where;
+                EXPECT_GE(star.left, e.m_min.x) << where;
+                const std::vector<Glyph> ellipses = glyphsOf(e.m_drawn, ellipsisChar);
+                EXPECT_FALSE(ellipses.empty()) << where;
+                if (ellipses.empty()) continue;
+                EXPECT_LE(ellipses.back().right, star.left + fringe) << where; // the asterisk after the cut
+                if (fluentLook) {
+                    const auto* fs = dynamic_cast<const FluentSkin*>(&skin());
+                    ASSERT_NE(fs, nullptr);
+                    EXPECT_EQ(star.col, fs->look().colors.paletteRedForeground3.u32()) << where;
+                }
+            }
     }
 }

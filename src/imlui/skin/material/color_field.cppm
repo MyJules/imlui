@@ -85,8 +85,12 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     // The label and the hex end 16dp before the palette icon, cut with an ellipsis in a field narrower than they are.
     const float room = p.x + w - dp(16) - dp(24) - dp(16) - tx;
     if (!label.empty()) {
-        draw::drawTextFit(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)}, room,
-                          dis ? md::disabledContent() : s.onSurfaceVariant, label);
+        // A cut label keeps its asterisk (field::fitLabel()).
+        const std::string shown = field::fitLabel(font(TextStyle::BodySmall), fontPixels(TextStyle::BodySmall),
+                                                  rawLabel, fieldOptions.required, room);
+        if (!shown.empty())
+            draw::drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)},
+                           dis ? md::disabledContent() : s.onSurfaceVariant, shown);
         draw::drawTextFit(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)}, room,
                           dis ? md::disabledContent() : s.onSurface, hex);
     } else {

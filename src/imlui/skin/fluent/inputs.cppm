@@ -215,7 +215,9 @@ constexpr float horizontalLabelGapDp = 12.0f; ///< v9's horizontal label's margi
 constexpr float requiredGapDp = 4.0f;         ///< v9's Label: the asterisk's paddingLeft (spacingHorizontalXS)
 
 /// Draws a field's label for the field at `p` laid out as `box`: above the control, or in the horizontal label column
-/// centered on the control's first line. With `field.required`, v9's asterisk after it.
+/// centered on the control's first line. With `field.required`, v9's asterisk after it. A label wider than its room
+/// (the field's width, or the column less its gap) is cut with an ellipsis and the asterisk follows the cut as it
+/// follows a whole label; only the asterisk when not even an ellipsis fits before it, nothing when not even that fits.
 void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& box, std::string_view label,
                     const FieldOptions& field, bool dis) {
     if (label.empty()) return;
@@ -228,12 +230,21 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
         top = p.y + dp(fieldSpacingDp * look.tokens.density) + (lineBox(bodyStyle, bodyLineDp) - line) * 0.5f;
     }
     if (w <= 0) return;
+    const float gap = dp(requiredGapDp), star = field.required ? draw::measure(bodyStyle, "*").x : 0.0f;
+    std::string shown{label};
+    bool asterisk = field.required;
+    if (draw::measure(bodyStyle, label).x + (field.required ? gap + star : 0.0f) > w) {
+        // The asterisk stays after the cut; alone when not even an ellipsis fits before it.
+        shown = field.required ? draw::fitText(bodyStyle, label, w - gap - star) : draw::fitText(bodyStyle, label, w);
+        asterisk = field.required && star <= w;
+    }
     const float over = lineOverhang(bodyStyle); // cut at the column's width only, not the letters' ends
     dl->PushClipRect({p.x, top - over}, {p.x + w, top + line + over}, true);
     const Colors& c = look.colors;
-    draw::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
-    if (field.required)
-        draw::drawText(dl, bodyStyle, {p.x + draw::measure(bodyStyle, label).x + dp(requiredGapDp), top},
+    if (!shown.empty())
+        draw::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, shown);
+    if (asterisk)
+        draw::drawText(dl, bodyStyle, {shown.empty() ? p.x : p.x + draw::measure(bodyStyle, shown).x + gap, top},
                        dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
     dl->PopClipRect();
 }

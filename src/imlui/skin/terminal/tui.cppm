@@ -317,9 +317,15 @@ void drawFieldTexts(ImDrawList* dl, ImVec2 p, const Field& f, std::string_view l
     const Scheme& s = widgets::scheme();
     const bool on = focus != FieldFocus::None;
     if (!label.empty()) {
-        const std::string shown = required ? std::format("{} *", label) : std::string{label};
+        const TextStyle style = on ? bold : plain;
+        std::string shown = required ? std::format("{} *", label) : std::string{label};
+        // A cut label keeps its " *" after the ellipsis; the "*" alone when not even an ellipsis fits before it.
+        if (required && draw::measure(style, shown).x > f.w) {
+            shown = draw::fitText(style, label, f.w - draw::measure(style, " *").x);
+            shown = shown.empty() ? (draw::measure(style, "*").x <= f.w ? "*" : "") : shown + " *";
+        }
         const Color c = disabled ? dim() : error ? s.error : on ? s.primary : s.onSurfaceVariant;
-        putFit(dl, p.x, p.y, f.w, c, shown, on ? bold : plain);
+        putFit(dl, p.x, p.y, f.w, c, shown, style);
     }
     putFit(dl, p.x, p.y + f.labelH + f.boxH, f.w, disabled ? dim() : error ? s.error : s.onSurfaceVariant, supporting);
 }
