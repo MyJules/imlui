@@ -12,6 +12,8 @@ module;
 
 export module imgui;
 
+import std;
+
 // ------------------------------------------------------------------- types
 export using ::ImVec2;
 export using ::ImVec4;
@@ -786,6 +788,16 @@ ImVector<const ImFontBaked*> bakedFonts();
 /// before each sample: the sizes baked by a zoom long gone stay until the atlas is full, a bounded cache whose fill
 /// level depends on what ran before.
 void compactFontAtlas();
+/// Moves the left and top edges of every command's clip rect in `data` (what ImGui::Render() made of a viewport) to
+/// whole framebuffer pixels, truncated: where every renderer backend starts its scissor anyway. The OpenGL, SDL GPU and
+/// Vulkan backends size the scissor from the clip rect's size, truncated on its own (`(int)(max - min)`), so a clip
+/// rect starting at a fraction of a pixel lost the column of pixels before its right edge, and a row (at its bottom;
+/// OpenGL's scissor, which counts from the bottom, at its top), which the Direct3D backends (`(int)max`) keep: an
+/// outlined field's right edge where the clip rect of its notch (starting after the label, at a fraction of a pixel)
+/// met the edge of a Grid's last column. With whole left and top edges every backend's scissor covers the same pixels,
+/// from the edges truncated. Called between ImGui::Render() and a backend's drawing (platform::SdlWindow, for every
+/// viewport), and by the headless harness before its screenshots.
+void alignClipRects(ImDrawData& data);
 /// Repairs the dock trees for what docks into them later in the frame. Called before each Window and DockSpace renders,
 /// and after each frame (windows::collect).
 /// Every root points at live nodes again: ImGui (docking branch, 1.92.9b to 1.93.1) merges a dock area a window leaves
@@ -1052,6 +1064,29 @@ void undockWindow(ImGuiID id) {
 void compactFontAtlas() {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (ctx && ctx->IO.Fonts && ctx->IO.Fonts->Builder) ImFontAtlasTextureCompact(ctx->IO.Fonts);
+}
+
+void alignClipRects(ImDrawData& data) {
+    const ImVec2 origin = data.DisplayPos, scale = data.FramebufferScale;
+    if (!(scale.x > 0.0f && scale.y > 0.0f)) return;
+    // `v` moved to where the backends start the scissor, (v - origin) * scale truncated: computed back from that whole
+    // number so that they, computing it forth, get the same one.
+    const auto align = [](float v, float at, float by) {
+        const float pixels = (v - at) * by;
+        const float whole = std::trunc(pixels);
+        if (whole == pixels || !std::isfinite(pixels)) return v;
+        float out = at + whole / by;
+        while ((out - at) * by < whole)
+            out = std::nextafter(out, std::numeric_limits<float>::infinity());
+        while ((out - at) * by >= whole + 1.0f)
+            out = std::nextafter(out, -std::numeric_limits<float>::infinity());
+        return out;
+    };
+    for (ImDrawList* list : data.CmdLists)
+        for (ImDrawCmd& cmd : list->CmdBuffer) {
+            cmd.ClipRect.x = align(cmd.ClipRect.x, origin.x, scale.x);
+            cmd.ClipRect.y = align(cmd.ClipRect.y, origin.y, scale.y);
+        }
 }
 
 } // namespace imgui

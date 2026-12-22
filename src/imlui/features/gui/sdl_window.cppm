@@ -29,6 +29,7 @@ export module imlui.platform.sdl_window;
 
 import std;
 
+import imgui;
 import imlui.log;
 import imlui.platform.startup;
 import imlui.platform.os_services;
@@ -1174,6 +1175,9 @@ void SdlWindow::endFrame(float r, float g, float b) {
 
 void SdlWindow::draw(float r, float g, float b) {
     ImGui::Render();
+    // Each viewport's clip rects start on whole pixels, so every backend's scissor keeps their last pixels.
+    for (ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports)
+        if (viewport->DrawData) imgui::alignClipRects(*viewport->DrawData);
     // Also when the frame is drawn again before it's shown: the backend creates and updates the textures the frame
     // asked for (new glyphs, images) here. Not in the background: the surface may be gone (and the GL context with
     // it); the textures wait for the next frame drawn.

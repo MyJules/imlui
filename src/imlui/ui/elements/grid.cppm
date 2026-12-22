@@ -67,6 +67,24 @@ constexpr float defaultSpacing = 8.0f;
     return std::isfinite(spacing) ? std::max(spacing, 0.0f) : defaultSpacing;
 }
 
+/// Lets the current table's first and last columns clip `pad` pixels past its left and right edges, as far as the
+/// view it is in shows, like the columns between: each of those clips half the spacing past its cell, into the gap
+/// (ImGui's cell spacing), but ImGui cuts the outer ones at the table's edges. What a cell there draws past its
+/// rect (a focus ring, an outlined field's notch, an anti-aliased edge) would be cut where the same in a middle cell
+/// isn't. Called before the first row: the columns' clip rects are made from the table's inner clip rect then
+/// (TableUpdateLayout). Not for a table with borders: its outer columns are padded inside it.
+void widenOuterClip(float pad) {
+    ImGuiTable* table = ImGui::GetCurrentContext()->CurrentTable;
+    if (!table || pad <= 0.0f) return;
+    // As BeginTable makes it (the table's rect clipped to the view's), from the rect made wider.
+    ImRect wide = table->WorkRect;
+    wide.Min.x -= pad;
+    wide.Max.x += pad;
+    wide.ClipWithFull(table->HostClipRect);
+    table->InnerClipRect.Min.x = wide.Min.x;
+    table->InnerClipRect.Max.x = wide.Max.x;
+}
+
 } // namespace
 
 void Grid::declare(TypeBuilder<Grid>& type) {
@@ -84,8 +102,10 @@ void Grid::declare(TypeBuilder<Grid>& type) {
         .property("border", &Grid::border, &Grid::setBorder)
         .doc("Draws cell borders (`false`).")
         .property("clip", &Grid::clip, &Grid::setClip)
-        .doc("Clips each cell to its column (`true`). `false` lets what a cell draws reach past it, into the gap and "
-             "the next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
+        .doc("Clips each cell to its column (`true`), which reaches half the spacing past the cell on each side: the "
+             "first and last columns as far past the grid's sides, within the view. `false` lets what a cell draws "
+             "reach past it, into the gap and the next cell (a hover that grows a card, a shadow); the view the grid "
+             "is in still clips it.")
         .rawProperty<bool>("cull")
         .doc("`false` renders every cell. By default (`true`) a row of cells out of view is skipped like a stack's "
              "child: its height is kept, and the last row always renders.");
@@ -116,6 +136,7 @@ void Grid::render(Frame& frame) {
     Renderer& r = Renderer::of(frame.renderer());
     if (ImGui::BeginTable("##grid", cols, f, {width, 0.0f})) {
         windows::noteTable(); // its ImGui table: removed once it is gone
+        if (m_clip && !m_border) widenOuterClip(pad);
         // Not frame.forEachChild(): that skips hidden children, and a hidden child keeps its (empty) cell here,
         // so the other cells don't move when it toggles. Non-visual children (timers, dialogs) take no cell.
         //

@@ -631,6 +631,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     if (m_options.afterTree) m_options.afterTree();
     window_drag::publish(); // the frame's drag areas, as the Engine publishes them for the window's hit test
     ImGui::Render();
+    imgui::alignClipRects(*ImGui::GetDrawData()); // as a window does before the backend draws (platform::SdlWindow)
     if (m_options.afterRender) m_options.afterRender();
     if (m_options.textureBackend) updateTextures();
     m_images.collect(); // after the frame, like the Engine: destroyed textures, the budget

@@ -1219,7 +1219,7 @@ non-visual children take no cell.
 | `columns` | integer | `2` | Column count, 1 to 511 (ImGui's table limit). A larger value is reported as a script error and capped. |
 | `spacing` | number | `8` | Gap between cells (dp). A negative one is reported and `0` is used (`8` for NaN or infinity). |
 | `border` | bool | `false` | Cell borders. |
-| `clip` | bool | `true` | Clips each cell to its column. `false` lets what a cell draws reach past it, into the gap and the next cell: a card that grows on hover (`scale`), a shadow. The view the grid is in still clips it. |
+| `clip` | bool | `true` | Clips each cell to its column, which reaches half the `spacing` past the cell on each side, into the gap: the first and last columns as far past the grid's sides (within the view), so what a cell draws just past its rect there (a focus ring, an anti-aliased edge) shows as it does in a middle column. `false` lets what a cell draws reach past it, into the gap and the next cell: a card that grows on hover (`scale`), a shadow. The view the grid is in still clips it. |
 | `padding`, `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom` | number | `0`, `padding` | Around the table: the columns share the width it leaves. See [Padding](#padding). |
 | `width` | size | `0` (fill) | *Raw.* Padding included. |
 | `cull` | bool | `true` | *Raw.* `false` renders every cell; by default a row of cells out of view is skipped like a [stack's](#stacking-containers) child (its height is kept; the last row always renders). |
