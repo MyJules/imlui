@@ -7,9 +7,10 @@
 //
 // Every function here is called every frame with the value's current target, keyed by an ImGuiID, and returns this
 // frame's value: the widget keeps no state of its own, and a target that changes mid-way just bends the motion. They
-// share one store per ImGui context, request a frame while a value moves and stop once it has settled, so on-demand
-// rendering idles as soon as nothing moves. A value steps once a frame: asked for again in the same frame (a layout
-// reads a size on several passes; two widgets share an id), it answers with that frame's value.
+// share one store per ImGui context (an IdMap: a Material control asks it about three times a frame), request a frame
+// while a value moves and stop once it has settled, so on-demand rendering idles as soon as nothing moves. A value
+// steps once a frame: asked for again in the same frame (a layout reads a size on several passes; two widgets share an
+// id), it answers with that frame's value.
 //
 // Reduced motion (reduced()): every value is at its target at once, so a surface appears, a thumb moves and a handler
 // that waits for the end of a transition runs without the time in between. What isn't decoration still moves: a fling
@@ -25,6 +26,7 @@ import std;
 import imgui;
 import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
+import imlui.runtime.id_map;
 import imlui.theme.system_colors;
 import imlui.theme.theme;
 import imlui.diag.cache_registry;
@@ -164,7 +166,9 @@ Animated atRest(float value, int used, Kind kind) { return {.value = value, .use
 struct AnimatedValues {
     std::uint64_t context = 0; ///< the key of the ImGui context the values are of (contextKey())
     int swept = 0;
-    std::unordered_map<ImGuiID, Animated> byId;
+    /// Open addressing (imlui.runtime.id_map): an insertion or an erasure may move every value, so a function here
+    /// holds at most one Animated& and drops it before the next store() call.
+    IdMap<Animated> byId;
 };
 AnimatedValues animated; // main thread only, like all ImGui code
 
@@ -176,7 +180,7 @@ constexpr float idleStepCap = 1.0f / 30.0f;
 
 /// The store of the current context: emptied when the context changed. Drops the values unused for animateKeepFrames
 /// frames, looking for them every 64 frames.
-std::unordered_map<ImGuiID, Animated>& store() {
+IdMap<Animated>& store() {
     const int frame = ImGui::GetFrameCount();
     if (animated.context != contextKey()) {
         animated.byId.clear();
@@ -185,7 +189,7 @@ std::unordered_map<ImGuiID, Animated>& store() {
     }
     if (frame - animated.swept >= 64) {
         animated.swept = frame;
-        std::erase_if(animated.byId, [&](const auto& e) { return frame - e.second.used >= animateKeepFrames; });
+        animated.byId.eraseIf([&](std::uint64_t, const Animated& a) { return frame - a.used >= animateKeepFrames; });
     }
     return animated.byId;
 }
@@ -203,8 +207,13 @@ struct Step {
 Step animatedValue(ImGuiID id, float initial, Kind kind) {
     auto& byId = store();
     const int frame = ImGui::GetFrameCount();
-    const auto [it, created] = byId.try_emplace(id, atRest(initial, frame, kind));
-    Animated& a = it->second;
+    Animated* found = byId.find(id);
+    const bool created = found == nullptr;
+    if (created) {
+        found = &byId[id];
+        *found = atRest(initial, frame, kind);
+    }
+    Animated& a = *found;
     const bool again = !created && a.used == frame;
     if (!created && a.kind != kind) a = atRest(a.value, a.used, kind);
     float dt = ImGui::GetIO().DeltaTime;
@@ -476,18 +485,19 @@ void jumpTo(ImGuiID id, float value) {
     // Last asked for on the previous frame, at rest: the next call steps (by a first step's capped time), even in this
     // frame. Its kind stays, so the next call of that kind moves on from here without a reset.
     const int previous = ImGui::GetFrameCount() - 1;
-    const auto [it, created] = byId.try_emplace(id, atRest(value, previous, Kind::Smooth));
-    if (!created) it->second = atRest(value, previous, it->second.kind);
+    if (Animated* a = byId.find(id))
+        *a = atRest(value, previous, a->kind);
+    else
+        byId[id] = atRest(value, previous, Kind::Smooth);
 }
 
 void forget(ImGuiID id) { store().erase(id); }
 
-bool hasValue(ImGuiID id) { return store().contains(id); }
+bool hasValue(ImGuiID id) { return store().find(id) != nullptr; }
 
 std::optional<float> valueOf(ImGuiID id) {
-    auto& byId = store();
-    const auto it = byId.find(id);
-    return it == byId.end() ? std::nullopt : std::optional{it->second.value};
+    const Animated* a = store().find(id);
+    return a ? std::optional{a->value} : std::nullopt;
 }
 
 namespace {

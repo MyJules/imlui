@@ -119,6 +119,9 @@ private:
     bool writeLayout(std::string& out) const;
     void writeNode(const ImGuiDockNode* node, const ImGuiDockNode* central, std::string_view inherited, bool root,
                    std::string& out) const;
+    /// Writes to `out` every value writeLayout()'s text depends on (the nodes, their sizes and tabs, the named Windows'
+    /// docking, the areas' names), cheaply: the same words, the same text. False when writeLayout() would be.
+    bool layoutSignature(std::vector<std::uint64_t>& out) const;
     /// The area name the last build gave `node` ("": none).
     [[nodiscard]] std::string_view areaName(ImGuiID node) const;
     /// Whether `name` is this DockSpace's name or one of its areas'.
@@ -163,6 +166,10 @@ private:
     int m_quiet = 0;       ///< frames left whose changes aren't the user's (a build, a resize)
     ImVec2 m_lastSize{};
     std::string m_text;     ///< this frame's arrangement (text form), a buffer reused
+    /// What m_text was written from (layoutSignature()): trackChanges() writes it again only when this frame's differs,
+    /// since writing it looks up every named Window for every area. Empty: m_text isn't written.
+    std::vector<std::uint64_t> m_textSignature;
+    std::vector<std::uint64_t> m_signature; ///< this frame's, a buffer reused
     std::string m_lastText; ///< the arrangement last told (onLayoutChanged) or settled
     mutable std::vector<std::pair<std::size_t, const docking::NamedWindow*>> m_scratch; ///< writeNode's windows
 };
@@ -226,6 +233,27 @@ bool contains(const ImGuiDockNode* node, const ImGuiDockNode* target) {
     if (!node || !target) return false;
     if (node == target) return true;
     return contains(node->ChildNodes[0], target) || contains(node->ChildNodes[1], target);
+}
+
+/// Writes what DockSpace::writeNode() reads of `node` and the nodes under it to `out` (layoutSignature()).
+void signDockNode(const ImGuiDockNode* node, std::vector<std::uint64_t>& out) {
+    out.push_back(node->ID);
+    out.push_back(std::bit_cast<std::uint32_t>(node->Size.x));
+    out.push_back(std::bit_cast<std::uint32_t>(node->Size.y));
+    if (node->IsSplitNode()) {
+        out.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(node->SplitAxis) + 2));
+        signDockNode(node->ChildNodes[0], out);
+        signDockNode(node->ChildNodes[1], out);
+        return;
+    }
+    out.push_back(0); // a leaf
+    out.push_back(node->TabBar ? node->TabBar->SelectedTabId : node->SelectedTabId);
+    const int tabs = node->TabBar ? node->TabBar->Tabs.Size : 0;
+    out.push_back(static_cast<std::uint64_t>(tabs));
+    for (int i = 0; i < tabs; ++i) {
+        const ImGuiWindow* window = node->TabBar->Tabs[i].Window;
+        out.push_back(window ? window->ID : 0u);
+    }
 }
 
 /// The layoutName (else the title) of the named Window whose ImGui window is `window`, in this context ("": none).
@@ -488,6 +516,38 @@ bool DockSpace::writeLayout(std::string& out) const {
     return true;
 }
 
+bool DockSpace::layoutSignature(std::vector<std::uint64_t>& out) const {
+    if (!m_built || !docking::enabled()) return false;
+    const ImGuiID space = docking::spaceId(m_builtName);
+    const ImGuiDockNode* root = ImGui::DockBuilderGetNode(space);
+    if (!root) return false;
+    const auto text = [&](std::string_view s) { out.push_back(std::hash<std::string_view>{}(s)); };
+    const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(space);
+    out.push_back(central ? central->ID : 0);
+    out.push_back(std::bit_cast<std::uint32_t>(dock_chrome::gap()));
+    text(m_name);
+    out.push_back(m_areas.size());
+    for (const auto& [name, id] : m_areas) {
+        text(name);
+        out.push_back(id);
+    }
+    signDockNode(root, out);
+    const std::uint64_t context = contextKey();
+    for (const docking::NamedWindow& w : docking::namedWindows()) {
+        if (w.context != context) continue;
+        out.push_back(w.window);
+        text(w.key);
+        text(w.dock);
+        const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
+        out.push_back(window != nullptr);
+        if (!window) continue;
+        out.push_back(window->DockId);
+        out.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(window->DockOrder)));
+        out.push_back(window->TabId);
+    }
+    return true;
+}
+
 void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* central, std::string_view inherited,
                           bool root, std::string& out) const {
     std::string_view area = areaName(node->ID);
@@ -579,8 +639,19 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
 }
 
 void DockSpace::trackChanges(ImVec2 size) {
-    m_text.clear();
-    if (!writeLayout(m_text)) return;
+    m_signature.clear();
+    if (!layoutSignature(m_signature)) {
+        m_textSignature.clear();
+        return;
+    }
+    if (m_signature != m_textSignature) {
+        m_text.clear();
+        if (!writeLayout(m_text)) {
+            m_textSignature.clear();
+            return;
+        }
+        std::swap(m_signature, m_textSignature);
+    }
     if (size.x != m_lastSize.x || size.y != m_lastSize.y) m_quiet = std::max(m_quiet, 2);
     m_lastSize = size;
     if (m_quiet > 0 || m_settle > 0) {

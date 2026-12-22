@@ -362,6 +362,13 @@ TEST(LuaConvertTest, ChecksAndCoerces) {
     EXPECT_EQ(luaMismatch<Color>(s, -1), "color expected, got boolean");
     lua::pushstring(s, "#00FF00");
     EXPECT_EQ(LuaConvert<Color>::get(s, -1), (Color{0, 1, 0, 1}));
+    // Resolved once, to read or to compare: what check() and get() say.
+    EXPECT_EQ(LuaConvert<Color>::tryGet(s, -1), (Color{0, 1, 0, 1}));
+    EXPECT_TRUE(luaEquals<Color>(s, -1, Color{0, 1, 0, 1}));
+    EXPECT_FALSE(luaEquals<Color>(s, -1, Color{1, 0, 0, 1}));
+    lua::pushstring(s, "face");
+    EXPECT_EQ(LuaConvert<Color>::tryGet(s, -1), std::nullopt);
+    EXPECT_FALSE(luaEquals<Color>(s, -1, Color{}));
     lua::settop(s, 0);
     LuaConvert<std::string_view>::push(s, "view");
     EXPECT_EQ(lua::tostring(s, -1), "view");

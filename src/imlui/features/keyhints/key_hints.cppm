@@ -19,6 +19,8 @@ import imlui.input.key_label;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.runtime.frame_request;
+import imlui.theme.dpi;
+import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
@@ -60,14 +62,46 @@ public:
     [[nodiscard]] const std::vector<Shown>& shown() const;
 
 private:
-    /// Its hints now, ordered and merged; with a model, the model's table is left on the stack.
-    std::vector<keyhints::HintEntry> entries(const Frame& frame) const;
+    /// Where a hint shows, relative to the element's corner.
+    struct Place {
+        std::size_t entry = 0; ///< the hint: its index in Hints::entries
+        ImVec2 min, size;
+        float textX = 0;
+        std::uint64_t key = 0; ///< which hint it is, whatever its index: its item's ID (a press is released on it)
+    };
+    /// Its hints and where they go, kept from frame to frame: made again when the Shortcuts they come from change (a
+    /// `model`'s every frame) and after a while (a keyboard layout's change relabels the keys); measured again for
+    /// another look, theme, scale or orientation; laid out again for another size.
+    struct Hints {
+        std::uint64_t source = 0; ///< the Shortcuts' list `entries` were made from; 0: none (a model's: one frame)
+        double madeAt = 0.0;      ///< ImGui::GetTime() when they were made
+        std::vector<keyhints::HintEntry> entries;
+        std::uint64_t measuredWith = 0; ///< the look, theme, scale and orientation measured with; 0: not measured
+        keyhints::KeyHintsMetrics metrics;
+        std::vector<float> keyWidths, textWidths;
+        std::vector<float> sizes;             ///< horizontal: each hint's width
+        std::vector<keyhints::KeyHint> drawn; ///< vertical: each hint as drawn (its description for its text)
+        ImVec2 natural;                       ///< every hint shown: its natural size
+        bool laidOut = false;
+        ImVec2 laidIn; ///< the size `places` are for
+        std::vector<Place> places;
+        bool shownStale = true; ///< m_shown's texts are of other places
+    };
+
+    /// Brings m_hints' entries up to date: its hints now, ordered and merged; with a model, the model's table is left
+    /// on the stack.
+    void update(const Frame& frame);
+    /// Brings m_hints' widths up to date for `look`.
+    void measure(const keyhints::KeyHintsLook& look);
+    /// Brings m_hints' places up to date for a box `width` wide and, vertical, `height` high.
+    void layOut(float width, float height);
     /// What a click on `e` does.
     void act(const keyhints::HintEntry& e, const Frame& frame, int model) const;
 
     Orientation m_orientation = Orientation::Horizontal;
     Layer m_layer = Layer::Top;
     std::vector<Shown> m_shown;
+    Hints m_hints;
 };
 
 } // namespace imlui
@@ -146,7 +180,7 @@ std::vector<HintEntry> shortcutEntries(const std::vector<const shortcuts::Entry*
         HintEntry entry;
         entry.hint.text = s->hint;
         entry.hint.keys.push_back(s->keyLabel.empty() ? labelOf(s->chords.front(), options)
-                                                      : writtenLabel(s->keyLabel));
+                                                      : writtenLabel(std::string{s->keyLabel}));
         entry.description = s->description;
         entry.priority = s->priority;
         if (!s->hintOnly)
@@ -173,58 +207,36 @@ void pressKey(ImGuiKeyChord chord) {
     requestFramesFor(0.3); // as the keyboard does: let the UI react and settle
 }
 
-/// A layout of the hints: the ones shown (their index in the entries) and where, relative to the element's corner.
-struct HintPlace {
-    std::size_t entry = 0;
-    ImVec2 min, size;
-    float textX = 0;
-};
+std::uint64_t hintsMix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
 
-struct HintLayout {
-    std::vector<HintPlace> places;
-    ImVec2 natural; ///< every hint shown: its natural size
-};
+std::uint64_t hintsMixText(std::uint64_t h, std::string_view s) { return hintsMix(h, std::hash<std::string_view>{}(s)); }
 
-/// Lays `entries` out for `look` in a box `width` wide (0: natural) and, vertical, `height` high (0: natural).
-HintLayout layoutHints(const std::vector<HintEntry>& entries, const keyhints::KeyHintsLook& look, bool vertical,
-                       float width, float height) {
-    HintLayout out;
-    const keyhints::KeyHintsMetrics m = look.metrics();
-    std::vector<float> keys, texts;
-    for (const HintEntry& e : entries) {
-        keys.push_back(look.keysWidth(e.hint));
-        const std::string& text = vertical && !e.description.empty() ? e.description : e.hint.text;
-        texts.push_back(look.textWidth(text));
+constexpr std::uint64_t hintsSeed = 0xcbf29ce484222325ull;
+
+/// Seconds after which hints made from unchanged Shortcuts are made again: what a key is labelled with follows the
+/// keyboard layout (key_label's characters), which changes without a Shortcut changing.
+constexpr double hintsRelabelSeconds = 1.0;
+
+/// Which Shortcuts `list` has, and what each says: equal for two lists the same hints are made from (an entry's
+/// props are its Data's revision). Never 0.
+std::uint64_t hintsSourceOf(const std::vector<const shortcuts::Entry*>& list, bool characters) {
+    std::uint64_t h = hintsMix(hintsSeed, characters ? 1u : 2u);
+    for (const shortcuts::Entry* e : list) {
+        h = hintsMix(h, e->element);
+        h = hintsMix(h, e->data->revision);
+        h = hintsMix(h, e->hintOnly ? 1u : 0u);
     }
-    if (!vertical) {
-        std::vector<float> sizes;
-        for (std::size_t i = 0; i < entries.size(); ++i)
-            sizes.push_back(m.padX + keys[i] + m.keyGap + texts[i] + m.padX);
-        out.natural = {std::accumulate(sizes.begin(), sizes.end(), 0.0f), m.rowHeight};
-        float x = 0;
-        for (const std::size_t i : keyhints::fitInOrder(sizes, width > 0 ? width : out.natural.x)) {
-            out.places.push_back(
-                {.entry = i, .min = {x, 0}, .size = {sizes[i], m.rowHeight}, .textX = m.padX + keys[i] + m.keyGap});
-            x += sizes[i];
-        }
-        return out;
-    }
-    // One per row: the keys in a column as wide as the widest, the texts after it; a row whose keys don't fit is
-    // skipped, a text that doesn't is cut.
-    const float column = keys.empty() ? 0.0f : std::ranges::max(keys);
-    float widest = 0;
-    for (const float t : texts)
-        widest = std::max(widest, t);
-    const float textX = m.padX + column + m.keyGap;
-    out.natural = {textX + widest + m.padX, m.rowHeight * static_cast<float>(entries.size())};
-    const float w = width > 0 ? width : out.natural.x, h = height > 0 ? height : out.natural.y;
-    const auto rows = m.rowHeight > 0 ? static_cast<std::size_t>(std::floor((h + 0.01f) / m.rowHeight)) : 0;
-    for (std::size_t i = 0; i < entries.size() && out.places.size() < rows; ++i) {
-        if (m.padX + keys[i] + m.padX > w + 0.01f) continue;
-        const float y = m.rowHeight * static_cast<float>(out.places.size());
-        out.places.push_back({.entry = i, .min = {0, y}, .size = {w, m.rowHeight}, .textX = std::min(textX, w)});
-    }
-    return out;
+    return h != 0 ? h : 1;
+}
+
+/// Which hint `e` is, whatever its place in the list: its Shortcut, else its model entry and text, else its key and
+/// text.
+std::uint64_t hintKeyOf(const HintEntry& e) {
+    if (e.shortcut != 0) return hintsMix(hintsMix(hintsSeed, 1u), e.shortcut);
+    std::uint64_t h = hintsMix(hintsSeed, e.modelIndex > 0 ? 2u : 3u);
+    h = hintsMix(h, static_cast<std::uint64_t>(e.modelIndex));
+    if (e.press) h = hintsMix(hintsMix(h, static_cast<std::uint64_t>(e.press->chord)), 1u);
+    return hintsMixText(h, e.hint.text);
 }
 
 } // namespace
@@ -257,18 +269,109 @@ KeyHints::Layer KeyHints::layer() const { return m_layer; }
 void KeyHints::setLayer(Layer layer) { m_layer = layer; }
 const std::vector<KeyHints::Shown>& KeyHints::shown() const { return m_shown; }
 
-std::vector<HintEntry> KeyHints::entries(const Frame& frame) const {
-    const KeyLabelOptions options = currentKeyLabelOptions(frame.characters());
+void KeyHints::update(const Frame& frame) {
+    Hints& h = m_hints;
+    const auto made = [&](std::vector<HintEntry> entries, std::uint64_t source) {
+        h.entries = keyhints::orderAndMerge(std::move(entries));
+        h.source = source;
+        h.madeAt = ImGui::GetTime();
+        h.measuredWith = 0;
+    };
     const luaui::Node& node = frame.node();
     const lua::Type model = node.push("model");
-    if (model == lua::Type::Table) return keyhints::orderAndMerge(modelEntries(node.state(), options));
+    if (model == lua::Type::Table) {
+        made(modelEntries(node.state(), currentKeyLabelOptions(frame.characters())), 0);
+        return;
+    }
     lua::pop(node.state(), 1);
     if (model != lua::Type::Nil) luaui::reportError("KeyHints.model: a list of { key, hint, onActivated } expected");
+    std::vector<const shortcuts::Entry*> list;
     if (m_layer == Layer::Own) {
-        const auto list = shortcuts::ofLayerOf(objectId());
-        return keyhints::orderAndMerge(list ? shortcutEntries(*list, options) : std::vector<HintEntry>{});
+        if (auto own = shortcuts::ofLayerOf(objectId())) list = std::move(*own);
+    } else {
+        list = shortcuts::active();
     }
-    return keyhints::orderAndMerge(shortcutEntries(shortcuts::active(), options));
+    const std::uint64_t source = hintsSourceOf(list, frame.characters());
+    const double now = ImGui::GetTime();
+    if (source == h.source && now >= h.madeAt && now - h.madeAt < hintsRelabelSeconds) return;
+    made(shortcutEntries(list, currentKeyLabelOptions(frame.characters())), source);
+}
+
+void KeyHints::measure(const keyhints::KeyHintsLook& look) {
+    Hints& h = m_hints;
+    const bool vertical = m_orientation == Orientation::Vertical;
+    std::uint64_t with = hintsMix(hintsSeed, static_cast<std::uint64_t>(std::bit_cast<std::uintptr_t>(&look)));
+    with = hintsMix(with, themeGeneration());
+    with = hintsMix(with, std::bit_cast<std::uint32_t>(dpiScale()));
+    with = hintsMix(with, vertical ? 1u : 2u);
+    if (with == 0) with = 1;
+    if (with == h.measuredWith) return;
+    h.measuredWith = with;
+    h.laidOut = false;
+    const keyhints::KeyHintsMetrics m = look.metrics();
+    h.metrics = m;
+    h.keyWidths.clear();
+    h.textWidths.clear();
+    h.sizes.clear();
+    h.drawn.clear();
+    for (const HintEntry& e : h.entries) {
+        h.keyWidths.push_back(look.keysWidth(e.hint));
+        const std::string& text = vertical && !e.description.empty() ? e.description : e.hint.text;
+        h.textWidths.push_back(look.textWidth(text));
+        if (vertical) h.drawn.push_back({.keys = e.hint.keys, .text = text});
+    }
+    if (!vertical) {
+        for (std::size_t i = 0; i < h.entries.size(); ++i)
+            h.sizes.push_back(m.padX + h.keyWidths[i] + m.keyGap + h.textWidths[i] + m.padX);
+        h.natural = {std::accumulate(h.sizes.begin(), h.sizes.end(), 0.0f), m.rowHeight};
+        return;
+    }
+    // One per row: the keys in a column as wide as the widest, the texts after it.
+    const float column = h.keyWidths.empty() ? 0.0f : std::ranges::max(h.keyWidths);
+    float widest = 0;
+    for (const float t : h.textWidths)
+        widest = std::max(widest, t);
+    h.natural = {m.padX + column + m.keyGap + widest + m.padX, m.rowHeight * static_cast<float>(h.entries.size())};
+}
+
+void KeyHints::layOut(float width, float height) {
+    Hints& h = m_hints;
+    if (h.laidOut && h.laidIn.x == width && h.laidIn.y == height) return;
+    h.laidOut = true;
+    h.laidIn = {width, height};
+    h.shownStale = true;
+    h.places.clear();
+    const keyhints::KeyHintsMetrics& m = h.metrics;
+    if (m_orientation == Orientation::Horizontal) {
+        float x = 0;
+        for (const std::size_t i : keyhints::fitInOrder(h.sizes, width > 0 ? width : h.natural.x)) {
+            h.places.push_back({.entry = i,
+                                .min = {x, 0},
+                                .size = {h.sizes[i], m.rowHeight},
+                                .textX = m.padX + h.keyWidths[i] + m.keyGap,
+                                .key = 0});
+            x += h.sizes[i];
+        }
+    } else {
+        // A row whose keys don't fit is skipped, a text that doesn't is cut.
+        const float column = h.keyWidths.empty() ? 0.0f : std::ranges::max(h.keyWidths);
+        const float textX = m.padX + column + m.keyGap;
+        const float w = width > 0 ? width : h.natural.x, ht = height > 0 ? height : h.natural.y;
+        const auto rows = m.rowHeight > 0 ? static_cast<std::size_t>(std::floor((ht + 0.01f) / m.rowHeight)) : 0;
+        for (std::size_t i = 0; i < h.entries.size() && h.places.size() < rows; ++i) {
+            if (m.padX + h.keyWidths[i] + m.padX > w + 0.01f) continue;
+            const float y = m.rowHeight * static_cast<float>(h.places.size());
+            h.places.push_back(
+                {.entry = i, .min = {0, y}, .size = {w, m.rowHeight}, .textX = std::min(textX, w), .key = 0});
+        }
+    }
+    // Each its own item ID, by which hint it is: two alike (one text and key, apart in the list) told apart by order.
+    for (std::size_t n = 0; n < h.places.size(); ++n) {
+        std::uint64_t key = hintKeyOf(h.entries[h.places[n].entry]);
+        for (std::size_t seen = 0; seen < n; ++seen)
+            if (h.places[seen].key == key) key = hintsMix(key, n);
+        h.places[n].key = key;
+    }
 }
 
 void KeyHints::act(const HintEntry& e, const Frame& frame, int model) const {
@@ -294,46 +397,55 @@ void KeyHints::render(Frame& frame) {
     lua::State* state = frame.node().state();
     const lua::StackGuard guard{state};
     const int top = lua::gettop(state);
-    const std::vector<HintEntry> list = entries(frame);
+    update(frame);
     const int model = lua::gettop(state) > top ? lua::gettop(state) : 0; // the model's table, while it is read
 
     const keyhints::KeyHintsLook& look = keyhints::keyHintsLook();
     const bool vertical = m_orientation == Orientation::Vertical;
-    const HintLayout natural = layoutHints(list, look, vertical, 0.0f, 0.0f);
-    const float width = frame.resolvedWidth(natural.natural.x);
-    const float row = look.metrics().rowHeight;
-    const float height = frame.resolvedHeight(vertical ? natural.natural.y : row);
-    const HintLayout layout = layoutHints(list, look, vertical, width, height);
+    measure(look);
+    const Hints& h = m_hints;
+    const float width = frame.resolvedWidth(h.natural.x);
+    const float row = h.metrics.rowHeight;
+    const float height = frame.resolvedHeight(vertical ? h.natural.y : row);
+    layOut(width, height);
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     // A line taller than a hint has it in the middle.
     const float lineY = vertical ? 0.0f : std::max(0.0f, std::floor((height - row) * 0.5f));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool disabled = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
-    m_shown.clear();
-    const HintEntry* clicked = nullptr;
-    for (std::size_t n = 0; n < layout.places.size(); ++n) {
-        const HintPlace& p = layout.places[n];
-        const HintEntry& e = list[p.entry];
+    if (m_hints.shownStale || m_shown.size() != h.places.size()) {
+        m_hints.shownStale = false;
+        m_shown.clear();
+        for (const Place& p : h.places) {
+            const HintEntry& e = h.entries[p.entry];
+            m_shown.push_back({.keys = keyhints::joinedKeys(e.hint), .text = e.hint.text, .min = {}, .size = p.size});
+        }
+    }
+    std::optional<HintEntry> clicked;
+    for (std::size_t n = 0; n < h.places.size(); ++n) {
+        const Place& p = h.places[n];
+        const HintEntry& e = h.entries[p.entry];
         const ImVec2 a{origin.x + p.min.x, origin.y + lineY + p.min.y}, b{a.x + p.size.x, a.y + p.size.y};
         // Pressable with the mouse alone: the keys it shows are how the keyboard does the same, and a click doesn't
-        // take the keyboard focus from where it is (a hint-only key goes there).
-        const ImGuiID id = ImGui::GetID(static_cast<int>(n));
+        // take the keyboard focus from where it is (a hint-only key goes there). Its ID is which hint it is, not its
+        // place: a press released after the list changed runs the hint pressed, or nothing, never another.
+        const ImGuiID id = ImGui::GetID(std::bit_cast<const void*>(static_cast<std::uintptr_t>(p.key ^ (p.key >> 32))));
         const ImRect rect{a, b};
         const bool added = ImGui::ItemAdd(rect, id, nullptr, ImGuiItemFlags_NoNav);
         bool hovered = false, held = false;
-        if (added && ImGui::ButtonBehavior(rect, id, &hovered, &held, ImGuiButtonFlags_NoNavFocus)) clicked = &e;
+        if (added && ImGui::ButtonBehavior(rect, id, &hovered, &held, ImGuiButtonFlags_NoNavFocus)) clicked = e;
         if (added) {
-            const std::string& text = vertical && !e.description.empty() ? e.description : e.hint.text;
-            keyhints::KeyHint shown{.keys = e.hint.keys, .text = text};
-            look.draw(dl, a, b, p.textX, shown, {.hovered = hovered, .pressed = held, .disabled = disabled});
+            look.draw(dl, a, b, p.textX, vertical ? h.drawn[p.entry] : e.hint,
+                      {.hovered = hovered, .pressed = held, .disabled = disabled});
         }
         frame.recordRect(a, p.size, e.hint.text);
-        m_shown.push_back({.keys = keyhints::joinedKeys(e.hint), .text = e.hint.text, .min = a, .size = p.size});
+        m_shown[n].min = a;
     }
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy({width, height});
-    if (clicked != nullptr) act(*clicked, frame, model);
+    // A copy: what the click runs may change anything, the Shortcuts its hints are made from included.
+    if (clicked) act(*clicked, frame, model);
 }
 
 std::optional<ImVec2> KeyHints::intrinsicSize(const Frame& frame, float maxWidth) {
@@ -344,7 +456,9 @@ std::optional<ImVec2> KeyHints::intrinsicSize(const Frame& frame, float maxWidth
     if (!vertical) return ImVec2{frame.widthIn(maxWidth), height > 0 ? height : look.metrics().rowHeight};
     lua::State* state = frame.node().state();
     const lua::StackGuard guard{state};
-    const ImVec2 natural = layoutHints(entries(frame), look, true, 0.0f, 0.0f).natural;
+    update(frame);
+    measure(look);
+    const ImVec2 natural = m_hints.natural;
     return ImVec2{frame.widthIn(maxWidth, natural.x), height > 0 ? height : natural.y};
 }
 

@@ -46,6 +46,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_labelId = Frame::labelId("", "chip"); ///< `m_text###chip`, rebuilt when it changes
     bool m_checked = false;
     ChipVariant m_variant = ChipVariant::Filter;
     std::string m_icon;
@@ -86,7 +87,7 @@ void Chip::declare(TypeBuilder<Chip>& type) {
 }
 
 void Chip::render(Frame& frame) {
-    const std::string label = Frame::labelId(m_text, "chip");
+    const std::string& label = m_labelId;
     const bool v = m_checked;
     const ChipResult res = skin().chip(label.c_str(), v, m_variant, appIcon(m_icon), m_dismissible);
     if (res.clicked) {
@@ -101,7 +102,10 @@ void Chip::render(Frame& frame) {
 }
 
 const std::string& Chip::text() const { return m_text; }
-void Chip::setText(std::string text) { m_text = std::move(text); }
+void Chip::setText(std::string text) {
+    m_text = std::move(text);
+    m_labelId = Frame::labelId(m_text, "chip");
+}
 bool Chip::checked() const { return m_checked; }
 void Chip::setChecked(bool checked) { m_checked = checked; }
 ChipVariant Chip::variant() const { return m_variant; }
@@ -112,8 +116,7 @@ bool Chip::dismissible() const { return m_dismissible; }
 void Chip::setDismissible(bool dismissible) { m_dismissible = dismissible; }
 
 std::optional<ImVec2> Chip::intrinsicSize(const Frame&, float) {
-    return skin().chipSize(Frame::labelId(m_text, "chip").c_str(), m_checked, m_variant, appIcon(m_icon),
-                           m_dismissible);
+    return skin().chipSize(m_labelId.c_str(), m_checked, m_variant, appIcon(m_icon), m_dismissible);
 }
 
 } // namespace imlui

@@ -231,12 +231,17 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
     }
     if (w <= 0) return;
     const float gap = dp(requiredGapDp), star = field.required ? draw::measure(bodyStyle, "*").x : 0.0f;
-    std::string shown{label};
+    // The label as it is when it fits (no copy, its width measured once); only a cut one is built.
+    std::string_view shown = label;
+    std::string cut;
+    float shownW = draw::measure(bodyStyle, label).x;
     bool asterisk = field.required;
-    if (draw::measure(bodyStyle, label).x + (field.required ? gap + star : 0.0f) > w) {
+    if (shownW + (field.required ? gap + star : 0.0f) > w) {
         // The asterisk stays after the cut; alone when not even an ellipsis fits before it.
-        shown = field.required ? draw::fitText(bodyStyle, label, w - gap - star) : draw::fitText(bodyStyle, label, w);
+        cut = field.required ? draw::fitText(bodyStyle, label, w - gap - star) : draw::fitText(bodyStyle, label, w);
+        shown = cut;
         asterisk = field.required && star <= w;
+        shownW = asterisk && !cut.empty() ? draw::measure(bodyStyle, cut).x : 0.0f; // only the asterisk needs it
     }
     const float over = lineOverhang(bodyStyle); // cut at the column's width only, not the letters' ends
     dl->PushClipRect({p.x, top - over}, {p.x + w, top + line + over}, true);
@@ -244,7 +249,7 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
     if (!shown.empty())
         draw::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, shown);
     if (asterisk)
-        draw::drawText(dl, bodyStyle, {shown.empty() ? p.x : p.x + draw::measure(bodyStyle, shown).x + gap, top},
+        draw::drawText(dl, bodyStyle, {shown.empty() ? p.x : p.x + shownW + gap, top},
                        dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
     dl->PopClipRect();
 }

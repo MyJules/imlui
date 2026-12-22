@@ -19,13 +19,14 @@ public:
     void setLocale(std::optional<calendar::LocaleOptions> options);
 
 protected:
-    /// The app's locale with this element's settings, as of now.
+    /// The app's locale with this element's settings, as of now: the element's own, which changes only on the next
+    /// call (the app's may change while a frame draws with it, by a script it calls).
     [[nodiscard]] const calendar::Locale& resolvedLocale();
 
 private:
     std::optional<calendar::LocaleOptions> m_options;
     calendar::Locale m_resolved;
-    std::optional<std::uint64_t> m_generation; ///< the appLocaleGeneration() m_resolved is of
+    std::optional<std::uint64_t> m_generation; ///< the appLocaleGeneration() m_resolved is of; unset: none yet
 };
 
 /// Declares `locale`, held by PickerLocale.
@@ -52,11 +53,12 @@ void PickerLocale::setLocale(std::optional<calendar::LocaleOptions> options) {
     m_generation.reset();
 }
 
+// The element's own copy, made again only when the app's locale or the element's options changed: a frame draws with it
+// by reference, and a dateEnabled that changes the app's locale meanwhile leaves it as it is until the next call.
 const calendar::Locale& PickerLocale::resolvedLocale() {
-    if (!m_options) return calendar::appLocale();
     if (m_generation != calendar::appLocaleGeneration()) {
         m_generation = calendar::appLocaleGeneration();
-        m_resolved = calendar::applied(calendar::appLocale(), *m_options);
+        m_resolved = m_options ? calendar::applied(calendar::appLocale(), *m_options) : calendar::appLocale();
     }
     return m_resolved;
 }

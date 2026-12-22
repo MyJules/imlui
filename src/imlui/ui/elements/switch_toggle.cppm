@@ -34,6 +34,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_labelId = Frame::labelId("", "sw"); ///< `m_text###sw`, rebuilt when it changes
     bool m_checked = false;
     bool m_showIcons = true;
 };
@@ -58,7 +59,7 @@ void Switch::declare(TypeBuilder<Switch>& type) {
 }
 
 void Switch::render(Frame&) {
-    const std::string label = Frame::labelId(m_text, "sw");
+    const std::string& label = m_labelId;
     bool v = m_checked;
     if (skin().switchToggle(label.c_str(), &v, m_showIcons)) {
         m_checked = v;
@@ -67,14 +68,15 @@ void Switch::render(Frame&) {
 }
 
 const std::string& Switch::text() const { return m_text; }
-void Switch::setText(std::string text) { m_text = std::move(text); }
+void Switch::setText(std::string text) {
+    m_text = std::move(text);
+    m_labelId = Frame::labelId(m_text, "sw");
+}
 bool Switch::checked() const { return m_checked; }
 void Switch::setChecked(bool checked) { m_checked = checked; }
 bool Switch::showIcons() const { return m_showIcons; }
 void Switch::setShowIcons(bool showIcons) { m_showIcons = showIcons; }
 
-std::optional<ImVec2> Switch::intrinsicSize(const Frame&, float) {
-    return skin().switchSize(Frame::labelId(m_text, "sw").c_str());
-}
+std::optional<ImVec2> Switch::intrinsicSize(const Frame&, float) { return skin().switchSize(m_labelId.c_str()); }
 
 } // namespace imlui

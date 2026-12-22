@@ -230,7 +230,7 @@ void days(CalendarState& st, const CalendarOptions& o, const Layout& l, ImVec2 p
         const ButtonVariant variant = cellVariant(day->selected, day->today);
         Color fg = face(dl, a, b, r, variant, state, day->focused, off);
         if (!off && variant == ButtonVariant::Text) fg = day->outside ? s.onSurfaceVariant : s.onSurface;
-        drawCentered(dl, std::format("{}", static_cast<unsigned>(day->date.day())), c, fg);
+        drawCentered(dl, dayLabel(day->date), c, fg);
     }
 }
 
@@ -266,7 +266,7 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const Layout& l,
         const bool focused = widgets::focusVisible();
         const bool off = !allowed || state.disabled;
         ImGui::PopID();
-        widgets::notePart(parts, years ? std::format("{:04}", y) : isoDate(firstDay(m)).substr(0, 7));
+        widgets::notePart(parts, isoDate(firstDay(m)).substr(0, years ? 4u : 7u)); // "2026" or "2026-12"
 
         const float inset = dp(2);
         const ImVec2 a{std::round(at.x + inset), std::round(at.y + inset)},
@@ -336,6 +336,8 @@ ImVec2 NeutralCalendarLook::calendarSize(const CalendarOptions& o) const { retur
 
 CalendarResult NeutralCalendarLook::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
     CalendarResult res;
+    // The days, the header's and a popup's own: one allocation a frame.
+    res.parts.reserve(static_cast<std::size_t>(weekRows * weekDays) + 8);
     widgets::syncCalendar(st, o);
     const Layout l = layoutOf(o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -397,23 +399,33 @@ TimePopupResult NeutralCalendarLook::timePopup(const char* popupId, ImVec2 a, Im
         if (skin().menuItem("##clear", row)) res.cleared = true;
         widgets::notePart(res.parts, "clear");
     }
-    const std::vector<Time> times = timeOptions(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultMinuteStep);
+    // The rows and their texts are kept while the list is the same (a minute's step has 1440 of them).
+    const TimeList& list =
+        timeList(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultMinuteStep, *o.locale, o.seconds);
+    const std::vector<Time>& times = list.times;
     // The selected time's row, else the first one from where the list starts on, is in view and has the focus.
     const auto from = std::ranges::lower_bound(times, o.selected.value_or(o.initial));
     const auto current = std::min(static_cast<std::size_t>(from - times.begin()), times.empty() ? 0 : times.size() - 1);
-    for (std::size_t i = 0; i < times.size(); ++i) {
-        ImGui::PushID(static_cast<int>(i));
-        const std::string label = formatTime(times[i], *o.locale, o.seconds);
-        MenuItemOptions row;
-        row.label = label;
-        row.selected = times[i] == o.selected;
-        if (skin().menuItem("##time", row)) res.picked = times[i];
-        if (i == current && appearing) {
-            ImGui::SetItemDefaultFocus();
-            ImGui::SetScrollHereY();
+    // Only the rows in view are submitted (and are parts); the current one always is, so that it scrolls into view as
+    // the list appears and stays reachable.
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(times.size()));
+    if (!times.empty()) clipper.IncludeItemByIndex(static_cast<int>(current));
+    while (clipper.Step()) {
+        for (int at = clipper.DisplayStart; at < clipper.DisplayEnd; ++at) {
+            const auto i = static_cast<std::size_t>(at);
+            ImGui::PushID(at);
+            MenuItemOptions row;
+            row.label = list.labels[i];
+            row.selected = times[i] == o.selected;
+            if (skin().menuItem("##time", row)) res.picked = times[i];
+            if (i == current && appearing) {
+                ImGui::SetItemDefaultFocus();
+                ImGui::SetScrollHereY();
+            }
+            ImGui::PopID();
+            widgets::notePart(res.parts, list.names[i]);
         }
-        ImGui::PopID();
-        widgets::notePart(res.parts, isoTime(times[i], false));
     }
     if (res.picked || res.cleared) ImGui::CloseCurrentPopup();
     skin().endAnchoredMenu();

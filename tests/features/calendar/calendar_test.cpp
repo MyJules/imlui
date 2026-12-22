@@ -207,7 +207,7 @@ TEST_F(CalendarFeatureTest, TheFirstYearsPageHasATabStop) {
 }
 
 // Its date popup holds the calendar (and Clear); its time popup is the skin's menu, a row per step (15 minutes when
-// the field has none).
+// the field has none), only those in view drawn.
 TEST_F(CalendarFeatureTest, TheNeutralLookDrawsThePopupsUnderEachSkin) {
     const calendar::NeutralCalendarLook& look = calendar::neutralCalendarLook();
     for (const std::string_view design : {"material", "fluent"}) {
@@ -237,7 +237,7 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsThePopupsUnderEachSkin) {
                 if (!ImGui::IsPopupOpen("##time")) ImGui::OpenPopup("##time");
                 timeRes = look.timePopup("##time", {10, 10}, {200, 40}, time, t);
             },
-            2);
+            3);
         EXPECT_TRUE(timeRes.open) << design;
         EXPECT_TRUE(hasPart(timeRes.parts, "09:30")) << design;
         EXPECT_TRUE(hasPart(timeRes.parts, "09:45")) << design;
@@ -250,8 +250,63 @@ TEST_F(CalendarFeatureTest, TheNeutralLookDrawsThePopupsUnderEachSkin) {
                 if (!ImGui::IsPopupOpen("##quarters")) ImGui::OpenPopup("##quarters");
                 timeRes = look.timePopup("##quarters", {10, 10}, {200, 40}, byDefault, t);
             },
-            2);
-        EXPECT_EQ(timeRes.parts.size(), 24u * 4u) << design;
+            3);
+        // A row a quarter of an hour, the 96 of them longer than the popup: those around the selected one are drawn.
+        EXPECT_TRUE(hasPart(timeRes.parts, "09:15") && hasPart(timeRes.parts, "09:30") &&
+                    hasPart(timeRes.parts, "09:45"))
+            << design;
+        EXPECT_FALSE(hasPart(timeRes.parts, "09:40")) << design;
+        EXPECT_LT(timeRes.parts.size(), 24u * 4u) << design;
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A list a minute apart between 08:07 and 17:53 has 587 rows: only those in view are drawn (and are parts). The selected
+// time's row is scrolled into the window and is a part, the first, one in the middle and the last alike, with the rows
+// next to it, and none beyond the limits. The neutral look under both skins, and Fluent's own list.
+TEST_F(CalendarFeatureTest, AMinutesTimeListShowsTheSelectedRow) {
+    struct Case {
+        calendar::Time selected;
+        std::string_view name, before, after; ///< the rows next to it; "" where the limits end the list
+    };
+    const std::array<Case, 3> cases{{{{8, 7, 0}, "08:07", "", "08:08"},
+                                     {{12, 30, 0}, "12:30", "12:29", "12:31"},
+                                     {{17, 53, 0}, "17:53", "17:52", ""}}};
+    int popup = 0;
+    for (const std::string_view design : {"material", "fluent"}) {
+        applyTheme(std::format(R"(theme {{ design = "{}" }})", design));
+        std::vector<const calendar::CalendarLook*> looks{&calendar::neutralCalendarLook()};
+        if (design == "fluent") looks.push_back(&calendar::calendarLook()); // Material's has boxes, not a list
+        for (const calendar::CalendarLook* look : looks)
+            for (const Case& c : cases) {
+                SCOPED_TRACE(std::format("{} {} {}", design, look == looks.front() ? "neutral" : "own", c.name));
+                TimePopupState st;
+                TimePopupResult res;
+                TimePopupOptions t;
+                t.selected = c.selected;
+                t.limits = {calendar::Time{8, 7, 0}, calendar::Time{17, 53, 0}};
+                t.minuteStep = 1;
+                t.locale = &m_locale;
+                const std::string id = std::format("##minutes{}", popup++);
+                float viewH = 0;
+                (void)drawn(
+                    [&] {
+                        if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
+                        res = look->timePopup(id.c_str(), {10, 10}, {200, 40}, st, t);
+                        viewH = ImGui::GetMainViewport()->Size.y;
+                    },
+                    3);
+                ASSERT_TRUE(res.open);
+                const auto row = std::ranges::find_if(res.parts, [&](const PickerPart& p) { return p.name == c.name; });
+                ASSERT_NE(row, res.parts.end());
+                EXPECT_GE(row->rect.y, 0.0f); // scrolled to: unscrolled, the 12:30 row is thousands of pixels down
+                EXPECT_LE(row->rect.y + row->rect.height, viewH);
+                if (!c.before.empty()) EXPECT_TRUE(hasPart(res.parts, c.before));
+                if (!c.after.empty()) EXPECT_TRUE(hasPart(res.parts, c.after));
+                EXPECT_FALSE(hasPart(res.parts, "08:06"));
+                EXPECT_FALSE(hasPart(res.parts, "17:54"));
+                EXPECT_LT(res.parts.size(), 100u);
+            }
     }
     EXPECT_TRUE(luaui::errors().empty());
 }

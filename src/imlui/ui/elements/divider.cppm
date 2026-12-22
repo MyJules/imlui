@@ -53,6 +53,7 @@ private:
     [[nodiscard]] bool verticalRule() const;
 
     std::string m_text;
+    std::string m_shownText; ///< widgets::imguiText(m_text), made when it is set
     float m_inset = 0.0f;
     float m_insetEnd = 0.0f;
     Orientation m_orientation = Orientation::Horizontal;
@@ -104,13 +105,16 @@ void Divider::render(Frame& frame) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const float workRight = window->WorkRect.Max.x;
     window->WorkRect.Max.x = std::max(ImGui::GetCursorScreenPos().x, std::min(workRight, layout::boxRight()));
-    ImGui::SeparatorText(widgets::imguiText(m_text).c_str()); // verbatim: ImGui's would end it at a "##"
+    ImGui::SeparatorText(m_shownText.c_str()); // verbatim: ImGui's would end it at a "##"
     window->WorkRect.Max.x = workRight;
     ImGui::PopStyleColor();
 }
 
 const std::string& Divider::text() const { return m_text; }
-void Divider::setText(std::string text) { m_text = std::move(text); }
+void Divider::setText(std::string text) {
+    m_text = std::move(text);
+    m_shownText = widgets::imguiText(m_text);
+}
 float Divider::inset() const { return m_inset; }
 void Divider::setInset(float inset) { m_inset = inset; }
 float Divider::insetEnd() const { return m_insetEnd; }

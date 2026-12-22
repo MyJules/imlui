@@ -2866,7 +2866,7 @@ spaced labels, the readout on a cell column ([Charts and canvas lines](terminal.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `values` | list of numbers | `{}` | Data. A value that isn't finite is a gap: `0/0` (NaN, kept as it is, where a size or position reads it as 0), `math.huge` or `-math.huge`, in a window and in a terminal alike: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. |
+| `values` | list of numbers | `{}` | Data. A value that isn't finite is a gap: `0/0` (NaN, kept as it is, where a size or position reads it as 0), `math.huge` or `-math.huge`, in a window and in a terminal alike: no point, bar or readout, the line breaks around them, and the automatic range ignores them. A line with more values than the plot has pixel columns is drawn through each column's lowest and highest value, so a long series costs what its width does. The range and those values are worked out when the values change (a new list, not the same one given again) or the plot's size, place or range does, and kept from frame to frame otherwise. |
 | `kind` | `"lines"` \| `"bars"` | `"lines"` | An unknown name is reported. |
 | `fill` | bool | `true` | Gradient area under lines. |
 | `title` | string | `""` | Chart title; `""` for none. |

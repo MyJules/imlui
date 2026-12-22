@@ -1,7 +1,7 @@
 // The Shortcut elements of a frame, and who of them takes a key press (imlui.ui.elements.shortcut).
 //
-// Each Shortcut that renders adds itself to the frame's list (add()): its chords, its props, the layer of keys it
-// renders in (imlui.runtime.key_layers) and the elements around it. A Shortcut that doesn't render on a frame (a closed
+// Each Shortcut that renders adds itself to the frame's list (add()): its chords and props (its Data, shared, made again
+// only when a prop changes), the layer of keys it renders in (imlui.runtime.key_layers) and the elements around it. A Shortcut that doesn't render on a frame (a closed
 // dialog, a hidden page, a culled row) is not on it. A key goes to what was on screen when it was pressed: at the start
 // of the next frame (beginFrame(), from Renderer::beginFrame: after ImGui's NewFrame, where the onFrame callbacks run,
 // before the tree renders) its presses are matched against the list of the frame before and the top layer at its end.
@@ -51,9 +51,10 @@ export namespace imlui::shortcuts {
 /// Where a Shortcut fires: in its layer only while that is on top, or whatever layer is on top.
 enum class Scope { Layer, App };
 
-/// A Shortcut as it rendered on a frame.
-struct Entry {
-    std::uint64_t element = 0;         ///< its objectId()
+/// What a Shortcut element's props say. Never changed once made: the element makes a new one when a prop changes, and
+/// the lists it is on keep the one they were given alive (an element may die between a frame and the next one's keys).
+struct Data {
+    std::uint64_t revision = 0;        ///< never another Data's: tells a change apart from the frame before
     std::vector<ShortcutInput> chords; ///< its keys, read; the first is the one hints show
     std::vector<std::string> keys;     ///< its keys as written
     std::string hint;                  ///< "": not listed in hints
@@ -61,9 +62,23 @@ struct Entry {
     std::string description;
     double priority = 0.0;
     Scope scope = Scope::Layer;
-    bool hintOnly = false;             ///< without onActivated: it takes no key
-    key_layers::Layer layer = 0;       ///< add() fills it in
-    std::vector<std::uint64_t> path;   ///< the elements it renders inside, outermost first
+};
+
+/// A Shortcut as it rendered on a frame: what changes from frame to frame, and its Data (`data`, which `chords` to
+/// `scope` show: views into it, valid while the entry is, a copy's too).
+struct Entry {
+    std::uint64_t element = 0; ///< its objectId()
+    std::shared_ptr<const Data> data;
+    std::span<const ShortcutInput> chords;
+    std::span<const std::string> keys;
+    std::string_view hint;
+    std::string_view keyLabel;
+    std::string_view description;
+    double priority = 0.0;
+    Scope scope = Scope::Layer;
+    bool hintOnly = false;           ///< without onActivated: it takes no key
+    key_layers::Layer layer = 0;     ///< the layer of keys it rendered in
+    std::vector<std::uint64_t> path; ///< the elements it renders inside, outermost first
 };
 
 /// A Shortcut element was made: activate() can run it until died().
@@ -71,9 +86,11 @@ void born(ScriptObject& shortcut);
 /// The Shortcut element `element` (its objectId()) is gone: off every list.
 void died(std::uint64_t element);
 
-/// While the tree renders: `entry` rendered, in the current window's layer. A second add() of the same element on one
-/// frame (one element in two places) is ignored.
-void add(Entry entry);
+/// While the tree renders: the Shortcut element `element` rendered, in the current window's layer, inside the elements
+/// of `path` (outermost first), saying `data` (not null). A second add() of the same element on one frame (one element
+/// in two places) is ignored: the first stays.
+void add(std::uint64_t element, const std::shared_ptr<const Data>& data, bool hintOnly,
+         std::span<const std::uint64_t> path);
 /// At the start of a frame, after ImGui's NewFrame and before the tree: matches the frame's presses against the list
 /// of the frame before and its top layer, and runs the winners (see the module comment). `focusPath`: the elements
 /// the focused control rendered inside on the frame before, outermost first (empty: no focused control rendered).
@@ -128,6 +145,14 @@ struct LayerWatch {
 struct ShortcutState {
     ShortcutFrame now;  ///< being rendered
     ShortcutFrame last; ///< the last finished
+    std::uint64_t nowStamp = 1; ///< `now`'s: a new one each time it is emptied
+    /// The stamp of the list each element was last added to (its first add() of a frame wins): kept from frame to
+    /// frame, so a frame's add() allocates nothing; an element's goes when it dies.
+    std::unordered_map<std::uint64_t, std::uint64_t> addedTo;
+    /// The paths of the entries of a frame that was emptied, for the next frame's (their memory kept): at most as many
+    /// as that frame had entries.
+    std::vector<std::vector<std::uint64_t>> sparePaths;
+    std::vector<ShortcutInput> asked; ///< beginFrame()'s, its memory kept
     std::unordered_map<std::uint64_t, ScriptObject*> live;
     std::vector<LayerWatch> watches;
     std::uint64_t signature = 0; ///< of the last frame's active list, to tell a change
@@ -146,22 +171,36 @@ ShortcutState& shortcutState() {
 const bool shortcutsRegistered =
     diag::registerCache("shortcuts.live", diag::Bound::ownedByElement(),
                         [](const auto&) { return diag::CacheSize{.entries = shortcutState().live.size()}; }) &&
+    diag::registerCache("shortcuts.added", diag::Bound::ownedByElement(),
+                        [](const auto&) { return diag::CacheSize{.entries = shortcutState().addedTo.size()}; }) &&
     diag::registerCache("shortcuts.frame", diag::Bound::ownedByElement(),
                         [](const auto&) {
                             const ShortcutState& s = shortcutState();
-                            return diag::CacheSize{.entries = s.now.entries.size() + s.last.entries.size()};
+                            return diag::CacheSize{.entries = s.now.entries.size() + s.last.entries.size() +
+                                                              s.sparePaths.size()};
                         }) &&
     diag::registerCache("shortcuts.watches", diag::Bound::age(watchFrames),
                         [](const auto&) { return diag::CacheSize{.entries = shortcutState().watches.size()}; });
 
+/// Empties `f`, the list being rendered: its entries' paths are kept for the next ones, as many as it had.
+void emptyShortcutFrame(ShortcutState& s, ShortcutFrame& f) {
+    const std::size_t n = f.entries.size();
+    for (Entry& e : f.entries)
+        if (e.path.capacity() != 0) s.sparePaths.push_back(std::move(e.path));
+    if (s.sparePaths.size() > n) s.sparePaths.resize(n);
+    f.entries.clear();
+    ++s.nowStamp;
+}
+
 /// The frame being rendered's list: one of another frame or context is emptied first.
 ShortcutFrame& frameNow() {
-    ShortcutFrame& f = shortcutState().now;
+    ShortcutState& s = shortcutState();
+    ShortcutFrame& f = s.now;
     const int frame = ImGui::GetFrameCount();
     if (f.context != contextKey() || f.frame != frame) {
+        emptyShortcutFrame(s, f);
         f.context = contextKey();
         f.frame = frame;
-        f.entries.clear();
     }
     return f;
 }
@@ -237,23 +276,16 @@ int timesPressed(const ShortcutInput& input) {
 
 std::uint64_t mix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
 
-std::uint64_t hashText(std::uint64_t h, std::string_view s) { return mix(h, std::hash<std::string_view>{}(s)); }
-
 /// What the active list shows, for telling a change from the frame before: 0 for none (an app without Shortcuts asks
-/// for no frame).
+/// for no frame). An entry's props are its Data's revision, which a changed prop changes.
 std::uint64_t signatureOf(const ShortcutFrame& f) {
     if (f.entries.empty()) return 0;
     std::uint64_t h = mix(0xcbf29ce484222325ull, f.top);
     for (const Entry& e : f.entries) {
         h = mix(h, e.element);
         h = mix(h, e.layer);
-        h = mix(h, static_cast<std::uint64_t>(e.scope) | (e.hintOnly ? 2u : 0u));
-        h = mix(h, std::bit_cast<std::uint64_t>(e.priority));
-        h = hashText(h, e.hint);
-        h = hashText(h, e.keyLabel);
-        h = hashText(h, e.description);
-        for (const std::string& k : e.keys)
-            h = hashText(h, k);
+        h = mix(h, e.hintOnly ? 1u : 0u);
+        h = mix(h, e.data->revision);
     }
     return h;
 }
@@ -273,13 +305,33 @@ void died(std::uint64_t element) {
     const auto drop = [&](ShortcutFrame& f) { std::erase_if(f.entries, [&](const Entry& e) { return e.element == element; }); };
     drop(s.now);
     drop(s.last);
+    s.addedTo.erase(element);
 }
 
-void add(Entry entry) {
+void add(std::uint64_t element, const std::shared_ptr<const Data>& data, bool hintOnly,
+         std::span<const std::uint64_t> path) {
     ShortcutFrame& f = frameNow();
-    if (std::ranges::any_of(f.entries, [&](const Entry& e) { return e.element == entry.element; })) return;
-    entry.layer = key_layers::current();
-    f.entries.push_back(std::move(entry));
+    ShortcutState& s = shortcutState();
+    std::uint64_t& stamp = s.addedTo.try_emplace(element, 0).first->second;
+    if (stamp == s.nowStamp) return; // one element in two places: the first stays
+    stamp = s.nowStamp;
+    Entry& e = f.entries.emplace_back();
+    e.element = element;
+    e.data = data;
+    e.chords = data->chords;
+    e.keys = data->keys;
+    e.hint = data->hint;
+    e.keyLabel = data->keyLabel;
+    e.description = data->description;
+    e.priority = data->priority;
+    e.scope = data->scope;
+    e.hintOnly = hintOnly;
+    e.layer = key_layers::current();
+    if (!s.sparePaths.empty()) {
+        e.path = std::move(s.sparePaths.back());
+        s.sparePaths.pop_back();
+    }
+    e.path.assign(path.begin(), path.end());
 }
 
 void beginFrame(std::span<const std::uint64_t> focusPath) {
@@ -292,7 +344,8 @@ void beginFrame(std::span<const std::uint64_t> focusPath) {
     const key_layers::Layer top = last.top;
     if (last.topCloses) closeMenuOnEscape(top);
 
-    std::vector<ShortcutInput> asked;
+    std::vector<ShortcutInput>& asked = s.asked;
+    asked.clear();
     std::vector<Fire> fires;
     for (const Entry& e : last.entries) {
         // Only the chords that may fire are asked of ImGui: a route makes its holder the key's owner on the next
@@ -338,8 +391,10 @@ void finishFrame() {
     now.top = key_layers::top();
     now.topCloses = topPopupCloses();
     const int frame = ImGui::GetFrameCount();
-    s.last = std::move(now);
-    now = ShortcutFrame{};
+    // Swapped, not moved: the next frame's list reuses the memory of the one before, which frameNow() empties then.
+    std::swap(s.last, now);
+    now.context = 0;
+    now.frame = -1;
 
     // The routes of the chords that may fire on the next frame: ImGui grants one from the frame after it was asked
     // for, and a layer that showed on this frame (a dialog) asked for none yet.

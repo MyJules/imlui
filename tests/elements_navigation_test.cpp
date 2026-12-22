@@ -231,6 +231,88 @@ TEST_F(NavigationElementsTest, AHashPairInALabelIsShown) {
     expectNoErrors();
 }
 
+// A control's text set at run time shows from the next frame (the label it hands ImGui is kept with it, made again
+// when the text is set), the control as wide as the new text, and a click still reaches it: its item is the same.
+TEST_F(NavigationElementsTest, AControlsNewTextShowsAndTheControlStaysClickable) {
+    struct Case {
+        const char* type;
+        const char* props;   ///< what tells a click reached it
+        const char* clicked; ///< the Lua check that it did
+    };
+    const Case cases[] = {
+        {"Button", "onClicked = function() s.hits = s.hits + 1 end", "s.hits == 1"},
+        {"Chip", "onClicked = function() s.hits = s.hits + 1 end", "s.hits == 1"},
+        {"RadioButton", "onClicked = function() s.hits = s.hits + 1 end", "s.hits == 1"},
+        {"Checkbox", "checked = bind(s, 'on')", "s.on == true"},
+        {"Switch", "checked = bind(s, 'on')", "s.on == true"},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.type);
+        rects.clear();
+        // An id of the type's own: the last case's control keeps its id until it is collected.
+        const std::string id = std::format("its{}", c.type);
+        run(std::format(R"(s = state {{ hits = 0, on = false }}
+                           root = Probe {{ {} {{ id = "{}", "OK", {} }} }})",
+                        c.type, id, c.props));
+        frames(2);
+        const float before = rects[id].width();
+        run(std::format(R"(ids.{}.text = "A label much longer than the first one")", id));
+        frames(2);
+        EXPECT_GT(rects[id].width(), before + 40.0f);
+        click(rects[id].center());
+        check(c.clicked);
+        run(std::format(R"(ids.{}.text = "OK")", id));
+        frames(2);
+        EXPECT_FLOAT_EQ(rects[id].width(), before);
+    }
+    // A RadioGroup's options: each its own label, made again with the options.
+    rects.clear();
+    run(R"(s = state { v = "A" }
+           root = Probe { RadioGroup { id = "g", options = { "A", "B" }, value = bind(s, "v") } })");
+    frames(2);
+    const float before = rects["g"].width();
+    run(R"(ids.g.options = { "A", "A much longer second option" })");
+    frames(2);
+    EXPECT_GT(rects["g"].width(), before + 40.0f);
+    click({rects["g"].min.x + 20.0f, rects["g"].min.y + 60.0f}); // the second 40dp row
+    check(R"(s.v == "A much longer second option")");
+    expectNoErrors();
+}
+
+// A Divider's text and a Link's text and url set at run time are the ones shown and opened; a "##" in the new text is
+// still text (the escaped copy ImGui gets is made again when the text is set).
+TEST_F(NavigationElementsTest, ADividersAndALinksNewTextShows) {
+    const ImU32 textColor = widgets::col(skin().separatorTextColor());
+    const auto glyphVertices = [&](const Rect& r) {
+        int n = 0;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawVert& v : list->VtxBuffer)
+                if (v.col == textColor && v.pos.y >= r.min.y - 1.0f && v.pos.y <= r.max.y + 1.0f) ++n;
+        return n;
+    };
+    run(R"(root = Probe { Divider { id = "d", "Section" }, Link { id = "l", "Docs" } })");
+    frames(2);
+    const int section = glyphVertices(rects["d"]);
+    EXPECT_GE(section, 7 * 4); // four a glyph (and the rule's, if it is drawn in that color)
+    run(R"(ids.d.text = "Hi ##42")");
+    frames(2);
+    EXPECT_EQ(section - glyphVertices(rects["d"]), 4); // "Hi" and "##42": one glyph fewer, the space draws none
+
+    std::vector<std::string>& opened = test::HeadlessFrame::openedUrls();
+    opened.clear();
+    const float before = rects["l"].width();
+    click(rects["l"].center());
+    run(R"(ids.l.url = "https://x.y")");
+    frames(2);
+    click(rects["l"].center());
+    run(R"(ids.l.text = "Documentation ##2"; ids.l.url = nil)");
+    frames(2);
+    EXPECT_GT(rects["l"].width(), before + 40.0f);
+    click(rects["l"].center());
+    EXPECT_EQ(opened, (std::vector<std::string>{"Docs", "https://x.y", "Documentation ##2"}));
+    expectNoErrors();
+}
+
 TEST_F(NavigationElementsTest, DividerTakesInsetsAnOrientationAndAText) {
     run(R"(
         root = Probe {
@@ -460,6 +542,64 @@ TEST_F(NavigationElementsTest, NavigationRailStacksDestinationsBelowItsHeader) {
     const float firstTop = r.min.y + 12.0f + 56.0f + 28.0f;
     click({r.min.x + 40.0f, firstTop + 56.0f + 12.0f + 28.0f}); // the second one
     check("s.selected == 2");
+    expectNoErrors();
+}
+
+// A destination's label set at run time: one that fits is drawn whole on one line, centered; a rail's longer one wraps
+// to a second line, the bar's is cut on its one, both inside the destination's 4dp insets; short again, it is drawn as
+// at first. (The label is measured once and wrapped once a frame, for the size and the drawing.)
+TEST_F(NavigationElementsTest, ADestinationsNewLabelFitsOrWraps) {
+    const ImU32 labelColor = widgets::col(widgets::scheme().onSurfaceVariant); // and the icon's: both unselected
+    // What is drawn in that color inside `r`: the icon above the label.
+    const auto drawnIn = [&](const Rect& r) {
+        constexpr float far = std::numeric_limits<float>::max();
+        Rect span{{far, far}, {-far, -far}};
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawVert& v : list->VtxBuffer)
+                if (v.col == labelColor && v.pos.x >= r.min.x && v.pos.x <= r.max.x && v.pos.y >= r.min.y &&
+                    v.pos.y <= r.max.y) {
+                    span.min = {std::min(span.min.x, v.pos.x), std::min(span.min.y, v.pos.y)};
+                    span.max = {std::max(span.max.x, v.pos.x), std::max(span.max.y, v.pos.y)};
+                }
+        return span;
+    };
+    const std::string longLabel = "Notifications and all the settings";
+
+    run(R"(root = Probe { NavigationRail { id = "rail", height = 400, NavigationItem { id = "n", icon = "home",
+                                                                                     text = "Mail" } } })");
+    frames(2);
+    const Rect rail = rects["rail"];
+    const Rect first = drawnIn(rail);
+    ASSERT_LT(first.min.x, first.max.x);
+    EXPECT_NEAR(first.center().x, rail.center().x, 1.5f);
+    run(std::format(R"(ids.n.text = "{}")", longLabel));
+    frames(2);
+    const Rect wrapped = drawnIn(rail);
+    EXPECT_GT(wrapped.height(), first.height() + 10.0f); // a second line
+    EXPECT_GT(wrapped.width(), first.width());
+    EXPECT_GE(wrapped.min.x, rail.min.x + 4.0f - 1.0f);
+    EXPECT_LE(wrapped.max.x, rail.max.x - 4.0f + 1.0f);
+    run(R"(ids.n.text = "Mail")");
+    frames(2);
+    const Rect again = drawnIn(rail);
+    EXPECT_FLOAT_EQ(again.height(), first.height());
+    EXPECT_FLOAT_EQ(again.width(), first.width());
+
+    rects.clear();
+    run(R"(root = Probe { NavigationBar { id = "bar", width = 160, NavigationItem { id = "a", icon = "home", text = "Mail" },
+                                          NavigationItem { id = "b", icon = "home", text = "Chat" } } })");
+    frames(2);
+    const Rect bar = rects["bar"];
+    const Rect cell{bar.min, {bar.min.x + 80.0f, bar.max.y}}; // the first destination's
+    const Rect barFirst = drawnIn(cell);
+    EXPECT_NEAR(barFirst.center().x, cell.center().x, 1.5f);
+    run(std::format(R"(ids.a.text = "{}")", longLabel));
+    frames(2);
+    const Rect cut = drawnIn(cell);
+    EXPECT_NEAR(cut.height(), barFirst.height(), 3.0f); // one line still (the glyphs' own heights differ)
+    EXPECT_GT(cut.width(), barFirst.width());
+    EXPECT_GE(cut.min.x, cell.min.x + 4.0f - 1.0f);
+    EXPECT_LE(cut.max.x, cell.max.x - 4.0f + 1.0f);
     expectNoErrors();
 }
 

@@ -2,8 +2,9 @@
 // element registered with the program's types and its Lua name, the looks found per skin (Material's and Fluent's own,
 // a skin built on one of them inheriting it, a skin with neither drawing the neutral look, an app's own registered
 // look), the neutral look drawing under both skins, and the feature's tokens (`charts.lineWidth`, ...) taken by a theme
-// while the feature is linked. That each skin's look draws every chart footprint-exact and balanced is the skin test
-// kit's (imlui_feature_charts_tests_skins).
+// while the feature is linked, and what a chart keeps between frames (ChartCache: the same drawing, no stale one). That
+// each skin's look draws every chart footprint-exact and balanced is the skin test kit's
+// (imlui_feature_charts_tests_skins).
 #include <gtest/gtest.h>
 
 import std;
@@ -68,6 +69,33 @@ protected:
         m_h.renderFrame("call");
         ChartsCall::body = nullptr;
         return vertices;
+    }
+    /// A vertex as drawn: position, uv, color.
+    using Vertex = std::tuple<float, float, float, float, ImU32>;
+    /// The vertices drawing `body` in a frame added to the window's draw list, to compare two drawings.
+    std::vector<Vertex> drawnVertices(const std::function<void()>& body) {
+        std::vector<Vertex> out;
+        ChartsCall::body = [&] {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const int before = dl->VtxBuffer.Size;
+            body();
+            for (int i = before; i < dl->VtxBuffer.Size; ++i) {
+                const ImDrawVert& v = dl->VtxBuffer[i];
+                out.emplace_back(v.pos.x, v.pos.y, v.uv.x, v.uv.y, v.col);
+            }
+        };
+        EXPECT_EQ(m_h.run("call = ChartsCall {}"), "");
+        m_h.renderFrame("call");
+        ChartsCall::body = nullptr;
+        return out;
+    }
+    /// The active look's chart of `values` with `o`, as vertices.
+    std::vector<Vertex> chart(const std::vector<float>& values, const charts::ChartOptions& o) {
+        return drawnVertices([&] { charts::chartLook().chart("##cached", values, o); });
+    }
+    /// Moves the mouse off every chart: no hover readout.
+    static void noHover() {
+        ImGui::GetIO().AddMousePosEvent(-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max());
     }
 
     test::ScopedSkins m_skins; ///< the skins and Lua designs the test registers go with it
@@ -159,6 +187,24 @@ TEST_F(ChartsTest, AnAppSkinRegistersItsOwnLook) {
     EXPECT_FLOAT_EQ(charts::chartLook().tokens().lineWidth, 6.0f);
 }
 
+// A look registered while its skin is active is drawn with from then on, and after a switch away and back: what
+// lookOf() keeps between calls goes with a registration or a skin change.
+TEST_F(ChartsTest, ALookRegisteredForTheActiveSkinTakesEffect) {
+    registerSkinBase("charts_test_again", "material");
+    registerSkin("charts_test_again", Design{designFor("material")},
+                 [] { return std::make_unique<MaterialSkin>(); });
+    applyTheme(R"(theme { design = "charts_test_again" })");
+    EXPECT_NE(dynamic_cast<const charts::MaterialChartLook*>(&charts::chartLook()), nullptr) << "the base's";
+    EXPECT_EQ(dynamic_cast<const AppChartLook*>(&charts::chartLook()), nullptr);
+    registerLook("charts", "charts_test_again", [] { return std::make_unique<AppChartLook>(); });
+    EXPECT_NE(dynamic_cast<const AppChartLook*>(&charts::chartLook()), nullptr);
+    applyTheme(R"(theme { design = "fluent" })");
+    EXPECT_NE(dynamic_cast<const charts::FluentChartLook*>(&charts::chartLook()), nullptr);
+    applyTheme(R"(theme { design = "charts_test_again" })");
+    EXPECT_NE(dynamic_cast<const AppChartLook*>(&charts::chartLook()), nullptr);
+    EXPECT_FLOAT_EQ(charts::chartLook().tokens().lineWidth, 6.0f);
+}
+
 // The neutral look draws through the active skin (its tooltip for the readout) and the shared tokens: a finished
 // chart under each skin, hovered too.
 TEST_F(ChartsTest, TheNeutralLookDrawsUnderEachSkin) {
@@ -207,5 +253,134 @@ TEST_F(ChartsTest, ThemesTakeTheFeaturesTokens) {
         assert(names["charts.lineWidth"] and names["charts.areaOpacity"] and names["charts.barRadius"],
                "tokensOf lacks the charts' tokens")
     )");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A chart with a cache (a Plot's, ChartOptions::cache) draws what one without it draws, and reads its values once: the
+// next frame with the same data, size and range reads none of them again (a long series costs its width, not its
+// length).
+TEST_F(ChartsTest, ACachedChartDrawsTheSameWithoutReadingItsValuesAgain) {
+    noHover();
+    for (const std::string_view design : {"material", "fluent"}) {
+        applyTheme(std::format(R"(theme {{ design = "{}" }})", design));
+        for (const bool bars : {false, true}) {
+            std::vector<float> values(bars ? 2000 : 200000);
+            for (std::size_t i = 0; i < values.size(); ++i)
+                values[i] = std::sin(static_cast<float>(i) * 0.001f) + (i % 7 == 0 ? 0.5f : 0.0f);
+            charts::ChartOptions o;
+            o.bars = bars;
+            o.title = "Cached";
+            const std::vector<Vertex> plain = chart(values, o);
+            ASSERT_FALSE(plain.empty());
+            charts::ChartCache cache;
+            o.cache = &cache;
+            EXPECT_EQ(chart(values, o), plain) << design << (bars ? " bars" : " lines");
+            const std::uint64_t scans = cache.scans;
+            EXPECT_GT(scans, 0u);
+            EXPECT_EQ(chart(values, o), plain) << design << (bars ? " bars" : " lines");
+            EXPECT_EQ(cache.scans, scans) << design << (bars ? " bars" : " lines");
+        }
+    }
+}
+
+// A cache never draws stale: new values (their generation bumped), another width, another range or kind each draw
+// what a chart without a cache draws with them.
+TEST_F(ChartsTest, ACachedChartFollowsItsValuesWidthAndRange) {
+    noHover();
+    std::vector<float> values(5000);
+    for (std::size_t i = 0; i < values.size(); ++i)
+        values[i] = std::sin(static_cast<float>(i) * 0.01f);
+    charts::ChartCache cache;
+    charts::ChartOptions o;
+    o.cache = &cache;
+    const auto expectFresh = [&](std::string_view step) {
+        charts::ChartOptions without = o;
+        without.cache = nullptr;
+        const std::vector<Vertex> expected = chart(values, without);
+        EXPECT_EQ(chart(values, o), expected) << step;
+        return expected;
+    };
+    const std::vector<Vertex> first = expectFresh("first");
+    std::uint64_t scans = cache.scans;
+    for (float& v : values)
+        v = -3.0f * v + 1.0f;
+    ++cache.data;
+    EXPECT_NE(expectFresh("new values"), first);
+    EXPECT_GT(cache.scans, scans);
+    scans = cache.scans;
+    o.width = 200.0f;
+    expectFresh("narrower");
+    EXPECT_GT(cache.scans, scans) << "a narrower line picks its points again";
+    o.autoRange = false;
+    o.min = -1.0f;
+    o.max = 1.0f;
+    expectFresh("a fixed range");
+    o.max = 6.0f;
+    expectFresh("another fixed range");
+    o.autoRange = true;
+    expectFresh("the automatic range again");
+    o.bars = true;
+    expectFresh("bars");
+    o.width = -1.0f;
+    expectFresh("bars, wider");
+}
+
+// The data a chart draws specially, with a cache as without: none, one value, all alike, gaps (NaN, infinities), no
+// finite value at all, a fixed range of no span.
+TEST_F(ChartsTest, ACachedChartDrawsEdgeDataAsBefore) {
+    noHover();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    const std::vector<std::vector<float>> series{
+        {}, {5.0f}, {3.0f, 3.0f, 3.0f}, {nan, 1.0f, inf, 2.0f, -inf, 4.0f, 3.0f}, {1.0f, nan, 2.0f, nan, 3.0f},
+        {nan, nan}, {inf, -inf}, {-3e38f, 3e38f},
+    };
+    for (const bool bars : {false, true})
+        for (const bool fixed : {false, true})
+            for (const std::vector<float>& values : series) {
+                charts::ChartOptions o;
+                o.bars = bars;
+                if (fixed) { // min == max: the chart widens it as it always has
+                    o.autoRange = false;
+                    o.min = o.max = 2.0f;
+                }
+                const std::vector<Vertex> plain = chart(values, o);
+                charts::ChartCache cache;
+                o.cache = &cache;
+                EXPECT_EQ(chart(values, o), plain) << values.size() << (bars ? " bars" : " lines");
+                const std::uint64_t scans = cache.scans;
+                EXPECT_EQ(chart(values, o), plain) << values.size() << (bars ? " bars" : " lines") << ", again";
+                EXPECT_EQ(cache.scans, scans);
+            }
+}
+
+// A Plot keeps its cache while the property sync finds its values unchanged (it calls setValues() only for a list that
+// differs), and draws anew when they change.
+TEST_F(ChartsTest, APlotReadsItsValuesOnlyWhenTheyChange) {
+    run(R"(
+        function series(k)
+            local t = {}
+            for i = 1, 20000 do t[i] = math.sin(i * 0.001 * k) end
+            return t
+        end
+        s = state { values = series(1) }
+        root = Column { Plot { id = "p", height = 100, values = function() return s.values end },
+                        Plot { id = "q", height = 100, values = series(3) } })");
+    m_h.renderFrames("root", 2);
+    const Plot* plot = m_h.instance<Plot>("p");
+    const Plot* still = m_h.instance<Plot>("q");
+    ASSERT_NE(plot, nullptr);
+    ASSERT_NE(still, nullptr);
+    const std::uint64_t scans = plot->chartCache().scans, stillScans = still->chartCache().scans;
+    EXPECT_GT(scans, 0u);
+    EXPECT_GT(stillScans, 0u);
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(plot->chartCache().scans, scans) << "a bound list that doesn't change";
+    EXPECT_EQ(still->chartCache().scans, stillScans) << "a plain list";
+    const std::uint64_t data = plot->chartCache().data;
+    run("s.values = series(2)");
+    m_h.renderFrames("root", 2);
+    EXPECT_GT(plot->chartCache().data, data);
+    EXPECT_GT(plot->chartCache().scans, scans);
+    EXPECT_EQ(still->chartCache().scans, stillScans);
     EXPECT_TRUE(luaui::errors().empty());
 }

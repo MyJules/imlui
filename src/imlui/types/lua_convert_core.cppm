@@ -35,14 +35,14 @@
 // property (a plot's 10k samples) would be converted, and allocated, every frame while it doesn't change. luaEquals<T>()
 // asks LuaConvert<T>::equals() first when the specialization has one: true only when check() would pass and get()
 // return a value equal to the one given, read without building it (false when unsure: the caller then converts as
-// usual). bool, numbers, strings, std::optional, std::vector, std::variant and LuaFunction have one; luaEquals falls
-// back to check() and get() for the others (structs, maps, tuples).
+// usual). bool, numbers, strings, Color, std::optional, std::vector, std::variant and LuaFunction have one; luaEquals
+// falls back to check() and get() for the others (structs, maps, tuples).
 //
 // One-pass reading. check() then get() walks a table twice (and each nested table at every level below), so a value
 // that does change (a property set to a new table, a method argument) is read with luaTryGet<T>(): the value get()
 // would return, or nullopt exactly when check() would fail. It is LuaConvert<T>::tryGet() when the specialization has
-// one (std::optional, std::vector, the maps, std::variant and structs: each reads its elements with luaTryGet), else
-// check() and get().
+// one (Color, std::optional, std::vector, the maps, std::variant and structs: each reads its elements with
+// luaTryGet), else check() and get().
 //
 // Error messages. Where a value doesn't convert (a method argument, a property, a LuaFunction result), the message
 // comes from luaMismatch<T>(): LuaConvert<T>::mismatch() when the specialization has one, else
@@ -429,6 +429,10 @@ struct LuaConvert<Color> {
     static void push(lua::State* s, const Color& v);
     static bool check(lua::State* s, int idx);
     static Color get(lua::State* s, int idx);
+    /// check() and get() in one pass: the color resolved once (a role looked up, a hex parsed, a table read).
+    static std::optional<Color> tryGet(lua::State* s, int idx);
+    /// Resolves the value once to compare it: a bound Color property is compared every frame.
+    static bool equals(lua::State* s, int idx, const Color& v);
     /// For a string, what's wrong with it ("Text.color: color expected, got unknown role 'pirmary'").
     static std::string mismatch(lua::State* s, int idx);
 };
@@ -520,6 +524,15 @@ bool LuaConvert<Color>::check(lua::State* s, int idx) {
 Color LuaConvert<Color>::get(lua::State* s, int idx) {
     if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx)).value_or(Color{});
     return luaui::Node::colorFromTable(s, idx).value_or(Color{});
+}
+std::optional<Color> LuaConvert<Color>::tryGet(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx));
+    if (!lua::istable(s, idx)) return std::nullopt;
+    return luaui::Node::colorFromTable(s, idx);
+}
+bool LuaConvert<Color>::equals(lua::State* s, int idx, const Color& v) {
+    const std::optional<Color> c = tryGet(s, idx);
+    return c && *c == v;
 }
 std::string LuaConvert<Color>::mismatch(lua::State* s, int idx) {
     if (lua::type(s, idx) == lua::Type::String)

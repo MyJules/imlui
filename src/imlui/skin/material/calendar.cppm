@@ -242,7 +242,7 @@ void days(CalendarState& st, const CalendarOptions& o, const CalendarLayout& l, 
         else if (day->today)
             draw::strokeCircle(dl, c, r, off ? md::disabledContent() : s.primary, std::max(1.0f, dp(1)));
         if (!off) drawStateLayer(dl, {a, b, r}, fg, in);
-        drawCentered(dl, std::format("{}", static_cast<unsigned>(day->date.day())), c, fg);
+        drawCentered(dl, calendar::dayLabel(day->date), c, fg);
         if (day->focused) focusRing(dl, a, b, r);
     }
 }
@@ -279,8 +279,7 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const CalendarLa
         const Interaction in = lastItemInteraction();
         const bool off = !allowed || widgets::itemDisabled();
         ImGui::PopID();
-        widgets::notePart(parts,
-                          years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
+        widgets::notePart(parts, calendar::isoDate(calendar::firstDay(m)).substr(0, years ? 4u : 7u)); // "2026-12"
 
         const float pillW =
             std::min(std::max(dp(72), draw::measure(TextStyle::BodyLarge, label).x + dp(24)), cellW - dp(4));
@@ -313,6 +312,8 @@ ImVec2 calendarSize(const CalendarOptions& o) { return calendarLayout(o).size; }
 
 CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) {
     CalendarResult res;
+    // The days, the header's and the popup's actions: one allocation a frame.
+    res.parts.reserve(static_cast<std::size_t>(calendar::weekRows * calendar::weekDays) + 12);
     widgets::syncCalendar(st, o);
     const CalendarLayout l = calendarLayout(o);
     const ImVec2 p = ImGui::GetCursorScreenPos();

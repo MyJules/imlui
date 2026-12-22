@@ -152,6 +152,24 @@ TEST_F(TerminalCells, TextLandsInItsCells) {
     EXPECT_EQ(row(8), "size 24");
 }
 
+// The renderer keeps its map of the atlas's glyphs between frames: a character first drawn on a later frame (baked
+// then), and a size first drawn then (another baked font), land in their cells too.
+TEST_F(TerminalCells, CharactersFirstDrawnOnALaterFrameLandInTheirCells) {
+    show([](ImDrawList* dl) { text(dl, 0, 0, "Hello"); });
+    EXPECT_EQ(row(0), "Hello");
+    show([](ImDrawList* dl) {
+        text(dl, 0, 0, "Hello");
+        text(dl, 0, 32, "QXZ jqvk");
+        text(dl, 0, 64, "Wavy", white, 24.0f);
+    });
+    EXPECT_EQ(row(0), "Hello");
+    EXPECT_EQ(row(2), "QXZ jqvk");
+    EXPECT_EQ(row(4), "Wavy");
+    show([](ImDrawList* dl) { text(dl, 0, 0, "Hello"); }); // the same glyphs again: drawn from the map kept
+    EXPECT_EQ(row(0), "Hello");
+    EXPECT_EQ(row(2), "");
+}
+
 TEST_F(TerminalCells, WideCharactersTakeTwoCells) {
     show([](ImDrawList* dl) {
         text(dl, 0, 0, "日本x");

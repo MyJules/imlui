@@ -80,15 +80,39 @@ FilledLayout filledLayout(float h) {
     return l;
 }
 
+namespace {
+
+/// fitLabel() into `out`, whose capacity a caller keeps from frame to frame (a label that fits then costs no
+/// allocation); returns the width of what `out` holds, measured once.
+float fitLabelInto(std::string& out, ImFont* fnt, float size, std::string_view label, bool required, float room) {
+    out.assign(label);
+    if (required && !label.empty()) out += '*';
+    if (out.empty()) return 0.0f;
+    const float full = text::textExtent(fnt, size, out).x;
+    if (full <= room) return full;
+    if (!required) {
+        out = draw::fitText(fnt, size, label, room);
+    } else {
+        const float star = text::textExtent(fnt, size, "*").x;
+        if (star > room) {
+            out.clear();
+            return 0.0f;
+        }
+        out = draw::fitText(fnt, size, label, room - star);
+        out += '*';
+    }
+    return out.empty() ? 0.0f : text::textExtent(fnt, size, out).x;
+}
+
+/// The label drawFieldDecor() draws, kept between calls for its capacity.
+std::string fieldLabelScratch;
+
+} // namespace
+
 std::string fitLabel(ImFont* fnt, float size, std::string_view label, bool required, float room) {
-    std::string full = requiredLabel(label, required);
-    if (full.empty() || text::textExtent(fnt, size, full).x <= room) return full;
-    if (!required) return draw::fitText(fnt, size, label, room);
-    const float star = text::textExtent(fnt, size, "*").x;
-    if (star > room) return {};
-    std::string cut = draw::fitText(fnt, size, label, room - star);
-    cut += '*';
-    return cut;
+    std::string out;
+    fitLabelInto(out, fnt, size, label, required, room);
+    return out;
 }
 
 void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool required, bool focused,
@@ -129,8 +153,8 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         if (!floats) lc = lc.withAlpha(lc.a * (1.0f - labelT));
         // Its room ends where the text's does (before a trailing icon, the spin buttons, the arrow): a longer label is
         // cut there, at the size it has now, so the cut follows it smoothly while it floats.
-        const std::string shown = fitLabel(fnt, size, label, required, f.inputX + f.inputW - x);
-        const float tw = shown.empty() ? 0.0f : text::textExtent(fnt, size, shown).x;
+        const float tw = fitLabelInto(fieldLabelScratch, fnt, size, label, required, f.inputX + f.inputW - x);
+        const std::string& shown = fieldLabelScratch;
         if (f.outlined && labelT > 0.0f && tw > 0.0f) {
             // The notch: around the label drawn, inside the corners.
             labelGapX0 = std::max(x - dp(4), p.x + rnd);

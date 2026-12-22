@@ -165,8 +165,7 @@ void tuiCalendarDays(CalendarState& st, const CalendarOptions& o, ImVec2 p, int 
                                .focused = day->focused};
         ImGui::PopID();
         widgets::notePart(res.parts, isoDate(day->date));
-        tuiCalendarCell(dl, at, dayCols, state, day->selected, day->today, day->outside,
-                        std::format("{:2}", static_cast<unsigned>(day->date.day())));
+        tuiCalendarCell(dl, at, dayCols, state, day->selected, day->today, day->outside, dayLabel(day->date, true));
     }
 }
 
@@ -197,7 +196,7 @@ void tuiMonthsOrYears(CalendarState& st, const CalendarOptions& o, ImVec2 p, int
         tui::State state = tui::itemState();
         state.disabled = state.disabled || !allowed;
         ImGui::PopID();
-        widgets::notePart(parts, years ? std::format("{:04}", y) : isoDate(firstDay(m)).substr(0, 7));
+        widgets::notePart(parts, isoDate(firstDay(m)).substr(0, years ? 4u : 7u)); // "2026" or "2026-12"
         tuiCalendarCell(dl, at, cellCols, state, selected, today, false,
                         years ? std::format("{}", y) : o.locale->monthsShort[static_cast<std::size_t>(i)]);
         if (clicked) widgets::showMonth(st, o, m);
@@ -212,6 +211,8 @@ ImVec2 TerminalCalendarLook::calendarSize(const CalendarOptions& o) const {
 
 CalendarResult TerminalCalendarLook::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
     CalendarResult res;
+    // The days, the header's and a popup's own: one allocation a frame.
+    res.parts.reserve(static_cast<std::size_t>(weekRows * weekDays) + 8);
     widgets::syncCalendar(st, o);
     const ImVec2 size = calendarSize(o), p = ImGui::GetCursorScreenPos(), at = tui::snap(p);
     const int dayCols = tuiDayCols(o), columns = dayCols * weekDays;

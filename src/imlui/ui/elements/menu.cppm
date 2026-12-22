@@ -37,6 +37,7 @@ public:
 
 private:
     std::string m_title;
+    std::string m_labelId = Frame::labelId("", "menu"); ///< `m_title###menu`, rebuilt when it changes
     bool m_split = false;
 };
 
@@ -62,7 +63,7 @@ void Menu::declare(TypeBuilder<Menu>& type) {
 }
 
 void Menu::render(Frame& frame) {
-    const std::string label = Frame::labelId(m_title, "menu");
+    const std::string& label = m_labelId;
     if (!m_split) {
         if (skin().beginMenu(label.c_str(), frame.dp(minWidth))) {
             frame.renderChildren();
@@ -79,7 +80,10 @@ void Menu::render(Frame& frame) {
 }
 
 const std::string& Menu::title() const { return m_title; }
-void Menu::setTitle(std::string title) { m_title = std::move(title); }
+void Menu::setTitle(std::string title) {
+    m_title = std::move(title);
+    m_labelId = Frame::labelId(m_title, "menu");
+}
 bool Menu::split() const { return m_split; }
 void Menu::setSplit(bool split) { m_split = split; }
 

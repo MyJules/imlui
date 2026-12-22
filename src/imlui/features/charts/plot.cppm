@@ -48,10 +48,15 @@ public:
     void setMin(std::optional<double> min);
     [[nodiscard]] const std::optional<double>& max() const;
     void setMax(std::optional<double> max);
+    /// What it keeps of its values from frame to frame (their range, the points drawn); for tests.
+    [[nodiscard]] const charts::ChartCache& chartCache() const { return m_chart; }
 
 private:
     std::vector<Sample> m_values;
     std::vector<float> m_floats; // m_values as the chart looks take them
+    // Their range and the points drawn, kept from frame to frame: setValues() bumps its `data`, and the property sync
+    // calls it only for a list that differs from m_values (Sample's ==), so an unchanged one keeps the cache.
+    charts::ChartCache m_chart;
     Kind m_kind = Kind::Lines;
     bool m_fill = true;
     std::string m_title;
@@ -107,6 +112,7 @@ void Plot::render(Frame& frame) {
     o.title = m_title;
     o.color = m_color;
     o.cells = frame.characters();
+    o.cache = &m_chart;
     if (m_min || m_max) {
         o.autoRange = false;
         o.min = static_cast<float>(m_min.value_or(0.0));
@@ -120,6 +126,7 @@ void Plot::setValues(std::vector<Sample> values) {
     m_values = std::move(values);
     m_floats.resize(m_values.size());
     std::ranges::transform(m_values, m_floats.begin(), &Sample::value);
+    ++m_chart.data;
 }
 Plot::Kind Plot::kind() const { return m_kind; }
 void Plot::setKind(Kind kind) { m_kind = kind; }

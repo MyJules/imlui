@@ -266,6 +266,94 @@ TEST_F(KeyHintsTest, HintsFollowEnabledAndHint) {
     EXPECT_EQ(shown("kh"), (Lines{"F1 help"}));
 }
 
+// The hints follow every prop of a Shortcut (bindings) from the frame after a change: none is kept from before.
+TEST_F(KeyHintsTest, HintsFollowKeysPriorityLabelAndScope) {
+    run(R"(
+        s = state { keys = "F5", priority = 0, label = "", scope = "layer", open = false, description = "" }
+        root = Column {
+            Shortcut { keys = function() return s.keys end, hint = "reload", priority = function() return s.priority end,
+                       keyLabel = function() return s.label end, scope = function() return s.scope end,
+                       description = function() return s.description end, onActivated = function() end },
+            Shortcut { "F1", hint = "help", priority = 1, onActivated = function() end },
+            KeyHints { id = "kh", width = 2000 },
+            KeyHints { id = "list", orientation = "vertical" },
+            Dialog { title = "D", open = bind(s, "open"), Text { "inside" } },
+        })");
+    frames(3);
+    EXPECT_EQ(shown("kh"), (Lines{"F1 help", "F5 reload"}));
+    run(R"(s.keys = "F6")");
+    frames(2);
+    EXPECT_EQ(shown("kh"), (Lines{"F1 help", "F6 reload"}));
+    run("s.priority = 2");
+    frames(2);
+    EXPECT_EQ(shown("kh"), (Lines{"F6 reload", "F1 help"}));
+    run(R"(s.label = "R")");
+    frames(2);
+    EXPECT_EQ(shown("kh"), (Lines{"R reload", "F1 help"}));
+    // A vertical list shows the description: as wide as it, once there is one.
+    const float narrow = hint("list", "reload").size.x;
+    run(R"(s.description = "Loads the whole page again")");
+    frames(3);
+    EXPECT_EQ(shown("list"), (Lines{"R reload", "F1 help"}));
+    EXPECT_GT(hint("list", "reload").size.x, narrow);
+    // Under a Dialog the window's layer isn't on top: the hint shows once it is app-wide.
+    run("s.open = true");
+    frames(4);
+    EXPECT_EQ(shown("kh"), Lines{});
+    run(R"(s.scope = "app")");
+    frames(2);
+    EXPECT_EQ(shown("kh"), (Lines{"R reload"}));
+}
+
+// A Shortcut that is gone (collected) leaves the hints.
+TEST_F(KeyHintsTest, ADestroyedShortcutLeavesTheHints) {
+    run(R"(
+        weak = setmetatable({}, { __mode = "v" })
+        kh = KeyHints { id = "kh", width = 2000 }
+        root = Column { Shortcut { "F5", id = "reloader", hint = "reload", onActivated = function() end },
+                        Shortcut { "F1", hint = "help", onActivated = function() end }, kh }
+        weak[1] = reloader)");
+    frames(3);
+    EXPECT_EQ(shown("kh"), (Lines{"F5 reload", "F1 help"}));
+    run(R"(root = Column { Shortcut { "F1", hint = "help", onActivated = function() end }, kh }
+           reloader = nil; collectgarbage(); collectgarbage())");
+    frames(2);
+    run("collectgarbage(); collectgarbage()");
+    frames(2);
+    check("weak[1] == nil");
+    EXPECT_EQ(shown("kh"), (Lines{"F1 help"}));
+}
+
+// A hint pressed, then the list changed under the mouse before the release (another hint now where it was): the
+// release runs the hint pressed or nothing, never the one now under the mouse.
+TEST_F(KeyHintsTest, AReleaseAfterTheListChangedRunsNoOtherHint) {
+    run(R"(
+        s = state { first = false }
+        ran = {}
+        local function on(name) return function() ran[#ran + 1] = name end end
+        root = Column {
+            Shortcut { "F1", hint = "zero", priority = 5, enabled = function() return s.first end, onActivated = on("zero") },
+            Shortcut { "F2", hint = "one", onActivated = on("one") },
+            Shortcut { "F3", hint = "two", onActivated = on("two") },
+            KeyHints { id = "kh", width = 2000 },
+        })");
+    frames(3);
+    ASSERT_EQ(shown("kh"), (Lines{"F2 one", "F3 two"}));
+    const KeyHints::Shown one = hint("kh", "one");
+    const std::string at = std::format("{}, {}", one.min.x + 4.0f, one.min.y + one.size.y * 0.5f);
+    run("ui.native.injectMouse(" + at + ")");
+    frames(1);
+    run("ui.native.injectMouse(" + at + ", true)");
+    frames(1);
+    run("s.first = true");
+    frames(3);
+    ASSERT_EQ(shown("kh"), (Lines{"F1 zero", "F2 one", "F3 two"}));
+    ASSERT_LT(hint("kh", "zero").min.x, one.min.x + 4.0f); // now under the mouse
+    run("ui.native.injectMouse(" + at + ", false)");
+    frames(2);
+    check("#ran == 0 or (#ran == 1 and ran[1] == 'one')");
+}
+
 // Inside `enabled = false` the hints show, and a click does nothing.
 TEST_F(KeyHintsTest, ADisabledKeyHintsTakesNoClick) {
     run(R"(

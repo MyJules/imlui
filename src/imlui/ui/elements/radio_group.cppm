@@ -38,6 +38,7 @@ public:
 
 private:
     std::vector<ChoiceOption> m_options;
+    std::vector<std::string> m_labelIds; ///< each option's `text###r`, rebuilt with the options
     std::optional<ChoiceValue> m_value;
     Orientation m_orientation = Orientation::Vertical;
 };
@@ -70,7 +71,7 @@ void RadioGroup::render(Frame& frame) {
         if (m_orientation == Orientation::Horizontal && i > 0) ImGui::SameLine(0, frame.dp(16));
         ImGui::PushID(i);
         const auto idx = static_cast<std::size_t>(i);
-        const std::string label = Frame::labelId(m_options[idx].text, "r");
+        const std::string& label = m_labelIds[idx];
         if (skin().radio(label.c_str(), cur == i) && cur != i &&
             m_value != m_options[idx].value) { // not a later option with the same value
             m_value = m_options[idx].value;
@@ -82,7 +83,13 @@ void RadioGroup::render(Frame& frame) {
 }
 
 const std::vector<ChoiceOption>& RadioGroup::options() const { return m_options; }
-void RadioGroup::setOptions(std::vector<ChoiceOption> options) { m_options = std::move(options); }
+void RadioGroup::setOptions(std::vector<ChoiceOption> options) {
+    m_options = std::move(options);
+    m_labelIds.clear();
+    m_labelIds.reserve(m_options.size());
+    for (const ChoiceOption& o : m_options)
+        m_labelIds.push_back(Frame::labelId(o.text, "r"));
+}
 const std::optional<ChoiceValue>& RadioGroup::value() const { return m_value; }
 void RadioGroup::setValue(std::optional<ChoiceValue> value) { m_value = std::move(value); }
 Orientation RadioGroup::orientation() const { return m_orientation; }
@@ -94,7 +101,7 @@ std::optional<ImVec2> RadioGroup::intrinsicSize(const Frame& frame, float) {
     ImVec2 size{0.0f, 0.0f};
     float y = 0.0f;
     for (std::size_t i = 0; i < m_options.size(); ++i) {
-        const ImVec2 radio = skin().radioSize(Frame::labelId(m_options[i].text, "r").c_str());
+        const ImVec2 radio = skin().radioSize(m_labelIds[i].c_str());
         if (m_orientation == Orientation::Horizontal) {
             size.x += (i > 0 ? frame.dp(16) : 0.0f) + radio.x;
             size.y = std::max(size.y, radio.y);

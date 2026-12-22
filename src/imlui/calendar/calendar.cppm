@@ -75,6 +75,9 @@ inline constexpr int weekRows = 6, weekDays = 7;
 /// The day at `row`, `column` of the grid of `m`, whose weeks begin on `firstWeekday` (0: Sunday): the first row holds
 /// the month's 1st, the cells around the month hold its neighbors' days. Nothing beyond minDate and maxDate.
 [[nodiscard]] std::optional<Date> gridDay(const Month& m, int firstWeekday, int row, int column);
+/// The day of `d`'s month as a calendar's cell shows it, "1" to "31" (a view of a constant: no text is made each frame);
+/// `padded`: right-aligned in two characters, " 1" to "31".
+[[nodiscard]] std::string_view dayLabel(const Date& d, bool padded = false);
 
 /// How dates and times are written: names, order and the first day of the week.
 struct Locale {
@@ -121,6 +124,17 @@ struct Locale {
 /// The times a list offers: from `limits.min` (else midnight) every `stepMinutes` (1 to 1440) up to `limits.max`.
 [[nodiscard]] std::vector<Time> timeOptions(const TimeLimits& limits, int stepMinutes);
 
+/// A list of times' rows: timeOptions(), and for each time its label (formatTime()) and its name as a picker's part
+/// (isoTime() without seconds).
+struct TimeList {
+    std::vector<Time> times;
+    std::vector<std::string> labels, names;
+};
+/// timeOptions(limits, stepMinutes) with the rows' texts in `locale`, with `seconds` or without. Kept from the last call
+/// while what it is made of is the same: an open time list asks for it on each frame, and a minute's step has 1440 rows.
+/// Valid until the next call. Main thread only.
+[[nodiscard]] const TimeList& timeList(const TimeLimits& limits, int stepMinutes, const Locale& locale, bool seconds);
+
 } // namespace imlui::calendar
 
 module :private;
@@ -161,6 +175,25 @@ std::optional<Date> checked(int y, int m, int d) {
 int yearOf(const Date& d) { return static_cast<int>(d.year()); }
 unsigned monthNumber(const Date& d) { return static_cast<unsigned>(d.month()); }
 unsigned dayNumber(const Date& d) { return static_cast<unsigned>(d.day()); }
+
+/// Writes `value` (0 or more) zero-padded into the `count` characters of `out` from `at`.
+void putDigits(std::string& out, std::size_t at, int value, std::size_t count) {
+    for (std::size_t i = at + count; i > at; --i) {
+        out[i - 1] = static_cast<char>('0' + value % 10);
+        value /= 10;
+    }
+}
+
+/// timeList()'s list, and what it was made of.
+struct TimeListMemo {
+    TimeLimits limits;
+    int step = 0;
+    bool seconds = false, hour24 = false;
+    std::string separator, am, pm;
+    bool made = false;
+    TimeList list;
+};
+TimeListMemo timeListMemo;
 
 std::string lower(std::string_view s) {
     std::string out{s};
@@ -282,7 +315,8 @@ std::string orderOf(const std::vector<Piece>& pieces) {
     return order;
 }
 
-/// The year of `text` (1, 2 or 4 digits), a short one in the 100 years up to 20 after `today`.
+/// The year of `text` (1, 2 or 4 digits), a short one in the 100 years up to 20 after `today`; near the calendar's ends
+/// those 100 years are the first or the last 100 it has (in 9990 "05" is 9905, not 10005).
 std::optional<int> typedYear(std::string_view text, const Date& today) {
     if (text.size() == 3 || text.size() > 4) return std::nullopt;
     const std::optional<int> v = digits(text, 0, text.size());
@@ -291,6 +325,8 @@ std::optional<int> typedYear(std::string_view text, const Date& today) {
     const int last = yearOf(today) + 20;
     int y = last - last % 100 + *v;
     if (y > last) y -= 100;
+    if (y > yearOf(maxDate)) y -= 100;
+    if (y < yearOf(minDate)) y += 100;
     return y;
 }
 
@@ -394,7 +430,17 @@ std::optional<Date> parseIsoDate(std::string_view text) {
     return checked(*y, *m, *d);
 }
 
-std::string isoDate(const Date& d) { return std::format("{:04}-{:02}-{:02}", yearOf(d), monthNumber(d), dayNumber(d)); }
+// Written digit by digit, not by std::format: a calendar names each day it shows so (its parts), on each frame.
+std::string isoDate(const Date& d) {
+    const int y = yearOf(d);
+    const unsigned m = monthNumber(d), day = dayNumber(d);
+    if (y < 0 || y > 9999 || m > 99 || day > 99) return std::format("{:04}-{:02}-{:02}", y, m, day); // not a date
+    std::string out(10, '-');
+    putDigits(out, 0, y, 4);
+    putDigits(out, 5, static_cast<int>(m), 2);
+    putDigits(out, 8, static_cast<int>(day), 2);
+    return out;
+}
 
 std::optional<Time> parseIsoTime(std::string_view text) {
     if ((text.size() != 5 && text.size() != 8) || text[2] != ':' || (text.size() == 8 && text[5] != ':'))
@@ -407,8 +453,15 @@ std::optional<Time> parseIsoTime(std::string_view text) {
 }
 
 std::string isoTime(const Time& t, bool seconds) {
-    return seconds ? std::format("{:02}:{:02}:{:02}", t.hour, t.minute, t.second)
-                   : std::format("{:02}:{:02}", t.hour, t.minute);
+    const auto twoDigits = [](int v) { return v >= 0 && v <= 99; };
+    if (!twoDigits(t.hour) || !twoDigits(t.minute) || !twoDigits(t.second)) // not a time
+        return seconds ? std::format("{:02}:{:02}:{:02}", t.hour, t.minute, t.second)
+                       : std::format("{:02}:{:02}", t.hour, t.minute);
+    std::string out(seconds ? std::size_t{8} : std::size_t{5}, ':');
+    putDigits(out, 0, t.hour, 2);
+    putDigits(out, 3, t.minute, 2);
+    if (seconds) putDigits(out, 6, t.second, 2);
+    return out;
 }
 
 Date addDays(const Date& d, int days) {
@@ -442,6 +495,18 @@ std::optional<Date> gridDay(const Month& m, int firstWeekday, int row, int colum
     const int lead = (weekdayOf(first) - firstWeekday % weekDays + weekDays) % weekDays;
     const Date d{chrono::sys_days{first} + chrono::days{row * weekDays + column - lead}};
     return supported(d) ? std::optional{d} : std::nullopt;
+}
+
+std::string_view dayLabel(const Date& d, bool padded) {
+    // Two characters a day, a space for the tens below the 10th.
+    constexpr std::string_view days = " 1 2 3 4 5 6 7 8 9"
+                                      "10111213141516171819"
+                                      "20212223242526272829"
+                                      "3031";
+    const unsigned day = dayNumber(d);
+    if (day < 1 || day > 31) return {};
+    const std::string_view two = days.substr((day - 1) * 2, 2);
+    return padded || day >= 10 ? two : two.substr(1);
 }
 
 std::string formatDate(const Date& d, std::string_view pattern, const Locale& locale) {
@@ -573,6 +638,34 @@ std::vector<Time> timeOptions(const TimeLimits& limits, int stepMinutes) {
     for (int s = limits.min ? limits.min->seconds() : 0; s <= last; s += step)
         out.push_back({s / 3600, s / 60 % 60, s % 60});
     return out;
+}
+
+const TimeList& timeList(const TimeLimits& limits, int stepMinutes, const Locale& locale, bool seconds) {
+    const int step = std::clamp(stepMinutes, 1, 24 * 60);
+    TimeListMemo& m = timeListMemo;
+    // What formatTime() reads of the locale.
+    if (m.made && m.limits == limits && m.step == step && m.seconds == seconds && m.hour24 == locale.hour24 &&
+        m.separator == locale.timeSeparator && m.am == locale.am && m.pm == locale.pm)
+        return m.list;
+    m.limits = limits;
+    m.step = step;
+    m.seconds = seconds;
+    m.hour24 = locale.hour24;
+    m.separator = locale.timeSeparator;
+    m.am = locale.am;
+    m.pm = locale.pm;
+    m.made = true;
+    TimeList& list = m.list;
+    list.times = timeOptions(limits, step);
+    list.labels.clear();
+    list.names.clear();
+    list.labels.reserve(list.times.size());
+    list.names.reserve(list.times.size());
+    for (const Time& t : list.times) {
+        list.labels.push_back(formatTime(t, locale, seconds));
+        list.names.push_back(isoTime(t, false));
+    }
+    return m.list;
 }
 
 } // namespace imlui::calendar

@@ -34,6 +34,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_shownText; ///< widgets::imguiText(m_text), made when it is set
     std::optional<std::string> m_url;
 };
 
@@ -58,12 +59,15 @@ void Link::render(Frame&) {
     const std::optional<Color> color = skin().linkColor();
     if (color) ImGui::PushStyleColor(ImGuiCol_TextLink, color->vec4());
     // The text verbatim: ImGui's link would end it at a "##".
-    ImGui::TextLinkOpenURL(widgets::imguiText(m_text).c_str(), m_url.value_or(m_text).c_str());
+    ImGui::TextLinkOpenURL(m_shownText.c_str(), (m_url ? *m_url : m_text).c_str());
     if (color) ImGui::PopStyleColor();
 }
 
 const std::string& Link::text() const { return m_text; }
-void Link::setText(std::string text) { m_text = std::move(text); }
+void Link::setText(std::string text) {
+    m_text = std::move(text);
+    m_shownText = widgets::imguiText(m_text);
+}
 const std::optional<std::string>& Link::url() const { return m_url; }
 void Link::setUrl(std::optional<std::string> url) { m_url = std::move(url); }
 

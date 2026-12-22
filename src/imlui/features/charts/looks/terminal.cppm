@@ -85,7 +85,7 @@ namespace {
 struct Scratch {
     draw::DotGrid dots;
     std::vector<std::pair<int, int>> points; ///< a run's points, in dots from the plot's corner
-    std::vector<int> barAt;                  ///< bars: the bar each column shows (-1: none)
+    ChartCache picks;                        ///< a chart's line picks and bars when it has no cache of its own
 };
 Scratch scratch;
 
@@ -181,13 +181,8 @@ CellAxis cellAxis(const std::vector<float>& values, const ChartOptions& o, int r
     double lo = 0.0, step = 1.0;
     int stride = least;
     if (o.autoRange) {
-        lo = std::numeric_limits<double>::infinity();
-        double hi = -lo;
-        for (const float v : values)
-            if (std::isfinite(v)) {
-                lo = std::min(lo, static_cast<double>(v));
-                hi = std::max(hi, static_cast<double>(v));
-            }
+        double hi = 0.0;
+        std::tie(lo, hi) = finiteRange(values, o.cache);
         if (lo > hi) lo = hi = 0.0; // no finite values
         if (o.bars) {               // bars stand on 0
             lo = std::min(lo, 0.0);
@@ -277,7 +272,6 @@ void drawLines(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std
                       : static_cast<int>(std::lround(span * static_cast<float>(i) / static_cast<float>(n - 1)));
     };
     const auto value = [&](int i) { return values[static_cast<std::size_t>(i)]; };
-    const auto finite = [&](int i) { return std::isfinite(value(i)); };
     const auto dotY = [&](int i) { return dotRow(l, fraction(axis, value(i))); };
 
     draw::DotGrid& dots = scratch.dots;
@@ -288,47 +282,26 @@ void drawLines(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std
                {std::min(b.x, dl->GetClipRectMax().x), std::min(b.y, dl->GetClipRectMax().y)});
     const auto [x0, y0] = dots.dotAt({a.x + draw::dotWidth * 0.5f, a.y + draw::dotHeight * 0.5f});
     const ImU32 color = c.u32();
-    // A run of finite points at a time: more points than dot columns, each column's lowest and highest.
+    // A run of finite points at a time: more points than dot columns, each column's lowest and highest (a column's
+    // points share its dotX). Which ones depends on the data and the dot columns only: o.cache keeps them.
     const bool decimate = n > l.dotsWide();
+    const ChartCache::Key key{
+        .data = o.cache ? o.cache->data : 0, .count = values.size(), .cells = true, .columns = l.dotsWide()};
+    ChartCache& line = o.cache ? *o.cache : scratch.picks;
+    if (!o.cache || line.lineKey != key) {
+        pickLinePoints(values, decimate, dotX, line);
+        line.lineKey = key;
+    }
     std::vector<std::pair<int, int>>& pts = scratch.points;
-    for (int i = 0; i < n;) {
-        if (!finite(i)) {
-            ++i;
-            continue;
-        }
-        int end = i;
-        while (end + 1 < n && finite(end + 1))
-            ++end;
+    for (const ChartCache::Run& run : line.runs) {
         pts.clear();
-        if (!decimate) {
-            for (int k = i; k <= end; ++k)
-                pts.emplace_back(dotX(k), dotY(k));
-        } else {
-            int column = -1, lowAt = 0, highAt = 0;
-            const auto flush = [&] {
-                if (column < 0) return;
-                const int first = std::min(lowAt, highAt), second = std::max(lowAt, highAt);
-                pts.emplace_back(column, dotY(first));
-                if (second != first) pts.emplace_back(column, dotY(second));
-            };
-            for (int k = i; k <= end; ++k) {
-                const int at = dotX(k);
-                if (at != column) {
-                    flush();
-                    column = at;
-                    lowAt = highAt = k;
-                } else if (value(k) < value(lowAt)) {
-                    lowAt = k;
-                } else if (value(k) > value(highAt)) {
-                    highAt = k;
-                }
-            }
-            flush();
+        for (std::size_t j = 0; j < run.count; ++j) {
+            const int k = line.picks[run.first + j];
+            pts.emplace_back(dotX(k), dotY(k));
         }
         dots.moveTo(x0 + pts.front().first, y0 + pts.front().second, color);
         for (std::size_t k = 1; k < pts.size(); ++k)
             dots.lineTo(x0 + pts[k].first, y0 + pts[k].second, color);
-        i = end + 1;
     }
 
     const int column0 = static_cast<int>(std::lround((a.x - origin.x) / tui::cellW));
@@ -365,28 +338,44 @@ BarColumns barColumns(const Layout& l, int n, int i) {
     return {std::clamp(first, 0, l.columns - width), width};
 }
 
-/// The bars, in whole columns and eighths of a cell (see the module comment).
-void drawBars(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std::vector<float>& values, Color c,
-              Color hover, int hoverIdx) {
+/// The lower eighths of a cell, 1 to 7 (`▁` to `▇`): a bar's end that doesn't fill its cell.
+constexpr std::array<std::string_view, 7> barEighths{"▁", "▂", "▃", "▄", "▅", "▆", "▇"};
+
+/// The bars, in whole columns and eighths of a cell (see the module comment). Which value each column shows is
+/// `cache`'s while the data, the plot's cells and the range are the same.
+void drawBars(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std::vector<float>& values,
+              ChartCache* cache, Color c, Color hover, int hoverIdx) {
     const int n = static_cast<int>(values.size());
     const int eighths = l.rows * 8;
     // The base line on a cell's edge: 0, or the range's nearer end.
     const int base = static_cast<int>(std::lround(fraction(axis, 0.0f) * static_cast<float>(l.rows))) * 8;
-    // More bars than columns: each column shows the one of its bars that reaches farthest from the base line.
-    std::vector<int>& barAt = scratch.barAt;
-    barAt.assign(static_cast<std::size_t>(l.columns), -1);
     const auto height = [&](int i) {
         return static_cast<int>(
             std::lround(fraction(axis, values[static_cast<std::size_t>(i)]) * static_cast<float>(eighths)));
     };
-    for (int i = 0; i < n; ++i) {
-        if (!std::isfinite(values[static_cast<std::size_t>(i)])) continue;
-        const BarColumns bc = barColumns(l, n, i);
-        for (int k = bc.first; k < bc.first + bc.width; ++k) {
-            int& at = barAt[static_cast<std::size_t>(k)];
-            if (at < 0 || std::abs(height(i) - base) > std::abs(height(at) - base)) at = i;
+    // More bars than columns: each column shows the one of its bars that reaches farthest from the base line.
+    const ChartCache::Key key{.data = cache ? cache->data : 0,
+                              .count = values.size(),
+                              .cells = true,
+                              .from = axis.min,
+                              .to = axis.max,
+                              .columns = l.columns,
+                              .rows = l.rows};
+    ChartCache& bars = cache ? *cache : scratch.picks;
+    if (!cache || bars.barsKey != key) {
+        ++bars.scans;
+        bars.barAt.assign(static_cast<std::size_t>(l.columns), -1);
+        for (int i = 0; i < n; ++i) {
+            if (!std::isfinite(values[static_cast<std::size_t>(i)])) continue;
+            const BarColumns bc = barColumns(l, n, i);
+            for (int k = bc.first; k < bc.first + bc.width; ++k) {
+                int& at = bars.barAt[static_cast<std::size_t>(k)];
+                if (at < 0 || std::abs(height(i) - base) > std::abs(height(at) - base)) at = i;
+            }
         }
+        bars.barsKey = key;
     }
+    const std::vector<int>& barAt = bars.barAt;
     const Color background = widgets::surfaceColor();
     for (int column = 0; column < l.columns; ++column) {
         const int i = barAt[static_cast<std::size_t>(column)];
@@ -401,11 +390,10 @@ void drawBars(ImDrawList* dl, const Layout& l, const ChartAxis& axis, const std:
             if (to - from == 8) {
                 tui::put(dl, x, y, ink, "█");
             } else if (from == row * 8 || to < row * 8 + 8) { // stands on the cell's bottom
-                tui::put(dl, x, y, ink, std::string{"▁▂▃▄▅▆▇"}.substr(static_cast<std::size_t>(to - from - 1) * 3, 3));
+                tui::put(dl, x, y, ink, barEighths[static_cast<std::size_t>(to - from - 1)]);
             } else { // hangs from its top: the cell in the bar's color, the eighths below it in the background's
                 tui::fill(dl, {x, y}, {x + tui::cellW, y + tui::cellH}, ink);
-                tui::put(dl, x, y, background,
-                         std::string{"▁▂▃▄▅▆▇"}.substr(static_cast<std::size_t>(from - row * 8 - 1) * 3, 3));
+                tui::put(dl, x, y, background, barEighths[static_cast<std::size_t>(from - row * 8 - 1)]);
             }
         }
     }
@@ -458,12 +446,9 @@ void TerminalChartLook::chart(const char* id, const std::vector<float>& values, 
 
     const CellAxis cells = cellAxis(values, o, l.rows);
     const ChartAxis& axis = cells.range;
-    std::vector<std::string> labels;
-    labels.reserve(static_cast<std::size_t>(cells.labels.divisions) + 1);
-    for (int k = 0; k <= cells.labels.divisions; ++k) {
-        labels.push_back(chartLabel(cells.labels, k));
-        if (k > 0 || l.baseLine) l.labelColumns = std::max(l.labelColumns, tui::count(tui::textWidth(labels.back())));
-    }
+    const std::vector<std::string>& labels = chartLabels(cells.labels, o.cache);
+    for (std::size_t k = 0; k < labels.size(); ++k)
+        if (k > 0 || l.baseLine) l.labelColumns = std::max(l.labelColumns, tui::count(tui::textWidth(labels[k])));
     if (l.labelColumns + 1 > width / 2) l.labelColumns = 0; // no room for them
     l.columns = width - l.labelColumns - 1;
     if (l.columns < 1) return;
@@ -494,7 +479,7 @@ void TerminalChartLook::chart(const char* id, const std::vector<float>& values, 
     }
 
     if (o.bars)
-        drawBars(dl, l, axis, values, c, mix(c, s.onSurface, 0.15f), hoverIdx);
+        drawBars(dl, l, axis, values, o.cache, c, mix(c, s.onSurface, 0.15f), hoverIdx);
     else if (n > 0)
         drawLines(dl, l, axis, values, o, c, tokens().areaOpacity, hoverIdx);
     if (hoverIdx < 0) return;

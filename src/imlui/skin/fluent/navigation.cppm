@@ -156,14 +156,40 @@ void drawNavIndicator(ImDrawList* dl, ImVec2 c, bool vertical, float t, bool dis
 /// A destination's label lines, `maxLines` at most, 2dp inside its plate on each side. Broken by the selected style, the
 /// wider (strong) one, so that a destination's lines and height stay when it is selected.
 constexpr float labelInset = plateInsetX + 2.0f;
-std::vector<std::string> labelLines(std::string_view label, float width, int maxLines) {
-    return draw::wrapLines(selectedCaptionStyle, label, width - 2.0f * dp(labelInset), maxLines);
+/// A destination's label in lines: the label itself when it fits on one (not copied, measured once), else
+/// draw::wrapLines()'s lines, wrapped or cut.
+struct NavItemLabel {
+    std::string_view whole;           ///< the label when it fits, else empty
+    float wholeWidth = 0.0f;          ///< in selectedCaptionStyle
+    std::vector<std::string> wrapped; ///< the lines when it doesn't fit
+    [[nodiscard]] std::size_t count() const { return whole.empty() ? wrapped.size() : 1; }
+};
+
+NavItemLabel labelLines(std::string_view label, float width, int maxLines) {
+    NavItemLabel out;
+    if (label.empty()) return out;
+    const float room = width - 2.0f * dp(labelInset);
+    // wrapLines()'s first test: a label that fits is its one line, as it is (fitText() returns it unchanged).
+    if (const float w = draw::measure(selectedCaptionStyle, label).x; w <= room) {
+        out.whole = label;
+        out.wholeWidth = w;
+        return out;
+    }
+    out.wrapped = draw::wrapLines(selectedCaptionStyle, label, room, maxLines);
+    return out;
 }
 
-/// A rail or bar destination: the icon over the caption label (`maxLines` lines at most), centered in the item; the
-/// indicator at the left edge (`indicatorLeft`) or under the label.
-bool destination(const Look& look, const char* id, std::string_view iconName, std::string_view label, bool selected,
-                 std::string_view badge, ImVec2 size, bool indicatorLeft, bool accentContent, int maxLines) {
+/// A rail destination of `size` (navigationRailItemSize() without the label) with its label's `lines`: a line
+/// taller for each past the first.
+ImVec2 railItemSize(ImVec2 size, const NavItemLabel& lines) {
+    const auto n = static_cast<float>(lines.count());
+    return {size.x, size.y + std::max(0.0f, n - 1.0f) * draw::measure(selectedCaptionStyle, "Ag").y};
+}
+
+/// A rail or bar destination: the icon over the caption label (its `lines`, labelLines() at `size.x`), centered in
+/// the item; the indicator at the left edge (`indicatorLeft`) or under the label.
+bool destination(const Look& look, const char* id, std::string_view iconName, const NavItemLabel& lines, bool selected,
+                 std::string_view badge, ImVec2 size, bool indicatorLeft, bool accentContent) {
     const Plate pl = plate(look, id, selected, size, dp(plateInsetX), dp(plateInsetX), dp(plateInsetY));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Colors& k = look.colors;
@@ -173,10 +199,9 @@ bool destination(const Look& look, const char* id, std::string_view iconName, st
     const TextStyle labelStyle = selected ? selectedCaptionStyle : captionStyle;
 
     const float iconPx = dp(navIconDp(look));
-    const std::vector<std::string> lines = labelLines(label, size.x, maxLines);
     const float lineH = draw::measure(labelStyle, "Ag").y;
-    const float labelH = lineH * static_cast<float>(lines.size());
-    const float blockH = iconPx + (lines.empty() ? 0.0f : dp(labelGap) + labelH);
+    const float labelH = lineH * static_cast<float>(lines.count());
+    const float blockH = iconPx + (lines.count() == 0 ? 0.0f : dp(labelGap) + labelH);
     const ImVec2 p = ImGui::GetItemRectMin();
     const float cx = p.x + size.x * 0.5f;
     const float top = std::round(p.y + (size.y - blockH) * 0.5f);
@@ -189,7 +214,12 @@ bool destination(const Look& look, const char* id, std::string_view iconName, st
     }
     // A long label wraps (the rail's) or is cut with an ellipsis (the bar's), each line centered.
     float y = top + iconPx + dp(labelGap);
-    for (const std::string& line : lines) {
+    if (!lines.whole.empty()) {
+        // Measured in the style drawn (the fit was measured in the selected one).
+        const float lw = selected ? lines.wholeWidth : draw::measure(labelStyle, lines.whole).x;
+        draw::drawText(dl, labelStyle, {std::round(cx - lw * 0.5f), y}, fg, lines.whole);
+    }
+    for (const std::string& line : lines.wrapped) {
         const float lw = draw::measure(labelStyle, line).x;
         draw::drawText(dl, labelStyle, {std::round(cx - lw * 0.5f), y}, fg, line);
         y += lineH;
@@ -253,7 +283,8 @@ ImVec2 navigationBarSize(const Look&, float width) { return {std::max(0.0f, widt
 
 bool navigationBarItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                        bool selected, std::string_view badge, float width) {
-    return destination(look, id, iconName, label, selected, badge, navigationBarItemSize(look, width), false, true, 1);
+    const ImVec2 size = navigationBarItemSize(look, width);
+    return destination(look, id, iconName, labelLines(label, size.x, 1), selected, badge, size, false, true);
 }
 
 ImVec2 navigationRailItemSize(const Look& look, float width) {
@@ -262,14 +293,15 @@ ImVec2 navigationRailItemSize(const Look& look, float width) {
 
 ImVec2 navigationRailItemSize(const Look& look, float width, std::string_view label) {
     const ImVec2 size = navigationRailItemSize(look, width);
-    const auto lines = static_cast<float>(labelLines(label, size.x, 2).size());
-    return {size.x, size.y + std::max(0.0f, lines - 1.0f) * draw::measure(selectedCaptionStyle, "Ag").y};
+    return railItemSize(size, labelLines(label, size.x, 2));
 }
 
 bool navigationRailItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                         bool selected, std::string_view badge, float width) {
-    return destination(look, id, iconName, label, selected, badge, navigationRailItemSize(look, width, label), true,
-                       false, 2);
+    // Wrapped once, for the size and the drawing.
+    const ImVec2 size = navigationRailItemSize(look, width);
+    const NavItemLabel lines = labelLines(label, size.x, 2);
+    return destination(look, id, iconName, lines, selected, badge, railItemSize(size, lines), true, false);
 }
 
 } // namespace imlui::fluent

@@ -39,6 +39,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_labelId = Frame::labelId("", "rb"); ///< `m_text###rb`, rebuilt when it changes
     bool m_checked = false;
 };
 
@@ -66,7 +67,7 @@ void RadioButton::declare(TypeBuilder<RadioButton>& type) {
 }
 
 void RadioButton::render(Frame& frame) {
-    const std::string label = Frame::labelId(m_text, "rb");
+    const std::string& label = m_labelId;
     if (skin().radio(label.c_str(), m_checked)) {
         m_checked = true;
         notify("checked");
@@ -76,12 +77,13 @@ void RadioButton::render(Frame& frame) {
 }
 
 const std::string& RadioButton::text() const { return m_text; }
-void RadioButton::setText(std::string text) { m_text = std::move(text); }
+void RadioButton::setText(std::string text) {
+    m_text = std::move(text);
+    m_labelId = Frame::labelId(m_text, "rb");
+}
 bool RadioButton::checked() const { return m_checked; }
 void RadioButton::setChecked(bool checked) { m_checked = checked; }
 
-std::optional<ImVec2> RadioButton::intrinsicSize(const Frame&, float) {
-    return skin().radioSize(Frame::labelId(m_text, "rb").c_str());
-}
+std::optional<ImVec2> RadioButton::intrinsicSize(const Frame&, float) { return skin().radioSize(m_labelId.c_str()); }
 
 } // namespace imlui

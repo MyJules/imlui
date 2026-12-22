@@ -302,6 +302,54 @@ TEST_F(TerminalLines, ManyPointsAreDrawnByColumn) {
               "0└────────\n");
 }
 
+// A Plot keeps its range, its line's points and its bars from frame to frame: a change of its values, its width or its
+// range draws what a Plot shown with them from the start draws, never the frame before's.
+TEST_F(TerminalLines, APlotFollowsItsValuesWidthAndRange) {
+    struct Step {
+        std::string_view values;
+        int width = 80;
+        int min = 0, max = 0; // max > min: a fixed range; else the automatic one
+    };
+    constexpr std::string_view thirds = "(function() local t = {} for i = 1, 3000 do t[i] = i % 3 end return t end)()";
+    constexpr std::string_view fifths = "(function() local t = {} for i = 1, 3000 do t[i] = i % 5 end return t end)()";
+    // The steps of a Plot with the automatic range, then of one with a fixed range (its props bound to a state).
+    const std::vector<Step> automatic{
+        {"{ 0, 1, 2, 3, 4 }", 80, 0, 0}, {"{ 4, 3, 2, 1, 0 }", 80, 0, 0}, {"{ 4, 3, 2, 1, 0 }", 160, 0, 0},
+        {thirds, 160, 0, 0},             {fifths, 160, 0, 0},
+    };
+    const std::vector<Step> fixed{
+        {"{ 4, 3, 2, 1, 0 }", 160, 0, 8}, {"{ 4, 3, 2, 1, 0 }", 160, 0, 4}, {thirds, 160, 0, 4},
+        {fifths, 160, 0, 4},              {fifths, 80, 0, 4},               {fifths, 80, -4, 4},
+    };
+    for (const std::string_view kind : {"lines", "bars"})
+        for (const std::vector<Step>* steps : {&automatic, &fixed}) {
+            const bool ranged = steps == &fixed;
+            const auto range = [&](const Step& s) {
+                return ranged ? std::format(", min = {}, max = {}", s.min, s.max) : std::string{};
+            };
+            std::vector<std::string> fresh;
+            for (const Step& s : *steps)
+                fresh.push_back(show(std::format(R"(Plot {{ kind = "{}", fill = false, height = 80, width = {},
+                                                            values = {}{} }})",
+                                                 kind, s.width, s.values, range(s))));
+            const Step& first = steps->front();
+            app.run(std::format("s = state {{ values = {}, width = {}, min = {}, max = {} }}", first.values, first.width,
+                                first.min, first.max));
+            show(std::format(R"(Plot {{ kind = "{}", fill = false, height = 80, width = function() return s.width end,
+                                         values = function() return s.values end{} }})",
+                             kind, ranged ? ", min = function() return s.min end, max = function() return s.max end" : ""));
+            for (std::size_t i = 0; i < steps->size(); ++i) {
+                const Step& s = (*steps)[i];
+                app.run(std::format("s.values = {}; s.width = {}; s.min = {}; s.max = {}", s.values, s.width, s.min,
+                                    s.max));
+                for (int f = 0; f < 4; ++f)
+                    app.frame(1.0f / 60.0f);
+                EXPECT_EQ(rows(), fresh[i])
+                    << kind << (ranged ? ", fixed range" : ", automatic range") << ", step " << i;
+            }
+        }
+}
+
 // The labels of a chart's text: their rows (from the top) and texts, from the base line's (`└`) and each `┤`'s.
 struct AxisLabels {
     std::vector<int> rows;

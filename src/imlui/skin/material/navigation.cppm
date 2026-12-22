@@ -105,8 +105,27 @@ struct DestinationLayout {
 constexpr TextStyle labelStyle = TextStyle::LabelMedium;
 constexpr float labelInset = 4.0f;
 
-std::vector<std::string> labelLines(std::string_view label, float width, const DestinationLayout& l) {
-    return draw::wrapLines(labelStyle, label, width - 2.0f * dp(labelInset), l.maxLines);
+/// A destination's label in lines: the label itself when it fits on one (not copied, measured once), else
+/// draw::wrapLines()'s lines, wrapped or cut.
+struct DestinationLabel {
+    std::string_view whole; ///< the label when it fits, else empty
+    float wholeWidth = 0.0f;
+    std::vector<std::string> wrapped; ///< the lines when it doesn't fit
+    [[nodiscard]] float count() const { return whole.empty() ? static_cast<float>(wrapped.size()) : 1.0f; }
+};
+
+DestinationLabel labelLines(std::string_view label, float width, const DestinationLayout& l) {
+    DestinationLabel out;
+    if (label.empty()) return out;
+    const float room = width - 2.0f * dp(labelInset);
+    // wrapLines()'s first test: a label that fits is its one line, as it is (fitText() returns it unchanged).
+    if (const float w = draw::measure(labelStyle, label).x; w <= room) {
+        out.whole = label;
+        out.wholeWidth = w;
+        return out;
+    }
+    out.wrapped = draw::wrapLines(labelStyle, label, room, l.maxLines);
+    return out;
 }
 float labelLineHeight() { return draw::measure(labelStyle, "Ag").y; }
 
@@ -133,17 +152,21 @@ constexpr DestinationLayout railDestination{
     .height = 56, .indicatorWidth = 56, .indicatorTop = 0, .labelCenter = 44, .maxLines = 2};
 
 ImVec2 destinationSize(float width, const DestinationLayout& l) { return {std::max(1.0f, width), dp(l.height)}; }
-/// With `label`'s lines: a line taller for each past the first.
-ImVec2 destinationSize(float width, std::string_view label, const DestinationLayout& l) {
+/// With the label's `lines` (labelLines() at this width): a line taller for each past the first.
+ImVec2 destinationSize(float width, const DestinationLabel& lines, const DestinationLayout& l) {
     const ImVec2 size = destinationSize(width, l);
-    const auto lines = static_cast<float>(labelLines(label, size.x, l).size());
-    return {size.x, size.y + std::max(0.0f, lines - 1.0f) * labelLineHeight()};
+    return {size.x, size.y + std::max(0.0f, lines.count() - 1.0f) * labelLineHeight()};
+}
+ImVec2 destinationSize(float width, std::string_view label, const DestinationLayout& l) {
+    return destinationSize(width, labelLines(label, destinationSize(width, l).x, l), l);
 }
 
 bool destination(const char* id, std::string_view iconName, std::string_view label, bool selected,
                  std::string_view badge, float width, const DestinationLayout& l) {
     const Scheme& s = widgets::scheme();
-    const ImVec2 size = destinationSize(width, label, l);
+    // Wrapped once, for the size and the drawing.
+    const DestinationLabel lines = labelLines(label, destinationSize(width, l).x, l);
+    const ImVec2 size = destinationSize(width, lines, l);
     const float w = size.x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = widgets::navButton(id, size);
@@ -177,7 +200,8 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
         // A long label wraps (the rail's) or is cut with an ellipsis (the bar's), each line centered.
         const float lineH = labelLineHeight();
         float cy = p.y + dp(l.labelCenter);
-        for (const std::string& line : labelLines(label, w, l)) {
+        if (!lines.whole.empty()) draw::drawTextV(dl, labelStyle, cx - lines.wholeWidth * 0.5f, cy, labelColor, label);
+        for (const std::string& line : lines.wrapped) {
             const float lw = draw::measure(labelStyle, line).x;
             draw::drawTextV(dl, labelStyle, cx - lw * 0.5f, cy, labelColor, line);
             cy += lineH;

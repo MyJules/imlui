@@ -40,6 +40,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_labelId = Frame::labelId("", "btn"); ///< `m_text###btn`, rebuilt when it changes
     ButtonVariant m_variant = ButtonVariant::Filled;
     std::string m_icon;
     std::string m_font;
@@ -74,7 +75,7 @@ void Button::declare(TypeBuilder<Button>& type) {
 }
 
 void Button::render(Frame& frame) {
-    const std::string label = Frame::labelId(m_text, "btn");
+    const std::string& label = m_labelId;
     bool clicked = false;
     {
         FontFaceScope face{m_font};
@@ -90,13 +91,16 @@ std::optional<ImVec2> Button::intrinsicSize(const Frame& frame, float maxWidth) 
     // where it renders.
     const float h = frame.size("height");
     if (h < 0.0f) return std::nullopt;
-    const std::string label = Frame::labelId(m_text, "btn");
+    const std::string& label = m_labelId;
     FontFaceScope face{m_font};
     return skin().buttonSize(label.c_str(), m_variant, {frame.widthIn(maxWidth), h}, appIcon(m_icon));
 }
 
 const std::string& Button::text() const { return m_text; }
-void Button::setText(std::string text) { m_text = std::move(text); }
+void Button::setText(std::string text) {
+    m_text = std::move(text);
+    m_labelId = Frame::labelId(m_text, "btn");
+}
 ButtonVariant Button::variant() const { return m_variant; }
 void Button::setVariant(ButtonVariant variant) { m_variant = variant; }
 const std::string& Button::icon() const { return m_icon; }

@@ -63,7 +63,7 @@ void Calendar::declare(TypeBuilder<Calendar>& type) {
 void Calendar::render(Frame& frame) {
     const luaui::WallClock now = luaui::wallClock(luaState());
     frame.requestFrameAfter(now.secondsToCheck());    // today changes at midnight
-    const calendar::Locale locale = resolvedLocale(); // a copy: dateEnabled may change the app's
+    const calendar::Locale& locale = resolvedLocale(); // the element's own: dateEnabled may change the app's
     CalendarOptions o = calendarOptions(now, locale);
     o.width = frame.size("width");
     o.large = largeCells();

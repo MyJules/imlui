@@ -1,12 +1,13 @@
 // ImGui's draw data as cells.
 //
-// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character (imlui.features.tui.cell_font);
-// anything else is triangles, sampled once per cell, at its center. Strokes thinner than half a cell are left out,
-// rather than filling whole cells where one happens to cross centers.
+// A glyph is a quad whose texture coordinates lie in the pixel the cell fonts gave its character
+// (imlui.features.tui.cell_font); anything else is triangles, sampled once per cell, at its center. Strokes thinner
+// than half a cell are left out, rather than filling whole cells where one happens to cross centers.
 export module imlui.features.tui.cell_renderer;
 
 import std;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.font_library;
 import imlui.features.tui.cell_font;
 import imlui.features.tui.cells;
@@ -58,6 +59,33 @@ struct AtlasChar {
     const ImFontGlyph* glyph = nullptr;
 };
 
+/// The atlas's characters by their pixel, kept between frames: made again only when what they are made of changed
+/// (CellPainter::readFonts()), not on every frame from every glyph baked. Glyphs baked since (a canvas's braille
+/// dots, a few a frame) are added to it.
+struct CellGlyphMap {
+    /// A baked font as the map last read it.
+    struct Bake {
+        const ImFontBaked* baked = nullptr;
+        std::uint64_t hash = 0; ///< of the font and its first `count` glyphs
+        int count = 0;
+    };
+    std::uint64_t base = 0; ///< of what all of `chars` depends on: the context, the atlas's texture, the bold face
+    bool made = false;
+    std::vector<Bake> bakes; ///< in imgui::bakedFonts()'s order
+    std::vector<Bake> read;  ///< this frame's, swapped with `bakes` (its memory kept)
+    std::unordered_map<std::uint32_t, AtlasChar> chars;
+};
+CellGlyphMap cellGlyphMap; // main thread only, like ImGui
+
+/// `h` with `v` mixed in (SplitMix64's finalizer on `v`, then a multiply): a 64-bit hash of a sequence of words.
+std::uint64_t cellHashed(std::uint64_t h, std::uint64_t v) {
+    v += 0x9E3779B97F4A7C15ull;
+    v = (v ^ (v >> 30)) * 0xBF58476D1CE4E5B9ull;
+    v = (v ^ (v >> 27)) * 0x94D049BB133111EBull;
+    v ^= v >> 31;
+    return (std::rotl(h, 23) ^ v) * 0x100000001B3ull;
+}
+
 /// The cells whose centers lie in a clip rect.
 struct CellClip {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0; ///< x1, y1: past the last
@@ -97,7 +125,7 @@ private:
     ImVec2 m_origin;
     const ImTextureData* m_fonts = nullptr;       ///< the atlas's texture
     std::vector<const ImTextureData*> m_oldFonts; ///< those it grew out of
-    std::unordered_map<std::uint32_t, AtlasChar> m_chars;
+    const std::unordered_map<std::uint32_t, AtlasChar>& m_chars = cellGlyphMap.chars;
 };
 
 CellPainter::CellPainter(const ImDrawData& data, Grid& grid) : m_grid{grid}, m_origin{data.DisplayPos} { readFonts(); }
@@ -112,16 +140,56 @@ void CellPainter::readFonts() {
     const auto file = [](const ImFont* f) { return f && f->Sources.Size > 0 ? f->Sources[0]->FontData : nullptr; };
     const void* medium = file(imlui::mediumFace());
     if (medium == file(imlui::regularFace())) medium = nullptr;
-    for (const ImFontBaked* baked : imgui::bakedFonts()) {
+    const auto bakes = imgui::bakedFonts();
+    // The map is made of the context, the atlas's texture and size, which face is bold, and each baked font's glyphs
+    // (where they are, the vector they lie in, their pixels and characters). Hashing them is a plain loop; making the
+    // map hashed and allocated a node per glyph on every frame. Glyphs baked on demand since the last frame are
+    // added, when those before them are as they were; anything else (a texture grown or repacked, which moves the
+    // glyphs, a glyph vector that grew into other memory, another font) makes the map again.
+    const auto address = [](const void* p) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)); };
+    const auto bits = [](float f) { return static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(f)); };
+    std::uint64_t base = cellHashed(0, contextKey());
+    base = cellHashed(base, address(atlas));
+    base = cellHashed(base, address(m_fonts));
+    base = cellHashed(base, static_cast<std::uint64_t>(static_cast<std::uint32_t>(m_fonts->UniqueID)));
+    base = cellHashed(base, static_cast<std::uint64_t>(static_cast<std::uint32_t>(m_fonts->Width)) << 32 |
+                                static_cast<std::uint32_t>(m_fonts->Height));
+    base = cellHashed(base, address(medium));
+    CellGlyphMap& map = cellGlyphMap;
+    bool kept = map.made && base == map.base && map.bakes.size() == static_cast<std::size_t>(bakes.Size);
+    map.read.clear();
+    for (int i = 0; i < bakes.Size; ++i) {
+        const ImFontBaked* baked = bakes[i];
+        const CellGlyphMap::Bake* last = kept ? &map.bakes[static_cast<std::size_t>(i)] : nullptr;
+        if (last && (last->baked != baked || last->count > baked->Glyphs.Size)) kept = false;
+        std::uint64_t hash = cellHashed(0, address(baked));
+        hash = cellHashed(hash, address(file(baked->OwnerFont)));
+        hash = cellHashed(hash, address(baked->Glyphs.Data));
+        for (int k = 0; k < baked->Glyphs.Size; ++k) {
+            if (kept && k == last->count && hash != last->hash) kept = false;
+            const ImFontGlyph& g = baked->Glyphs[k];
+            hash = cellHashed(hash, static_cast<std::uint64_t>(g.Codepoint) << 1 | (g.Visible ? 1u : 0u));
+            hash = cellHashed(hash, bits(g.U0) << 32 | bits(g.V0));
+        }
+        if (kept && last->count == baked->Glyphs.Size && hash != last->hash) kept = false;
+        map.read.push_back({baked, hash, baked->Glyphs.Size});
+    }
+    if (!kept) map.chars.clear();
+    for (int i = 0; i < bakes.Size; ++i) {
+        const ImFontBaked* baked = bakes[i];
         const bool bold = medium && file(baked->OwnerFont) == medium;
-        for (const ImFontGlyph& g : baked->Glyphs) {
+        for (int k = kept ? map.bakes[static_cast<std::size_t>(i)].count : 0; k < baked->Glyphs.Size; ++k) {
+            const ImFontGlyph& g = baked->Glyphs[k];
             if (!g.Visible) continue;
             const auto x = static_cast<std::uint32_t>(std::lround(g.U0 * static_cast<float>(m_fonts->Width)));
             const auto y = static_cast<std::uint32_t>(std::lround(g.V0 * static_cast<float>(m_fonts->Height)));
             const auto c = static_cast<char32_t>(g.Codepoint);
-            m_chars.try_emplace(y << 16 | x, AtlasChar{shownAs(c), cellsOf(c), bold, &g});
+            map.chars.try_emplace(y << 16 | x, AtlasChar{shownAs(c), cellsOf(c), bold, &g});
         }
     }
+    map.bakes.swap(map.read);
+    map.base = base;
+    map.made = true;
 }
 
 void CellPainter::erase(int x, int y) {

@@ -34,6 +34,7 @@ Locale withFormat(std::string format) {
 TEST(CalendarTest, IsoDates) {
     for (const std::string_view ok : {"2026-12-07", "0001-01-01", "9999-12-31", "2024-02-29", "2000-02-29"})
         EXPECT_EQ(iso(parseIsoDate(ok)), ok);
+    EXPECT_EQ(isoDate(date(987, 6, 5)), "0987-06-05");
     for (const std::string_view bad :
          {"", "2026-12-7", "2026-13-01", "2026-00-10", "2026-02-30", "2023-02-29", "1900-02-29", "0000-01-01",
           "2026/12/07", " 2026-12-07", "2026-12-07 ", "2026-12-07T00:00", "+026-12-07", "-026-12-07", "2026-1a-07"})
@@ -44,6 +45,8 @@ TEST(CalendarTest, IsoTimes) {
     EXPECT_EQ(iso(parseIsoTime("00:00")), "00:00:00");
     EXPECT_EQ(iso(parseIsoTime("23:59:59")), "23:59:59");
     EXPECT_EQ(isoTime({9, 5, 7}, false), "09:05");
+    EXPECT_EQ(isoTime({9, 5, 7}, true), "09:05:07");
+    EXPECT_EQ(isoTime({23, 59, 59}, true), "23:59:59");
     for (const std::string_view bad : {"", "24:00", "12:60", "12:00:60", "9:00", "12", "12:00 ", "12-00", "1a:00"})
         EXPECT_FALSE(parseIsoTime(bad)) << bad;
 }
@@ -90,6 +93,11 @@ TEST(CalendarTest, AMonthsGrid) {
     EXPECT_FALSE(gridDay(monthOf(minDate), 0, 0, 0));
     EXPECT_EQ(iso(gridDay(monthOf(minDate), 0, 0, 1)), "0001-01-01");
     EXPECT_FALSE(gridDay(monthOf(maxDate), 0, 5, 6));
+    // What a cell shows: the day's number, padded to two characters for the terminal's columns.
+    for (unsigned d = 1; d <= 31; ++d) {
+        EXPECT_EQ(dayLabel(date(2026, 12, d)), std::format("{}", d));
+        EXPECT_EQ(dayLabel(date(2026, 12, d), true), std::format("{:2}", d));
+    }
 }
 
 TEST(CalendarTest, Limits) {
@@ -144,6 +152,10 @@ TEST(CalendarTest, ReadsTypedDates) {
     const Locale year = withFormat("yyyy/MM/dd");
     EXPECT_EQ(parsed("2027/1/5", year), "2027-01-05");
     EXPECT_EQ(parsed("1/5", year), "2026-01-05");
+    // Near the calendar's ends a two-digit year is in its first or last 100 years, not beyond them.
+    EXPECT_EQ(iso(parseDate("1/1/05", {}, date(9990, 6, 1))), "9905-01-01");
+    EXPECT_EQ(iso(parseDate("1/1/95", {}, date(9990, 6, 1))), "9995-01-01");
+    EXPECT_EQ(iso(parseDate("1/1/30", {}, date(5, 6, 1))), "0030-01-01");
 }
 
 // What a field shows is what it takes back.
@@ -296,6 +308,32 @@ TEST(CalendarTest, Times) {
     ASSERT_EQ(some.size(), 3u);
     EXPECT_EQ(some.back(), (Time{9, 50, 0}));
     EXPECT_TRUE(timeOptions({Time{10, 0, 0}, Time{9, 0, 0}}, 30).empty());
+}
+
+// A time list's rows with their texts, a minute apart between the limits; kept while what they are made of is the same,
+// made again when the locale's clock or the seconds change.
+TEST(CalendarTest, ATimeListsRows) {
+    Locale l;
+    const TimeLimits limits{Time{8, 7, 0}, Time{17, 53, 0}};
+    const TimeList& list = timeList(limits, 1, l, false);
+    ASSERT_EQ(list.times, timeOptions(limits, 1));
+    ASSERT_EQ(list.times.size(), 587u); // 08:07 to 17:53
+    ASSERT_EQ(list.labels.size(), list.times.size());
+    ASSERT_EQ(list.names.size(), list.times.size());
+    EXPECT_EQ(list.names.front(), "08:07");
+    EXPECT_EQ(list.labels.front(), "8:07 AM");
+    EXPECT_EQ(list.names[263], "12:30");
+    EXPECT_EQ(list.labels[263], "12:30 PM");
+    EXPECT_EQ(list.names.back(), "17:53");
+    EXPECT_EQ(list.labels.back(), "5:53 PM");
+    const std::string* labels = list.labels.data();
+    EXPECT_EQ(timeList(limits, 1, l, false).labels.data(), labels); // kept
+    l.hour24 = true;
+    EXPECT_EQ(timeList(limits, 1, l, false).labels.back(), "17:53");
+    EXPECT_EQ(timeList(limits, 1, l, true).labels.back(), "17:53:00");
+    EXPECT_EQ(timeList(limits, 1, l, true).names.back(), "17:53"); // a part's name has no seconds
+    EXPECT_EQ(timeList({}, 0, l, false).times.size(), 1440u);       // at least a minute apart
+    EXPECT_TRUE(timeList({Time{10, 0, 0}, Time{9, 0, 0}}, 30, l, false).labels.empty());
 }
 
 TEST(CalendarTest, ALocalesParts) {

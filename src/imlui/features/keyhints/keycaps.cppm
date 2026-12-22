@@ -9,7 +9,9 @@ import imgui;
 import imlui.color;
 import imlui.draw.primitives;
 import imlui.features.keyhints.look;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
+import imlui.theme.theme;
 import imlui.theme.typography;
 
 export namespace imlui::keyhints {
@@ -44,6 +46,18 @@ public:
     [[nodiscard]] float textWidth(std::string_view text) const override;
     void draw(ImDrawList* dl, ImVec2 a, ImVec2 b, float textX, const KeyHint& hint,
               const KeyHintState& state) const override;
+
+private:
+    /// style() and its cap height, made once a frame (of a context, a theme and a scale): every call before the next
+    /// frame draws and measures with them.
+    struct FrameStyle {
+        KeycapStyle style;
+        float capHeight = 0;
+    };
+    [[nodiscard]] const FrameStyle& frameStyle() const;
+
+    mutable FrameStyle m_frameStyle;
+    mutable std::uint64_t m_frameStyleKey = 0; ///< what m_frameStyle was made for; 0: nothing
 };
 
 } // namespace imlui::keyhints
@@ -63,39 +77,68 @@ std::string_view arrowIconOf(const KeycapStyle& k, std::string_view part) {
 
 float capHeight(const KeycapStyle& k) { return std::round(draw::measure(k.keyStyle, "Ag").y + 2.0f * k.capPadY); }
 
-/// A cap is at least as wide as it is high: a one-letter key is a square.
-float capWidth(const KeycapStyle& k, std::string_view part) {
-    if (!arrowIconOf(k, part).empty()) return capHeight(k);
-    return std::max(capHeight(k), std::round(draw::measure(k.keyStyle, part).x + 2.0f * k.capPadX));
+/// A cap is at least as wide as it is high (`capH`): a one-letter key is a square.
+float capWidth(const KeycapStyle& k, float capH, std::string_view part) {
+    if (!arrowIconOf(k, part).empty()) return capH;
+    return std::max(capH, std::round(draw::measure(k.keyStyle, part).x + 2.0f * k.capPadX));
 }
 
-float keysWidthIn(const KeycapStyle& k, const KeyHint& hint) {
+float keysWidthIn(const KeycapStyle& k, float capH, const KeyHint& hint) {
     float w = 0;
     for (std::size_t i = 0; i < hint.keys.size(); ++i) {
         if (i > 0) w += k.chordGap;
         const std::vector<std::string>& parts = hint.keys[i].parts;
         for (std::size_t j = 0; j < parts.size(); ++j)
-            w += (j > 0 ? k.partGap : 0.0f) + capWidth(k, parts[j]);
+            w += (j > 0 ? k.partGap : 0.0f) + capWidth(k, capH, parts[j]);
     }
     return w;
 }
 
+std::uint64_t keycapStyleMix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
+
 } // namespace
 
-KeyHintsMetrics KeycapLook::metrics() const { return style().metrics; }
+const KeycapLook::FrameStyle& KeycapLook::frameStyle() const {
+    const std::uint64_t context = contextKey();
+    if (context == 0) { // outside a frame: made for this call
+        m_frameStyleKey = 0;
+        m_frameStyle.style = style();
+        m_frameStyle.capHeight = capHeight(m_frameStyle.style);
+        return m_frameStyle;
+    }
+    std::uint64_t key = keycapStyleMix(0xcbf29ce484222325ull, context);
+    key = keycapStyleMix(key, static_cast<std::uint64_t>(ImGui::GetFrameCount()));
+    key = keycapStyleMix(key, themeGeneration());
+    key = keycapStyleMix(key, std::bit_cast<std::uint32_t>(dpiScale()));
+    if (key == 0) key = 1;
+    if (key != m_frameStyleKey) {
+        m_frameStyleKey = key;
+        m_frameStyle.style = style();
+        m_frameStyle.capHeight = capHeight(m_frameStyle.style);
+    }
+    return m_frameStyle;
+}
 
-float KeycapLook::keysWidth(const KeyHint& hint) const { return keysWidthIn(style(), hint); }
+KeyHintsMetrics KeycapLook::metrics() const { return frameStyle().style.metrics; }
 
-float KeycapLook::textWidth(std::string_view text) const { return std::ceil(draw::measure(style().textStyle, text).x); }
+float KeycapLook::keysWidth(const KeyHint& hint) const {
+    const FrameStyle& f = frameStyle();
+    return keysWidthIn(f.style, f.capHeight, hint);
+}
+
+float KeycapLook::textWidth(std::string_view text) const {
+    return std::ceil(draw::measure(frameStyle().style.textStyle, text).x);
+}
 
 void KeycapLook::draw(ImDrawList* dl, ImVec2 a, ImVec2 b, float textX, const KeyHint& hint,
                       const KeyHintState& state) const {
-    const KeycapStyle k = style();
+    const FrameStyle& f = frameStyle();
+    const KeycapStyle& k = f.style;
     if (!state.disabled && (state.pressed || state.hovered))
         draw::fillRoundRect(dl, a, b, k.hoverRadius, state.pressed ? k.pressed : k.hover);
     const Color keyText = state.disabled ? k.disabled : k.keyText;
     const Color outline = state.disabled ? k.disabled : k.outline;
-    const float capH = capHeight(k), mid = (a.y + b.y) * 0.5f;
+    const float capH = f.capHeight, mid = (a.y + b.y) * 0.5f;
     const float top = std::round(mid - capH * 0.5f);
     float x = a.x + k.metrics.padX;
     for (std::size_t i = 0; i < hint.keys.size(); ++i) {
@@ -103,7 +146,7 @@ void KeycapLook::draw(ImDrawList* dl, ImVec2 a, ImVec2 b, float textX, const Key
         const std::vector<std::string>& parts = hint.keys[i].parts;
         for (std::size_t j = 0; j < parts.size(); ++j) {
             if (j > 0) x += k.partGap;
-            const float w = capWidth(k, parts[j]);
+            const float w = capWidth(k, capH, parts[j]);
             const ImVec2 ca{std::round(x), top}, cb{std::round(x + w), top + capH};
             draw::strokeRoundRect(dl, ca, cb, k.capRadius, outline, k.capStroke);
             if (const std::string_view icon = arrowIconOf(k, parts[j]); !icon.empty()) {

@@ -1104,3 +1104,31 @@ TEST_F(DockPersistTest, TheBackgroundSavesWhatWaitedForALaterFrame) {
     EXPECT_FALSE(std::filesystem::exists(saved()));
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// Each kind of change the user makes is saved (DockSpace writes its text again only when what the text says changed,
+// so this checks nothing the text depends on is missed): a tab moved to another area, a border moved, another tab
+// selected. Frames that change nothing write nothing.
+TEST_F(DockPersistTest, EveryKindOfChangeIsSavedAndNoChangeIsNotWritten) {
+    start();
+    const auto savedAgain = [&] {
+        m_h->renderFrames("root", 3);
+        if (!std::filesystem::exists(saved())) return false;
+        run("assert(ui.storage.read('layout.lua') == ds:saveLayoutText(), ui.storage.read('layout.lua'))");
+        std::filesystem::remove(saved());
+        return true;
+    };
+    rearrange(); // Console: a tab after Scene, in the scene area
+    EXPECT_TRUE(savedAgain()) << "a tab moved to another area";
+    m_h->renderFrames("root", 10);
+    EXPECT_FALSE(std::filesystem::exists(saved())) << "nothing changed";
+    run("ds:focusArea('left') ds:focusArea('left')");
+    m_h->renderFrames("root", 3);
+    std::filesystem::remove(saved()); // whatever the focus did
+    run("assert(ds:resizeArea('right'))");
+    EXPECT_TRUE(savedAgain()) << "a border moved";
+    run("assert(ds:selectTab('next'))");
+    EXPECT_TRUE(savedAgain()) << "another tab selected";
+    m_h->renderFrames("root", 10);
+    EXPECT_FALSE(std::filesystem::exists(saved())) << "nothing changed";
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

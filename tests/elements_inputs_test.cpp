@@ -318,6 +318,45 @@ TEST_F(InputsTest, SpinBoxWithMinAboveMaxDoesntClamp) {
     run(R"(assert(s.v == 7, tostring(s.v)))");
 }
 
+// The number a spin box shows follows its value and its decimals, each box its own (the text of the boxes not being
+// edited is formatted into one buffer they share): copied from the field, as the editing begins.
+TEST_F(InputsTest, SpinBoxShowsANewValueAndNewDecimals) {
+    run(R"(
+        s = state { a = 2.5, b = 7.25, d = 2 }
+        root = Column { SpinBox { id = "a", value = bind(s, "a"), decimals = function() return s.d end },
+                        SpinBox { id = "b", value = bind(s, "b"), decimals = function() return s.d end } })");
+    frames(2);
+    const auto shown = [&](std::string_view id) {
+        run(std::format("local r = ui.rectOf('{}'); x, y = r.x + 40, r.y + 28", id));
+        for (const char* down : {"true", "false"}) {
+            run(std::format("ui.native.injectMouse(x, y, {})", down));
+            frames(3);
+        }
+        for (const char* k : {"A", "C"})
+            for (const char* down : {"true", "false"}) {
+                run(std::format("ui.native.injectKey('{}', {}, true)", k, down));
+                frames(2);
+            }
+        std::string text = test::HeadlessFrame::clipboardText();
+        for (const char* down : {"true", "false"}) { // the text it began with put back, and read: the same value
+            run(std::format("ui.native.injectKey('Escape', {})", down));
+            frames(2);
+        }
+        return text;
+    };
+    EXPECT_EQ(shown("a"), "2.50");
+    EXPECT_EQ(shown("b"), "7.25");
+    run("s.a = 3.3; s.b = 9.04; s.d = 1");
+    frames(2);
+    EXPECT_EQ(shown("a"), "3.3");
+    EXPECT_EQ(shown("b"), "9.0");
+    run("s.d = 0; s.a = 12");
+    frames(2);
+    EXPECT_EQ(shown("a"), "12");
+    run(R"(assert(s.a == 12, tostring(s.a)))");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------------ TextField / TextArea
 
 TEST_F(InputsTest, TextFieldPropsAndDefaults) {

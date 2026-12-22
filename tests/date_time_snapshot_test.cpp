@@ -234,6 +234,39 @@ TEST_P(DateTimeSnapshotTest, PopupsFit) {
     }
 }
 
+// Fluent's time list a minute apart between 08:07 and 17:53: 587 rows, only those in view drawn. The field's time is
+// scrolled into view as the list opens and is a part, the first, one in the middle and the last alike, none is beyond
+// the limits, a row far from it isn't drawn, and the row next to it is picked with the mouse.
+TEST_P(DateTimeSnapshotTest, AMinutesTimeList) {
+    if (GetParam().design != "fluent" || GetParam().dark) return; // Material's popup has boxes, not a list
+    struct Case {
+        std::string_view time, next, far;
+    };
+    for (const Case c : {Case{"08:07", "08:08", "12:00"}, Case{"12:30", "12:31", "10:00"},
+                         Case{"17:53", "17:52", "12:00"}}) {
+        SCOPED_TRACE(c.time);
+        Scene s = scene("minutes", 640, 600, 1.0f);
+        s.run(std::format(R"(
+            values = {{}}
+            root = ApplicationWindow {{ padding = 16, spacing = 16, scrollable = false,
+                TimePicker {{ id = 'at', label = 'Starts at', time = '{}', minuteStep = 1, min = '08:07',
+                             max = '17:53', width = 280, onTimeChanged = function(_, time) values.at = time end }},
+            }})",
+                          c.time));
+        s.frames(10);
+        s.click("at", "open");
+        s.run(std::format(R"(
+            local r = assert(ui.rectOf('at', '{0}'), 'the selected row')
+            assert(r.y >= 0 and r.y + r.height <= 600, ('not scrolled to: %g'):format(r.y))
+            assert(not ui.rectOf('at', '08:06') and not ui.rectOf('at', '17:54'), 'beyond the limits')
+            assert(not ui.rectOf('at', '{1}'), 'a row out of view is drawn'))",
+                          c.time, c.far));
+        s.click("at", c.next);
+        s.run(std::format("assert(values.at == '{}', values.at)", c.next));
+        s.noErrors();
+    }
+}
+
 // The theme changes under an open popup: it is drawn in the new one, and works.
 TEST_P(DateTimeSnapshotTest, AThemeChangeWhileOpen) {
     Scene s = scene("switch", 640, 600, 1.0f);

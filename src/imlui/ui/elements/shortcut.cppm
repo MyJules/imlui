@@ -73,6 +73,9 @@ private:
     double m_priority = 0.0;
     std::string m_keyLabel;
     std::string m_description;
+    /// What it adds to the frame's list: made on the first render after a prop changed (nullptr: to be made), shared
+    /// with the lists it is on.
+    std::shared_ptr<const shortcuts::Data> m_data;
 };
 
 } // namespace imlui
@@ -90,6 +93,13 @@ struct imlui::EnumNames<imlui::shortcuts::Scope> {
 module :private;
 
 namespace imlui {
+
+namespace {
+
+/// The revision of the last shortcuts::Data made: each new one's is the next.
+std::uint64_t shortcutDataRevision = 0;
+
+} // namespace
 
 void Shortcut::declare(TypeBuilder<Shortcut>& type) {
     type.doc("A keyboard shortcut: calls `onActivated` when its key chord is pressed. Non-visual. Active only while it "
@@ -128,26 +138,29 @@ void Shortcut::render(Frame& frame) {
     cull::forgoNonVisual();
     // `enabled = false`, its own or a container's, or inside an element that exits.
     if ((ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0 || m_chords.empty()) return;
-    shortcuts::Entry e;
-    e.element = objectId();
-    e.chords = m_chords;
-    e.keys = m_keyTexts;
-    if (m_hint && std::holds_alternative<std::string>(*m_hint)) e.hint = std::get<std::string>(*m_hint);
-    e.keyLabel = m_keyLabel;
-    e.description = m_description;
-    e.priority = m_priority;
-    e.scope = m_scope;
-    e.hintOnly = !frame.node().has("onActivated");
+    if (!m_data) {
+        shortcuts::Data d;
+        d.revision = ++shortcutDataRevision;
+        d.chords = m_chords;
+        d.keys = m_keyTexts;
+        if (m_hint && std::holds_alternative<std::string>(*m_hint)) d.hint = std::get<std::string>(*m_hint);
+        d.keyLabel = m_keyLabel;
+        d.description = m_description;
+        d.priority = m_priority;
+        d.scope = m_scope;
+        m_data = std::make_shared<const shortcuts::Data>(std::move(d));
+    }
     // The elements around it: the path ends with this one.
-    const std::span<const std::uint64_t> path = Renderer::of(frame.renderer()).elementPath();
-    if (!path.empty()) e.path.assign(path.begin(), path.end() - 1);
-    shortcuts::add(std::move(e));
+    std::span<const std::uint64_t> path = Renderer::of(frame.renderer()).elementPath();
+    if (!path.empty()) path = path.first(path.size() - 1);
+    shortcuts::add(objectId(), m_data, !frame.node().has("onActivated"), path);
 }
 
 const Shortcut::Keys& Shortcut::keys() const { return m_keys; }
 
 void Shortcut::setKeys(Keys keys) {
     m_keys = std::move(keys);
+    m_data.reset();
     m_keyTexts.clear();
     m_chords.clear();
     const auto read = [&](const std::string& text) {
@@ -168,7 +181,10 @@ void Shortcut::setKeys(Keys keys) {
 }
 
 shortcuts::Scope Shortcut::scope() const { return m_scope; }
-void Shortcut::setScope(shortcuts::Scope scope) { m_scope = scope; }
+void Shortcut::setScope(shortcuts::Scope scope) {
+    m_scope = scope;
+    m_data.reset();
+}
 
 const Shortcut::Hint& Shortcut::hint() const { return m_hint; }
 
@@ -176,13 +192,28 @@ void Shortcut::setHint(Hint hint) {
     if (hint && std::holds_alternative<bool>(*hint) && std::get<bool>(*hint))
         luaui::reportError("Shortcut.hint: true is not a text (a string, or false or nil for none)");
     m_hint = std::move(hint);
+    m_data.reset();
 }
 
 double Shortcut::priority() const { return m_priority; }
-void Shortcut::setPriority(double priority) { m_priority = priority; }
+
+void Shortcut::setPriority(double priority) {
+    m_priority = priority;
+    m_data.reset();
+}
+
 const std::string& Shortcut::keyLabel() const { return m_keyLabel; }
-void Shortcut::setKeyLabel(std::string label) { m_keyLabel = std::move(label); }
+
+void Shortcut::setKeyLabel(std::string label) {
+    m_keyLabel = std::move(label);
+    m_data.reset();
+}
+
 const std::string& Shortcut::description() const { return m_description; }
-void Shortcut::setDescription(std::string text) { m_description = std::move(text); }
+
+void Shortcut::setDescription(std::string text) {
+    m_description = std::move(text);
+    m_data.reset();
+}
 
 } // namespace imlui

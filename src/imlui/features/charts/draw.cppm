@@ -39,7 +39,9 @@ struct ChartPalette {
 };
 /// chart() in `palette`: the layout, the axis (chartAxis()), the gaps for non-finite values and the hover readout of
 /// every skin's chart. A line with more points than pixel columns is drawn through each column's lowest and highest
-/// point, so its cost follows the chart's width, not the number of values.
+/// point, so its cost follows the chart's width, not the number of values; with `o.cache` the range and the points
+/// it picks are kept while the data and the plot's place and width don't change, so such a frame doesn't read every
+/// value either.
 void drawChart(const char* id, const std::vector<float>& values, const ChartOptions& o, const ChartPalette& palette);
 /// The y axis of a chart: its value range (max > min as floats) and how many grid steps divide it.
 struct ChartAxis {
@@ -48,10 +50,14 @@ struct ChartAxis {
 };
 /// The y axis chart() draws for `values` with `o` (another skin's chart uses it too): `o.min`..`o.max`, or with
 /// `o.autoRange` a "nice" range around the finite values (including 0 for bars) in steps of 1, 2, 2.5 or 5 x 10^n.
+/// The values' range is `o.cache`'s while their data hasn't changed.
 [[nodiscard]] ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o);
 /// The label of grid line `i` (0..divisions) of `axis`: rounded to 3 decimals, or to as many more as tell the lines of
 /// a smaller step apart.
 [[nodiscard]] std::string chartLabel(const ChartAxis& axis, int i);
+/// chartLabel() of every grid line of `axis` (0..divisions): `cache`'s while the axis is the same, else made again
+/// (without a cache, in a buffer the next call reuses).
+[[nodiscard]] const std::vector<std::string>& chartLabels(const ChartAxis& axis, ChartCache* cache);
 
 } // namespace imlui::charts
 
@@ -67,13 +73,7 @@ using widgets::surfaceColor;
 ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o) {
     double lo = static_cast<double>(o.min), hi = static_cast<double>(o.max);
     if (o.autoRange) {
-        lo = std::numeric_limits<double>::infinity();
-        hi = -lo;
-        for (const float v : values)
-            if (std::isfinite(v)) {
-                lo = std::min(lo, static_cast<double>(v));
-                hi = std::max(hi, static_cast<double>(v));
-            }
+        std::tie(lo, hi) = finiteRange(values, o.cache);
         if (lo > hi) lo = hi = 0.0; // no finite values
         if (o.bars) {               // bars stand on 0: all-negative bars hang from it, as all-positive ones stand on it
             lo = std::min(lo, 0.0);
@@ -124,8 +124,21 @@ namespace {
 
 /// The points of the line being drawn, reused from chart to chart (the UI runs on one thread).
 std::vector<ImVec2> linePoints;
+/// A chart's labels and line picks when it has no cache of its own, reused from chart to chart.
+ChartCache drawChartScratch;
 
 } // namespace
+
+const std::vector<std::string>& chartLabels(const ChartAxis& axis, ChartCache* cache) {
+    ChartCache& out = cache ? *cache : drawChartScratch;
+    const ChartCache::Key key{.data = 0, .from = axis.min, .to = axis.max, .columns = axis.divisions};
+    if (cache && out.labelsKey == key) return out.labels;
+    out.labels.resize(static_cast<std::size_t>(std::max(0, axis.divisions)) + 1);
+    for (std::size_t i = 0; i < out.labels.size(); ++i)
+        out.labels[i] = chartLabel(axis, static_cast<int>(i));
+    out.labelsKey = key;
+    return out.labels;
+}
 
 void drawChart(const char* id, const std::vector<float>& values, const ChartOptions& o, const ChartPalette& palette) {
     const ImVec2 size = chartSize(o);
@@ -146,11 +159,12 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
     const float x0 = p.x + gutter, x1 = p.x + w - dp(8);
     if (!o.title.empty()) draw::drawText(dl, TextStyle::TitleSmall, {p.x, p.y}, palette.title, o.title);
     // grid + labels
+    const std::vector<std::string>& labels = chartLabels(axis, o.cache);
     for (int i = 0; i <= divisions; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(divisions);
         float y = bottom - (bottom - top) * t;
         draw::hLine(dl, x0, x1, y, i == 0 ? palette.baseLine : palette.gridLine, dp(1));
-        const std::string label = chartLabel(axis, i);
+        const std::string& label = labels[static_cast<std::size_t>(i)];
         ImVec2 ts = draw::measure(TextStyle::LabelSmall, label);
         draw::drawText(dl, TextStyle::LabelSmall, {x0 - dp(8) - ts.x, y - ts.y * 0.5f}, palette.label, label);
     }
@@ -207,52 +221,36 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
         // looks the same as all of them.
         const int columns = std::max(1, static_cast<int>(std::ceil(x1 - x0)));
         const bool decimate = n > columns;
+        // The values to draw through depend on the data and the plot's x extent only (a column's lowest and highest
+        // by value, not by pixel), so a cache keeps them while those are the same. Keyed on x0 itself, not only the
+        // width: a point's column is worked out from its x, whose rounding depends on where the plot is.
+        const ChartCache::Key key{
+            .data = o.cache ? o.cache->data : 0, .count = values.size(), .cells = false, .from = x0, .to = x1};
+        ChartCache& line = o.cache ? *o.cache : drawChartScratch;
+        if (!o.cache || line.lineKey != key) {
+            pickLinePoints(
+                values, decimate, [&](int k) { return std::clamp(static_cast<int>(px(k) - x0), 0, columns - 1); },
+                line);
+            line.lineKey = key;
+        }
         // One polyline per run of finite points; a lone point between gaps is a dot.
-        for (int i = 0; i < n;) {
-            if (!finite(i)) {
-                ++i;
-                continue;
-            }
-            int end = i;
-            while (end + 1 < n && finite(end + 1))
-                ++end;
-            if (end == i) {
-                draw::fillCircle(dl, {px(i), py(value(i))}, dp(1.5f), c);
-                i = end + 1;
+        for (const ChartCache::Run& run : line.runs) {
+            const auto point = [&](std::size_t j) {
+                const int k = line.picks[run.first + j];
+                return ImVec2{px(k), py(value(k))};
+            };
+            if (run.dot) {
+                draw::fillCircle(dl, point(0), dp(1.5f), c);
                 continue;
             }
             linePoints.clear();
-            if (!decimate) {
-                for (int k = i; k <= end; ++k)
-                    linePoints.push_back({px(k), py(value(k))});
-            } else {
-                int column = -1, lowAt = 0, highAt = 0;
-                const auto flush = [&] {
-                    if (column < 0) return;
-                    const int first = std::min(lowAt, highAt), second = std::max(lowAt, highAt);
-                    linePoints.push_back({px(first), py(value(first))});
-                    if (second != first) linePoints.push_back({px(second), py(value(second))});
-                };
-                for (int k = i; k <= end; ++k) {
-                    const int at = std::clamp(static_cast<int>(px(k) - x0), 0, columns - 1);
-                    if (at != column) {
-                        flush();
-                        column = at;
-                        lowAt = highAt = k;
-                    } else if (value(k) < value(lowAt)) {
-                        lowAt = k;
-                    } else if (value(k) > value(highAt)) {
-                        highAt = k;
-                    }
-                }
-                flush();
-            }
+            for (std::size_t j = 0; j < run.count; ++j)
+                linePoints.push_back(point(j));
             if (o.fill) // a vertical gradient under the line, between neighbouring points
                 for (std::size_t k = 0; k + 1 < linePoints.size(); ++k)
                     draw::fillAreaBelow(dl, linePoints[k], linePoints[k + 1], bottom, cTop, cBot);
             dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), palette.lineWidth,
                             ImDrawFlags_AALineEnds);
-            i = end + 1;
         }
     }
     if (hoverIdx >= 0) {

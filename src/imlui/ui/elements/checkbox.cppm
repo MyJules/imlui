@@ -39,6 +39,7 @@ public:
 
 private:
     std::string m_text;
+    std::string m_labelId = Frame::labelId("", "cb"); ///< `m_text###cb`, rebuilt when it changes
     CheckState m_checked = CheckState::Unchecked;
 };
 
@@ -98,7 +99,7 @@ void Checkbox::declare(TypeBuilder<Checkbox>& type) {
 }
 
 void Checkbox::render(Frame&) {
-    const std::string label = Frame::labelId(m_text, "cb");
+    const std::string& label = m_labelId;
     // Mixed is drawn with the box unchecked underneath, so the click's toggle checks it.
     bool v = m_checked == CheckState::Checked;
     if (skin().checkbox(label.c_str(), &v, m_checked == CheckState::Mixed)) {
@@ -108,12 +109,13 @@ void Checkbox::render(Frame&) {
 }
 
 const std::string& Checkbox::text() const { return m_text; }
-void Checkbox::setText(std::string text) { m_text = std::move(text); }
+void Checkbox::setText(std::string text) {
+    m_text = std::move(text);
+    m_labelId = Frame::labelId(m_text, "cb");
+}
 CheckState Checkbox::checked() const { return m_checked; }
 void Checkbox::setChecked(CheckState checked) { m_checked = checked; }
 
-std::optional<ImVec2> Checkbox::intrinsicSize(const Frame&, float) {
-    return skin().checkboxSize(Frame::labelId(m_text, "cb").c_str());
-}
+std::optional<ImVec2> Checkbox::intrinsicSize(const Frame&, float) { return skin().checkboxSize(m_labelId.c_str()); }
 
 } // namespace imlui

@@ -686,6 +686,97 @@ TEST_F(ShortcutElementTest, AnAppScopeEscapeLetsAMenuCloseFirst) {
     closesOnEscape("last", true);
 }
 
+// Its props changed (bindings) count from the next frame on, for the keys it takes and for ui.shortcuts(): what a
+// frame's list keeps of it is made again when one changes, never a stale copy.
+TEST_F(ShortcutElementTest, ChangedPropsCountFromTheNextFrame) {
+    run(R"(
+        s = state { keys = "F5", on = true, scope = "layer", hint = "a", priority = 1, label = "", open = false }
+        n = 0
+        root = Column {
+            Shortcut { keys = function() return s.keys end, enabled = function() return s.on end,
+                       scope = function() return s.scope end, hint = function() return s.hint end,
+                       priority = function() return s.priority end, keyLabel = function() return s.label end,
+                       onActivated = function() n = n + 1 end },
+            Text { "app" },
+            Dialog { title = "D", open = bind(s, "open"), Text { "inside" } },
+        })");
+    frames(2);
+    press({ImGuiKey_F5});
+    check("n == 1");
+    run(R"(s.keys = "F6")");
+    frames(1);
+    press({ImGuiKey_F5});
+    check("n == 1");
+    press({ImGuiKey_F6});
+    check("n == 2 and shortcuts()[1].keys[1] == 'F6' and #shortcuts()[1].keys == 1");
+    run("s.on = false");
+    frames(1);
+    press({ImGuiKey_F6});
+    check("n == 2 and #shortcuts() == 0");
+    run("s.on = true");
+    frames(1);
+    press({ImGuiKey_F6});
+    check("n == 3");
+    // Its layer under a Dialog: quiet, until it is app-wide.
+    run("s.open = true");
+    frames(3);
+    press({ImGuiKey_F6});
+    check("n == 3 and #shortcuts() == 0");
+    run(R"(s.scope = "app")");
+    frames(1);
+    press({ImGuiKey_F6});
+    check("n == 4 and shortcuts()[1].scope == 'app'");
+    run(R"(s.hint = "b"; s.priority = 7; s.label = "six")");
+    frames(1);
+    check("shortcuts()[1].hint == 'b' and shortcuts()[1].priority == 7 and shortcuts()[1].keyLabel == 'six'");
+}
+
+// A Shortcut that is gone (collected) leaves the list and takes no key, though it was on the frame before's.
+TEST_F(ShortcutElementTest, ADestroyedOneLeavesTheList) {
+    run(R"(
+        n = 0
+        weak = setmetatable({}, { __mode = "v" })
+        root = Column { Shortcut { "F5", id = "reloader", hint = "Reload", onActivated = function() n = n + 1 end },
+                        Text { "app" } }
+        weak[1] = reloader)");
+    frames(2);
+    check("#shortcuts() == 1");
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_F5, true); // down before it goes: matched against the list it was on
+    run(R"(root = Column { Text { "app" } }; reloader = nil; collectgarbage(); collectgarbage())");
+    frames(1);
+    io.AddKeyEvent(ImGuiKey_F5, false);
+    frames(2);
+    run("collectgarbage(); collectgarbage()");
+    frames(1);
+    check("weak[1] == nil and #shortcuts() == 0");
+    press({ImGuiKey_F5});
+    check("n == 0 or n == 1"); // the press while it was still there may have run it, never one after
+    run("before = n");
+    press({ImGuiKey_F5});
+    check("n == before");
+}
+
+// One element in two places on one frame is on the list once, where it rendered first (here the window, under the
+// Dialog that renders after it).
+TEST_F(ShortcutElementTest, AnElementInTwoPlacesIsOnTheListOnce) {
+    run(R"(
+        s = state { open = false }
+        n = 0
+        inTwo = Shortcut { "F5", hint = "twice", onActivated = function() n = n + 1 end }
+        root = Column { inTwo, Text { "app", id = "label" }, inTwo,
+                        Dialog { title = "D", open = bind(s, "open"), Text { "inside" }, inTwo } })");
+    frames(3);
+    check("#shortcuts() == 1 and shortcuts()[1].hint == 'twice'");
+    press({ImGuiKey_F5});
+    check("n == 1");
+    run("s.open = true");
+    frames(4);
+    check("#shortcuts() == 0"); // the window's layer, under the Dialog
+    press({ImGuiKey_F5});
+    check("n == 1");
+}
+
 // A key goes to what was on screen when it was pressed: a Dialog a script opened takes keys once it has shown.
 TEST_F(ShortcutElementTest, ADialogTakesKeysOnceItShowed) {
     run(R"(

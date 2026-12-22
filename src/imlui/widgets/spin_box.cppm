@@ -97,10 +97,23 @@ struct SpinEdit {
     std::string text;
 };
 SpinEdit spinEdit;
+/// The text of a spin box not being edited, its buffer handed from box to box and frame to frame: formatting into it
+/// (std::format_to) costs no allocation, where std::format made a new string for every box every frame.
+std::string spinShown;
+
+/// spinBoxText() into `out`, replacing what it held and keeping its capacity.
+void spinBoxTextInto(std::string& out, double v, int decimals) {
+    out.clear();
+    std::format_to(std::back_inserter(out), "{:.{}f}", v, std::max(0, decimals));
+}
 
 } // namespace
 
-std::string spinBoxText(double v, int decimals) { return std::format("{:.{}f}", v, std::max(0, decimals)); }
+std::string spinBoxText(double v, int decimals) {
+    std::string s;
+    spinBoxTextInto(s, v, decimals);
+    return s;
+}
 
 bool spinBoxTypable(char32_t c) {
     return (c >= U'0' && c <= U'9') || c == U'.' || c == U',' || c == U'+' || c == U'-' || c == U'e' || c == U'E';
@@ -129,7 +142,13 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
     // The text being edited (or that was, last frame: the editing may have ended before this call, by Tab or a lost
     // focus), else the value.
     const bool kept = spinEdit.id == id && spinEdit.context == context && frame - spinEdit.frame <= 1;
-    std::string text = kept ? std::move(spinEdit.text) : spinBoxText(*v, decimals);
+    std::string text;
+    if (kept) {
+        text = std::move(spinEdit.text);
+    } else {
+        text = std::move(spinShown);
+        spinBoxTextInto(text, *v, decimals);
+    }
     TextEditorOptions o;
     o.selectAllOnActivate = true; // as InputScalar: the text all selected as the editing begins
     o.filter = spinBoxTypable;
@@ -141,6 +160,7 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
             if (const std::optional<double> typed = spinBoxParse(text)) *v = *typed; // spinBoxApply() checks it
         }
         if (spinEdit.id == id) spinEdit = {};
+        spinShown = std::move(text); // its buffer, for the next box
     }
     SpinBoxInput in;
     in.active = ImGui::IsItemActive();

@@ -224,8 +224,7 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
             draw::fillCircle(dl, c, circle, off ? col.neutralBackgroundDisabled : col.brandBackground);
             if (!off) text = col.neutralForegroundOnBrand;
         }
-        drawCentered(dl, day->today ? captionStrongStyle : captionStyle,
-                     std::format("{}", static_cast<unsigned>(day->date.day())), c, text);
+        drawCentered(dl, day->today ? captionStrongStyle : captionStyle, calendar::dayLabel(day->date), c, text);
         if (day->focused) drawFocusRect(dl, a, b, radius, look);
     }
 }
@@ -288,8 +287,7 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
             years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m), {b.x - a.x, b.y - a.y});
         const ItemState item = itemState();
         ImGui::PopID();
-        widgets::notePart(parts,
-                          years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
+        widgets::notePart(parts, calendar::isoDate(calendar::firstDay(m)).substr(0, years ? 4u : 7u)); // "2026-12"
         const bool today = m.year() == o.today.year() && (years || m.month() == o.today.month());
         const State state = stateOf(item);
         Color fill = calendarClear, text = col.neutralForeground3;
@@ -337,6 +335,8 @@ ImVec2 calendarSize(const Look& look, const CalendarOptions& o) { return calenda
 
 CalendarResult calendar(const Look& look, const char* id, CalendarState& st, const CalendarOptions& o) {
     CalendarResult res;
+    // The days, the months beside them, the headers' and the links: one allocation a frame.
+    res.parts.reserve(static_cast<std::size_t>(calendar::weekRows * calendar::weekDays) + 24);
     widgets::syncCalendar(st, o);
     const CalendarLayout l = calendarLayout(look, o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -435,24 +435,31 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, b.x - a.x - 2.0f * pad - bar), draw::hugeExtent));
     if (o.clearable && listboxRow(look, "##clear", o.locale->clear, {}, false, rowH)) res.cleared = true;
     if (o.clearable) widgets::notePart(res.parts, "clear");
-    const std::vector<calendar::Time> times =
-        calendar::timeOptions(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultTimeStep);
+    // The rows and their texts are kept while the list is the same (a minute's step has 1440 of them).
+    const calendar::TimeList& list =
+        calendar::timeList(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultTimeStep, *o.locale, o.seconds);
+    const std::vector<calendar::Time>& times = list.times;
     // The selected time's row, else the first one from where the list starts on, is in view and has the focus.
     const calendar::Time start = o.selected.value_or(o.initial);
     const auto from = std::ranges::lower_bound(times, start);
     const auto current = std::min(static_cast<std::size_t>(from - times.begin()), times.empty() ? 0 : times.size() - 1);
-    for (std::size_t i = 0; i < times.size(); ++i) {
-        ImGui::PushID(static_cast<int>(i));
-        const std::string name = calendar::isoTime(times[i], false);
-        if (listboxRow(look, "##time", calendar::formatTime(times[i], *o.locale, o.seconds), {}, times[i] == o.selected,
-                       rowH))
-            res.picked = times[i];
-        if (i == current && appearing) {
-            ImGui::SetItemDefaultFocus();
-            ImGui::SetScrollHereY();
+    // Only the rows in view are submitted (and are parts); the current one always is, so that it scrolls into view as
+    // the list appears and stays reachable.
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(times.size()));
+    if (!times.empty()) clipper.IncludeItemByIndex(static_cast<int>(current));
+    while (clipper.Step()) {
+        for (int at = clipper.DisplayStart; at < clipper.DisplayEnd; ++at) {
+            const auto i = static_cast<std::size_t>(at);
+            ImGui::PushID(at);
+            if (listboxRow(look, "##time", list.labels[i], {}, times[i] == o.selected, rowH)) res.picked = times[i];
+            if (i == current && appearing) {
+                ImGui::SetItemDefaultFocus();
+                ImGui::SetScrollHereY();
+            }
+            ImGui::PopID();
+            widgets::notePart(res.parts, list.names[i]);
         }
-        ImGui::PopID();
-        widgets::notePart(res.parts, name);
     }
     layout::popBox();
     ImGui::PopStyleVar();
