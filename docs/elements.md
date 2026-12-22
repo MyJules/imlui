@@ -2499,7 +2499,7 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 | `min`, `max` | number | `-1e9`, `1e9` | Range. With `min > max` the range is empty and the buttons don't clamp. |
 | `stepSize` | number | `1` | Button step, added to the value as it is and without binary noise (ten steps of `0.1` from `0` are `1`, three down from `0.3` are `0`). A negative step is taken as its magnitude (the up button still goes up); `0`, NaN or an infinity as `1`. |
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
-| `label` | string | `""` | Floating label. |
+| `label` | string | `""` | Floating label, cut before the step buttons as on [`TextField`](#textfield--textarea). |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `required` | bool | `false` | The label's asterisk, as on [`TextField`](#textfield--textarea). |
 | `labelPosition` | `"top"` \| `"side"` | `"top"` | The label's side, as on [`TextField`](#textfield--textarea). |
@@ -2523,7 +2523,7 @@ multi-line (a terminal: a row a line), with `wrap`, but for the single-line ones
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | **two-way.** Content. A NUL character (`"\0"`) ends it: the rest is left out, and reported. |
-| `label` | string | `""` | Floating label. |
+| `label` | string | `""` | Floating label. One wider than its room is cut with an ellipsis: under Material the room ends where the text does (before the trailing icon), at rest and floating, and while it moves between the two the cut follows its size; the `required` asterisk stays after the cut, and an outlined field's notch is as wide as what is drawn. Fluent's label above the box ends at the field's width, the terminal's with an ellipsis. |
 | `placeholderText` | string | `""` | Hint, shown while focused (or always if there's no label). **Not on a `TextArea`.** |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `icon`, `trailingIcon` | icon | `""` | The icons before and after the text. The trailing icon is clickable. |
@@ -2648,7 +2648,7 @@ A field with a list to choose from: a text field's look, with the menu anchored 
 |---|---|---|---|
 | `options` | list of options | `{}` | The options ([choosing by value](#choosing-by-value)). An option's `icon` shows in the menu. |
 | `value` | string, number or boolean | `nil` | **two-way.** The selected option's value. `nil`, or a value no option has: nothing is selected and the field is empty. |
-| `label` | string | `""` | Floating label. |
+| `label` | string | `""` | Floating label, cut before the arrow as on [`TextField`](#textfield--textarea). |
 | `icon` | icon | `""` | The icon before the selected option. |
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |

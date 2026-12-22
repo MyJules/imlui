@@ -32,10 +32,16 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
 /// What text in `style` that is cut ends in: the font's ellipsis, or three periods when the font's box for that glyph
 /// is too small for its dots, which are drawn no larger than it (one the font library can't correct: withWholeBoxes()).
 [[nodiscard]] std::string ellipsis(TextStyle style);
+/// ellipsis() in font `f` at `size` pixels, for text drawn at a size no style has (a label animating between two).
+[[nodiscard]] std::string ellipsis(ImFont* f, float size);
 /// `s` cut to `maxWidth` pixels in `style`: unchanged when it fits, else its longest prefix (cut between code points,
 /// with a shaper between clusters: text::clusterStart(); trailing spaces dropped) followed by ellipsis(). Empty when
 /// not even the ellipsis fits.
 [[nodiscard]] std::string fitText(TextStyle style, std::string_view s, float maxWidth);
+/// fitText() in font `f` at `size` pixels: text drawn at a size between two styles' (Material's floating label, which
+/// shrinks from bodyLarge to bodySmall as it moves up). The cut follows the size and the width, so while both change
+/// steadily it only grows or only shrinks, without flickering; at a style's own size it is that style's fitText().
+[[nodiscard]] std::string fitText(ImFont* f, float size, std::string_view s, float maxWidth);
 /// `s` broken at spaces into at most `maxLines` lines of at most `maxWidth` pixels in `style` (a short label under an
 /// icon): a word too long for a line is cut like fitText(), and the last line takes the rest of `s`, cut with an
 /// ellipsis when it is too long. One line, `s` itself, when it fits; none for an empty `s`.
@@ -117,12 +123,13 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
     text::addText(dl, font(style), fontPixels(style), pos, widgets::col(c), s);
 }
 
-std::string ellipsis(TextStyle style) {
-    ImFont* f = font(style);
+std::string ellipsis(TextStyle style) { return ellipsis(font(style), fontPixels(style)); }
+
+std::string ellipsis(ImFont* f, float size) {
     // ImGui bakes U+2026 from three dots when the font lacks it.
     const auto ch = static_cast<std::uint32_t>(f->EllipsisChar != 0 ? f->EllipsisChar : 0x2026);
     if (ch < 0x80) return "...";
-    const ImFontGlyph* glyph = f->GetFontBaked(fontPixels(style))->FindGlyph(static_cast<ImWchar>(ch));
+    const ImFontGlyph* glyph = f->GetFontBaked(size)->FindGlyph(static_cast<ImWchar>(ch));
     if (!glyph || glyph->X1 < glyph->AdvanceX * 0.5f) return "..."; // three dots fill their advance
     if (ch < 0x800) return {static_cast<char>(0xC0 | (ch >> 6)), static_cast<char>(0x80 | (ch & 0x3F))};
     return {static_cast<char>(0xE0 | (ch >> 12)), static_cast<char>(0x80 | ((ch >> 6) & 0x3F)),
@@ -213,10 +220,10 @@ struct FitKeyEqual {
 constexpr std::size_t fittedTextLimit = 1024;
 std::unordered_map<FitKey, std::string, FitKeyHash, FitKeyEqual> fittedTexts;
 
-/// fitText()'s cut of `s`, which doesn't fit in `maxWidth`, made anew.
-std::string cutToFit(TextStyle style, std::string_view s, float maxWidth) {
-    const std::string end = ellipsis(style);
-    const float room = maxWidth - measure(style, end).x;
+/// fitText()'s cut of `s` in `f` at `size`, which doesn't fit in `maxWidth`, made anew.
+std::string cutToFit(ImFont* f, float size, std::string_view s, float maxWidth) {
+    const std::string end = ellipsis(f, size);
+    const float room = maxWidth - text::textExtent(f, size, end).x;
     if (room < 0.0f) return {};
     // The longest prefix, cut between clusters (code points without a shaper), that fits before the ellipsis: a
     // binary search over the cuts.
@@ -226,7 +233,7 @@ std::string cutToFit(TextStyle style, std::string_view s, float maxWidth) {
     std::size_t lo = 0, hi = cuts.size(); // cuts[k] with k < lo fit; the answer is in [lo, hi)
     while (lo + 1 < hi) {
         const std::size_t mid = (lo + hi) / 2;
-        (measure(style, s.substr(0, cuts[mid])).x <= room ? lo : hi) = mid;
+        (text::textExtent(f, size, s.substr(0, cuts[mid])).x <= room ? lo : hi) = mid;
     }
     std::string_view head = s.substr(0, cuts.empty() ? 0 : cuts[lo]);
     while (!head.empty() && head.back() == ' ')
@@ -239,13 +246,17 @@ std::string cutToFit(TextStyle style, std::string_view s, float maxWidth) {
 } // namespace
 
 std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
-    if (measure(style, s).x <= maxWidth) return std::string{s};
-    ImFont* f = font(style);
-    if (!f || !(maxWidth > 0.0f)) return {};
-    if (!text::shapes(f, s)) return cutToFit(style, s, maxWidth);
-    const FitKeyView key{contextKey(), f, f->FontId, fontPixels(style), maxWidth, s};
+    return fitText(font(style), fontPixels(style), s, maxWidth);
+}
+
+std::string fitText(ImFont* f, float size, std::string_view s, float maxWidth) {
+    if (!f) return {};
+    if (text::textExtent(f, size, s).x <= maxWidth) return std::string{s};
+    if (!(maxWidth > 0.0f)) return {};
+    if (!text::shapes(f, s)) return cutToFit(f, size, s, maxWidth);
+    const FitKeyView key{contextKey(), f, f->FontId, size, maxWidth, s};
     if (const auto it = fittedTexts.find(key); it != fittedTexts.end()) return it->second;
-    std::string line = cutToFit(style, s, maxWidth);
+    std::string line = cutToFit(f, size, s, maxWidth);
     if (fittedTexts.size() >= fittedTextLimit) fittedTexts.clear();
     fittedTexts.emplace(FitKey{key.context, f, key.fontId, key.size, maxWidth, std::string{s}}, line);
     return line;

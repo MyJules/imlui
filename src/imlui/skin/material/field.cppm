@@ -32,10 +32,17 @@ struct FilledLayout {
 /// never overlap. Below about 2dp between them the label doesn't float (`floats` false).
 [[nodiscard]] FilledLayout filledLayout(float h);
 /// Draws the container, label, icons and indicator of a text-field-like
-/// control. `focused` drives the active colors, `filled` = has content.
-void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered,
-                    bool filled, bool error, bool dis, std::string_view leadingIcon, std::string_view trailingIcon,
-                    ImGuiID animId, bool multiline);
+/// control. `focused` drives the active colors, `filled` = has content. The label, with an asterisk when `required`,
+/// has the room from where it is to where the text ends (f.inputX + f.inputW: before a trailing icon, the spin
+/// buttons, a dropdown's arrow): a longer one is cut with an ellipsis (fitLabel()), at rest, floating and in between.
+/// An outlined field's notch is as wide as the label drawn, inside the field's corners.
+void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool required, bool focused,
+                    bool hovered, bool filled, bool error, bool dis, std::string_view leadingIcon,
+                    std::string_view trailingIcon, ImGuiID animId, bool multiline);
+/// What drawFieldDecor() draws of `label` (with its asterisk when `required`) in `fnt` at `size` pixels in `room`
+/// pixels: requiredLabel() when it fits, else the label cut with an ellipsis (draw::fitText()) followed by the
+/// asterisk, which stays; only the asterisk when not even an ellipsis fits before it, nothing when not even that fits.
+[[nodiscard]] std::string fitLabel(ImFont* fnt, float size, std::string_view label, bool required, float room);
 /// Container of a filled field. Drawn *before* the input so text stays on top.
 void drawFieldBackground(const widgets::field::FieldFrame& f, bool focused, bool hovered, bool dis);
 /// Supporting / error text below a field of width `w` whose bottom-left is `at`.
@@ -73,9 +80,20 @@ FilledLayout filledLayout(float h) {
     return l;
 }
 
-void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered,
-                    bool filled, bool error, bool dis, std::string_view leadingIcon, std::string_view trailingIcon,
-                    ImGuiID animId, bool multiline) {
+std::string fitLabel(ImFont* fnt, float size, std::string_view label, bool required, float room) {
+    std::string full = requiredLabel(label, required);
+    if (full.empty() || text::textExtent(fnt, size, full).x <= room) return full;
+    if (!required) return draw::fitText(fnt, size, label, room);
+    const float star = text::textExtent(fnt, size, "*").x;
+    if (star > room) return {};
+    std::string cut = draw::fitText(fnt, size, label, room - star);
+    cut += '*';
+    return cut;
+}
+
+void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool required, bool focused,
+                    bool hovered, bool filled, bool error, bool dis, std::string_view leadingIcon,
+                    std::string_view trailingIcon, ImGuiID animId, bool multiline) {
     const Scheme& s = widgets::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = f.p, q{p.x + f.w, p.y + f.h};
@@ -109,12 +127,16 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + controlPadding(16)) - f.inputX) * labelT;
         Color lc = dis ? disabledContent() : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
         if (!floats) lc = lc.withAlpha(lc.a * (1.0f - labelT));
-        float tw = text::textExtent(fnt, size, label).x;
-        if (f.outlined && labelT > 0.0f) {
-            labelGapX0 = x - dp(4);
-            labelGapX1 = x + tw + dp(4);
+        // Its room ends where the text's does (before a trailing icon, the spin buttons, the arrow): a longer label is
+        // cut there, at the size it has now, so the cut follows it smoothly while it floats.
+        const std::string shown = fitLabel(fnt, size, label, required, f.inputX + f.inputW - x);
+        const float tw = shown.empty() ? 0.0f : text::textExtent(fnt, size, shown).x;
+        if (f.outlined && labelT > 0.0f && tw > 0.0f) {
+            // The notch: around the label drawn, inside the corners.
+            labelGapX0 = std::max(x - dp(4), p.x + rnd);
+            labelGapX1 = std::min(x + tw + dp(4), q.x - rnd);
         }
-        text::addText(dl, fnt, size, {x, y}, widgets::col(lc), label);
+        if (!shown.empty()) text::addText(dl, fnt, size, {x, y}, widgets::col(lc), shown);
     }
 
     // strokeWidth at rest, inputUnderlineWidth focused (unless inputUnderline is off); 0: no outline.

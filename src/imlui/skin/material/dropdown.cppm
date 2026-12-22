@@ -61,8 +61,8 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     const bool open = ImGui::IsPopupOpen("##menu");
     field::drawFieldBackground(f, open, hov, dis);
     const bool has = *current >= 0 && *current < static_cast<int>(items.size());
-    field::drawFieldDecor(f, field::requiredLabel(o.label, o.field.required), open, hov, has, o.error, dis,
-                          o.leadingIcon, open ? "arrow_drop_up" : "arrow_drop_down", ImGui::GetID("##lbl"), false);
+    field::drawFieldDecor(f, o.label, o.field.required, open, hov, has, o.error, dis, o.leadingIcon,
+                          open ? "arrow_drop_up" : "arrow_drop_down", ImGui::GetID("##lbl"), false);
     if (has) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const Scheme& s = widgets::scheme();

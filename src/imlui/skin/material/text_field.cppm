@@ -144,8 +144,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
         ImGui::SetCursorScreenPos({f.p.x + w - dp(48) - dp(2), f.p.y + (o.multiline ? dp(4) : (h - dp(48)) * 0.5f)});
         widgets::textFieldTrailingButton(st, o, {dp(48), dp(48)}, res);
     }
-    field::drawFieldDecor(f, field::requiredLabel(o.label, o.field.required), active, hovered, !value.empty(), o.error,
-                          dis, o.leadingIcon, trailing, ImGui::GetID("##lbl"), o.multiline);
+    field::drawFieldDecor(f, o.label, o.field.required, active, hovered, !value.empty(), o.error, dis, o.leadingIcon,
+                          trailing, ImGui::GetID("##lbl"), o.multiline);
     widgets::textFieldClaimHover(claimContainer);
 
     ImGui::SetCursorScreenPos(f.p);

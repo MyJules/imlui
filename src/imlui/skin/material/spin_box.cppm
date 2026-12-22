@@ -92,8 +92,8 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     ImGui::PopStyleColor(3);
     ImGui::PopFont();
 
-    field::drawFieldDecor(f, field::requiredLabel(label, fieldOptions.required), in.active, in.hovered, true, false,
-                          in.disabled, {}, {}, ImGui::GetID("##lbl"), false);
+    field::drawFieldDecor(f, label, fieldOptions.required, in.active, in.hovered, true, false, in.disabled, {}, {},
+                          ImGui::GetID("##lbl"), false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({f.p.x + w - buttons - dp(2), f.p.y + (h - stepper.y) * 0.5f});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an

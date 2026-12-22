@@ -699,6 +699,33 @@ TEST(TerminalText, AWrappedTextKeepsItsAlign) {
     EXPECT_TRUE(rows[5] == "three four") << shownBy(app);
 }
 
+// A field's label longer than the field (12 columns) is cut with an ellipsis within them, the box's columns: nothing of
+// it lands beside the field, in each field, required or not.
+TEST(TerminalField, ALongLabelStaysWithinTheFieldsColumns) {
+    constexpr std::string_view fields[] = {
+        "TextField { {} }",
+        "TextArea { height = 32, {} }",
+        R"(ComboBox { options = { "a", "b" }, value = "a", {} })",
+        "SpinBox { value = 3, {} }",
+    };
+    int n = 0;
+    for (const std::string_view field : fields)
+        for (const bool required : {false, true}) {
+            const std::string props = std::format(R"(width = 96, label = "A label much longer than the field"{})",
+                                                  required ? ", required = true" : "");
+            std::string element{field};
+            element.replace(element.find("{}"), 2, props);
+            terminal::App app = appOf(std::format("long_label_{}", n++), std::format("Row {{ {} }}", element));
+            const std::vector<std::string> rows = rowsOf(app);
+            ASSERT_FALSE(rows.empty());
+            const std::string& label = rows[0];
+            EXPECT_TRUE(label.starts_with("A label")) << shownBy(app);
+            EXPECT_TRUE(label.contains("…")) << shownBy(app);
+            const auto columns = std::ranges::count_if(label, [](char c) { return (c & 0xC0) != 0x80; });
+            EXPECT_LE(columns, 12) << shownBy(app);
+        }
+}
+
 // A part with a background is drawn where its characters are, on that background, with no cell of room around it.
 TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
     terminal::App app =
