@@ -64,7 +64,7 @@ private:
     std::chrono::steady_clock::time_point m_lastFrame = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_presented;
     std::string m_title;
-    bool m_titleSent = false; ///< `m_title` is what the terminal was last sent: the same again isn't (a frame sets it)
+    SentTitle m_sentTitle; ///< what the terminal was last sent of it
     std::uint64_t m_nextTexture = 1;
     bool m_context = false;
     bool m_docking = false;
@@ -213,7 +213,7 @@ bool TerminalWindow::open(imlui::platform::GraphicsApi) {
     imlui::log::holdConsole(true);
     clipboardScreen = m_screen.get();
     m_grid = Grid{m_cells.first, m_cells.second};
-    m_titleSent = false; // a terminal just opened has another's
+    m_sentTitle.forget(); // a terminal just opened has another's
     setTitle(m_title);
     return true;
 }
@@ -332,11 +332,9 @@ void TerminalWindow::present() {
 }
 
 void TerminalWindow::setTitle(const std::string& title) {
-    const bool sent = m_titleSent && title == m_title;
     m_title = title;
-    if (!m_screen || sent) return;
-    m_screen->send("\x1b]2;" + titleText(title) + "\x07");
-    m_titleSent = true;
+    if (!m_screen) return;
+    if (const std::string sequence = m_sentTitle.sequenceFor(title); !sequence.empty()) m_screen->send(sequence);
 }
 
 } // namespace imlui::terminal

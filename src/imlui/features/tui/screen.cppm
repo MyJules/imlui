@@ -74,11 +74,33 @@ private:
 /// which some terminals read as the same commands.
 [[nodiscard]] std::string titleText(std::string_view title);
 
+/// The window title the terminal was last sent. A frame sets the title, the same one on nearly every frame: the
+/// terminal is sent it when it changed.
+class SentTitle {
+public:
+    /// The sequence that makes `title` the terminal's window title (titleText()), which the caller sends; "" when
+    /// `title` is the one the last call gave a sequence for.
+    [[nodiscard]] std::string sequenceFor(std::string_view title);
+    /// The terminal has another title than the last one sent (it was opened again): the next one is sent.
+    void forget();
+
+private:
+    std::optional<std::string> m_sent;
+};
+
 } // namespace imlui::terminal
 
 module :private;
 
 namespace imlui::terminal {
+
+std::string SentTitle::sequenceFor(std::string_view title) {
+    if (m_sent && *m_sent == title) return {};
+    m_sent = title;
+    return "\x1b]2;" + titleText(title) + "\x07";
+}
+
+void SentTitle::forget() { m_sent.reset(); }
 
 std::string titleText(std::string_view title) {
     std::string plain;

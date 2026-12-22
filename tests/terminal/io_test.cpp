@@ -463,6 +463,24 @@ TEST(Title, HasNoControlCharacters) {
     EXPECT_EQ(titleText("caf\xc3\xa9 \xc2\xa0\xc2"), "caf\xc3\xa9 \xc2\xa0\xc2"); // é, a no-break space, a cut one
 }
 
+// A frame sets the window's title: the terminal is sent it once, again when it changed (back to an earlier one too),
+// and again after it was opened anew.
+TEST(Title, IsSentWhenItChanged) {
+    imlui::terminal::SentTitle sent;
+    EXPECT_EQ(sent.sequenceFor("Files"), "\x1b]2;Files\x07");
+    for (int frame = 0; frame < 100; ++frame)
+        EXPECT_EQ(sent.sequenceFor("Files"), "");
+    EXPECT_EQ(sent.sequenceFor("Files \xe2\x80\x94 notes.txt"), "\x1b]2;Files \xe2\x80\x94 notes.txt\x07");
+    EXPECT_EQ(sent.sequenceFor("Files \xe2\x80\x94 notes.txt"), "");
+    EXPECT_EQ(sent.sequenceFor("Files"), "\x1b]2;Files\x07");
+    EXPECT_EQ(sent.sequenceFor(""), "\x1b]2;\x07"); // no title is one too
+    EXPECT_EQ(sent.sequenceFor(""), "");
+    EXPECT_EQ(sent.sequenceFor("a\x1b]2;x\x07" "b"), "\x1b]2;a]2;xb\x07"); // without its control characters
+    EXPECT_EQ(sent.sequenceFor("a\x1b]2;x\x07" "b"), "");
+    sent.forget();
+    EXPECT_EQ(sent.sequenceFor("a\x1b]2;x\x07" "b"), "\x1b]2;a]2;xb\x07");
+}
+
 TEST(InputParser, SkipsWhatItDoesNotKnow) {
     expectEvents("a\x1b[?62;1;6cb\x1b[Ic\x1b[>0;276;0cd", {text("abcd")});
     expectEvents("\x1b]11;rgb:0000/0000/0000\x1b\\x\x1b]0;title\ay\x1bP1$r0m\x1b\\z", {text("xyz")});
