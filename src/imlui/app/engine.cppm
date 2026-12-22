@@ -906,6 +906,9 @@ void Engine::tickWhileMinimized() {
     // run (no tree renders it) and so doesn't ask again, and the loop sleeps until a timer, input or the restore.
     beginFrameRequests();
     runTick();
+    // What a timer asked of the window, as after a frame: `window:restore()` from a timer brings it back.
+    applyPendingWindowSize();
+    applyPendingWindowAction();
 }
 
 void Engine::onLifecycle(Lifecycle event) {

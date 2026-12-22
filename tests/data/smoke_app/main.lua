@@ -89,6 +89,40 @@ if os.getenv("IMLUI_SMOKE_LIFECYCLE") == "1" then
     onForeground(function() log.info("smoke: foreground, %d frames in the background", frames - atBackground) end)
 end
 
+-- IMLUI_SMOKE_MINIMIZED=1 (smoke.minimized): the app minimizes its window on its third frame while it asks for a frame
+-- on every one (as an animation does). Once the window is minimized, no frame may be laid out (`renders` counts the
+-- readings of the root's `title`, a binding every frame reads, whatever is in view) while timers and onFrame still run; then it restores the window, must be
+-- rendered again, and closes (smoke_run.cmake checks the lines; the run has no frame limit).
+local minimizedTitle
+if os.getenv("IMLUI_SMOKE_MINIMIZED") == "1" then
+    local frames, renders, restored = 0, 0, nil
+    minimizedTitle = function() renders = renders + 1; return "imlui smoke test" end
+    onFrame(function()
+        frames = frames + 1
+        ui.requestFrame()
+        if frames == 3 then
+            window:minimize()
+            -- The OS minimizes it a moment later: counted from 500 ms on, for a second.
+            setTimeout(function()
+                local renderedAt, tickedAt, fired = renders, frames, 0
+                local timer = setInterval(function() fired = fired + 1 end, 100)
+                setTimeout(function()
+                    clearTimer(timer)
+                    log.info("smoke: minimized, %d frames rendered, timers %s, onFrame %s", renders - renderedAt,
+                        fired >= 5 and "ran" or ("ran " .. fired .. " times"), frames > tickedAt and "ran" or "didn't run")
+                    restored = renders
+                    window:restore()
+                end, 1000)
+            end, 500)
+        end
+        if restored and renders > restored + 2 then
+            restored = nil
+            log.info("smoke: rendered again after the restore")
+            window:close()
+        end
+    end)
+end
+
 -- IMLUI_SMOKE_DEVICE_LOSS (smoke.device_*): the graphics device goes after a few frames, while the app draws one frame
 -- after another. `removed`: for real, by the host (smoke_host/main.cpp). `simulated`: the window starts its renderer
 -- again as after a real loss; `retry`: twice without success first; `gone`: never with success, and the app must quit.
@@ -132,6 +166,7 @@ local root = {
         Probe {},
     },
 }
+if minimizedTitle then root.title = minimizedTitle end
 if deviceLoss then
     root.viewports = true
     table.insert(root, Window { title = "Outside", x = 520, y = 40, width = 200, height = 160,

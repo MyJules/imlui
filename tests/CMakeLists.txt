@@ -560,7 +560,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
 # TIMER_QUIT: 1 has the test host quit from a C++ timer while the app idles (IMLUI_SMOKE_TIMER_QUIT=1).
 function(imlui_add_smoke_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg ""
-                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE;TIMER_QUIT;DEVICE_LOSS;PERSIST"
+                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE;TIMER_QUIT;DEVICE_LOSS;PERSIST;MINIMIZED"
                           "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_smoke_test(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -577,7 +577,7 @@ function(imlui_add_smoke_test name)
                      -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER} -DRUNS=${arg_RUNS}
                      -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
                      -DLIFECYCLE=${arg_LIFECYCLE} -DTIMER_QUIT=${arg_TIMER_QUIT} -DDEVICE_LOSS=${arg_DEVICE_LOSS}
-                     -DPERSIST=${arg_PERSIST}
+                     -DPERSIST=${arg_PERSIST} -DMINIMIZED=${arg_MINIMIZED}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -625,6 +625,9 @@ imlui_add_smoke_test(smoke.persist RENDERER opengl EXPECT_RENDERER "renderer: Op
 # low-memory trim (on both renderers: neither may draw or present in the background).
 imlui_add_smoke_test(smoke.lifecycle.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
 imlui_add_smoke_test(smoke.lifecycle.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
+# A minimized window while the app animates: no frame is laid out or drawn, timers and onFrame still run, and it
+# renders again once restored (Engine::tickWhileMinimized).
+imlui_add_smoke_test(smoke.minimized MINIMIZED 1)
 # The graphics device lost while the app draws, with a secondary window and images: the renderer starts again and the app
 # goes on. Simulated (on both renderers, at once and at the third try); for real, by removing the Direct3D 12 device under
 # SDL; and never back, when the app must log it and quit (about 12 s: the pauses between the tries).

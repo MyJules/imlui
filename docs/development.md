@@ -486,6 +486,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.no_tick.opengl`,
 `smoke.maximized`, `smoke.persist`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
+`smoke.minimized`,
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
@@ -877,7 +878,12 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   set `IMLUI_SMOKE_LIFECYCLE=1` (the `LIFECYCLE` option): the smoke app sends itself to the background on its second
   frame while it asks for a frame on every one, gets a low-memory warning there and comes back 300 ms later, all
   through SDL's event watch as on a phone (`native.injectLifecycle`), and the run fails unless no frame was rendered
-  in the background, the memory was trimmed and a frame followed the foreground. `smoke.device_*` lose the graphics
+  in the background, the memory was trimmed and a frame followed the foreground. `smoke.minimized` sets
+  `IMLUI_SMOKE_MINIMIZED=1` (the `MINIMIZED` option) and no frame limit: the smoke app minimizes its window on its
+  third frame while it asks for a frame on every one, counts for a second how often its root's `title` binding is
+  read (every laid-out frame reads it), restores the window from a timer and closes it; the run fails unless no frame
+  was laid out while minimized, the timers and `onFrame` still ran, and frames followed the restore.
+  `smoke.device_*` lose the graphics
   device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
   [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
   device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.

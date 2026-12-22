@@ -18,11 +18,13 @@
 # app's main.lua has the ways): the renderer must start again and the app go on with its images, or with `gone` the app
 # must log the error and quit. With PERSIST=1, it runs with IMLUI_SMOKE_PERSIST=1 (the smoke app's root has
 # `persist = true`) and its storage in WORK/storage, where a saved window of 600 x 400 waits: onQuit must log that size,
-# and the file must be left as it was (the window didn't change).
+# and the file must be left as it was (the window didn't change). With MINIMIZED=1, it runs with IMLUI_SMOKE_MINIMIZED=1
+# and no frame limit (the smoke app minimizes its window while it animates, restores it and closes): no frame may be
+# laid out while it is minimized, its timers and onFrame must still run, and it must render again once restored.
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
 #         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] [-DLIFECYCLE=1] [-DTIMER_QUIT=1]
-#         [-DDEVICE_LOSS=simulated] [-DPERSIST=1] -P smoke_run.cmake
+#         [-DDEVICE_LOSS=simulated] [-DPERSIST=1] [-DMINIMIZED=1] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -54,6 +56,10 @@ if(MAXIMIZED)
 endif()
 if(LIFECYCLE)
     set(ENV{IMLUI_SMOKE_LIFECYCLE} 1)
+endif()
+if(MINIMIZED)
+    set(ENV{IMLUI_SMOKE_MINIMIZED} 1)
+    set(ENV{IMLUI_EXIT_AFTER_FRAMES} 1000000) # never: the app closes its window, or the TIMEOUT below
 endif()
 if(DEVICE_LOSS)
     set(ENV{IMLUI_SMOKE_DEVICE_LOSS} ${DEVICE_LOSS})
@@ -124,6 +130,15 @@ if(LIFECYCLE)
     foreach(line "app: in the background" "app: background: " "smoke: low memory, 0 frames in the background"
                  "low memory: released Lua" "app: in the foreground" "smoke: foreground, 0 frames in the background"
                  "smoke: rendered again after the foreground")
+        string(FIND "${out}" "${line}" found)
+        if(found EQUAL -1)
+            message(FATAL_ERROR "${exe_name} didn't log '${line}'")
+        endif()
+    endforeach()
+endif()
+if(MINIMIZED)
+    foreach(line "smoke: minimized, 0 frames rendered, timers ran, onFrame ran"
+                 "smoke: rendered again after the restore")
         string(FIND "${out}" "${line}" found)
         if(found EQUAL -1)
             message(FATAL_ERROR "${exe_name} didn't log '${line}'")

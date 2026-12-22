@@ -53,7 +53,8 @@ may kill a backgrounded app without a quit. A desktop never sends the app to the
 While the window is **minimized** (and no other window of the app is open beside it), nothing is laid out, drawn or
 presented: timers (`setTimeout`, `setInterval`, a `Timer` element) still fire when they come due, and `onFrame`
 callbacks run on those ticks (at most ten a second), but bindings, a `Canvas`'s `onPaint` and animations wait. A full
-frame follows the restore; an animation that was moving is then at its end.
+frame follows the restore; an animation that was moving is then at its end. What a timer asks of the window
+meanwhile is done at once (`window:restore()` brings it back).
 
 Anything that changes in a handler, a watcher or a timer callback shows at once, because those run in a frame or
 request one. **A value that changes by itself doesn't**: a binding that reads `time()` or `os.date()`, a C++ property
