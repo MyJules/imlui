@@ -27,8 +27,9 @@ public:
     /// Keeps `hovered` (and calls `onHoveredChanged(self, hovered)`, at the end of the frame: deliver()) for the
     /// element whose group was just ended; `key` its elementId().
     void trackHover(const luaui::Node& node, std::uint64_t key);
-    /// After the frame's tree and overlays: writes the `hovered` changes trackHover() saw and calls their handlers.
-    void deliver(lua::State* state) { m_hover.deliver(state); }
+    /// After the frame's tree and overlays: writes the `hovered` changes trackHover() saw, and the `pressed` falls of
+    /// elements in two places trackPress() kept, and calls their handlers.
+    void deliver(lua::State* state);
     /// On a frame the primary pointer button went down: the element whose group was just ended takes the press when
     /// an item inside it was activated by it and no element inside took it first (the innermost one does).
     void notePress(std::uint64_t key);
@@ -38,11 +39,12 @@ public:
     /// has the keyboard focus with the focus ring shown (the element's tooltip shows then), else 0.
     ImGuiID trackPress(const luaui::Node& node, std::uint64_t key, bool pressed, bool clicks);
     /// At the root's render: an element left `pressed` that wasn't rendered on the last frame (hidden, removed) is
-    /// released, `pressed = false` and `onPressedChanged(self, false)`, as no render will release it.
+    /// released, `pressed = false` and `onPressedChanged(self, false)`, as no render will release it. (One in two
+    /// places released on the last frame is false already: forgotten.)
     void releaseUnseenPress(lua::State* state);
     /// Forgets the held element without writing anything (unrefs its table when it belongs to `state`).
     void dropHeld(lua::State* state);
-    /// The element (elementId()) whose `pressed` trackPress() last set true, until it sets it false; 0: none.
+    /// The element (elementId()) whose `pressed` trackPress() last set true, until it is forgotten (Held); 0: none.
     [[nodiscard]] std::uint64_t heldKey() const { return m_held.key; }
 
     /// Whether the press that is under way went to element `key` and still holds: the button is down, and the item that
@@ -62,8 +64,9 @@ private:
         ImGuiID item = 0;
     };
 
-    /// The element whose `pressed` trackPress() last set true, until it sets it false: a registry reference to its
-    /// table in `state`, and the last frame it was tracked on (releaseUnseenPress()).
+    /// The element whose `pressed` trackPress() last set true, until it sets it false (one in two places: until
+    /// releaseUnseenPress() on the next frame): a registry reference to its table in `state`, and the last frame it
+    /// was pressed on (releaseUnseenPress()).
     struct Held {
         lua::State* state = nullptr;
         int ref = 0;
@@ -118,6 +121,11 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     m_hover.writeLater(n, luaui::keys::hovered, "hovered", "onHoveredChanged", key, now);
 }
 
+void PointerProps::deliver(lua::State* state) {
+    m_hover.deliver(state);
+    m_pressed.deliver(state);
+}
+
 void PointerProps::notePress(std::uint64_t key) {
     const std::uint64_t context = contextKey();
     const int frame = ImGui::GetFrameCount();
@@ -146,7 +154,7 @@ void PointerProps::releaseUnseenPress(lua::State* state) {
     lua::checkstack(state, 2);
     if (lua::rawgeti(state, lua::registryIndex, held.ref) == lua::Type::Table) {
         const Node n{state, lua::gettop(state)};
-        if (m_pressed.write(n, luaui::keys::pressed, "pressed", held.key, false)) {
+        if (m_pressed.writeNow(n, luaui::keys::pressed, "pressed", held.key, false)) {
             n.emit("onPressedChanged", {luaui::Value{false}});
             requestFrame();
         }
@@ -220,13 +228,17 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
                 m_held = {n.state(), lua::ref(n.state()), key, -1};
             }
             m_held.seen = ImGui::GetFrameCount();
-        } else if (m_held.key == key) {
-            dropHeld(n.state());
         }
-        if (m_pressed.write(n, luaui::keys::pressed, "pressed", key, now)) {
+        // One element in two places is pressed while either copy is (a copy that is disabled isn't): its fall may
+        // come at the end of the frame (TrackedStates::write()).
+        if (m_pressed.write(n, luaui::keys::pressed, "pressed", "onPressedChanged", key, now)) {
             n.emit("onPressedChanged", {luaui::Value{now}});
             requestFrame();
         }
+        // Let go: forgotten. In two places, another copy may still be pressed, and the held element is kept;
+        // releaseUnseenPress() forgets it on the frame after the last one it was pressed on (`pressed` false by then,
+        // nothing written).
+        if (!now && m_held.key == key && !m_pressed.seenTwice(key)) dropHeld(n.state());
     }
     if (takesKeys) key_pane::sendKeys(n);
     if (clicks && clicked && !(takesKeys && byKey)) {

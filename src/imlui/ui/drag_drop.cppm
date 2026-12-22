@@ -64,6 +64,9 @@ public:
     void track(const luaui::Node& node, std::uint64_t key, bool held);
     /// After the tree and the overlays, while active(): the preview, and the end of a dropped drag.
     void finishFrame(RenderHost& host, lua::State* state);
+    /// After the tree, on every frame (before finishFrame()): writes the `dropHovered` and `dragging` falls of elements
+    /// in two places that track() kept for the end of the frame, and calls their handlers.
+    void deliver(lua::State* state);
 
     /// The tracked states' size, for the cache registry (the Renderer's "renderer.tracked").
     [[nodiscard]] TrackedStates::Size trackedSize() const { return m_hovered.size() + m_dragging.size(); }
@@ -93,7 +96,7 @@ private:
     void tryStart(const luaui::Node& node, std::uint64_t key);
     /// Ends the app's own drag: `dragging = false` on its source (which may not render any more).
     void endDrag(lua::State* state);
-    /// Writes `dragging` when it changes.
+    /// Writes `dragging` when it changes, as the tree sees it (TrackedStates::write(); endDrag() writes its end).
     void writeDragging(const luaui::Node& node, std::uint64_t key, bool now);
     /// Whether the drag is over the last item, in a window of its own.
     [[nodiscard]] bool overItem() const;
@@ -228,8 +231,10 @@ void DragDrop::track(const Node& n, std::uint64_t key, bool held) {
         m_now.on && !m_now.taken && !widgets::itemDisabled() && widgets::inertDepth() == 0 && overItem() && accepts(n);
     if (over) m_now.taken = true;
     const bool hovered = over && !m_now.dropped;
+    // One element in two places is drop-hovered while either copy is (only one takes it): its fall may come at the end
+    // of the frame (TrackedStates::write(), deliver()).
     if ((n.has(luaui::keys::dropHovered) || n.has(luaui::keys::onDropHoveredChanged)) &&
-        m_hovered.write(n, luaui::keys::dropHovered, "dropHovered", key, hovered)) {
+        m_hovered.write(n, luaui::keys::dropHovered, "dropHovered", "onDropHoveredChanged", key, hovered)) {
         n.emit("onDropHoveredChanged", {luaui::Value{hovered}});
         requestFrame();
     }
@@ -255,6 +260,11 @@ void DragDrop::finishFrame(RenderHost& host, lua::State* state) {
             drawPreview(host, state);
     }
     m_now = {};
+}
+
+void DragDrop::deliver(lua::State* state) {
+    m_hovered.deliver(state);
+    m_dragging.deliver(state);
 }
 
 void DragDrop::tryStart(const Node& n, std::uint64_t key) {
@@ -320,15 +330,18 @@ void DragDrop::endDrag(lua::State* state) {
     if (pushSlot(state, sourceSlot) == lua::Type::Table) {
         const Node source{state, lua::gettop(state)};
         forgetDrags(state);
-        if (source.has(luaui::keys::dragging) || source.has(luaui::keys::onDraggingChanged))
-            writeDragging(source, drag.key, false);
+        // Written at once (writeNow()): the end is decided here, not seen by one more copy. After a drop, the tree saw
+        // `dragging` true on this frame, and write() would keep that true.
+        if ((source.has(luaui::keys::dragging) || source.has(luaui::keys::onDraggingChanged)) &&
+            m_dragging.writeNow(source, luaui::keys::dragging, "dragging", drag.key, false))
+            source.emit("onDraggingChanged", {luaui::Value{false}});
     }
     lua::pop(state);
     requestFrame();
 }
 
 void DragDrop::writeDragging(const Node& n, std::uint64_t key, bool now) {
-    if (!m_dragging.write(n, luaui::keys::dragging, "dragging", key, now)) return;
+    if (!m_dragging.write(n, luaui::keys::dragging, "dragging", "onDraggingChanged", key, now)) return;
     n.emit("onDraggingChanged", {luaui::Value{now}});
     requestFrame();
 }

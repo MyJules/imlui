@@ -197,10 +197,11 @@ public:
     /// the tree): the key presses the Shortcut elements of the frame before take (imlui.ui.shortcuts), with the focus
     /// it ended with.
     void beginFrame();
-    /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
-    /// preview over everything and the end of a drop (imlui.ui.drag_drop); where a Tab goes (imlui.runtime.tab_focus);
-    /// the frame's Shortcut elements, for the next frame's presses (imlui.ui.shortcuts); and last the `hovered` and
-    /// `focused` changes seen in the frame, written and their handlers called (TrackedStates::deliver).
+    /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, the
+    /// `dropHovered` falls of elements in two places, its preview over everything and the end of a drop
+    /// (imlui.ui.drag_drop); where a Tab goes (imlui.runtime.tab_focus); the frame's Shortcut elements, for the next
+    /// frame's presses (imlui.ui.shortcuts); and last the `hovered` and `focused` changes seen in the frame (and the
+    /// `pressed` falls of elements in two places), written and their handlers called (TrackedStates::deliver).
     void finishFrame(lua::State* state);
 
     /// The elements rendering now (their elementId()), outermost first: the one rendering last.
@@ -448,10 +449,13 @@ void Renderer::beginFrame() {
 }
 
 void Renderer::finishFrame(lua::State* state) {
+    // An element in two places that no copy kept drop-hovered: its fall, before a drop's end (`dragging` false).
+    m_dragDrop.deliver(state);
     if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
     tab_focus::finishFrame();
     shortcuts::finishFrame();
     // `hovered` and `focused` seen in the frame, and their handlers: the input of this frame went to what it showed.
+    // (With the `pressed` falls of elements in two places.)
     m_pointer.deliver(state);
     m_focused.deliver(state);
 }

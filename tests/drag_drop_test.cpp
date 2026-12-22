@@ -563,6 +563,50 @@ TEST_F(DragDropTest, AFunctionBindingIsToldOnce) {
     check("calls == 2");
 }
 
+// One target table in two places is one target, drop-hovered while a drag is over either copy: the copy it isn't over
+// doesn't undo it, whichever copy comes first. (It did: `dropHovered` flipped twice a frame during the drag, and
+// onDropHoveredChanged ran on each flip.) Its fall comes at the end of the frame, after a drop's onDropped.
+TEST_F(DragDropTest, AnElementInTwoPlacesIsDropHoveredWhileEitherCopyIs) {
+    build(R"(
+        log = {}
+        function say(...) log[#log + 1] = table.concat({...}, " ") end
+        function logged() local s = table.concat(log, "; "); log = {}; return s end
+        target = Box { width = 200, height = 40, dropHovered = false,
+            onDropHoveredChanged = function(self, on) say("hover", tostring(on)) end,
+            onDropped = function() say("dropped") end }
+        root = Column { spacing = 10,
+            Box { id = "source", width = 100, height = 40, dragValue = 1 },
+            Column { id = "first", target },
+            Column { id = "second", target },
+            Box { id = "away", width = 200, height = 40 } }
+    )");
+    for (const std::string_view name : {"'first'", "'second'"}) {
+        SCOPED_TRACE(name);
+        const std::string copy = std::format("{}, 30, 20", name); // on the target, in the copy's column
+        press("'source'");
+        mouse(copy);
+        check("target.dropHovered");
+        logged("hover true");
+        for (int i = 0; i < 10; ++i) {
+            frames();
+            check("target.dropHovered");
+        }
+        mouse(std::format("{}, 150, 10", name)); // on over the same copy
+        check("target.dropHovered");
+        logged("");
+        mouse("'away'");
+        check("not target.dropHovered");
+        logged("hover false");
+        mouse(copy);
+        check("target.dropHovered");
+        mouse(copy, 0);
+        check("not target.dropHovered");
+        logged("hover true; dropped; hover false");
+        frames(3);
+        logged("");
+    }
+}
+
 TEST_F(DragDropTest, SelectableTextInsideASourceDragsIt) {
     build(R"(
         draggable = true

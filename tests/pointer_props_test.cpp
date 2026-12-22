@@ -121,6 +121,48 @@ TEST_F(PointerPropsTest, PressedWhileHeldAndOncePerChange) {
     check("#changes == 2");
 }
 
+// One element table in two places is one element, pressed while either copy is: a copy that isn't (a disabled one)
+// doesn't undo it, whichever copy comes first and whichever is pressed. (It did: `pressed` flipped twice a frame while
+// held, onPressedChanged ran on each flip, and each asked for a frame.)
+TEST_F(PointerPropsTest, AnElementInTwoPlacesIsPressedWhileEitherCopyIs) {
+    struct Case {
+        const char* name;
+        bool pressFirst;
+        const char* disabled; // "first", "second" or "" (none)
+    };
+    for (const Case& c :
+         {Case{"a", true, ""}, Case{"b", false, ""}, Case{"c", false, "first"}, Case{"d", true, "second"}}) {
+        SCOPED_TRACE(std::format("press the {} copy, disabled: '{}'", c.pressFirst ? "first" : "second", c.disabled));
+        const std::string first = std::format("first_{}", c.name), second = std::format("second_{}", c.name);
+        run(std::format(R"(
+            changes = {{}}
+            inTwo = Pad {{ pressed = false, onPressedChanged = function(self, v) changes[#changes + 1] = v end }}
+            root = Column {{ spacing = 0,
+                Last {{ id = "{}", enabled = {}, inTwo }},
+                Last {{ id = "{}", enabled = {}, inTwo }},
+                Pad {{ id = "below_{}", h = 200 }} }})",
+                        first, std::string_view{c.disabled} == "first" ? "false" : "true", second,
+                        std::string_view{c.disabled} == "second" ? "false" : "true", c.name));
+        frames(3);
+        ASSERT_GT(last(second).min().y, last(first).min().y);
+        const ImVec2 at = last(c.pressFirst ? first : second).center();
+        mouse(at.x, at.y);
+        check("inTwo.pressed == false and #changes == 0");
+        mouse(at.x, at.y, true);
+        check("inTwo.pressed == true and #changes == 1 and changes[1] == true");
+        for (int i = 0; i < 10; ++i) {
+            frames();
+            check("inTwo.pressed == true and #changes == 1");
+        }
+        mouse(at.x, at.y + 100.0f); // dragged out, still held
+        check("inTwo.pressed == true and #changes == 1");
+        mouse(at.x, at.y + 100.0f, false);
+        check("inTwo.pressed == false and #changes == 2 and changes[2] == false");
+        frames(5);
+        check("inTwo.pressed == false and #changes == 2");
+    }
+}
+
 // onClicked on an element type that declares none: press and release on its rect, with the position in dp relative
 // to the element; a release outside cancels it.
 TEST_F(PointerPropsTest, ClickedWithPositionAndCanceledOutside) {

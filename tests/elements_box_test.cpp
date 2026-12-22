@@ -431,6 +431,38 @@ TEST_F(BoxTest, AFunctionBindingHearsOfEachHoverChangeOnce) {
     EXPECT_EQ(m_h.run("assert(#changes == 2 and changes[2] == false, #changes)"), "");
 }
 
+TEST_F(BoxTest, AnElementInTwoPlacesIsHoveredWhileEitherCopyIs) {
+    // One element table in two places is one element, hovered while the pointer is over either copy: the copy it isn't
+    // over doesn't undo it. (It did: `hovered` flipped on every frame, the handler ran on each, and the frame each
+    // asked for kept the app rendering.)
+    run(R"(
+        changes = {}
+        inTwo = Probe { w = 300, h = 40, intrinsic = true, hovered = false,
+            onHoveredChanged = function(self, h) changes[#changes + 1] = h end }
+        root = Column { spacing = 0,
+            Last { id = "first", inTwo },
+            Last { id = "second", inTwo },
+            Probe { id = "below", w = 300, h = 200, intrinsic = true } })");
+    renderWhileRequested("root");
+    const ImVec2 first = lastMin("first");
+    const ImVec2 second = lastMin("second");
+    ASSERT_GT(second.y, first.y);
+    const auto moveTo = [&](float x, float y) {
+        ASSERT_EQ(m_h.run("native.injectMouse(" + std::to_string(x) + ", " + std::to_string(y) + ")"), "");
+        // The input's settle time (0.3 s, 18 frames) and the frames the change asks for, then none.
+        EXPECT_LT(renderWhileRequested("root", 60), 60) << "the app kept asking for frames";
+        m_h.renderFrames("root", 4);
+    };
+    moveTo(first.x + 5.0f, first.y + 5.0f); // over the first copy only
+    EXPECT_EQ(m_h.run("assert(inTwo.hovered == true) assert(#changes == 1 and changes[1] == true, #changes)"), "");
+    EXPECT_GT(secondsUntilFrame(), 0.0);
+    moveTo(second.x + 5.0f, second.y + 5.0f); // over the second copy only: still hovered, no change
+    EXPECT_EQ(m_h.run("assert(inTwo.hovered == true) assert(#changes == 1, #changes)"), "");
+    moveTo(first.x + 5.0f, probe("below").pos().y + 100.0f); // over neither
+    EXPECT_EQ(m_h.run("assert(inTwo.hovered == false) assert(#changes == 2 and changes[2] == false, #changes)"), "");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(BoxTest, AnElementThatDoesntAskGetsNoHoveredField) {
     run(R"(root = Column { Button { id = "plain", "Plain" } })");
     m_h.renderFrame("root");
