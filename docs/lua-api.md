@@ -163,7 +163,8 @@ Ids in a component or delegate scope aren't free names, so they aren't checked.
 **Where an element is.** `rectOf(target)` returns `{ x, y, width, height }`: where the element was laid out on the last
 frame rendered, in dp from the window's top-left. `target` is an element, or the id of one in the app scope
 (`rectOf("save")`; an element in a component or delegate scope is passed itself, `rectOf(ids.save)`). It returns `nil`
-when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), isn't visual
+when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), was only
+measured on it (the frame a `Dialog` or another popup opens on, where nothing of it shows yet), isn't visual
 (`Timer`, `Repeater`), or isn't an element. An open `Dialog`, an open `ModalNavigationDrawer` or `BottomSheet` and the snackbar aren't
 laid out but record where they show: their rect is the popup window, the sheet's content region and the bar while
 shown, `nil` when closed.

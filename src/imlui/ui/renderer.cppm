@@ -576,8 +576,14 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         const ImVec2 end = ImGui::GetCursorScreenPos();
         if (end.x == start.x && end.y == start.y) ImGui::Dummy({0.0f, 0.0f});
         ImGui::EndGroup();
-        // With the element and its corner: where ui.query finds it.
-        layout::recordElement(id, key, ImGui::GetItemRectMin(), ImGui::GetItemRectSize(), m_provisional != provisional);
+        // With the element and its corner: where ui.query finds it. Not where nobody sees it: rendered unseen (an empty
+        // clip rect, renderUnseen()), or in a window on the frame ImGui hides it to measure it (a popup's first), it
+        // is placed for real on the next frame. A test that clicked it there (a Dialog's action, in the frame the
+        // dialog opens) missed.
+        const ImGuiWindow* in = ImGui::GetCurrentWindow();
+        const bool seen = !in->Hidden && in->ClipRect.Min.x < in->ClipRect.Max.x && in->ClipRect.Min.y < in->ClipRect.Max.y;
+        layout::recordElement(id, key, ImGui::GetItemRectMin(), ImGui::GetItemRectSize(), m_provisional != provisional,
+                              seen);
         // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
         if (drawn.window) {
             // Disabled, its emoji look disabled in every design, at most as opaque as ImGui's disabled alpha: they are

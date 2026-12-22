@@ -59,8 +59,11 @@ void assumeHeight(ImGuiID id, float size);
 void recordSize(ImGuiID id, ImVec2 size, bool provisional = false);
 /// recordSize() for an element's own group (Renderer::renderElement), which also keeps the element's identity (its
 /// instance's id) and its rect's top-left corner, in screen pixels: what elementRect() finds it by. Three stores into
-/// the entry recordSize() looks up anyway.
-void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional = false);
+/// the entry recordSize() looks up anyway. `seen` false: it was laid out where nobody sees it (rendered unseen to be
+/// measured, or in a window ImGui hides on its first frame), so its size counts but elementRect() doesn't find it there:
+/// it isn't on screen, and where it will be isn't known yet.
+void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional = false,
+                   bool seen = true);
 /// Records where `element` showed something that isn't laid out (Frame::recordRect: a non-visual element's window, a
 /// dialog, the snackbar), or a part of it (`part`: partHash() of its name, 0 for the element itself), under `id`, an ID
 /// of its own: elementRect(element, part) finds it as it finds a laid-out element's.
@@ -281,11 +284,13 @@ void record(CacheEntry& e, ImGuiID id, ImVec2 size, bool provisional) {
 
 void recordSize(ImGuiID id, ImVec2 size, bool provisional) { record(touch(id), id, size, provisional); }
 
-void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional) {
+void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional, bool seen) {
     CacheEntry& e = touch(id);
     e.element = element;
-    e.min = min;
-    e.recorded = e.touched;
+    if (seen) {
+        e.min = min;
+        e.recorded = e.touched;
+    }
     e.part = 0;
     record(e, id, size, provisional);
 }

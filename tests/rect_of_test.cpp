@@ -221,6 +221,41 @@ TEST_P(OverlayRectTest, ADialogWhileOpen) {
     check("ui.rectOf('dlg') == nil");
 }
 
+// An element has a rect once it is where it shows, not on the frame it is only measured (a popup's first frame, which
+// ImGui hides; an action rendered unseen until its width is known): a click at the first rect ui.rectOf gives hits it.
+TEST_P(OverlayRectTest, ADialogsActionIsClickedWhereItsFirstRectIs) {
+    run(R"(
+        s = state { open = false }
+        clicked = 0
+        root = Column {
+            Box { id = "box" },
+            Dialog { id = "dlg", title = "Replace the file?", open = bind(s, "open"),
+                     Text { "A file with this name is already there." },
+                     actions = { Button { id = "no", "Cancel" },
+                                 Button { id = "yes", "Replace", onClicked = function() clicked = clicked + 1 end } } },
+        }
+    )");
+    frames(2);
+    run("s.open = true");
+    bool found = false;
+    for (int i = 0; i < 10 && !found; ++i) {
+        frames(1);
+        found = m_h.run("assert(ui.rectOf('yes'))").empty();
+    }
+    ASSERT_TRUE(found);
+    const std::string at = std::format("(function() local r = ui.rectOf('yes'); return (r.x + r.width / 2) * {0}, "
+                                       "(r.y + r.height / 2) * {0} end)()",
+                                       dpiScale());
+    run(std::format("px, py = {}", at));
+    run("native.injectMouse(px, py)");
+    frames(1);
+    run("native.injectMouse(px, py, true)");
+    frames(1);
+    run("native.injectMouse(px, py, false)");
+    frames(2);
+    check("clicked == 1");
+}
+
 TEST_P(OverlayRectTest, AModalDrawerWhileOpen) {
     run(R"(
         s = state { open = false }

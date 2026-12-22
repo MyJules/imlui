@@ -61,12 +61,8 @@ function steps.says(t, text)
     if not ok then t:fail(("the screen doesn't say %q:\n%s"):format(text, t:screen())) end
 end
 
---- Waits for the question whether to replace a file, which comes once the name was looked at, in the background, and
---- for it to be in its place: a click in the frame it opens in would miss its buttons.
-function steps.asked(t)
-    expect(steps.button "Replace"):visible()
-    t:frames(2)
-end
+--- Waits for the question whether to replace a file, which comes once the name was looked at, in the background.
+function steps.asked(t) expect(steps.button "Replace"):visible() end
 
 --- Waits until the app has the answer, which closed the picker. The paths are the tree's, one a line.
 function steps.answered(t, ...)
