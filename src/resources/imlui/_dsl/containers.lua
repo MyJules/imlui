@@ -193,16 +193,29 @@ end
 -- index i; entries whose key went away are dropped.
 -- `fresh`: the model is a C++ list model, whose items are new tables exactly when their rows changed, so an entry is
 -- kept only while its item is the same too. Returns whether `list` changed.
+-- A key depends only on its item and index (as a ListView's count assumes too): over a plain Lua table, an index whose
+-- item is the one the last call had there (rawequal) keeps that call's key without asking `key` again, while the key
+-- function is the one that made the cached keys (self.__keyedWith; the unkeyed path clears it). Without this, an
+-- unchanged model would call `key` for every item on every frame.
 local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
     local at = model and rawItem or numberItem
     local oldN = #list
+    local reuse = model ~= nil and not fresh and self.__keyedWith == keyFn
+    -- Set again once the call completes: a call that raises may leave items in `cache` whose keys it checked only with
+    -- this key function.
+    if self.__keyedWith ~= keyFn then self.__keyedWith = nil end
     local i = 1
+    local firstKey -- the key of the item at i when the loop below stops there: the matching doesn't ask for it again
     -- The common case first: the same keys at the same indices, no table to build.
     while i <= n do
         local c = cache[i]
         local item = at(model, i)
-        if c == nil or c.key ~= keyOf(self, keyFn, item, i) or (fresh and c.item ~= item) then break end
-        c.item = item
+        if c == nil then break end
+        if not (reuse and rawequal(c.item, item)) then
+            local k = keyOf(self, keyFn, item, i)
+            if c.key ~= k or (fresh and c.item ~= item) then firstKey = k; break end
+            c.item = item
+        end
         i = i + 1
     end
     if i <= n then
@@ -220,7 +233,15 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
         local taken, items, took = {}, {}, {}
         for j = i, n do
             local item = at(model, j)
-            local k = keyOf(self, keyFn, item, j)
+            local k
+            local here = reuse and cache[j] -- still the last call's entry at j: nothing is moved before the building
+            if j == i and firstKey ~= nil then
+                k = firstKey
+            elseif here and rawequal(here.item, item) then
+                k = here.key
+            else
+                k = keyOf(self, keyFn, item, j)
+            end
             local c = byKey[k]
             local old
             if c ~= nil then
@@ -271,9 +292,11 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
     elseif n < oldN then
         for j = n + 1, oldN do dropped(cache[j].node, self) end
     else
+        if self.__keyedWith ~= keyFn then self.__keyedWith = keyFn end
         return false
     end
     for j = n + 1, oldN do list[j] = nil; cache[j] = nil end
+    if self.__keyedWith ~= keyFn then self.__keyedWith = keyFn end
     return true
 end
 
@@ -307,6 +330,8 @@ local function repeaterChildren(self)
         -- A count that didn't change: the items are 1..n again, and every cached delegate was built for its index.
         if model == nil and self.__counted == n then return list end
         self.__counted = nil
+        -- The entries built below have no key: none may be taken as the key of its item by a keyed call after this.
+        if self.__keyedWith ~= nil then self.__keyedWith = nil end
         local changed = false
         for i = 1, n do
             local item

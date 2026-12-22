@@ -21,8 +21,10 @@
 // rectangles is `--count` small moving Rectangles, cardboxes the same squares as Cards (what a plain shape saves).
 //
 // loader is `controls` with a Loader whose item function builds a new Text on every call (a dropped item every frame,
-// with the page's Timer ticking); stdlib is a page of bindings that call math, string and tostring (built in page.lua,
-// so their free names are looked up as an app script's are).
+// with the page's Timer ticking); items and itemskey are a Repeater over a Lua table of `--count` small item tables
+// (static Texts) without and with a `key` function, what the Repeater's walk over an unchanged model costs; stdlib is
+// a page of bindings that call math, string and tostring (built in page.lua, so their free names are looked up as an
+// app script's are).
 //
 // drop (not in the default list) shows the process's private bytes after a big page (controls at --count) was left
 // and collected, before and after lua::trimMemory: one count per process, since an earlier one's bytes stay.
@@ -402,7 +404,7 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
     std::cerr << "usage: imlui_bench [scenario...] [--count n[,n...]] [--rows n] [--frames n] [--warmup n] "
                  "[--size WxH] [--design name]\n"
                  "scenarios: tiles controls eager listview table nested plots cards rectangles cardboxes loader "
-                 "stdlib, and the list-model ones "
+                 "items itemskey stdlib, and the list-model ones "
                  "model "
                  "modelkey luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big "
                  "page; not in the default list)\n";
@@ -453,8 +455,9 @@ Options parseArgs(int argc, char** argv) {
     }
     if (o.scenarios.empty())
         o.scenarios = {"tiles",    "controls", "eager",   "listview",   "table",    "nested",
-                       "plots",    "cards",    "rectangles", "cardboxes", "loader", "stdlib",
-                       "model",    "modelkey", "luarows", "luarowskey", "modelend", "modelsparse"};
+                       "plots",    "cards",    "rectangles", "cardboxes", "loader", "items",
+                       "itemskey", "stdlib",   "model",   "modelkey",   "luarows",  "luarowskey",
+                       "modelend", "modelsparse"};
     return o;
 }
 

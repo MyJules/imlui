@@ -1928,7 +1928,9 @@ Before a change merges:
 unit; `nested`, cards with stacks eight deep; `plots`; `cards`, a `Grid` of elevated `Card`s, each drawing its shadow
 every frame; `rectangles`, count small rounded `Rectangle`s laid out on top of each other and moved by bound
 `offsetX`/`offsetY`, and `cardboxes`, the same squares as filled `Card`s; `loader`, `controls` with a `Loader` whose item function builds a new `Text` on every call, so an item is
-dropped every frame while the page's `Timer` ticks; `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
+dropped every frame while the page's `Timer` ticks; `items` and `itemskey`, a `Repeater` over a Lua table of count
+small item tables (static `Text`s) without and with a `key` function, so its frames are the `Repeater`'s walk over an
+unchanged model; `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
 `string.format` and `tostring`, built in `page.lua` so their free names are looked up as an app script's are) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under the default design (`--design fluent`:
 another design's look, `theme { design = ... }` before each scenario). Per scenario and count it prints the time to build the

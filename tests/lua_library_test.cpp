@@ -497,6 +497,84 @@ TEST_F(LuaLibraryTest, AKeyedRepeaterWhoseDelegateRaisesKeepsItsList) {
     )");
 }
 
+// A keyed Repeater over a plain Lua table asks `key` only for the indices whose item isn't the one it had there at the
+// last call (a key depends only on its item and index): none for an unchanged model, one for a replaced item, one per
+// moved index for a reorder, an insertion or a removal, with every delegate kept by its key. Another key function, or
+// one set again after the Repeater went without, asks for every key.
+TEST_F(LuaLibraryTest, AKeyedRepeaterOverALuaTableAsksForKeysOnlyWhereItemsChanged) {
+    run(R"lua(
+        local calls = 0
+        local function byId(item) calls = calls + 1; return item.id end
+        local items = {}
+        for i = 1, 5 do items[i] = { id = i } end
+        local rep = ui.Repeater { model = function() return items end, key = byId,
+                                  delegate = function(item) return ui.Text { text = tostring(item.id) } end }
+        local node = {}
+        local function children()
+            calls = 0
+            local list, copy = rep.__children(rep), {}
+            for i, el in ipairs(list) do copy[i] = el end
+            return copy
+        end
+        -- Every delegate is the one built for its item's key.
+        local function kept(list, what)
+            assert(#list == #items, #list .. " delegates for " .. #items .. " items (" .. what .. ")")
+            for i, item in ipairs(items) do
+                assert(list[i] == node[item.id], "the delegate of key " .. item.id .. " wasn't kept (" .. what .. ")")
+            end
+        end
+        local first = children()
+        assert(calls == 5, calls)
+        for i, item in ipairs(items) do node[item.id] = first[i] end
+
+        for _ = 1, 3 do
+            kept(children(), "unchanged")
+            assert(calls == 0, calls .. " key calls for an unchanged model")
+        end
+
+        -- A replaced item: its key only. With the same key its delegate stays; with another one it is built anew.
+        items[2] = { id = 2 }
+        kept(children(), "same key")
+        assert(calls == 1, calls)
+        items[3] = { id = 30 }
+        local list = children()
+        assert(calls == 1, calls)
+        assert(list[3] ~= node[3] and list[3].text == "30")
+        node[30] = list[3]
+        kept(list, "new key")
+        kept(children(), "after a new key")
+        assert(calls == 0, calls)
+
+        -- A reorder (index 3 keeps its item), an insertion at the top, a removal: a call per index whose item moved.
+        items = { items[5], items[4], items[3], items[2], items[1] }
+        kept(children(), "reorder")
+        assert(calls == 4, calls)
+        table.insert(items, 1, { id = 6 })
+        list = children()
+        assert(calls == 6, calls)
+        node[6] = list[1]
+        kept(list, "insertion")
+        table.remove(items, 3)
+        kept(children(), "removal")
+        assert(calls == 3, calls)
+        kept(children(), "after the removal")
+        assert(calls == 0, calls)
+
+        -- Another key function asks for every key, and so does the same one set again after the Repeater went without.
+        rep.key = function(item) calls = calls + 1; return item.id end
+        kept(children(), "another key function")
+        assert(calls == #items, calls)
+        rep.key = nil
+        rep.__children(rep)
+        rep.key = byId
+        children()
+        assert(calls == #items, calls)
+        children()
+        assert(calls == 0, calls)
+        assert(#reported == 0, tostring(reported[1]))
+    )lua");
+}
+
 // A Repeater that builds many delegates in one call pauses the collector from its 64th delegate on, and resumes it
 // when the call returns, also when a delegate raised. Fewer delegates don't pause it, nor does a nested Repeater's
 // call, and a collector the script stopped stays stopped.

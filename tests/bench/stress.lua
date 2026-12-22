@@ -193,9 +193,26 @@ local function loader(count)
     }
 end
 
+-- A Repeater over a plain Lua table of `count` small item tables, each a static Text: the per-frame cost is the
+-- Repeater's own walk over an unchanged model (with `keyed`, what its `key` function adds), not bindings.
+local function items(count, keyed)
+    local model = {}
+    for i = 1, count do model[i] = { id = i, name = "Item " .. i } end
+    return Column {
+        spacing = 0,
+        Repeater {
+            model = model,
+            key = keyed and function(item) return item.id end or nil,
+            delegate = function(item) return Text { text = item.name } end,
+        },
+    }
+end
+local function itemsKeyed(count) return items(count, true) end
+
 local builders = {
     tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
     plots = plots, cards = cards, rectangles = rectangles, cardboxes = cardboxes, loader = loader,
+    items = items, itemskey = itemsKeyed,
 }
 
 -- The global the harness reads (the header), on purpose.
@@ -203,7 +220,7 @@ local builders = {
 stress = {
     s = s,
     scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "rectangles",
-                  "cardboxes", "loader" },
+                  "cardboxes", "loader", "items", "itemskey" },
     -- `content`: the scenario's element, when page.lua builds it (scenarios whose code must run in a UI script's own
     -- environment); otherwise the builder of `name` builds it.
     build = function(name, count, content)

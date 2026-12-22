@@ -734,7 +734,10 @@ item with its key is in the model, also when it moves to another index (a sort, 
 when its key goes away. Items with the same key get one delegate each, in order. A kept delegate **keeps the `item`
 and `index` it was built with**: the delegate function isn't called again, so make the key change with whatever the
 delegate shows from the item (`key = function(t) return t.id .. ":" .. t.title end`), or have it read changing data
-through a binding (a `state{}` looked up by the key) instead of from the item table. Where its item is now is
+through a binding (a `state{}` looked up by the key) instead of from the item table. A key depends only on its item and
+index: over a Lua table, `key` is asked again only for an index whose item isn't the one it had at the last call, so
+change an item's key by replacing the item, not by editing its table in place (as with a
+[`ListView`](elements.md#listview)). Where its item is now is
 [`delegateIndex(ids)`](#delegateindexids---integer), which follows the model; read it in a binding or a handler, not
 the `index` argument, when the row needs its place (a selection by index, an odd row's color). A keyed rebuild during which a
 delegate raises changes nothing: the `Repeater` keeps showing the delegates it had (the ones built before the error are
