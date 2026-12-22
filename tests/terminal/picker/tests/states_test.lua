@@ -53,6 +53,9 @@ local function holdListings()
     return held
 end
 
+-- Where it opens comes from the background too: the first listing is asked for once it is known.
+local function firstListing(t, held) t:waitUntil(function() return #held == 1 end) end
+
 test("a slow folder says it is being read, a quick one doesn't", function(t)
     local held = holdListings()
     ask(pickFile, {})
@@ -60,6 +63,7 @@ test("a slow folder says it is being read, a quick one doesn't", function(t)
     expect({ text = "Reading..." }):hidden(50)
     t:wait(250)
     expect({ text = "Reading..." }):visible()
+    firstListing(t, held)
     held[1].future:resolve({ path = held[1].path, entries = { { name = "one", folder = false, hidden = false, size = 1 } } })
     at(t, "one")
     expect({ text = "Reading..." }):hidden()
@@ -68,6 +72,7 @@ end)
 test("a listing that comes late is dropped", function(t)
     local held = holdListings()
     ask(pickFile, {})
+    firstListing(t, held)
     t:wait(250)
     t:press("Backspace") -- doesn't wait for it
     t:frames(1)
@@ -106,16 +111,92 @@ test("a path can be typed while the folder is read", function(t)
     local path = { type = "TextField", index = 1 }
     local held = holdListings()
     ask(pickFile, {})
-    t:frames(2)
+    firstListing(t, held)
     steps.fill(t, path, "docs")
     held[1].future:resolve({ path = held[1].path, entries = { { name = "one", folder = false, hidden = false } } })
     expect(row "one"):visible()
     expect(t:prop(path, "text")):eq("docs")
     t:press("Enter")
-    t:frames(2)
+    t:waitUntil(function() return #held == 2 end)
     expect(held[2].path):eq(files:path("docs"))
     steps.fill(t, path, "drafts") -- in the folder on its way, not in the one before
     t:press("Enter")
-    t:frames(2)
+    t:waitUntil(function() return #held == 3 end)
     expect(held[3].path):eq(files:path("docs/drafts"))
+end)
+
+-- native.startFolder or native.resolvePath answers when the test says so: { args, future } in order. Like a drive that
+-- is gone: a network share, a dead mount.
+local function hold(name)
+    local held = {}
+    native[name] = function(...)
+        local future = ui.future()
+        held[#held + 1] = { args = { ... }, future = future }
+        return future
+    end
+    return held
+end
+
+test("where it opens never comes: the picker reads, takes keys, and Escape closes it", function(t)
+    local starts = hold("startFolder")
+    ask(pickFile, {})
+    t:wait(250)
+    expect({ text = "Reading..." }):visible()
+    expect(#starts):eq(1)
+    expect(starts[1].args[1]):eq(s.folder)
+    local path = { type = "TextField", index = 1 }
+    steps.fill(t, path, "xyz") -- typing goes on
+    expect(t:prop(path, "text")):eq("xyz")
+    t:press("Escape")
+    steps.cancelled(t)
+    expect(starts[1].future.state):eq("cancelled")
+    starts[1].future:resolve(files:path("docs")) -- too late: nobody listens
+    t:frames(3)
+    expect(s.answer):eq("cancelled")
+end)
+
+test("up from a folder whose start never comes: the places", function(t)
+    hold("startFolder")
+    ask(pickFile, {})
+    t:frames(2)
+    t:press("Backspace")
+    expect(row(native.folderPlaces()[1].name)):visible()
+end)
+
+test("a typed path that takes long: one Enter counts, an edit drops the answer, Escape closes", function(t)
+    local path = { type = "TextField", index = 1 }
+    ask(pickFile, {})
+    at(t, "albums/")
+    local checks = hold("resolvePath")
+    steps.fill(t, path, "docs")
+    t:press("Enter")
+    t:frames(2)
+    expect(#checks):eq(1)
+    expect(checks[1].args[1]):eq(files:path(""))
+    expect(checks[1].args[2]):eq("docs")
+    expect(t:prop(button "Open", "enabled")):eq(false)
+    steps.fill(t, path, "docs")
+    t:press("Enter")
+    t:frames(2)
+    expect(#checks):eq(1) -- the second Enter waits for the first one's answer
+    steps.fill(t, path, "docsx") -- the path isn't "docs" any more
+    checks[1].future:resolve({ path = files:path("docs"), kind = "folder" })
+    t:frames(3)
+    at(t, "albums/") -- not gone to docs
+    expect(t:prop(path, "text")):eq("docsx")
+    t:press("Enter")
+    t:frames(2)
+    expect(#checks):eq(2)
+    checks[2].future:resolve({ path = files:path("docs"), kind = "folder" }) -- whatever the answer: it is the test's
+    at(t, "drafts/")
+    steps.fill(t, path, "letter.txt")
+    t:press("Enter")
+    t:frames(2)
+    expect(#checks):eq(3)
+    t:press("Escape")
+    steps.cancelled(t)
+    expect(checks[3].future.state):eq("cancelled")
+    checks[3].future:resolve({ path = files:path("docs/letter.txt"), kind = "file" }) -- too late
+    t:frames(3)
+    expect(s.answer):eq("cancelled")
 end)

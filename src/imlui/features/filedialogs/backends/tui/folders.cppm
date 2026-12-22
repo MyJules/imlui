@@ -1,7 +1,8 @@
 // What imlui's own file picker (imlui.features.filedialogs.backends.tui) shows of the disk: a folder's
 // contents, the places to start from, and what a typed path means. Paths are absolute, in UTF-8, with the system's
-// separators, and only a root's ends in one. Any thread; what reads a folder or follows a path may take long (a network
-// drive), folderPlaces() doesn't.
+// separators, and only a root's ends in one. Any thread. What reads a folder or follows a path (listFolder(),
+// startFolder(), resolvePath()) may take long, tens of seconds for a network share that is gone and forever for a hard
+// NFS mount, so the picker calls them on the background runner only; folderPlaces() and parentFolder() ask no drive.
 //
 // The messages are for the user: the picker shows them as they are.
 module;
@@ -59,6 +60,11 @@ struct ResolvedPath {
 
 /// The home folder, then the drives, or "/". Asks no drive anything.
 [[nodiscard]] std::vector<FolderPlace> folderPlaces();
+
+/// The folder around `path` (absolute), from its text alone: no drive is asked. nullopt above a root ("C:\", "/") or a
+/// network share ("\\server\share"), whose parent is the places, and for what isn't an absolute path. `.` and `..` are
+/// resolved and a separator at the end is dropped first ("C:\a\b\..\" is in "C:\").
+[[nodiscard]] std::optional<std::string> parentFolder(std::string_view path);
 
 /// The first of these that is a folder: `wanted` (relative to the working directory; "" for none), `last`, the working
 /// directory, the home folder; else a root.
@@ -478,6 +484,14 @@ std::vector<FolderPlace> folderPlaces() {
     places.push_back({.name = "/", .path = "/"});
 #endif
     return places;
+}
+
+std::optional<std::string> parentFolder(std::string_view path) {
+    const std::optional<fs::path> given = toPath(path);
+    if (!given || !given->is_absolute()) return std::nullopt;
+    const fs::path folder = normalized(*given);
+    if (isRoot(folder)) return std::nullopt;
+    return toText(folder.parent_path());
 }
 
 std::string startFolder(std::string_view wanted, std::string_view last) {

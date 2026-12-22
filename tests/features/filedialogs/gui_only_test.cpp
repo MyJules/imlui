@@ -16,8 +16,8 @@ TEST(FileDialogsGuiOnlyTest, HasNoPicker) {
     EXPECT_EQ(linkedBackendPart("filedialogs", "tui"), nullptr);
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     EXPECT_EQ(h.run(R"(
-        for _, name in ipairs { "shownFileDialog", "closeFileDialog", "startFolder", "listFolder", "folderPlaces",
-                                "resolvePath" } do
+        for _, name in ipairs { "shownFileDialog", "shownFileDialogNumber", "closeFileDialog", "startFolder",
+                                "listFolder", "folderPlaces", "resolvePath", "parentFolder" } do
             assert(native[name] == nil, name)
         end
         assert(native.openFileDialog and native.pickFile)

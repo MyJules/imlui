@@ -18,7 +18,8 @@ local function picker(show)
 end
 
 -- In a terminal there is no system dialog: imlui's own picker shows the one that is up (native.shownFileDialog(); nil in
--- a window, and while a UI test answers). Its file runs when the first one shows.
+-- a window, and while a UI test answers). Its file runs when the first one shows. Each tick asks only for the number of
+-- the one up (native.shownFileDialogNumber()), and fetches the dialog, a new table, only when another one is.
 local openPicker
 local shown        -- the picker on screen
 local leaving = {} -- those closed: functions, whether it is gone
@@ -26,14 +27,17 @@ local function showPicker()
     for i = #leaving, 1, -1 do
         if leaving[i]() then table.remove(leaving, i) end
     end
-    local request = native.shownFileDialog()
-    if shown and (request == nil or request.number ~= shown.number) then
+    local number = native.shownFileDialogNumber()
+    if shown and number ~= shown.number then
         leaving[#leaving + 1] = shown.close() -- answered, or its future was cancelled
         shown = nil
     end
-    if request and not shown then
-        openPicker = openPicker or dsl.runModule("imlui._features.filedialogs.picker")
-        shown = openPicker(request)
+    if number and not shown then
+        local request = native.shownFileDialog()
+        if request then
+            openPicker = openPicker or dsl.runModule("imlui._features.filedialogs.picker")
+            shown = openPicker(request)
+        end
     end
     if shown then shown.update() end
 end

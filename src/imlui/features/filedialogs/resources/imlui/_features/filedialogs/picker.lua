@@ -7,6 +7,14 @@
 -- field, a list and buttons. The list is one Tab stop that is given the keys (`__onKey`, imlui.ui.key_pane), so the
 -- current row is the picker's, and a folder of 50,000 files costs what its rows in view do.
 --
+-- Nothing here waits for a drive: one that is gone (a network share, a dead mount) would hold the whole app. Where it
+-- opens (native.startFolder), a folder's contents (native.listFolder) and what a typed path means
+-- (native.resolvePath) come as futures, from the background; the folder around one comes from its text
+-- (native.parentFolder). While a folder or where it opens is on its way the list says "Reading...", while a typed path
+-- is looked at the button waits (and a second Enter does nothing), and all the while the picker takes keys: Escape,
+-- another folder, another path. An answer the user went on from (another folder, an edited path or name, the picker
+-- closed) is dropped.
+--
 -- It returns open(request), which returns the picker: { number, update(), close() }.
 local ui, dsl = ...
 if type(dsl) ~= "table" then
@@ -30,12 +38,8 @@ end
 -- The last name in a path.
 local function nameOf(path) return path:match("(" .. NAME .. ")[/\\]?$") end
 
--- The folder around `path`, nil at a root.
-local function parentOf(path)
-    local parent = native.resolvePath(path, "..")
-    if parent ~= path then return parent end
-    return nil
-end
+-- The folder around `path`, nil at a root (and for nil). From the path's text: no drive is asked.
+local function parentOf(path) return path and native.parentFolder(path) end
 
 local function sizeText(bytes)
     if not bytes then return "" end
@@ -79,7 +83,8 @@ local function open(request)
 
     -- The folder shown: { path, entries, error? }, or the places above a root: { places = true, entries }.
     local current = { entries = {} }
-    local pending              -- the listing asked for: { path, since, future }
+    local pending              -- the listing asked for: { path, since, future }; no path while where it opens is looked for
+    local checking             -- a typed path being looked at: { field, asked, future }
     local rows = {}            -- what the cursor moves over: UP, the entries that pass, places
     local shown = {}           -- what the list shows: the rows, or a note
     local cursor = 0           -- in `rows`; 0: none
@@ -165,11 +170,12 @@ local function open(request)
         rebuild(select or "")
     end
 
-    local function load(path, select)
+    -- `keepPath`: the path field keeps what was typed in it.
+    local function load(path, select, keepPath)
         stopListing()
         local listing = { path = path, since = native.time(), future = native.listFolder(path) }
         pending = listing
-        s.path, s.pathError = path, ""
+        if not keepPath then s.path, s.pathError = path, "" end
         -- One that comes after the user went on isn't the pending one any more.
         listing.future:next(function(folder)
             if pending == listing then show(folder, select) end
@@ -178,6 +184,52 @@ local function open(request)
         end)
         native.requestFrame(READING_AFTER)
         changed()
+    end
+
+    -- Where it opens, looked for in the background (the last folder may be on a drive that is gone): a listing with no
+    -- path until then. A path typed meanwhile stays in its field.
+    local function loadStart()
+        local listing = { since = native.time(), future = native.startFolder(request.folder) }
+        pending = listing
+        listing.future:next(function(path)
+            if pending ~= listing then return end
+            pending = nil
+            load(path, nil, s.path ~= "")
+        end)
+        native.requestFrame(READING_AFTER)
+        changed()
+    end
+
+    -- A typed path's answer is dropped, as when the user goes elsewhere.
+    local function stopCheck()
+        local c = checking
+        checking = nil
+        if c then
+            c.future:cancel()
+            changed()
+        end
+    end
+
+    -- What `typed` means in `folder` (nil: where the picker opens), looked at in the background: done(path, kind), kind
+    -- nil for nothing there, or done(nil, message) for what can't be a path. Dropped when another check or stopCheck()
+    -- came first, or when the text of `field` ("path" or "name") isn't `asked` any more (by default `typed`).
+    local function check(field, folder, typed, done, asked)
+        stopCheck()
+        local c = { field = field, asked = asked or typed, future = native.resolvePath(folder, typed) }
+        checking = c
+        local function settled(path, is)
+            if checking ~= c then return end
+            checking = nil
+            changed()
+            if s[field] == c.asked then done(path, is) end
+        end
+        c.future:next(function(at) settled(at.path, at.kind) end,
+                      function(message) settled(nil, tostring(message)) end)
+        changed()
+    end
+    -- Whether `text` in `field` is being looked at already: a second Enter waits for the first one's answer.
+    local function checks(field, text)
+        return checking ~= nil and checking.field == field and checking.asked == text
     end
 
     -- The drives and the home folder: what is above a root.
@@ -191,11 +243,13 @@ local function open(request)
         show({ places = true, entries = entries }, at)
     end
 
-    -- To the folder around the one shown (or the one on its way), with the cursor on the one left.
+    -- To the folder around the one shown (or the one on its way), with the cursor on the one left. While where it opens
+    -- is still looked for, to the places.
     local function goUp()
+        stopCheck()
         if not pending and current.places then return end
-        local from = pending and pending.path or current.path
-        local parent = current.parent -- known: no wait for a slow disk
+        local from = folderNow()
+        local parent = current.parent
         if pending or current.error then parent = parentOf(from) end
         if parent then load(parent, nameOf(from)) else showPlaces(from) end
     end
@@ -218,33 +272,40 @@ local function open(request)
     end
 
     local function acceptSave(inFolder)
-        if not inFolder or s.name == "" then return end
-        local path, is = native.resolvePath(inFolder, s.name)
-        if path == nil then
-            s.nameError = tr(tostring(is))
-        elseif is == "folder" then
-            s.name = ""
-            load(path)
-            list:focus()
-        elseif is == "file" then
-            replacing, s.confirm = path, true
-            cancelReplace:focus()
-        else
-            -- Nothing there yet: what a save wants, in a folder that is there.
-            local folder = parentOf(path) or path -- itself: a drive that isn't there
-            local _, around = native.resolvePath(folder, ".")
-            if around == "folder" and s.name:find(NAME .. "$") then
-                answer(path)
-            else
-                s.nameError = tr("There is no folder {path}", { path = nameOf(around == "folder" and path or folder) })
-            end
+        if not inFolder or s.name == "" or checks("name", s.name) then return end
+        local name = s.name
+        local function told(message)
+            s.nameError = message
+            nameField:focus() -- Enter ended the typing
         end
-        if s.nameError ~= "" then nameField:focus() end -- Enter ended the typing
+        check("name", inFolder, name, function(path, is)
+            if path == nil then
+                told(tr(is))
+            elseif is == "folder" then
+                s.name = ""
+                load(path)
+                list:focus()
+            elseif is == "file" then
+                replacing, s.confirm = path, true
+                cancelReplace:focus()
+            else
+                -- Nothing there yet: what a save wants, in a folder that is there.
+                local folder = parentOf(path) or path -- itself: a drive that isn't there
+                check("name", folder, ".", function(_, around)
+                    if around == "folder" and name:find(NAME .. "$") then
+                        answer(path)
+                    else
+                        told(tr("There is no folder {path}", { path = nameOf(around == "folder" and path or folder) }))
+                    end
+                end, name)
+            end
+        end)
     end
 
     -- Enter or a double click on `row`.
     local function activate(row)
         if row == nil or pending then return end
+        if not isFile(row) then stopCheck() end -- the user goes elsewhere
         if row.up then
             goUp()
         elseif row.place then
@@ -261,14 +322,8 @@ local function open(request)
         end
     end
 
-    -- A path typed into the field at the top.
-    local function goTo(text)
-        if not text:find("%S") then
-            showPlaces()
-            list:focus()
-            return
-        end
-        local path, is = native.resolvePath(folderNow() or native.startFolder(), text)
+    -- What the path `text` typed into the field at the top turned out to be (`path`, `is`: check()'s done).
+    local function wentTo(text, path, is)
         if path == nil then
             s.pathError = tr(tostring(is))
         elseif is == "folder" then
@@ -288,16 +343,23 @@ local function open(request)
         if s.pathError ~= "" then pathField:focus() end
     end
 
+    -- A path typed into the field at the top: a blank one goes to the places; any other is looked at (in the folder
+    -- shown or on its way, else where the picker opens), and the picker goes there when it still says so.
+    local function goTo(text)
+        if not text:find("%S") then
+            stopCheck()
+            showPlaces()
+            list:focus()
+            return
+        end
+        if checks("path", text) then return end
+        check("path", folderNow(), text, function(path, is) wentTo(text, path, is) end)
+    end
+
     -- The button (and Enter in the name), and whether it can be pressed. Of a folder: the one whose contents show,
     -- whatever the cursor is on. A path typed without Enter counts: never an answer from another folder than it says.
     local function pathWaits() return s.path ~= (folderNow() or "") end
-    local function accept()
-        local folder = folderNow()
-        if pathWaits() then
-            local path, is = native.resolvePath(folder or native.startFolder(), s.path)
-            if is ~= "folder" or kind ~= "save" and kind ~= "folder" then return goTo(s.path) end
-            folder = path
-        end
+    local function acceptIn(folder)
         if kind == "save" then
             acceptSave(folder)
         elseif kind == "folder" then
@@ -308,7 +370,17 @@ local function open(request)
             activate(rows[cursor])
         end
     end
+    local function accept()
+        if not pathWaits() then return acceptIn(folderNow()) end
+        local text = s.path
+        if not text:find("%S") or kind ~= "save" and kind ~= "folder" then return goTo(text) end
+        if checks("path", text) then return end
+        check("path", folderNow(), text, function(path, is)
+            if is == "folder" then acceptIn(path) else wentTo(text, path, is) end
+        end)
+    end
     local function canAccept()
+        if checking then return false end -- the answer to the last Enter comes first
         if kind == "save" then return s.name ~= "" and (folderNow() ~= nil or pathWaits()) end
         if pathWaits() then return true end
         if kind == "folder" then return current.path ~= nil and not pending and not current.error end
@@ -510,7 +582,7 @@ local function open(request)
     }
     table.insert(ui.__overlays, overlay)
 
-    load(native.startFolder(request.folder))
+    loadStart()
     if kind == "save" then nameField:focus() else list:focus() end
 
     local picker = { number = number }
@@ -527,6 +599,7 @@ local function open(request)
     --- closed (an exit the skin plays included).
     function picker.close()
         stopListing()
+        stopCheck()
         s.open, s.confirm = false, false
         local at = native.time()
         native.requestFrame(0)

@@ -1,8 +1,15 @@
 // The file dialogs' part for the tui backend (imlui_feature_backend): the picker imlui draws itself, where there is no
 // system's dialog. Linked only into a program that has the terminal too; the dialogs are the picker's while it is
 // linked and no system's dialogs are in use (imlui.features.filedialogs.dialogs). Here is what the feature's Lua part,
-// which draws it, needs: six more functions in `imlui.native` (luaFunctions()), over the dialog that is open and the
+// which draws it, needs: eight more functions in `imlui.native` (luaFunctions()), over the dialog that is open and the
 // disk (imlui.features.filedialogs.backends.tui.folders).
+//
+// Nothing here asks a drive on the main thread: one that is gone (a network share, a dead NFS mount) would hold the
+// whole UI for the network's timeout, or for ever. What looks at the disk (startFolder, listFolder, resolvePath) runs on
+// the background runner and answers with a future; the picker shows "Reading..." meanwhile and drops an answer it no
+// longer wants (it cancels the future). A call the OS can't end keeps its worker until it returns: at the app's end
+// shutdownBackground() waits a moment for it, then leaves it, and it holds nothing but its own copies of the strings and
+// its promise, whose answer then finds nobody. folderPlaces and parentFolder ask no drive.
 export module imlui.features.filedialogs.backends.tui;
 
 import std;
@@ -21,19 +28,26 @@ export namespace imlui::filedialogs::backends::tui {
 /// shownFileDialog() -> { number, kind, filters, folder?, name?, title? } | nil: the dialog the picker has to show
 /// (where no system's dialogs are in use), as openFileDialog()'s; `number` is new for each.
 int shownFileDialog(lua::State* state);
+/// shownFileDialogNumber() -> number | nil: shownFileDialog()'s `number` alone, without building its table: what the
+/// picker's tick asks every frame, to fetch the dialog only when another one is up.
+int shownFileDialogNumber(lua::State* state);
 /// closeFileDialog(number, answer) -> bool: the user's answer in the picker: a path, a list of them, nil for a cancel.
 /// False when dialog `number` isn't open any more.
 int closeFileDialog(lua::State* state);
-/// startFolder(folder?) -> path: where the picker opens: `folder` when it is one, the last pick's, the working
-/// directory, or the home folder.
+/// startFolder(folder?) -> future of a path, looked for in the background: where the picker opens: `folder` when it is
+/// one, the last pick's, the working directory, or the home folder.
 int startFolder(lua::State* state);
 /// listFolder(path) -> future of { path, parent?, entries = { { name, folder, hidden, size? }, ... } }, read in the
 /// background; it fails with a message for the user. Cancelling it ends the reading.
 int listFolder(lua::State* state);
 /// folderPlaces() -> { { name, path }, ... }: the home folder, then the drives, or "/".
 int folderPlaces(lua::State* state);
-/// resolvePath(folder, typed) -> path, kind | nil, message: what a typed path means; kind is "file", "folder" or nil.
+/// resolvePath(folder?, typed) -> future of { path, kind? }, looked at in the background: what a typed path means in
+/// `folder` (nil: in startFolder()'s); kind is "file", "folder" or nil for nothing there. It fails with a message for
+/// the user when `typed` can't be a path.
 int resolvePath(lua::State* state);
+/// parentFolder(path) -> path | nil: the folder around `path`, from its text alone; nil above a root or a network share.
+int parentFolder(lua::State* state);
 
 /// The functions above, by their names in `imlui.native`.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
@@ -78,6 +92,21 @@ struct LuaConvert<filedialogs::FolderListing> {
     }
 };
 
+/// The value of resolvePath()'s future.
+template <>
+struct LuaConvert<filedialogs::ResolvedPath> {
+    static void push(lua::State* state, const filedialogs::ResolvedPath& at) {
+        using Kind = filedialogs::ResolvedPath::Kind;
+        lua::createtable(state, 0, 2);
+        lua::pushstring(state, at.path);
+        lua::setfield(state, -2, "path");
+        if (at.kind != Kind::Nothing) {
+            lua::pushstring(state, at.kind == Kind::Folder ? "folder" : "file");
+            lua::setfield(state, -2, "kind");
+        }
+    }
+};
+
 } // namespace imlui
 
 namespace imlui::filedialogs::backends::tui {
@@ -105,6 +134,14 @@ int shownFileDialog(lua::State* state) {
     return 1;
 }
 
+int shownFileDialogNumber(lua::State* state) {
+    if (const std::optional<file_dialogs::Shown> shown = file_dialogs::shownDialog())
+        lua::pushinteger(state, static_cast<lua::Integer>(shown->number));
+    else
+        lua::pushnil(state);
+    return 1;
+}
+
 int closeFileDialog(lua::State* state) {
     if (lua::type(state, 1) != lua::Type::Number) lua::error(state, "closeFileDialog: the dialog's number expected");
     const auto number = static_cast<std::uint64_t>(lua::tointeger(state, 1));
@@ -113,9 +150,14 @@ int closeFileDialog(lua::State* state) {
 }
 
 int startFolder(lua::State* state) {
-    const std::string_view wanted =
-        lua::isnoneornil(state, 1) ? std::string_view{} : stringArgument(state, 1, "startFolder");
-    lua::pushstring(state, filedialogs::startFolder(wanted, file_dialogs::lastFolder()));
+    std::string wanted{lua::isnoneornil(state, 1) ? std::string_view{} : stringArgument(state, 1, "startFolder")};
+    auto [promise, future] = makePromise<std::string>();
+    // The last folder is the service's, read here: the worker has copies of all it uses.
+    runInBackground([promise, wanted = std::move(wanted), last = file_dialogs::lastFolder()](const std::stop_token&) {
+        if (promise.stopToken().stop_requested()) return; // cancelled before it began
+        promise.resolve(filedialogs::startFolder(wanted, last));
+    });
+    LuaConvert<Future<std::string>>::push(state, future);
     return 1;
 }
 
@@ -153,30 +195,43 @@ int folderPlaces(lua::State* state) {
 }
 
 int resolvePath(lua::State* state) {
-    const std::expected<ResolvedPath, std::string> at =
-        filedialogs::resolvePath(stringArgument(state, 1, "resolvePath"), stringArgument(state, 2, "resolvePath"));
-    if (!at) {
-        lua::pushnil(state);
-        lua::pushstring(state, at.error());
-        return 2;
-    }
-    lua::pushstring(state, at->path);
-    if (at->kind == ResolvedPath::Kind::Nothing)
-        lua::pushnil(state);
+    std::optional<std::string> folder;
+    if (!lua::isnoneornil(state, 1)) folder = std::string{stringArgument(state, 1, "resolvePath")};
+    std::string typed{stringArgument(state, 2, "resolvePath")};
+    auto [promise, future] = makePromise<ResolvedPath>();
+    runInBackground([promise, folder = std::move(folder), typed = std::move(typed),
+                     last = file_dialogs::lastFolder()](const std::stop_token&) {
+        if (promise.stopToken().stop_requested()) return; // cancelled before it began
+        const std::string base = folder ? *folder : filedialogs::startFolder("", last);
+        std::expected<ResolvedPath, std::string> at = filedialogs::resolvePath(base, typed);
+        if (at)
+            promise.resolve(*std::move(at));
+        else
+            promise.reject(std::move(at).error());
+    });
+    LuaConvert<Future<ResolvedPath>>::push(state, future);
+    return 1;
+}
+
+int parentFolder(lua::State* state) {
+    if (const std::optional<std::string> parent = filedialogs::parentFolder(stringArgument(state, 1, "parentFolder")))
+        lua::pushstring(state, *parent);
     else
-        lua::pushstring(state, at->kind == ResolvedPath::Kind::Folder ? "folder" : "file");
-    return 2;
+        lua::pushnil(state);
+    return 1;
 }
 
 namespace {
 
 constexpr std::array pickerFunctions{
     FeatureFunction{.name = "shownFileDialog", .fn = &shownFileDialog},
+    FeatureFunction{.name = "shownFileDialogNumber", .fn = &shownFileDialogNumber},
     FeatureFunction{.name = "closeFileDialog", .fn = &closeFileDialog},
     FeatureFunction{.name = "startFolder", .fn = &startFolder},
     FeatureFunction{.name = "listFolder", .fn = &listFolder},
     FeatureFunction{.name = "folderPlaces", .fn = &folderPlaces},
     FeatureFunction{.name = "resolvePath", .fn = &resolvePath},
+    FeatureFunction{.name = "parentFolder", .fn = &parentFolder},
 };
 
 } // namespace

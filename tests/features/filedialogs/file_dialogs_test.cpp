@@ -236,16 +236,18 @@ TEST_F(FileDialogsTest, InjectedDialogsWaitForTheTestsAnswer) {
 TEST_F(FileDialogsTest, WithoutTheSystemsDialogsThePickerShowsIt) {
     setBackend(std::nullopt);
     check("native.shownFileDialog() == nil and native.closeFileDialog(1, '/x') == false");
+    check("native.shownFileDialogNumber() == nil");
     run("f = pickSaveFile { name = 'a.txt', title = 'Save', filters = { { name = 'Text', extensions = { 'txt' } } } }");
     run("d = native.shownFileDialog()");
     check("d.kind == 'save' and d.name == 'a.txt' and d.title == 'Save' and d.folder == nil");
     check("d.filters[1].extensions[1] == 'txt' and math.type(d.number) == 'integer'");
+    check("native.shownFileDialogNumber() == d.number"); // what the picker's tick asks
     check("native.openFileDialog() == nil and native.answerFileDialog('/x') == false"); // not the UI tests'
     run("g = pickFile()");                                                              // one at a time here too
     check("g.state == 'done' and g.value == nil and native.shownFileDialog().number == d.number");
     check("native.closeFileDialog(d.number + 1, '/x') == false");
     check("native.closeFileDialog(d.number, '/x/b.txt') == true");
-    check("f.value == '/x/b.txt' and native.shownFileDialog() == nil");
+    check("f.value == '/x/b.txt' and native.shownFileDialog() == nil and native.shownFileDialogNumber() == nil");
     check("native.closeFileDialog(d.number, '/x/c.txt') == false and f.value == '/x/b.txt'");
 
     run("f = pickFiles(); e = native.shownFileDialog()");
@@ -483,6 +485,46 @@ TEST(FolderListingTest, WhereThePickerOpens) {
     EXPECT_EQ(filedialogs::startFolder(".", last), nativePath(fs::current_path()));
 }
 
+// "Up" in the picker: from the path's text, so no drive is asked (none of these needs to be there), and the places above
+// a root or a network share.
+TEST(FolderListingTest, TheFolderAroundAPathFromItsTextAlone) {
+    const auto parent = [](std::string_view path) { return filedialogs::parentFolder(path).value_or("(none)"); };
+    EXPECT_EQ(parent("relative"), "(none)");
+    EXPECT_EQ(parent(""), "(none)");
+    EXPECT_EQ(parent("\xff"), "(none)");
+#if defined(_WIN32)
+    EXPECT_EQ(parent(R"(C:\a\b)"), R"(C:\a)");
+    EXPECT_EQ(parent(R"(C:\a\b\)"), R"(C:\a)");
+    EXPECT_EQ(parent("C:/a/b"), R"(C:\a)");
+    EXPECT_EQ(parent(R"(C:\a\.\b\..\c)"), R"(C:\a)");
+    EXPECT_EQ(parent(R"(C:\a)"), R"(C:\)");
+    EXPECT_EQ(parent(R"(C:\)"), "(none)");
+    EXPECT_EQ(parent(R"(C:\a\..)"), "(none)");
+    EXPECT_EQ(parent("C:"), "(none)"); // not a path of its own: the folder a command line last had on C:
+    EXPECT_EQ(parent(R"(Q:\no\such\drive)"), R"(Q:\no\such)");
+    EXPECT_EQ(parent(R"(\\server\share\a\b)"), R"(\\server\share\a)");
+    EXPECT_EQ(parent(R"(\\server\share\a)"), R"(\\server\share)");
+    EXPECT_EQ(parent("//server/share/a"), R"(\\server\share)");
+    EXPECT_EQ(parent(R"(\\server\share)"), "(none)"); // as resolvePath(share, ".."): a share has nothing above it
+    EXPECT_EQ(parent(R"(\\server\share\)"), "(none)");
+#else
+    EXPECT_EQ(parent("/a/b"), "/a");
+    EXPECT_EQ(parent("/a/b/"), "/a");
+    EXPECT_EQ(parent("/a/./b/../c"), "/a");
+    EXPECT_EQ(parent("/a"), "/");
+    EXPECT_EQ(parent("/"), "(none)");
+    EXPECT_EQ(parent("/a/.."), "(none)");
+    EXPECT_EQ(parent("/mnt/gone/deep"), "/mnt/gone");
+    EXPECT_EQ(parent("a\\b"), "(none)");
+#endif
+    // The same as a listing's way up, for a folder that is there.
+    const test::TempDir dir;
+    dir.write("sub/x", "");
+    const auto listing = list(dir.path() / "sub");
+    ASSERT_TRUE(listing) << listing.error();
+    EXPECT_EQ(filedialogs::parentFolder(listing->path), listing->parent);
+}
+
 TEST(FolderListingTest, WhatATypedPathMeans) {
     using Kind = filedialogs::ResolvedPath::Kind;
     const test::TempDir dir;
@@ -576,24 +618,51 @@ TEST_F(FileDialogsTest, ThePickersLuaFunctions) {
     run("f = native.listFolder(folder); f:cancel()");
     check("f.state == 'cancelled'");
 
-    run("p, kind = native.resolvePath(folder, 'a.txt')");
-    check("p:find('a.txt', 1, true) and kind == 'file'");
-    run("p, kind = native.resolvePath(folder, 'sub')");
-    check("kind == 'folder'");
-    run("p, kind = native.resolvePath(folder, 'new')");
-    check("p ~= nil and kind == nil");
-    run("p, message = native.resolvePath(folder, '')");
-    check("p == nil and type(message) == 'string'");
+    // What a typed path means, and where the picker opens: looked at in the background too (a drive may be gone).
+    run("f = native.resolvePath(folder, 'a.txt')");
+    check("f.state == 'pending'");
+    settle("f");
+    check("f.state == 'done' and f.value.path:find('a.txt', 1, true) and f.value.kind == 'file'");
+    run("f = native.resolvePath(folder, 'sub')");
+    settle("f");
+    check("f.value.kind == 'folder'");
+    run("f = native.resolvePath(folder, 'new')");
+    settle("f");
+    check("f.state == 'done' and f.value.path ~= nil and f.value.kind == nil");
+    run("f = native.resolvePath(folder, ''); f:catch(function() end)");
+    settle("f");
+    check("f.state == 'failed' and #tostring(f.error) > 0");
+    run("f = native.resolvePath(folder, 'a.txt'); f:cancel()");
+    check("f.state == 'cancelled'");
     check("native.folderPlaces()[1].path ~= nil and native.folderPlaces()[1].name ~= nil");
 
+    // The folder around a path, from its text: at once.
+    run(std::format("sub, subX = [[{}]], [[{}]]", nativePath(dir.path(), u8"sub"), nativePath(dir.path(), u8"sub/x")));
+    check("native.parentFolder(subX) == sub and native.parentFolder(sub) == folder");
+    check("native.parentFolder('relative') == nil");
+
     // It opens where the last pick was: a file's folder, or the folder picked.
-    check("native.startFolder(folder) == folder");
-    run("pickFile(); native.closeFileDialog(native.shownFileDialog().number, (native.resolvePath(folder, 'sub/x')))");
-    check("native.startFolder() == (native.resolvePath(folder, 'sub'))");
+    run("f = native.startFolder(folder)");
+    check("f.state == 'pending'");
+    settle("f");
+    check("f.value == folder");
+    run("pickFile(); native.closeFileDialog(native.shownFileDialog().number, subX)");
+    run("f = native.startFolder()");
+    settle("f");
+    check("f.value == sub");
+    run("f = native.resolvePath(nil, 'x')"); // without a folder: in the one it opens in
+    settle("f");
+    check("f.value.path == subX and f.value.kind == 'file'");
     run("pickFile(); native.closeFileDialog(native.shownFileDialog().number, nil)");
-    check("native.startFolder() == (native.resolvePath(folder, 'sub'))");
+    run("f = native.startFolder()");
+    settle("f");
+    check("f.value == sub");
     run("pickFolder(); native.closeFileDialog(native.shownFileDialog().number, folder)");
-    check("native.startFolder() == folder");
+    run("f = native.startFolder()");
+    settle("f");
+    check("f.value == folder");
+    run("f = native.startFolder(); f:cancel()");
+    check("f.state == 'cancelled'");
 }
 
 TEST(FileDialogLocationTest, FolderAndName) {

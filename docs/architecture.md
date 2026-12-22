@@ -2884,9 +2884,11 @@ store `fileDialogs.open`, cap 1). Who shows the one that is open:
 `showFileDialog(Request, done)`, `abandonFileDialogs()`, `fileDialogLocation(folder, name)`; SDL gets a
 number, and the open dialogs with their filter strings are in a store never destroyed; in a browser the page's own
 picker, the files copied to `/files/<n>/` in memory as dropped ones are, core `$imluiFiles`), `.backends.tui` the picker's
-six `imlui.native` functions, `.backends.tui.folders` what it shows of the disk (`listFolder`: read on the background runner, folders first, then by name with the digits by
+eight `imlui.native` functions, `.backends.tui.folders` what it shows of the disk (`listFolder`: folders first, then by name with the digits by
 value, on Windows with `FindFirstFileEx`, which gives each entry's attributes and size without another call;
-`folderPlaces`, `startFolder`, `resolvePath`; its messages are for the user), `.user_file`
+`startFolder`, `resolvePath`; these three run on the background runner and answer with a future, so a drive that is
+gone, a network share or a dead mount, never holds the UI; `folderPlaces` and `parentFolder`, from a path's text, ask
+no drive; its messages are for the user), `.user_file`
 (`readUserFile`, `writeUserFile` through `imlui.platform.atomic_file` or in place, in a browser in memory and as a
 download; `userPathProblem`; by an absolute UTF-8 path or Android's `content://` URI), `.lua_functions` (the
 `imlui.native` functions behind `pickFile()` and the others, the options checked, and the UI tests'
