@@ -197,7 +197,9 @@ end
 -- item is the one the last call had there (rawequal) keeps that call's key without asking `key` again, while the key
 -- function is the one that made the cached keys (self.__keyedWith; the unkeyed path clears it). Without this, an
 -- unchanged model would call `key` for every item on every frame.
-local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
+-- `mirror`: the container's mirror of the cached items (mirror[i] is cache[i].item, see repeaterChildren), kept here
+-- too.
+local function keyedChildren(self, model, n, keyFn, cache, list, fresh, mirror)
     local at = model and rawItem or numberItem
     local oldN = #list
     local reuse = model ~= nil and not fresh and self.__keyedWith == keyFn
@@ -206,7 +208,17 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
     if self.__keyedWith ~= keyFn then self.__keyedWith = nil end
     local i = 1
     local firstKey -- the key of the item at i when the loop below stops there: the matching doesn't ask for it again
-    -- The common case first: the same keys at the same indices, no table to build.
+    -- The common case first: the same keys at the same indices, no table to build. Over a plain Lua table, the items
+    -- that are the last call's by the mirror alone (two reads an item, no entry looked at, no call), compared with
+    -- `==` as a ListView's count does (sameItems): items equal by an `__eq` of their own are one item, as they are
+    -- to a Repeater without a `key`.
+    if reuse then
+        while i <= n do
+            local item = model[i]
+            if item == nil or mirror[i] ~= item then break end
+            i = i + 1
+        end
+    end
     while i <= n do
         local c = cache[i]
         local item = at(model, i)
@@ -215,6 +227,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             local k = keyOf(self, keyFn, item, i)
             if c.key ~= k or (fresh and c.item ~= item) then firstKey = k; break end
             c.item = item
+            mirror[i] = item
         end
         i = i + 1
     end
@@ -288,6 +301,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             end
             cache[j] = c
             list[j] = c.node
+            mirror[j] = c.item
         end
     elseif n < oldN then
         for j = n + 1, oldN do dropped(cache[j].node, self) end
@@ -295,7 +309,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
         if self.__keyedWith ~= keyFn then self.__keyedWith = keyFn end
         return false
     end
-    for j = n + 1, oldN do list[j] = nil; cache[j] = nil end
+    for j = n + 1, oldN do list[j] = nil; cache[j] = nil; mirror[j] = nil end
     if self.__keyedWith ~= keyFn then self.__keyedWith = keyFn end
     return true
 end
@@ -303,12 +317,20 @@ end
 --- Builds (and caches) delegate instances for a model. Without a `key`, delegates are re-created only when the
 --- item at an index changes (`~=`), so per-delegate state survives; with one, a delegate is kept while an item with
 --- its key is in the model (see keyedChildren).
+---
+--- Over a plain Lua table the model is walked on every call: an item replaced in place (`model[i] = other`) leaves
+--- nothing to see it by but the item. self.__items mirrors the cached items (items[i] is cache[i].item, for every index
+--- with an entry), so an unchanged item costs its read and one from the mirror, the entry (its key, its node, the
+--- list) not looked at: an entry whose item is the mirror's is in the list as it was built. After a keyed call the
+--- entries have keys, which an unkeyed call replaces: that call looks at every entry (self.__keyedEntries).
 local function repeaterChildren(self)
     local model, n, fns = resolveModel(self)
     local cache = self.__cache
     if not cache then cache = {}; self.__cache = cache end
     local list = self.__list
     if not list then list = {}; self.__list = list end
+    local items = self.__items
+    if not items then items = {}; self.__items = items end
     local rawKey = rawget(self, "key")
     if type(rawKey) ~= "function" then rawKey = false end
     -- A list model at the revision, length and `key` of the last call: every delegate is what it was. (The revision
@@ -325,7 +347,10 @@ local function repeaterChildren(self)
         self.__counted = nil
         -- Marked before the change: after a delegate that raised, the next call may find the rest in place.
         self.__stamp = (self.__stamp or 0) + 1
-        if not keyedChildren(self, model, n, keyFn, cache, list, fns ~= nil) then self.__stamp = self.__stamp - 1 end
+        if not self.__keyedEntries then self.__keyedEntries = true end
+        if not keyedChildren(self, model, n, keyFn, cache, list, fns ~= nil, items) then
+            self.__stamp = self.__stamp - 1
+        end
     else
         -- A count that didn't change: the items are 1..n again, and every cached delegate was built for its index.
         if model == nil and self.__counted == n then return list end
@@ -333,28 +358,33 @@ local function repeaterChildren(self)
         -- The entries built below have no key: none may be taken as the key of its item by a keyed call after this.
         if self.__keyedWith ~= nil then self.__keyedWith = nil end
         local changed = false
+        local every = self.__keyedEntries -- the entries may have keys
         for i = 1, n do
             local item
             if model then item = model[i] else item = i end
-            local c = cache[i]
-            if not c or c.item ~= item or c.key ~= nil then
-                local old = c and c.node
-                if c then dropped(old, self) end
-                c = buildDelegate(self, item, i, nil)
-                cache[i] = c
-                if old then noteReplaced(self, old, c.node) end
-            end
-            if list[i] ~= c.node then
-                if not changed then self.__stamp = (self.__stamp or 0) + 1 end
-                changed = true
-                list[i] = c.node
+            if every or item == nil or items[i] ~= item then
+                local c = cache[i]
+                if not c or c.item ~= item or c.key ~= nil then
+                    local old = c and c.node
+                    if c then dropped(old, self) end
+                    c = buildDelegate(self, item, i, nil)
+                    cache[i] = c
+                    if old then noteReplaced(self, old, c.node) end
+                end
+                if list[i] ~= c.node then
+                    if not changed then self.__stamp = (self.__stamp or 0) + 1 end
+                    changed = true
+                    list[i] = c.node
+                end
+                items[i] = c.item
             end
         end
         if #list > n then
             for j = n + 1, #list do dropped(list[j], self) end
             if not changed then self.__stamp = (self.__stamp or 0) + 1 end
         end
-        for i = n + 1, #list do list[i] = nil; cache[i] = nil end
+        for i = n + 1, #list do list[i] = nil; cache[i] = nil; items[i] = nil end
+        if every then self.__keyedEntries = false end
         if model == nil then self.__counted = n end
     end
     if fns ~= nil then self.__model, self.__revision, self.__n, self.__key = model, rev, n, rawKey end

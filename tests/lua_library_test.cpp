@@ -575,6 +575,94 @@ TEST_F(LuaLibraryTest, AKeyedRepeaterOverALuaTableAsksForKeysOnlyWhereItemsChang
     )lua");
 }
 
+// A Repeater over a plain Lua table walks the model on every call (an item replaced in place shows only in the item)
+// and compares each item with its mirror of the last call's, looking at an entry only where they differ. Every
+// delegate whose item stayed is kept; a replaced item, an added one, an item a delegate failed on and a nil among the
+// items get a delegate as before; after a call with a `key`, a call without one builds every delegate anew, and a
+// call with a `key` again builds none over the mirror a call without left.
+TEST_F(LuaLibraryTest, ARepeaterOverALuaTableKeepsTheDelegatesOfTheItemsThatStayed) {
+    run(R"lua(
+        local built, fail = 0, nil
+        local items = {}
+        for i = 1, 5 do items[i] = { id = i } end
+        local rep = ui.Repeater { model = function() return items end,
+                                  delegate = function(item)
+                                      if item ~= nil and item.id == fail then error("delegate failed") end
+                                      built = built + 1
+                                      return ui.Text { text = tostring(item and item.id) }
+                                  end }
+        local function children()
+            built = 0
+            local list, copy = rep.__children(rep), {}
+            for i = 1, #list do copy[i] = list[i] end
+            return copy
+        end
+        -- Which of `list` are the delegates `before` had at the same index: "x" for another one.
+        local function same(list, before)
+            local out = {}
+            for i = 1, math.max(#list, #before) do out[i] = list[i] == before[i] and "=" or "x" end
+            return table.concat(out)
+        end
+        local first = children()
+        assert(#first == 5 and built == 5, built)
+        for _ = 1, 3 do
+            assert(same(children(), first) == "=====")
+            assert(built == 0, built)
+        end
+
+        -- An item replaced in place, an item edited in place (the same table: the same delegate).
+        items[3] = { id = 30 }
+        items[4].id = 40
+        local list = children()
+        assert(same(list, first) == "==x==" and built == 1 and list[3].text == "30", same(list, first))
+        first = list
+
+        -- Shorter, then longer again: the delegates past the end go, the ones before it stay.
+        items[5] = nil
+        list = children()
+        assert(#list == 4 and built == 0 and same(list, first) == "====x", same(list, first))
+        items[5] = { id = 5 }
+        items[6] = { id = 6 }
+        list = children()
+        assert(#list == 6 and built == 2 and same(list, first) == "====xx", same(list, first))
+        first = list
+
+        -- A delegate that raises: the call fails, and the next one builds what is missing, once.
+        fail = 7
+        items[2] = { id = 7 }
+        assert(not pcall(children))
+        assert(not pcall(children))
+        fail = nil
+        list = children()
+        assert(built == 1 and same(list, first) == "=x====" and list[2].text == "7", same(list, first))
+        assert(same(children(), list) == "======" and built == 0)
+        first = list
+
+        -- With a `key`, then without again: the keyed entries are replaced, once.
+        rep.key = function(item) return item.id end
+        children()
+        rep.key = nil
+        list = children()
+        assert(built == 6 and same(list, first) == "xxxxxx", built .. " " .. same(list, first))
+        first = list
+        assert(same(children(), first) == "======" and built == 0, built)
+        items[1] = { id = 11 }
+        list = children()
+        assert(built == 1 and same(list, first) == "x=====", same(list, first))
+
+        -- And with a `key` after a call without: every entry is keyed anew (none is taken for the mirror's item).
+        local calls = 0
+        rep.key = function(item) calls = calls + 1; return item.id end
+        list = children()
+        assert(calls == 6 and built == 6, calls .. " " .. built)
+        calls = 0
+        assert(same(children(), list) == "======" and calls == 0 and built == 0)
+        items[6] = { id = 6 }
+        assert(same(children(), list) == "======" and calls == 1 and built == 0, calls)
+        assert(#reported == 0, tostring(reported[1]))
+    )lua");
+}
+
 // A Repeater that builds many delegates in one call pauses the collector from its 64th delegate on, and resumes it
 // when the call returns, also when a delegate raised. Fewer delegates don't pause it, nor does a nested Repeater's
 // call, and a collector the script stopped stays stopped.
