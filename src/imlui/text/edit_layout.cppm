@@ -3,26 +3,32 @@
 // log). No ImGui item and no drawing: the widget draws the lines visibleLines() names.
 //
 // Paragraphs and lines. The text is cut at its '\n's into paragraphs; a paragraph index (the byte offset of each one's
-// start) is rebuilt when the caller's revision number changes, a memchr walk over the text. A paragraph is one visual
-// line, or with a wrap width several: it wraps between words by ImGui's rules (ImFont::CalcWordWrapPosition), as
-// text::textLines() wraps it, the blanks a line wrapped at hanging past its end (they are on the line, not shown). A
-// word longer than the width is cut at a cluster boundary (text::clusterStart), at least one cluster a line.
+// start) is rebuilt when the caller's revision number changes, a memchr walk over the text (with a wrap width, only
+// over the part that changed, see below). A paragraph is one visual line, or with a wrap width several: it wraps
+// between words by ImGui's rules (ImFont::CalcWordWrapPosition), as text::textLines() wraps it, the blanks a line
+// wrapped at hanging past its end (they are on the line, not shown). A word longer than the width is cut at a cluster
+// boundary (text::clusterStart), at least one cluster a line.
 //
 // What it costs. Without wrapping, a paragraph is exactly one line, so the line count and the total height need no
 // paragraph measured; a paragraph is laid out (its lines and their widths) only when a query asks about it, and kept in
 // a cache of at most `cachedParagraphs` paragraphs (the least recently used dropped). With a wrap width, the line count
-// needs every paragraph's: they are all counted when the text, the font, the size or the width changes (a walk over the
-// whole text, as long as ImGui's measuring of it), and only the counts are kept, the lines of the cached paragraphs.
-// size()'s width is the widest line laid out since that change, so without wrapping it grows as lines come into view.
+// needs every paragraph's: they are all counted when the font, the size or the width changes (a walk over the whole
+// text, as long as ImGui's measuring of it), and only the counts are kept, the lines of the cached paragraphs. When
+// only the text changes (a keystroke, an input method's composition), only the paragraphs it changed are counted
+// again: the layout keeps a copy of the text it counted, and the bytes the old and the new text share at their start
+// and at their end hold paragraphs (with their line breaks) whose counts stay, those after the change moved by its
+// size. So typing in a megabyte of log compares and copies it (memcmp, memcpy) instead of wrapping all of it again.
+// size()'s width is the widest line laid out since the text or the measure changed, so without wrapping it grows as
+// lines come into view.
 //
 // Measuring. One place answers how a line measures (the private EditMeasure): the x of an offset on a line, the offset
 // closest to an x, the stretches a range is drawn in, and where a line wraps. A paragraph the shaper takes
-// (text::shapes(), the textshaping feature) is the shaper's: it wraps where text::wordWrapPosition() wraps it (as
-// text::textLines() does), and each of its visual lines is shaped alone, as the widget draws it (LineRange::shaping,
-// Shaping::Always), for its width, its carets (logical: the caret at an offset is at the leading edge of the cluster
-// starting there, see text::Shaper), what an x hits and its selection, which in bidi text can be several rectangles on
-// one line. A right-to-left line is still laid out from the left edge. Every other paragraph uses ImGui's metrics, one
-// glyph per character. Positions are only at cluster boundaries.
+// (text::shapes(), the textshaping feature) is the shaper's: it wraps at the shaper's text::wordWrapPosition() (as
+// text::textLines() wraps a text the shaper takes), and each of its visual lines is shaped alone, as the widget draws
+// it (LineRange::shaping, Shaping::Always), for its width, its carets (logical: the caret at an offset is at the
+// leading edge of the cluster starting there, see text::Shaper), what an x hits and its selection, which in bidi text
+// can be several rectangles on one line. A right-to-left line is still laid out from the left edge. Every other
+// paragraph uses ImGui's metrics, one glyph per character. Positions are only at cluster boundaries.
 //
 // Offsets are bytes of the text, which must be valid UTF-8 with '\n' line breaks and no '\r', under 4 GiB. Positions
 // are whole pixels down and fractions across, from the layout's top left: line n's top is n line advances down, its
@@ -166,6 +172,9 @@ private:
     /// The position on `line` closest to x.
     [[nodiscard]] Position onLine(std::size_t line, float x) const;
     [[nodiscard]] Position moveLines(Position at, float desiredX, std::ptrdiff_t lines) const;
+    /// With wrapping, the text changed from `old` (m_starts and m_lines are its) to m_text, the measure the same: the
+    /// paragraphs it changed counted again, the others' counts kept.
+    void recountEdited(std::string_view old);
 
     std::string_view m_text;
     std::uint64_t m_revision = 0;
@@ -173,6 +182,7 @@ private:
     Style m_style{};
     std::vector<std::uint32_t> m_starts{0}; ///< each paragraph's first byte
     std::vector<std::uint32_t> m_lines;     ///< with wrapping: each paragraph's first line, then the line count
+    std::string m_counted;                  ///< with wrapping: a copy of the text m_lines counts, to find what changed
     mutable std::unordered_map<std::uint32_t, Paragraph> m_cache;
     mutable std::uint64_t m_tick = 0;
     mutable float m_widest = 0.0f;
@@ -258,8 +268,10 @@ public:
     [[nodiscard]] std::uint32_t wrapEnd(std::uint32_t begin, float wrapWidth) const {
         const auto size = static_cast<std::uint32_t>(m_paragraph.size());
         const char* p = m_paragraph.data();
-        // A shaped paragraph wraps as text::textLines() wraps it: the shaper's position when it takes the rest.
-        const char* at = m_shaped ? wordWrapPosition(m_style.font, m_style.size, m_paragraph.substr(begin), wrapWidth)
+        // A shaped paragraph wraps as text::textLines() wraps a text the shaper takes: every line at the shaper's
+        // position (decided once for the paragraph, not by scanning its rest at every line); the others at ImGui's.
+        const char* at = m_shaped ? wordWrapPosition(m_style.font, m_style.size, m_paragraph.substr(begin), wrapWidth,
+                                                     Shaping::Always)
                                   : m_style.font->CalcWordWrapPosition(m_style.size, p + begin, p + size, wrapWidth);
         const auto end = static_cast<std::uint32_t>(at - p);
         if (end >= size) return size;
@@ -356,6 +368,32 @@ bool editMeasureChanged(const EditLayout::Style& a, const EditLayout::Style& b) 
     return a.font != b.font || a.size != b.size || a.wrapWidth != b.wrapWidth || a.bullet != b.bullet;
 }
 
+/// Compared a block at a time (memcmp), then a byte at a time where the block differs.
+constexpr std::size_t editCompareBlock = 256;
+
+/// How many bytes `a` and `b` share at their start.
+std::size_t editCommonStart(std::string_view a, std::string_view b) {
+    const std::size_t n = std::min(a.size(), b.size());
+    std::size_t at = 0;
+    while (at + editCompareBlock <= n && std::memcmp(a.data() + at, b.data() + at, editCompareBlock) == 0)
+        at += editCompareBlock;
+    while (at < n && a[at] == b[at])
+        ++at;
+    return at;
+}
+
+/// How many bytes `a` and `b` share at their end, at most `most` (at most the shorter's size).
+std::size_t editCommonEnd(std::string_view a, std::string_view b, std::size_t most) {
+    std::size_t at = 0;
+    while (at + editCompareBlock <= most &&
+           std::memcmp(a.data() + (a.size() - at - editCompareBlock), b.data() + (b.size() - at - editCompareBlock),
+                       editCompareBlock) == 0)
+        at += editCompareBlock;
+    while (at < most && a[a.size() - 1 - at] == b[b.size() - 1 - at])
+        ++at;
+    return at;
+}
+
 } // namespace
 
 void EditLayout::invalidate() { m_built = false; }
@@ -363,29 +401,86 @@ void EditLayout::invalidate() { m_built = false; }
 void EditLayout::update(std::string_view text, std::uint64_t revision, const Style& style) {
     const bool textChanged = !m_built || revision != m_revision;
     const bool measureChanged = editMeasureChanged(style, m_style);
+    // Only the text changed since the last update laid it out: what it didn't change keeps its line counts.
+    const bool edited = m_built && textChanged && !measureChanged;
     m_text = text;
     m_style = style;
     m_revision = revision;
     m_built = true;
+    if (!textChanged && !measureChanged) return;
+    m_cache.clear();
+    m_widest = 0.0f;
+    if (edited && wraps()) {
+        // The last update wrapped too (the same measure), so m_counted, m_starts and m_lines are the old text's.
+        recountEdited(m_counted);
+        m_counted.assign(text);
+        return;
+    }
     if (textChanged) {
         m_starts.clear();
         m_starts.push_back(0);
         for (std::size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1))
             m_starts.push_back(static_cast<std::uint32_t>(at + 1));
     }
-    if (!textChanged && !measureChanged) return;
-    m_cache.clear();
-    m_widest = 0.0f;
     m_lines.clear();
-    if (wraps()) {
-        m_lines.reserve(m_starts.size() + 1);
-        std::uint32_t count = 0;
-        for (std::size_t p = 0; p < m_starts.size(); ++p) {
-            m_lines.push_back(count);
-            count += static_cast<std::uint32_t>(layOut(p, nullptr));
-        }
-        m_lines.push_back(count);
+    if (!wraps()) {
+        m_counted = std::string{}; // its memory too: only wrapping needs it
+        return;
     }
+    m_lines.reserve(m_starts.size() + 1);
+    std::uint32_t count = 0;
+    for (std::size_t p = 0; p < m_starts.size(); ++p) {
+        m_lines.push_back(count);
+        count += static_cast<std::uint32_t>(layOut(p, nullptr));
+    }
+    m_lines.push_back(count);
+    m_counted.assign(text);
+}
+
+void EditLayout::recountEdited(std::string_view old) {
+    const std::string_view now = m_text;
+    const std::size_t start = editCommonStart(old, now);
+    const std::size_t end = editCommonEnd(old, now, std::min(old.size(), now.size()) - start);
+    // The change: old [start, oldTail) became now [start, newTail).
+    const std::size_t oldTail = old.size() - end, newTail = now.size() - end;
+    // The paragraphs before it, [0, first): each with its line break in the shared start (paragraph i + 1 starts at
+    // or before `start`). Paragraph `first` starts there too, the first changed.
+    const auto first = static_cast<std::size_t>(std::ranges::upper_bound(m_starts, static_cast<std::uint32_t>(start)) -
+                                                m_starts.begin()) -
+                       1;
+    // The paragraphs after it, [after, old count): the line break before each, its bytes and its end in the shared end.
+    const auto after =
+        std::max(first + 1, static_cast<std::size_t>(std::lower_bound(m_starts.begin() + 1, m_starts.end(),
+                                                                      static_cast<std::uint32_t>(oldTail + 1)) -
+                                                     m_starts.begin()));
+    const auto moved = [&](std::uint32_t oldStart) {
+        return static_cast<std::uint32_t>(newTail + (oldStart - oldTail));
+    };
+    const std::size_t oldCount = m_starts.size();
+    std::vector<std::uint32_t> starts(m_starts.begin(), m_starts.begin() + static_cast<std::ptrdiff_t>(first + 1));
+    // The changed paragraphs' line breaks: up to the one before the first paragraph after the change (else the end).
+    const std::size_t limit = after < oldCount ? moved(m_starts[after]) - 1 : now.size();
+    for (std::size_t at = now.find('\n', starts.back()); at != std::string_view::npos && at < limit;
+         at = now.find('\n', at + 1))
+        starts.push_back(static_cast<std::uint32_t>(at + 1));
+    const std::size_t changedEnd = starts.size();
+    for (std::size_t p = after; p < oldCount; ++p)
+        starts.push_back(moved(m_starts[p]));
+    m_starts = std::move(starts);
+
+    const std::vector<std::uint32_t> oldLines = std::move(m_lines);
+    m_lines.assign(oldLines.begin(), oldLines.begin() + static_cast<std::ptrdiff_t>(first));
+    m_lines.reserve(m_starts.size() + 1);
+    std::uint32_t count = oldLines[first];
+    for (std::size_t p = first; p < changedEnd; ++p) {
+        m_lines.push_back(count);
+        count += static_cast<std::uint32_t>(layOut(p, nullptr));
+    }
+    for (std::size_t p = after; p < oldCount; ++p) {
+        m_lines.push_back(count);
+        count += oldLines[p + 1] - oldLines[p];
+    }
+    m_lines.push_back(count);
 }
 
 bool EditLayout::wraps() const { return m_style.wrapWidth > 0.0f && m_style.bullet == 0; }

@@ -62,8 +62,10 @@ struct Shaper {
 };
 
 /// Who measures and draws a string: the shaper when it takes the string (Auto), or the shaper whenever there is one
-/// (Always: a line of a text it takes, which must be drawn as the text was measured and wrapped, its plain lines too).
-enum class Shaping { Auto, Always };
+/// (Always: a line of a text it takes, which must be drawn as the text was measured and wrapped, its plain lines too),
+/// or ImGui whatever the string (Never: a piece of a text the caller already found the shaper doesn't take, so the
+/// piece isn't scanned again; a walk over a long text's lines would scan its rest at every line).
+enum class Shaping { Auto, Always, Never };
 
 /// Sets the shaper (the textshaping feature, once its program registers its types; the same one again is harmless).
 /// Null: none, ImGui draws all text.
@@ -79,8 +81,10 @@ void setShaper(const Shaper* shaper);
 /// ImGui::CalcTextSize(s, false, wrapWidth) in the current font and size: textExtent() with its width rounded up as
 /// ImGui rounds it.
 [[nodiscard]] ImVec2 calcTextSize(std::string_view s, float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
-/// ImFont::CalcWordWrapPosition(size, s, wrapWidth), or the shaper's.
-[[nodiscard]] const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth);
+/// ImFont::CalcWordWrapPosition(size, s, wrapWidth), or the shaper's. A walk over a text's lines, which asks with the
+/// rest of the text at each, decides once for the whole text (shapes()) and passes Always or Never.
+[[nodiscard]] const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth,
+                                           Shaping how = Shaping::Auto);
 /// ImDrawList::AddText(font, size, pos, color, s, wrapWidth), or the shaper's drawing of `s`.
 void addText(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view s,
              float wrapWidth = 0.0f, Shaping how = Shaping::Auto);
@@ -117,8 +121,9 @@ namespace {
 
 constinit std::atomic<const Shaper*> shaperSet{nullptr};
 
-/// The shaper when it takes `s` in `font` (with Always: when there is one), else null.
+/// The shaper when it takes `s` in `font` (with Always: when there is one; with Never: none), else null.
 const Shaper* shaperFor(ImFont* font, std::string_view s, Shaping how = Shaping::Auto) {
+    if (how == Shaping::Never) return nullptr;
     const Shaper* sh = shaperSet.load(std::memory_order_relaxed);
     return sh && font && !s.empty() && (how == Shaping::Always || (sh->takes && sh->takes(font, s))) ? sh : nullptr;
 }
@@ -173,8 +178,8 @@ ImVec2 calcTextSize(std::string_view s, float wrapWidth, Shaping how) {
     return size;
 }
 
-const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth) {
-    if (const Shaper* sh = shaperFor(font, s)) return sh->wrapPosition(font, size, s, wrapWidth);
+const char* wordWrapPosition(ImFont* font, float size, std::string_view s, float wrapWidth, Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how)) return sh->wrapPosition(font, size, s, wrapWidth);
     return font->CalcWordWrapPosition(size, s.data(), s.data() + s.size(), wrapWidth);
 }
 

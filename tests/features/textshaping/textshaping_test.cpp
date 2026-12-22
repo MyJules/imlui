@@ -351,6 +351,82 @@ TEST_F(TextShapingTest, AWrappedParagraphIsShapedOnceForItsLines) {
     }
 }
 
+// text::textLines() decides once for the whole text who wraps it, instead of asking at every line with the rest of the
+// text (which scanned the rest each time): a long text the shaper doesn't take wraps exactly as ImGui's walk wraps it,
+// no layout made; in a text the shaper takes, every line is the shaper's, its plain paragraphs' too, as the text is
+// measured and drawn.
+TEST_F(TextShapingTest, TextLinesWrapsAWholeTextOneWay) {
+    ImFont* face = font(TextStyle::BodyMedium);
+    const float size = fontPixels(TextStyle::BodyMedium);
+    constexpr float wrapWidth = 180.0f;
+    std::string plain;
+    for (int i = 0; i < 400; ++i)
+        plain +=
+            std::format("Word {} \u041F\u0440\u0438\u0432\u0435\u0442 and more words{}", i, i % 9 == 0 ? "\n" : " ");
+    plain += "end";
+    ASSERT_FALSE(text::shapes(face, plain));
+    // ImGui's walk (ImFontCalcTextSizeEx), as textLines() made it with ImGui's wrap position.
+    std::vector<std::string_view> imgui;
+    {
+        const char* p = plain.data();
+        const char* end = p + plain.size();
+        const char* start = p;
+        const char* eol = nullptr;
+        while (p < end) {
+            if (!eol) eol = face->CalcWordWrapPosition(size, p, end, wrapWidth);
+            if (p >= eol) {
+                imgui.emplace_back(start, static_cast<std::size_t>(p - start));
+                while (p < end && (*p == ' ' || *p == '\t'))
+                    ++p;
+                if (p < end && *p == '\n') ++p;
+                start = p;
+                eol = nullptr;
+                continue;
+            }
+            const char c = *p++;
+            while (p < end && (static_cast<unsigned char>(*p) & 0xC0) == 0x80)
+                ++p;
+            if (c == '\n') {
+                imgui.emplace_back(start, static_cast<std::size_t>(p - 1 - start));
+                start = p;
+            }
+        }
+        imgui.emplace_back(start, static_cast<std::size_t>(p - start)); // "end"
+    }
+    ASSERT_GT(imgui.size(), 400u);
+
+    std::string mixed = "cafe\u0301 first\n";
+    for (int i = 0; i < 20; ++i)
+        mixed += std::format("AVAVAV plain words to wrap {}{}", i, i % 5 == 4 ? "\n" : " ");
+    mixed += "end";
+    ASSERT_TRUE(text::shapes(face, mixed));
+    ASSERT_FALSE(text::shapes(face, std::string_view{mixed}.substr(mixed.find('\n'))));
+
+    std::vector<std::string_view> plainLines, mixedLines;
+    std::size_t plainShapes = 0;
+    m_draw = [&] {
+        ImGui::PushFont(face, size);
+        const std::size_t before = textshaping::shapeCount();
+        plainLines = text::textLines(plain, wrapWidth);
+        plainShapes = textshaping::shapeCount() - before;
+        mixedLines = text::textLines(mixed, wrapWidth);
+        ImGui::PopFont();
+    };
+    m_h.renderFrame("root");
+    m_draw = nullptr;
+    EXPECT_EQ(plainLines, imgui);
+    EXPECT_EQ(plainShapes, 0u);
+    const std::optional<textshaping::ShapedText> whole = textshaping::shapeText(face, mixed, wrapWidth / size);
+    ASSERT_TRUE(whole.has_value());
+    ASSERT_EQ(mixedLines.size(), whole->lines.size());
+    for (std::size_t i = 0; i < mixedLines.size(); ++i) {
+        EXPECT_EQ(static_cast<std::size_t>(mixedLines[i].data() - mixed.data()), whole->lines[i].begin) << i;
+        EXPECT_EQ(static_cast<std::size_t>(mixedLines[i].data() - mixed.data()) + mixedLines[i].size(),
+                  whole->lines[i].end)
+            << i;
+    }
+}
+
 // Regional indicators pair into flags from the start of their run however long it is, and what extends a cluster (a
 // variation selector) between two doesn't end the run: cutting (clusterStartIn) and the layout's lines agree.
 TEST_F(TextShapingTest, FlagsPairAlikeInARunOfAnyLength) {
@@ -655,12 +731,13 @@ TEST_F(TextShapingTest, ADevanagariClusterIsOneCaretStop) {
     EXPECT_FLOAT_EQ(first[0].max, caretAt(face, s, 6));
 }
 
-// A line's queries shape it once, with its clusters, and its drawing uses that layout too.
+// A line's queries shape it once, with its clusters, and its drawing uses that layout too: a line measured first (an
+// editor's new line after a keystroke: its width, then its caret) is made with its clusters, not shaped again for them.
 TEST_F(TextShapingTest, AnEditedLineIsShapedOnce) {
     ImFont* face = regularFace();
     constexpr std::string_view s = "edited cafe\u0301 line";
-    (void)text::textExtent(face, caretSize, s); // drawn before it was edited: a layout without clusters
     const std::size_t start = textshaping::shapeCount();
+    (void)text::textExtent(face, caretSize, s, 0.0f, text::Shaping::Always); // its width, measured first
     for (int frame = 0; frame < 3; ++frame) {
         (void)caretAt(face, s, 7);
         (void)hitAt(face, s, 30.0f);
@@ -668,4 +745,31 @@ TEST_F(TextShapingTest, AnEditedLineIsShapedOnce) {
         (void)text::textExtent(face, caretSize, s, 0.0f, text::Shaping::Always);
     }
     EXPECT_EQ(textshaping::shapeCount(), start + 1);
+    // Its caret first, then its width and drawing: once too.
+    constexpr std::string_view other = "another edited cafe\u0301 line";
+    (void)caretAt(face, other, 3);
+    (void)text::textExtent(face, caretSize, other, 0.0f, text::Shaping::Always);
+    EXPECT_EQ(textshaping::shapeCount(), start + 2);
+}
+
+// The layouts' cache is bounded (shapedCacheLimit layouts, shapedCacheBytes) and, when full, drops only what wasn't
+// used lately, never every layout at once: a text drawn all the while keeps its layout however many come and go.
+TEST_F(TextShapingTest, AFullCacheKeepsWhatIsUsed) {
+    ImFont* face = regularFace();
+    constexpr std::string_view kept = "kept cafe\u0301 drawn all the while";
+    (void)text::textExtent(face, 20.0f, kept);
+    const std::size_t start = textshaping::shapeCount();
+    const std::size_t others = 3 * textshaping::shapedCacheLimit;
+    std::size_t most = 0;
+    for (std::size_t i = 0; i < others; ++i) {
+        (void)text::textExtent(face, 20.0f, std::format("cafe\u0301 number {}", i));
+        if (i % 64 == 0) (void)text::textExtent(face, 20.0f, kept);
+        most = std::max(most, textshaping::shapedCacheSize());
+    }
+    EXPECT_EQ(textshaping::shapeCount(), start + others); // the kept text never again
+    EXPECT_LE(most, textshaping::shapedCacheLimit);
+    EXPECT_GT(textshaping::shapedCacheSize(), textshaping::shapedCacheLimit / 4); // not emptied
+    // The text measured last is still there.
+    (void)text::textExtent(face, 20.0f, std::format("cafe\u0301 number {}", others - 1));
+    EXPECT_EQ(textshaping::shapeCount(), start + others);
 }

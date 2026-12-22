@@ -194,6 +194,79 @@ TEST_F(FieldLabelFitTest, FitLabelCutsTheLabelAndKeepsTheAsterisk) {
     });
 }
 
+// fitText() cuts where the longest prefix that ends between clusters and fits before the ellipsis ends (each prefix
+// measured whole, as it once searched for the cut), trailing spaces dropped: for scripts, combining marks, emoji, line
+// breaks and broken UTF-8, at every width from none to more than the text's, at the ellipsis' own width and where a
+// prefix fits exactly. drawTextFit() draws that cut and returns its width.
+TEST_F(FieldLabelFitTest, FitTextCutsWhereTheLongestFittingPrefixEnds) {
+    const std::vector<std::string> texts = {
+        "",
+        "A",
+        "Settings",
+        longLabel.data(),
+        "Words  with   several    spaces    between them",
+        "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u043A\u043D\u0430 \u0438 "
+        "\u043F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F",                             // Cyrillic
+        "\u8A2D\u5B9A\u3068\u30A2\u30D7\u30EA\u306E\u8868\u793A\u8A00\u8A9E\u3068\u5730\u57DF",     // CJK
+        "cafe\u0301 nai\u0308ve re\u0301sume\u0301 cafe\u0301",                                     // combining marks
+        "Thumbs \U0001F44D\U0001F3FD and a family \U0001F468\u200D\U0001F469\u200D\U0001F467 here", // emoji
+        "Two lines\nthe second one longer than the first",                                          // a line break
+        std::string{"ab\xE2\x80"} + "cdef ghij klmn opqr stuv",                                     // broken UTF-8
+        "Replacement \xEF\xBF\xBD character in the middle of it",                                   // U+FFFD
+    };
+    // With the program's shaper (when it has one: clusters are its, and the texts it takes are cut as before, so they
+    // are left out) and with none (every text cut by ImGui's advances, between code points).
+    const text::Shaper* const programs = text::shaper();
+    frame([&] {
+        for (const text::Shaper* const shaper : {programs, static_cast<const text::Shaper*>(nullptr)})
+            for (const TextStyle style : {TextStyle::BodyLarge, TextStyle::BodySmall}) {
+                text::setShaper(shaper);
+                ImFont* fnt = font(style);
+                const float size = fontPixels(style);
+                const auto width = [&](std::string_view s) { return text::textExtent(fnt, size, s).x; };
+                const std::string dots = draw::ellipsis(fnt, size);
+                const float dotsWidth = width(dots);
+                const auto reference = [&](std::string_view s, float maxWidth) -> std::string {
+                    if (width(s) <= maxWidth) return std::string{s};
+                    if (!(maxWidth > 0.0f)) return {};
+                    const float room = maxWidth - dotsWidth;
+                    if (room < 0.0f) return {};
+                    std::size_t end = 0;
+                    for (std::size_t i = 1; i < s.size(); ++i)
+                        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && text::clusterStart(s, i) == i &&
+                            width(s.substr(0, i)) <= room)
+                            end = i;
+                    std::string_view head = s.substr(0, end);
+                    while (!head.empty() && head.back() == ' ')
+                        head.remove_suffix(1);
+                    return std::string{head} + dots;
+                };
+                for (const std::string& s : texts) {
+                    if (text::shapes(fnt, s)) continue;
+                    const float full = width(s);
+                    // None, less than none, about the ellipsis' own, the text's exactly and just short of it.
+                    std::vector<float> widths = {0.0f, -1.0f, dotsWidth - 0.01f, dotsWidth, dotsWidth + 0.01f};
+                    widths.push_back(full);
+                    widths.push_back(full - 0.01f);
+                    for (int px = 0; static_cast<float>(px) < full + 2.0f; ++px)
+                        widths.push_back(static_cast<float>(px) + 0.5f);
+                    for (std::size_t i = 1; i < s.size(); ++i) // a prefix and the ellipsis fit exactly
+                        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80)
+                            widths.push_back(width(s.substr(0, i)) + dotsWidth);
+                    for (const float w : widths) {
+                        const std::string expected = reference(s, w);
+                        EXPECT_EQ(draw::fitText(fnt, size, s, w), expected) << s << " in " << w;
+                        EXPECT_EQ(draw::fitText(style, s, w), expected) << s << " in " << w;
+                        // Out of view: nothing drawn, so the draw list doesn't fill up.
+                        const float drawn = draw::drawTextFit(ImGui::GetWindowDrawList(), style, {far, far}, w, {}, s);
+                        EXPECT_EQ(drawn, expected.empty() ? 0.0f : width(expected)) << s << " in " << w;
+                    }
+                }
+            }
+    });
+    text::setShaper(programs);
+}
+
 // The label ends where the text does (before the trailing icon's room), at rest (bodyLarge, after the leading icon's
 // room) and floating (bodySmall; outlined: over the border, from the field's padding), in both variants, required or
 // not: a long one is cut there, as much of it as fits shown; a short one is drawn whole.
@@ -434,5 +507,45 @@ TEST_F(FieldLabelElementsTest, ALongRequiredLabelKeepsItsAsterisk) {
                     EXPECT_EQ(star.col, fs->look().colors.paletteRedForeground3.u32()) << where;
                 }
             }
+    }
+}
+
+// A required label set at run time, under each design: one that fits is drawn whole with its asterisk right after it
+// (Material's and Fluent's drawn from the label itself, not a copy, measured once); a long one is cut with the asterisk
+// after the cut; short again, it is drawn as it was at first.
+TEST_F(FieldLabelElementsTest, ARequiredLabelSetAtRunTimeIsDrawnWholeOrCut) {
+    for (const std::string_view design : {"material", "fluent"}) {
+        run(std::format(R"(theme {{ design = "{}" }})", design));
+        ASSERT_TRUE(applyPendingTheme());
+        const std::string end = draw::ellipsis(design == "fluent" ? fluent::bodyStyle : TextStyle::BodyLarge);
+        const ImWchar ellipsisChar = end == "..." ? ImWchar{'.'} : ImWchar{0x2026};
+        const auto shown = [&] {
+            m_h.renderFrames("root", 30); // the label settled
+            return m_h.instance<LabelExtent>("root")->m_drawn;
+        };
+        // An id of the design's own: the first design's field keeps its id until it is collected.
+        run(std::format(R"(root = LabelExtent {{ TextField {{ id = "{}", width = 200, label = "Name", required = true }} }})",
+                        design));
+        const Drawn first = shown();
+        const auto wholeWithStar = [&](const Drawn& d) {
+            const std::vector<Glyph> stars = glyphsOf(d, '*'), es = glyphsOf(d, 'e');
+            EXPECT_EQ(stars.size(), 1u) << design;
+            EXPECT_EQ(es.size(), 1u) << design;
+            EXPECT_TRUE(glyphsOf(d, ellipsisChar).empty()) << design;
+            if (stars.size() == 1 && es.size() == 1) {
+                EXPECT_GE(stars[0].left, es[0].right - fringe) << design; // right after the label
+                EXPECT_LE(stars[0].left, es[0].right + dp(8)) << design;
+            }
+        };
+        wholeWithStar(first);
+        run(std::format(R"(ids.{}.label = "{}")", design, longLabel));
+        const Drawn cut = shown();
+        EXPECT_EQ(glyphsOf(cut, '*').size(), 1u) << design;
+        EXPECT_FALSE(glyphsOf(cut, ellipsisChar).empty()) << design;
+        run(std::format(R"(ids.{}.label = "Name")", design));
+        const Drawn again = shown();
+        wholeWithStar(again);
+        EXPECT_EQ(again.glyphs, first.glyphs) << design;
+        EXPECT_FLOAT_EQ(again.textRight, first.textRight) << design;
     }
 }

@@ -1,12 +1,18 @@
 // The textshaping feature's Shaper (imlui.text.shaping): what the core measures, wraps and draws text with that ImGui
 // would draw wrong. Text is drawn again every frame, so each layout (imlui.features.textshaping.layout) is cached by
 // its face, its text and its wrap width over its size (positions are at a font size of 1, so one layout serves every
-// size): a frame hashes the text, finds the layout and walks its glyphs. The cache is bounded: when it reaches
-// shapedCacheLimit layouts it starts over, and it is emptied when a glyph font goes (its code points with it).
+// size): a frame hashes the text, finds the layout and walks its glyphs. The cache is bounded by layouts
+// (shapedCacheLimit) and by bytes (shapedCacheBytes) in two generations: new layouts go into the current one, and a
+// layout found in the previous one moves to the current one; when the current one is full, the previous one (what
+// wasn't used since) is dropped and the current one becomes it. So a full cache drops only what went unused, never
+// every layout at once (which would shape every text on screen again in one frame). A layout too large for a generation
+// is kept alone, the last such one. Everything is emptied when a glyph font goes (its code points with it). No pointer
+// to a layout leaves this module or is held across a call that may add one.
 //
 // An editor's queries (the caret's x, the offset at an x, the selection's stretches: text::Shaper's) are about one
-// line, drawn alone: they use the same cache, the line's layout made with its clusters (where each is drawn), so a line
-// the editor measures and draws every frame is shaped once.
+// line, drawn alone: they use the same cache, the line's layout made with its clusters (where each is drawn). A line
+// unwrapped is always made with them, so an edited line measured (its width) and then asked for its caret is shaped
+// once, and a line the editor measures and draws every frame too.
 export module imlui.features.textshaping.shaper;
 
 import std;
@@ -19,8 +25,11 @@ import imlui.text.shaping;
 
 export namespace imlui::textshaping {
 
-/// The layouts kept at most before the cache starts over.
+/// The layouts kept at most (both generations, and the large one).
 inline constexpr std::size_t shapedCacheLimit = 2048;
+/// The bytes the layouts in the generations take at most (their texts, glyphs and caret pieces): a generation holds
+/// half of it. A layout over a quarter of a generation's is the large one, kept alone.
+inline constexpr std::size_t shapedCacheBytes = std::size_t{32} << 20;
 
 /// The feature's shaper, which its registerTypes gives the core.
 [[nodiscard]] const text::Shaper& shaper();
@@ -79,8 +88,88 @@ struct ShapedKeyEqual {
     bool operator()(const ShapedKey& a, const ShapedKey& b) const { return same(a.view(), b.view()); }
 };
 
-std::unordered_map<ShapedKey, ShapedText, ShapedKeyHash, ShapedKeyEqual> shapedCache;
+/// A cached layout and the bytes it takes (shapedBytes()).
+struct ShapedEntry {
+    ShapedText text;
+    std::size_t bytes = 0;
+};
+using ShapedMap = std::unordered_map<ShapedKey, ShapedEntry, ShapedKeyHash, ShapedKeyEqual>;
+/// A generation of the cache: the layouts made or used since it began, and their bytes.
+struct ShapedGeneration {
+    ShapedMap map;
+    std::size_t bytes = 0;
+};
+
+/// A generation's share of the bounds. The large layout is one more entry: together at most shapedCacheLimit.
+constexpr std::size_t shapedGenerationEntries = (shapedCacheLimit - 1) / 2;
+constexpr std::size_t shapedGenerationBytes = shapedCacheBytes / 2;
+/// A layout over this is kept alone (shapedLarge), not in a generation it would mostly fill.
+constexpr std::size_t shapedLargeBytes = shapedGenerationBytes / 4;
+
+ShapedGeneration shapedCurrent, shapedPrevious;
+/// The last layout over shapedLargeBytes: a long shaped text drawn every frame keeps its layout.
+std::optional<std::pair<ShapedKey, ShapedEntry>> shapedLarge;
 std::size_t shapes = 0;
+
+/// What a layout of `text` takes: its key's text, its lines, their glyphs and caret pieces, and the entry itself.
+std::size_t shapedBytes(std::string_view text, const ShapedText& t) {
+    std::size_t n = sizeof(ShapedKey) + sizeof(ShapedEntry) + text.size() + t.lines.capacity() * sizeof(ShapedLine);
+    for (const ShapedLine& l : t.lines)
+        n += l.glyphs.capacity() * sizeof(ShapedGlyph) + l.clusters.capacity() * sizeof(ShapedCluster);
+    return n;
+}
+
+/// Whether the current generation has no room for a layout of `bytes` more.
+bool shapedFull(std::size_t bytes) {
+    return shapedCurrent.map.size() >= shapedGenerationEntries || shapedCurrent.bytes + bytes > shapedGenerationBytes;
+}
+
+/// Drops the previous generation (what wasn't used since the current one began); the current one becomes it.
+void rotateShaped() {
+    shapedPrevious = std::move(shapedCurrent);
+    shapedCurrent = {};
+}
+
+/// The cached layout of `key` (in the current generation, moved there from the previous one, or the large one), or
+/// null. Valid until the next layout is added.
+ShapedEntry* findShaped(const ShapedKeyView& key) {
+    if (shapedLarge && ShapedKeyEqual::same(shapedLarge->first.view(), key)) return &shapedLarge->second;
+    if (const auto it = shapedCurrent.map.find(key); it != shapedCurrent.map.end()) return &it->second;
+    const auto old = shapedPrevious.map.find(key);
+    if (old == shapedPrevious.map.end()) return nullptr;
+    ShapedMap::node_type node = shapedPrevious.map.extract(old);
+    const std::size_t bytes = node.mapped().bytes;
+    shapedPrevious.bytes -= bytes;
+    if (shapedFull(bytes)) rotateShaped(); // the node is out of the previous generation this drops
+    shapedCurrent.bytes += bytes;
+    return &shapedCurrent.map.insert(std::move(node)).position->second;
+}
+
+/// Keeps `t`, the new layout of `key` (not cached yet), and returns it. Valid until the next layout is added.
+ShapedEntry* keepShaped(const ShapedKeyView& key, ShapedText t) {
+    const std::size_t bytes = shapedBytes(key.text, t);
+    ShapedKey owned{key.face, key.faceId, key.wrap, std::string{key.text}};
+    if (bytes > shapedLargeBytes) {
+        shapedLarge.emplace(std::move(owned), ShapedEntry{std::move(t), bytes});
+        return &shapedLarge->second;
+    }
+    if (shapedFull(bytes)) rotateShaped();
+    shapedCurrent.bytes += bytes;
+    return &shapedCurrent.map.emplace(std::move(owned), ShapedEntry{std::move(t), bytes}).first->second;
+}
+
+/// Puts `t` in place of the layout `e` (findShaped()'s, of `text`) holds.
+void replaceShaped(ShapedEntry& e, std::string_view text, ShapedText t) {
+    const std::size_t bytes = shapedBytes(text, t);
+    if (!shapedLarge || &e != &shapedLarge->second) shapedCurrent.bytes = shapedCurrent.bytes - e.bytes + bytes;
+    e = ShapedEntry{std::move(t), bytes};
+}
+
+std::size_t shapedEntriesKept() { return shapedCurrent.map.size() + shapedPrevious.map.size() + (shapedLarge ? 1 : 0); }
+
+std::size_t shapedBytesKept() {
+    return shapedCurrent.bytes + shapedPrevious.bytes + (shapedLarge ? shapedLarge->second.bytes : 0);
+}
 
 /// The paragraph shapedWrapPosition() last shaped, and its lines' bytes. A walk over a wrapped text's lines
 /// (text::textLines(), the snackbar's) asks for each line's end with the rest of the paragraph from that line on:
@@ -99,17 +188,17 @@ WrapWalk wrapWalk;
 float wrapOverSize(float size, float wrapWidth) { return wrapWidth > 0.0f && size > 0.0f ? wrapWidth / size : 0.0f; }
 
 /// The layout of `s` in `face` wrapped `wrapWidth` pixels wide at `size` (0: at line breaks), cached; null when the
-/// face can't be shaped.
+/// face can't be shaped. One line unwrapped is made with its clusters: it may be an editor's line, whose width is
+/// measured before its caret is asked for (shapedLineWithClusters() then finds it).
 const ShapedText* shaped(ImFont* face, float size, std::string_view s, float wrapWidth) {
     const float wrap = wrapOverSize(size, wrapWidth);
     const ShapedKeyView key{face, face->FontId, wrap, s};
-    if (const auto it = shapedCache.find(key); it != shapedCache.end()) return &it->second;
-    std::optional<ShapedText> t = shapeText(face, s, wrap);
+    if (const ShapedEntry* e = findShaped(key)) return &e->text;
+    const bool line = wrap == 0.0f && s.find('\n') == std::string_view::npos;
+    std::optional<ShapedText> t = shapeText(face, s, wrap, line);
     if (!t) return nullptr;
     ++shapes;
-    if (shapedCache.size() >= shapedCacheLimit) shapedCache.clear();
-    const auto [it, added] = shapedCache.emplace(ShapedKey{face, face->FontId, wrap, std::string{s}}, std::move(*t));
-    return &it->second;
+    return &keepShaped(key, std::move(*t))->text;
 }
 
 bool shaperTakes(ImFont* font, std::string_view s) { return textNeedsShaping(s) && canShape(font); }
@@ -190,24 +279,21 @@ void drawShaped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 colo
 
 std::size_t shapedClusterStart(std::string_view s, std::size_t at) { return clusterStartIn(s, at); }
 
-/// Line `s` (no wrap) shaped with its clusters, for an editor's queries, from the cache: a layout of `s` there without
-/// them (drawn before it was edited) is shaped again with them and takes its place, so drawing and the queries share
-/// one layout. Null when the face can't be shaped.
+/// Line `s` (no wrap) shaped with its clusters, for an editor's queries, from the cache (shaped() makes a line's
+/// layout with them): a layout of `s` there without them (a text with a '\n') is shaped again with them and takes its
+/// place, so drawing and the queries share one layout. Null when the face can't be shaped.
 const ShapedLine* shapedLineWithClusters(ImFont* face, std::string_view s) {
     const ShapedKeyView key{face, face->FontId, 0.0f, s};
-    const auto it = shapedCache.find(key);
-    if (it != shapedCache.end() && it->second.withClusters) return &it->second.lines.front();
+    ShapedEntry* e = findShaped(key);
+    if (e && e->text.withClusters) return &e->text.lines.front();
     std::optional<ShapedText> t = shapeText(face, s, 0.0f, true);
     if (!t) return nullptr;
     ++shapes;
-    if (it != shapedCache.end()) {
-        it->second = std::move(*t);
-        return &it->second.lines.front();
-    }
-    if (shapedCache.size() >= shapedCacheLimit) shapedCache.clear();
-    const auto [added, inserted] =
-        shapedCache.emplace(ShapedKey{face, face->FontId, 0.0f, std::string{s}}, std::move(*t));
-    return &added->second.lines.front();
+    if (e)
+        replaceShaped(*e, s, std::move(*t));
+    else
+        e = keepShaped(key, std::move(*t));
+    return &e->text.lines.front();
 }
 
 /// The x of the caret at byte `offset` of `line` (bytes [0, size)), at a font size of 1: the leading edge of the
@@ -297,11 +383,16 @@ constexpr text::Shaper featureShaper{
     .selectionSpans = &shapedSelectionSpans,
 };
 
-// The cache registry (imlui.diag.cache_registry): the layouts (bounded by shapedCacheLimit) and the glyph fonts (one
-// per text face, gone with it).
+// The cache registry (imlui.diag.cache_registry): the layouts (bounded by shapedCacheLimit, and by shapedCacheBytes but
+// for the large one; trimmed to the current generation, what was used lately) and the glyph fonts (one per text face,
+// gone with it).
 const bool shapingCachesRegistered =
-    diag::registerCache("textshaping.layouts", diag::Bound::cap(shapedCacheLimit),
-                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = shapedCache.size()}; }) &&
+    diag::registerCache(
+        "textshaping.layouts", diag::Bound::cap(shapedCacheLimit),
+        [](const diag::CacheContext&) {
+            return diag::CacheSize{.entries = shapedEntriesKept(), .bytes = shapedBytesKept()};
+        },
+        [] { shapedPrevious = {}; }) &&
     diag::registerCache("textshaping.glyphFonts", diag::Bound::perState(),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = glyphFontCount()}; });
 
@@ -311,11 +402,13 @@ const text::Shaper& shaper() { return featureShaper; }
 
 void faceRemoved(ImFont* face) {
     forgetGlyphFonts(face);
-    shapedCache.clear();
+    shapedCurrent = {};
+    shapedPrevious = {};
+    shapedLarge.reset();
     wrapWalk = {};
 }
 
-std::size_t shapedCacheSize() { return shapedCache.size(); }
+std::size_t shapedCacheSize() { return shapedEntriesKept(); }
 
 std::size_t shapeCount() { return shapes; }
 

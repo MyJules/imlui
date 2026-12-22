@@ -14,6 +14,7 @@ import imlui.theme.font_library;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
+import imlui.text.edit_buffer;
 import imlui.text.edit_layout;
 import imlui.text.shaping;
 import imlui.text.text;
@@ -414,6 +415,116 @@ TEST_F(EditLayoutTest, ARevisionOrAWidthLaysOutAgain) {
     EXPECT_EQ(l.lineRange(1).begin, 19u);
 }
 
+// With a wrap width, an edit counts again only the paragraphs it changed, and whatever the edit (typing and erasing
+// anywhere, line breaks added and removed so paragraphs split and merge, a paste of several paragraphs, undo and redo,
+// an input method's composition) the layout is the one laid out afresh for the new text.
+TEST_F(EditLayoutTest, AnEditRecountsOnlyTheParagraphsItChanged) {
+    const float wrap = ImGui::CalcTextSize("words and more").x;
+    std::string first;
+    for (int i = 0; i < 40; ++i)
+        first += std::format("paragraph {} has some words to wrap\n", i);
+    first += "the last one without a line break";
+    text::EditBuffer buffer;
+    ASSERT_TRUE(buffer.setText(first));
+    Layout l;
+    l.update(buffer.displayText(), buffer.revision(), style(wrap));
+    const auto same = [&](std::string_view what) {
+        l.update(buffer.displayText(), buffer.revision(), style(wrap));
+        const Layout fresh = layout(buffer.displayText(), wrap);
+        ASSERT_EQ(l.paragraphCount(), fresh.paragraphCount()) << what;
+        ASSERT_EQ(l.lineCount(), fresh.lineCount()) << what;
+        for (std::size_t line = 0; line < fresh.lineCount(); ++line) {
+            const Layout::LineRange a = l.lineRange(line), b = fresh.lineRange(line);
+            ASSERT_EQ(a.begin, b.begin) << what << ", line " << line;
+            ASSERT_EQ(a.end, b.end) << what << ", line " << line;
+            ASSERT_EQ(a.next, b.next) << what << ", line " << line;
+            ASSERT_EQ(a.y, b.y) << what << ", line " << line;
+        }
+    };
+    const auto at = [&](std::string_view s) { return static_cast<std::uint32_t>(buffer.text().find(s)); };
+
+    // A keystroke in the middle measures its paragraph only.
+    buffer.moveTo(at("paragraph 20") + 5);
+    ASSERT_TRUE(buffer.insert("x"));
+    const std::size_t before = l.paragraphsMeasured();
+    l.update(buffer.displayText(), buffer.revision(), style(wrap));
+    EXPECT_EQ(l.paragraphsMeasured(), before + 1);
+    same("typed in the middle");
+
+    ASSERT_TRUE(buffer.insert(" more words that make it wrap once more"));
+    same("a line more");
+    for (int i = 0; i < 3; ++i)
+        ASSERT_TRUE(buffer.eraseBackward());
+    same("erased backward");
+    ASSERT_TRUE(buffer.eraseForward());
+    same("erased forward");
+    buffer.moveToTextStart();
+    ASSERT_TRUE(buffer.insert("start "));
+    same("typed at the start");
+    buffer.moveToTextEnd();
+    ASSERT_TRUE(buffer.insert(" end"));
+    same("typed at the end");
+    ASSERT_TRUE(buffer.insert("\n"));
+    same("a line break at the end");
+    ASSERT_TRUE(buffer.eraseBackward());
+    same("the line break at the end erased");
+    buffer.moveTo(at("paragraph 7") + 9);
+    ASSERT_TRUE(buffer.insert("\n"));
+    same("a paragraph split");
+    ASSERT_TRUE(buffer.eraseBackward());
+    same("the paragraphs merged again");
+    buffer.moveTo(at("paragraph 12"));
+    ASSERT_TRUE(buffer.eraseBackward());
+    same("a paragraph merged with the one before");
+    buffer.select(at("paragraph 3") + 4, at("paragraph 6") + 8);
+    ASSERT_TRUE(buffer.eraseSelection());
+    same("a selection over paragraphs erased");
+    ASSERT_TRUE(
+        buffer.insert("one\ntwo words in the second pasted paragraph\n\nthree", text::EditBuffer::Input::Pasted));
+    same("paragraphs pasted");
+    ASSERT_TRUE(buffer.undo());
+    same("the paste undone");
+    ASSERT_TRUE(buffer.undo());
+    same("the erase undone");
+    ASSERT_TRUE(buffer.redo());
+    same("the erase redone");
+    buffer.moveTo(at("paragraph 30") + 3);
+    buffer.setComposition("compo\xC3\xA9", 2);
+    same("a composition");
+    buffer.setComposition("a longer composition with spaces to wrap\xC3\xA9", 3);
+    same("the composition grown");
+    buffer.cancelComposition();
+    same("the composition canceled");
+    buffer.selectAll();
+    ASSERT_TRUE(buffer.eraseSelection());
+    same("everything erased");
+    ASSERT_TRUE(buffer.insert(first, text::EditBuffer::Input::Pasted));
+    same("everything pasted");
+
+    // Random edits.
+    std::mt19937 random{7};
+    constexpr std::array<std::string_view, 8> pieces{
+        "w", " ", "\n", "\n\n", "word ", "two words\nand", "averyverylongwordthatfitsnoline", "\xC3\xA9t\xC3\xA9 "};
+    for (int i = 0; i < 400; ++i) {
+        const auto size = static_cast<std::uint32_t>(buffer.text().size());
+        buffer.moveTo(size > 0 ? static_cast<std::uint32_t>(random() % (size + 1)) : 0);
+        switch (random() % 7) {
+        case 0:
+        case 1: (void)buffer.insert(pieces[random() % pieces.size()]); break;
+        case 2: (void)buffer.eraseBackward(); break;
+        case 3: (void)buffer.eraseForward(); break;
+        case 4:
+            buffer.select(buffer.caret(), size > 0 ? static_cast<std::uint32_t>(random() % (size + 1)) : 0);
+            (void)buffer.eraseSelection();
+            break;
+        case 5: (void)buffer.undo(); break;
+        default: (void)buffer.redo(); break;
+        }
+        same(std::format("random edit {}", i));
+        if (HasFatalFailure()) return;
+    }
+}
+
 // Each paragraph the shaper takes wraps as text::textLines() wraps it (and plain ones as ImGui does, in the same text),
 // its lines drawn and measured by the shaper (Shaping::Always).
 TEST_F(ShapedEditLayoutTest, ShapedParagraphsWrapAsTextLines) {
@@ -439,7 +550,7 @@ TEST_F(ShapedEditLayoutTest, ShapedParagraphsWrapAsTextLines) {
             text += pieces[random() % pieces.size()];
         const float wrap = static_cast<float>(random() % 200 + 1);
         // The lines of each paragraph alone: text::textLines() of the whole text would wrap a plain paragraph with
-        // the shaper when a later one needs it (it asks with the rest of the text).
+        // the shaper when another one needs it (it decides once for the whole text).
         std::vector<std::string> expected;
         for (std::size_t begin = 0;;) {
             const std::size_t end = std::min(text.find('\n', begin), text.size());

@@ -220,13 +220,9 @@ struct FitKeyEqual {
 constexpr std::size_t fittedTextLimit = 1024;
 std::unordered_map<FitKey, std::string, FitKeyHash, FitKeyEqual> fittedTexts;
 
-/// fitText()'s cut of `s` in `f` at `size`, which doesn't fit in `maxWidth`, made anew.
-std::string cutToFit(ImFont* f, float size, std::string_view s, float maxWidth) {
-    const std::string end = ellipsis(f, size);
-    const float room = maxWidth - text::textExtent(f, size, end).x;
-    if (room < 0.0f) return {};
-    // The longest prefix, cut between clusters (code points without a shaper), that fits before the ellipsis: a
-    // binary search over the cuts.
+/// The end of the longest prefix of `s`, cut between clusters (code points without a shaper: text::clusterStart()),
+/// whose text::textExtent() is at most `room`: a binary search over the cuts, each prefix measured anew.
+std::size_t searchFitEnd(ImFont* f, float size, std::string_view s, float room) {
     std::vector<std::size_t> cuts;
     for (std::size_t i = 0; i < s.size(); ++i)
         if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && text::clusterStart(s, i) == i) cuts.push_back(i);
@@ -235,11 +231,75 @@ std::string cutToFit(ImFont* f, float size, std::string_view s, float maxWidth) 
         const std::size_t mid = (lo + hi) / 2;
         (text::textExtent(f, size, s.substr(0, cuts[mid])).x <= room ? lo : hi) = mid;
     }
-    std::string_view head = s.substr(0, cuts.empty() ? 0 : cuts[lo]);
+    return cuts.empty() ? 0 : cuts[lo];
+}
+
+/// searchFitEnd() for a text no shaper takes, in one walk over its code points up to the cut: ImGui's advances summed
+/// as ImFontCalcTextSizeEx() sums them (the same products and sums in the same order, the widest line of a text with
+/// line breaks), so each prefix is as wide as textExtent() measures it, to the bit. A prefix of such a text is no
+/// shaper's either (the shaper takes a text by its code points). The widths grow with the prefix (advances are never
+/// negative), so the first cut too wide ends the walk where the binary search would end. Null for a text that isn't
+/// valid UTF-8 (or holds U+FFFD): ImGui decodes a broken sequence at a prefix's end otherwise than within `s`.
+std::optional<std::size_t> plainFitEnd(ImFont* f, float size, std::string_view s, float room) {
+    constexpr unsigned int invalidCodePoint = 0xFFFD; // IM_UNICODE_CODEPOINT_INVALID: ImGui's decoding of a broken one
+    ImFontBaked* baked = f->GetFontBaked(size);
+    const float scale = size / baked->Size;
+    float widest = 0.0f;
+    float line = 0.0f;
+    std::size_t end = 0;
+    for (std::size_t at = 0; at < s.size();) {
+        if (at > 0 && text::clusterStart(s, at) == at) {
+            if (!(std::max(widest, line) <= room)) break;
+            end = at;
+        }
+        auto c = static_cast<unsigned int>(static_cast<unsigned char>(s[at]));
+        std::size_t next = at + 1;
+        if (c >= 0x80) {
+            next = at + static_cast<std::size_t>(ImTextCharFromUtf8(&c, s.data() + at, s.data() + s.size()));
+            if (c == invalidCodePoint) return std::nullopt;
+        }
+        if (c == '\n') {
+            widest = std::max(widest, line);
+            line = 0.0f;
+        } else if (c != '\r') {
+            float advance = baked->GetCharAdvance(static_cast<ImWchar>(c));
+            advance *= scale;
+            line += advance;
+        }
+        at = next;
+    }
+    return end;
+}
+
+/// fitText()'s cut of `s` in `f` at `size`, which doesn't fit in `maxWidth`, made anew; `shaped`: the shaper takes it.
+std::string cutToFit(ImFont* f, float size, std::string_view s, float maxWidth, bool shaped) {
+    const std::string end = ellipsis(f, size);
+    const float room = maxWidth - text::textExtent(f, size, end).x;
+    if (room < 0.0f) return {};
+    // The longest prefix, cut between clusters, that fits before the ellipsis.
+    std::optional<std::size_t> fit = shaped ? std::nullopt : plainFitEnd(f, size, s, room);
+    if (!fit) fit = searchFitEnd(f, size, s, room);
+    std::string_view head = s.substr(0, *fit);
     while (!head.empty() && head.back() == ' ')
         head.remove_suffix(1);
-    std::string line{head};
+    std::string line;
+    line.reserve(head.size() + end.size());
+    line += head;
     line += end;
+    return line;
+}
+
+/// fitText() of `s`, which is `width` wide (its text::textExtent()), measured by the caller.
+std::string fitTextMeasured(ImFont* f, float size, std::string_view s, float maxWidth, float width) {
+    if (!f) return {};
+    if (width <= maxWidth) return std::string{s};
+    if (!(maxWidth > 0.0f)) return {};
+    if (!text::shapes(f, s)) return cutToFit(f, size, s, maxWidth, false);
+    const FitKeyView key{contextKey(), f, f->FontId, size, maxWidth, s};
+    if (const auto it = fittedTexts.find(key); it != fittedTexts.end()) return it->second;
+    std::string line = cutToFit(f, size, s, maxWidth, true);
+    if (fittedTexts.size() >= fittedTextLimit) fittedTexts.clear();
+    fittedTexts.emplace(FitKey{key.context, f, key.fontId, key.size, maxWidth, std::string{s}}, line);
     return line;
 }
 
@@ -251,15 +311,7 @@ std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
 
 std::string fitText(ImFont* f, float size, std::string_view s, float maxWidth) {
     if (!f) return {};
-    if (text::textExtent(f, size, s).x <= maxWidth) return std::string{s};
-    if (!(maxWidth > 0.0f)) return {};
-    if (!text::shapes(f, s)) return cutToFit(f, size, s, maxWidth);
-    const FitKeyView key{contextKey(), f, f->FontId, size, maxWidth, s};
-    if (const auto it = fittedTexts.find(key); it != fittedTexts.end()) return it->second;
-    std::string line = cutToFit(f, size, s, maxWidth);
-    if (fittedTexts.size() >= fittedTextLimit) fittedTexts.clear();
-    fittedTexts.emplace(FitKey{key.context, f, key.fontId, key.size, maxWidth, std::string{s}}, line);
-    return line;
+    return fitTextMeasured(f, size, s, maxWidth, text::textExtent(f, size, s).x);
 }
 
 float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s) {
@@ -268,7 +320,8 @@ float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, C
         drawText(dl, style, pos, c, s);
         return full;
     }
-    const std::string line = fitText(style, s, maxWidth);
+    // Cut without measuring the whole text again.
+    const std::string line = fitTextMeasured(font(style), fontPixels(style), s, maxWidth, full);
     if (line.empty()) return 0.0f;
     drawText(dl, style, pos, c, line);
     return measure(style, line).x;

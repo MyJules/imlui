@@ -244,9 +244,12 @@ std::vector<std::string_view> textLines(std::string_view s, float wrapWidth) {
     const char* end = p + s.size();
     const char* start = p;
     const char* eol = nullptr;
+    // Who wraps, decided once for the text (as drawLines() draws it): every line by the shaper when it takes the text,
+    // else by ImGui. Asking for each line with the rest of the text would scan the rest again at every line.
+    const Shaping how = wrapWidth > 0.0f ? (shapes(f, s) ? Shaping::Always : Shaping::Never) : Shaping::Auto;
     while (p < end) {
         if (wrapWidth > 0.0f) {
-            if (!eol) eol = wordWrapPosition(f, size, {p, static_cast<std::size_t>(end - p)}, wrapWidth);
+            if (!eol) eol = wordWrapPosition(f, size, {p, static_cast<std::size_t>(end - p)}, wrapWidth, how);
             if (p >= eol) {
                 lines.emplace_back(start, static_cast<std::size_t>(p - start));
                 while (p < end && (*p == ' ' || *p == '\t'))
@@ -292,7 +295,13 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     const ImVec2 text = calcTextSize(s);
     const bool multiline = s.find('\n') != std::string_view::npos;
     const float leading = multiline ? extraLeading(style) : 0.0f;
-    const ImVec2 box{std::max(0.0f, width), textInSize(s, style, width).y};
+    // textInSize()'s height, from the size measured above rather than measuring the text again.
+    float height = text.y;
+    if (leading > 0.0f) {
+        const auto lines = static_cast<int>(std::lround(height / std::max(1.0f, ImGui::GetFontSize())));
+        height = linesHeight(lines, ImGui::GetFontSize() + leading);
+    }
+    const ImVec2 box{std::max(0.0f, width), height};
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(box);
     const ImVec2 min{p.x + alignOffset(text.x, box.x, align), p.y};

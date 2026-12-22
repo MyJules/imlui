@@ -36,10 +36,18 @@ std::vector<std::string_view> snackbarLines(std::string_view message, float widt
     const float size = fontPixels(style);
     const char* p = message.data();
     const char* const end = p + message.size();
+    // Who wraps a paragraph, decided at its start for all its lines: asking at each line would scan its rest again.
+    const char* paragraphEnd = nullptr;
+    text::Shaping how = text::Shaping::Auto;
     while (p < end) {
         const char* const lineEnd = std::find(p, end, '\n');
+        if (lineEnd != paragraphEnd) {
+            paragraphEnd = lineEnd;
+            how = text::shapes(f, {p, static_cast<std::size_t>(lineEnd - p)}) ? text::Shaping::Always
+                                                                              : text::Shaping::Never;
+        }
         const char* e =
-            f ? text::wordWrapPosition(f, size, {p, static_cast<std::size_t>(lineEnd - p)}, std::max(1.0f, width))
+            f ? text::wordWrapPosition(f, size, {p, static_cast<std::size_t>(lineEnd - p)}, std::max(1.0f, width), how)
               : lineEnd;
         if (e <= p || e > lineEnd) e = lineEnd; // nothing fits (no font): the rest of the line
         const char* last = e;
