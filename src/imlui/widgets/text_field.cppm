@@ -154,6 +154,9 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
                         // The arrow keys are the handler's: Up and Down don't move the keyboard focus either.
                         .reportArrows = o.arrowKeys && !o.multiline,
                         .ownVerticalArrows = o.arrowKeys && !o.multiline,
+                        .maxLength = o.maxLength,
+                        .filter = o.filter,
+                        .session = o.session,
                         .wrap = o.wrap,
                         .lineAdvance = st.lineAdvance};
     if (editing) {

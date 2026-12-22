@@ -91,6 +91,10 @@ struct TextEditorOptions {
     std::optional<std::uint32_t> maxLength = std::nullopt;
     /// Whether a character typed or pasted may go in; empty: all may. Called only during the editor's call.
     std::function<bool(char32_t)> filter = nullptr;
+    /// The field's own buffer, kept by the caller: the editor edits it (making it at the first activation when it is
+    /// null), so its undo history and selection last as long as the caller keeps it, not only while it is edited.
+    /// Null: a buffer of the editor's own, dropped a while after the editing ends.
+    TextEditSession* session = nullptr;
     /// Several lines: long lines wrap at the view's width; false: they scroll sideways.
     bool wrap = true;
     /// Several lines: pixels from a line's top to the next one's (the text style's lineAdvance(), whole pixels); 0 or
@@ -161,9 +165,13 @@ struct EditorState {
     EditorState& operator=(EditorState&&) = delete;
     ~EditorState() { text_edit::detach(id); }
 
+    [[nodiscard]] text::EditBuffer& buffer() const { return *edited; }
+
     ImGuiID id = 0;
     std::uint64_t context = 0;
-    text::EditBuffer buffer;
+    /// What is edited: the field's (TextEditorOptions::session), shared with it, or the editor's own.
+    std::shared_ptr<text::EditBuffer> edited = std::make_shared<text::EditBuffer>();
+    bool ownBuffer = true; ///< `edited` is the editor's own (counted in its cache), not a field's session's
     text::EditLayout layout;
     std::string revertTo; ///< the value when the editing began: Escape puts it back
     float scrollX = 0.0f;
@@ -197,10 +205,10 @@ const bool editorRegistered = diag::registerCache(
     "widgets.textEditor", diag::Bound::cap(1),
     [](const diag::CacheContext&) {
         if (!editorState) return diag::CacheSize{.entries = 0, .bytes = 0};
-        const text::EditBuffer& b = editorState->buffer;
-        return diag::CacheSize{.entries = 1,
-                               .bytes = sizeof(EditorState) + b.text().capacity() + editorState->revertTo.capacity() +
-                                        b.historyBytes()};
+        // A field's session buffer is counted where the field keeps it.
+        const text::EditBuffer& b = editorState->buffer();
+        const std::size_t buffer = editorState->ownBuffer ? b.text().capacity() + b.historyBytes() : 0;
+        return diag::CacheSize{.entries = 1, .bytes = sizeof(EditorState) + editorState->revertTo.capacity() + buffer};
     },
     [] {
         // Kept for coming back to: dropped unless it is being edited.
@@ -378,7 +386,7 @@ void editorDrawLine(ImDrawList* dl, ImFont* font, float size, ImVec2 origin, ImU
 
 /// Selects from the press's first unit to the unit at `offset`, as a drag does.
 void editorDragTo(EditorState& st, std::uint32_t offset) {
-    text::EditBuffer& b = st.buffer;
+    text::EditBuffer& b = st.buffer();
     switch (st.unit) {
     case EditorUnit::Character: b.moveTo(offset, true); break;
     case EditorUnit::All: break;
@@ -400,7 +408,7 @@ void editorDragTo(EditorState& st, std::uint32_t offset) {
 
 /// The press's first unit: what is selected now.
 void editorStartUnit(EditorState& st, EditorUnit unit) {
-    const text::EditBuffer::Selection s = st.buffer.selection();
+    const text::EditBuffer::Selection s = st.buffer().selection();
     st.unit = unit;
     st.unitAnchor = {s.begin(), s.end()};
 }
@@ -583,8 +591,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->suspended = true;
             st->seenFrame = frameCount; // kept as long as it scrolls
             st->touch = EditorTouch::None; // the finger scrolls: no tap, its caret isn't placed
-            if (st->buffer.composing()) { // the editing is held: so is the input method, which drops it
-                st->buffer.cancelComposition();
+            if (st->buffer().composing()) { // the editing is held: so is the input method, which drops it
+                st->buffer().cancelComposition();
                 text_edit::cancelComposition();
             }
         } else if (st->suspended && g.ActiveId == 0 && !io.MouseDown[0])
@@ -603,20 +611,30 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     if (makeActive && g.ActiveId != id) {
         if (resume) {
             st->suspended = false;
-            text_edit::attach({.id = id, .buffer = &st->buffer, .multiline = multiline});
+            text_edit::attach({.id = id, .buffer = &st->buffer(), .multiline = multiline});
         } else {
-            // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile.
-            const bool recycle = st != nullptr && st->buffer.text() == value;
+            // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile. A field
+            // with a session keeps them in it: they last as long as it does.
+            TextEditSession* session = o.session;
+            const bool recycle =
+                st != nullptr && (!session || st->edited == session->buffer) && st->buffer().text() == value;
             if (!recycle) {
                 editorState.reset(); // its detach() first, then the new one's attach()
                 editorState = std::make_unique<EditorState>();
                 st = editorState.get();
                 st->id = id;
                 st->context = contextKey();
-                st->buffer.setOptions(editorOptions(o, readOnly, multiline));
-                st->buffer.setText(value);
+                if (session) {
+                    if (!session->buffer) session->buffer = std::make_shared<text::EditBuffer>();
+                    st->edited = session->buffer;
+                    st->ownBuffer = false;
+                }
+                st->buffer().setOptions(editorOptions(o, readOnly, multiline));
+                st->buffer().setText(value);
             }
-            text_edit::attach({.id = id, .buffer = &st->buffer, .multiline = multiline});
+            // A selection the field's owner made while it wasn't edited is kept (a click puts the caret anyway).
+            const bool keepSelection = session && std::exchange(session->keepSelection, false);
+            text_edit::attach({.id = id, .buffer = &st->buffer(), .multiline = multiline});
             st->suspended = false;
             st->revertTo = value;
             st->scrollX = 0.0f;
@@ -624,12 +642,12 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->pressActivated = userClicked;
             // A single line's text is selected when the keyboard brings it in (InputText's; not several lines').
             selectAll = o.selectAllOnActivate ||
-                        (!multiline &&
+                        (!multiline && !keepSelection &&
                          ((byNav && (!recycle || (g.NavActivateFlags & ImGuiActivateFlags_TryToPreserveState) == 0)) ||
                           (userClicked && io.KeyCtrl)));
         }
         // A composition of before (another field's, or of this one's last editing) isn't this editing's.
-        st->buffer.cancelComposition();
+        st->buffer().cancelComposition();
         st->compositionRevision = text_edit::compositionRevision();
         ImGui::SetActiveID(id, window);
         ImGui::SetFocusID(id, window);
@@ -662,8 +680,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         if (osx) ImGui::SetKeyOwner(ImGuiMod_Alt, id);
 
         st->seenFrame = frameCount;
-        st->buffer.setOptions(editorOptions(o, readOnly, multiline));
-        text::EditBuffer& b = st->buffer;
+        st->buffer().setOptions(editorOptions(o, readOnly, multiline));
+        text::EditBuffer& b = st->buffer();
         if (wasActive && b.selection() != st->drawn) { // selected through text_edit::select() (the web's keyboard)
             st->follow = true;
             st->caretAnim = -caretBlinkHold;
@@ -685,17 +703,17 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     bool accepted = false, revert = false;
 
     // The layout of the text as it is now (call again after an edit).
-    const auto relayout = [&] { st->layout.update(st->buffer.displayText(), st->buffer.revision(), layoutStyle); };
+    const auto relayout = [&] { st->layout.update(st->buffer().displayText(), st->buffer().revision(), layoutStyle); };
     const auto caretAt = [&] {
-        return text::EditLayout::Position{.offset = st->buffer.caret(), .affinity = st->affinity};
+        return text::EditLayout::Position{.offset = st->buffer().caret(), .affinity = st->affinity};
     };
     const auto setCaret = [&](text::EditLayout::Position p, bool extend) {
-        st->buffer.moveTo(p.offset, extend);
+        st->buffer().moveTo(p.offset, extend);
         st->affinity = p.affinity;
     };
 
     if (g.ActiveId == id) {
-        text::EditBuffer& b = st->buffer;
+        text::EditBuffer& b = st->buffer();
         // Hovering another item doesn't end the editing; pressing it does.
         g.ActiveIdAllowOverlap = !io.MouseDown[0];
         relayout();
@@ -833,7 +851,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
 
     // The other keys, from the frame after the activation on.
     if (g.ActiveId == id && !g.ActiveIdIsJustActivated && !clearActive) {
-        text::EditBuffer& b = st->buffer;
+        text::EditBuffer& b = st->buffer();
         const bool shift = io.KeyShift;
         const bool wordMove = osx ? io.KeyAlt : io.KeyCtrl;
         const bool startEnd = osx && io.KeyCtrl && !io.KeySuper && !io.KeyAlt; // macOS: Cmd + arrows
@@ -1044,7 +1062,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     // shown; the editor dropping it (a click, Escape, the editing ending) cancels the input method's.
     const bool takesComposition = !readOnly && !o.password;
     if (g.ActiveId == id) {
-        text::EditBuffer& b = st->buffer;
+        text::EditBuffer& b = st->buffer();
         if (!takesComposition || clearActive) {
             b.cancelComposition();
             if (clearActive) text_edit::cancelComposition();
@@ -1065,7 +1083,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
 
     // Escape puts back the text the editing began with; the value follows the editor's text (ImGui's live edit).
     if (g.ActiveId == id) {
-        text::EditBuffer& b = st->buffer;
+        text::EditBuffer& b = st->buffer();
         if (revert && !readOnly) b.setText(st->revertTo);
         if (!readOnly && value != b.text()) {
             value = b.text();
@@ -1086,7 +1104,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     ImFont* font = ImGui::GetFont();
     // Shows the caret and the selection: being edited, or held by a scroll of its view.
     const bool editing = st != nullptr && (g.ActiveId == id || (multiline && st->suspended));
-    const std::string_view shown = editing && !readOnly ? st->buffer.displayText() : std::string_view{value};
+    const std::string_view shown = editing && !readOnly ? st->buffer().displayText() : std::string_view{value};
     const bool showHint = !o.hint.empty() && shown.empty();
     const ImU32 textColor = ImGui::GetColorU32(showHint ? ImGuiCol_TextDisabled : ImGuiCol_Text);
 
@@ -1105,7 +1123,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             else
                 editorDrawLine(dl, font, g.FontSize, drawPos, textColor, shown, clip);
         } else {
-            text::EditBuffer& b = st->buffer;
+            text::EditBuffer& b = st->buffer();
             text::EditLayout& l = st->layout;
             relayout();
             const text::EditBuffer::Selection sel = b.displaySelection();
@@ -1186,8 +1204,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     if (editing) {
         relayout();
         l = &st->layout;
-        sel = st->buffer.displaySelection();
-        st->drawn = st->buffer.selection();
+        sel = st->buffer().displaySelection();
+        st->drawn = st->buffer().selection();
         caretOffset = sel.caret;
     } else {
         AreaLayout& a = areaLayout(id);
@@ -1253,8 +1271,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             editorDrawLine(dl, font, g.FontSize, {top.x, top.y + r.y + lead}, textColor, l->lineText(n, scratch),
                            view.clip, r.shaping);
         }
-        if (editing && st->buffer.composing())
-            editorUnderlineComposition(dl, st->buffer, *l, text_edit::composition(), top, lead, bandTop, bandBottom,
+        if (editing && st->buffer().composing())
+            editorUnderlineComposition(dl, st->buffer(), *l, text_edit::composition(), top, lead, bandTop, bandBottom,
                                        {view.clip.x, view.clip.y, view.clip.z, view.clip.w}, textColor);
     }
     if (editing) {
@@ -1275,8 +1293,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         // while it composes, the start of what it converts, on its line.
         if (!readOnly && g.ActiveId == id) {
             ImVec2 imeAt = at;
-            if (st->buffer.composing()) {
-                const text::EditLayout::Caret start = l->caretPos({.offset = editorCompositionAnchor(st->buffer)});
+            if (st->buffer().composing()) {
+                const text::EditLayout::Caret start = l->caretPos({.offset = editorCompositionAnchor(st->buffer())});
                 imeAt = {std::trunc(top.x + (wraps ? std::min(start.x, wrapWidth) : start.x)),
                          std::trunc(top.y + start.y)};
             }

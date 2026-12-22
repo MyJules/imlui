@@ -2538,6 +2538,10 @@ multi-line (a terminal: a row a line), with `wrap`, but for the single-line ones
 | `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
 | `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Not on a `TextArea`,** whose Enter types a new line. |
 | `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Not on a `TextArea`.** |
+| `maxLength` | integer | unset | At most this many characters typed or pasted, counted as Unicode code points, as `utf8.len` counts them (`"é"` is one, `"日"` one, an emoji one, but an accent typed as a combining mark is a character of its own, and an emoji made of several, a flag or a family, is several). A paste is cut to fit, at a character's start (a letter isn't cut from its accent). A `text` the script sets is shown whole, a longer one too: then typing adds nothing and erasing works, until it fits. Unset (`nil`): no limit. |
+| `inputFilter` | function | unset | `function(character) return true end`: whether a character typed or pasted may go in, called for each one as it comes (a string of one code point: a combining mark or a part of an emoji sequence on its own), an input method's when it commits them. `false` or `nil` leaves it out; the rest of a paste goes in. An error is reported (the error overlay) and lets the character in. Not called for a `text` the script sets. It may read the field but not edit it: its `select()`, `undo()` and `redo()` raise an error while it runs. |
+| `selectionStart`, `selectionEnd` | integer | `1`, `0` | **two-way.** The selection, in Lua's positions: bytes of `text`, 1-based, inclusive, so `text:sub(f.selectionStart, f.selectionEnd)` is the selected text. Nothing selected: the caret is before `selectionStart`, and `selectionEnd` is `selectionStart - 1` (as `string.find` reports an empty match). Always at a character's start and end (never inside a UTF-8 sequence), within the text. Kept when the editing ends (a field remembers where it was, as an HTML input does), and in a text the script sets (at most at its end). Setting one keeps the other (moved along when they would cross); [`select()`](#textfield--textarea) sets both and the caret's end. The bytes are those of the text as the editor holds it: a `text` the script sets with `"\r\n"` or an invalid UTF-8 sequence counts as `"\n"` and U+FFFD, what an edit writes back. |
+| `canUndo`, `canRedo` | bool | `false` | *Read-only.* Whether `undo()` / `redo()` have something to do: an edit made while the field lives (not only while it is edited), none in a `readOnly` field. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 | `wrap` | bool | `true` | **`TextArea` only.** Long lines wrap at the area's width, between words (a word longer than the width is cut). `false`: a line is as long as it is, and the view scrolls sideways to the caret while the area is edited. A `password` never wraps. |
@@ -2546,17 +2550,51 @@ multi-line (a terminal: a row a line), with `wrap`, but for the single-line ones
 (not on a `TextArea`), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
 began; the field takes that Escape, a [`Shortcut`](#shortcut) doesn't see it),
 `onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys` (not on a `TextArea`): `"left"`,
-`"right"`, `"up"` or `"down"`, again as a held key repeats.
-**Two-way:** `text`. A `text` the script sets while the field is being edited (a handler, a binding) shows at once,
-the caret where it was (at most at the end): `onTextChanged = function(self, t) self.text = t:upper() end` upper-cases
-as it is typed. Setting the text it already has changes nothing.
+`"right"`, `"up"` or `"down"`, again as a held key repeats, `onSelectionChanged(self, selectionStart, selectionEnd)`
+once when the selection or the caret moved (by the user, an edit, `undo()` or a script; not on each frame): a
+selection its handler makes is told to the props without calling it again.
+**Two-way:** `text`, `selectionStart`, `selectionEnd`. A `text` the script sets while the field is being edited (a
+handler, a binding) shows at once, the caret where it was (at most at the end): `onTextChanged = function(self, t)
+self.text = t:upper() end` upper-cases as it is typed. Setting the text it already has changes nothing. A text the
+script sets starts a new undo history: `canUndo` becomes `false`.
 [`focus()`](#focus) starts the editing from a script.
+
+**Methods:** `select(from, to)`, `undo()`, `redo()`.
+
+- `select(from, to)` selects the bytes `from` to `to` of `text` (1-based, inclusive), the caret after `to`. With
+  `from` past `to + 1` it selects `to` to `from` with the caret before `to` (Shift + an arrow then moves that end),
+  and `select(n, n - 1)` puts the caret before byte `n` with nothing selected. A position inside a character takes the
+  whole character in (the start goes back to its first byte, the end on to its last); positions are clamped to the
+  text (`select(1, #f.text)` is everything). A field being edited shows it at once; one that isn't keeps it for its
+  next editing: Tab or `focus()` then keeps it instead of selecting all (a click puts the caret where it clicks). A
+  password's positions are those of its real text; a read-only field selects too.
+- `undo()` takes the last edit back, as Ctrl + Z does (an edit is a run of typing up to a blank or a pause, a paste, an
+  erase), and `redo()` does it again, as Ctrl + Y: whether the field is being edited or not, so an Undo button that
+  takes the focus from the field works, however long ago the editing ended. The `text` follows, written back and
+  with `onTextChanged`, as any edit. Nothing without one (`canUndo`, `canRedo`). The history lives with the field:
+  500 edits or 1 MiB of text at most, the oldest dropped first (the cache registry reports it as `textField.sessions`).
+
+```lua
+-- An Undo / Redo toolbar over a TextArea: the buttons follow what the area can do.
+Row {
+    Button { "Undo", icon = "undo", onClicked = function() notes:undo() end, enabled = function() return notes.canUndo end },
+    Button { "Redo", icon = "redo", onClicked = function() notes:redo() end, enabled = function() return notes.canRedo end },
+}
+TextArea { id = "notes", label = "Notes", text = bind(form, "notes") }
+-- A PIN: four digits at most, nothing else typed or pasted goes in.
+TextField { label = "PIN", password = true, inputType = "number", maxLength = 4,
+            inputFilter = function(c) return c:match("%d") ~= nil end }
+-- The selection from a script: select the word "world", or put the caret at the end.
+greeting:select(7, 11)
+greeting:select(#greeting.text + 1, #greeting.text)
+```
 **Editing** (imlui's own editor, in both): a click puts the caret, a drag selects, a double click selects a word (a
 drag after it goes on by words), a triple click selects all (in a `TextArea`, the paragraph), Shift + click extends the
 selection. Under a finger a tap puts the caret when the finger lifts, a drag scrolls the view and leaves the caret
 where it was, and a long press (half a second) selects the word, as in [selectable text](#text). The keys are ImGui's: Ctrl + arrows by words, Ctrl + Backspace / Delete erase a word,
 Ctrl + A, C, X, V, Ctrl + Z to undo and Ctrl + Y or Ctrl + Shift + Z to redo (an undo puts back the selection the edit
-replaced); the history lasts while the field is being edited.
+replaced); the history lasts as long as the field (`undo()` and `redo()` reach it from a script); Escape putting the text back
+and a text the script sets clear it.
 
 **An input method's composition** (Japanese, Chinese or Korean IME, a dead key on some systems) shows in the field,
 where it is typed, underlined in the text's color (the part being converted underlined twice as thick), the caret where

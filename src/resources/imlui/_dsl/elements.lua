@@ -673,6 +673,22 @@ end
 ui.RadioButton = grouped(ui.RadioButton)
 ui.MenuItem = grouped(ui.MenuItem)
 
+--- A TextField's and a TextArea's selection and undo state are written back by the C++ element when they change: these
+--- until then (the caret at the start, nothing to undo), so a script reads them before.
+local function editing(constructor)
+    return function(props)
+        if type(props) == "table" then
+            if rawget(props, "selectionStart") == nil then rawset(props, "selectionStart", 1) end
+            if rawget(props, "selectionEnd") == nil then rawset(props, "selectionEnd", 0) end
+            if rawget(props, "canUndo") == nil then rawset(props, "canUndo", false) end
+            if rawget(props, "canRedo") == nil then rawset(props, "canRedo", false) end
+        end
+        return (constructor(props)) -- not a tail call: see constructorCall
+    end
+end
+ui.TextField = editing(ui.TextField)
+ui.TextArea = editing(ui.TextArea)
+
 
 --- Reusable component: `fn(props, ids)` builds one instance's element tree. Locals created inside are per instance
 --- (like a QML component's own properties), and so is `ids`: the ids declared while fn runs (nested elements

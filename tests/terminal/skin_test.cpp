@@ -225,6 +225,26 @@ TEST(TerminalTextField, AFocusHandlerMovesNothingUnderAPress) {
     EXPECT_NO_THROW(app.run("assert(presses == 1, 'presses: ' .. presses)")) << shownBy(app);
 }
 
+// The Lua API in the terminal skin as in the others (the same editor): Undo by a button the keyboard went on to, and a
+// selection a script makes, kept for the field's next editing.
+TEST(TerminalTextField, UndoAndSelectFromAScript) {
+    terminal::App app = appOf("lua_api", R"(Column { spacing = 0,
+        TextField { id = "f", width = 96, text = "" },
+        Button { "Undo", onClicked = function() f:undo() end } })");
+    static_cast<void>(shownBy(app));
+    terminal::play(app, "Tab type:one_two");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(f.text == 'one two' and f.canUndo, f.text)"));
+    terminal::play(app, "Tab Enter");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(f.text == 'one' and f.canRedo, f.text)")) << shownBy(app);
+    EXPECT_NO_THROW(app.run("f:select(2, 3)"));
+    EXPECT_NO_THROW(app.run("assert(f.selectionStart == 2 and f.selectionEnd == 3)"));
+    terminal::play(app, "Shift+Tab type:X");
+    static_cast<void>(shownBy(app));
+    EXPECT_NO_THROW(app.run("assert(f.text == 'oX', f.text)")) << shownBy(app);
+}
+
 // A TextArea's lines are rows; a wide character takes two cells (the caret after it two on), and a long line wraps
 // at the area's width between words.
 TEST(TerminalTextArea, ItsLinesAreRows) {

@@ -116,12 +116,15 @@ Ctrl + click or inputs reach `InputText`). What is left of `InputText` is the `I
 builds only), which keeps a hardware keyboard on the desktop and nothing of imlui's own
 ([ImGuiDemo](elements.md#imguidemo)). `imlui.input.text_edit_state` tells the keyboard modules, the web keyboard's
 mirror and the focus about the field being edited
-([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)).
+([Architecture](architecture.md#widgets-srcimluiwidgets-namespace-imluiwidgets)). The Lua API on `TextField` and
+`TextArea` ([Elements](elements.md#textfield--textarea)): the selection (`selectionStart`, `selectionEnd`, two-way, in
+Lua's 1-based inclusive bytes; `select(from, to)`, its order putting the caret at either end; `onSelectionChanged`),
+`maxLength` (code points), `inputFilter` (a function asked for each character typed or pasted) and `undo()` / `redo()`
+with `canUndo` / `canRedo`; the field keeps its buffer (text, selection, history) while it lives, so an Undo button
+works after the editing ended.
 
 Left, in order:
 
-- **The Lua API** (decided, next): the selection as props, a method and a signal; `maxLength`; an input filter; and
-  `undo()` / `redo()` with `canUndo` / `canRedo` for scripts (the editor has them all; nothing reaches Lua yet).
 - **Platforms**: tried by hand (2026-12-21) in a test app with a `TextField` of each kind, a `TextArea`, a
   `SpinBox` and a `ColorPicker`, besides each platform's tests. **Linux** (WSL, X11, Clang 22): the headless tests
   and, in a terminal (tmux), typing with wide characters, selecting, copy and paste, Enter to the next field, the

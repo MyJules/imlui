@@ -11,6 +11,7 @@ import imlui.calendar;
 import imlui.color;
 export import imlui.controls.styled_line;
 export import imlui.input.keyboard;
+import imlui.text.edit_buffer;
 
 export namespace imlui {
 
@@ -126,6 +127,16 @@ enum class FieldReload {
     KeepCaret, ///< shown, the caret where it was (at most at the end), nothing selected
 };
 
+/// What a text field keeps of its editing for as long as it lives (TextFieldOptions::session): the editor's buffer
+/// (its text, selection and undo history), made by the editor when the field is first edited, or by its owner. The
+/// editor edits it in place of a buffer of its own, so the history and the selection outlive the editing.
+struct TextEditSession {
+    std::shared_ptr<text::EditBuffer> buffer;
+    /// The owner selected while the field wasn't edited: its next activation that isn't a click keeps that selection
+    /// (a single line isn't all selected). The editor clears it when the field activates.
+    bool keepSelection = false;
+};
+
 /// A text field's content and decoration.
 struct TextFieldOptions {
     std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
@@ -152,6 +163,12 @@ struct TextFieldOptions {
     /// A single line whose text doesn't fit: its end shows while it isn't edited, not its start (a path). The terminal
     /// skin's alone.
     bool showEnd = false;
+    /// At most this many characters (code points) typed or pasted; unset: no limit.
+    std::optional<std::uint32_t> maxLength;
+    /// Whether a character typed or pasted may go in; empty: all may. Called only during the skin's call.
+    std::function<bool(char32_t)> filter;
+    /// Where the field keeps its editing between editings (TextEditSession); null: the editor's own, for a while.
+    TextEditSession* session = nullptr;
 };
 
 /// An arrow key, by its direction.
