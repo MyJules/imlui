@@ -824,14 +824,23 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     ImDrawList* dl = ImGui::GetWindowDrawList();
     drawInputBox(dl, look, a, b, box);
     const float px = paddingX(look), g = gap(look);
-    const ImVec2 sa{a.x + px, a.y + (l.boxH - l.swatch) * 0.5f}, sb{sa.x + l.swatch, sa.y + l.swatch};
-    const float sr = controlRadius(look) * 0.5f;
-    draw::fillRoundRect(dl, sa, sb, sr, c->withAlpha(1.0f));
-    draw::strokeRoundRect(dl, sa, sb, sr, item.disabled ? fc.neutralStrokeDisabled : fc.neutralStrokeAccessible,
-                          std::max(1.0f, strokeWidth(look)));
+    // The swatch and the hex value stop short of the chevron, as the dropdown's text does: a field narrower than its
+    // content (an explicit width, a narrow column, a side label's column) shrinks the swatch, then cuts the hex. At
+    // its own width the layout leaves the hex a gap before the chevron; taking at most half of it keeps the value whole.
+    const float right = chevronLeft(look, b) - std::min(dp(2), g * 0.5f);
+    const float swatch = std::min(l.swatch, right - (a.x + px));
     const float cy = (a.y + b.y) * 0.5f;
-    draw::drawText(dl, bodyStyle, {sb.x + g, draw::textTop(bodyStyle, cy)},
-                   item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
+    if (swatch >= 1.0f) {
+        const ImVec2 sa{a.x + px, a.y + (l.boxH - swatch) * 0.5f}, sb{sa.x + swatch, sa.y + swatch};
+        const float sr = std::min(controlRadius(look) * 0.5f, swatch * 0.5f);
+        draw::fillRoundRect(dl, sa, sb, sr, c->withAlpha(1.0f));
+        draw::strokeRoundRect(dl, sa, sb, sr, item.disabled ? fc.neutralStrokeDisabled : fc.neutralStrokeAccessible,
+                              std::max(1.0f, strokeWidth(look)));
+        const float textX = sb.x + g;
+        if (const float room = right - textX; room > 0.0f)
+            draw::drawTextFit(dl, bodyStyle, {textX, draw::textTop(bodyStyle, cy)}, room,
+                              item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
+    }
     drawChevron(dl, look, a, b, item.disabled);
     drawInputState(dl, look, a, b, box);
     drawFieldLabel(dl, look, p, l.box, label, field, item.disabled);

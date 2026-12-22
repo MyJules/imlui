@@ -20,7 +20,9 @@ import imlui.features.linked;
 import imlui.features.looks;
 import imlui.lua.errors;
 import imlui.skin;
+import imlui.skin.fluent.look;
 import imlui.test.headless_frame;
+import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
@@ -207,4 +209,58 @@ TEST_F(ColorPickerTest, ALongLabelStaysInsideTheField) {
         EXPECT_LE(right, max.x + o.right + fringe) << design;
         EXPECT_GE(left, min.x - o.left - fringe) << design;
     }
+}
+
+// Fluent's field narrower than its swatch, hex value and chevron (an explicit width, a narrow column, a side label's
+// column) cuts the hex before the chevron's slot instead of drawing it under the chevron and past the border, the
+// 9-character "#RRGGBBAA" of a color with alpha too; narrower still, the swatch shrinks and nothing leaves the field.
+TEST_F(ColorPickerTest, FluentNarrowFieldKeepsItsHexBeforeTheChevron) {
+    applyTheme(R"(theme { design = "fluent" })");
+    const colorpicker::ColorFieldLook& look = colorpicker::colorFieldLook();
+    const imlui::fluent::Look fl{imlui::fluent::themeTokens(), imlui::fluent::themeColors()};
+    const ImU32 textRgb = fl.colors.neutralForeground1.u32() & 0x00FFFFFFu;
+    constexpr float fringe = 1.0f; // an anti-aliased edge's
+    for (const float width : {40.0f, 100.0f, 110.0f}) {
+        for (const float alpha : {1.0f, 0.5f}) {
+            Color c{0.2f, 0.4f, 0.6f, alpha};
+            ImVec2 min, max;
+            // What shows of all it draws, and of the hex value (the field's only neutralForeground1: no label): each
+            // vertex within its command's clip rect.
+            float left = 3.4e38f, right = -3.4e38f, textRight = -3.4e38f;
+            EXPECT_GT(drawn([&] {
+                          ImDrawList* dl = ImGui::GetWindowDrawList();
+                          // No clip around it but the ones it pushes: the element's own would hide what spills over.
+                          dl->PushClipRect({-1e5f, -1e5f}, {1e5f, 1e5f}, false);
+                          const auto from = static_cast<unsigned>(dl->IdxBuffer.Size);
+                          (void)look.colorField("##narrow", &c, "", true, width, {});
+                          min = ImGui::GetItemRectMin();
+                          max = ImGui::GetItemRectMax();
+                          dl->PopClipRect();
+                          for (const ImDrawCmd& cmd : dl->CmdBuffer)
+                              for (unsigned i = std::max(cmd.IdxOffset, from); i < cmd.IdxOffset + cmd.ElemCount;
+                                   ++i) {
+                                  const ImDrawVert& v = dl->VtxBuffer[static_cast<int>(
+                                      cmd.VtxOffset + dl->IdxBuffer[static_cast<int>(i)])];
+                                  if ((v.col >> 24) == 0) continue;
+                                  if (v.pos.y < cmd.ClipRect.y || v.pos.y > cmd.ClipRect.w) continue;
+                                  const float x = std::clamp(v.pos.x, cmd.ClipRect.x, cmd.ClipRect.z);
+                                  left = std::min(left, x);
+                                  right = std::max(right, x);
+                                  if ((v.col & 0x00FFFFFFu) == textRgb) textRight = std::max(textRight, x);
+                              }
+                      }),
+                      0)
+                << width;
+            const std::string what = std::format("width {} hex {}", width, toHex(c));
+            EXPECT_FLOAT_EQ(max.x - min.x, width) << what;
+            const Outset o = look.drawOutset();
+            EXPECT_LE(right, max.x + o.right + fringe) << what;
+            EXPECT_GE(left, min.x - o.left - fringe) << what;
+            // The chevron's slot: an icon and the box's right padding (the chevron sits 2dp into it) from the right.
+            const float chevronSlot = max.x - imlui::fluent::paddingX(fl) - dp(imlui::fluent::iconSize(fl)) + dp(2.0f);
+            EXPECT_LE(textRight, chevronSlot + fringe) << what;
+            if (width >= 110.0f) EXPECT_GT(textRight, min.x) << what << ": no part of the hex is drawn";
+        }
+    }
+    EXPECT_TRUE(luaui::errors().empty());
 }
