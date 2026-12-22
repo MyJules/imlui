@@ -493,6 +493,46 @@ TEST_F(NoEmojiFontTest, ADisabledElementsColorGlyphsAreFaded) {
     }
 }
 
+// A disabled element after many enabled ones with emoji, in the same window (where they share a draw command): its
+// emoji are faded, and none of those before it is. Also inside a ScrollView (a child window of its own). The fade
+// looks only at what the element drew, from the index its mark counted on.
+TEST_F(NoEmojiFontTest, OnlyTheDisabledElementsColorGlyphsAreFadedAfterManyOthers) {
+    apply(R"(ui.theme { fonts = { fallback = { "app:/fonts/color.ttf" } } })");
+    constexpr int enabledTexts = 15;
+    constexpr int emojiPerText = 3;
+    for (const std::string_view wrap : {"root = Column(rows)", "rows.height = 500; root = Column { ScrollView(rows) }"}) {
+        SCOPED_TRACE(wrap);
+        ASSERT_EQ(m_h.run(std::format(R"(
+            local rows = {{}}
+            for i = 1, {} do rows[#rows + 1] = Text {{ text = 'A\u{{1F600}}\u{{1F600}}\u{{1F600}}', size = 20 }} end
+            rows[#rows + 1] = Text {{ text = 'A\u{{1F600}}', size = 20, enabled = false }}
+            {})",
+                                      enabledTexts, wrap)),
+                  "");
+        m_h.renderFrame("root");
+        m_h.renderFrame("root");
+        const ImFontGlyph* color =
+            regularFace()->GetFontBaked(fontPixels(20.0f))->FindGlyph(static_cast<ImWchar>(test::colorCharacter));
+        ASSERT_TRUE(color->Colored);
+        // How many of the glyph's vertices have each color.
+        std::map<ImU32, int> vertices;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawVert& v : list->VtxBuffer)
+                if (v.uv.x >= color->U0 && v.uv.x <= color->U1 && v.uv.y >= color->V0 && v.uv.y <= color->V1)
+                    ++vertices[v.col];
+        EXPECT_EQ(vertices[0xFFFFFFFFu], enabledTexts * emojiPerText * 4); // the enabled ones' emoji, untouched
+        const auto most = static_cast<ImU32>(ImGui::GetStyle().DisabledAlpha * 255.0f + 0.5f);
+        int faded = 0;
+        for (const auto& [col, count] : vertices) {
+            if (col == 0xFFFFFFFFu) continue;
+            EXPECT_LE(col >> imgui::colAlphaShift, most) << std::hex << col;
+            EXPECT_EQ(col & 0x00FFFFFFu, 0x00FFFFFFu) << std::hex << col; // still untinted
+            faded += count;
+        }
+        EXPECT_EQ(faded, 4); // the disabled one's emoji: one quad
+    }
+}
+
 // A transparent texel of a color glyph takes its neighbours' color, so a glyph sampled between texels (a fractional
 // scale) has no dark edge, and none is pure white: that is what tells a color glyph's quad from a text one's.
 TEST_F(NoEmojiFontTest, AColorGlyphsTexelsAreNeitherBlackAtItsEdgesNorWhite) {

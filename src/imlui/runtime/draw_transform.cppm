@@ -52,11 +52,15 @@ struct DrawMark {
     ImGuiWindow* window = nullptr;    ///< null: nothing marked, transform() does nothing
     int vertices = 0;                 ///< the draw list's VtxBuffer.Size
     int commands = 0;                 ///< the first of its draw commands that is the element's
+    int indices = 0;                  ///< its IdxBuffer.Size: where the element's indices begin
     int children = 0;                 ///< the window's DC.ChildWindows.Size
     ImVec4 bound{};                   ///< the clip rect its moved clip rects are cut to
     ImDrawList* foreground = nullptr; ///< the viewport's foreground draw list
     int foregroundVertices = 0;       ///< its VtxBuffer.Size
-    bool widened = false;             ///< mark() pushed a wider clip rect (ImGui::PushClipRect); transform() pops it
+    /// indexTag() of its IdxBuffer.Data, after mark() drew: which draw channel `indices` counts in. The two share a
+    /// word: the renderer keeps a mark per nesting level on the native stack, which a deep tree runs out of.
+    std::uint32_t indexChannel : 31 = 0;
+    std::uint32_t widened : 1 = 0; ///< mark() pushed a wider clip rect (ImGui::PushClipRect); transform() pops it
 };
 
 /// What transform() does to the drawing, in screen pixels.
@@ -238,17 +242,37 @@ bool colorGlyphQuad(const ImDrawVert* v, const ImTextureData& texture) {
     return !(texel[0] == 255 && texel[1] == 255 && texel[2] == 255);
 }
 
-/// fadeColorGlyphs() in the vertices from `vertex` on of `list`, in its commands from the one before `command` on
-/// (the element's first vertices may have joined it).
-void fadeColorGlyphsIn(ImDrawList& list, int vertex, int command, const ImTextureData& texture, ImU32 most) {
+/// fadeColorGlyphs() in the vertices from `vertex` on of `list`, in its indices from `index` on, from the command that
+/// holds that index (the element's first vertices may have joined the command ImGui was appending to). `index` -1: the
+/// mark's index count can't be trusted (taken in another draw channel), so from the start of the command before
+/// `command`. Without the index, every disabled element would scan all that its window drew before it whenever that
+/// is one command (text and shapes share the atlas): quadratic down a page of them.
+void fadeColorGlyphsIn(ImDrawList& list, int vertex, int command, int index, const ImTextureData& texture,
+                       ImU32 most) {
     constexpr ImU32 alphaMask = ImU32{0xFF} << imgui::colAlphaShift;
-    for (int c = std::max(command - 1, 0); c < list.CmdBuffer.Size; ++c) {
+    if (vertex >= list.VtxBuffer.Size || list.CmdBuffer.Size == 0) return; // nothing drawn since the mark
+    int c = std::max(command - 1, 0);
+    if (index >= 0) {
+        // ImGui pops a trailing empty command that matches the one before it (a clip rect pushed and popped): the
+        // index is then in a command before the mark's.
+        c = std::min(c, list.CmdBuffer.Size - 1);
+        while (c > 0 && list.CmdBuffer.Data[c].IdxOffset > static_cast<unsigned int>(index))
+            --c;
+    }
+    for (; c < list.CmdBuffer.Size; ++c) {
         const ImDrawCmd& cmd = list.CmdBuffer.Data[c];
         if (cmd.UserCallback || cmd.TexRef._TexData != &texture) continue;
         using Index = decltype(list.IdxBuffer)::value_type;
         const Index* idx = list.IdxBuffer.Data + cmd.IdxOffset;
+        // The indices before the mark's are of what was drawn before (their vertices are before `vertex`). Indices are
+        // written in whole triangles, and a command starts at one, so this one starts a triangle too.
+        unsigned int from = 0;
+        if (index >= 0 && cmd.IdxOffset < static_cast<unsigned int>(index)) {
+            from = static_cast<unsigned int>(index) - cmd.IdxOffset;
+            from -= from % 3;
+        }
         // Triangles, and a glyph is two of them: (a, a+1, a+2), (a, a+2, a+3).
-        for (unsigned int k = 0; k + 6 <= cmd.ElemCount; k += 3) {
+        for (unsigned int k = from; k + 6 <= cmd.ElemCount; k += 3) {
             const Index* t = idx + k;
             const unsigned int first = t[0];
             if (t[1] != first + 1 || t[2] != first + 2 || t[3] != first || t[4] != first + 2 || t[5] != first + 3)
@@ -272,7 +296,7 @@ void fadeColorGlyphsInChildren(const ImGuiWindow& window, int from, const ImText
         if (!(child->Flags & ImGuiWindowFlags_ChildWindow) ||
             (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)))
             continue;
-        fadeColorGlyphsIn(*child->DrawList, 0, 0, texture, most);
+        fadeColorGlyphsIn(*child->DrawList, 0, 0, 0, texture, most);
         fadeColorGlyphsInChildren(*child, 0, texture, most);
     }
 }
@@ -291,20 +315,29 @@ bool widen(ImGuiWindow& window, ImVec4 bound, const DrawTransform& t) {
     return true;
 }
 
+/// An index buffer's address in 31 bits (DrawMark::indexChannel): equal for the same buffer; two buffers that share
+/// one (one in two thousand million) only make fadeColorGlyphs() trust a count of another channel's indices.
+std::uint32_t indexTag(const void* data) {
+    const auto at = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
+    return static_cast<std::uint32_t>((at ^ (at >> 31)) & 0x7FFFFFFFu);
+}
+
 } // namespace
 
 DrawMark mark(ImGuiID element, bool moves, const DrawTransform* expected) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     ImDrawList* list = window->DrawList;
     ImDrawList* foreground = ImGui::GetForegroundDrawList(window->Viewport);
-    DrawMark m{window,
-               list->VtxBuffer.Size,
-               list->CmdBuffer.Size,
-               window->DC.ChildWindows.Size,
-               list->_CmdHeader.ClipRect,
-               foreground,
-               foreground->VtxBuffer.Size,
-               false};
+    DrawMark m{.window = window,
+               .vertices = list->VtxBuffer.Size,
+               .commands = list->CmdBuffer.Size,
+               .indices = list->IdxBuffer.Size,
+               .children = window->DC.ChildWindows.Size,
+               .bound = list->_CmdHeader.ClipRect,
+               .foreground = foreground,
+               .foregroundVertices = foreground->VtxBuffer.Size,
+               .indexChannel = indexTag(list->IdxBuffer.Data),
+               .widened = 0};
     if (element != 0 && layer.element == element && layer.frame == ImGui::GetFrameCount()) m.bound = layer.bound;
     if (!moves) return m;
     // The command the element's first vertices go into must be its own, so its clip rect can move without moving that
@@ -319,7 +352,8 @@ DrawMark mark(ImGuiID element, bool moves, const DrawTransform* expected) {
     for (int i = 0; i < 3; ++i)
         list->PrimWriteIdx(first);
     m.commands = list->CmdBuffer.Size - 1; // PrimReserve() may have begun one (a new VtxOffset)
-    if (expected) m.widened = widen(*window, m.bound, *expected);
+    m.indexChannel = indexTag(list->IdxBuffer.Data); // PrimReserve() may have grown it
+    if (expected) m.widened = widen(*window, m.bound, *expected) ? 1 : 0;
     return m;
 }
 
@@ -355,9 +389,16 @@ void fadeColorGlyphs(const DrawMark& m, float alpha) {
     // A glyph in color is in an RGBA atlas only.
     if (!texture || !texture->Pixels || texture->Format != ImTextureFormat_RGBA32) return;
     const auto most = static_cast<ImU32>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
-    fadeColorGlyphsIn(*m.window->DrawList, m.vertices, m.commands, *texture, most);
+    // The index count is of the draw channel the mark was taken in (a table's column): another one current now (its
+    // buffer isn't the one marked; a grown one is told apart too, harmlessly) means scanning its commands whole. A
+    // table begun and ended by the element keeps what was drawn before it in front (channel 0), so its count holds.
+    ImDrawList& list = *m.window->DrawList;
+    const bool sameChannel = indexTag(list.IdxBuffer.Data) == m.indexChannel && list.IdxBuffer.Size >= m.indices;
+    fadeColorGlyphsIn(list, m.vertices, m.commands, sameChannel ? m.indices : -1, *texture, most);
     fadeColorGlyphsInChildren(*m.window, m.children, *texture, most);
-    if (m.foreground) fadeColorGlyphsIn(*m.foreground, m.foregroundVertices, 0, *texture, most);
+    // The foreground draw list's indices aren't marked: an element seldom draws there, and one that didn't costs
+    // nothing (no vertex since the mark).
+    if (m.foreground) fadeColorGlyphsIn(*m.foreground, m.foregroundVertices, 0, -1, *texture, most);
 }
 
 } // namespace imlui::draw

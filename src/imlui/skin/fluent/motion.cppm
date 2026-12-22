@@ -192,7 +192,8 @@ void beginMotion(const EnterMotion& m, const ExitMotion* exit) {
                   .bound = {vp->Pos.x, vp->Pos.y, vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y},
                   .foreground = nullptr,
                   .foregroundVertices = 0,
-                  .widened = false};
+                  .indexChannel = 0,
+                  .widened = 0};
     }
     pending.push_back(p);
 }
