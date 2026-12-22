@@ -11,7 +11,7 @@
 -- opens (native.startFolder), a folder's contents (native.listFolder) and what a typed path means
 -- (native.resolvePath) come as futures, from the background; the folder around one comes from its text
 -- (native.parentFolder). While a folder or where it opens is on its way the list says "Reading...", while a typed path
--- is looked at the button waits (and a second Enter does nothing), and all the while the picker takes keys: Escape,
+-- is looked at its field says so below it and the button waits (and a second Enter does nothing), and all the while the picker takes keys: Escape,
 -- another folder, another path. An answer the user went on from (another folder, an edited path or name, the picker
 -- closed) is dropped. A drive that doesn't answer at all (a call stuck in the OS) fails after a few seconds, and at once
 -- from then on, with "The drive isn't answering" (C++: imlui.features.filedialogs.backends.tui.disk_calls): shown where
@@ -86,7 +86,7 @@ local function open(request)
     -- The folder shown: { path, entries, error? }, or the places above a root: { places = true, entries }.
     local current = { entries = {} }
     local pending              -- the listing asked for: { path, since, future }; no path while where it opens is looked for
-    local checking             -- a typed path being looked at: { field, asked, future }
+    local checking             -- a typed path being looked at: { field, asked, since, future }
     local rows = {}            -- what the cursor moves over: UP, the entries that pass, places
     local shown = {}           -- what the list shows: the rows, or a note
     local cursor = 0           -- in `rows`; 0: none
@@ -226,7 +226,8 @@ local function open(request)
     -- came first, or when the text of `field` ("path" or "name") isn't `asked` any more (by default `typed`).
     local function check(field, folder, typed, done, asked)
         stopCheck()
-        local c = { field = field, asked = asked or typed, future = native.resolvePath(folder, typed) }
+        local c = { field = field, asked = asked or typed, since = native.time(),
+                    future = native.resolvePath(folder, typed) }
         checking = c
         local function settled(path, is)
             if checking ~= c then return end
@@ -236,7 +237,19 @@ local function open(request)
         end
         c.future:next(function(at) settled(at.path, at.kind) end,
                       function(message) settled(nil, tostring(message)) end)
+        native.requestFrame(READING_AFTER)
         changed()
+    end
+    -- Whether the text typed in `field` has been looked at for a while: the field says "Reading..." below it, where
+    -- what is wrong with the text would be (a drive that doesn't answer takes seconds to say so).
+    local readingText = tr "Reading..."
+    local function reads(field)
+        return checking ~= nil and checking.field == field and native.time() - checking.since >= READING_AFTER
+    end
+    -- What `field` says below it: what is wrong with its text, else that it is being looked at.
+    local function noteBelow(field, problem)
+        if problem ~= "" then return problem end
+        return reads(field) and readingText or ""
     end
     -- Whether `text` in `field` is being looked at already: a second Enter waits for the first one's answer.
     local function checks(field, text)
@@ -477,13 +490,14 @@ local function open(request)
         local least = kind == "save" and 4 or 3 -- the path, the list, the name, the buttons
         l.filterRow = #filters > 1 and not l.wide and room > least
         local others = least - 1 + (l.filterRow and 1 or 0)
-            + (l.roomy and 2 or 0) + (s.pathError ~= "" and 1 or 0) + (s.nameError ~= "" and 1 or 0)
+            + (l.roomy and 2 or 0) + (noteBelow("path", s.pathError) ~= "" and 1 or 0)
+            + (noteBelow("name", s.nameError) ~= "" and 1 or 0)
         l.listRows = math.max(1, room - others)
         return l
     end
     sizes = layout()
 
-    local READING = { { note = tr "Reading..." } }
+    local READING = { { note = readingText } }
     local function showsReading() return pending ~= nil and native.time() - pending.since >= READING_AFTER end
 
     local function rowText(row)
@@ -515,14 +529,16 @@ local function open(request)
 
     pathField = ui.TextField {
         text = ui.bind(s, "path"), width = "fill", __showEnd = true,
-        error = function() return s.pathError ~= "" end, supportingText = function() return s.pathError end,
+        error = function() return s.pathError ~= "" end,
+        supportingText = function() return noteBelow("path", s.pathError) end,
         onTextChanged = function() s.pathError = "" end,
         onAccepted = function(_, text) goTo(text) end,
     }
 
     nameField = ui.TextField {
         text = ui.bind(s, "name"), width = "fill",
-        error = function() return s.nameError ~= "" end, supportingText = function() return s.nameError end,
+        error = function() return s.nameError ~= "" end,
+        supportingText = function() return noteBelow("name", s.nameError) end,
         onTextChanged = function() s.nameError = "" end,
         onAccepted = accept,
     }

@@ -215,15 +215,24 @@ test("a typed path that takes long: one Enter counts, an edit drops the answer, 
     expect(checks[1].args[1]):eq(files:path(""))
     expect(checks[1].args[2]):eq("docs")
     expect(t:prop(button "Open", "enabled")):eq(false)
+    -- A check that takes a while says so below the field; the list stays, and its rows keep their place on the screen.
+    expect(t:prop(path, "supportingText")):eq("")
+    t:wait(250)
+    expect(t:prop(path, "supportingText")):eq("Reading...")
+    expect(t:prop(path, "error")):eq(false)
+    expect(t:screen():find("Reading...", 1, true) ~= nil):eq(true)
+    at(t, "albums/")
     steps.fill(t, path, "docs")
     t:press("Enter")
     t:frames(2)
     expect(#checks):eq(1) -- the second Enter waits for the first one's answer
+    expect(t:prop(path, "supportingText")):eq("Reading...")
     steps.fill(t, path, "docsx") -- the path isn't "docs" any more
     checks[1].future:resolve({ path = files:path("docs"), kind = "folder" })
     t:frames(3)
     at(t, "albums/") -- not gone to docs
     expect(t:prop(path, "text")):eq("docsx")
+    expect(t:prop(path, "supportingText")):eq("") -- nothing is looked at any more
     t:press("Enter")
     t:frames(2)
     expect(#checks):eq(2)
