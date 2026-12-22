@@ -27,7 +27,10 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
-/// The fonts a theme declares. Every value is a full resource name ("app:/fonts/Inter-Regular.ttf").
+/// The fonts a theme declares. Every value is a full resource name ("app:/fonts/Inter-Regular.ttf"). A system font
+/// (`system:/fonts/<file>`) that this run can't read (systemFontExists(): not on this system, or system fonts off) is
+/// left out, not an error: a face falls back to the built-in one, a named font draws in the style's face (it is still
+/// declared), a fallback is skipped. Noted once in the log where system fonts are on, nothing where they are off.
 struct FontSet {
     std::string regular;               ///< the type scale's Regular face; empty: the built-in face (setBuiltinFaces())
     std::string medium;                ///< the type scale's Medium face; empty: the built-in face
@@ -98,7 +101,8 @@ void clearFontLibrary();
 
 /// Loads every font of `set`, with its fallbacks merged in, into the atlas, reusing fonts already loaded from the
 /// same bytes; a resource that now returns other bytes (its file changed) is loaded again. Returns one message per
-/// font or fallback that couldn't be loaded (missing, not a font, damaged: see checkFont()). Safe inside a frame: it
+/// font or fallback that couldn't be loaded (missing, not a font, damaged: see checkFont()), but for a system font this
+/// run hasn't (FontSet). Safe inside a frame: it
 /// only adds fonts.
 std::vector<std::string> loadFontSet(const FontSet& set);
 
@@ -247,11 +251,19 @@ std::string cacheKey(std::string_view name, std::span<const std::string> fallbac
     return key;
 }
 
-/// Reads font `name`; nullopt and a message in `error` when it is invalid, missing, not a font or damaged.
+/// Reads font `name`; nullopt and a message in `error` when it is invalid, missing, not a font or damaged. A system
+/// font this run can't read (systemFontExists()) is left out without an error: nullopt and `error` empty (FontSet).
 std::optional<ResourceData> readFont(std::string_view name, std::string& error) {
+    error.clear();
     const auto canonical = normalizeName(name);
     if (!canonical) {
         error = "invalid font resource name '" + std::string{name} + "' (expected e.g. 'app:/fonts/Inter.ttf')";
+        return std::nullopt;
+    }
+    if (isSystemFont(*canonical) && !systemFontExists(*canonical)) {
+        // Where system fonts are on, said once, as a note: a misspelt name shows here.
+        if (systemFontsEnabled() && loggedErrors.insert(*canonical).second)
+            log::info("system font '{}' isn't on this system: left out", *canonical);
         return std::nullopt;
     }
     // `system:/fonts/...`: a font installed with the OS (imlui.theme.system_fonts), not an app resource.
@@ -343,7 +355,7 @@ std::optional<ResourceData> readEmojiFont(const std::string& name) {
     if (isSystemFont(name) && !fontFileExists(name)) return std::nullopt;
     std::string error;
     auto bytes = readFont(name, error);
-    if (!bytes && loggedErrors.insert(error).second) log::warn("the emoji font: {}", error);
+    if (!bytes && !error.empty() && loggedErrors.insert(error).second) log::warn("the emoji font: {}", error);
     return bytes;
 }
 
@@ -361,7 +373,7 @@ Fallbacks readFallbacks(const FontSet& set) {
     for (const auto& name : set.fallback) {
         std::string error;
         auto bytes = readTextFont(name, error);
-        if (!bytes) f.errors.push_back("fallback: " + error);
+        if (!bytes && !error.empty()) f.errors.push_back("fallback: " + error);
         f.bytes.push_back(bytes ? std::move(*bytes) : ResourceData{});
     }
     return f;
@@ -382,7 +394,8 @@ void addCompanions(std::string_view name, FontEntry& entry) {
         std::string error;
         auto bytes = readTextFont(companion.font, error);
         if (!bytes) {
-            if (loggedErrors.insert(error).second) log::warn("a companion of {}: {}", *canonical, error);
+            if (!error.empty() && loggedErrors.insert(error).second)
+                log::warn("a companion of {}: {}", *canonical, error);
             continue;
         }
         entry.sources.push_back({bytes->data(), bytes->size()});
@@ -394,7 +407,7 @@ void addCompanions(std::string_view name, FontEntry& entry) {
 }
 
 /// The atlas font for face `name` with `fallback` merged in, loading or reloading it as needed; nullptr when the
-/// face itself can't be loaded, with the reason in `error`. Fallbacks that can't be read are left out (reported
+/// face itself can't be loaded, with the reason in `error` (empty: a system font this run hasn't, left out). Fallbacks that can't be read are left out (reported
 /// once, in Fallbacks::errors).
 ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& error) {
     if (!library) return nullptr;
@@ -438,7 +451,7 @@ ImFont* loadFace(std::string_view role, std::string_view name, const Fallbacks& 
                  std::vector<std::string>& errors) {
     std::string error;
     ImFont* font = fontFor(name, fallback, error);
-    if (!font) errors.push_back(std::string{role} + ": " + error);
+    if (!font && !error.empty()) errors.push_back(std::string{role} + ": " + error);
     return font;
 }
 
@@ -459,7 +472,7 @@ ImFont* typeScaleFace(std::string_view role, const std::string& name, const std:
     if (builtin.empty()) return nullptr;
     std::string error;
     if (ImFont* f = fontFor(builtin, fallback, error)) return f;
-    log::warn("{}", error);
+    if (!error.empty()) log::warn("{}", error);
     return nullptr;
 }
 
@@ -486,11 +499,11 @@ void setFaceCompanions(std::string face, std::vector<FaceCompanion> fonts) {
 bool fontFileExists(std::string_view name) {
     const auto canonical = normalizeName(name);
     if (!canonical) return false;
+    if (isSystemFont(*canonical)) return systemFontExists(*canonical);
     const std::size_t slash = canonical->rfind('/');
     const std::string_view folder = std::string_view{*canonical}.substr(0, slash + 1);
     const std::string_view file = std::string_view{*canonical}.substr(slash + 1);
     if (file.empty()) return false;
-    if (isSystemFont(*canonical)) return folder == systemFontPrefix && systemFont(file).has_value();
     // A file, not a folder: exists() is true for both, list() names a folder with a trailing '/'.
     return library == nullptr || std::ranges::contains(library->list(folder), file);
 }

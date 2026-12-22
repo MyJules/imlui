@@ -21,6 +21,7 @@ import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.skin_tokens;
 import imlui.theme.style_fields;
+import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.lua.errors;
@@ -273,9 +274,11 @@ void readTypeScale(lua::State* state, int idx, std::string_view where, TypeScale
 void readDesignFonts(lua::State* state, int idx, std::string_view where, std::string_view script, FontSet& fonts) {
     FontSet read;
     readFonts(state, idx, read, script, where);
+    // A system font this run hasn't (not on this system, or system fonts off) isn't reported: it is left out, as a
+    // theme's (FontSet), so the base's stays; a named one is still declared, drawing in the style's face.
     const auto exists = [&](const std::string& key, const std::string& file) {
         if (fontFileExists(file)) return true;
-        reportError(std::format("{}.fonts.{}: no font file '{}'", where, key, file));
+        if (!isSystemFont(file)) reportError(std::format("{}.fonts.{}: no font file '{}'", where, key, file));
         return false;
     };
     if (!read.regular.empty() && exists("regular", read.regular)) fonts.regular = read.regular;
@@ -287,7 +290,7 @@ void readDesignFonts(lua::State* state, int idx, std::string_view where, std::st
         if (!fallback.empty()) fonts.fallback = std::move(fallback); // none there: the base's stay
     }
     for (const auto& [key, file] : read.named)
-        if (exists(key, file)) fonts.named.insert_or_assign(key, file);
+        if (exists(key, file) || isSystemFont(file)) fonts.named.insert_or_assign(key, file);
 }
 
 /// The Design the table at `idx` makes on `base` (a copy of its Design), drawn by skin `skinName`.

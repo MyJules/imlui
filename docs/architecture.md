@@ -2445,9 +2445,16 @@ A theme may still name a font installed with the OS (no design does by itself).
 - `imlui.theme.system_fonts` serves its files as `system:/fonts/<file>` through a `DirectoryMount` of its own. That
   mount isn't in the app's `Resources`: scripts don't list system fonts, and hot reload doesn't watch them.
 - The font library reads `system:/` names from there, so a theme may name one in `fonts`. `systemFont(file)` tells
-  whether the system has a file.
+  whether the system has a file, `systemFontExists(name)` whether a full name is one this run can read: what
+  `ui.resource.exists` answers for a `system:/` name (`imlui.lua.resources` asks it rather than the app's Resources,
+  and doesn't watch the name for hot reload).
 - The test harness turns system fonts off (`setSystemFontsEnabled(false)`, `HeadlessFrame::Options::systemFonts`), so
   text measures the same on every machine.
+- A system font that `systemFontExists()` says no to is left out of a font set without an error (`readFont()` returns
+  none and no message; the callers report only a message): a face falls back to the built-in one, a named font stays
+  declared (`declaresFont()`, so no "unknown font" warning), a fallback is skipped. With system fonts on it is logged
+  once at info level, with them off (tests) not at all. A design's font check (`registerDesign`) doesn't report one
+  either. So a theme that names a system font runs the same, without errors, in an app on another OS and in UI tests.
 
 **Sizes after a switch.** A design change is a theme change, so it triggers the same updates. Static properties are
 synced again, intrinsic sizes come from the new skin (they are asked per frame), and sizes taken from the layout cache
@@ -3219,7 +3226,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.icon_pack` | `IconPack`: a pack's name, font, codepoints, design sizes and `centerInk` |
 | `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
 | `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |
-| `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
+| `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `systemFontExists(name)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` and `systemFontsEnabled()` (off in tests). See [System fonts](#system-fonts) |
 | `imlui.theme.theme` | `defaultDesign()`/`setDefaultDesign()` (the first skin the build chose, set by the registry: `Theme::design`'s default and what an unregistered name draws with), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design` (+ `DesignSection`, `DesignMode`, `TokenSchema`), `registerDesign`, `unregisterDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `resolveSkinTokens`, `skinTokenValues` (`SkinTokenValues`), `findToken(design, name)`, `tokenProblem(design, ...)`, `tokenSchemas`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | `resolveColor(spec)` against the theme in effect's scheme; re-exports `imlui.theme.scheme_color` |
 | `imlui.theme.scheme_color` | Color specs against a given scheme: `resolveColor(spec, scheme)` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha). Imports no theme, so the theme layer resolves skin tokens with it |

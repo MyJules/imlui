@@ -21,6 +21,10 @@ inline constexpr std::string_view systemFontPrefix = "system:/fonts/";
 /// `system:/fonts/<fileName>` when the OS font folder has that file (exactly so spelled); nullopt otherwise, and
 /// always where there is no system font folder (outside Windows) or system fonts are off.
 [[nodiscard]] std::optional<std::string> systemFont(std::string_view fileName);
+/// Whether `name`, a normalized resource name, is a system font this run can read: `system:/fonts/<file>` (no deeper
+/// folder) and systemFont(file) finds it. What `ui.resource.exists` answers for a system font, and what a theme that
+/// names one loads (the font library leaves out one that isn't, see FontSet).
+[[nodiscard]] bool systemFontExists(std::string_view name);
 /// The bytes of system font `name` (a `system:/fonts/...` name); nullopt when it is missing or system fonts are off.
 /// They stay valid while the handle lives.
 [[nodiscard]] std::optional<ResourceData> readSystemFont(std::string_view name);
@@ -28,6 +32,8 @@ inline constexpr std::string_view systemFontPrefix = "system:/fonts/";
 /// Turns the system fonts off (every lookup then finds none, as on a system without them) or back on (the default).
 /// For tests, which must measure the same text on every machine; call before a theme is applied.
 void setSystemFontsEnabled(bool enabled);
+/// Whether system fonts are on (setSystemFontsEnabled()).
+[[nodiscard]] bool systemFontsEnabled();
 
 } // namespace imlui
 
@@ -61,11 +67,19 @@ std::optional<std::string> systemFont(std::string_view fileName) {
     return name;
 }
 
+bool systemFontExists(std::string_view name) {
+    if (!isSystemFont(name)) return false;
+    const std::string_view file = name.substr(systemFontPrefix.size());
+    return systemFont(file).has_value();
+}
+
 std::optional<ResourceData> readSystemFont(std::string_view name) {
     if (!enabled || !isSystemFont(name)) return std::nullopt;
     return systemFonts().read(name);
 }
 
 void setSystemFontsEnabled(bool on) { enabled = on; }
+
+bool systemFontsEnabled() { return enabled; }
 
 } // namespace imlui

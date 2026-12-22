@@ -589,7 +589,7 @@ A relative name is resolved against the folder of the **script that makes the ca
 | Function | Result |
 |---|---|
 | `ui.resource.read(name)` | The file's contents as a string, or `nil` and a message when there is no such file. |
-| `ui.resource.exists(name)` | `true` when `name` is a file or a folder. |
+| `ui.resource.exists(name)` | `true` when `name` is a file or a folder. For a [system font](theming.md#fonts) (`"system:/fonts/msyh.ttc"`), which isn't one of the app's resources: `true` exactly when a theme that names it loads it in this run (the OS has the file and system fonts are on; they are off in UI tests). |
 | `ui.resource.url(name)` | The full, normalized name (`"app:/data.json"`), e.g. to pass on to other code. |
 
 An invalid name (or one that isn't a string) raises an error at the caller.

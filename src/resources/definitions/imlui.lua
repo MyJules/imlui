@@ -373,7 +373,8 @@ function resource.url(name) end
 ---@return string? error
 function resource.read(name) end
 
----Whether resource `name` is a file or a folder.
+---Whether resource `name` is a file or a folder. For a system font (`system:/fonts/<file>`): whether a theme that names
+---it loads it in this run.
 ---@param name string
 ---@return boolean
 function resource.exists(name) end

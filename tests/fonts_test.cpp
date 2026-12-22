@@ -12,6 +12,7 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.theme.font_check;
 import imlui.theme.font_library;
+import imlui.theme.system_fonts;
 import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -282,6 +283,77 @@ TEST_F(FontsTest, MissingOrBrokenFontsAreReportedAndFallBackToRoboto) {
     luaui::clearErrors();
     ASSERT_EQ(m_h.run(R"(ui.theme { fonts = 3 })"), "");
     EXPECT_EQ(luaui::errors(), std::vector<std::string>{"theme.fonts: expected a table"});
+}
+
+// With system fonts off (every test here, the UI test harness), a theme that names one is no error: the font is left
+// out without a word, the fallbacks after it still merge in, and a named one is still declared, so text in it draws in
+// the style's face without the "unknown font" warning. ui.resource.exists says so beforehand.
+TEST_F(FontsTest, SystemFontsOffAreLeftOutQuietly) {
+    constexpr ImWchar home = 0xE88A; // in the icon font, as above
+    ::testing::internal::CaptureStderr();
+    apply(R"(
+        assert(not ui.resource.exists("system:/fonts/segoeui.ttf"))
+        ui.theme { fonts = { regular = "system:/fonts/arial.ttf", mono = "system:/fonts/consola.ttf",
+                             fallback = { "system:/fonts/segoeui.ttf", "app:/fonts/MaterialIconsRound-Regular.otf" } } }
+    )");
+    ASSERT_EQ(m_h.run(std::string{"root = Probe { Text { \""} + sample + "\", font = \"mono\" } }"), "");
+    const float width = probedWidth("root");
+    const std::string printed = ::testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(printed, "");
+    EXPECT_TRUE(regularFace()->IsGlyphInFont(home)); // the built-in face, with the fallback after the system one
+    EXPECT_TRUE(regularFace()->IsGlyphInFont('A'));
+    EXPECT_TRUE(declaresFont("mono"));
+    EXPECT_EQ(namedFont("mono"), nullptr);
+    EXPECT_NEAR(width, widthIn(regularFace(), sample), 1.0f);
+}
+
+// With system fonts on, as in an app: ui.resource.exists says whether a theme that names a system font loads it. One
+// this system hasn't is left out too, not reported as the theme's error, but noted once in the log (a misspelt name
+// shows there).
+TEST(SystemFontsTest, ExistsTellsWhetherAThemeLoadsOne) {
+    test::HeadlessFrame h{{.builtins = true, .systemFonts = true}};
+    struct Restore {
+        Restore() = default;
+        Restore(const Restore&) = delete;
+        Restore& operator=(const Restore&) = delete;
+        Restore(Restore&&) = delete;
+        Restore& operator=(Restore&&) = delete;
+        ~Restore() {
+            setTheme(Theme{});
+            applyPendingTheme();
+            setSystemFontsEnabled(false);
+        }
+    } restore;
+    ASSERT_EQ(h.run(R"(
+        assert(not ui.resource.exists("system:/fonts/no-such-font-here.ttf"))
+        assert(not ui.resource.exists("system:/fonts/"))
+        assert(not ui.resource.exists("system:/fonts/sub/arial.ttf"))
+    )"),
+              "");
+    ::testing::internal::CaptureStderr();
+    ASSERT_EQ(h.run(R"(ui.theme { fonts = { fallback = "system:/fonts/no-such-font-here.ttf",
+                                            mono = "system:/fonts/no-such-font-here.ttf" } })"),
+              "");
+    applyPendingTheme();
+    const std::string printed = ::testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(luaui::errors().empty());
+    const std::string note = "system font 'system:/fonts/no-such-font-here.ttf' isn't on this system: left out";
+    EXPECT_NE(printed.find(note), std::string::npos) << printed;
+    EXPECT_EQ(printed.find(note), printed.rfind(note)) << printed; // once, for both of its uses
+    EXPECT_EQ(printed.find("[warning]"), std::string::npos) << printed;
+    EXPECT_TRUE(declaresFont("mono"));
+    EXPECT_EQ(namedFont("mono"), nullptr);
+
+    std::optional<std::string> system;
+    for (const std::string_view file : {"arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"})
+        if (!system) system = systemFont(file);
+    if (!system) GTEST_SKIP() << "no system font folder with a known font here";
+    ASSERT_EQ(h.run(std::format(R"(assert(ui.resource.exists("{}")))", *system)), "");
+    ASSERT_EQ(h.run(std::format(R"(ui.theme {{ fonts = {{ mono = "{}" }} }})", *system)), "");
+    applyPendingTheme();
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_NE(namedFont("mono"), nullptr);
 }
 
 TEST_F(FontsTest, ReapplyingReusesAtlasFonts) {

@@ -6,13 +6,15 @@ import std;
 import lua;
 import imlui.resources;
 import imlui.resources.name;
+import imlui.theme.system_fonts;
 
 export namespace imlui::luaui {
 
 /// Sets up `state` to load Lua through `resources`:
 ///  * `require("imlui.resource")` is the native library behind `ui.resource`. Its functions take full names and
 ///    never raise: `resolve(base, name)`, `read(name)`, `load(name [, env])` (a text chunk named `@name`) and
-///    `find(module, folder)` return the result or nil plus a message; `exists(name)` returns a boolean.
+///    `find(module, folder)` return the result or nil plus a message; `exists(name)` returns a boolean (for a system
+///    font, `system:/fonts/<file>`, whether a theme that names it loads it in this run: systemFontExists()).
 ///    `list(folder)` returns the names of its files and folders (none when there is no such folder).
 ///    `loadModule(module, folder)` is find and load with one read: the chunk (in the global environment) and its
 ///    full name, nil and find's message when there is no such module, or false and load's message.
@@ -187,8 +189,13 @@ int existsFn(lua::State* state) {
         const Context ctx = context(state);
         // Watched whether or not it exists: a script that only checks a file reloads when it appears or goes.
         if (const auto canonical = normalizeName(name)) {
-            remember(ctx, *canonical);
-            exists = ctx.resources->exists(*canonical);
+            // A system font isn't one of the resources (imlui.theme.system_fonts), nor watched.
+            if (isSystemFont(*canonical)) {
+                exists = systemFontExists(*canonical);
+            } else {
+                remember(ctx, *canonical);
+                exists = ctx.resources->exists(*canonical);
+            }
         }
     } catch (const std::exception&) { // out of memory: reads as missing, exists() never raises
     }

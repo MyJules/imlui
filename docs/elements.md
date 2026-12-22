@@ -2037,7 +2037,7 @@ KeyHints { model = { { key = "↑↓", hint = "move" }, { key = "Ctrl+S", hint =
 | `color` | color | — | Text color. Unset: the theme's text color (`onSurface`). |
 | `wrap` | bool | `false` | Wraps at the available width (a fixed `Column`'s, a `Grid` cell's, ...). In a `Row`, wrapping text takes a share of the free width and wraps at it. |
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width; with `wrap`, of each line in the width it wraps at (centered or right-aligned paragraphs, in parts too). Aligned text fills: it is as wide as the available width (its offset and its widest line), and takes a share of a `Row`. |
-| `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
+| `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""`: the style's own face. A declared font that couldn't be loaded (a system font this system hasn't included) draws in the style's face too, quietly. A name the theme doesn't declare also draws in the style's face, and is logged once as a warning (`unknown font 'mono': declare it in ui.theme { fonts = { ... } }`), to catch a misspelt name: to have a font only where its file is there, declare it anyway (see [Fonts](theming.md#fonts), "System fonts"). |
 | `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at least a pixel and at most 512 (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
 | `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
 | `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
@@ -2069,7 +2069,7 @@ A part is a string (or a number), or a table with its text first (or as `text`) 
 |---|---|---|
 | `bold` | bool | In the theme's medium face, the heaviest there is: Roboto Medium, Selawik Semibold. Only where the text is in the regular face; a style that is medium already (`titleMedium`, `labelLarge`) and a part with a `font` don't get bolder. |
 | `code` | bool | Inline code: in the theme's font named [`mono`](theming.md#fonts) when it declares one (imlui brings no monospace font), on a tint of the text color. |
-| `font` | string | A font the theme declares, as the `Text`'s `font`: an italic face is a font like any other. |
+| `font` | string | A font the theme declares, as the `Text`'s `font` (an undeclared name is logged once): an italic face is a font like any other. |
 | `size` | number | dp, as the `Text`'s `size`. Parts of different sizes share the line's baseline, and the line is as high as its largest. |
 | `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides; in a terminal, the part's characters exactly). |
 | `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
@@ -2267,7 +2267,7 @@ outline follow the theme's [tokens](theming.md#tokens-under-material); the sizes
 | `text` | string | `""` | Positional. Label (`labelLarge`). |
 | `variant` | `"filled"` \| `"tonal"` \| `"outlined"` \| `"text"` \| `"elevated"` \| `"fab"` | `"filled"` | How much it stands out. `fab` is a `primaryContainer` FAB: with empty `text` a 56dp square, otherwise an extended FAB. |
 | `icon` | icon | `""` | Leading icon (18dp, or 24dp on a FAB). |
-| `font` | string | `""` | The label's [font](theming.md#fonts), as on `Text`. |
+| `font` | string | `""` | The label's [font](theming.md#fonts), as on `Text` (an undeclared name draws in the style's face and is logged once). |
 | `width` | size | `0` (natural, at least 48dp) | *Raw.* |
 | `height` | size | `0` (40dp, FAB 56dp) | *Raw.* |
 | `menu` | element | — | *Raw.* A [`Menu`](#menu) opened on click. |
@@ -3057,7 +3057,7 @@ painter adds it.
 | `p:line(x1, y1, x2, y2, color, thickness)` | `color = "onSurface"`, `thickness = 1` |
 | `p:rect(x, y, w, h, color, rounding, outline, thickness)` | `color = "primary"`, `rounding = 0`, `outline = false` (filled), `thickness = 1` |
 | `p:circle(cx, cy, r, color, outline, thickness)` | `color = "primary"`, `outline = false` (filled), `thickness = 1` |
-| `p:text(x, y, text, color, style, font)` | `text` is a string or number (anything else raises an error), top-left at `(x, y)`, `color = "onSurface"`, `style = "bodyMedium"` (a `TextStyle` name; any other value raises an error), `font` = a [named font](theming.md#fonts) (unset: the style's face) |
+| `p:text(x, y, text, color, style, font)` | `text` is a string or number (anything else raises an error), top-left at `(x, y)`, `color = "onSurface"`, `style = "bodyMedium"` (a `TextStyle` name; any other value raises an error), `font` = a [named font](theming.md#fonts) (unset: the style's face; an undeclared name: the style's face, logged once) |
 | `p:icon(cx, cy, name, size, color)` | centered on `(cx, cy)`, `size = 24`, `color = "onSurfaceVariant"`; a size below a pixel draws nothing, the glyph is at most 1024 pixels |
 | `p:polyline({x1, y1, x2, y2, ...}, color, thickness, closed)` | `color = "primary"`, `thickness = 1`, `closed = false`. The points run to the list's largest index; a pair with a `nil` or a value that isn't a number is left out, and the points after it are drawn. |
 | `p:polygon({x1, y1, x2, y2, ...}, fill)` | A filled polygon, anti-aliased, concave allowed, in either winding. `fill` is a color (`"primary"`) or a [gradient fill](#canvas-gradients). The points are read as `p:polyline`'s; fewer than three, a point that isn't finite or a zero area draws nothing. `points` that isn't a table raises an error. |

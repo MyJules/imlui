@@ -213,7 +213,7 @@ theme { design = "ocean", tokens = { density = 1 } } -- the theme's own values w
 | `tokens` | Its tokens over its base's ([Tokens](#tokens)): the shared ones and its skin's own (a design on `"fluent"` sets Fluent's alias colors, `neutralBackground1 = "#000000"`). A mode's `tokens` win over these, per token. |
 | `shape`, `spacing` | The shape scale and spacing a theme with the design starts from. |
 | `type` | Its type ramp: the text styles it changes in its base's, by name, each `{ size = dp, lineHeight = dp, weight = "regular" \| "medium" }` (any of them). |
-| `fonts` | As the theme's ([Fonts](#fonts)), relative names resolved against the folder of the script that registers the design. Each must be a file when the design is registered (an app's or the library's, or a system font, `system:/fonts/<file>`, the OS has; a folder isn't one), else it is reported and the base's stays (a `fallback` list keeps the base's when none of its files is there); it loads when a theme uses it. |
+| `fonts` | As the theme's ([Fonts](#fonts)), relative names resolved against the folder of the script that registers the design. Each must be a file when the design is registered (an app's or the library's, or a system font, `system:/fonts/<file>`, the OS has; a folder isn't one), else it is reported and the base's stays (a `fallback` list keeps the base's when none of its files is there); it loads when a theme uses it. A system font this run can't read isn't reported: it is left out the same way, and a named one is still declared ([Fonts](#fonts), "System fonts"). |
 | `icons` | Icon aliases, as the theme's. |
 | `style` | Raw `ImGuiStyle` overrides, as the theme's. |
 
@@ -1154,8 +1154,25 @@ theme {
   parser); see `imlui.theme.font_check` in [Architecture](architecture.md#resources).
 - **System fonts.** A font installed with the OS is named `system:/fonts/<file>` (`"system:/fonts/segoeui.ttf"`,
   `"system:/fonts/consola.ttf"`): a file in the OS's font folder (on Windows the one the shell reports,
-  `C:\Windows\Fonts`), spelled as on disk. There is none on other systems, where such a name is reported as not
-  found. Neither design reads system fonts: the Fluent design's Selawik and Noto Sans are bundled (see
+  `C:\Windows\Fonts`), spelled as on disk. There is none on other systems. System fonts are off in UI tests (so text
+  measures the same on every machine). A system font this run can't read (another system, a Windows without it,
+  system fonts off) is **left out, not an error**: a face stays the design's, a fallback is skipped (the ones after it
+  still count) and a named font is still declared, drawing in its style's face. Where system fonts are on, the log
+  notes it once (`system font 'system:/fonts/x.ttf' isn't on this system: left out`, at info level, so a misspelt name
+  shows); in tests nothing is said. `ui.resource.exists("system:/fonts/<file>")` tells beforehand whether a theme
+  that names it loads it. So one theme serves every platform, and its tests:
+
+  ```lua
+  local CJK = "system:/fonts/msyh.ttc" -- Microsoft YaHei, for Chinese and Japanese on Windows
+  theme {
+      fonts = {
+          fallback = ui.resource.exists(CJK) and CJK or nil, -- or name it as it is, noted once where it is missing
+          mono = "system:/fonts/consola.ttf", -- declared everywhere: Consolas where there is one, else the style's face
+      },
+  }
+  ```
+
+  Neither design reads system fonts: the Fluent design's Selawik and Noto Sans are bundled (see
   [The Fluent design](#the-fluent-design)).
 - **Arrows.** Both designs' faces draw `← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ↰ ↱ ↳ ↴ ↵ ↺ ↻ ⇐ ⇒ ⇔ ⇞ ⇟ ⇤ ⇥ ⇧ ⇪`, from **Inter** (SIL OFL
   1.1), bundled with each skin and matched to each weight. Roboto has an up and a down arrow of its own, half as wide,
@@ -1194,8 +1211,11 @@ theme {
   has them: none of the bundled faces does. Name one in `fallback`, a system font or one the app ships. On Windows:
   `fallback = { "system:/fonts/segoeui.ttf", "system:/fonts/Nirmala.ttc" }` (Segoe UI: Arabic, Hebrew; Nirmala UI:
   Devanagari and the other Indic scripts).
-- **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
-  once.
+- **Unknown names.** An element whose `font` names no declared font draws in its style's face, and the name is logged
+  once as a warning (`unknown font 'mono': declare it in ui.theme { fonts = { ... } }`), which catches a misspelt
+  name. A declared font that couldn't be loaded draws in the style's face without it (its error, if any, was reported
+  when the theme was set). For a font only some systems have, declare it anyway, a system font being left out quietly
+  where it is missing (above), rather than declaring it only where `ui.resource.exists` finds it.
 - **Reuse and hot reload.** Each fallback file is read once per set applied, for all its faces. Each face (with its
   fallbacks) becomes one atlas font, reused while its file is
   unchanged: re-applying a theme, `themeState` changes and script reloads don't add fonts. The fonts of the set in

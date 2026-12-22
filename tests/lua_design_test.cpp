@@ -717,3 +717,16 @@ TEST_F(LuaDesignTest, FontsAreFilesSystemFontsIncluded) {
     EXPECT_TRUE(reported().empty());
     EXPECT_EQ(designFor("sys").fonts.named.at("mono"), *system);
 }
+
+// A system font this run can't read (system fonts off, as in every test) isn't reported when a design names it: a face
+// or fallback list leaves the base's, and a named font is still declared (it draws in the style's face).
+TEST_F(LuaDesignTest, SystemFontsThisRunHasntAreLeftOutQuietly) {
+    run(R"(registerDesign("sysOff", { base = "material", fonts = {
+        regular = "system:/fonts/arial.ttf", fallback = { "system:/fonts/segoeui.ttf" },
+        mono = "system:/fonts/consola.ttf" } }))");
+    EXPECT_TRUE(reported().empty());
+    const Design& d = designFor("sysOff");
+    EXPECT_EQ(d.fonts.regular, designFor("material").fonts.regular);
+    EXPECT_EQ(d.fonts.fallback, designFor("material").fonts.fallback);
+    EXPECT_EQ(d.fonts.named.at("mono"), "system:/fonts/consola.ttf");
+}

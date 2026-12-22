@@ -337,7 +337,8 @@ local function resourceApi(scriptFor)
         return text, err
     end
 
-    --- True when resource `name` is a file or a folder.
+    --- True when resource `name` is a file or a folder; for a system font (`system:/fonts/<file>`), when a theme that
+    --- names it loads it in this run.
     function api.exists(name)
         needResources()
         local full = resolveIn(scriptFor(name), name)
