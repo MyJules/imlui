@@ -65,7 +65,8 @@ Reference: [State and bindings](lua-api.md#state-and-bindings), [Who owns a valu
 imlui draws with Dear ImGui, which is immediate mode: each frame walks the whole visible tree and draws it again. But
 a frame is rendered only when something asks for one:
 
-- input or a window event, plus a short settle period so animations finish;
+- input or a window event, plus a short settle period (only a few frames for the pointer moving with no button
+  held);
 - a transition, an indeterminate progress indicator or an animated `Canvas`;
 - a timer coming due (`setTimeout`, `setInterval`, a `Timer` element);
 - a C++ object reporting a change (`notify`, `emit`, `post`);

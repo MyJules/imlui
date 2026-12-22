@@ -1,9 +1,9 @@
 // Frame requests for on-demand rendering.
 //
 // The engine only renders when something asks for a frame: input (a short
-// settle period), animations that are still moving, timers that come due,
-// or code that calls requestFrame(). All times are on the app clock
-// (imlui.runtime.clock); callers pass relative delays in seconds.
+// settle period: requestInputFrames), animations that are still moving, timers
+// that come due, or code that calls requestFrame(). All times are on the app
+// clock (imlui.runtime.clock); callers pass relative delays in seconds.
 // Main thread only.
 export module imlui.runtime.frame_request;
 
@@ -24,12 +24,42 @@ void requestFrameAfter(double seconds);
 /// ignored.
 void requestFramesFor(double seconds);
 
+/// Asks for the next `count` frames, one after another, however long they take (the settle frames after pointer
+/// motion). A count below 1 asks for nothing.
+void requestFrames(int count);
+
+/// What came from the user or the OS, for the frames it asks for (requestInputFrames).
+enum class InputKind {
+    Hover, ///< only pointer motion, with no button held
+    Other, ///< anything else: a press or release, a key, text, the wheel, a finger or pen, a drop, a window change
+};
+
+/// Frames continuously this long after input other than hover: what it starts may need a few frames that nothing asks
+/// for (ImGui takes a key's release a frame later; a popup opens measured hidden, then shown; the web keyboard mirror
+/// waits a few frames for ImGui to show a change; a handler's state write asks for no frame of its own).
+inline constexpr double inputSettleSeconds = 0.3;
+/// Frames in a row after pointer motion: the one at the new position, the next (ImGui's MouseDelta back to zero, on
+/// which hover-to-open menus decide, and the hover of an item that allows overlap, which takes the frame before's),
+/// and two for a menu that opens on hover to appear (measured hidden, then shown at its size). What the hover changes
+/// further asks for frames itself: state layers and transitions while they move, `hovered` writes, tooltips.
+inline constexpr int hoverSettleFrames = 4;
+/// And one frame this long after pointer motion: ImGui shows some hover feedback only once an item has been hovered
+/// 0.04 s (a window's resize border, a docking splitter, a dock gap's handle), which the four frames may all come
+/// before at a high refresh rate. The first frame may start up to a frame interval after the motion, so the frame at
+/// this time has the item hovered for this less one interval at least: over 0.04 s above 50 Hz (slower, the four
+/// frames alone span over 0.04 s).
+inline constexpr double hoverFeedbackSeconds = 0.06;
+
+/// Asks for the frames input needs to be shown and settle: after InputKind::Other frames continuously for
+/// inputSettleSeconds; after InputKind::Hover hoverSettleFrames frames in a row and one at hoverFeedbackSeconds.
+void requestInputFrames(InputKind kind);
+
 /// Seconds until a frame is due: 0 when one is due now, +infinity when nothing is pending. Never sooner than the
 /// minimum frame interval after the last frame began (setMinFrameInterval).
 [[nodiscard]] double secondsUntilFrame();
 
-/// Whether a frame is asked for as soon as possible (requestFrame(), or the settle period after input), whatever the
-/// minimum frame interval: a requester that needs only "a next frame" needn't ask again.
+/// Whether a frame is asked for as soon as possible (requestFrame(), requestFrames(), or the settle period after
+/// input), whatever the minimum frame interval: a requester that needs only "a next frame" needn't ask again.
 [[nodiscard]] bool frameRequested();
 
 /// The shortest time between the starts of two frames (0, the default: no limit). With vsync on, presenting a frame
@@ -76,6 +106,10 @@ bool frameNow = false;
 double minFrameInterval = 0.0;
 double lastFrameStart = -infinity; ///< when beginFrameRequests() last ran
 double continuousUntil = -infinity;
+int requestedFramesLeft = 0; ///< requestFrames(): the frames still asked for, one after another
+/// requestInputFrames(Hover)'s later frame: one slot, moved on by each motion (a queue entry each would leave a frame
+/// every few ms after a fast mouse stops).
+double hoverFeedbackDue = infinity;
 std::vector<double> pending; // absolute due times, sorted ascending
 std::function<void()> wakeHandler;
 bool loopAwake = true;
@@ -127,21 +161,39 @@ void requestFramesFor(double seconds) {
     if (until <= continuousUntil) return;
     const bool wasIdle = clockNow() >= continuousUntil;
     continuousUntil = until;
-    if (wasIdle && !frameNow) wake();
+    if (wasIdle && !frameNow && requestedFramesLeft == 0) wake();
+}
+
+void requestFrames(int count) {
+    if (count <= requestedFramesLeft) return;
+    const bool wasIdle = !frameNow && requestedFramesLeft == 0 && clockNow() >= continuousUntil;
+    requestedFramesLeft = count;
+    if (wasIdle) wake();
+}
+
+void requestInputFrames(InputKind kind) {
+    if (kind == InputKind::Other) {
+        requestFramesFor(inputSettleSeconds);
+        return;
+    }
+    requestFrames(hoverSettleFrames);
+    hoverFeedbackDue = clockNow() + hoverFeedbackSeconds; // after the frames above: they wake the loop if it sleeps
 }
 
 double secondsUntilFrame() {
     const double now = clockNow();
     double due = infinity;
-    if (frameNow || now < continuousUntil)
+    if (frameNow || requestedFramesLeft > 0 || now < continuousUntil)
         due = 0.0;
-    else if (!pending.empty())
-        due = std::max(0.0, pending.front() - now);
+    else {
+        if (!pending.empty()) due = std::max(0.0, pending.front() - now);
+        due = std::min(due, std::max(0.0, hoverFeedbackDue - now));
+    }
     if (due == infinity) return due;
     return std::max(due, lastFrameStart + minFrameInterval - now);
 }
 
-bool frameRequested() { return frameNow || clockNow() < continuousUntil; }
+bool frameRequested() { return frameNow || requestedFramesLeft > 0 || clockNow() < continuousUntil; }
 
 void setMinFrameInterval(double seconds) { minFrameInterval = std::isfinite(seconds) && seconds > 0.0 ? seconds : 0.0; }
 
@@ -153,6 +205,8 @@ void beginFrameRequests() {
     frameNow = false;
     const double now = clockNow();
     lastFrameStart = now;
+    if (requestedFramesLeft > 0) --requestedFramesLeft;
+    if (hoverFeedbackDue <= now) hoverFeedbackDue = infinity;
     pending.erase(pending.begin(), std::upper_bound(pending.begin(), pending.end(), now));
 }
 
@@ -160,6 +214,8 @@ void clearFrameRequests() {
     frameNow = false;
     lastFrameStart = -infinity;
     continuousUntil = -infinity;
+    requestedFramesLeft = 0;
+    hoverFeedbackDue = infinity;
     pending.clear();
 }
 

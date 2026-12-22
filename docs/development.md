@@ -2196,7 +2196,9 @@ native.injectPen(140, 100, { down = false })
 test; what the platform layer (`imlui.platform.pointer_events`) does with SDL's own events is checked only by hand.
 
 ImGui processes a press and its release in different frames, so leave at least a frame between them, as above.
-`injectMouse` starts the same 0.3 s settle period as real input, so the UI renders and reacts without real input.
+`injectMouse` asks for the frames real input does, so the UI renders and reacts without real input: a press, a release or
+the wheel starts the 0.3 s settle period, a move with no button held is hover (four frames in a row and one 0.06 s
+later; what hover changes asks for its own).
 Injected input owns ImGui's mouse until the next real mouse, pen or finger event of the app's windows: where the real
 pointer is doesn't matter, with multi-viewports on or off. Each frame the ImGui SDL3 backend reads the OS pointer on
 its own (`ImGui_ImplSDL3_UpdateMouseData`): with the window focused and the pointer outside it, it replaces the mouse

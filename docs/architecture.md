@@ -94,12 +94,21 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
      triggers `reloadNow()` (see [Hot reload](#hot-reload)).
    - Sleeps in `window.waitEvents(timeout)` until the next **requested frame**, C++ main timer or file check.
      With nothing pending it may sleep indefinitely. Input or window events start a **settle period** of 0.3 s,
-     during which every iteration renders, so transitions and hover layers finish.
+     during which every iteration renders, so what they start settles (a popup measured hidden, then shown; a key's
+     release, which ImGui takes a frame later). Pointer motion with no button held is hover, and asks for only four
+     frames in a row and one 0.06 s after it: what hover changes further (state layers, transitions, `hovered`
+     writes, tooltips) asks for its own frames, so a mouse moving over a still UI doesn't render 0.3 s of frames.
+     (`requestInputFrames` in `imlui.runtime.frame_request`; the window says which it was, `Window::Received`.)
    - Runs the functions other threads queued with `imlui::post()` / `Engine::post()` (`imlui.runtime.main_thread`).
      C++ futures settle here, so Lua coroutines awaiting them resume here, outside a frame. Then the due C++ main
      timers run (`imlui.runtime.main_timers`: `delay()`, `withTimeout`). `sleep` and Lua timers resume in `ui.__tick`
      instead ([Async](lua-api.md#async)).
-   - `renderFrame()`, only if a frame is due. It first calls `lua::trimMemory` ([Lua memory](#lua-memory)).
+   - `renderFrame()`, only if a frame is due. It first calls `lua::trimMemory` ([Lua memory](#lua-memory)). While the
+     window is minimized and ImGui has no other OS window (multi-viewports), a due frame is `tickWhileMinimized()`
+     instead: `ui.__tick` alone (Lua timers, ticking elements, `onFrame`), outside an ImGui frame, with the frame
+     requests it serves dropped; no tree, drawing or present, so an animation (a spinner) doesn't ask again and the
+     loop sleeps until a timer, input or the restore, whose event starts the settle period (a full frame). Animated
+     values aren't stepped meanwhile: on the restore a moving one takes the whole elapsed time as its step (it ends).
    - In the background (a phone's), none of this but the posts and C++ timers: no frame until the app is back
      ([App lifecycle](#app-lifecycle)).
 4. When the loop ends (window closed, `quit()`, or an escaping exception), `Engine::shutdown()` drops pending
@@ -123,7 +132,8 @@ Who requests frames:
 
 | Source | Request |
 |---|---|
-| Input and window events (mouse, keys, focus, resize, DPI change) | the 0.3 s settle period |
+| Input and window events (buttons, the wheel, keys, text, fingers, a pen, a drop, focus, resize, DPI change) | the 0.3 s settle period (`InputKind::Other`) |
+| Pointer motion with no button held (also in the terminal) | 4 frames in a row, and one 0.06 s after the motion (`InputKind::Hover`: the frame at the new position, the next, where ImGui's `MouseDelta` is back to zero and hover-to-open menus decide, two for a menu opened on hover to appear, and the 0.04 s ImGui waits before it shows a resize border or a splitter as hovered) |
 | `motion::animate` / `motion::tween` / `motion::spring` / `motion::animateColor` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
 | Indeterminate `ProgressBar`, `CircularProgress`, `BusyIndicator` | every frame |
 | A prop moving under its element's `transition` | every frame until it settles |
@@ -136,7 +146,7 @@ Who requests frames:
 | Tooltips | a frame every 100 ms while an item is hovered but the tooltip delay hasn't passed |
 | An active text field (imlui's text editor; ImGui's `InputText` in the `ImGuiDemo` window, through the engine) | a frame at each caret blink, on and off: two every 1.2 s (`widgets::secondsToCaretBlink`), none with `io.ConfigInputTextCursorBlink` off |
 | A held mouse button | frames at 30 Hz (repeat buttons, drags that pause) |
-| `ui.requestFrame(ms?)`, a `window` write, `native.injectMouse` | a frame (or the settle period) |
+| `ui.requestFrame(ms?)`, a `window` write, `native.injectMouse` | a frame (or what the input it fakes asks for: a move with no button held and no wheel is hover) |
 | A reload | the settle period |
 
 `motion::animate` (exponential smoothing), `motion::tween` (a fixed duration along an `motion::Easing`),
@@ -3134,7 +3144,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount`; `imgui::alignClipRects` moves the left and top edges of a frame's clip rects to whole framebuffer pixels between `ImGui::Render()` and the backend's drawing (`SdlWindow`, for every viewport, and the headless harness before its screenshots): the OpenGL, SDL GPU and Vulkan backends size their scissor from the clip rect's size, truncated on its own, so a rect starting at a fraction of a pixel lost the column before its right edge and a row (at its bottom; under OpenGL, which counts from the bottom, at its top), which Direct3D's keep (an outlined field's notched border, clipped to a Grid's last column, lost its right edge) |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`, and `AllocationLimit`, the most bytes an allocation of a decode may have; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check` and the color glyphs' layers (`imlui.theme.color_font`), in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, the metrics and rasterizer (`scaleForPixelHeight`, `getGlyphHMetrics`, `getGlyphBitmapBox`, `makeGlyphBitmap`), and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: what shows the app, an interface, and `platform::Backend`, which makes one (see [Backends](#backends)); for the UI tests, `CharacterScreen` and `CharacterWatch` |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: what shows the app, an interface (`waitEvents` says what it received: `Window::Received`, nothing, hover or input), and `platform::Backend`, which makes one (see [Backends](#backends)); for the UI tests, `CharacterScreen` and `CharacterWatch` |
 | `imlui.platform.os_services` | `OsServices`, `setOsServices`: what the core asks the OS outside a window (the clipboard, the app's folder, languages, dates, dark mode, the character a key types on the keyboard layout), from the backend or the core's own desktop code |
 | `imlui.platform.sdl_window` | `platform::SdlWindow`, the `gui` backend's: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, through `imlui.platform.window_icon`; nothing on Android and in a browser, where the APK and the page give the icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); `vsyncPauses` (the polls that paused vsync for a live resize, for tests); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`); `draw` aligns each viewport's clip rects to whole pixels before the backend draws them (`imgui::alignClipRects`); `captureNextFrame(done)` reads back the next presented frame (`FrameCapture`, for `screenshot()` and `--screenshot`; asked before `open()`, it waits for the renderer) |
 | `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
@@ -3424,7 +3434,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
 | `imlui.runtime.focus_request` | The keyboard focus a script asked for (namespace `imlui::focus`, see *Keyboard navigation*): `request`, `forget`, `pending`; `begin`, `inner`, `end` around a render; `take` for a control that takes it itself; `searching` (no culling meanwhile) |
 | `imlui.runtime.tab_focus` | Tab without a focused control (see *Keyboard navigation*): `beginFrame`, `finishFrame`, around the tree |
-| `imlui.runtime.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler; the pending timed requests are the cache registry's `frame.requests` (a cap of 64) |
+| `imlui.runtime.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `requestFrames` (the next n frames), `requestInputFrames` (`InputKind::Hover`: `hoverSettleFrames` frames and one at `hoverFeedbackSeconds`; `InputKind::Other`: `inputSettleSeconds` of frames), `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler; the pending timed requests are the cache registry's `frame.requests` (a cap of 64) |
 | `imlui.runtime.main_timers` | C++ main-thread timers: `addMainTimer(seconds, fn)` / `removeMainTimer(id)` on the app clock, no Lua state needed; the engine's loop runs the due ones (`runDueMainTimers`, outside a frame) and sleeps at most until the next (`secondsUntilMainTimer`); `clearMainTimers` drops them at shutdown. What `delay()` uses |
 | `imlui.runtime.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted` (also drops what the dropped functions' destructors post, such as a promise's cancel: a `thread_local` flag makes a `post` from inside the drop destroy its function at once), `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |
 | `imlui.runtime.background` | The background pool: `runInBackground(work, lane)` (any thread; `work(std::stop_token)` on up to `backgroundThreadLimit()` workers, started lazily, first queued first run; `BackgroundLane::Decodes`, the image decodes' lane: its own workers, newest first; a throw reported on the main thread), `shutdownBackground(wait)` (both lanes: tokens stopped, queues dropped, workers joined within `wait` or detached; `Engine::run()` calls it), `backgroundTaskCount` |

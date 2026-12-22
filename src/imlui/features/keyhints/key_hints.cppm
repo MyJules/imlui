@@ -204,7 +204,7 @@ void pressKey(ImGuiKeyChord chord) {
     io.AddKeyEvent(key, false);
     for (const ImGuiKey m : mods)
         if ((chord & m) != 0) io.AddKeyEvent(m, false);
-    requestFramesFor(0.3); // as the keyboard does: let the UI react and settle
+    requestInputFrames(InputKind::Other); // as the keyboard does: let the UI react and settle
 }
 
 std::uint64_t hintsMix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }

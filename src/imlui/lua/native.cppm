@@ -1318,9 +1318,11 @@ constexpr NativeFn nativeFns[] = {
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
          // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.injected_pointer).
          platform::pointerInjected();
-         if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
-         if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
-         requestFramesFor(0.3); // like real input: let the UI react and settle
+         const bool button = !lua::isnoneornil(state, 3), wheel = lua::isnumber(state, 4);
+         if (button) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
+         if (wheel) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
+         // Like real input, so the UI reacts and settles: a move with no button held is hover (a few frames).
+         requestInputFrames(button || wheel || ImGui::IsAnyMouseDown() ? InputKind::Other : InputKind::Hover);
          return 0;
      }},
     // injectDrop(phase, x, y [, content]) — something another program drags over the window, at window pixels (for UI
@@ -1331,7 +1333,7 @@ constexpr NativeFn nativeFns[] = {
          const std::string_view phase = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
          if (phase == "leave") {
              drop::leave();
-             requestFramesFor(0.3);
+             requestInputFrames(InputKind::Other);
              return 0;
          }
          if (phase != "over" && phase != "drop")
@@ -1354,7 +1356,7 @@ constexpr NativeFn nativeFns[] = {
                  lua::error(state, "injectDrop(\"drop\") expects { files = { paths } } or { text = \"...\" }");
              drop::dropped(at, std::move(content));
          }
-         requestFramesFor(0.3); // like real input
+         requestInputFrames(InputKind::Other); // like real input
          return 0;
      }},
     // injectTouch(id, phase, x, y [, pressure]) — feeds a finger event in window pixels (for UI tests), as SDL sends
@@ -1394,7 +1396,7 @@ constexpr NativeFn nativeFns[] = {
                  touchMouseFinger.reset();
              }
          }
-         requestFramesFor(0.3); // like real input: let the UI react and settle
+         requestInputFrames(InputKind::Other); // like real input: let the UI react and settle
          return 0;
      }},
     // injectPen(x, y [, opts]) — feeds one pen update in window pixels (for UI tests), as SDL sends it, with the
@@ -1414,7 +1416,7 @@ constexpr NativeFn nativeFns[] = {
              if (pen.down) mouseButton(ImGuiMouseSource_Pen, false);
              pen = {};
              pointer::penProximity(false);
-             requestFramesFor(0.3);
+             requestInputFrames(InputKind::Other);
              return 0;
          }
          const bool down = boolField(state, 3, "down", pen.down);
@@ -1444,7 +1446,7 @@ constexpr NativeFn nativeFns[] = {
              mouseButton(ImGuiMouseSource_Pen, true);
          }
          pen.down = down;
-         requestFramesFor(0.3); // like real input: let the UI react and settle
+         requestInputFrames(InputKind::Other); // like real input: let the UI react and settle
          return 0;
      }},
     // pen() -> {x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel} in
@@ -1505,7 +1507,7 @@ constexpr NativeFn nativeFns[] = {
          io.AddKeyEvent(ImGuiMod_Shift, lua::toboolean(state, 4));
          io.AddKeyEvent(ImGuiMod_Alt, lua::toboolean(state, 5));
          io.AddKeyEvent(key, lua::toboolean(state, 2));
-         requestFramesFor(0.3); // like real input: let the UI react and settle
+         requestInputFrames(InputKind::Other); // like real input: let the UI react and settle
          return 0;
      }},
     // injectText(text) — feeds ImGui typed characters (UTF-8, for UI tests), as a backend's text input event: the
@@ -1515,7 +1517,7 @@ constexpr NativeFn nativeFns[] = {
          if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectText expects a string");
          const std::string text{lua::tostring(state, 1)};
          ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
-         requestFramesFor(0.3); // like real input: let the UI react and settle
+         requestInputFrames(InputKind::Other); // like real input: let the UI react and settle
          return 0;
      }},
 };

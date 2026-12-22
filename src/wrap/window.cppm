@@ -63,10 +63,17 @@ public:
     /// another monitor, or the OS scale setting changed). Gets the new scale.
     virtual void setContentScaleCallback(std::function<void(float)>) {}
 
+    /// What a waitEvents() call received, for the frames the loop renders after it.
+    enum class Received {
+        Nothing, ///< no input or window event (a timeout, a wake(), what changes nothing shown)
+        Hover,   ///< only pointer motion, with no button held
+        Input,   ///< input or window events (and any motion with them)
+    };
+
     /// Waits up to `seconds` for OS events and processes them (0 = don't wait,
     /// infinity = wait until an event arrives). May render frames through the
-    /// refresh callback. Returns true if input or window events arrived.
-    virtual bool waitEvents(double seconds) = 0;
+    /// refresh callback. Says whether input or window events arrived, and whether they were only hover.
+    virtual Received waitEvents(double seconds) = 0;
 
     /// Wakes a waitEvents() call from anywhere (thread-safe).
     virtual void wake() = 0;

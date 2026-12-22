@@ -2,8 +2,8 @@
 //
 //  * loads Lua and fonts through Resources: imlui:/imlui.lua (the declarative DSL) and the entry script
 //    (app:/main.lua), which returns the root element (usually an ApplicationWindow)
-//  * renders that tree on demand through the Renderer: after input (for a short
-//    settle period), and while animations, timers or scripts request frames
+//  * renders that tree on demand through the Renderer: after input (a few frames after pointer motion, a short
+//    settle period after other input), and while animations, timers or scripts request frames
 //  * keeps the UI scaled to the monitor DPI times the user zoom
 //  * hot-reloads when a .lua resource in a mutable mount (a directory) changes; a changed image is decoded again
 //    without a reload. The files are scanned on a thread of the engine's own every 400 ms (not the background pool,
@@ -220,6 +220,14 @@ private:
     /// How long the loop may sleep before it has to check for changed files.
     [[nodiscard]] double secondsUntilFileCheck() const;
     void renderTree();
+    /// ui.__tick: due Lua timers, ticking elements (Timer), onFrame; asks for the frame of the next timer.
+    void runTick();
+    /// A frame due while the window is minimized and no other window of the app shows: the tick alone (timers and
+    /// onFrame go on), without the tree, drawing or presenting. What only the tree runs (a Canvas's onPaint, bindings)
+    /// waits for the restore, whose event starts the settle period: a full frame then.
+    void tickWhileMinimized();
+    /// The window is minimized and ImGui has no other OS window shown (multi-viewports: a floating group, a Window).
+    [[nodiscard]] bool nothingShown() const;
     /// Runs the script's onBack handlers (ui.__back): Back was pressed and nothing in the UI took it.
     void runBackHandlers();
 
@@ -333,8 +341,9 @@ namespace imlui {
 
 namespace {
 
-/// After any input, frames keep coming this long so transitions and hover layers finish.
-constexpr double settleSeconds = 0.3;
+/// After a window event (a resize, a new scale, a restore, a reload), frames keep coming this long, as after input
+/// other than hover (imlui.runtime.frame_request's inputSettleSeconds): layouts settle and transitions start.
+constexpr double settleSeconds = inputSettleSeconds;
 /// EngineConfig::screenshot without screenshotAfter: taken at the latest this long after the window opened (a spinner
 /// never lets the UI settle).
 constexpr double screenshotSettleLimit = 5.0;
@@ -392,6 +401,10 @@ struct Engine::ScanInbox {
     struct Result {
         FileSnapshot files;
         std::map<std::string, std::optional<ResourceTime>> images;
+        /// The request's watched names: what the state had read when the scan was asked for. The result is compared
+        /// against them, not against the loaded names when it arrives: a reload meanwhile replaced those with the new
+        /// script's, and a name only the old one read since the last scan would look like a new file (a reload more).
+        std::set<std::string> watched;
         ResourceTime takenAt; ///< when the scan started
         bool ok = false;      ///< false: the scan failed (out of memory); nothing to compare
     };
@@ -418,6 +431,7 @@ void Engine::ScanInbox::scanLoop(const std::shared_ptr<ScanInbox>& inbox, const 
             result.files = scanResources(request->resources, request->watched, request->unscanned);
             for (const auto& name : request->images)
                 result.images.emplace(name, request->resources.modified(name));
+            result.watched = std::move(request->watched);
             result.ok = true;
         } catch (const std::exception& e) { // out of memory: no result this time, the next scan tries again
             log::error("hot reload: scanning the files failed: {}", e.what());
@@ -853,19 +867,45 @@ bool Engine::step() {
     // Again: what ran above (a post, a timer, a reload) may have asked to quit, and nothing would wake the loop for it.
     if (m_window->shouldClose() || m_quit) return false;
     setLoopAwake(false);
-    const bool input = m_window->waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
+    const platform::Window::Received received = m_window->waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
     setLoopAwake(true);
-    if (input) requestFramesFor(settleSeconds);
+    // Pointer motion alone asks for a few frames, other input for the settle period (imlui.runtime.frame_request).
+    if (received == platform::Window::Received::Input)
+        requestInputFrames(InputKind::Other);
+    else if (received == platform::Window::Received::Hover)
+        requestInputFrames(InputKind::Hover);
     runPosted();        // may notify() and so request a frame
     runDueMainTimers(); // likewise (a delay() settling)
     if (m_window->background()) return true;
     if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
         m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
     if (secondsUntilFrame() <= 0.0) {
+        if (nothingShown()) {
+            tickWhileMinimized(); // not a frame rendered: exitAfterFrames doesn't count it
+            return true;
+        }
         renderFrame();
         if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;
     }
     return true;
+}
+
+bool Engine::nothingShown() const {
+    // The main viewport is the app window: any other one is an OS window of its own, which may still be on screen.
+    return m_window->minimized() && ImGui::GetCurrentContext() && ImGui::GetPlatformIO().Viewports.Size <= 1;
+}
+
+void Engine::tickWhileMinimized() {
+    m_rendering = true; // the same Lua runs as in a frame: what the OS reports meanwhile waits for its end, as then
+    struct Ticking {
+        bool& flag;
+        ~Ticking() { flag = false; }
+    } ticking{m_rendering};
+    trimLuaMemory(m_state);
+    // The requests this tick serves are dropped, as a frame's are: an animation that asked for the next frame doesn't
+    // run (no tree renders it) and so doesn't ask again, and the loop sleeps until a timer, input or the restore.
+    beginFrameRequests();
+    runTick();
 }
 
 void Engine::onLifecycle(Lifecycle event) {
@@ -1222,13 +1262,7 @@ void Engine::renderTree() {
     lua::StackGuard guard{m_state};
     // The keys pressed for the Shortcuts on screen until now, before the onFrame callbacks and the tree.
     m_renderer.beginFrame();
-    if (m_tickRef != lua::noRef) {
-        // ui.__tick runs due timers and returns the seconds until the next one.
-        lua::rawgeti(m_state, lua::registryIndex, m_tickRef);
-        lua::pushnumber(m_state, clockTime());
-        if (luaui::safeCall(m_state, 1, 1) && lua::isnumber(m_state, -1)) requestFrameAfter(lua::tonumber(m_state, -1));
-        lua::settop(m_state, 0);
-    }
+    runTick();
     // Protected: a Lua error that escapes an unprotected call while rendering is reported, not a panic (abort).
     lua::rawgeti(m_state, lua::registryIndex, m_rootRef);
     luaui::renderProtected(m_state, 1, [this](lua::State* state) { m_renderer.render(state, 1); });
@@ -1244,6 +1278,16 @@ void Engine::renderTree() {
     m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers (ui.__back).
     if (back::finishFrame()) runBackHandlers();
+}
+
+void Engine::runTick() {
+    if (!m_state || m_tickRef == lua::noRef) return;
+    lua::StackGuard guard{m_state};
+    // ui.__tick runs due timers and returns the seconds until the next one.
+    lua::rawgeti(m_state, lua::registryIndex, m_tickRef);
+    lua::pushnumber(m_state, clockTime());
+    if (luaui::safeCall(m_state, 1, 1) && lua::isnumber(m_state, -1)) requestFrameAfter(lua::tonumber(m_state, -1));
+    lua::settop(m_state, 0);
 }
 
 void Engine::runBackHandlers() {
@@ -1273,7 +1317,7 @@ void Engine::checkForChanges() {
         if (!result->ok) return;
         // A changed image is decoded again at its next use; no reload needed.
         if (m_images.refresh(result->images) > 0) requestFramesFor(settleSeconds);
-        if (resourcesChanged(m_snapshot, result->files, *m_loaded, m_snapshotTime, m_config.unscannedPrefixes))
+        if (resourcesChanged(m_snapshot, result->files, result->watched, m_snapshotTime, m_config.unscannedPrefixes))
             m_reload = true;
         m_snapshot = std::move(result->files);
         m_snapshotTime = result->takenAt;

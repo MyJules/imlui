@@ -57,6 +57,20 @@ TEST(FileSnapshot, ANameReadSinceTheLastScanCountsWhenItsTimeIsLater) {
     EXPECT_FALSE(resourcesChanged(before, {{"app:/main.lua", t0}, {"app:/data.txt", std::nullopt}}, loaded, lastScan));
 }
 
+// A reload while a scan runs: the scan timed what the old script had read (data.txt, first read since the last scan,
+// unchanged), and the new script hasn't read data.txt yet. Against the names the scan was asked about (what the Engine
+// compares with, the result's `watched`), nothing changed; against the new script's names, data.txt would look like a
+// new file and reload the app a second time (a fresh reload's state carried into it).
+TEST(FileSnapshot, AScanIsComparedWithTheNamesItWasAskedAbout) {
+    const FileSnapshot before{{"app:/main.lua", t0}};
+    const std::set<std::string> asked{"app:/main.lua", "app:/data.txt"}; // the old script's, when the scan began
+    const std::set<std::string> reloaded{"app:/main.lua"};               // the new script's, when the result came
+    const ResourceTime lastScan = t0 + 10s;
+    const FileSnapshot after{{"app:/main.lua", t0}, {"app:/data.txt", t0}};
+    EXPECT_FALSE(resourcesChanged(before, after, asked, lastScan));
+    EXPECT_TRUE(resourcesChanged(before, after, reloaded, lastScan)); // what comparing with the new names did
+}
+
 // The Engine's polls over a directory mount, as it runs them: scan, compare with the last scan, reload (read) on a
 // change. A script saved while an editor holds it locked is reloaded once it can be read, however many polls ran
 // while it couldn't: a file never read (no previous bytes) and one with previous bytes alike. Both used to get stuck

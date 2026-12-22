@@ -449,7 +449,7 @@ TEST_F(BoxTest, AnElementInTwoPlacesIsHoveredWhileEitherCopyIs) {
     ASSERT_GT(second.y, first.y);
     const auto moveTo = [&](float x, float y) {
         ASSERT_EQ(m_h.run("native.injectMouse(" + std::to_string(x) + ", " + std::to_string(y) + ")"), "");
-        // The input's settle time (0.3 s, 18 frames) and the frames the change asks for, then none.
+        // The few frames pointer motion asks for (hoverSettleFrames) and the frames the change asks for, then none.
         EXPECT_LT(renderWhileRequested("root", 60), 60) << "the app kept asking for frames";
         m_h.renderFrames("root", 4);
     };
@@ -469,4 +469,55 @@ TEST_F(BoxTest, AnElementThatDoesntAskGetsNoHoveredField) {
     ASSERT_EQ(m_h.run("native.injectMouse(20, 20)"), "");
     m_h.renderFrames("root", 3);
     EXPECT_EQ(m_h.run("assert(rawget(plain, 'hovered') == nil)"), "");
+}
+
+namespace {
+
+/// The last frame's drawing: every vertex's position and color, hashed.
+std::uint64_t drawnHash() {
+    std::uint64_t h = 0xcbf29ce484222325ull;
+    const auto mix = [&h](std::uint32_t v) { h = (h ^ v) * 0x100000001b3ull; };
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (!data) return h;
+    for (const ImDrawList* list : data->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer) {
+            mix(std::bit_cast<std::uint32_t>(v.pos.x));
+            mix(std::bit_cast<std::uint32_t>(v.pos.y));
+            mix(v.col);
+        }
+    return h;
+}
+
+} // namespace
+
+// Pointer motion over a UI that shows nothing on hover asks for a few frames only (InputKind::Hover), not the
+// settle period other input gets: the app renders them and sleeps.
+TEST_F(BoxTest, AMoveOverAStaticUiRendersAFewFramesThenSleeps) {
+    run(R"(root = Column { spacing = 0,
+            Probe { id = "a", w = 300, h = 40, intrinsic = true },
+            Probe { id = "b", w = 300, h = 40, intrinsic = true } })");
+    renderWhileRequested("root");
+    ASSERT_TRUE(std::isinf(secondsUntilFrame()));
+    for (const float y : {10.0f, 30.0f, 60.0f}) {
+        ASSERT_EQ(m_h.run("native.injectMouse(20, " + std::to_string(y) + ")"), "");
+        EXPECT_LE(renderWhileRequested("root", 60), hoverSettleFrames + 1) << y;
+        EXPECT_TRUE(std::isinf(secondsUntilFrame())) << y;
+    }
+}
+
+// A hover state layer (a Button's) animates to its end on the frames it asks for itself, past the few frames the
+// motion asked for, and then the app sleeps: what it shows then is what it keeps showing.
+TEST_F(BoxTest, AHoverStateLayerAnimatesToItsEndThenTheAppSleeps) {
+    run(R"(root = Column { Last { id = "btn", Button { "Hover me" } } })");
+    renderWhileRequested("root");
+    const ImVec2 at = lastMin("btn");
+    const std::uint64_t before = drawnHash();
+    ASSERT_EQ(m_h.run("native.injectMouse(" + std::to_string(at.x + 10.0f) + ", " + std::to_string(at.y + 10.0f) + ")"),
+              "");
+    EXPECT_LT(renderWhileRequested("root", 200), 200) << "the app kept asking for frames";
+    EXPECT_TRUE(std::isinf(secondsUntilFrame()));
+    const std::uint64_t settled = drawnHash();
+    EXPECT_NE(settled, before) << "the hover shows nothing";
+    m_h.renderFrames("root", 30);
+    EXPECT_EQ(drawnHash(), settled) << "the hover's look went on changing after the app slept";
 }

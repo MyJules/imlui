@@ -73,7 +73,7 @@ public:
     /// Processes OS events. May render frames through the refresh callback.
     void pollEvents();
 
-    bool waitEvents(double seconds) override;
+    Received waitEvents(double seconds) override;
 
     void wake() override { postEmptyEvent(); }
     /// Wakes a waitEvents() call from anywhere (thread-safe).
@@ -210,6 +210,7 @@ private:
     /// already shows that size: not rendered again), or none.
     std::optional<std::pair<int, int>> m_presentedInPoll;
     bool m_hadEvents = false;
+    bool m_hadHover = false; ///< pointer motion with no button held came (waitEvents(): Received::Hover)
     bool m_shouldClose = false;
     SDL_Window* m_window = nullptr;
     std::unique_ptr<RenderBackend> m_backend;
@@ -608,7 +609,7 @@ bool SdlWindow::open(GraphicsApi requested) {
     updateSafeArea();
     // The on-screen keyboard a field asks for, its height (imlui.platform.text_input): over the backend's IME callback.
     installTextInput(m_window);
-    m_hadEvents = false;
+    m_hadEvents = m_hadHover = false;
     if (m_pendingCapture) m_backend->captureNextPresent(std::exchange(m_pendingCapture, nullptr));
     return true;
 }
@@ -965,8 +966,15 @@ void SdlWindow::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_LOCALE_CHANGED:
         if (m_onLocale) m_onLocale();
         break;
-    // Input, and what changes the window's look: the frame loop wakes up for these (waitEvents() returns true).
+    // Pointer motion with no button held: the frame loop wakes up for it, and asks for fewer frames after it than
+    // after other input (waitEvents() returns Received::Hover; imlui.runtime.frame_request's InputKind::Hover).
     case SDL_EVENT_MOUSE_MOTION:
+        if (event.motion.state == 0)
+            m_hadHover = true;
+        else
+            m_hadEvents = true;
+        break;
+    // Input, and what changes the window's look: the frame loop wakes up for these (Received::Input).
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
     case SDL_EVENT_MOUSE_WHEEL:
@@ -1044,7 +1052,7 @@ void SdlWindow::pollEvents() {
     finishPoll();
 }
 
-bool SdlWindow::waitEvents(double seconds) {
+Window::Received SdlWindow::waitEvents(double seconds) {
     m_inPoll = true;
     seconds = std::min(seconds, secondsUntilRecovery());
     try {
@@ -1062,8 +1070,9 @@ bool SdlWindow::waitEvents(double seconds) {
         throw;
     }
     const bool had = std::exchange(m_hadEvents, false);
+    const bool hover = std::exchange(m_hadHover, false);
     finishPoll();
-    return had;
+    return had ? Received::Input : hover ? Received::Hover : Received::Nothing;
 }
 
 void SdlWindow::postEmptyEvent() {

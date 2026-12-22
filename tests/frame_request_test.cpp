@@ -221,3 +221,75 @@ TEST_F(FrameRequestTest, NonFiniteDelaysAreIgnored) {
     requestFrameAfter(-inf); // as soon as possible, like any delay <= 0
     EXPECT_EQ(secondsUntilFrame(), 0.0);
 }
+
+// requestFrames(n): the next n frames, one after another, whatever the clock; a smaller count while more are left
+// changes nothing, and a sleeping loop is woken once.
+TEST_F(FrameRequestTest, RequestFramesAsksForThatManyFramesInARow) {
+    int wakes = 0;
+    setFrameWakeHandler([&wakes] { ++wakes; });
+    setLoopAwake(false);
+    requestFrames(0);
+    EXPECT_EQ(secondsUntilFrame(), inf);
+    EXPECT_EQ(wakes, 0);
+    requestFrames(3);
+    EXPECT_EQ(wakes, 1);
+    requestFrames(2);
+    EXPECT_EQ(wakes, 1);
+    int frames = 0;
+    for (; frames < 10 && secondsUntilFrame() == 0.0; ++frames) {
+        EXPECT_TRUE(frameRequested());
+        beginFrameRequests();
+    }
+    EXPECT_EQ(frames, 3);
+    EXPECT_EQ(secondsUntilFrame(), inf);
+    EXPECT_FALSE(frameRequested());
+    requestFrames(2);
+    clearFrameRequests();
+    EXPECT_EQ(secondsUntilFrame(), inf);
+}
+
+// Pointer motion (InputKind::Hover) asks for hoverSettleFrames frames in a row and one at hoverFeedbackSeconds, a
+// fraction of the settle period other input asks for (InputKind::Other: frames continuously for inputSettleSeconds).
+// Each motion moves the later frame on instead of adding one. On a simulated clock, at 60 frames per second.
+TEST_F(FrameRequestTest, HoverAsksForAFewFramesAndOtherInputForTheSettlePeriod) {
+    const double start = clockTime();
+    double now = start;
+    setClockSource([&now] { return now; });
+    const auto framesUntilIdle = [&now] {
+        int n = 0;
+        for (; n < 1000 && !std::isinf(secondsUntilFrame()); ++n) {
+            now += std::max(secondsUntilFrame(), 1.0 / 60.0);
+            beginFrameRequests();
+        }
+        return n;
+    };
+    static_assert(hoverSettleFrames * (1.0 / 60.0) > hoverFeedbackSeconds); // at 60 Hz the later frame is among them
+    requestInputFrames(InputKind::Hover);
+    EXPECT_EQ(framesUntilIdle(), hoverSettleFrames);
+
+    // At 240 Hz the four frames come first, then the one at hoverFeedbackSeconds.
+    requestInputFrames(InputKind::Hover);
+    for (int i = 0; i < hoverSettleFrames; ++i) {
+        ASSERT_EQ(secondsUntilFrame(), 0.0) << i;
+        now += 1.0 / 240.0;
+        beginFrameRequests();
+    }
+    const double moved = now - hoverSettleFrames / 240.0;
+    EXPECT_NEAR(secondsUntilFrame(), moved + hoverFeedbackSeconds - now, 1e-9);
+    // Another motion meanwhile: four more frames, and the later one after it alone.
+    requestInputFrames(InputKind::Hover);
+    const double movedAgain = now;
+    for (int i = 0; i < hoverSettleFrames; ++i) {
+        now += 1.0 / 240.0;
+        beginFrameRequests();
+    }
+    EXPECT_NEAR(secondsUntilFrame(), movedAgain + hoverFeedbackSeconds - now, 1e-9);
+    now = movedAgain + hoverFeedbackSeconds;
+    beginFrameRequests();
+    EXPECT_EQ(secondsUntilFrame(), inf);
+
+    requestInputFrames(InputKind::Other);
+    const int settle = framesUntilIdle();
+    EXPECT_GE(settle, static_cast<int>(inputSettleSeconds * 60.0) - 1);
+    EXPECT_LE(settle, static_cast<int>(inputSettleSeconds * 60.0) + 1);
+}

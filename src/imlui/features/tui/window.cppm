@@ -39,7 +39,7 @@ public:
     /// Ctrl+C is a key like any other, unless nothing in the app wants it: then it closes the app (draw()), as it ends
     /// every program in a terminal. An app whose script failed can be left that way too. (Not a watched one: the
     /// watch gets the person's, and a test's isn't meant for it.)
-    bool waitEvents(double seconds) override;
+    Received waitEvents(double seconds) override;
     void wake() override;
 
     void setDocking(bool on) override { m_docking = on; }
@@ -64,6 +64,7 @@ private:
     std::chrono::steady_clock::time_point m_lastFrame = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_presented;
     std::string m_title;
+    bool m_titleSent = false; ///< `m_title` is what the terminal was last sent: the same again isn't (a frame sets it)
     std::uint64_t m_nextTexture = 1;
     bool m_context = false;
     bool m_docking = false;
@@ -212,6 +213,7 @@ bool TerminalWindow::open(imlui::platform::GraphicsApi) {
     imlui::log::holdConsole(true);
     clipboardScreen = m_screen.get();
     m_grid = Grid{m_cells.first, m_cells.second};
+    m_titleSent = false; // a terminal just opened has another's
     setTitle(m_title);
     return true;
 }
@@ -237,9 +239,9 @@ void TerminalWindow::wake() {
     if (m_screen) m_screen->wake();
 }
 
-bool TerminalWindow::waitEvents(double seconds) {
+imlui::platform::Window::Received TerminalWindow::waitEvents(double seconds) {
     using namespace std::chrono;
-    if (!m_screen) return false;
+    if (!m_screen) return Received::Nothing;
     // Keys wait for their frames (a press and its release are two): those run at once, and draw() leaves most of them
     // out. Paced as the others, a held key's repeats would pile up and go on after it is let go.
     const bool queued = m_events.waiting();
@@ -253,24 +255,33 @@ bool TerminalWindow::waitEvents(double seconds) {
         wait = std::max(wait, milliseconds{static_cast<int>(std::max(seconds, 0.0) * 1000.0)});
     wait = std::min(wait, m_input.patience(steady_clock::now()));
     bool input = queued;
+    bool hover = false;
     try {
         const std::string bytes = m_screen->read(wait);
         const auto now = steady_clock::now();
         std::vector<Event> events = m_input.take(bytes, now);
         std::erase_if(events, [](const Event& event) { return !reachesApp(event); });
-        input = input || !events.empty();
+        // Only pointer motion with no button held (a drag's motion is input): fewer frames after it (Received::Hover).
+        const bool moves = std::ranges::all_of(events, [](const Event& event) {
+            const auto* mouse = std::get_if<MouseEvent>(&event);
+            return mouse && mouse->kind == MouseKind::Move;
+        });
+        if (moves && !events.empty() && !(ImGui::GetCurrentContext() && ImGui::IsAnyMouseDown()))
+            hover = true;
+        else
+            input = input || !events.empty();
         m_events.add(std::move(events), now);
         m_events.send();
     } catch (const std::exception& e) { // its window closed
         imlui::log::warn("terminal: {}", e.what());
         m_shouldClose = true;
-        return false;
+        return Received::Nothing;
     }
     if (const std::pair<int, int> now = m_screen->size(); now != m_cells) {
         m_cells = now;
         input = true;
     }
-    return input;
+    return input ? Received::Input : hover ? Received::Hover : Received::Nothing;
 }
 
 std::pair<int, int> TerminalWindow::size() const {
@@ -321,9 +332,11 @@ void TerminalWindow::present() {
 }
 
 void TerminalWindow::setTitle(const std::string& title) {
+    const bool sent = m_titleSent && title == m_title;
     m_title = title;
-    if (!m_screen) return;
+    if (!m_screen || sent) return;
     m_screen->send("\x1b]2;" + titleText(title) + "\x07");
+    m_titleSent = true;
 }
 
 } // namespace imlui::terminal

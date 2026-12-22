@@ -36,7 +36,9 @@ Details: [Property resolution](architecture.md#property-resolution).
 
 Rendering is **on demand**. With nothing pending, the app sleeps and uses no CPU. A frame is drawn when:
 
-- input or a window event arrives, followed by a short settle period (0.3 s) so animations finish;
+- input or a window event arrives, followed by a short settle period (0.3 s) so what it started settles; the pointer
+  moving with no button held asks for only a few frames, and what changes on hover (state layers, transitions,
+  `hovered`, tooltips) asks for its own;
 - something animates: a `transition`, an `enter` or `exit`, an indeterminate progress indicator, `Canvas { animated = true }`;
 - a timer comes due: `setTimeout`, `setInterval`, a `Timer` element;
 - C++ reports a change: `notify`, `emit`, `post`, a future that settles;
@@ -47,6 +49,11 @@ While the app is **in the background** (a phone: another app in front, the scree
 whatever asks for one: timers, `onFrame` callbacks and animations wait, and a frame follows when the app is back.
 Save what must survive in [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop): the OS
 may kill a backgrounded app without a quit. A desktop never sends the app to the background.
+
+While the window is **minimized** (and no other window of the app is open beside it), nothing is laid out, drawn or
+presented: timers (`setTimeout`, `setInterval`, a `Timer` element) still fire when they come due, and `onFrame`
+callbacks run on those ticks (at most ten a second), but bindings, a `Canvas`'s `onPaint` and animations wait. A full
+frame follows the restore; an animation that was moving is then at its end.
 
 Anything that changes in a handler, a watcher or a timer callback shows at once, because those run in a frame or
 request one. **A value that changes by itself doesn't**: a binding that reads `time()` or `os.date()`, a C++ property

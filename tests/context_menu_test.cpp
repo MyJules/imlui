@@ -9,6 +9,7 @@ import std;
 import imgui;
 import lua;
 import imlui.lua.errors;
+import imlui.runtime.frame_request;
 import imlui.runtime.touch_scroll;
 import imlui.test.headless_frame;
 import imlui.theme.dpi;
@@ -261,6 +262,44 @@ TEST_P(ContextMenuTest, AnItemsOnClickedRunsOnceByKeysMouseAndTouch) {
     run(std::format("native.injectTouch(2, 'up', {}, {})", item.x, item.y));
     frames(10);
     check("log == '0+0-0+0-'");
+}
+
+// On demand, as the Engine renders: a click that opens a menu gets the settle period other input asks for
+// (InputKind::Other), in which the menu appears (measured hidden, then shown) and its opening transition ends; then the
+// app sleeps, the menu shown where and as big as it stays.
+TEST_P(ContextMenuTest, AClickThatOpensItShowsItFullyThenTheAppSleeps) {
+    show(box);
+    const auto whileRequested = [this] {
+        int n = 0;
+        for (; n < 200 && secondsUntilFrame() == 0.0; ++n)
+            frames();
+        return n;
+    };
+    whileRequested();
+    const ImVec2 at = in("a", 40, 20);
+    run(std::format("native.injectMouse({}, {})", at.x, at.y));
+    whileRequested();
+    // The right button as the window passes it on: ImGui's event, and the frames input asks for.
+    ImGui::GetIO().AddMouseButtonEvent(1, true);
+    requestInputFrames(InputKind::Other);
+    whileRequested();
+    ImGui::GetIO().AddMouseButtonEvent(1, false);
+    requestInputFrames(InputKind::Other);
+    EXPECT_LT(whileRequested(), 200) << "the app kept asking for frames";
+    EXPECT_TRUE(std::isinf(secondsUntilFrame()));
+    ASSERT_EQ(open(), 1);
+    const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    ASSERT_NE(menu, nullptr);
+    EXPECT_FALSE(menu->Hidden);
+    EXPECT_GT(menu->Size.x, 0.0f);
+    EXPECT_GT(menu->Size.y, 0.0f);
+    const ImVec2 pos = menu->Pos, size = menu->Size;
+    frames(20);
+    ASSERT_EQ(open(), 1);
+    EXPECT_EQ(menu->Pos.x, pos.x);
+    EXPECT_EQ(menu->Pos.y, pos.y);
+    EXPECT_EQ(menu->Size.x, size.x);
+    EXPECT_EQ(menu->Size.y, size.y);
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, ContextMenuTest, ::testing::Values("material", "fluent"));
