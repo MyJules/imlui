@@ -27,12 +27,30 @@ using luaui::Node;
 
 namespace {
 
+/// An entry of Probe's `pins`: a list of structs, whose tables can change in place one level down.
+struct Pin {
+    double x = 0;
+    std::string label;
+    bool operator==(const Pin&) const = default;
+};
+
+} // namespace
+
+template <>
+struct imlui::LuaFields<Pin> {
+    static constexpr std::tuple fields{field("x", &Pin::x), field("label", &Pin::label)};
+};
+
+namespace {
+
 struct Counters {
     int constructed = 0;
     int destructed = 0;
     int destroyedHook = 0;
     int setValueCalls = 0;
-    int nameReads = 0; ///< Probe::name() calls: a sync that converts `name` compares with it
+    int nameReads = 0;   ///< Probe::name() calls: a sync that converts `name` compares with it
+    int setSamples = 0;  ///< Probe::setSamples() calls
+    int setPins = 0;     ///< Probe::setPins() calls
 };
 Counters counters;
 
@@ -44,6 +62,8 @@ public:
             .property("tint", &Probe::tint, &Probe::setTint)
             .property("limit", &Probe::limit, &Probe::setLimit)
             .property("items", &Probe::items, &Probe::setItems)
+            .property("samples", &Probe::samples, &Probe::setSamples)
+            .property("pins", &Probe::pins, &Probe::setPins)
             .property("scale", &Probe::scale, &Probe::setScale, 2.0) // an explicit nil default
             .property("setCount", &Probe::setCount)
             .signal("onFired")
@@ -84,6 +104,16 @@ public:
     void setLimit(std::optional<int> l) { m_limit = l; }
     [[nodiscard]] const std::vector<std::string>& items() const { return m_items; }
     void setItems(std::vector<std::string> i) { m_items = std::move(i); }
+    [[nodiscard]] const std::vector<Sample>& samples() const { return m_samples; }
+    void setSamples(std::vector<Sample> s) {
+        m_samples = std::move(s);
+        ++counters.setSamples;
+    }
+    [[nodiscard]] const std::vector<Pin>& pins() const { return m_pins; }
+    void setPins(std::vector<Pin> p) {
+        m_pins = std::move(p);
+        ++counters.setPins;
+    }
     [[nodiscard]] int setCount() const { return counters.setValueCalls; }
     [[nodiscard]] double scale() const { return m_scale; }
     void setScale(double s) { m_scale = s; }
@@ -115,6 +145,8 @@ private:
     Color m_tint{};
     std::optional<int> m_limit;
     std::vector<std::string> m_items;
+    std::vector<Sample> m_samples;
+    std::vector<Pin> m_pins;
     double m_scale = 1.0;
 };
 
@@ -963,6 +995,118 @@ TEST_F(TypesTest, UnchangedTablePropertiesAreComparedInPlace) {
     run("p.items[2] = 'c'");
     sync("p");
     EXPECT_EQ(p->items(), (std::vector<std::string>{"a", "c"}));
+}
+
+namespace {
+
+/// `values` as samples.
+std::vector<Sample> samplesOf(std::initializer_list<float> values) {
+    std::vector<Sample> out;
+    for (const float v : values)
+        out.push_back({v});
+    return out;
+}
+
+} // namespace
+
+// A list prop is compared with what the instance holds on every sync, however it is given, so a change in place is seen
+// by the next sync: a plain table, a bind to a table a state holds (a nested write goes past the state's watchers), a
+// binding that returns the same table, and one that builds a new one. Code that changes the table runs here through a
+// raw pcall, which luaui::changes() doesn't count: the sync mustn't rely on that count to skip the compare. An
+// unchanged list calls no setter.
+TEST_F(TypesTest, ListPropsChangedInPlaceAreSeenOnTheNextSync) {
+    run(R"(
+        s = ui.state { values = { 1, 2 } }
+        shared = { 1 }
+        n = 2
+        plain = Probe { samples = { 1, 2, 3 } }
+        bound = Probe { samples = ui.bind(s, "values") }
+        same = Probe { samples = function() return shared end }
+        built = Probe { samples = function() local r = {} for i = 1, n do r[i] = i end return r end }
+    )");
+    Probe* plain = sync("plain");
+    Probe* bound = sync("bound");
+    Probe* same = sync("same");
+    Probe* built = sync("built");
+    EXPECT_EQ(plain->samples(), samplesOf({1, 2, 3}));
+    EXPECT_EQ(bound->samples(), samplesOf({1, 2}));
+    EXPECT_EQ(same->samples(), samplesOf({1}));
+    EXPECT_EQ(built->samples(), samplesOf({1, 2}));
+    const int sets = counters.setSamples;
+    for (int i = 0; i < 3; ++i)
+        for (const char* name : {"plain", "bound", "same", "built"})
+            sync(name);
+    EXPECT_EQ(counters.setSamples, sets) << "an unchanged list calls no setter";
+
+    const auto changes = luaui::changes();
+    run("plain.samples[2] = 5; s.values[1] = 7; shared[1] = 9; n = 3");
+    EXPECT_EQ(luaui::changes(), changes) << "the writes ran uncounted";
+    EXPECT_EQ(sync("plain")->samples(), samplesOf({1, 5, 3}));
+    EXPECT_EQ(sync("bound")->samples(), samplesOf({7, 2}));
+    EXPECT_EQ(sync("same")->samples(), samplesOf({9}));
+    EXPECT_EQ(sync("built")->samples(), samplesOf({1, 2, 3}));
+
+    run("table.insert(plain.samples, 4); table.insert(s.values, 1, 0); table.insert(shared, 10)");
+    EXPECT_EQ(sync("plain")->samples(), samplesOf({1, 5, 3, 4}));
+    EXPECT_EQ(sync("bound")->samples(), samplesOf({0, 7, 2}));
+    EXPECT_EQ(sync("same")->samples(), samplesOf({9, 10}));
+
+    run("table.remove(plain.samples, 1); table.remove(s.values); table.remove(shared, 1)");
+    EXPECT_EQ(sync("plain")->samples(), samplesOf({5, 3, 4}));
+    EXPECT_EQ(sync("bound")->samples(), samplesOf({0, 7}));
+    EXPECT_EQ(sync("same")->samples(), samplesOf({10}));
+
+    run("plain.samples[3] = nil; shared[1] = nil"); // the last element dropped; then none
+    EXPECT_EQ(sync("plain")->samples(), samplesOf({5, 3}));
+    EXPECT_EQ(sync("same")->samples(), samplesOf({}));
+
+    run("plain.samples = { 8 }; s.values = { 6, 6 }; shared = { 4 }; n = 1"); // new tables
+    EXPECT_EQ(sync("plain")->samples(), samplesOf({8}));
+    EXPECT_EQ(sync("bound")->samples(), samplesOf({6, 6}));
+    EXPECT_EQ(sync("same")->samples(), samplesOf({4}));
+    EXPECT_EQ(sync("built")->samples(), samplesOf({1}));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A list of structs: a field of one of its tables changed in place is seen by the next sync.
+TEST_F(TypesTest, NestedTablesOfAListPropChangedInPlaceAreSeen) {
+    run(R"(p = Probe { pins = { { x = 1, label = "a" }, { x = 2 } } })");
+    Probe* p = sync("p");
+    EXPECT_EQ(p->pins(), (std::vector<Pin>{{1, "a"}, {2, ""}}));
+    const int sets = counters.setPins;
+    sync("p");
+    EXPECT_EQ(counters.setPins, sets);
+    run("p.pins[2].x = 5");
+    EXPECT_EQ(sync("p")->pins(), (std::vector<Pin>{{1, "a"}, {5, ""}}));
+    run("p.pins[1].label = 'b'; p.pins[2].label = 'c'");
+    EXPECT_EQ(sync("p")->pins(), (std::vector<Pin>{{1, "b"}, {5, "c"}}));
+    run("p.pins[1] = { x = 3 }");
+    EXPECT_EQ(sync("p")->pins(), (std::vector<Pin>{{3, ""}, {5, "c"}}));
+    run("p.pins[2].x = 'five'"); // no longer converts: reported, the instance keeps what it had
+    EXPECT_EQ(sync("p")->pins(), (std::vector<Pin>{{3, ""}, {5, "c"}}));
+    EXPECT_FALSE(luaui::errors().empty());
+}
+
+// A plot-sized list (100k samples) synced again and again: compared in place without a setter call, and a change to
+// its last element is seen.
+TEST_F(TypesTest, LongListPropsAreComparedInPlace) {
+    run(R"(
+        big = {}
+        for i = 1, 100000 do big[i] = (i % 100) * 0.25 end
+        p = Probe { samples = big }
+    )");
+    Probe* p = sync("p");
+    ASSERT_EQ(p->samples().size(), 100'000u);
+    const Sample* data = p->samples().data();
+    const int sets = counters.setSamples;
+    for (int i = 0; i < 20; ++i)
+        sync("p");
+    EXPECT_EQ(counters.setSamples, sets);
+    EXPECT_EQ(p->samples().data(), data);
+    run("big[100000] = -1");
+    sync("p");
+    EXPECT_EQ(counters.setSamples, sets + 1);
+    EXPECT_FLOAT_EQ(p->samples().back().value, -1.0f);
 }
 
 TEST_F(TypesTest, RawTablesGetAnInstanceOnFirstSync) {

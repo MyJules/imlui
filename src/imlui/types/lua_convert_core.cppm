@@ -35,8 +35,10 @@
 // property (a plot's 10k samples) would be converted, and allocated, every frame while it doesn't change. luaEquals<T>()
 // asks LuaConvert<T>::equals() first when the specialization has one: true only when check() would pass and get()
 // return a value equal to the one given, read without building it (false when unsure: the caller then converts as
-// usual). bool, numbers, strings, Color, std::optional, std::vector, std::variant and LuaFunction have one; luaEquals
-// falls back to check() and get() for the others (structs, maps, tuples).
+// usual). bool, numbers, strings, Color, std::optional, std::vector, the maps, std::variant and LuaFunction have one;
+// luaEquals falls back to luaTryGet() (one pass) and == for the others (structs, tuples). A struct isn't compared field
+// by field: its operator== may look at more than its LuaFields (a member get() leaves at its default), so only the value
+// get() builds says whether they are equal.
 //
 // One-pass reading. check() then get() walks a table twice (and each nested table at every level below), so a value
 // that does change (a property set to a new table, a method argument) is read with luaTryGet<T>(): the value get()
@@ -135,18 +137,6 @@ concept LuaComparable = requires(lua::State* s, int idx, const T& v) {
     { LuaConvert<T>::equals(s, idx, v) } -> std::same_as<bool>;
 };
 
-/// Whether the value at `idx` converts to a value equal to `v` (see the module comment): LuaConvert<T>::equals() when
-/// the specialization has one, else check() and get() compared with ==. False when T can't be read or compared.
-template <class T>
-bool luaEquals(lua::State* s, int idx, const T& v) {
-    if constexpr (LuaComparable<T>)
-        return LuaConvert<T>::equals(s, idx, v);
-    else if constexpr (LuaReadable<T> && std::equality_comparable<T>)
-        return LuaConvert<T>::check(s, idx) && LuaConvert<T>::get(s, idx) == v;
-    else
-        return false;
-}
-
 /// Whether LuaConvert<T> reads in one pass (has tryGet()).
 template <class T>
 concept LuaTryReadable = requires(lua::State* s, int idx) {
@@ -163,6 +153,21 @@ std::optional<T> luaTryGet(lua::State* s, int idx) {
     } else {
         if (!LuaConvert<T>::check(s, idx)) return std::nullopt;
         return std::optional<T>{std::in_place, LuaConvert<T>::get(s, idx)};
+    }
+}
+
+/// Whether the value at `idx` converts to a value equal to `v` (see the module comment): LuaConvert<T>::equals() when
+/// the specialization has one, else the value read (luaTryGet: one pass over a table, a struct in a list of them)
+/// compared with ==. False when T can't be read or compared.
+template <class T>
+bool luaEquals(lua::State* s, int idx, const T& v) {
+    if constexpr (LuaComparable<T>) {
+        return LuaConvert<T>::equals(s, idx, v);
+    } else if constexpr (LuaReadable<T> && std::equality_comparable<T>) {
+        const std::optional<T> read = luaTryGet<T>(s, idx);
+        return read && *read == v;
+    } else {
+        return false;
     }
 }
 

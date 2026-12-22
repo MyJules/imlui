@@ -201,7 +201,9 @@ template <class V>
 TypeInfo::Assign assignProperty(lua::State* s, int idx, const TypeInfo::Property& p, ScriptObject& o) {
     return guarded(p.where, TypeInfo::Assign::Unchanged, [&] {
         // Compared in place first (LuaConvert<V>::equals): an unchanged value, a table property synced every frame,
-        // isn't converted (and allocated) again only to compare equal.
+        // isn't converted (and allocated) again only to compare equal. The compare still reads every element: a Lua
+        // table can be changed in place (`t[i] = v`, table.insert, a nested table) by code no count sees (a binding,
+        // a host's own call), so neither the table's identity nor luaui::changes() says it is unchanged.
         if constexpr (LuaComparable<V>) {
             std::optional<V> tmp;
             if (LuaConvert<V>::equals(s, idx, propertyValue<V>(p, std::as_const(o), tmp)))

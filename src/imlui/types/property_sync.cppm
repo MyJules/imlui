@@ -313,8 +313,9 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
 /// fade the whole UI over to it, frame by frame, for no reason.
 bool easeColorTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
                   const transition::Spec& spec, bool themeChanged) {
-    if (!LuaConvert<Color>::check(state, -1)) return false; // reported by the assign
-    const Color to = LuaConvert<Color>::get(state, -1);
+    const std::optional<Color> resolved = LuaConvert<Color>::tryGet(state, -1); // a role looked up once
+    if (!resolved) return false;                                                // reported by the assign
+    const Color to = *resolved;
     const std::array<float, 4> target{to.r, to.g, to.b, to.a};
     const ImGuiID id = transition::typedPropId(t.element, p.name);
     std::array<ImGuiID, 4> ids{};

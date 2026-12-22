@@ -108,9 +108,10 @@ static_assert(LuaReadable<Segment> && LuaReadable<std::variant<int, Vec2>> && Lu
 static_assert(takesLuaFunction<LuaFunction>() && takesLuaFunction<std::optional<LuaFunction>>());
 static_assert(takesLuaFunction<std::variant<int, LuaFunction>>() && !takesLuaFunction<int>());
 // In-place comparison (LuaConvert<T>::equals): the scalars, strings and the containers that compose them; luaEquals
-// falls back to check() and get() for the rest.
+// falls back to luaTryGet() and == for the rest.
 static_assert(LuaComparable<double> && LuaComparable<std::string> && LuaComparable<std::vector<std::string>>);
 static_assert(LuaComparable<std::optional<int>> && LuaComparable<std::variant<int, std::string>>);
+static_assert(LuaComparable<std::map<std::string, int>> && LuaComparable<std::unordered_map<std::string, Vec2>>);
 static_assert(LuaComparable<LuaFunction> && !LuaComparable<Vec2> && !LuaComparable<Segment>);
 
 namespace {
@@ -507,6 +508,91 @@ TEST(LuaValuesTest, EqualsComparesInPlace) {
     lua::pop(s.get());
     EXPECT_FALSE(equals("function() end", f));
     EXPECT_EQ(lua::gettop(s.get()), 0);
+}
+
+// The lists and maps compared in place agree with what check() and get() say, however the table was built or changed
+// (holes, a list made sparse, numbers of either Lua subtype, numeric strings, NaN samples, nested tables).
+TEST(LuaValuesTest, EqualsAgreesWithGetForListsAndMaps) {
+    const LuaState s;
+    const auto agrees = [&]<class T>(std::string_view expr, const T& v) {
+        s.eval(expr);
+        const bool eq = luaEquals<T>(s.get(), -1, v);
+        const bool expected = LuaConvert<T>::check(s.get(), -1) && LuaConvert<T>::get(s.get(), -1) == v;
+        lua::pop(s.get());
+        EXPECT_EQ(eq, expected) << expr;
+        return eq;
+    };
+    using Doubles = std::vector<double>;
+    using Bools = std::vector<bool>;
+    using Samples = std::vector<Sample>;
+    using Maybes = std::vector<std::optional<int>>;
+    EXPECT_TRUE(agrees("{ 1, 2.5, 3 }", Doubles{1, 2.5, 3}));
+    EXPECT_TRUE(agrees("{ 1.0, 2, '3' }", Doubles{1, 2, 3}));
+    EXPECT_FALSE(agrees("{ 1, 2, 3 }", Doubles{1, 2}));
+    EXPECT_FALSE(agrees("{ 1, 2 }", Doubles{1, 2, 3}));
+    EXPECT_FALSE(agrees("{ 1, nil, 3 }", Doubles{1, 0, 3}));      // a hole doesn't convert to a number
+    EXPECT_FALSE(agrees("{ 1, 'x', 3 }", Doubles{1, 0, 3}));      // nor does a word
+    EXPECT_FALSE(agrees("{ [0] = 0, 1 }", Doubles{1}));           // a key that isn't an index
+    EXPECT_FALSE(agrees("{ [1.5] = 0, 1 }", Doubles{1}));         // a float key
+    EXPECT_TRUE(agrees("{ 1.9, -2.9 }", Ints{1, -2}));            // truncated, as get() reads them
+    EXPECT_TRUE(agrees("{ 0/0, 1 }", Samples{{std::numeric_limits<float>::quiet_NaN()}, {1}})); // a gap equals a gap
+    EXPECT_FALSE(agrees("{ 0/0, 1 }", Samples{{0}, {1}}));
+    EXPECT_TRUE(agrees("{ true, nil, true }", Bools{true, false, true})); // a hole reads as false
+    // [20] alone is too sparse for a sequence: check() fails, though each nil would read as false.
+    Bools sparse(20, false);
+    sparse.back() = true;
+    EXPECT_FALSE(agrees("{ [20] = true }", sparse));
+    EXPECT_TRUE(agrees("(function() local t = { 1, 2, 3, 4 } t[4] = nil return t end)()", Maybes{1, 2, 3}));
+    EXPECT_TRUE(agrees("(function() local t = { 1, 2, 3 } table.remove(t, 1) return t end)()", Maybes{2, 3}));
+    EXPECT_FALSE(agrees("{ 1, nil, 3 }", Maybes{1, std::nullopt})); // a trailing nullopt doesn't come back
+    EXPECT_TRUE(agrees("{ { x = 1 }, { y = 2 } }", std::vector<Vec2>{{1, 0}, {0, 2}}));
+    EXPECT_FALSE(agrees("{ { x = 1 }, { y = 2, x = 3 } }", std::vector<Vec2>{{1, 0}, {0, 2}}));
+    EXPECT_TRUE(agrees("{ { 1, 2 }, {} }", std::vector<Ints>{{1, 2}, {}}));
+    EXPECT_FALSE(agrees("{ { 1, 2 }, { 3 } }", std::vector<Ints>{{1, 2}, {}}));
+
+    EXPECT_TRUE(agrees("{ a = 1, b = 2 }", IntMap{{"a", 1}, {"b", 2}}));
+    EXPECT_TRUE(agrees("{}", IntMap{}));
+    EXPECT_FALSE(agrees("{ a = 1 }", IntMap{{"a", 1}, {"b", 2}}));          // a key missing
+    EXPECT_FALSE(agrees("{ a = 1, b = 2, c = 3 }", IntMap{{"a", 1}, {"b", 2}})); // one more
+    EXPECT_FALSE(agrees("{ a = 1, b = 3 }", IntMap{{"a", 1}, {"b", 2}}));
+    EXPECT_FALSE(agrees("{ a = 1, [1] = 2 }", IntMap{{"a", 1}}));           // a key that isn't a string
+    EXPECT_FALSE(agrees("{ a = 'x' }", IntMap{{"a", 0}}));
+    using Vecs = std::unordered_map<std::string, Vec2>;
+    EXPECT_TRUE(agrees("{ p = { x = 1 }, ['a long key, past a short string'] = { y = 2 } }",
+                       Vecs{{"p", {1, 0}}, {"a long key, past a short string", {0, 2}}}));
+    EXPECT_FALSE(agrees("{ p = { x = 1 } }", Vecs{{"p", {1, 1}}}));
+    EXPECT_TRUE(agrees("{ label = 'l', from = { x = 1 }, tags = { a = 1 } }",
+                       Segment{.label = "l", .from = {1, 0}, .points = {}, .weight = std::nullopt,
+                               .quality = Quality::High, .tags = {{"a", 1}}}));
+    EXPECT_EQ(lua::gettop(s.get()), 0);
+}
+
+// A long list is compared in one pass over its elements: a plot's 100k samples, equal and then with the last one
+// changed, the last one removed and one more added.
+TEST(LuaValuesTest, LongListsCompareInPlace) {
+    const LuaState s;
+    constexpr std::size_t n = 100'000;
+    std::vector<Sample> v(n);
+    for (std::size_t i = 0; i < n; ++i)
+        v[i].value = static_cast<float>(i % 1000) * 0.5f;
+    s.eval("(function() local t = {} for i = 1, 100000 do t[i] = ((i - 1) % 1000) * 0.5 end return t end)()");
+    EXPECT_TRUE(luaEquals(s.get(), -1, v));
+    lua::State* state = s.get();
+    lua::pushnumber(state, -1.0);
+    lua::rawseti(state, -2, static_cast<lua::Integer>(n));
+    EXPECT_FALSE(luaEquals(state, -1, v));
+    v.back().value = -1.0f;
+    EXPECT_TRUE(luaEquals(state, -1, v));
+    lua::pushnil(state);
+    lua::rawseti(state, -2, static_cast<lua::Integer>(n));
+    EXPECT_FALSE(luaEquals(state, -1, v));
+    v.pop_back();
+    EXPECT_TRUE(luaEquals(state, -1, v));
+    lua::pushnumber(state, 7.0);
+    lua::rawseti(state, -2, static_cast<lua::Integer>(n));
+    EXPECT_FALSE(luaEquals(state, -1, v));
+    lua::pop(state);
+    EXPECT_EQ(lua::gettop(state), 0);
 }
 
 // ------------------------------------------------------------------ LuaFunction

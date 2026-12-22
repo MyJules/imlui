@@ -908,8 +908,8 @@ itself overflows the C++ stack.
 Optionally, compare in place with `static bool equals(lua::State*, int idx, const T& v)`: true only when `check`
 would pass and `get` return a value equal to `v` (false when unsure), read without building the value. The property
 sync asks it first, so a property whose Lua value didn't change (a table re-read every frame) isn't converted, and
-allocated, again only to compare equal. Strings, numbers, `bool`, `std::optional`, `std::vector`, `std::variant` and
-`LuaFunction` have one; `imlui::luaEquals<T>(s, idx, v)` uses it, or `check`/`get` and `==` for a type without one
+allocated, again only to compare equal. Strings, numbers, `bool`, `std::optional`, `std::vector`, the maps, `std::variant`
+and `LuaFunction` have one; `imlui::luaEquals<T>(s, idx, v)` uses it, or `luaTryGet` and `==` for a type without one
 (a struct's fields, inside a vector of structs).
 
 Optionally, check and read in one pass with `static std::optional<T> tryGet(lua::State*, int idx)`: the value `get`

@@ -14,6 +14,26 @@ import imlui.types.lua_convert_detail;
 
 namespace imlui::lua_convert_detail {
 
+/// luaEquals<T> of the value on top of the stack, of Lua type `t`, to `v`: an element of a list compared in place. A
+/// number to a numeric T is read at once, without asking again whether it converts (the most of a plot's samples).
+template <class T>
+bool elementEqualsTop(lua::State* s, lua::Type t, const T& v) {
+    if constexpr ((std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) || std::is_same_v<T, Sample>) {
+        if (t == lua::Type::Number) return LuaConvert<T>::get(s, -1) == v;
+    }
+    return luaEquals<T>(s, -1, v);
+}
+
+/// The entry of `m` under the Lua string `key`: looked up by the view when the map's comparison takes one, else by a
+/// copy of it.
+template <class Map>
+auto findKey(const Map& m, std::string_view key) {
+    if constexpr (requires { m.find(key); })
+        return m.find(key);
+    else
+        return m.find(std::string{key});
+}
+
 /// A table with string keys <-> a map keyed by std::string (std::map, std::unordered_map).
 template <class Map>
 struct MapConvert {
@@ -94,6 +114,30 @@ struct MapConvert {
             lua::pop(s);
         }
         return out;
+    }
+    /// One pass over the table, comparing in place: every key a string that `m` holds, its value equal to m's, and as
+    /// many keys as `m` has (Lua's keys are distinct, so each of m's was met once).
+    static bool equals(lua::State* s, int idx, const Map& m)
+        requires std::equality_comparable<Value>
+    {
+        if (!lua::istable(s, idx) || !lua::checkstack(s, 3)) return false;
+        idx = lua::absindex(s, idx);
+        std::size_t seen = 0;
+        lua::pushnil(s);
+        while (lua::next(s, idx) != 0) {
+            bool same = false;
+            if (lua::type(s, -2) == lua::Type::String) {
+                const auto it = findKey(m, lua::tostring(s, -2));
+                same = it != m.end() && luaEquals<Value>(s, -1, it->second);
+            }
+            if (!same) {
+                lua::pop(s, 2);
+                return false;
+            }
+            ++seen;
+            lua::pop(s);
+        }
+        return seen == m.size();
     }
 };
 
@@ -227,33 +271,34 @@ struct LuaConvert<std::vector<T>> {
         }
         return out;
     }
-    /// One pass over the table (lua::next), comparing each element in place: a key for each of v's elements but its
-    /// nullopts (holes) and no other, each equal to v's. False for a v that get() can't give back (trailing nullopts,
-    /// too many holes).
+    /// Compares each element in place: the table's keys read straight from it (lua::intKeys: only integer keys, the
+    /// largest v's size), then t[1..size] by index, each equal to v's (a hole to a nullopt). False for a v that get()
+    /// can't give back (trailing nullopts, too many holes). A property sync re-reads a list prop on every frame (a Lua
+    /// table can change in place), so this is a plot's per-frame cost: one indexed read per element, and a number
+    /// element compared without asking again whether it is one (elementEqualsTop), where a walk with lua::next pushed
+    /// each key too and looked up where it was.
     static bool equals(lua::State* s, int idx, const std::vector<T>& v)
         requires std::equality_comparable<T>
     {
-        if (!lua::istable(s, idx) || !lua::checkstack(s, 3)) return false;
+        if (!lua::istable(s, idx) || !lua::checkstack(s, 2)) return false;
         idx = lua::absindex(s, idx);
         const auto size = static_cast<lua::Integer>(v.size());
-        lua::Integer n = size; // the keys
         if constexpr (lua_convert_detail::isOptional<T>) {
-            if (!v.empty() && !v.back()) return false;
-            n = static_cast<lua::Integer>(std::ranges::count_if(v, [](const T& e) { return e.has_value(); }));
-            if (size - n > n + lua_convert_detail::maxSequenceSlack) return false;
+            if (!v.empty() && !v.back()) return false; // a trailing nullopt doesn't come back
         }
-        lua::Integer seen = 0;
-        lua::pushnil(s);
-        while (lua::next(s, idx) != 0) {
-            const lua::Integer k = lua::isinteger(s, -2) ? lua::tointeger(s, -2) : 0;
-            if (k < 1 || k > size || !luaEquals<T>(s, -1, v[static_cast<std::size_t>(k - 1)])) {
-                lua::pop(s, 2);
-                return false;
-            }
-            ++seen;
+        const lua::IntKeys keys = lua::intKeys(s, idx, false);
+        if (keys.others != 0 || keys.maxn != size) return false;
+        lua::Integer present = 0; // the elements that aren't holes
+        for (lua::Integer i = 1; i <= size; ++i) {
+            const lua::Type t = lua::rawgeti(s, idx, i);
+            const bool same = lua_convert_detail::elementEqualsTop<T>(s, t, v[static_cast<std::size_t>(i - 1)]);
             lua::pop(s);
+            if (!same) return false;
+            if (t != lua::Type::Nil) ++present;
         }
-        return seen == n;
+        // As sequenceLength() reads it: a hole is an element only while they are few (a nil equals a nullopt, or a
+        // `false` of a vector<bool>, inside a list get() refuses as too sparse).
+        return size - present <= present + lua_convert_detail::maxSequenceSlack;
     }
 };
 
