@@ -10,6 +10,8 @@ import imgui;
 import lua;
 import imlui.color;
 import imlui.controls;
+import imlui.input.key_chord;
+import imlui.input.key_label;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.theme.dpi;
@@ -363,7 +365,10 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
     }
     if (openAt) ImGui::OpenPopup("##menu");
     if (skin().beginAnchoredMenu("##menu", r.menuAt, r.menuAt, dp(112))) {
-        const auto menuItem = [](const char* id, std::string_view label, std::string_view keys) {
+        // The keys the text handles, labelled as a MenuItem's are where the app runs.
+        const KeyLabelOptions keyLabels = currentKeyLabelOptions(frame.characters());
+        const auto menuItem = [&keyLabels](const char* id, std::string_view label, ImGuiKeyChord chord) {
+            const std::string keys = keyLabel({.chord = chord}, keyLabels);
             MenuItemOptions item;
             item.label = label;
             item.keys = keys;
@@ -371,9 +376,9 @@ void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
         };
         const bool nothing = !r.text.hasSelection();
         if (nothing) ImGui::BeginDisabled();
-        if (menuItem("##copy", language::text("Copy"), "Ctrl+C")) r.text.copySelection();
+        if (menuItem("##copy", language::text("Copy"), text::RichText::copyChord)) r.text.copySelection();
         if (nothing) ImGui::EndDisabled();
-        if (menuItem("##all", language::text("Select all"), "Ctrl+A")) r.text.selectAll();
+        if (menuItem("##all", language::text("Select all"), text::RichText::selectAllChord)) r.text.selectAll();
         skin().endAnchoredMenu();
     }
     r.menuOpen = ImGui::IsPopupOpen("##menu");

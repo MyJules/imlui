@@ -167,8 +167,7 @@ Follow-ups not scheduled yet:
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
-  focused one's counts). A selectable `Text`'s own menu shows "Ctrl+C" and "Ctrl+A" as written, not through
-  `keyLabel` as a `MenuItem`'s keys are (`src/imlui/ui/elements/text.cppm`).
+  focused one's counts).
 - [The terminal](terminal.md#what-doesnt-show): images. An `Image` shows its `alt` text there; whether to draw it in
   half blocks is undecided.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the

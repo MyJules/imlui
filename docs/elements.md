@@ -2116,7 +2116,8 @@ With `selectable = true`, plain or rich:
 - A drag selects, a double click selects a word and a triple click the paragraph (up to the line breaks in the text); held,
   a drag goes on by words or paragraphs. Shift + click moves the selection's end, and so do Shift + the arrow keys, Home
   and End (with Ctrl: by words, to the text's ends). A drag out of a `ScrollView` scrolls it.
-- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both. The menu's labels are English: give a `menu` of
+- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both, its keys labelled as a `MenuItem`'s `keys`
+  are (`keyLabel()`, where the app runs). The menu's labels are English: give a `menu` of
   your own for others. What is copied is the plain text: a wrapped line has no line break.
 - A click elsewhere takes the selection away, after the click's handler ran: a Copy button can call `text:copy()`.
 - A click on selectable text in a clickable `Card` clicks the card, a click on a link chooses the link; a drag from there

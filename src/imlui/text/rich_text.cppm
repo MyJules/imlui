@@ -84,6 +84,10 @@ public:
     /// Copies the selection to the clipboard; false when there is none.
     bool copySelection() const;
 
+    /// The keys a selectable text copies its selection with and selects all of it with (its menu shows them).
+    static constexpr ImGuiKeyChord copyChord = ImGuiMod_Ctrl | ImGuiKey_C;
+    static constexpr ImGuiKeyChord selectAllChord = ImGuiMod_Ctrl | ImGuiKey_A;
+
 private:
     enum class Unit { Character, Word, Paragraph };
     /// A press on the text: watched (it is another item's, or a finger's) or selecting.
@@ -941,9 +945,9 @@ std::uint32_t RichText::stepFrom(const TextLayout& l, std::uint32_t offset, ImGu
 void RichText::trackKeys(const Place& p, ImGuiID id) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const bool focused = g.NavId == id;
-    if (hasSelection() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C, ImGuiInputFlags_RouteFocused, id))
+    if (hasSelection() && ImGui::Shortcut(copyChord, ImGuiInputFlags_RouteFocused, id))
         copySelection();
-    if ((focused || hasSelection()) && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A, ImGuiInputFlags_RouteFocused, id))
+    if ((focused || hasSelection()) && ImGui::Shortcut(selectAllChord, ImGuiInputFlags_RouteFocused, id))
         selectAll();
     if (!focused || !m_hasCaret || !g.IO.KeyShift || g.IO.KeyAlt) return;
     for (const ImGuiKey key :
