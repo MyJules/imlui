@@ -244,7 +244,10 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
 - All text is one size: every text style is 16 px high, weight by style (bold titles).
 - What the skin's controls share is `imlui.skin.terminal.tui`: sizes in cells, characters, and the colors of a focused,
   hovered, pressed and disabled control (`tui::inkIn`). A feature's terminal look
-  (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can.
+  (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can. The design's
+  shared `hoverFill` and `pressedFill` tokens are Material's state layer (`onSurface` at `hoverOpacity` and
+  `pressedOpacity`, [Tokens](theming.md#tokens)): no control of the skin draws with them, only a feature's neutral
+  look, where a feature has no terminal look.
 - The skin draws lines, boxes and marks as characters (`┌─┐│└┘`, `[x]`, `▏`, ...) through imlui's text drawing. Thin
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center. What wants lines asks for dots
   (`imlui.draw.dots`): a `DotGrid` over the cells of the draw list's clip rect takes them and writes them out as braille

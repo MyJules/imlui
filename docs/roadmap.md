@@ -212,8 +212,6 @@ Follow-ups not scheduled yet:
   (UI Automation on Windows first, AT-SPI on Linux), and turns its actions (focus, click, set value, scroll into view)
   into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
   content, and ImGui widgets that own their own text (`TextField`, tables).
-- **The terminal design takes `hoverFill` at a fixed 0.08** and not from `hoverOpacity`, which
-  [Theming](theming.md#tokens) doesn't say.
 - **The image atlas doesn't compact**: a page is released when its last image goes, so one small image keeps a page
   of 512 x 512.
 - **Build and frame costs.** What was tried and measured on an element's build, the per-child checks, the standard

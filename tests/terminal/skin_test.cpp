@@ -10,6 +10,7 @@ import imlui.runtime.layout_cache;
 import imlui.tests.terminal.dump;
 import imlui.tests.terminal.host;
 import imlui.theme.scheme;
+import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.theme_for;
 
@@ -700,6 +701,22 @@ TEST(TerminalDesign, HasSuccessAndWarningInItsPalette) {
                                        std::pair{s.warningContainer, s.onWarningContainer}})
             EXPECT_GE(imlui::contrastRatio(base, on), 4.5f) << imlui::toHex(on) << " on " << imlui::toHex(base);
     }
+}
+
+// The fills an app's own feature look draws a hover and a press with (the neutral looks) are Material's state layer, as
+// in the design the terminal's is built on: onSurface at the theme's hoverOpacity and pressedOpacity.
+TEST(TerminalDesign, ItsHoverAndPressedFillsFollowTheStateLayerOpacities) {
+    imlui::Theme t = imlui::themeFor("terminal", true);
+    imlui::SkinTokens k = imlui::designTokens(t);
+    EXPECT_EQ(k.hoverFill, t.scheme.onSurface.withAlpha(0.08f));
+    EXPECT_EQ(k.pressedFill.withAlpha(1.0f), t.scheme.onSurface);
+    EXPECT_NEAR(k.pressedFill.a, 25.0f / 255.0f, 1e-6f); // 1.25 x the hover's 20/255, as Material's
+    t.tokens = {{.name = "hoverOpacity", .value = 0.2f}, {.name = "pressedOpacity", .value = 0.3f}};
+    k = imlui::designTokens(t);
+    EXPECT_EQ(k.hoverFill, t.scheme.onSurface.withAlpha(0.2f));
+    EXPECT_NEAR(k.pressedFill.a, 0.3f, 1e-5f); // 1.5 x the hover's 51/255
+    EXPECT_FLOAT_EQ(k.controlHeight, 16.0f);  // still in cells
+    EXPECT_FLOAT_EQ(k.overlayRadius, 0.0f);
 }
 
 // A snackbar's bar is in its intent's color: error red, success green, warning yellow, info the accent.
