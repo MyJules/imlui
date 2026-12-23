@@ -248,7 +248,7 @@ conventions they share, and new built-ins follow them:
    (`NavigationScope`: the navigation containers tell `NavigationItem` which style to draw in).
 8. **Test it** with the harness (`tests/elements_<family>_test.cpp`) and **compare it in an app** built against your checkout
    (see [Trying changes in an app](#trying-changes-in-an-app)) with screenshots from before the change, at desktop and
-   phone size. The tag `full-gallery` of imlui-example has a page for every built-in element. Animated content (progress, canvas,
+   phone size. Animated content (progress, canvas,
    chart) and timer texts differ by nature.
 9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the skin resolves it with
    `layout::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
@@ -416,11 +416,10 @@ doesn't depend on `Engine`.
 ## Trying changes in an app
 
 The library has no runner of its own: the tests cover it headlessly, and the smoke test runs `imlui_smoke_host`.
-To see a change in a real UI, build an app against your working copy, usually imlui-example. Its `main.lua` is
-one window with a button; run another script with `imlui_example path/to/try.lua`, or check out its tag
-`full-gallery` for a page of every element:
+To see a change in a real UI, build an app against your working copy; it can also run another script
+(`my_app path/to/try.lua`, [Command line](getting-started.md#command-line)):
 
-- **Edit inside the app's submodule.** In `imlui-example/vendor/imlui`, check out a branch, work and commit there, and
+- **Edit inside the app's submodule.** In the app's `vendor/imlui`, check out a branch, work and commit there, and
   push to (or fetch from) this repository. The app's build picks up every change, and with `IMLUI_DEV_PATHS=ON` the
   library's `src/resources/` (`vendor/imlui/src/resources/`) hot-reloads like the app's own scripts.
 - **Point the submodule folder at this checkout.** In the app, `git submodule deinit -f vendor/imlui` (empties the
@@ -428,7 +427,7 @@ one window with a button; run another script with `imlui_example path/to/try.lua
   build. Edits here, including `src/resources/`, show up in the running app at once. Before committing in the
   app, put the submodule back: `rmdir vendor\imlui` (removes only the junction), then `git submodule update --init`.
 
-imlui is built inside the app's build tree (`imlui-example/build/<preset>/vendor/imlui`), so this repository's own
+imlui is built inside the app's build tree (`build/<preset>/vendor/imlui` in the app), so this repository's own
 `build/` isn't involved. Once the library change is committed, update the app: `git submodule update --remote
 vendor/imlui` (or check out the commit in `vendor/imlui`), build, run, and commit the new submodule commit in the
 app.

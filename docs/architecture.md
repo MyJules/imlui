@@ -3075,8 +3075,7 @@ ImGui's backends for them, and on Windows runs real programs in a pseudo console
 
 imlui is a library repository. Apps live in their own repositories and add it with `add_subdirectory` (a git
 submodule), `FetchContent`, or `find_package` on an installed copy (see
-[Getting started](getting-started.md#1-adding-imlui-to-your-project);
-[imlui-example](getting-started.md#the-example-app-imlui-example), which uses a submodule, is the example).
+[Getting started](getting-started.md#1-adding-imlui-to-your-project)).
 
 | Path | What |
 |---|---|

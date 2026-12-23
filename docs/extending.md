@@ -64,7 +64,7 @@ Text { text = function() return ("load %.0f%%"):format(backend.load * 100) end }
 backend.onLoadChanged = function(v) print("load", v) end
 ```
 
-A complete, runnable version is described in [A complete example](#a-complete-example).
+[Getting started](getting-started.md#using-imlui-in-your-app) has the skeleton of an app around it.
 
 ## Contents
 
@@ -95,7 +95,6 @@ A complete, runnable version is described in [A complete example](#a-complete-ex
   progress, Lua futures as arguments), `Live<T>`, the background pool;
   [ticking elements](#ticking-elements)
 - [The built-ins as examples](#the-built-ins-as-examples)
-- [A complete example](#a-complete-example)
 - [Reference](#reference): modules and classes
 
 ## Element types
@@ -3104,41 +3103,6 @@ two-way props. Good places to start:
 | `timer.cppm` | A [ticking element](#ticking-elements). |
 
 Registering a type under a built-in's name replaces the built-in: the last registration of a name wins.
-
-## A complete example
-
-The [imlui-example](getting-started.md#the-example-app-imlui-example) repository is a minimal app without C++ types; its tag
-`full-gallery` keeps the earlier gallery, which registers two. Its C++ is in `src/`, and its *C++ types* page
-(`src/resources/pages/cpp_types.lua`) uses both types:
-
-```sh
-git checkout full-gallery && git submodule update                 # in imlui-example
-cmake --preset clang-debug && cmake --build build/clang-debug
-build/clang-debug/bin/imlui_gallery                               # the last page: C++ types
-```
-
-- `src/main.cpp` is an import-only translation unit (per CODE_STYLE). It calls
-  `defaultConfig(argc, argv, imlui::embedded::gallery::packages())` (no paths, the entry script is
-  `app:/main.lua`), registers `Gauge` and the `backend` singleton, and starts the singleton's worker thread.
-- `src/gauge.cppm` (module `gallery.gauge`): **`Gauge`**, a Material arc gauge drawn with `draw::strokeArc`,
-  `draw::textTop` and `motion::animate` (the other animation helpers: [Frame requests](#frame-requests)). Properties
-  `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the setter when the value rises past `0.9 * max`),
-  method `reset()`, default property `value`. Clicking a gauge advances it by a tenth of the range and calls
-  `notify("value")`: the first gauge is bound with `bind(s, "level")`, so the click writes `s.level`, and the slider and
-  the other two gauges follow.
-- `src/system_info.cppm` (module `gallery.system_info`): **`SystemInfo`**, the singleton `backend`. Read-only
-  `time`, `frame` and `load`, read/write `paused`, signal `onTick`, method `tick()`. A worker thread posts
-  `tick()` to the main thread twice a second with `Engine::post`. The gallery pauses it while another page is
-  shown, so idle pages render no frames.
-- `CMakeLists.txt` adds imlui (`add_subdirectory(vendor/imlui)`) and `src/`. `src/CMakeLists.txt` lists both module
-  files in the executable's own `CXX_MODULES` file set, links `imlui::imlui`, applies
-  `imlui_set_warnings`/`imlui_set_hardening`, and embeds `src/resources/` (listed in `src/resources/resources.lua`)
-  with `imlui_add_resources(imlui_gallery resources/resources.lua NAME gallery)`. In dev builds the package carries
-  the `src/resources/` folder's path and `defaultConfig` mounts it over the embedded copy, so the scripts
-  hot-reload.
-
-An app of your own follows the same pattern; [Getting started](getting-started.md#using-imlui-in-your-app) has the
-skeleton.
 
 ## Reference
 

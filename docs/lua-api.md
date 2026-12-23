@@ -1062,10 +1062,6 @@ For the common case, navigation that is a bottom bar on phones and a rail (or a 
 around one page, [`NavigationSuite`](elements.md#navigationsuite) does it in one element, safe area included:
 `Responsive` is for the layouts it doesn't cover.
 
-The former gallery's shell (`src/resources/main.lua` at the tag `full-gallery` of the
-[imlui-example](getting-started.md#the-example-app-imlui-example) repository) shows the full pattern: a modal drawer opened from the top app bar on compact windows, a rail on medium
-ones, the standard drawer from expanded up, and grids whose `columns` follow the width.
-
 ## Platform
 
 The OS the app runs on. A build targets one OS, so it never changes while the app runs. Read it **while you build

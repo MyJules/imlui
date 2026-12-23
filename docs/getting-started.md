@@ -2,8 +2,7 @@
 
 imlui is a library. An app adds it to its CMake build in one of three ways (a git submodule with `add_subdirectory`,
 `FetchContent`, or `find_package` on an installed copy), links `imlui::imlui`, and is then a few lines of C++ host
-(`main.cpp`) plus its Lua scripts, embedded from a resource manifest (`src/resources/resources.lua`). The
-[imlui-example](#the-example-app-imlui-example) repository is a minimal complete app.
+(`main.cpp`) plus its Lua scripts, embedded from a resource manifest (`src/resources/resources.lua`).
 
 ## Prerequisites
 
@@ -84,7 +83,7 @@ scanning (the default), the app's too, with that target's own compile options. T
 `imlui_set_warnings`) adds `-Wno-include-angled-in-module-purview`: `std` is compiled with them, and the MSVC STL's
 `std.ixx` includes its headers in the module purview.
 
-**a) Git submodule and `add_subdirectory`** (what imlui-example does). The app's repository pins the imlui commit,
+**a) Git submodule and `add_subdirectory`**. The app's repository pins the imlui commit,
 and changing `vendor/imlui` while working on the app is a normal edit-build loop.
 
 ```sh
@@ -327,32 +326,6 @@ build/clang-debug/bin/my_app
 The executable carries everything inside: the library's Lua and fonts, and the app's files. It runs on its own,
 copied anywhere.
 
-## The example app: imlui-example
-
-The `imlui-example` repository (a separate repository, usually checked out next to this one as `../imlui-example`)
-is the smallest complete app, laid out as above: one window with a button that counts its clicks.
-
-- `src/main.cpp`: `defaultConfig` with the embedded app (module `imlui.embedded.example`), then `run()`.
-- `src/CMakeLists.txt`: the `imlui_example` target and its embedded resources.
-- `src/resources/resources.lua`: the manifest, which lists each resource by name (`files = { "main.lua" }`) instead
-  of patterns.
-- `src/resources/main.lua`: the UI: an `ApplicationWindow` with a click count and a `Button` that adds one and shows
-  a snackbar.
-- `CMakePresets.json`: `clang-debug`, `clang-release`, `clang-ship`, `clang-asan`, like imlui's.
-- `vendor/imlui`: this repository as a submodule.
-
-```sh
-git clone --recursive <imlui-example URL>
-cd imlui-example
-cmake --preset clang-debug
-cmake --build build/clang-debug
-build/clang-debug/bin/imlui_example
-```
-
-Its README covers updating the submodule and pointing it at another imlui checkout. The repository's tag
-`full-gallery` keeps the earlier, larger app: every built-in element on its own page, a live theme editor, and C++
-types (see [Registering C++ types](extending.md#a-complete-example)).
-
 The window starts hidden. It appears once the script has loaded, with the title and size taken from the root
 `ApplicationWindow`.
 
@@ -361,7 +334,7 @@ The window starts hidden. It appears once the script has loaded, with the title 
 `my_app [script.lua]`: a script argument replaces the app's own `app:/` files. Its folder is mounted at `app:/`
 and it becomes the entry script. A relative path is taken relative to the current directory, and when no such file
 exists there, relative to the executable's folder. Any imlui app can so run another script, which is handy for
-trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that ends
+trying one out: `build/clang-debug/bin/my_app path/to/hello.lua`. The script is the first argument that ends
 in `.lua` (any case) and doesn't start with `-`: options are never taken for it (the host's own, or `-psn_...`, which
 macOS passes to an app started from the Finder), so name a script that starts with `-` as `./-name.lua`.
 
