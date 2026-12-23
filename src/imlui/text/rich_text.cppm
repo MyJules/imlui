@@ -12,7 +12,9 @@
 // end. The press is yielded to a clickable element around the text (imlui.runtime.press_yield), and a press on a link
 // is the link's: a drag takes it back. Under a finger a drag scrolls, and a long press selects a word (then a drag
 // extends the selection by words). One text in the app has a selection at a time, and a click elsewhere takes it away
-// once it is over: the click's handler still finds it. Main thread only.
+// once it is over: the click's handler still finds it. A character here is a cluster of its part (text::clusterStart:
+// with the textshaping feature a joined emoji is one; a code point without it), so a selection, a key, a word and the
+// ellipsis's cut never split one. Main thread only.
 export module imlui.text.rich_text;
 
 import std;
@@ -30,6 +32,7 @@ import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.skin.registry;
 import imlui.widgets.common;
+import imlui.text.shaping;
 import imlui.text.text_layout;
 import imlui.text.text_overhang;
 import imlui.text.text_span;
@@ -136,6 +139,12 @@ private:
     [[nodiscard]] std::uint32_t offsetAt(const Place& p, ImVec2 at) const;
     /// The word or paragraph at `offset`.
     [[nodiscard]] Range around(std::uint32_t offset, Unit unit) const;
+    /// The start of the cluster that holds byte `at`: of its character, or with a shaper of its cluster in its part
+    /// (text::clusterStart; a cluster never goes on into the next part, as the layout lays the parts out apart).
+    [[nodiscard]] std::uint32_t clusterAt(std::uint32_t at) const;
+    /// The cluster after and before `at`, a cluster's start.
+    [[nodiscard]] std::uint32_t nextCluster(std::uint32_t at) const;
+    [[nodiscard]] std::uint32_t previousCluster(std::uint32_t at) const;
     /// Where `key` takes the caret from `offset`.
     [[nodiscard]] std::uint32_t stepFrom(const TextLayout& l, std::uint32_t offset, ImGuiKey key, bool ctrl);
 
@@ -279,12 +288,16 @@ ImRect fragmentRect(const TextLayout& l, const TextLayout::Fragment& f, ImVec2 o
 }
 
 /// Draws `f`'s characters up to `cut`. Of a long one only what is in the clip rect's width: ImGui makes room for every
-/// character it is given.
+/// character it is given. A shaped one is the shaper's, all of it (up to the cut): it was measured whole.
 void drawFragment(ImDrawList* dl, std::string_view text, const TextLayout& l, const TextLayout::Fragment& f,
                   ImVec2 origin, ImU32 color, std::uint32_t cut) {
     const TextRun& r = l.runs()[f.run];
     ImVec2 at = fragmentAt(l, f, origin);
     std::uint32_t begin = f.begin, end = std::min(f.end, cut);
+    if (l.shaped(f.run)) {
+        if (begin < end) addText(dl, r.font, r.size, at, color, text.substr(begin, end - begin), 0.0f, Shaping::Always);
+        return;
+    }
     if (end > begin + 512) {
         const ImVec4 clip = dl->_CmdHeader.ClipRect;
         float x = at.x;
@@ -372,11 +385,28 @@ void RichText::set(std::vector<TextSpan> spans) {
     const bool kept = used <= text.size() && used <= m_text.size() &&
                       std::string_view{text}.substr(0, used) == std::string_view{m_text}.substr(0, used);
     m_text = std::move(text);
-    m_touched = std::min(m_touched, static_cast<std::uint32_t>(m_text.size()));
-    while (m_touched > 0 && m_touched < m_text.size() && (static_cast<unsigned char>(m_text[m_touched]) & 0xC0) == 0x80)
-        --m_touched;
+    m_touched = clusterAt(std::min(m_touched, static_cast<std::uint32_t>(m_text.size())));
     if (!kept) releaseSelection();
 }
+
+std::uint32_t RichText::clusterAt(std::uint32_t at) const {
+    if (at >= m_text.size()) return static_cast<std::uint32_t>(m_text.size());
+    // The last part that starts at or before it (an empty part before it starts there too).
+    const auto part = std::ranges::upper_bound(m_parts, at, {}, &Range::begin);
+    if (part == m_parts.begin()) return at;
+    const Range p = *std::prev(part);
+    const std::string_view text = std::string_view{m_text}.substr(p.begin, p.end - p.begin);
+    return p.begin + static_cast<std::uint32_t>(clusterStart(text, at - p.begin));
+}
+
+std::uint32_t RichText::nextCluster(std::uint32_t at) const {
+    at = nextCharacter(m_text, at);
+    while (at < m_text.size() && clusterAt(at) != at)
+        at = nextCharacter(m_text, at);
+    return at;
+}
+
+std::uint32_t RichText::previousCluster(std::uint32_t at) const { return clusterAt(previousCharacter(m_text, at)); }
 
 std::vector<TextRun> RichText::runsFor(TextStyle style, const TextRun& base, bool characters) const {
     std::vector<TextRun> runs;
@@ -477,7 +507,7 @@ void RichText::cutLine(Place& p, const Options& o) const {
     p.cut = l.offsetAt(m_text, 0, room);
     p.cutAt = l.xAt(m_text, 0, p.cut);
     while (p.cut > 0 && (p.cutAt > room || m_text[p.cut - 1] == ' ')) {
-        p.cut = previousCharacter(m_text, p.cut);
+        p.cut = previousCluster(p.cut);
         p.cutAt = l.xAt(m_text, 0, p.cut);
     }
 }
@@ -602,19 +632,26 @@ void RichText::paintSelection(const Place& p, const Options& o, std::size_t firs
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
     const float around = std::floor((lineAdvance(o.style) - linePixels(o.style)) * 0.5f);
+    std::vector<XRange> spans;
     for (std::size_t i = std::max(first, l.lineOf(m_selection.begin)); i < last; ++i) {
         const TextLayout::Line& line = l.lines()[i];
         if (line.begin >= m_selection.end) break;
-        const float from = l.xAt(m_text, i, m_selection.begin);
-        float to = m_selection.end >= line.end ? line.x + line.width : l.xAt(m_text, i, m_selection.end);
-        if (line.begin == line.end) to = from + std::round((line.above + line.below) * 0.3f); // a line break alone
-        if (p.cut != noCut) to = std::min(to, *o.box);
+        spans.clear();
+        if (line.begin == line.end) { // a line break alone
+            const float from = l.xAt(m_text, i, m_selection.begin);
+            spans.push_back({from, from + std::round((line.above + line.below) * 0.3f)});
+        } else {
+            l.selectionSpans(m_text, i, m_selection.begin, m_selection.end, spans);
+        }
         auto [top, bottom] = l.band(i);
         if (i == 0) top -= around; // as high as the lines in between
         if (i + 1 == l.lines().size()) bottom += around;
-        if (to > from)
-            dl->AddRectFilled({std::round(p.origin.x + from), p.origin.y + top},
-                              {std::round(p.origin.x + to), p.origin.y + bottom}, color);
+        for (const XRange& s : spans) {
+            const float to = p.cut != noCut ? std::min(s.max, *o.box) : s.max;
+            if (to > s.min)
+                dl->AddRectFilled({std::round(p.origin.x + s.min), p.origin.y + top},
+                                  {std::round(p.origin.x + to), p.origin.y + bottom}, color);
+        }
     }
 }
 
@@ -695,17 +732,18 @@ RichText::Range RichText::around(std::uint32_t offset, Unit unit) const {
     std::uint32_t at = offset;
     if (at == size || m_text[at] == '\n') { // at the end of a line: the word before it
         if (at == 0 || m_text[at - 1] == '\n') return {at, at};
-        at = previousCharacter(m_text, at);
+        at = previousCluster(at);
     }
+    // By clusters, each of its first character's class: an emoji's joiner doesn't end a word.
     const WordClass type = wordClass(m_text, at);
-    Range r{at, nextCharacter(m_text, at)};
+    Range r{at, nextCluster(at)};
     while (r.begin > 0) {
-        const std::uint32_t before = previousCharacter(m_text, r.begin);
+        const std::uint32_t before = previousCluster(r.begin);
         if (wordClass(m_text, before) != type) break;
         r.begin = before;
     }
     while (r.end < size && wordClass(m_text, r.end) == type)
-        r.end = nextCharacter(m_text, r.end);
+        r.end = nextCluster(r.end);
     return r;
 }
 
@@ -885,18 +923,18 @@ std::uint32_t RichText::stepFrom(const TextLayout& l, std::uint32_t offset, ImGu
     if (key == ImGuiKey_End) return ctrl ? size : std::max(offset, l.lines()[line].end);
     std::uint32_t at = offset;
     if (key == ImGuiKey_LeftArrow) {
-        at = previousCharacter(m_text, at);
+        at = previousCluster(at);
         if (!ctrl) return at > 0 && m_text[at] == '\n' && m_text[at - 1] == '\r' ? at - 1 : at;
         while (at > 0 && wordClass(m_text, at) != WordClass::Word)
-            at = previousCharacter(m_text, at);
+            at = previousCluster(at);
         return at == 0 ? 0 : around(at, Unit::Word).begin;
     }
     if (!ctrl) {
-        at = nextCharacter(m_text, at);
+        at = nextCluster(at);
         return at > 0 && at < size && m_text[at - 1] == '\r' && m_text[at] == '\n' ? at + 1 : at;
     }
     while (at < size && wordClass(m_text, at) != WordClass::Word)
-        at = nextCharacter(m_text, at);
+        at = nextCluster(at);
     return at == size ? size : around(at, Unit::Word).end;
 }
 

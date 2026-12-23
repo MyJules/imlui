@@ -2075,7 +2075,10 @@ A part is a string (or a number), or a table with its text first (or as `text`) 
 | `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
 | `link` | string | Makes the part a link: what `onLinkClicked` gets. Parts next to each other with the same one are one link. |
 
-A `"\n"` in a part breaks the line. `spans` takes a binding like any prop: `spans = function() return { ... } end`. The
+A `"\n"` in a part breaks the line. With the [`textshaping` feature](features.md#textshaping) each part is shaped:
+joined emoji are one glyph, Arabic joins, and a line wraps or is cut with an ellipsis between clusters, never inside
+an emoji. The shaping is a part's own: the parts of a line go left to right in their order, so keep a right-to-left
+sentence in one part, and a joined emoji too. `spans` takes a binding like any prop: `spans = function() return { ... } end`. The
 fields in it don't: bind the list. While the list says the same, a frame only compares it.
 
 **Links.** Over a link the pointer is a hand. Tab reaches it, Space or Enter chooses it; a link on two lines is one stop.
@@ -2124,9 +2127,9 @@ With `selectable = true`, plain or rich:
 
 The selection is one `Text`'s: it doesn't go on into the next element, and selecting in one clears another's. For a long
 passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, so a hundred thousand characters in a
-`ScrollView` are fine; the text is laid out once for a width. It isn't shaped, even with the [`textshaping`
-feature](features.md#textshaping): no joined letters, right-to-left order or joined emoji in a selectable or rich
-text yet.
+`ScrollView` are fine; the text is laid out once for a width. With the [`textshaping`
+feature](features.md#textshaping) it is shaped as plain text is: a joined emoji (a family, a flag, a skin tone, a
+keycap) is one glyph, and a drag, a double click, Shift + an arrow and a copy take it whole, never a piece of it.
 
 ```lua
 local info

@@ -363,8 +363,9 @@ and Arabic read right to left (inside an English line too, and English inside th
 before their consonant and its conjuncts stack, combining marks sit on their letter, and joined emoji are one glyph: a
 family made with zero width joiners, a flag, a skin tone, a keycap. A variation selector picks a character's look:
 `©\u{FE0F}` the emoji, `©\u{FE0E}` the text. Nothing to call: a `Text`, a label, a button, a tooltip, a Canvas's
-`p:text` and the snackbar draw such text shaped, and measure, wrap and cut it with an ellipsis the way it is drawn
-(never inside a letter and its marks or an emoji).
+`p:text`, the snackbar and rich text (a `Text`'s `spans` or `format = "markdown"`, selectable text, a `ListItem`'s
+spans) draw such text shaped, and measure, wrap and cut it with an ellipsis the way it is drawn (never inside a letter
+and its marks or an emoji); selecting text takes an emoji whole.
 
 ```cmake
 imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES textshaping twemoji)
@@ -383,10 +384,13 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
   and the scripts ImGui draws right (Latin, Greek, Cyrillic, Chinese) cost what they did. A shaped text is shaped once
   and kept (2048 texts at most), whatever its size.
 - **Editing:** a `TextField` and a `TextArea` draw, measure and hit their lines as the shaper does: the caret moves
-  by clusters, Backspace erases one, and a selection across a change of direction is two rectangles.
-- **Not yet:** rich text (a `Text`'s `spans` or `format = "markdown"`, selectable text, a `ListItem`'s spans), the
-  layout mirrored for a right-to-left language (a Hebrew line is drawn from the left edge, in a field too), a wrapped
-  right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See the
+  by clusters (a joined emoji is one), Backspace and Delete erase one, and a selection across a change of direction is
+  two rectangles.
+- **Rich text is shaped part by part:** the parts of a line go left to right in their order, so a right-to-left
+  sentence split over several parts has them in the wrong order, and a joined emoji split between two parts is drawn
+  as its pieces.
+- **Not yet:** the layout mirrored for a right-to-left language (a Hebrew line is drawn from the left edge, in a field
+  too), a wrapped right-to-left paragraph's direction (each line finds its own), a `Link`, and a terminal. See the
   [roadmap](roadmap.md#text-shaping).
 - **Size:** 428 KB on Windows, 449 KB on Linux, 420 KB in an Android APK (arm64-v8a), 400 KB on the web (108 KB
   brotli): on Windows HarfBuzz about 350 KB (its smallest build, `HB_TINY`: the OpenType shaper and its own
