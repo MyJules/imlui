@@ -52,7 +52,9 @@ export namespace imlui {
 /// loaded at the same time (below that, a page costs more than their textures do); from then on new small images go
 /// into it for as long as a page holds one, so the count dropping below the threshold for a while changes nothing.
 /// Images that already have a texture of their own keep it until they are evicted or dropped (their pixels are gone
-/// from the CPU by then, so moving them would mean decoding them again). setAtlas(false) (ApplicationWindow's
+/// from the CPU by then, so moving them would mean decoding them again). Pages are compacted (compactAtlas()): once
+/// images went, the images of the page with the fewest are moved into the room of the others when they all fit there,
+/// atlasMovesPerFrame a frame, each decoded again from its file, and that page goes. setAtlas(false) (ApplicationWindow's
 /// `imageAtlas = false`) turns it off: new images get textures of their own, and the pages go as their images do.
 ///
 /// A page keeps no CPU copy of its pixels: a buffer of the page's size is made when an image is put into it (the
@@ -149,6 +151,8 @@ public:
     static constexpr int atlasGutter = 1;
     /// The small images loaded at the same time from which new ones go into the atlas.
     static constexpr std::size_t atlasThreshold = 16;
+    /// The most images compactAtlas() moves to another page after a frame (each is decoded again, on the main thread).
+    static constexpr std::size_t atlasMovesPerFrame = 8;
 
     /// `resources` must outlive the cache. Background decodes read from a copy of it (which shares its mounts).
     explicit ImageCache(const Resources& resources);
@@ -193,13 +197,15 @@ public:
     /// backend.
     [[nodiscard]] std::size_t textureCount() const;
     /// Whether small images go into the atlas (true, the default). ApplicationWindow's `imageAtlas` sets it from Lua.
-    /// Off: new images get textures of their own; those in pages stay there until they go.
+    /// Off: new images get textures of their own; those in pages stay in pages until they go.
     [[nodiscard]] bool atlas() const;
     void setAtlas(bool atlas);
     /// The atlas pages that hold images now.
     [[nodiscard]] std::size_t atlasPageCount() const;
     /// The images in the atlas.
     [[nodiscard]] std::size_t atlasImageCount() const;
+    /// How many times an image was moved to another page to release its own, since the cache was created.
+    [[nodiscard]] std::size_t atlasMoveCount() const;
 
     /// The longest side in pixels of a texture the renderer can draw, asked when an image is longer than every
     /// renderer's minimum (guaranteedTextureSize): a longer one fails with an error that says so. Unset, or 0
@@ -270,10 +276,17 @@ private:
     /// Frees the CPU pixels of the textures the backend has uploaded (m_uploading), and the atlas pages' buffers.
     void freeUploadedPixels();
     /// Puts `decoded` into an atlas page, with its gutter, for `image`. False when it can't (no memory for a page).
-    bool placeInAtlas(Image& image, const DecodedImage& decoded);
-    /// Frees the slot of `image`, in the atlas: for another image two frames later, and the page with it when it was
-    /// the last image there.
+    /// With `moving`: into a page other than `moving`, and never a new one (false when none has room).
+    bool placeInAtlas(Image& image, const DecodedImage& decoded, const AtlasPage* moving = nullptr);
+    /// Frees the slot of `image`, in the atlas.
     void leaveAtlas(Image& image);
+    /// Frees a slot of `page`: for another image two frames later, and the page with it when it held its last image.
+    void freeSlot(AtlasPage* page, int x, int y, int width, int height);
+    /// After a frame in which images left pages (from two frames later, when the slots they freed can be used): when
+    /// the images of the page with the fewest fit in the other pages' room, moves them there (atlasMovesPerFrame a
+    /// frame, each decoded again from its file: no CPU copy is kept) and releases it, then looks again. Nothing is
+    /// moved when the page wouldn't go.
+    void compactAtlas();
     /// Sets the image's error, counting it in m_failures.
     void fail(Image& image, std::string error);
     /// True for an image counted in m_failures.
@@ -309,6 +322,8 @@ private:
     std::size_t m_failures = 0; ///< the cached images that failed (failed())
     std::size_t m_smallImages = 0; ///< the images with pixels, smaller than atlasMaxSide, in the atlas or not
     std::vector<std::unique_ptr<AtlasPage>> m_pages; ///< the atlas pages; each holds an image at least
+    int m_compactFrom = -1; ///< the frame from which compactAtlas() looks at the pages; -1: no image left one since
+    std::size_t m_moves = 0; ///< atlasMoveCount()
     bool m_atlas = true;
     bool m_async = false;
     /// The images, the failures and the released textures in the cache registry (imlui.diag.cache_registry).
@@ -422,11 +437,9 @@ struct AtlasRect {
     int height = 0;
 };
 
-} // namespace
-
-/// An atlas page: a texture of atlasPageSize x atlasPageSize RGBA that small images share, packed in shelves (rows as
-/// high as the first image put in them), with the slots freed by images that went kept for others.
-struct ImageCache::AtlasPage {
+/// The room in an atlas page: shelves (rows as high as the first image put in them), and the slots freed by images
+/// that went, kept for others. Copied to try placements on (compactAtlas()).
+struct AtlasRoom {
     struct Shelf {
         int y = 0;
         int height = 0;
@@ -437,24 +450,11 @@ struct ImageCache::AtlasPage {
         int freedFrame = 0; ///< the ImGui frame it was freed in: used again from two frames later
     };
 
-    AtlasPage() = default;
-    AtlasPage(const AtlasPage&) = delete;
-    AtlasPage& operator=(const AtlasPage&) = delete;
-    AtlasPage(AtlasPage&&) = delete;
-    AtlasPage& operator=(AtlasPage&&) = delete;
-    /// The buffer is the page's own (std::calloc), not the decoder's (DeleteTexture's).
-    ~AtlasPage() { freePixels(); }
-
-    void freePixels() {
-        if (!texture) return;
-        std::free(texture->Pixels); // NOLINT(cppcoreguidelines-no-malloc): what std::calloc gave
-        texture->Pixels = nullptr;
-    }
-
-    /// A slot of `width` x `height` (the gutter included) in this page, taken; nullopt when none is free. A freed slot
-    /// that fits without wasting more than its size is the first choice, then a shelf about as high, a new shelf, any
-    /// shelf with room, any freed slot that fits.
+    /// A slot of `width` x `height` (the gutter included), taken; nullopt when none is free. A freed slot that fits
+    /// without wasting more than its size is the first choice, then a shelf about as high, a new shelf, any shelf with
+    /// room, any freed slot that fits.
     std::optional<AtlasRect> allocate(int width, int height, int frame) {
+        constexpr int side = ImageCache::atlasPageSize;
         const auto freedSlot = [&](bool snug) -> std::optional<AtlasRect> {
             std::size_t best = free.size();
             for (std::size_t i = 0; i < free.size(); ++i) {
@@ -472,8 +472,7 @@ struct ImageCache::AtlasPage {
         const auto shelf = [&](bool snug) -> std::optional<AtlasRect> {
             Shelf* pick = nullptr;
             for (Shelf& s : shelves)
-                if (s.height >= height && s.end + width <= atlasPageSize && (!pick || s.height < pick->height))
-                    pick = &s;
+                if (s.height >= height && s.end + width <= side && (!pick || s.height < pick->height)) pick = &s;
             if (!pick || (snug && pick->height - height > height / 4)) return std::nullopt;
             const AtlasRect r{pick->end, pick->y, width, pick->height};
             pick->end += width;
@@ -481,7 +480,7 @@ struct ImageCache::AtlasPage {
         };
         if (auto r = freedSlot(true)) return r;
         if (auto r = shelf(true)) return r;
-        if (top + height <= atlasPageSize) {
+        if (top + height <= side) {
             shelves.push_back({top, height, width});
             top += height;
             return AtlasRect{0, top - height, width, height};
@@ -490,11 +489,40 @@ struct ImageCache::AtlasPage {
         return freedSlot(false);
     }
 
-    Texture texture;
-    std::size_t images = 0; ///< the images in it
-    int top = 0;            ///< where the next shelf starts
+    int top = 0; ///< where the next shelf starts
     std::vector<Shelf> shelves;
     std::vector<FreeSlot> free;
+};
+
+/// A page the backend destroyed (its device was lost), or made again with nothing to make it from: clear() drops it
+/// before the next frame. No image goes into it or is moved out of it.
+bool atlasPageLost(const ImTextureData& t) {
+    return t.Status == ImTextureStatus_Destroyed || (t.Status == ImTextureStatus_WantCreate && !t.Pixels);
+}
+
+} // namespace
+
+/// An atlas page: a texture of atlasPageSize x atlasPageSize RGBA that small images share, and the room left in it.
+struct ImageCache::AtlasPage {
+    AtlasPage() = default;
+    AtlasPage(const AtlasPage&) = delete;
+    AtlasPage& operator=(const AtlasPage&) = delete;
+    AtlasPage(AtlasPage&&) = delete;
+    AtlasPage& operator=(AtlasPage&&) = delete;
+    /// The buffer is the page's own (std::calloc), not the decoder's (DeleteTexture's).
+    ~AtlasPage() { freePixels(); }
+
+    void freePixels() {
+        if (!texture) return;
+        std::free(texture->Pixels); // NOLINT(cppcoreguidelines-no-malloc): what std::calloc gave
+        texture->Pixels = nullptr;
+    }
+
+    Texture texture;
+    std::size_t images = 0; ///< the images in it
+    AtlasRoom room;
+    /// One of its images couldn't be decoded again as it was (its file changed or went): compactAtlas() leaves it be.
+    bool stuck = false;
 };
 
 void ImageCache::Image::DeleteTexture::operator()(ImTextureData* texture) const {
@@ -672,7 +700,7 @@ void ImageCache::finish(Image& image, Loaded loaded) {
     if (small) ++m_smallImages;
 }
 
-bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded) {
+bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded, const AtlasPage* moving) {
     constexpr int g = atlasGutter;
     const int width = decoded.width + 2 * g;
     const int height = decoded.height + 2 * g;
@@ -680,15 +708,13 @@ bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded) {
     AtlasPage* page = nullptr;
     std::optional<AtlasRect> slot;
     for (const auto& p : m_pages) {
-        const ImTextureData& t = *p->texture;
-        // A page the backend destroyed (its device was lost), or made again with nothing to make it from: clear() drops
-        // it before the next frame.
-        if (t.Status == ImTextureStatus_Destroyed || (t.Status == ImTextureStatus_WantCreate && !t.Pixels)) continue;
-        if ((slot = p->allocate(width, height, frame))) {
+        if (p.get() == moving || atlasPageLost(*p->texture)) continue;
+        if ((slot = p->room.allocate(width, height, frame))) {
             page = p.get();
             break;
         }
     }
+    if (!page && moving) return false;
     std::unique_ptr<AtlasPage> added;
     if (!page) {
         added = std::make_unique<AtlasPage>();
@@ -702,7 +728,7 @@ bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded) {
         t.UsedRect = t.UpdateRect;
         t.UseColors = true;
         page = added.get();
-        slot = page->allocate(width, height, frame); // an empty page has room for any small image
+        slot = page->room.allocate(width, height, frame); // an empty page has room for any small image
         if (!slot) return false;
     }
     ImTextureData& t = *page->texture;
@@ -713,7 +739,7 @@ bool ImageCache::placeInAtlas(Image& image, const DecodedImage& decoded) {
         // NOLINTNEXTLINE(cppcoreguidelines-no-malloc): freed with std::free (AtlasPage::freePixels), not IM_FREE
         t.Pixels = static_cast<unsigned char*>(std::calloc(std::size_t{atlasPageSize} * atlasPageSize, 4));
         if (!t.Pixels) {
-            if (!added) page->free.push_back({*slot, frame - 2}); // given back as it was
+            if (!added) page->room.free.push_back({*slot, frame - 2}); // given back as it was
             return false;
         }
     }
@@ -762,14 +788,73 @@ void ImageCache::leaveAtlas(Image& image) {
     AtlasPage* page = std::exchange(image.m_page, nullptr);
     image.m_uvMin = {0.0f, 0.0f};
     image.m_uvMax = {1.0f, 1.0f};
-    if (!page) return;
-    page->free.push_back({{image.m_slotX, image.m_slotY, image.m_slotWidth, image.m_slotHeight}, currentFrame()});
-    if (--page->images > 0) return;
+    if (page) freeSlot(page, image.m_slotX, image.m_slotY, image.m_slotWidth, image.m_slotHeight);
+}
+
+void ImageCache::freeSlot(AtlasPage* page, int x, int y, int width, int height) {
+    const int frame = currentFrame();
+    page->room.free.push_back({{x, y, width, height}, frame});
+    if (--page->images > 0) {
+        if (m_pages.size() > 1 && m_compactFrom < 0) m_compactFrom = frame + 2;
+        return;
+    }
     // Empty: the page goes, through the backend as a texture does (draw lists may still sample it).
     const auto it = std::ranges::find_if(m_pages, [page](const auto& p) { return p.get() == page; });
     page->freePixels();
     release(std::move(page->texture));
     m_pages.erase(it);
+}
+
+void ImageCache::compactAtlas() {
+    if (m_compactFrom < 0) return;
+    const int frame = currentFrame();
+    if (frame < m_compactFrom) {
+        requestFrame(); // the frames that make the freed slots usable
+        return;
+    }
+    m_compactFrom = -1;
+    // The page with the fewest images (the latest of those: the earlier pages are tried first for room).
+    AtlasPage* from = nullptr;
+    for (const auto& p : m_pages)
+        if (!p->stuck && !atlasPageLost(*p->texture) && (!from || p->images <= from->images)) from = p.get();
+    if (!from || m_pages.size() < 2) return;
+    std::vector<Image*> moving;
+    for (auto& [name, image] : m_images)
+        if (image.m_page == from) moving.push_back(&image);
+    // Tried on a copy of the other pages' room, in the order placeInAtlas() takes them.
+    std::vector<AtlasRoom> rooms;
+    for (const auto& p : m_pages)
+        if (p.get() != from && !atlasPageLost(*p->texture)) rooms.push_back(p->room);
+    for (const Image* image : moving) {
+        const int width = image->m_width + 2 * atlasGutter;
+        const int height = image->m_height + 2 * atlasGutter;
+        if (std::ranges::none_of(rooms, [&](AtlasRoom& r) { return r.allocate(width, height, frame).has_value(); }))
+            return;
+    }
+    std::size_t moved = 0;
+    for (Image* image : moving) {
+        if (moved == atlasMovesPerFrame) break;
+        // Its pixels are only on the GPU now: decoded again, from the file it was decoded from.
+        const Loaded loaded = load(m_resources, image->m_name);
+        const DecodedImage& decoded = loaded.decoded;
+        if (!loaded.found || !decoded.ok() || !decoded.pixels || decoded.width != image->m_width ||
+            decoded.height != image->m_height || loaded.modified != image->m_modified) {
+            from->stuck = true; // refresh() drops a changed image; until then, it stays where it is
+            return;
+        }
+        const int x = image->m_slotX;
+        const int y = image->m_slotY;
+        const int w = image->m_slotWidth;
+        const int h = image->m_slotHeight;
+        // The room went to images loaded since (or no memory for a page's buffer): an image that leaves tries again.
+        if (!placeInAtlas(*image, decoded, from)) return;
+        ++m_moves;
+        ++moved;
+        freeSlot(from, x, y, w, h); // the last one releases `from`
+    }
+    // The rest of the page's images in the next frame; once it went, another page may go too.
+    m_compactFrom = frame + 1;
+    requestFrame();
 }
 
 bool ImageCache::failed(const Image& image) { return !image.m_error.empty() && !image.loading(); }
@@ -866,6 +951,7 @@ std::size_t ImageCache::decodeCount() const { return m_decodes; }
 bool ImageCache::atlas() const { return m_atlas; }
 void ImageCache::setAtlas(bool atlas) { m_atlas = atlas; }
 std::size_t ImageCache::atlasPageCount() const { return m_pages.size(); }
+std::size_t ImageCache::atlasMoveCount() const { return m_moves; }
 std::size_t ImageCache::atlasImageCount() const {
     std::size_t n = 0;
     for (const auto& page : m_pages)
@@ -939,8 +1025,8 @@ double ImageCache::secondsUntilIdleSweep() const {
 std::size_t ImageCache::sweepIdle() {
     m_lastSweep = clockTime();
     const std::size_t dropped = evictIdle();
-    // A released texture is destroyed by the backend in the next frame (see collect()).
-    if (!m_released.empty()) requestFrame();
+    // A released texture is destroyed by the backend in the next frame (see collect()); pages are compacted after one.
+    if (!m_released.empty() || m_compactFrom >= 0) requestFrame();
     return dropped;
 }
 std::size_t ImageCache::bytes() const { return m_bytes; }
@@ -1006,7 +1092,7 @@ std::size_t ImageCache::trim() {
             ++it;
         }
     }
-    if (!m_released.empty()) requestFrame();
+    if (!m_released.empty() || m_compactFrom >= 0) requestFrame();
     return dropped;
 }
 
@@ -1019,6 +1105,7 @@ void ImageCache::collect() {
         return true;
     });
     evict();
+    compactAtlas();
     // A released texture is destroyed by the backend only in a frame that comes after the release (NewFrame marks it,
     // the backend destroys it while drawing): ask for one, or it would wait for the next input.
     if (!m_released.empty()) requestFrame();

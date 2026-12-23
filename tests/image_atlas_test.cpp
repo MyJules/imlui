@@ -1,7 +1,7 @@
 // Tests for the image cache's atlas (imlui.image.image_cache): which images go into it (smaller than 128 x 128, once
 // 16 small images are loaded), packing, texture coordinates and gutters, slots used again after the two-frame rule,
 // pages released when empty, the CPU pixels freed after upload, the budget, `imageAtlas = false`, and the Image element
-// drawing a part of a page in every fill mode.
+// drawing a part of a page in every fill mode, and pages compacted once images went (moved images draw the same).
 #include <gtest/gtest.h>
 
 import std;
@@ -593,4 +593,177 @@ TEST(ImageAtlas, DrawsAsATextureOfItsOwnDoes) {
             worst = std::max(worst, std::abs(int{own.rgba[i]} - int{paged.rgba[i]}));
         EXPECT_LE(worst, 2) << size;
     }
+}
+
+namespace {
+
+/// Renders frames of nothing until the cache holds `pages` atlas pages, at most `most` frames; how many it took.
+int compactTo(test::HeadlessFrame& h, std::size_t pages, int most = 40) {
+    int frames = 0;
+    while (frames < most && h.images().atlasPageCount() != pages) {
+        h.renderFrame("nothing");
+        ++frames;
+    }
+    return frames;
+}
+
+} // namespace
+
+// The worst case: images went from every page but one each. The pages' last images are moved into one page (each
+// decoded again from its file), the others go, and nothing moves after that.
+TEST(ImageAtlas, CompactsPagesLeftWithAnImageEach) {
+    auto mount = std::make_shared<AtlasPngMount>();
+    addAtlasIcons(*mount, "own", 15, 64);
+    addAtlasIcons(*mount, "icon", 300, 64); // 66 x 66 slots, 49 a page: 7 pages
+    test::HeadlessFrame h{{.textureBackend = true}};
+    h.resources().mount("app:/", mount);
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(0);
+    getAtlasIcons(cache, "own", 15);
+    std::set<const ImTextureData*> pages;
+    std::vector<std::string> kept;
+    for (int i = 0; i < 300; ++i) {
+        const auto& image = cache.get(std::format("app:/icon{}.png", i));
+        ASSERT_TRUE(image.inAtlas());
+        if (pages.insert(image.texture()._TexData).second) kept.push_back(image.name());
+    }
+    ASSERT_EQ(cache.atlasPageCount(), 7u);
+    const std::size_t decodes = cache.decodeCount();
+    h.renderFrames("nothing", 2);
+    for (const std::string& name : kept)
+        cache.get(name);
+    cache.trim();
+    ASSERT_EQ(cache.atlasImageCount(), 7u);
+    EXPECT_EQ(cache.atlasPageCount(), 7u) << "each keeps its page until it is compacted";
+    EXPECT_EQ(cache.atlasMoveCount(), 0u);
+
+    EXPECT_LE(compactTo(h, 1), 12) << "a page's images a frame";
+    EXPECT_EQ(cache.atlasPageCount(), 1u);
+    EXPECT_EQ(cache.atlasMoveCount(), 6u) << "the images of the 6 pages that went, once each";
+    const ImTextureData* page = cache.get(kept.front()).texture()._TexData;
+    for (const std::string& name : kept) {
+        const auto& image = cache.get(name);
+        ASSERT_TRUE(image.inAtlas()) << name;
+        EXPECT_EQ(image.texture()._TexData, page) << name;
+        EXPECT_EQ(image.width(), 64);
+    }
+    EXPECT_EQ(cache.decodeCount(), decodes) << "a move isn't a get()'s decode";
+    EXPECT_EQ(cache.bytes(), 7u * 64u * 64u * 4u);
+
+    // Steady: nothing moves, and the released pages are destroyed by the backend and gone.
+    h.renderFrames("nothing", 20);
+    EXPECT_EQ(cache.atlasMoveCount(), 6u);
+    EXPECT_EQ(cache.textureCount(), 1u) << "the one page";
+    EXPECT_EQ(page->Status, ImTextureStatus_OK);
+    EXPECT_EQ(page->Pixels, nullptr) << "its buffer freed after the moves' uploads";
+    clearFrameRequests();
+}
+
+// Nothing moves when it wouldn't release a page: two pages whose images went from each don't fit in one.
+TEST(ImageAtlas, MovesNothingWhenNoPageWouldGo) {
+    auto mount = std::make_shared<AtlasPngMount>();
+    addAtlasIcons(*mount, "own", 15);
+    addAtlasIcons(*mount, "icon", 200); // 48 px: 100 a page
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", mount);
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(0);
+    getAtlasIcons(cache, "own", 15);
+    getAtlasIcons(cache, "icon", 200);
+    ASSERT_EQ(cache.atlasPageCount(), 2u);
+    h.renderFrames("nothing", 2);
+    std::map<std::string, std::pair<const ImTextureData*, ImVec2>> where;
+    for (int i = 0; i < 200; ++i) {
+        if (i % 10 == 0) continue; // 20 go: 10 from each page
+        const auto& image = cache.get(std::format("app:/icon{}.png", i));
+        where[image.name()] = {image.texture()._TexData, image.uvMin()};
+    }
+    cache.trim();
+    ASSERT_EQ(cache.atlasImageCount(), 180u);
+    h.renderFrames("nothing", 10);
+    EXPECT_EQ(cache.atlasMoveCount(), 0u);
+    EXPECT_EQ(cache.atlasPageCount(), 2u);
+    for (const auto& [name, at] : where) {
+        const auto& image = cache.get(name);
+        EXPECT_EQ(image.texture()._TexData, at.first) << name;
+        EXPECT_EQ(image.uvMin().x, at.second.x) << name;
+        EXPECT_EQ(image.uvMin().y, at.second.y) << name;
+    }
+    clearFrameRequests();
+}
+
+// An image whose file changed since it was decoded isn't moved (it would show the new file before refresh() said so):
+// its page stays, and is no longer looked at.
+TEST(ImageAtlas, KeepsThePageOfAnImageWhoseFileChanged) {
+    auto mount = std::make_shared<AtlasPngMount>();
+    addAtlasIcons(*mount, "own", 15);
+    addAtlasIcons(*mount, "icon", 150);
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", mount);
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(0);
+    getAtlasIcons(cache, "own", 15);
+    getAtlasIcons(cache, "icon", 150);
+    ASSERT_EQ(cache.atlasPageCount(), 2u);
+    h.renderFrames("nothing", 2);
+    const auto& last = cache.get("app:/icon149.png"); // in the second page, with 49 others that go
+    const ImTextureData* second = last.texture()._TexData;
+    for (int i = 0; i < 50; ++i)
+        cache.get(std::format("app:/icon{}.png", i)); // 50 of the first page's 100 stay
+    mount->add("icon149.png", atlasFlatPng(40, 40));
+    cache.trim();
+    h.renderFrames("nothing", 10);
+    EXPECT_EQ(cache.atlasMoveCount(), 0u);
+    EXPECT_EQ(cache.atlasPageCount(), 2u);
+    EXPECT_EQ(cache.get("app:/icon149.png").texture()._TexData, second);
+    EXPECT_EQ(cache.get("app:/icon149.png").width(), 48) << "the pixels it had";
+    clearFrameRequests();
+}
+
+// An image moved to another page draws what it drew before the move: the rasterized frames are the same, scaled up.
+TEST(ImageAtlas, AMovedImageDrawsTheSame) {
+    const auto pattern = [](int x, int y) {
+        return AtlasRgba{static_cast<std::uint8_t>(x * 8), static_cast<std::uint8_t>(255 - y * 8), 40, 255};
+    };
+    auto mount = std::make_shared<AtlasPngMount>();
+    addAtlasIcons(*mount, "icon", 16);
+    addAtlasIcons(*mount, "filler", 99); // with icon15, the first page's 100 slots
+    mount->add("pic.png", atlasPng(30, 30, pattern)); // too large for the room the first page has left
+    imlui::testing::RasterImage shot;
+    imlui::testing::HeadlessFrame* frame = nullptr;
+    imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
+        .builtins = true, .textureBackend = true, .keepTextures = true,
+        .afterRender = [&] { shot = imlui::testing::rasterize(*ImGui::GetDrawData(), frame->textures()); }}};
+    frame = &h;
+    h.resources().mount("app:/", mount);
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(0);
+    getAtlasIcons(cache, "icon", 16);
+    getAtlasIcons(cache, "filler", 99);
+    ASSERT_EQ(cache.atlasPageCount(), 1u);
+    ASSERT_EQ(h.run(R"(root = Column { Image { source = "pic.png", width = 47, height = 23 } })"), "");
+    h.renderFrames("root", 3);
+    const ImTextureData* before = cache.get("app:/pic.png").texture()._TexData;
+    ASSERT_EQ(cache.atlasPageCount(), 2u) << "pic.png in a page of its own";
+    const imlui::testing::RasterImage paged = shot;
+
+    // Half the fillers go: pic.png fits in the first page, so it moves there and its page goes.
+    for (int i = 0; i < 50; ++i)
+        cache.get(std::format("app:/filler{}.png", i));
+    cache.get("app:/icon15.png");
+    cache.trim();
+    h.renderFrames("root", 6);
+    EXPECT_EQ(cache.atlasMoveCount(), 1u);
+    EXPECT_EQ(cache.atlasPageCount(), 1u);
+    EXPECT_NE(cache.get("app:/pic.png").texture()._TexData, before);
+    ASSERT_EQ(shot.rgba.size(), paged.rgba.size());
+    int drawn = 0;
+    int worst = 0;
+    for (std::size_t i = 0; i < shot.rgba.size(); ++i) {
+        worst = std::max(worst, std::abs(int{shot.rgba[i]} - int{paged.rgba[i]}));
+        if (i % 4 == 2 && shot.rgba[i] == 40) ++drawn;
+    }
+    EXPECT_GE(drawn, 10 * 10) << "the image is there";
+    EXPECT_EQ(worst, 0);
+    clearFrameRequests();
 }
