@@ -179,10 +179,10 @@ TEST_F(DockLooksTest, TheNeutralLookDrawsUnderEachSkin) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A tab's hover and press layer, and its close button's, are the shared `hoverFill` token (pressed: a stronger alpha):
-// a theme's `tokens` restyle them; a tab at rest draws none.
-TEST_F(DockLooksTest, TheNeutralLookTakesTheHoverToken) {
-    applyTheme(R"(theme { design = "material", tokens = { hoverFill = "#123456" } })");
+// A tab's hover and press layers, and its close button's, are the shared `hoverFill` and `pressedFill` tokens: a
+// theme's `tokens` restyle them; a tab at rest draws none. An opaque hover fill with no pressed fill of the theme's
+// still presses to another color.
+TEST_F(DockLooksTest, TheNeutralLookTakesTheHoverAndPressedTokens) {
     const docking::NeutralDockLook& look = docking::neutralDockLook();
     const auto tabDrawn = [&](bool hovered, bool pressed, bool selected) {
         return drawn([&](ImDrawList* dl, ImVec2 p) {
@@ -198,10 +198,39 @@ TEST_F(DockLooksTest, TheNeutralLookTakesTheHoverToken) {
             look.tab(dl, t);
         });
     };
-    const Color fill = *parseHex("#123456");
-    EXPECT_TRUE(has(tabDrawn(true, false, false), fill));
-    EXPECT_TRUE(has(tabDrawn(true, true, true), fill)); // the selected tab's too
-    EXPECT_FALSE(has(tabDrawn(false, false, false), fill));
-    EXPECT_EQ(designTokens(theme()).hoverFill, fill);
+    const auto closeDrawn = [&](bool pressed) {
+        return drawn([&](ImDrawList* dl, ImVec2 p) {
+            docking::DockTab t;
+            t.min = p;
+            t.max = {p.x + 140.0f, p.y + 32.0f};
+            t.label = "Tab";
+            t.labelMin = p.x + 8.0f;
+            t.labelMax = p.x + 112.0f;
+            t.closeButton = true;
+            t.closeMin = {p.x + 116.0f, p.y + 8.0f};
+            t.closeMax = {p.x + 132.0f, p.y + 24.0f};
+            t.closeHovered = true;
+            t.closePressed = pressed;
+            look.tab(dl, t);
+        });
+    };
+    const Color hover = *parseHex("#123456"), pressed = *parseHex("#654321");
+    applyTheme(R"(theme { design = "material", tokens = { hoverFill = "#123456", pressedFill = "#654321" } })");
+    EXPECT_TRUE(has(tabDrawn(true, false, false), hover));
+    EXPECT_FALSE(has(tabDrawn(true, false, false), pressed));
+    EXPECT_TRUE(has(tabDrawn(true, true, true), pressed)); // the selected tab's too
+    EXPECT_FALSE(has(tabDrawn(true, true, true), hover));
+    EXPECT_FALSE(has(tabDrawn(false, false, false), hover));
+    EXPECT_TRUE(has(closeDrawn(false), hover));
+    EXPECT_TRUE(has(closeDrawn(true), pressed));
+    EXPECT_EQ(designTokens(theme()).hoverFill, hover);
+    EXPECT_EQ(designTokens(theme()).pressedFill, pressed);
+
+    applyTheme(R"(theme { design = "material", tokens = { hoverFill = "#123456" } })");
+    const Color derived = designTokens(theme()).pressedFill;
+    EXPECT_NE(derived, hover);
+    EXPECT_EQ(derived.a, 1.0f);
+    EXPECT_TRUE(has(tabDrawn(true, true, false), derived));
+    EXPECT_FALSE(has(tabDrawn(true, true, false), hover));
     EXPECT_TRUE(luaui::errors().empty());
 }

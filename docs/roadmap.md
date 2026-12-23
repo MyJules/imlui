@@ -212,10 +212,7 @@ Follow-ups not scheduled yet:
   (UI Automation on Windows first, AT-SPI on Linux), and turns its actions (focus, click, set value, scroll into view)
   into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
   content, and ImGui widgets that own their own text (`TextField`, tables).
-- **A feature's neutral look under a design with an opaque hover fill.** Pressed is the hover fill at a stronger
-  alpha (`pressedFill()`), so an opaque `hoverFill` (Fluent's) presses to the same color: a pressed color token would
-  tell them apart. Fluent's own looks don't show it; a skin of an app's with Fluent's tokens and no look of its own
-  would. The terminal design takes `hoverFill` at a fixed 0.08 and not from `hoverOpacity`, which
+- **The terminal design takes `hoverFill` at a fixed 0.08** and not from `hoverOpacity`, which
   [Theming](theming.md#tokens) doesn't say.
 - **The image atlas doesn't compact**: a page is released when its last image goes, so one small image keeps a page
   of 512 x 512.

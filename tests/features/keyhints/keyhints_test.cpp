@@ -10,6 +10,7 @@
 import std;
 
 import imgui;
+import imlui.color;
 import imlui.features.keyhints.key_hints;
 import imlui.features.keyhints.look;
 import imlui.features.keyhints.looks.fluent;
@@ -106,6 +107,21 @@ TEST_F(KeyHintsTest, MaterialAndFluentHaveTheirOwnLooksAndOthersFallBack) {
     EXPECT_EQ(resolveLook("keyhints", "keyhints_test_child").source, LookSource::Inherited);
     EXPECT_EQ(resolveLook("keyhints", "keyhints_test_unrelated").source, LookSource::Neutral);
     EXPECT_EQ(&keyhints::keyHintsLookOf("keyhints_test_unrelated"), &keyhints::neutralKeyHintsLook());
+}
+
+// The neutral look's hovered and pressed hint are the shared `hoverFill` and `pressedFill` tokens, which a theme's
+// `tokens` restyle; under Fluent's tokens (opaque subtle fills) a pressed hint is another color than a hovered one.
+TEST_F(KeyHintsTest, TheNeutralLookTakesTheHoverAndPressedTokens) {
+    run(R"(theme { design = "fluent", tokens = { hoverFill = "#123456", pressedFill = "#654321" } })");
+    ASSERT_TRUE(applyPendingTheme());
+    auto k = keyhints::neutralKeyHintsLook().style();
+    EXPECT_EQ(k.hover, *parseHex("#123456"));
+    EXPECT_EQ(k.pressed, *parseHex("#654321"));
+    run(R"(theme { design = "fluent" })");
+    ASSERT_TRUE(applyPendingTheme());
+    k = keyhints::neutralKeyHintsLook().style();
+    EXPECT_EQ(k.hover.a, 1.0f);
+    EXPECT_NE(k.pressed, k.hover);
 }
 
 // Higher priority first, ties in tree order; neighbours with the same hint join their keys; a Shortcut without a hint,

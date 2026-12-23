@@ -150,13 +150,17 @@ const TokenSchema materialTokenSchema{
 /// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
 /// `shape.extraLarge` and the selection and hover fills of its scheme (a list's: secondaryContainer, its content
 /// onSecondaryContainer, an onSurface state layer at the look's hoverOpacity, pressed at its pressedOpacity), so the
-/// neutral looks' rows press and hover as Material's controls do.
+/// neutral looks' rows press and hover as Material's controls do. Pressed is pressedOpacity / hoverOpacity times the
+/// hover layer's alpha as drawn (8 bits), the pixel a pressed row always had (25 of 255 by default, not 0.10's 26).
 SkinTokens underTheme(const Theme& t) {
     SkinTokens base = tokens();
     base.overlayRadius = t.shape.extraLarge;
     const MaterialLook look = lookFor(t);
     base.hoverFill = t.scheme.onSurface.withAlpha(look.hoverOpacity);
-    base.pressedAlphaScale = look.hoverOpacity > 0.0f ? look.pressedOpacity / look.hoverOpacity : 1.0f;
+    const float hoverDrawn = static_cast<float>(static_cast<int>(look.hoverOpacity * 255.0f + 0.5f)) / 255.0f;
+    base.pressedFill = t.scheme.onSurface.withAlpha(
+        look.hoverOpacity > 0.0f ? std::min(hoverDrawn * look.pressedOpacity / look.hoverOpacity, 1.0f)
+                                 : look.pressedOpacity);
     return schemeTokenColors(base, t.scheme);
 }
 
@@ -178,7 +182,6 @@ SkinTokens tokens() {
     t.gap = 8.0f;
     t.iconSize = 18.0f;
     t.density = 1.0f;
-    t.pressedAlphaScale = MaterialLook{}.pressedOpacity / MaterialLook{}.hoverOpacity;
     return t;
 }
 
