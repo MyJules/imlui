@@ -2518,7 +2518,7 @@ TEST_F(LayoutTest, ANestedAlignedColumnAlignsInItsOwnWidth) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The showcase's bar chart: in a ScrollView, a Card holding a bottom-aligned, centered Row of bars, each a centered
+// A bar chart: in a ScrollView, a Card holding a bottom-aligned, centered Row of bars, each a centered
 // Column of a value, a bar (a Card whose height springs) and a label. The bars are as wide as their widest part and
 // evenly spaced, and the layout settles in a frame or two (it used to change size for frames in a row and push the
 // last bar far right).
@@ -2708,7 +2708,7 @@ TEST(RendererDepth, ATreeDeeperThanTheStackHoldsIsCutAndReported) {
 }
 
 // A Row's children keep the bottom of the box the Row is in (layout::boxTo): a fill height in a Row, at any depth,
-// ends at a Column's bottom padding, not at the window's bottom edge (imlui-steam's grid and details pane ran 16dp
+// ends at a Column's bottom padding, not at the window's bottom edge (a grid and a details pane beside it ran 16dp
 // past the window, which then scrolled by that much). The library's harness, so the ApplicationWindow is the window.
 TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
     const std::string list =
@@ -2718,7 +2718,7 @@ TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
              "Column { height = 'fill', paddingBottom = 16, Row { " + list + " } }",              // in a Row
              "Column { height = 'fill', paddingBottom = 16, Row { height = 'fill', " + list + " } }", // a filling Row
              "Column { height = 'fill', paddingBottom = 16, Row { align = 'start', Column { width = 200, "
-             "Loader { item = function() return l end } }, Card { width = 100, height = 'fill' } } }", // imlui-steam's
+             "Loader { item = function() return l end } }, Card { width = 100, height = 'fill' } } }", // a list beside a pane
          }) {
         imlui::testing::HeadlessFrame h{{.width = 400.0f, .height = 300.0f, .builtins = true, .rootWindow = false}};
         // The Loader's case builds the list apart (its item); the others inline.

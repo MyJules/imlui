@@ -277,7 +277,7 @@ TEST(CoreOnlyTest, MarkdownIsNotLinked) {
     luaui::clearErrors();
 }
 
-// An app's own global keeps a name an unlinked feature declares: imlui-audio registers a C++ singleton `audio`, and the
+// An app's own global keeps a name an unlinked feature declares: an app registers a C++ singleton `audio`, and the
 // audio feature's stub must not stand in front of it.
 TEST(CoreOnlyTest, AnAppsOwnGlobalKeepsAFeaturesName) {
     class Mixer final : public ScriptObject {
@@ -355,7 +355,7 @@ TEST(CoreOnlyTest, AnAppsOwnTypeKeepsAFeaturesName) {
 
 // The editor definitions show what the program could add: every declared feature with its description, and each of
 // its Lua names declared, deprecated, with the FEATURES line (unlinked_features.lua). A name the app registers itself
-// (imlui-audio's `audio` singleton) is the app's, declared by types.lua, not here.
+// (an `audio` singleton) is the app's, declared by types.lua, not here.
 TEST(CoreOnlyTest, TheEditorDefinitionsListTheFeaturesToAdd) {
     const std::array<std::string_view, 10> own{"notifications", "charts", "audio",       "filedialogs", "markdown",
                                                "calendar",      "table",  "colorpicker", "docking",     "keyhints"};
@@ -390,7 +390,7 @@ TEST(CoreOnlyTest, TheEditorDefinitionsListTheFeaturesToAdd) {
 
 // What the program tells the build's check of its scripts (own_names.txt, written with its Lua definitions): the names
 // of features it doesn't link that it registered itself, a singleton or an element type, and nothing else, so the
-// check takes a use of imlui-audio's `audio` for the app's, and still reports `playSound`.
+// check takes a use of the app's own `audio` for the app's, and still reports `playSound`.
 TEST(CoreOnlyTest, TheProgramNamesTheFeatureNamesItMadeItsOwn) {
     class Mixer final : public ScriptObject {
     public:

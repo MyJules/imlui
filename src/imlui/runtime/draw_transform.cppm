@@ -136,7 +136,7 @@ ImVec2 unplace(ImVec2 p, const DrawTransform& t) {
 /// would grow the merged clip rect out to it.
 /// Rounded out to whole pixels: a renderer's scissor rect is whole pixels, cut from the fraction (the backends
 /// truncate), so a scaled child window's content lost up to a pixel at its right and bottom edges, where its own
-/// background (an anti-aliased shape, not cut) still reached: a line of the card's color past a scaled capsule's art.
+/// background (an anti-aliased shape, not cut) still reached: a line of the card's color past a scaled card's art.
 ImVec4 placeClip(ImVec4 r, const DrawTransform& t, ImVec4 bound) {
     const ImVec2 a = place({r.x, r.y}, t);
     const ImVec2 b = place({r.z, r.w}, t);

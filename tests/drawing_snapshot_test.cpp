@@ -129,7 +129,7 @@ TEST(DrawingSnapshotTest, FluentCheckMark) {
     }
 }
 
-// A Canvas scene with the painter's polygons, gradients, curves and paths (a weather app's sky): a three-stop sky,
+// A Canvas scene with the painter's polygons, gradients, curves and paths (a sky): a three-stop sky,
 // a sun's glow fading to transparent (no ring may show), a cloud and hills filled with gradients, a crescent moon of
 // two arcs, a lightning bolt (a concave polygon), waves of quadratic curves, an arc and a cubic curve.
 TEST(DrawingSnapshotTest, CanvasPainterScene) {
@@ -226,7 +226,7 @@ TEST(DrawingSnapshotTest, CanvasPainterTransforms) {
     }
 }
 
-// A Text larger than the type scale (`size`, a weather app's hero temperature): rasterized at its size at each scale,
+// A Text larger than the type scale (`size`, a large hero temperature): rasterized at its size at each scale,
 // so it is as crisp at 2x as at 1x (a bitmap scaled up would blur).
 TEST(DrawingSnapshotTest, TextLargerThanTheTypeScale) {
     for (const float s : scales) {

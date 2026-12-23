@@ -951,7 +951,7 @@ TEST_F(ListViewScrollTest, MeasuredHeightsFollowTheRowsOfAModel) {
 
 // A delegate held out of view in a list on a C++ model (a clicked row keeps the nav focus, the active item alike;
 // here a non-visual element) keeps rendering, and the list's own stack stays whole: the render once popped the
-// element's table when the model was a C++ one, and the held row's next `__range` read crashed (imlui-steam: click a
+// element's table when the model was a C++ one, and the held row's next `__range` read crashed (click a
 // row of the list, scroll it out of view).
 TEST_F(ListViewScrollTest, AHeldDelegateOfACppModelRendersOutOfView) {
     fillHeights(m_feed, 300);
@@ -1234,7 +1234,7 @@ TEST_F(ListViewScrollTest, ATopAppBarCollectedBeforeThePageRendersIsLetGo) {
 }
 
 // A Card is not a scrolling container: content taller than a fixed-height Card doesn't scroll with the wheel (it showed
-// no scrollbar, but the wheel moved it: imlui-steam's selected capsule, its art a fraction of a pixel taller than the
+// no scrollbar, but the wheel moved it: a selected card, its art a fraction of a pixel taller than the
 // card's whole-pixel height). The wheel goes to the view the card is in.
 TEST_F(ListViewScrollTest, AWheelOverACardScrollsTheViewItIsIn) {
     for (const char* design : {"material", "fluent"}) {
