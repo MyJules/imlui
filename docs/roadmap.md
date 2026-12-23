@@ -161,11 +161,11 @@ Follow-ups not scheduled yet:
 
 - **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
   joiner sequences, flags, skin tones, keycaps) are one glyph, and a variation selector chooses between a character's
-  text and emoji look, only with the [`textshaping` feature](#text-shaping) (in rich text and the editors too). COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
-  (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
-  whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
-  first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see
-  [Architecture](architecture.md#resources)); a background read would hide that pause.
+  text and emoji look, only with the [`textshaping` feature](#text-shaping) (in rich text and the editors too). COLR
+  version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by
+  default: Android (Noto Color Emoji is CBDT), Linux and the web have none; there an app names
+  [`FEATURES twemoji`](features.md#twemoji), whose font has Emoji 14 and older (Emoji 15 and later come from the
+  system's font, where there is one).
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
@@ -255,6 +255,10 @@ Follow-ups not scheduled yet:
   hundred bindings that call it take 0.15 ms of a frame.
 - The text caret asks for a frame at each blink, on and off (`widgets::secondsToCaretBlink`), so a field idling with the
   focus renders two frames every 1.2 s.
+- The first emoji on Windows reads and checks the 13 MB Segoe UI Emoji in the frame that draws it
+  ([Architecture](architecture.md#resources)): 14 to 16 ms, once a run (a release build). A read in the background was
+  built and measured (2026-12-23) and not taken: it added 32 KB to every program, and the emoji came a frame or two
+  after a blank of another width, which showed more than the pause.
 - Monitor DPI changes are handled but can't be verified on a single-monitor 100 % setup.
 - Injected mouse positions are overridden by the real cursor while the window is focused and the cursor is
   outside it (ImGui's SDL backend reads the global mouse then). The UI tests' watch mode works around it (it keeps
