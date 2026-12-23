@@ -301,10 +301,11 @@ struct Pass {
         dl->ChannelsSetCurrent(imgui::dockHostChannelForeground);
         dl->PushClipRect(clip.Min, clip.Max, false);
         // What sets it apart from what is under it, as a floating Window (its outline, its shadow).
-        if (floating && !host->ViewportOwned) dockLook.floatingFrame(dl, r.Min, r.Max, rounding);
+        const bool framed = floating && !host->ViewportOwned;
+        if (framed) dockLook.floatingFrame(dl, r.Min, r.Max, rounding);
         gaps.clear();
         foregrounds(root);
-        if (!gaps.empty()) dockLook.gaps(dl, gaps);
+        if (!gaps.empty() || framed) dockLook.gaps(dl, gaps, framed ? std::optional<ImRect>{r} : std::nullopt);
         dl->PopClipRect();
     }
 };

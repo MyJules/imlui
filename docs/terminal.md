@@ -128,7 +128,8 @@ is a whole number of characters, whatever the terminal's size. The selected tab 
 the keyboard focus is.
 
 The mouse does what it does in a window: click a tab, drag the line between two areas, drag a tab to another area (the
-blocks that appear are where it can go) or out of them all, where it floats.
+blocks that appear are where it can go) or out of them all, where it floats. A floating group of areas has a border, and
+the lines between its areas join it (`┬`, `┴`, `├`, `┤`).
 
 The keyboard has no keys of its own for it. Bind the ones you like with [`Shortcut`](elements.md#shortcut)s:
 

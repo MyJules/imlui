@@ -227,8 +227,7 @@ Follow-ups not scheduled yet:
   window docked by a drag shows ImGui's own tab for its first frame; ImGui's dock tab bar is the frame height (32dp
   under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
   rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
-  still undocks). In a terminal, a line between two areas of a floating group doesn't join the group's border (by the
-  code, `Lines::join()` in the docking feature's terminal look; not looked at in a run).
+  still undocks).
 - **SDL_GPU and the other platforms** ([Renderers](architecture.md#renderers)): run SDL_GPU on Linux (Vulkan; Wayland
   and X11); it's been run on Windows and Android only. [Android](getting-started.md#android) builds, packages and runs on the
   emulator; left: real devices. SDL's surface counts the system gestures' insets in the safe area and `ImluiActivity`

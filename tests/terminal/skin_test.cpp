@@ -494,6 +494,58 @@ TEST_F(TerminalDocking, ATabIsDraggedToAnotherArea) {
     EXPECT_EQ(rowOf("Log"), log);
 }
 
+// Other dragged out over Main floats; Info dropped beside it (`at`: the floating window's right or bottom drop
+// target) makes a floating group of two areas. Returns the group's border's top row; -1: no group.
+int floatAGroup(terminal::App& app, std::string_view at) {
+    terminal::play(app, std::format("press:30,0 move:32,3 move:35,12 move:35,12 release:35,12 press:66,0 move:67,3 "
+                                    "move:{0} move:{0} release:{0}",
+                                    at));
+    const Grid& g = app.grid();
+    for (int y = 0; y < g.rows(); ++y)
+        for (int x = 0; x < g.columns(); ++x)
+            if (g.at(x, y).ch == U'┌') return y;
+    return -1;
+}
+
+// The line between a floating group's two areas joins the group's border: a tee where it meets it.
+TEST_F(TerminalDocking, ALineSideBySideInAFloatingGroupJoinsItsBorder) {
+    const Grid& g = app.grid();
+    const int top = floatAGroup(app, "36,14");
+    ASSERT_GE(top, 0) << g.text();
+    const int left = columnOf(U'┌', top), right = columnOf(U'┐', top), line = columnOf(U'┬', top);
+    ASSERT_GT(line, left) << g.text();
+    ASSERT_LT(line, right) << g.text();
+    int bottom = top + 1;
+    while (bottom < g.rows() && g.at(line, bottom).ch == U'│')
+        ++bottom;
+    ASSERT_GT(bottom, top + 2) << g.text();
+    EXPECT_EQ(g.at(line, bottom).ch, U'┴') << g.text();
+    EXPECT_EQ(g.at(left, bottom).ch, U'└') << g.text();
+    EXPECT_EQ(g.at(right, bottom).ch, U'┘') << g.text();
+    for (int x = left + 1; x < right; ++x)
+        if (x != line) {
+            EXPECT_EQ(g.at(x, top).ch, U'─') << x << "\n" << g.text();
+            EXPECT_EQ(g.at(x, bottom).ch, U'─') << x << "\n" << g.text();
+        }
+}
+
+TEST_F(TerminalDocking, ALineAcrossAFloatingGroupJoinsItsBorder) {
+    const Grid& g = app.grid();
+    const int top = floatAGroup(app, "33,16");
+    ASSERT_GE(top, 0) << g.text();
+    const int left = columnOf(U'┌', top), right = columnOf(U'┐', top);
+    ASSERT_GT(right, left + 1) << g.text();
+    int across = top + 1;
+    while (across < g.rows() && g.at(left, across).ch == U'│')
+        ++across;
+    ASSERT_LT(across, g.rows()) << g.text();
+    EXPECT_EQ(g.at(left, across).ch, U'├') << g.text();
+    EXPECT_EQ(g.at(right, across).ch, U'┤') << g.text();
+    for (int x = left + 1; x < right; ++x)
+        EXPECT_EQ(g.at(x, across).ch, U'─') << x << "\n" << g.text();
+    EXPECT_EQ(columnOf(U'┬', top, left), -1) << g.text(); // no line meets the top
+}
+
 TEST(TerminalWindowDocking, TheWindowSwitchesDockingOn) {
     terminal::TerminalWindow window;
     ASSERT_TRUE(window.create({}));

@@ -432,7 +432,7 @@ width, and the focus ring inside a tab that has the keyboard focus. A closable w
 windows is a group of panes on the app's background with a floating window's 1dp `outlineVariant` outline, square
 once it is an OS window of its own. **Fluent** is in the table above (`DockSpace`). **The terminal** skin's is in
 [In a terminal](terminal.md#docking): its gap is two columns or one row with a line in it (`DockLook::gaps()`, given every
-gap of a dock tree at once so that the lines can meet), its areas are whole cells (`DockChrome::cell`).
+gap of a dock tree at once, and a floating group's frame, so that the lines meet each other and the frame's border), its areas are whole cells (`DockChrome::cell`).
 
 ImGui's own tabs elsewhere (an ImGui `TabBar`, a window's tab in the docking preview) are flat under Material too:
 `Tab` transparent, `TabHovered` an `onSurface` 8 % layer, `TabSelected` the window color under that layer,

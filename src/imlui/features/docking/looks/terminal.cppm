@@ -2,7 +2,8 @@
 // the terminal skin, or a skin built on it (BASE terminal). Areas on the app's background, each with a row of its tabs,
 // and a line between two areas that joins the others where they meet ("├", "┴", "┼"). Areas are whole cells (chrome()'s
 // `cell`). The selected tab is a block, in the area that has the keyboard focus the accent one a focused window's
-// title bar is. A line being dragged is in the accent color too. A floating group has a border around it.
+// title bar is. A line being dragged is in the accent color too. A floating group has a border around it, drawn with its
+// lines so that they join it where they meet ("┬", "├").
 export module imlui.features.docking.looks.terminal;
 
 import std;
@@ -24,7 +25,7 @@ public:
     [[nodiscard]] DockChrome chrome() const override;
     void tab(ImDrawList* dl, const DockTab& tab) const override;
     void floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
-    void gaps(ImDrawList* dl, std::span<const DockGap> gaps) const override;
+    void gaps(ImDrawList* dl, std::span<const DockGap> gaps, std::optional<ImRect> frame) const override;
 };
 
 } // namespace imlui::docking
@@ -57,19 +58,31 @@ std::string_view lineFor(unsigned char arms) {
     return characters[arms & 15U];
 }
 
-/// The cells the lines of one dock tree lie in.
+/// The cells around a floating group's areas that its border lies in: one cell outside them.
+ImRect dockBorderCells(const ImRect& frame) {
+    const ImVec2 from = tui::snap(frame.Min), to = tui::snap(frame.Max);
+    return {{from.x - tui::cellW, from.y - tui::cellH}, {to.x + tui::cellW, to.y + tui::cellH}};
+}
+
+/// The cells the lines of one dock tree lie in, and a floating group's border, which they join.
 class Lines {
 public:
-    explicit Lines(std::span<const DockGap> gaps) {
-        ImVec2 max = m_at = tui::snap(gaps.front().min);
-        for (const DockGap& gap : gaps) {
-            const ImVec2 a = tui::snap(gap.min), b = tui::snap(gap.max);
-            m_at = {std::min(m_at.x, a.x), std::min(m_at.y, a.y)};
-            max = {std::max(max.x, b.x), std::max(max.y, b.y)};
-        }
+    Lines(std::span<const DockGap> gaps, std::optional<ImRect> border) {
+        bool first = true;
+        ImVec2 max{};
+        const auto take = [&](ImVec2 a, ImVec2 b) {
+            m_at = first ? a : ImVec2{std::min(m_at.x, a.x), std::min(m_at.y, a.y)};
+            max = first ? b : ImVec2{std::max(max.x, b.x), std::max(max.y, b.y)};
+            first = false;
+        };
+        if (border) take(border->Min, border->Max);
+        for (const DockGap& gap : gaps)
+            take(tui::snap(gap.min), tui::snap(gap.max));
+        if (first) return;
         m_columns = tui::count(max.x - m_at.x);
         m_rows = static_cast<int>(std::lround((max.y - m_at.y) / tui::cellH));
         m_cells.resize(static_cast<std::size_t>(m_columns) * static_cast<std::size_t>(m_rows));
+        if (border) layBorder(*border);
         for (const DockGap& gap : gaps)
             lay(gap);
         for (const DockGap& gap : gaps)
@@ -129,6 +142,23 @@ private:
         return true;
     }
 
+    /// A box around the cells of `r`, as tui::border() draws one (none under 2 x 2 cells).
+    void layBorder(const ImRect& r) {
+        const int left = tui::count(r.Min.x - m_at.x), right = tui::count(r.Max.x - m_at.x) - 1;
+        const int top = static_cast<int>(std::lround((r.Min.y - m_at.y) / tui::cellH));
+        const int bottom = static_cast<int>(std::lround((r.Max.y - m_at.y) / tui::cellH)) - 1;
+        if (right - left < 1 || bottom - top < 1) return;
+        for (int column = left; column <= right; ++column) {
+            const int arms = (column > left ? Left : 0) | (column < right ? Right : 0);
+            add(column, top, arms | (column == left || column == right ? Down : 0), false);
+            add(column, bottom, arms | (column == left || column == right ? Up : 0), false);
+        }
+        for (int row = top + 1; row < bottom; ++row) {
+            add(left, row, Up | Down, false);
+            add(right, row, Up | Down, false);
+        }
+    }
+
     void lay(const DockGap& gap) {
         const Range r = cells(gap);
         const bool accent = gap.hovered || gap.dragged;
@@ -148,8 +178,10 @@ private:
             joinTo(r.column, r.endRow, Up);
             return;
         }
-        // On the left, the line of a gap beside it is across that gap's empty column.
-        if (joinTo(r.column - 2, r.row, Right)) add(r.column - 1, r.row, Left | Right, gap.hovered || gap.dragged);
+        // On the left, a floating group's border is the cell before it; the line of a gap beside it is across that
+        // gap's empty column.
+        if (!joinTo(r.column - 1, r.row, Right) && joinTo(r.column - 2, r.row, Right))
+            add(r.column - 1, r.row, Left | Right, gap.hovered || gap.dragged);
         joinTo(r.endColumn, r.row, Left);
     }
 
@@ -193,19 +225,21 @@ void TerminalDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
         tui::put(dl, right - 2.0f * tui::cellW, a.y, tab.closeHovered && !tab.focused ? s.error : ink.quiet, "×");
 }
 
+// The border's cells around the areas, whose panes are drawn; gaps() draws the border in them with the lines.
 void TerminalDockLook::floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float) const {
     const Scheme& s = widgets::scheme();
     const ImVec2 from = tui::snap(a), to = tui::snap(b);
-    const ImVec2 min{from.x - tui::cellW, from.y - tui::cellH}, max{to.x + tui::cellW, to.y + tui::cellH};
-    // Around the areas, whose panes are drawn.
+    const ImRect cells = dockBorderCells({a, b});
+    const ImVec2 min = cells.Min, max = cells.Max;
     tui::fill(dl, min, {max.x, from.y}, s.surface);
     tui::fill(dl, {min.x, to.y}, max, s.surface);
     tui::fill(dl, {min.x, from.y}, {from.x, to.y}, s.surface);
     tui::fill(dl, {to.x, from.y}, {max.x, to.y}, s.surface);
-    tui::border(dl, min, max, s.outline);
 }
 
-void TerminalDockLook::gaps(ImDrawList* dl, std::span<const DockGap> gaps) const { Lines{gaps}.draw(dl); }
+void TerminalDockLook::gaps(ImDrawList* dl, std::span<const DockGap> gaps, std::optional<ImRect> frame) const {
+    Lines{gaps, frame ? std::optional<ImRect>{dockBorderCells(*frame)} : std::nullopt}.draw(dl);
+}
 
 } // namespace imlui::docking
 
