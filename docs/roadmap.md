@@ -1,7 +1,7 @@
 # Roadmap
 
-Work that is still open, and the decisions worth keeping about it. Each step lands as its own commit on `master`;
-[changelog.md](changelog.md) records what landed.
+Work that is still open, and the decisions worth keeping about it. This page is the one list of open work: the
+change that finishes an item takes it off this page, and [changelog.md](changelog.md) records what landed.
 
 ## Memory reliability
 
@@ -21,9 +21,6 @@ job), and the [soak tests](development.md#soak-tests) of the example apps. Left:
   private bytes creep by 2 to 5 MB an hour outside the heaps, which SDL_GPU's don't. *Decided*: `renderer = "auto"` is
   Direct3D 12 on Windows ([Architecture](architecture.md#renderers), with the start-up costs measured). Left: the
   same measurements on AMD and Intel drivers.
-- **Other platforms.** On Linux the leak suite, in long mode too, and every headless test under AddressSanitizer +
-  UBSan + LeakSanitizer (which Windows doesn't have) pass, and [CI](development.md#continuous-integration) runs them on
-  every change ([Building on Linux](development.md#building-on-linux)). Left: macOS.
 
 ## Fluent 2 (cross-platform)
 
@@ -46,12 +43,14 @@ each small:
 
 ## Audit fixes
 
-A read-through of the whole library (December 2026) found no crash or memory-safety bug on a normal path. Its fixes
-are in the [changelog](changelog.md) (the four "audit:" entries). Left:
+A read-through of the whole library (2026-12-11) found no crash or memory-safety bug on a normal path. Its fixes are
+the four "audit:" entries of the [changelog](changelog.md), after two earlier audits' ("audit fixes", "fix: second
+audit"). Left:
 
 - Canvas paths keep their commands outside Lua's heap (`PathData` in `src/imlui/lua/painter.cppm`, capped at 65 536
   commands), so the collector doesn't see them.
-- Not read in the audit: docking, TextArea, `font_check`, most of `imlui.types`, the calendar module.
+- Not read in that audit: docking, `font_check`, most of `imlui.types`, the calendar module, and the text editor,
+  which came after it (`imlui.widgets.text_editor`, `imlui.text.edit_buffer`, `imlui.text.edit_layout`).
 
 ## Smaller binaries and optional features
 
@@ -75,7 +74,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Text shaping
 
-Phase 1 is done on branch `text-shaping`: the optional feature [`textshaping`](features.md#textshaping) shapes and
+The optional feature [`textshaping`](features.md#textshaping) shapes and
 reorders displayed text with HarfBuzz and SheenBidi (Arabic joins, Hebrew reads right to left inside English and the
 other way, Devanagari's signs reorder and stack, joined emoji are one glyph and a variation selector picks the emoji or
 the text look), through a hook in the core (`imlui.text.shaping`) and a hidden glyph font per face, with no change to
@@ -103,8 +102,8 @@ Left:
   the bidi algorithm takes the paragraph's.
 - **ImGui's own widgets** (`Link`'s `TextLinkOpenURL`) and a **terminal**'s cells (the terminal draws characters).
 - **Fonts**: none of the bundled faces has Arabic, Hebrew or Devanagari; an app names fonts that have them in the
-  theme's `fallback` ([Fonts](theming.md#fonts)). Undecided: whether imlui should find a system font for a script by
-  itself, or offer an opt-in bundled Noto font per script.
+  theme's `fallback` ([Fonts](theming.md#fonts)). *Decided*: it stays so; imlui doesn't look for a system font for a
+  script by itself and bundles no font per script.
 
 ## Text editor
 
@@ -143,11 +142,11 @@ Left, in order:
   suggestions, a tap and a long press, the keyboard reveal, a finger scrolling a `TextArea`, the number pad, the
   picker by a finger. **A phone's browser**: Chrome in that emulator, the same. Three fixes came of it (a finger
   scrolling a `TextArea` moved its caret, a finger's drag on the picker scrolled the page, a long press in Chrome on
-  Android ended the editing). Not verified: real phones and tablets (only the emulator), Safari and iPhones, macOS,
+  Android ended the editing). Not verified: real phones and tablets (only the emulator),
   a real IME on any platform (the composition is tested with synthetic events only), Wayland, a hardware keyboard on
   a phone. Android's keyboards and a phone's browser compose too, but send it as typed text (SDL's input connection,
   the page's field): showing their word being composed underlined would need the activity's and the page's side to
-  report it. macOS: SDL can't cancel the IME's composition when the field drops it.
+  report it.
 - **Right-to-left editing**: a right-to-left paragraph laid out from the right (see
   [Right-to-left layout](#text-shaping)); the [`textshaping`](#text-shaping) feature's caret, selection and hit
   testing are done.
@@ -166,9 +165,9 @@ Follow-ups not scheduled yet:
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
-  focused one's counts); the Fluent font may lack the Mac's modifier glyphs (⌘⌥⇧⌃) that `KeyHints` draws there.
-- [The terminal](terminal.md#what-doesnt-show): images (half blocks), a slider's value label, and the UI tests'
-  `--watch` in it. A Plot's and a Canvas's lines are done ([braille dots](terminal.md#charts-and-canvas-lines)).
+  focused one's counts).
+- [The terminal](terminal.md#what-doesnt-show): images. An `Image` shows its `alt` text there; whether to draw it in
+  half blocks is undecided.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream (the reduced repro and the text are in `tools/repro/clang-tidy-identifier-naming/`), and re-check with
@@ -185,33 +184,29 @@ Follow-ups not scheduled yet:
   installed package's consumer still runs the private initializers again (a second `diag::registerCache` entry per
   importing file, reading that file's own empty copies; not checked in the package consumer yet).
 - CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows and on Linux
-  (clang with libc++, the leak suite and LeakSanitizer included). Left: a macOS job, with the leak suite there
-  ([Memory reliability](#memory-reliability)); on Linux, the window tests made blocking once they have passed on the
-  runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device under Xvfb), a Linux size
-  budget, and libstdc++'s `std` module.
-- **Permissions on the other platforms.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
-  ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: macOS (TCC:
-  `AVCaptureDevice` and the like for the status and the dialog, the `NS...UsageDescription` reasons in the app's
-  Info.plist from `imlui_add_app`'s PERMISSIONS, the settings' `x-apple.systempreferences:` pages), iOS (the same
-  frameworks, once there is an iOS port), and Linux (the XDG desktop portals for the camera and location in a
-  Flatpak or Snap sandbox).
+  (clang with libc++, the leak suite and LeakSanitizer included). Left, on Linux: the window tests made blocking once
+  they have passed on the runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device
+  under Xvfb), the runner's size budget entry ([above](#smaller-binaries-and-optional-features)), and libstdc++'s
+  `std` module.
+- **Permissions on Linux.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
+  ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: Linux (the
+  XDG desktop portals for the camera and location in a Flatpak or Snap sandbox).
 - **Notifications beyond the subset.** [`notify`, `cancelNotification` and `onNotification`](lua-api.md#notifications)
   show, replace, cancel and hear taps on Windows, Android and Linux, for the run that showed them. Left: scheduled
   notifications (a time, repeating), actions (buttons, a reply field), launching a closed app by a tap with its payload
   (Windows' COM activator or protocol launch, Android's `PendingIntent` extras read at start, Linux's activation
-  through the desktop entry), images and progress, and macOS and iOS (`UNUserNotificationCenter`, once there is a
-  macOS and iOS port). On Android, a group of imlui's own with a summary, so a tap on the collapsed bundle (now
+  through the desktop entry), and images and progress. On Android, a group of imlui's own with a summary, so a tap on the collapsed bundle (now
   Android's summary: no tap reported, all cleared) at least keeps the notifications.
-- **High contrast and reduced motion on macOS and Linux** ([High contrast](theming.md#high-contrast)): read them
-  there (`NSWorkspace`'s `accessibilityDisplayShouldIncreaseContrast` and `...ReduceMotion`; the desktop portal's
-  `org.freedesktop.appearance` `contrast` and GNOME's `enable-animations`). Until then a theme there sets
-  `highContrast` and `reducedMotion` itself.
-- **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
-  reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
-  Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered
-  elements every rendered frame with their laid out rects, and [AccessKit](https://accesskit.dev) hands it to the OS
-  (UI Automation on Windows, NSAccessibility on macOS, AT-SPI on Linux) and turns its actions (focus, click, set value,
-  scroll into view) into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
+- **High contrast and reduced motion on Linux** ([High contrast](theming.md#high-contrast)): read them there (the
+  desktop portal's `org.freedesktop.appearance` `contrast` and GNOME's `enable-animations`). Until then a theme there
+  sets `highContrast` and `reducedMotion` itself.
+- **Accessibility** (deferred: not planned for now). imlui exposes nothing to screen readers: Dear ImGui keeps no
+  accessibility tree, so a screen reader sees an empty window. The plan, if it is taken up: each element type declares
+  a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in, Lua can override them
+  per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered elements every rendered
+  frame with their laid out rects, and imlui hands it to the OS's own interface itself, with no library in between
+  (UI Automation on Windows first, AT-SPI on Linux), and turns its actions (focus, click, set value, scroll into view)
+  into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
   content, and ImGui widgets that own their own text (`TextField`, tables).
 - **Build and frame costs.** What was tried and measured on an element's build, the per-child checks, the standard
   globals in bindings and steady frames, and why the rest stays as it is: [Tried and
@@ -225,25 +220,23 @@ Follow-ups not scheduled yet:
   under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
   rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
   still undocks).
-- **SDL_GPU and the other platforms** ([Renderers](architecture.md#renderers)): run SDL_GPU on macOS (Metal) and Linux
-  (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated, once it holds there (it's
-  been run on Windows and Android only). [Android](getting-started.md#android) builds, packages and runs on the
+- **SDL_GPU and the other platforms** ([Renderers](architecture.md#renderers)): run SDL_GPU on Linux (Vulkan; Wayland
+  and X11); it's been run on Windows and Android only. [Android](getting-started.md#android) builds, packages and runs on the
   emulator; left: real devices. SDL's surface counts the system gestures' insets in the safe area and `ImluiActivity`
-  filters them out, which SDL could do itself one day. iOS isn't started. Pen and touch input (touch scrolling with
+  filters them out, which SDL could do itself one day. Pen and touch input (touch scrolling with
   fling, nested scrolling and overscroll, `Canvas` pointer, hover and gesture events with every pen axis, a zoomable
   `ScrollView`) was verified through injected events only; left: checking it on real hardware (the SDL event
   translation, the feel of the fling, the rubber band and the spring, and which axes real pens report).
 - Windows without the system title bar ([Architecture](architecture.md#windows-without-a-title-bar)), left after
   `titleBar = false` and `TitleBar` landed: the system menu on Alt+Space and a right click on the bar (the OS shows it
-  for `HTCAPTION`, untested), and the bar's accessibility (a screen reader sees no caption buttons). macOS (traffic
-  lights: SDL can keep them with a transparent title bar, not done) and Linux (X11, Wayland's client-side decorations)
-  are untested: SDL makes the window borderless with the same hit test there.
+  for `HTCAPTION`, untested), and the bar's accessibility (a screen reader sees no caption buttons). Linux (X11, Wayland's
+  client-side decorations) is untested: SDL makes the window borderless with the same hit test there.
 
 ## Kept as designed
 
 - `onFrame` callbacks run only on rendered frames (rendering is on demand); use `ui.requestFrame()`, a timer or
   `Canvas { animated = true }` for self-changing state.
-- `ui.scheme()` returns a fresh copy of the ~50 roles each call, so a script that changes its copy changes nothing
+- `ui.scheme()` returns a fresh copy of the 42 roles each call, so a script that changes its copy changes nothing
   else. It costs 1.5 µs in a release build (a role's name as a color, or `color.resolve("primary")`: 0.2 µs), so a
   hundred bindings that call it take 0.15 ms of a frame.
 - The text caret asks for a frame at each blink, on and off (`widgets::secondsToCaretBlink`), so a field idling with the
@@ -256,6 +249,8 @@ Follow-ups not scheduled yet:
 - Optional features are explicit, like skins: an app gets only the `FEATURES` it names, and none named is the core
   alone ([Optional features](features.md)). Tools for the app's developer stay in the core whatever their size
   ([What becomes a feature](features.md#what-becomes-a-feature)).
+- macOS and iOS aren't supported for now, so this page lists no work for them; the code paths and the notes about
+  them in the other pages stay as they are.
 - A window without the system title bar shows no Windows 11 **snap layouts** flyout over its maximize button, and
   that isn't planned: `WM_NCHITTEST` would have to answer `HTMAXBUTTON` there, which SDL's hit test can't return (its
   results are the caption, the edges and the client), so it would take a window procedure of our own around SDL's.

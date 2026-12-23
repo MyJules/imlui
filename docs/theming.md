@@ -1202,8 +1202,8 @@ theme {
 - **Emoji limits.** Without the [`textshaping` feature](features.md#textshaping), sequences made by joining
   characters show as their parts: families and other zero-width-joiner sequences, flags (two regional indicator
   letters), skin tones (the tone after the emoji), keycaps, and a variation selector doesn't choose between a text and
-  an emoji look. With it they are one glyph and the selector chooses, in displayed text (not in a `TextField` or rich
-  text yet). Neither draws COLR version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an
+  an emoji look. With it they are one glyph and the selector chooses, in displayed text, rich text and the
+  editors. Neither draws COLR version 1 gradients, bitmap emoji fonts (CBDT, sbix) or SVG ones. Only Windows has an
   emoji font by default: on Android, Linux, macOS and the web an app that wants emoji names `FEATURES twemoji`, or a
   COLR version 0 font of its own in `fallback`.
 - **Arabic, Hebrew, Devanagari and other complex scripts.** They need the [`textshaping`
