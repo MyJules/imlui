@@ -10,6 +10,7 @@ import imgui;
 import imlui;
 import imlui.text.edit_layout;
 import imlui.text.shaping;
+import imlui.text.text_layout;
 import imlui.types.lua_definitions;
 import imlui.ui.window_docking;
 import imlui.testing;
@@ -73,6 +74,28 @@ TEST(CoreOnlyTest, AnEditorsLayoutIsImGuis) {
     text::selectionSpans(font, size, s, 2, 8, spans);
     ASSERT_EQ(spans.size(), 1u);
     EXPECT_FLOAT_EQ(spans[0].max, text::caretX(font, size, s, 8));
+}
+
+// And rich text's layout is ImGui's: no run is shaped, a family emoji is its code points (each a place for a hit), as
+// wide as ImGui measures it, and its clusters are code points.
+TEST(CoreOnlyTest, RichTextIsLaidOutByCharacters) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    ASSERT_EQ(text::shaper(), nullptr);
+    ImFont* font = ImGui::GetIO().Fonts->Fonts[0];
+    constexpr float size = 20.0f;
+    constexpr std::string_view s = "a\U0001F468\u200D\U0001F469b";
+    text::TextRun run{.end = static_cast<std::uint32_t>(s.size()), .font = font, .size = size, .advance = 24.0f};
+    text::TextLayout l;
+    l.build(s, {run}, run, 0.0f);
+    EXPECT_FALSE(l.shaped(0));
+    const auto imgui = [&](std::size_t n) {
+        return font->CalcTextSizeA(size, std::numeric_limits<float>::max(), 0.0f, s.data(), s.data() + n).x;
+    };
+    EXPECT_FLOAT_EQ(l.lines()[0].width, imgui(s.size()));
+    EXPECT_FLOAT_EQ(l.xAt(s, 0, 5), imgui(5)); // after the man, before the joiner
+    std::vector<text::ClusterWidth> clusters;
+    text::clusterWidths(font, size, s, clusters);
+    EXPECT_EQ(clusters.size(), 5u); // a, the man, the joiner, the woman, b
 }
 
 // Nor the docking: DockSpace is an error naming the feature, and a Window with a `dock` renders floating (warned about,

@@ -9,15 +9,23 @@
 // part, and two baselines are the mean of their lines' advances apart, or more where the parts would overlap. The
 // paragraph's own font counts in every line, so a line of small parts is as high as the others.
 //
+// Shaped parts. A run the shaper takes (text::shapes(), the textshaping feature: joined emoji, a script that joins) is
+// the shaper's: it wraps by its clusters, each as wide as the shaper draws it in the run's line (text::clusterWidths,
+// asked once a line of the run when the layout is built), never inside one; each of its fragments is measured, drawn
+// and hit as the shaper draws that fragment alone (Shaping::Always), as an editor's line is. Within a fragment the
+// shaper puts right-to-left text in its order; the fragments of a line are still left to right. Every other run is
+// ImGui's, one glyph per character, and without a shaper all of them are.
+//
 // Positions are whole pixels down and fractions across, from the layout's top left corner. Offsets are bytes of the
 // text, which must be valid UTF-8 (imlui.text.rich_text makes it so) with no NUL in it: they are always at the start
-// of a character. Built once for a text, its fonts and a width; the queries then look at a line, never at the whole
-// text.
+// of a character, and in a shaped run of a cluster. Built once for a text, its fonts and a width; the queries then look
+// at a line, never at the whole text.
 export module imlui.text.text_layout;
 
 import std;
 
 import imgui;
+import imlui.text.shaping;
 
 export namespace imlui::text {
 
@@ -74,21 +82,45 @@ public:
     [[nodiscard]] std::size_t lineOf(std::uint32_t offset) const;
     /// The top and bottom of what belongs to `line`: from halfway to the line before it to halfway to the one after.
     [[nodiscard]] std::pair<float, float> band(std::size_t line) const;
-    /// Where the character at `offset` starts on `line` (the line's end for an offset past it).
+    /// Where the character at `offset` starts on `line` (the line's end for an offset past it); in a shaped fragment
+    /// the caret's x there (text::caretX).
     [[nodiscard]] float xAt(std::string_view text, std::size_t line, std::uint32_t offset) const;
-    /// The offset on `line` closest to `x`.
+    /// The offset on `line` closest to `x`: a character's start, in a shaped fragment a cluster's.
     [[nodiscard]] std::uint32_t offsetAt(std::string_view text, std::size_t line, float x) const;
+    /// Appends to `out` where [from, to) is drawn on `line`, left to right: from xAt(from) to xAt(to) (the line's end
+    /// when `to` is past it), or on a line with a shaped fragment the stretches each fragment draws its part of it in
+    /// (text::selectionSpans), touching ones merged.
+    void selectionSpans(std::string_view text, std::size_t line, std::uint32_t from, std::uint32_t to,
+                        std::vector<XRange>& out) const;
+    /// Whether run `run` is the shaper's.
+    [[nodiscard]] bool shaped(std::size_t run) const { return run < m_shaped.size() && m_shaped[run] != 0; }
 
 private:
+    /// A cluster of a shaped run and its width, while the layout is built.
+    struct Cluster {
+        std::uint32_t begin = 0, end = 0;
+        float width = 0.0f;
+    };
+
     /// Where the line from `begin` wraps, `run` the one its first character is in.
     [[nodiscard]] std::uint32_t wrapAt(std::string_view text, std::uint32_t begin, std::size_t run, float width) const;
     void addLine(std::string_view text, std::uint32_t begin, std::uint32_t end, std::uint32_t next, std::size_t run,
                  const TextRun& base);
+    /// Which runs the shaper takes, and their clusters.
+    void findShaped(std::string_view text);
+    /// The cluster of a shaped run that holds `at`.
+    [[nodiscard]] const Cluster* clusterAt(std::uint32_t at) const;
+    /// What fragment `f` shows.
+    [[nodiscard]] static std::string_view fragmentText(std::string_view text, const Fragment& f) {
+        return text.substr(f.begin, f.end - f.begin);
+    }
 
     std::vector<TextRun> m_runs;
     std::vector<Line> m_lines;
     std::vector<Fragment> m_fragments;
-    std::vector<float> m_advances; ///< each line's, while it is built
+    std::vector<char> m_shaped;      ///< each run's: the shaper's; empty when none is
+    std::vector<Cluster> m_clusters; ///< the shaped runs', in order, while it is built
+    std::vector<float> m_advances;   ///< each line's, while it is built
     ImVec2 m_size{};
 };
 
@@ -153,6 +185,7 @@ std::uint32_t TextLayout::wrapAt(std::string_view text, std::uint32_t begin, std
     CharClass previous = CharClass::Other;
     ImFontBaked* baked = nullptr;
     float scale = 1.0f;
+    std::uint32_t first = 0; // where the line's first character (cluster) ends
     while (at < size) {
         if (!baked || at >= m_runs[run].end) {
             while (at >= m_runs[run].end)
@@ -166,11 +199,19 @@ std::uint32_t TextLayout::wrapAt(std::string_view text, std::uint32_t begin, std
         if (c >= 0x80)
             next = at + static_cast<std::uint32_t>(ImTextCharFromUtf8(&c, text.data() + at, text.data() + size));
         if (c == '\n') return at;
-        if (c == '\r') {
+        const Cluster* cluster = shaped(run) ? clusterAt(at) : nullptr;
+        if (c == '\r' && !cluster) {
             at = next;
             continue;
         }
-        float w = baked->GetCharAdvance(static_cast<ImWchar>(c)) * scale;
+        float w = 0.0f;
+        if (cluster) { // a shaped run's: a whole cluster, as wide as the shaper draws it
+            next = cluster->end;
+            w = cluster->width;
+        } else {
+            w = baked->GetCharAdvance(static_cast<ImWchar>(c)) * scale;
+        }
+        if (first == 0) first = next;
         if (at == r.begin) w += r.before;
         if (next == r.end) w += r.after;
         const CharClass type = classOf(c);
@@ -198,10 +239,44 @@ std::uint32_t TextLayout::wrapAt(std::string_view text, std::uint32_t begin, std
         at = next;
     }
     if (at == begin && begin < size) { // not even one character fits
+        if (first > begin) return first;
         unsigned int c = 0;
         at += std::max(1u, static_cast<std::uint32_t>(ImTextCharFromUtf8(&c, text.data() + begin, text.data() + size)));
     }
     return at;
+}
+
+void TextLayout::findShaped(std::string_view text) {
+    m_shaped.clear();
+    m_clusters.clear();
+    if (!shaper()) return;
+    std::vector<ClusterWidth> widths;
+    for (std::size_t i = 0; i < m_runs.size(); ++i) {
+        const TextRun& r = m_runs[i];
+        if (!shapes(r.font, text.substr(r.begin, r.end - r.begin))) continue;
+        if (m_shaped.empty()) m_shaped.assign(m_runs.size(), 0);
+        m_shaped[i] = 1;
+        // Its clusters, a line of it at a time, as the shaper draws that line.
+        for (std::uint32_t a = r.begin; a < r.end;) {
+            const std::size_t eol = text.substr(0, r.end).find('\n', a);
+            const auto b = eol == std::string_view::npos ? r.end : static_cast<std::uint32_t>(eol);
+            widths.clear();
+            if (b > a) clusterWidths(r.font, r.size, text.substr(a, b - a), widths, Shaping::Always);
+            for (std::size_t k = 0; k < widths.size(); ++k) {
+                const std::uint32_t end = k + 1 < widths.size() ? a + widths[k + 1].begin : b;
+                const std::uint32_t start = a + widths[k].begin;
+                if (end > start) m_clusters.push_back({start, end, widths[k].width});
+            }
+            a = b + 1;
+        }
+    }
+}
+
+const TextLayout::Cluster* TextLayout::clusterAt(std::uint32_t at) const {
+    const auto it = std::ranges::upper_bound(m_clusters, at, {}, &Cluster::begin);
+    if (it == m_clusters.begin()) return nullptr;
+    const Cluster* c = &*std::prev(it);
+    return at < c->end ? c : nullptr;
 }
 
 void TextLayout::addLine(std::string_view text, std::uint32_t begin, std::uint32_t end, std::uint32_t next,
@@ -226,10 +301,14 @@ void TextLayout::addLine(std::string_view text, std::uint32_t begin, std::uint32
                    .x = x};
         if (f.begin == r.begin) x += r.before;
         f.textX = x;
-        walkText(text, f.begin, f.end, r.font, r.size, [&](std::uint32_t, std::uint32_t, float w) {
-            x += w;
-            return true;
-        });
+        if (shaped(run)) {
+            x += textExtent(r.font, r.size, fragmentText(text, f), 0.0f, Shaping::Always).x;
+        } else {
+            walkText(text, f.begin, f.end, r.font, r.size, [&](std::uint32_t, std::uint32_t, float w) {
+                x += w;
+                return true;
+            });
+        }
         if (f.end == r.end) x += r.after;
         f.width = x - f.x;
         m_fragments.push_back(f);
@@ -255,6 +334,7 @@ void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const T
     m_fragments.clear();
     m_advances.clear();
     m_size = {};
+    findShaped(text);
     const auto size = static_cast<std::uint32_t>(text.size());
     std::size_t run = 0;
     for (std::uint32_t begin = 0; begin < size;) {
@@ -265,6 +345,8 @@ void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const T
             end = next = wrapAt(text, begin, run, wrapWidth);
             while (next < size && (text[next] == ' ' || text[next] == '\t'))
                 ++next;
+            // A blank that a mark joins starts its cluster: the next line starts with it.
+            if (const Cluster* c = clusterAt(next); c && c->begin < next && c->begin >= end) next = c->begin;
             if (next < size && text[next] == '\n') ++next;
         } else {
             const std::size_t eol = text.find('\n', begin);
@@ -289,6 +371,7 @@ void TextLayout::build(std::string_view text, std::vector<TextRun> runs, const T
     // The width as ImGui::CalcTextSize rounds it.
     m_size = {std::trunc(m_size.x + 0.99999f), m_lines.back().baseline + m_lines.back().below};
     m_advances = {};
+    m_clusters = {};
 }
 
 std::pair<float, float> TextLayout::band(std::size_t line) const {
@@ -323,13 +406,15 @@ float TextLayout::xAt(std::string_view text, std::size_t line, std::uint32_t off
         const Fragment& f = m_fragments[i];
         if (offset <= f.begin) return f.x;
         if (offset >= f.end) continue;
+        const TextRun& r = m_runs[f.run];
+        if (shaped(f.run))
+            return f.textX + caretX(r.font, r.size, fragmentText(text, f), offset - f.begin, Shaping::Always);
         float x = f.textX;
-        walkText(text, f.begin, f.end, m_runs[f.run].font, m_runs[f.run].size,
-                 [&](std::uint32_t at, std::uint32_t, float w) {
-                     if (at >= offset) return false;
-                     x += w;
-                     return true;
-                 });
+        walkText(text, f.begin, f.end, r.font, r.size, [&](std::uint32_t at, std::uint32_t, float w) {
+            if (at >= offset) return false;
+            x += w;
+            return true;
+        });
         return x;
     }
     return l.x + l.width;
@@ -340,6 +425,10 @@ std::uint32_t TextLayout::offsetAt(std::string_view text, std::size_t line, floa
     for (std::uint32_t i = l.fragment; i < l.fragment + l.fragments; ++i) {
         const Fragment& f = m_fragments[i];
         if (x >= f.x + f.width) continue;
+        const TextRun& r = m_runs[f.run];
+        if (shaped(f.run))
+            return f.begin + static_cast<std::uint32_t>(
+                                 offsetAtX(r.font, r.size, fragmentText(text, f), x - f.textX, Shaping::Always));
         float at = f.textX;
         std::uint32_t found = f.end;
         walkText(text, f.begin, f.end, m_runs[f.run].font, m_runs[f.run].size,
@@ -354,6 +443,46 @@ std::uint32_t TextLayout::offsetAt(std::string_view text, std::size_t line, floa
         return found;
     }
     return l.end;
+}
+
+void TextLayout::selectionSpans(std::string_view text, std::size_t line, std::uint32_t from, std::uint32_t to,
+                                std::vector<XRange>& out) const {
+    const Line& l = m_lines[line];
+    const auto fragments = std::span{m_fragments}.subspan(l.fragment, l.fragments);
+    if (std::ranges::none_of(fragments, [&](const Fragment& f) { return shaped(f.run); })) {
+        out.push_back({xAt(text, line, from), to >= l.end ? l.x + l.width : xAt(text, line, to)});
+        return;
+    }
+    // A hair over touching: stretches side by side meet at sums of advances, which may round apart.
+    constexpr float touching = 1e-3f;
+    const std::size_t first = out.size();
+    const auto add = [&](XRange r) {
+        if (!(r.max > r.min)) return;
+        if (out.size() > first && r.min <= out.back().max + touching && r.max + touching >= out.back().min) {
+            out.back().min = std::min(out.back().min, r.min);
+            out.back().max = std::max(out.back().max, r.max);
+        } else {
+            out.push_back(r);
+        }
+    };
+    std::vector<XRange> parts;
+    for (const Fragment& f : fragments) {
+        const std::uint32_t a = std::max(from, f.begin), b = std::min(to, f.end);
+        if (a >= b) continue;
+        if (a == f.begin && b == f.end) { // all of it, with the room around it
+            add({f.x, f.x + f.width});
+            continue;
+        }
+        if (!shaped(f.run)) {
+            add({a == f.begin ? f.x : xAt(text, line, a), b == f.end ? f.x + f.width : xAt(text, line, b)});
+            continue;
+        }
+        const TextRun& r = m_runs[f.run];
+        parts.clear();
+        text::selectionSpans(r.font, r.size, fragmentText(text, f), a - f.begin, b - f.begin, parts, Shaping::Always);
+        for (const XRange& s : parts)
+            add({f.textX + s.min, f.textX + s.max});
+    }
 }
 
 } // namespace imlui::text

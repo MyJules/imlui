@@ -22,6 +22,13 @@ struct XRange {
     bool operator==(const XRange&) const = default;
 };
 
+/// A cluster of a line, by its first byte, and how wide it is drawn (in bidi text its pieces' widths added up).
+struct ClusterWidth {
+    std::uint32_t begin = 0;
+    float width = 0.0f;
+    bool operator==(const ClusterWidth&) const = default;
+};
+
 /// What draws shaped text: the textshaping feature's functions. Sizes are pixels; `wrapWidth` 0 wraps at line breaks
 /// only, as ImGui's.
 ///
@@ -59,6 +66,9 @@ struct Shaper {
     /// merged: several when the range crosses a change of direction.
     bool (*selectionSpans)(ImFont* font, float size, std::string_view s, std::size_t from, std::size_t to,
                            std::vector<XRange>& out) = nullptr;
+    /// Appends to `out` the clusters of line `s` in logical order, each with its width: what a layout over several
+    /// fonts (imlui.text.text_layout) adds up to wrap a shaped part between clusters.
+    bool (*clusterWidths)(ImFont* font, float size, std::string_view s, std::vector<ClusterWidth>& out) = nullptr;
 };
 
 /// Who measures and draws a string: the shaper when it takes the string (Auto), or the shaper whenever there is one
@@ -110,6 +120,10 @@ void textUnformatted(std::string_view s);
 /// range.
 void selectionSpans(ImFont* font, float size, std::string_view s, std::size_t from, std::size_t to,
                     std::vector<XRange>& out, Shaping how = Shaping::Auto);
+/// Appends to `out` the clusters of the one line `s` in logical order with their widths: the shaper's
+/// (Shaper::clusterWidths), or each code point with ImGui's advance.
+void clusterWidths(ImFont* font, float size, std::string_view s, std::vector<ClusterWidth>& out,
+                   Shaping how = Shaping::Auto);
 
 } // namespace imlui::text
 
@@ -267,6 +281,16 @@ void selectionSpans(ImFont* font, float size, std::string_view s, std::size_t fr
         return;
     if (!font) return;
     out.push_back({plainCaretX(font, size, s, from), plainCaretX(font, size, s, to)});
+}
+
+void clusterWidths(ImFont* font, float size, std::string_view s, std::vector<ClusterWidth>& out, Shaping how) {
+    if (const Shaper* sh = shaperFor(font, s, how); sh && sh->clusterWidths && sh->clusterWidths(font, size, s, out))
+        return;
+    if (!font) return;
+    forEachPlainChar(font, size, s, [&](std::size_t at, std::size_t, float w) {
+        out.push_back({static_cast<std::uint32_t>(at), w});
+        return true;
+    });
 }
 
 } // namespace imlui::text

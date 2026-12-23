@@ -83,12 +83,20 @@ ImGui. How it works:
 [Architecture](architecture.md#text-shaping-feature-srcimluifeaturestextshaping-target-imluifeature_textshaping).
 Text, labels and buttons, tooltips, a Canvas's text and the snackbar are shaped, measured, wrapped and cut alike. A
 `TextField` and a `TextArea` edit on the shaper's lines: the caret, the hit testing and the selection (two rectangles
-where a selection crosses a change of direction) are where the shaper draws ([text editor](#text-editor)).
+where a selection crosses a change of direction) are where the shaper draws ([text editor](#text-editor)); a joined
+emoji is one step of the caret, one Backspace or Delete and one unit of a selection. Rich text (a `Text` with `spans`
+or `format = "markdown"`, selectable text, a `ListItem`'s `spans` and `supportingSpans`) is shaped part by part
+(`imlui.text.text_layout`): a part the shaper takes wraps between its clusters and each of its pieces on a line is
+drawn, measured and hit as the shaper draws it, so a joined emoji is one glyph, wrapping and the ellipsis never split
+it, and a selection, a hit, a double click and Shift + an arrow take it whole.
 
 Left:
 
-- **Rich text**: a `Text` with `spans` or `format = "markdown"`, selectable text and a `ListItem`'s spans
-  (`imlui.text.text_layout` lays out per character).
+- **Rich text across parts**: the parts of a line are put left to right in their order, so a right-to-left sentence
+  whose words are in several parts (a bold Hebrew word in Hebrew text) has them in the wrong order; inside a part the
+  shaper orders it. Each part's piece on a line finds its own direction. A joined emoji split between two parts is
+  drawn as its pieces. A shaped part's line longer than 512 bytes is drawn whole every frame, where ImGui's text draws
+  only what is in the view's width.
 - **Right-to-left layout**: mirroring rows, alignment and icons for a right-to-left language; a Hebrew or Arabic line
   is still drawn from the left edge.
 - **A wrapped paragraph's direction**: each wrapped line finds its own direction from its first strong letter, where
@@ -150,8 +158,7 @@ Follow-ups not scheduled yet:
 
 - **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
   joiner sequences, flags, skin tones, keycaps) are one glyph, and a variation selector chooses between a character's
-  text and emoji look, only with the [`textshaping` feature](#text-shaping) and not yet in rich text or a
-  `TextField`. COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
+  text and emoji look, only with the [`textshaping` feature](#text-shaping) (in rich text and the editors too). COLR version 1 gradients, bitmap (CBDT, sbix) and SVG emoji fonts aren't drawn, and only Windows has an emoji font by default: Android (Noto Color Emoji is CBDT), Linux, macOS
   (Apple Color Emoji is sbix) and the web have none; there an app names [`FEATURES twemoji`](features.md#twemoji),
   whose font has Emoji 14 and older (Emoji 15 and later come from the system's font, where there is one). The
   first emoji on Windows without it reads and checks the 13 MB Segoe UI Emoji in the frame that draws it (see

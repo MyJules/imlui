@@ -387,10 +387,12 @@ imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS materi
 # glyph fonts and the cache. The scripts' fonts are the system's (skipped where it has none).
 imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKINS material fluent
                         SOURCES features/textshaping/textshaping_test.cpp LINKS imlui_test_support)
-# Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine.
-add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp)
+# Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
+# Markdown too) and in the editors.
+add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp
+                                             features/textshaping/emoji_rich_text_test.cpp)
 target_link_libraries(imlui_textshaping_emoji_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
-imlui_set_features(imlui_textshaping_emoji_tests textshaping twemoji)
+imlui_set_features(imlui_textshaping_emoji_tests textshaping twemoji markdown)
 imlui_set_skins(imlui_textshaping_emoji_tests material)
 imlui_set_warnings(imlui_textshaping_emoji_tests)
 imlui_set_hardening(imlui_textshaping_emoji_tests)

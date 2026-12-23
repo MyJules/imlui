@@ -9,10 +9,11 @@
 // is kept alone, the last such one. Everything is emptied when a glyph font goes (its code points with it). No pointer
 // to a layout leaves this module or is held across a call that may add one.
 //
-// An editor's queries (the caret's x, the offset at an x, the selection's stretches: text::Shaper's) are about one
-// line, drawn alone: they use the same cache, the line's layout made with its clusters (where each is drawn). A line
-// unwrapped is always made with them, so an edited line measured (its width) and then asked for its caret is shaped
-// once, and a line the editor measures and draws every frame too.
+// An editor's queries (the caret's x, the offset at an x, the selection's stretches: text::Shaper's), which rich text
+// asks of a part's piece of a line too, and the widths of a line's clusters (what rich text wraps a shaped part by) are
+// about one line, drawn alone: they use the same cache, the line's layout made with its clusters (where each is
+// drawn). A line unwrapped is always made with them, so an edited line measured (its width) and then asked for its
+// caret is shaped once, and a line the editor measures and draws every frame too.
 export module imlui.features.textshaping.shaper;
 
 import std;
@@ -372,6 +373,30 @@ bool shapedSelectionSpans(ImFont* font, float size, std::string_view s, std::siz
     return true;
 }
 
+bool shapedClusterWidths(ImFont* font, float size, std::string_view s, std::vector<text::ClusterWidth>& out) {
+    const ShapedLine* line = shapedLineWithClusters(font, s);
+    if (!line) return false;
+    // The caret pieces, left to right, by the cluster each is of (the rest of one HarfBuzz split is its start's), in
+    // logical order, the pieces of one cluster added up.
+    const std::size_t first = out.size();
+    for (const ShapedCluster& c : line->clusters) {
+        const std::size_t begin = c.start || c.begin >= s.size() ? c.begin : clusterStartIn(s, c.begin);
+        out.push_back({static_cast<std::uint32_t>(begin), (c.right - c.left) * size});
+    }
+    const auto added = out.begin() + static_cast<std::ptrdiff_t>(first);
+    std::ranges::stable_sort(added, out.end(), {}, &text::ClusterWidth::begin);
+    auto kept = added;
+    for (auto it = added; it != out.end(); ++it) {
+        if (kept != added && std::prev(kept)->begin == it->begin) {
+            std::prev(kept)->width += it->width;
+            continue;
+        }
+        *kept++ = *it;
+    }
+    out.erase(kept, out.end());
+    return true;
+}
+
 constexpr text::Shaper featureShaper{
     .takes = &shaperTakes,
     .size = &shapedSize,
@@ -381,6 +406,7 @@ constexpr text::Shaper featureShaper{
     .caretX = &shapedCaretX,
     .offsetAtX = &shapedOffsetAtX,
     .selectionSpans = &shapedSelectionSpans,
+    .clusterWidths = &shapedClusterWidths,
 };
 
 // The cache registry (imlui.diag.cache_registry): the layouts (bounded by shapedCacheLimit, and by shapedCacheBytes but
