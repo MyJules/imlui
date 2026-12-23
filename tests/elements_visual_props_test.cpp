@@ -463,7 +463,7 @@ TEST_F(VisualPropsTest, AScaledElementsClipRectScalesWithIt) {
 
 // A scale that lands a clip rect on a fraction of a pixel rounds it out to whole pixels: a renderer's scissor is whole
 // pixels, cut from the fraction, so the content lost up to a pixel at its right and bottom where the element's own
-// background still reached (imlui-steam: a line of the card's color past a hovered capsule's art, at scale 1.03).
+// background still reached (a line of a card's color past a hovered card's art, at scale 1.03).
 TEST_F(VisualPropsTest, AScaledClipRectIsRoundedOutToWholePixels) {
     run(R"(root = Column { Swatch { id = "a", w = 41, h = 23, clip = true, scale = 1.03, offsetX = 0.3 } })");
     frames();
@@ -579,7 +579,7 @@ TEST_F(VisualPropsTest, AMovedGridCellKeepsItsColumnsClipRect) {
 
 TEST_F(VisualPropsTest, AGridWithoutClipLetsAMovedCellReachPastItsColumn) {
     // Grid { clip = false }: no clip rect per column, so what a cell draws past its column shows (a hover's growth,
-    // imlui-steam's capsules scaled 1.03 were cut at their cells' edges); the window's clip rect still holds it.
+    // cards scaled 1.03 were cut at their cells' edges); the window's clip rect still holds it.
     run(R"(
         s = state { x = 0 }
         root = Column { Grid { columns = 2, clip = false,

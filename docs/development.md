@@ -248,7 +248,7 @@ conventions they share, and new built-ins follow them:
    (`NavigationScope`: the navigation containers tell `NavigationItem` which style to draw in).
 8. **Test it** with the harness (`tests/elements_<family>_test.cpp`) and **compare it in an app** built against your checkout
    (see [Trying changes in an app](#trying-changes-in-an-app)) with screenshots from before the change, at desktop and
-   phone size. The tag `full-gallery` of imlui-example has a page for every built-in element. Animated content (progress, canvas,
+   phone size. Animated content (progress, canvas,
    chart) and timer texts differ by nature.
 9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the skin resolves it with
    `layout::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
@@ -416,11 +416,10 @@ doesn't depend on `Engine`.
 ## Trying changes in an app
 
 The library has no runner of its own: the tests cover it headlessly, and the smoke test runs `imlui_smoke_host`.
-To see a change in a real UI, build an app against your working copy, usually imlui-example. Its `main.lua` is
-one window with a button; run another script with `imlui_example path/to/try.lua`, or check out its tag
-`full-gallery` for a page of every element:
+To see a change in a real UI, build an app against your working copy; it can also run another script
+(`my_app path/to/try.lua`, [Command line](getting-started.md#command-line)):
 
-- **Edit inside the app's submodule.** In `imlui-example/vendor/imlui`, check out a branch, work and commit there, and
+- **Edit inside the app's submodule.** In the app's `vendor/imlui`, check out a branch, work and commit there, and
   push to (or fetch from) this repository. The app's build picks up every change, and with `IMLUI_DEV_PATHS=ON` the
   library's `src/resources/` (`vendor/imlui/src/resources/`) hot-reloads like the app's own scripts.
 - **Point the submodule folder at this checkout.** In the app, `git submodule deinit -f vendor/imlui` (empties the
@@ -428,7 +427,7 @@ one window with a button; run another script with `imlui_example path/to/try.lua
   build. Edits here, including `src/resources/`, show up in the running app at once. Before committing in the
   app, put the submodule back: `rmdir vendor\imlui` (removes only the junction), then `git submodule update --init`.
 
-imlui is built inside the app's build tree (`imlui-example/build/<preset>/vendor/imlui`), so this repository's own
+imlui is built inside the app's build tree (`build/<preset>/vendor/imlui` in the app), so this repository's own
 `build/` isn't involved. Once the library change is committed, update the app: `git submodule update --remote
 vendor/imlui` (or check out the commit in `vendor/imlui`), build, run, and commit the new submodule commit in the
 app.
@@ -1461,18 +1460,13 @@ soak: cycle=12, t=431.2, frame=..., privateBytes=..., privateWS=..., elements=..
 ```
 
 (one line, every store of the cache registry included). Sampling at the same point of every round, after a
-collection, makes a counter that holds steady read the same each time. The modes: imlui-steam
-`IMLUI_STEAM_SELFTEST=soak` (grid and list, scrolling, many games selected so hero images decode and go, search,
-sorts, scans, resizes, zoom), imlui-studio `IMLUI_STUDIO_SELFTEST=soak` (board zoom and pinch, sketch strokes and
-Clear, tokens, sizes, designs, dark and light, menus, the About dialog, a splitter drag, another arrangement and Reset
-layout, resizes, zoom), imlui-motion `IMLUI_MOTION_SOAK=1` (every page in turn with the pointer swept over it and
-its content scrolled, dark mode, resizes, zoom); each app's README has the details. `IMLUI_SOAK_ROUNDS=n` in each
-quits after `n` rounds, to try the mode.
+collection, makes a counter that holds steady read the same each time. The app's README describes its mode; the
+example apps' modes take `IMLUI_SOAK_ROUNDS=n` to quit after `n` rounds, to try the mode.
 
 **The runner**, `tools/soak.ps1` (PowerShell 7, a desktop session; a locked screen is fine, injected input works):
 
 ```sh
-pwsh tools/soak.ps1 -Exe ../imlui-steam -Release -Env 'IMLUI_STEAM_SELFTEST=soak' -Minutes 60 -Renderer gpu
+pwsh tools/soak.ps1 -Exe ../my-app -Release -Env 'MYAPP_SELFTEST=soak' -Minutes 60 -Renderer gpu
 pwsh tools/soak.ps1 -Exe path/to/app.exe -Env 'MY_SOAK=1;OTHER=x' -Minutes 120 -Renderer opengl
 pwsh tools/soak.ps1 -Log build/soak/<run>/app.log     # analyse a run again (other tolerances, another warm-up)
 ```
@@ -1710,8 +1704,8 @@ How long a program takes to show its window, and what it holds then, phase by ph
 `IMLUI_STARTUP_TIMES=1` (any build; nothing is measured without it). `imlui.platform.startup` keeps a mark at the end
 of each phase (`startup::mark("fonts")`: the milliseconds since the process was created, from the OS's creation
 time on Windows, so the loader counts too, and the private bytes then), and the engine logs them once the first frame
-is on screen, then the memory once more 3 s after the window opened. Lines from a release build of the imlui-vs-QML
-comparison app (December 2026, an RTX 5070 Ti, the machine quiet, started from a shell):
+is on screen, then the memory once more 3 s after the window opened. Lines from a release build of a small
+app (December 2026, an RTX 5070 Ti, the machine quiet, started from a shell):
 
 ```text
 startup timeline (ms since the process started; the phase's own time; private bytes after it):

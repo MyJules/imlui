@@ -68,7 +68,7 @@ TEST_F(OwnedWindowsTest, ARepeaterRebuildingItsCardsKeepsTheWindowCountBounded) 
 }
 
 TEST_F(OwnedWindowsTest, AGridRegroupedByItsColumnCountKeepsTheWindowCountBounded) {
-    // The imlui steam app's grid: a ListView of rows of cards, the rows regrouped (new row tables, new keys) whenever
+    // A grid of cards: a ListView of rows of cards, the rows regrouped (new row tables, new keys) whenever
     // the column count follows the window's width. Each regrouping builds every card again.
     run(R"(
         s = state { cols = 3 }

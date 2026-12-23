@@ -27,13 +27,13 @@ Save the script while the app is running and it reloads immediately.
 |---|---|
 | [Concepts](concepts.md) | Start here: the mental model in eight short sections (element tables, bindings and what they cost, on-demand frames, dynamic children, culling, C++ element types, skins, errors) |
 | [How it behaves](behavior.md) | The rules behind most surprises: when bindings run, on-demand frames, who owns a value (plain, binding, `bind`), sizes that settle over a frame, culling, when elements start fresh, what a hot reload keeps |
-| [Getting started](getting-started.md) | Prerequisites, using imlui in your app (adding it with `add_subdirectory`, `FetchContent` or `find_package`; `src/CMakeLists.txt`, `main.cpp`, `src/resources/`), the imlui-example app, hot reload, dev and ship builds (`IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`), shipping, a first script, building imlui on its own |
+| [Getting started](getting-started.md) | Prerequisites, using imlui in your app (adding it with `add_subdirectory`, `FetchContent` or `find_package`; `src/CMakeLists.txt`, `main.cpp`, `src/resources/`), hot reload, dev and ship builds (`IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`), shipping, a first script, building imlui on its own |
 | [Lua API](lua-api.md) | The script environment: `state`, `savedState`, `watch`, `bind`, `component`, `Repeater`/`ListView`/`If`/`Loader`, `ui.resource`, `ui.storage`, theme functions, timers, snackbar, logging, `native` |
 | [Elements](elements.md) | Every built-in element: props, defaults, signals, two-way props, common props, the Canvas painter |
 | [Optional features](features.md) | What an app links only when it names it (`FEATURES`): notifications, charts, audio, file dialogs, Markdown, the calendar, the color picker, tables and docking, with what each gives, adds to a program and where it works |
 | [In a terminal](terminal.md) | The same app drawn in characters in the terminal it was started in: how to build one, the keys, colors, what shows and what doesn't, testing it |
 | [Theming](theming.md) | Material 3 scheme generation, color roles, the `theme{}` table, color specs, typography, icons, state layers |
-| [Registering C++ types](extending.md) | Extending imlui from C++, QML style: element types (`Element`, `TypeBuilder`, `Frame`), properties, signals, methods, singletons, `LuaConvert`, lifetime, threading, ticking elements, skins and adding a design, the built-ins as examples, a complete example (imlui-example, tag `full-gallery`) |
+| [Registering C++ types](extending.md) | Extending imlui from C++, QML style: element types (`Element`, `TypeBuilder`, `Frame`), properties, signals, methods, singletons, `LuaConvert`, lifetime, threading, ticking elements, skins and adding a design, the built-ins as examples |
 | [UI tests](ui-tests.md) | An app's scripted UI tests: `test`/`t:click`/`expect` in Lua, run headless by `imlui::testing` (`imlui_add_ui_tests`), one CTest per test, nothing added to the shipped app |
 
 ## Internals

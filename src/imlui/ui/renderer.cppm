@@ -393,7 +393,7 @@ bool keyboardFocus() {
 /// ImGui's tooltip delay follows the last item's ID, and a group's changes: EndGroup gives it the active item inside
 /// (pressed), the one active the frame before (just released), else one made from the group's position. Each change
 /// restarts the delay, so the tooltip blinked out for a frame when its button was pressed and when the button disabled
-/// itself (imlui-steam's Refresh). The element's own ID instead (inside its ID scope), and an item of its own being
+/// itself (a Refresh button, disabled while it works). The element's own ID instead (inside its ID scope), and an item of its own being
 /// active (pressed) doesn't count as another item blocking the hover.
 [[gnu::noinline]] void hoveredTooltip(const Node& n) {
     ImGuiContext& g = *ImGui::GetCurrentContext();

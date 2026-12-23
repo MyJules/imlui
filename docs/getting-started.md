@@ -2,8 +2,7 @@
 
 imlui is a library. An app adds it to its CMake build in one of three ways (a git submodule with `add_subdirectory`,
 `FetchContent`, or `find_package` on an installed copy), links `imlui::imlui`, and is then a few lines of C++ host
-(`main.cpp`) plus its Lua scripts, embedded from a resource manifest (`src/resources/resources.lua`). The
-[imlui-example](#the-example-app-imlui-example) repository is a minimal complete app.
+(`main.cpp`) plus its Lua scripts, embedded from a resource manifest (`src/resources/resources.lua`).
 
 ## Prerequisites
 
@@ -84,7 +83,7 @@ scanning (the default), the app's too, with that target's own compile options. T
 `imlui_set_warnings`) adds `-Wno-include-angled-in-module-purview`: `std` is compiled with them, and the MSVC STL's
 `std.ixx` includes its headers in the module purview.
 
-**a) Git submodule and `add_subdirectory`** (what imlui-example does). The app's repository pins the imlui commit,
+**a) Git submodule and `add_subdirectory`**. The app's repository pins the imlui commit,
 and changing `vendor/imlui` while working on the app is a normal edit-build loop.
 
 ```sh
@@ -181,7 +180,7 @@ the install either way.
 | cache variable `IMLUI_ICONS` (default empty) | The icon packs `imlui_add_app` links besides its skins' when a call gives no `ICONS`: empty (the skins' packs alone), `all`, or names (`material`). `imlui_add_ui_tests` links them too, unless given `ICONS`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
 | option `IMLUI_IMGUI_DEMO` (default: `IMLUI_DEV_PATHS`) | Compiles Dear ImGui's demo window, which the [`ImGuiDemo`](elements.md#imguidemo) element shows. On in dev builds; off in a build you ship (`clang-ship`, `clang-pak`, Android, web), which then defines `IMGUI_DISABLE_DEMO_WINDOWS` for ImGui and everything that includes it: `ImGuiDemo` is still registered but shows nothing. |
-| option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
+| option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two benchmark scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
@@ -327,32 +326,6 @@ build/clang-debug/bin/my_app
 The executable carries everything inside: the library's Lua and fonts, and the app's files. It runs on its own,
 copied anywhere.
 
-## The example app: imlui-example
-
-The `imlui-example` repository (a separate repository, usually checked out next to this one as `../imlui-example`)
-is the smallest complete app, laid out as above: one window with a button that counts its clicks.
-
-- `src/main.cpp`: `defaultConfig` with the embedded app (module `imlui.embedded.example`), then `run()`.
-- `src/CMakeLists.txt`: the `imlui_example` target and its embedded resources.
-- `src/resources/resources.lua`: the manifest, which lists each resource by name (`files = { "main.lua" }`) instead
-  of patterns.
-- `src/resources/main.lua`: the UI: an `ApplicationWindow` with a click count and a `Button` that adds one and shows
-  a snackbar.
-- `CMakePresets.json`: `clang-debug`, `clang-release`, `clang-ship`, `clang-asan`, like imlui's.
-- `vendor/imlui`: this repository as a submodule.
-
-```sh
-git clone --recursive <imlui-example URL>
-cd imlui-example
-cmake --preset clang-debug
-cmake --build build/clang-debug
-build/clang-debug/bin/imlui_example
-```
-
-Its README covers updating the submodule and pointing it at another imlui checkout. The repository's tag
-`full-gallery` keeps the earlier, larger app: every built-in element on its own page, a live theme editor, and C++
-types (see [Registering C++ types](extending.md#a-complete-example)).
-
 The window starts hidden. It appears once the script has loaded, with the title and size taken from the root
 `ApplicationWindow`.
 
@@ -361,7 +334,7 @@ The window starts hidden. It appears once the script has loaded, with the title 
 `my_app [script.lua]`: a script argument replaces the app's own `app:/` files. Its folder is mounted at `app:/`
 and it becomes the entry script. A relative path is taken relative to the current directory, and when no such file
 exists there, relative to the executable's folder. Any imlui app can so run another script, which is handy for
-trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that ends
+trying one out: `build/clang-debug/bin/my_app path/to/hello.lua`. The script is the first argument that ends
 in `.lua` (any case) and doesn't start with `-`: options are never taken for it (the host's own, or `-psn_...`, which
 macOS passes to an app started from the Finder), so name a script that starts with `-` as `./-name.lua`.
 
@@ -717,8 +690,7 @@ adb logcat --pid=$(adb shell pidof org.example.my_app)        # or: adb logcat -
 ```
 
 The APK is signed with the debug key `~/.android/debug.keystore` (created on first use, password `android`), as
-Android Studio's debug builds are: fine for sideloading, not for a store. The imlui-android repository (a separate
-repository, an app laid out like this) is the complete example.
+Android Studio's debug builds are: fine for sideloading, not for a store.
 
 **`imlui_add_app`** (`cmake/ImluiAndroid.cmake`):
 

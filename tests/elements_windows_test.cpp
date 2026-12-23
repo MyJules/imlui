@@ -669,7 +669,7 @@ TEST_F(WindowsTest, SiblingDialogsOpenOneAtATime) {
 }
 
 // ApplicationWindow { scrollable = false }: the wheel doesn't scroll the window either (it only hid the scrollbar, so
-// content taller than the window scrolled under the wheel: imlui-steam's header went up by its bottom padding). The
+// content taller than the window scrolled under the wheel: a header went up by its bottom padding). The
 // library's harness, without its full-display window, so the ApplicationWindow is the window the wheel is over.
 TEST(ApplicationWindowScroll, NotScrollableIgnoresTheWheel) {
     for (const bool scrollable : {false, true}) {

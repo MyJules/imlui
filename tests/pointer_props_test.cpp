@@ -618,7 +618,7 @@ TEST_F(PointerPropsTest, NoPropsNoChange) {
     check("rawget(p, 'pressed') == nil and rawget(btn, 'pressed') == nil");
 }
 
-// A button that disables itself when clicked (imlui-steam's Refresh, disabled while it scans) keeps its tooltip on every
+// A button that disables itself when clicked (a Refresh button, disabled while it works) keeps its tooltip on every
 // frame: pressed, released, disabled and enabled again. ImGui's tooltip delay follows the item's ID, which a group's
 // changes with what is active in it; the tooltip blinked out for a frame on the press and on the first disabled one.
 TEST_F(PointerPropsTest, ATooltipStaysWhileItsButtonIsPressedAndDisablesItself) {

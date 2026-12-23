@@ -17,7 +17,7 @@ job), and the [soak tests](development.md#soak-tests) of the example apps. Left:
   4 hours and more, before a release.
 - **A bigger churn generator.** It grows with the library: custom elements, list models, `Canvas` painting, storage.
 - **Other drivers.** With OpenGL a driver keeps a pool of framebuffer memory per window size (measured on NVIDIA:
-  imlui's smoke app 38 → 48 MB, imlui-steam 53 → 75 MB under fast resizing, flat after; SDL_GPU gives it back), and
+  imlui's smoke app 38 → 48 MB, an app with many images 53 → 75 MB under fast resizing, flat after; SDL_GPU gives it back), and
   private bytes creep by 2 to 5 MB an hour outside the heaps, which SDL_GPU's don't. *Decided*: `renderer = "auto"` is
   Direct3D 12 on Windows ([Architecture](architecture.md#renderers), with the start-up costs measured). Left: the
   same measurements on AMD and Intel drivers.

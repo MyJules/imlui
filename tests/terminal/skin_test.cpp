@@ -198,7 +198,7 @@ TEST(TerminalScrollView, TabGoesStraightToTheFieldsInIt) {
 }
 
 // A click on a row takes the focus from the field above it; the field's onFocusedChanged hides the field's row and
-// shows a title instead (imlui-git's search). The press still goes to the row that was under the pointer.
+// shows a title instead (a search field). The press still goes to the row that was under the pointer.
 TEST(TerminalTextField, AFocusHandlerMovesNothingUnderAPress) {
     const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / "imlui_terminal_focus_press";
     std::filesystem::create_directories(folder);
