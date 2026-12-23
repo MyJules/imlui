@@ -181,7 +181,7 @@ the install either way.
 | cache variable `IMLUI_ICONS` (default empty) | The icon packs `imlui_add_app` links besides its skins' when a call gives no `ICONS`: empty (the skins' packs alone), `all`, or names (`material`). `imlui_add_ui_tests` links them too, unless given `ICONS`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
 | option `IMLUI_IMGUI_DEMO` (default: `IMLUI_DEV_PATHS`) | Compiles Dear ImGui's demo window, which the [`ImGuiDemo`](elements.md#imguidemo) element shows. On in dev builds; off in a build you ship (`clang-ship`, `clang-pak`, Android, web), which then defines `IMGUI_DISABLE_DEMO_WINDOWS` for ImGui and everything that includes it: `ImGuiDemo` is still registered but shows nothing. |
-| option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
+| option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two benchmark scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
@@ -717,8 +717,7 @@ adb logcat --pid=$(adb shell pidof org.example.my_app)        # or: adb logcat -
 ```
 
 The APK is signed with the debug key `~/.android/debug.keystore` (created on first use, password `android`), as
-Android Studio's debug builds are: fine for sideloading, not for a store. The imlui-android repository (a separate
-repository, an app laid out like this) is the complete example.
+Android Studio's debug builds are: fine for sideloading, not for a store.
 
 **`imlui_add_app`** (`cmake/ImluiAndroid.cmake`):
 

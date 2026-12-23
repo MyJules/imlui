@@ -1461,18 +1461,13 @@ soak: cycle=12, t=431.2, frame=..., privateBytes=..., privateWS=..., elements=..
 ```
 
 (one line, every store of the cache registry included). Sampling at the same point of every round, after a
-collection, makes a counter that holds steady read the same each time. The modes: imlui-steam
-`IMLUI_STEAM_SELFTEST=soak` (grid and list, scrolling, many games selected so hero images decode and go, search,
-sorts, scans, resizes, zoom), imlui-studio `IMLUI_STUDIO_SELFTEST=soak` (board zoom and pinch, sketch strokes and
-Clear, tokens, sizes, designs, dark and light, menus, the About dialog, a splitter drag, another arrangement and Reset
-layout, resizes, zoom), imlui-motion `IMLUI_MOTION_SOAK=1` (every page in turn with the pointer swept over it and
-its content scrolled, dark mode, resizes, zoom); each app's README has the details. `IMLUI_SOAK_ROUNDS=n` in each
-quits after `n` rounds, to try the mode.
+collection, makes a counter that holds steady read the same each time. The app's README describes its mode; the
+example apps' modes take `IMLUI_SOAK_ROUNDS=n` to quit after `n` rounds, to try the mode.
 
 **The runner**, `tools/soak.ps1` (PowerShell 7, a desktop session; a locked screen is fine, injected input works):
 
 ```sh
-pwsh tools/soak.ps1 -Exe ../imlui-steam -Release -Env 'IMLUI_STEAM_SELFTEST=soak' -Minutes 60 -Renderer gpu
+pwsh tools/soak.ps1 -Exe ../my-app -Release -Env 'MYAPP_SELFTEST=soak' -Minutes 60 -Renderer gpu
 pwsh tools/soak.ps1 -Exe path/to/app.exe -Env 'MY_SOAK=1;OTHER=x' -Minutes 120 -Renderer opengl
 pwsh tools/soak.ps1 -Log build/soak/<run>/app.log     # analyse a run again (other tolerances, another warm-up)
 ```
@@ -1710,8 +1705,8 @@ How long a program takes to show its window, and what it holds then, phase by ph
 `IMLUI_STARTUP_TIMES=1` (any build; nothing is measured without it). `imlui.platform.startup` keeps a mark at the end
 of each phase (`startup::mark("fonts")`: the milliseconds since the process was created, from the OS's creation
 time on Windows, so the loader counts too, and the private bytes then), and the engine logs them once the first frame
-is on screen, then the memory once more 3 s after the window opened. Lines from a release build of the imlui-vs-QML
-comparison app (December 2026, an RTX 5070 Ti, the machine quiet, started from a shell):
+is on screen, then the memory once more 3 s after the window opened. Lines from a release build of a small
+app (December 2026, an RTX 5070 Ti, the machine quiet, started from a shell):
 
 ```text
 startup timeline (ms since the process started; the phase's own time; private bytes after it):

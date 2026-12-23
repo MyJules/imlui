@@ -124,7 +124,7 @@ isn't:
 - a name the script makes its own isn't one anywhere in that script: a `local`, a parameter, a `for` variable,
   `name = ...`, `function name()`, a table's key (`{ audio = true }`);
 - another table's field of the same name isn't one (`settings.audio`, `obj:notify()`); `ui.DatePicker` is;
-- a name the app makes its own in C++ (a singleton, an element type: imlui-audio's own `audio` object) isn't one.
+- a name the app makes its own in C++ (a singleton, an element type: an `audio` object of its own) isn't one.
   The build asks the program: it runs it as the Lua definitions step does (`--lua-defs`, no window), and the program
   writes the features' names it registered itself (`own_names.txt`). Nothing to declare. A program that can't say (it
   fails, or takes more than a minute before `Engine::run()`) is reported once, and its scripts go unchecked.

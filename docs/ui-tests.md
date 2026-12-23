@@ -600,7 +600,7 @@ timers), frame requests, a snackbar's time on screen, an element's exit. The tim
 headless `t:wait`: once each, in the order they came due, at that frame (an interval due many periods ago fires once
 and skips the missed ones, as for any late frame). ImGui's `DeltaTime` (`ui.deltaTime()`) of that frame stays the real
 time between frames, so animations that step by it don't leap; those timed on the app's clock end. So a test that
-waits 15 minutes for a refresh timer (imlui-weather's "every 15 minutes") takes a few seconds to watch instead of half
+waits 15 minutes for a refresh timer ("every 15 minutes") takes a few seconds to watch instead of half
 an hour. 2 seconds is longer than what a test waits for an animation, a debounce or a transition to settle (those
 stay real and look natural) and short enough that a skipped wait doesn't look like a hang. `--max-wait 0` skips every
 wait at once; a large value (`--max-wait 3600000`) sleeps every wait in full. The clock never goes back: it stays

@@ -630,12 +630,12 @@ OpenGL 3.3 elsewhere. SDL_GPU draws the same pixels (checked by comparing screen
 and Vulkan match OpenGL but for a handful of anti-aliased edge pixels, the same mean brightness, so no gamma
 difference). Why Direct3D 12 on Windows:
 
-- *CPU use while something animates.* With vsync on, imlui-bench's scenes take 4 to 15% of a core at 60 Hz on
+- *CPU use while something animates.* With vsync on, animated benchmark scenes take 4 to 15% of a core at 60 Hz on
   Direct3D 12, whose swapchain waits asleep, and about 100% on OpenGL with NVIDIA's driver. That driver swaps on a
   thread of its own, and the next frame's first GL call spins until the swap is done. The spinning is the driver's, so
   imlui doesn't work around it; an app that asks for `"opengl"` gets it.
 - *Memory.* Direct3D 12's stays flat, where an OpenGL driver keeps a pool of framebuffer memory for each window size a
-  resize goes through (imlui-steam 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour
+  resize goes through (an app with many images 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour
   outside the heaps (the [soak tests](development.md#soak-tests)).
 
 (For a few days in December 2026 the Windows default was OpenGL, for its faster start.) What Direct3D 12 costs,
@@ -643,18 +643,18 @@ measured on release builds 6 s after the start (December 2026, an NVIDIA RTX 507
 
 | App, renderer | Window open | Private bytes | Private working set |
 |---|---|---|---|
-| imlui-hello, OpenGL | 0.50 s | 62 MB | 36 MB |
-| imlui-hello, Direct3D 12 | 0.66 s | 108 MB | 51 MB |
-| imlui-hello, Vulkan | 0.66 s | 192 MB | 89 MB |
-| imlui-steam, OpenGL | 0.20 s | 107 MB | 52 MB |
-| imlui-steam, Direct3D 12 | 0.45 s | 124 MB | 55 MB |
-| imlui-steam, Vulkan | 0.51 s | 224 MB | 120 MB |
+| A small app, OpenGL | 0.50 s | 62 MB | 36 MB |
+| A small app, Direct3D 12 | 0.66 s | 108 MB | 51 MB |
+| A small app, Vulkan | 0.66 s | 192 MB | 89 MB |
+| An app with many images, OpenGL | 0.20 s | 107 MB | 52 MB |
+| An app with many images, Direct3D 12 | 0.45 s | 124 MB | 55 MB |
+| An app with many images, Vulkan | 0.51 s | 224 MB | 120 MB |
 
 Most of Direct3D 12's extra time to open in this table is gone since on Windows 11. SDL created a device only to look at
 its features, threw it away and created the real one, each taking as long. `GpuBackend::create` now sets
 `SDL_PROP_GPU_DEVICE_CREATE_D3D12_ALLOW_FEWER_RESOURCE_SLOTS_BOOLEAN` (at most 8 storage resources across the shader
 stages; ImGui's shaders have none), with which SDL skips the first one there. From the process's start to the first
-frame shown, imlui-bench's `idle` scene, medians of 12 runs: 427 → 288 ms, and 236 ms with OpenGL. Windows 10 still
+frame shown, an idle benchmark scene, medians of 12 runs: 427 → 288 ms, and 236 ms with OpenGL. Windows 10 still
 creates both.
 
 **The device is made on a thread of its own, once the renderer is known.** The device is most of the time to open (210 to
@@ -666,7 +666,7 @@ right after `SDL_Init` when it is fixed before the script (`IMLUI_RENDERER`, `En
 the icons and the script load; else once the script has loaded (its `renderer`, or the default), while the OS window is
 created (about 11 ms). Only Direct3D 12 is made this way: its
 creation touches nothing of SDL's video state, where Vulkan's loads its library into it (`SDL_Vulkan_LoadLibrary`),
-and an `SDL_GPU_DRIVER` hint (which could name Vulkan) turns it off. The imlui-vs-QML comparison app, release build,
+and an `SDL_GPU_DRIVER` hint (which could name Vulkan) turns it off. A small app, release build,
 15 runs of each interleaved, with the device started right after `SDL_Init`: first frame 312 → 296 ms, memory
 unchanged. The
 [startup timeline](development.md#startup-timeline) shows the device's own start and end.
@@ -675,7 +675,7 @@ What the same app holds 3 s after its start (same machine, medians of 5 to 15 ru
 private, 53 MB private working set; Direct3D 12 296 ms, 111 MB, 54 MB; Vulkan 490 ms, 193 MB, 91 MB. Before the
 window opens it holds 10 MB private (5.5 MB in its heaps): the rest is the graphics driver's.
 
-So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-steam) and 0.05 s more to open (0.2 s on
+So a higher start (about 15 MB of working set on a small app, 3 MB on one with many images) and 0.05 s more to open (0.2 s on
 Windows 10), for memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
 twice as much. An app that wants the smallest start asks for `renderer = "opengl"`. macOS is the next platform where
 SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
@@ -1929,8 +1929,8 @@ decodes are done, for tests and tools without a frame loop. The default is synch
   drawn images, never one drawn in the current or previous frame. 64 MiB is about 8 full-HD images or 13 heroes of
   1920 x 620 (a game library's details pane), enough for a page and what the user goes back to. It was 256 MiB, then
   128: the CPU copy is freed once the texture is uploaded, but the texture still costs the process memory, about
-  twice its pixels with Direct3D 12 and 1.3 times with OpenGL (measured on imlui-steam, an NVIDIA driver: 11 MB of
-  capsules took 25 MB and 14 MB). Released images give it back with Direct3D 12; OpenGL's driver keeps it.
+  twice its pixels with Direct3D 12 and 1.3 times with OpenGL (measured on an app with many images, an NVIDIA driver: 11 MB of
+  images took 25 MB and 14 MB). Released images give it back with Direct3D 12; OpenGL's driver keeps it.
 - Images not drawn for an idle time are released within the budget too (`ImageCache::setIdleSeconds`, default
   `defaultIdleSeconds` = 30 s, `0` for never; the `ApplicationWindow`'s `imageCacheIdleSeconds` prop). `collect()`
   does it after each frame; while the app renders no frames, the Engine's wait also ends at
@@ -3815,7 +3815,7 @@ with full `ICF`, 8.73 MB with no folding. The audio feature adds 440 KB to a pro
 doesn't ([Audio feature](#audio-feature-srcimluifeaturesaudio-target-imluifeature_audio)). The other eight
 features together add 971 KB (`imlui_smoke_host` with them 8.35 MB, relinked with none 7.35 MB).
 
-Where the work started (December 2026, imlui-hello's `clang-ship` build on Windows, Material only): 10.07 MB, of
+Where the work started (December 2026, a small app's `clang-ship` build on Windows, Material only): 10.07 MB, of
 which imlui's core 5.35 MB, SDL 1.69 MB, Dear ImGui 0.97 MB, the Material skin and icons 0.79 MB (mostly font and
 icon data), Lua 0.35 MB, spdlog with its fmt 0.32 MB. 1.85 MB was `TypeBuilder<T>::property<...>`: each of the 738
 element properties instantiated its own functions, about 2.5 KB each (Spacer, 62 lines of source, was 9.7 KB; the
@@ -3996,7 +3996,7 @@ What a web build has, and why:
   would add a call through JavaScript to every `invoke`). Emscripten links its legacy-proposal libc++ for them.
 - No threads, no `pthreads` runtime.
 - The file system stays: imlui's JavaScript and pre-JS use `FS` (the pref path, dropped and picked files), and so do
-  apps (the playground writes its script there). `-sFILESYSTEM=0` doesn't link.
+  apps (one may write a script there). `-sFILESYSTEM=0` doesn't link.
 - SDL as on Windows (`SDL_LEAN_AND_MEAN`, `SDL_DISABLE_STB`; no dynamic API there).
 
 Measured, not applied (the core; the numbers are what each saves; *Proposals* below):
