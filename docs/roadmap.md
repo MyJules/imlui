@@ -37,8 +37,6 @@ each small:
   panel indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the
   stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot
   per row (an `icon` prop), not menu-wide as v9's hasIcons does.
-- **Navigation**: a rail's label wraps at spaces only, so one long word wider than the rail's 68dp of room is cut
-  with an ellipsis.
 - **Motion**: the toast's stack room (CollapseDelayed's size phase).
 - **Text**: a text of more than 2000 bytes without wrapping keeps ImGui's line spacing.
 - Screenshots against Fluent UI React's storybook, side by side.

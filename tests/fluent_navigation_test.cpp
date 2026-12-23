@@ -160,6 +160,58 @@ TEST_F(FluentNavigationTest, WrapLinesBreaksAtSpacesAndCutsTheLastLine) {
     });
 }
 
+// LongWord::Break: a word too long for a line is broken where the line is full and goes on on the next one, whole while
+// the lines hold it; the last line is still cut with an ellipsis. A line it fits on alone is never broken.
+TEST_F(FluentNavigationTest, WrapLinesCanBreakALongWord) {
+    inFrame([] {
+        constexpr TextStyle style = TextStyle::LabelMedium;
+        constexpr auto brk = draw::LongWord::Break;
+        const float width = draw::measure(style, "Dates &").x + 1.0f;
+        EXPECT_EQ(draw::wrapLines(style, "Dates & colors", width, 2, brk),
+                  (std::vector<std::string>{"Dates &", "colors"}));
+        const std::string word = "Supercalifragilistic";
+        const auto lines = draw::wrapLines(style, word + " word", width, 8, brk);
+        ASSERT_GE(lines.size(), 3u);
+        std::string joined;
+        for (const std::string& line : lines) {
+            EXPECT_LE(draw::measure(style, line).x, width) << line;
+            EXPECT_FALSE(line.ends_with(draw::ellipsis(style))) << line;
+            joined += line;
+        }
+        std::erase(joined, ' '); // the rest of the word may share its line with "word"
+        EXPECT_EQ(joined, word + "word");
+        const auto cut = draw::wrapLines(style, word, width, 2, brk);
+        ASSERT_EQ(cut.size(), 2u);
+        EXPECT_FALSE(cut[0].ends_with(draw::ellipsis(style))) << cut[0];
+        EXPECT_TRUE(cut[1].ends_with(draw::ellipsis(style))) << cut[1]; // too long for two lines
+        EXPECT_EQ(draw::wrapLines(style, word, 0.5f, 2, brk).size(), 1u); // not a character fits: cut, nothing left
+    });
+}
+
+// A Fluent rail destination whose one-word label is wider than the rail's 68dp of room ("Notifications" in the
+// selected, Semibold caption is 71dp) draws the word whole on two lines, the destination a line taller, selected or
+// not; a word too long even for two lines is still cut.
+TEST_F(FluentNavigationTest, ARailDestinationBreaksAOneWordLabelOntoTwoLines) {
+    inFrame([] {
+        constexpr TextStyle strong = TextStyle::LabelMedium; // the lines are broken by the selected style
+        const float width = dp(80), room = width - 2.0f * dp(fluent::plateInsetX + 2.0f);
+        const std::string_view label = "Notifications";
+        ASSERT_GT(draw::measure(strong, label).x, room);
+        const auto lines = draw::wrapLines(strong, label, room, 2, draw::LongWord::Break);
+        ASSERT_EQ(lines.size(), 2u);
+        EXPECT_EQ(lines[0] + lines[1], label);
+        const float one = skin().navigationRailItemSize(width).y;
+        const float line = draw::measure(strong, "Ag").y;
+        EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, label).y, one + line);
+        EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "Benachrichtigungseinstellungen").y, one + line);
+    });
+    run(R"(root = NavigationRail { height = 400, spacing = 0,
+        NavigationItem { id = "on", icon = "home", "Notifications", selected = true },
+        NavigationItem { id = "off", icon = "home", "Notifications" } })");
+    frames(2);
+    expectNoErrors();
+}
+
 // Under both designs a rail destination's label too wide for it wraps to a second line, the destination a line taller,
 // and no taller for a label longer still (its second line is cut); a short label keeps the one-line height.
 TEST_F(FluentNavigationTest, ARailDestinationWrapsALongLabelUnderBothDesigns) {
@@ -360,3 +412,4 @@ TEST_F(FluentNavigationTest, ChromeGivesFluentContainerColors) {
     frames(2);
     expectNoErrors();
 }
+

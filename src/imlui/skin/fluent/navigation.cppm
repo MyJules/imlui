@@ -45,7 +45,8 @@ bool navigationBarItem(const Look& look, const char* id, std::string_view iconNa
 /// The NavigationBar `width` (pixels, resolved) wide: as high as its destinations (80dp).
 [[nodiscard]] ImVec2 navigationBarSize(const Look& look, float width);
 /// Draws a navigation rail destination (Skin::navigationRailItem's parameters); returns whether it was clicked. A label
-/// too wide for the destination wraps to a second line (the item a line taller), cut with an ellipsis past it.
+/// too wide for the destination wraps to a second line (the item a line taller), a word too long for a line broken
+/// across them, cut with an ellipsis past it.
 bool navigationRailItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                         bool selected, std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationRailItemSize(const Look& look, float width);
@@ -157,7 +158,9 @@ void drawNavIndicator(ImDrawList* dl, ImVec2 c, bool vertical, float t, bool dis
 /// wider (strong) one, so that a destination's lines and height stay when it is selected.
 constexpr float labelInset = plateInsetX + 2.0f;
 /// A destination's label in lines: the label itself when it fits on one (not copied, measured once), else
-/// draw::wrapLines()'s lines, wrapped or cut.
+/// draw::wrapLines()'s lines, wrapped or cut. A word too long for a line (one word in 68dp of an 80dp rail:
+/// "Notifications" selected) is broken onto the next line, so it shows whole while it fits in the lines; v9's NavItem
+/// sets no rule for it, and a cut word is the harder one to read.
 struct NavItemLabel {
     std::string_view whole;           ///< the label when it fits, else empty
     float wholeWidth = 0.0f;          ///< in selectedCaptionStyle
@@ -175,7 +178,7 @@ NavItemLabel labelLines(std::string_view label, float width, int maxLines) {
         out.wholeWidth = w;
         return out;
     }
-    out.wrapped = draw::wrapLines(selectedCaptionStyle, label, room, maxLines);
+    out.wrapped = draw::wrapLines(selectedCaptionStyle, label, room, maxLines, draw::LongWord::Break);
     return out;
 }
 

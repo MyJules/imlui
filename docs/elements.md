@@ -1714,7 +1714,8 @@ A navigation destination. It takes the look of the navigation container it's ren
   `labelMedium` label below;
 - **in a `NavigationRail`** (and a `NavigationSuite`'s rail layout): a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
   A label too long for the rail's width wraps to a **second line**, centred, at the spaces (a word longer than the
-  line is cut), and the destination grows by that line; past two lines the rest is cut with an ellipsis. Both designs
+  line is cut under Material; Fluent breaks it across the two lines, so "Notifications" shows whole), and the
+  destination grows by that line; past two lines the rest is cut with an ellipsis. Both designs
   do this: Material 3's rail allows two-line labels, and Fluent 2's vertical nav items stack a short caption under the
   icon the same way (Fluent breaks the lines by its bold selected label, so a label doesn't reflow when chosen). A bar
   destination keeps one line, cut with an ellipsis.
