@@ -1903,21 +1903,36 @@ into shared textures:
   measured with the cache (`ImageCache` alone, 15 images of their own first), dropping 90% of 300 icons at random
   left 3, 7 and 12 pages held for 48, 64 and 96 px where 1, 1 and 2 were needed (2, 6 and 10 MiB kept for nothing);
   of 1000 icons, 9, 17 and 34 MiB; keeping one icon a page, every page stayed. A window of 60 scrolling over a long
-  list wasted a page or two (freed slots are reused). So `compactAtlas()`, after `evict()` in `collect()`: once an
-  image left a page that still holds others (and there are two pages at least), two frames later (when the slots
-  freed in that frame can be used) it takes the page with the fewest images and tries them on a copy of the other
-  pages' room, in the order `placeInAtlas()` takes pages. When they all fit, it moves them,
-  `atlasMovesPerFrame` (8) a frame, and the page is released with its last one; then it looks again a frame later.
-  When they don't fit nothing moves, and nothing runs again until another image leaves a page. A page keeps no CPU
-  copy, and copying between textures isn't in ImGui's texture protocol (a GPU copy would be code in every
-  renderer), so a moved image is decoded again from its file on the main thread (small images: well under a
-  millisecond each), written into its new slot like a new image (an update rect of the new page) and its old slot
-  freed with the two-frame rule. Elements look their image up every frame (`texture()`, `uvMin()`, `uvMax()`), so the
-  next frame draws from the new place, and the frames before drew from the old one, which stays until they are
-  drawn. An image whose file changed (another size, another time, gone) isn't moved, and its page is no longer
-  looked at (`stuck`) until it goes. After the moves, the cases above held the pages needed (one page of 96 px
-  icons left over in the scrolling case, whose images didn't fit the others' room). `atlasMoveCount()` counts the
-  moves; they aren't decodes in `decodeCount()`.
+  list wasted a page or two (freed slots are reused). So `compactAtlas()`, after `evict()` in `collect()`.
+  - **When.** Once an image left a page that still holds others (and there are two pages at least), and only after
+    the atlas has been quiet for `atlasQuietSeconds` (1 s of the app clock: no image went into a page or left one)
+    and two frames have passed since the last change (so the slots freed can be used). Images leave pages mostly
+    while a list scrolls or a filter is typed in, when a frame must not hitch, and those images may come back moments
+    later; there is little to win then (a page or two, above). Frames are on demand, so the wait is one frame request
+    timed for the period's end (`requestFrameAfter`), made again only once that frame came (`sweepIdle()` and
+    `trim()` make it too): an app that renders no frames compacts a second after its images went.
+  - **What.** It takes the page with the fewest images and tries them on a copy of the other pages' room, in the
+    order `placeInAtlas()` takes pages. When they all fit, it moves them, `atlasMovesPerFrame` (8) a frame, and the
+    page is released with its last one; then it looks again in the next frame, while the atlas stays quiet. When they
+    don't fit nothing moves, and nothing runs again until another image leaves a page. An image that goes into a page
+    or leaves one during a compaction stops it after the move in hand until the next quiet period (the next look
+    starts from the pages as they are then).
+  - **Pixels.** A page keeps no CPU copy, and copying between textures isn't in ImGui's texture protocol (a GPU copy
+    would be code in every renderer), so a moved image is decoded again from its file. With `setAsync(true)` (the
+    engine's) on the background pool, as a new image is: the `collect()` that finds the page starts the decodes,
+    their results come back as a new image's do (a frame requested for them), and a later quiet `collect()` moves
+    them; a result whose image went meanwhile is dropped with it. Measured in a release build (icon-like PNGs with
+    alpha of 48 to 96 px, a 96 px JPEG, from a directory mount): a move costs the main thread 15 to 20 us (writing the
+    slot, a frame's 8 about 0.15 ms, at worst 0.3 ms), the collect() that starts the decodes 20 to 35 us. Decoded on
+    the main thread (without async: tests, tools) a move is 150 to 300 us (at worst 0.7 ms), most of it the file's read and
+    time (about 100 us, up to 0.5 ms; the decode is 17 to 56 us), 8 of them 1.2 to 2.5 ms (at worst 6 ms), which is why the engine's are decoded on the pool.
+  - The moved image is written into its new slot like a new image (an update rect of the new page) and its old slot
+    freed with the two-frame rule. Elements look their image up every frame (`texture()`, `uvMin()`, `uvMax()`), so
+    the next frame draws from the new place, and the frames before drew from the old one, which stays until they are
+    drawn. An image whose file changed (another size, another time, gone) isn't moved, and its page is no longer
+    looked at (`stuck`) until it goes. After the moves, the cases above held the pages needed (one page of 96 px
+    icons left over in the scrolling case, whose images didn't fit the others' room). `atlasMoveCount()` counts the
+    moves; they aren't decodes in `decodeCount()`.
 - **Budget.** `bytes()` and the budget count an image's pixels whether it is in a page or not; a page's empty space
   isn't counted. `textureCount()` counts pages as textures; `atlasPageCount()` and `atlasImageCount()` say how many
   pages and images there are.
@@ -1931,7 +1946,9 @@ into shared textures:
   scaled up and down; without the gutter, neighbours bleed in), 330 icons of 48 and 64 px taking 20 textures (15 of
   their own, 5 pages) instead of 330, and compaction: 7 pages left with an image each end as one, two pages that
   don't fit in one move nothing, an image whose file changed isn't moved, and a moved image's rasterized frame is the
-  same as before its move.
+  same as before its move; nothing moves while images keep coming and going (a scroll), and it compacts a quiet
+  period after; one frame is asked for at the period's end; an image that arrives mid-compaction pauses it; moves
+  decoded on the background pool, and an image that goes while its move decodes.
 - A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
   such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
   then kept.
