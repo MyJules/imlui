@@ -37,6 +37,8 @@ each small:
   panel indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the
   stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot
   per row (an `icon` prop), not menu-wide as v9's hasIcons does.
+- **Navigation**: a rail's label wraps at spaces only, so one long word wider than the rail's 68dp of room is cut
+  with an ellipsis.
 - **Motion**: the toast's stack room (CollapseDelayed's size phase).
 - **Text**: a text of more than 2000 bytes without wrapping keeps ImGui's line spacing.
 - Screenshots against Fluent UI React's storybook, side by side.
@@ -69,6 +71,8 @@ and the web ([Size budget](development.md#size-budget)). Left:
   decide), lld for `clang-linux-ship` (-179 KB, once the LLVM archive's `ld.lld` runs where `libxml2.so.2` is gone),
   Closure for the web's glue (needs `imlui.lib.js` to say `window.matchMedia`), and not linking the SDL_GPU renderer
   on the web (20 KB of SDL, more of imlui's).
+- **Android x86_64's size budget entry** is from before the text editor (`tests/size/budget.cmake`; the arm64, web,
+  Linux and Windows core entries were measured after it): measure it again.
 - **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
   `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 
@@ -165,7 +169,8 @@ Follow-ups not scheduled yet:
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
-  focused one's counts).
+  focused one's counts). A selectable `Text`'s own menu shows "Ctrl+C" and "Ctrl+A" as written, not through
+  `keyLabel` as a `MenuItem`'s keys are (`src/imlui/ui/elements/text.cppm`).
 - [The terminal](terminal.md#what-doesnt-show): images. An `Image` shows its `alt` text there; whether to draw it in
   half blocks is undecided.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
@@ -187,7 +192,8 @@ Follow-ups not scheduled yet:
   (clang with libc++, the leak suite and LeakSanitizer included). Left, on Linux: the window tests made blocking once
   they have passed on the runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device
   under Xvfb), the runner's size budget entry ([above](#smaller-binaries-and-optional-features)), and libstdc++'s
-  `std` module.
+  `std` module. `ui_tests.watch_failing` counts on frames being paced (its 200-frame cap): CI leaves it out under
+  llvmpipe, and it was seen to fail on Windows while the session was locked.
 - **Permissions on Linux.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
   ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: Linux (the
   XDG desktop portals for the camera and location in a Flatpak or Snap sandbox).
@@ -208,6 +214,13 @@ Follow-ups not scheduled yet:
   (UI Automation on Windows first, AT-SPI on Linux), and turns its actions (focus, click, set value, scroll into view)
   into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
   content, and ImGui widgets that own their own text (`TextField`, tables).
+- **A feature's neutral look under a design with an opaque hover fill.** Pressed is the hover fill at a stronger
+  alpha (`pressedFill()`), so an opaque `hoverFill` (Fluent's) presses to the same color: a pressed color token would
+  tell them apart. Fluent's own looks don't show it; a skin of an app's with Fluent's tokens and no look of its own
+  would. The terminal design takes `hoverFill` at a fixed 0.08 and not from `hoverOpacity`, which
+  [Theming](theming.md#tokens) doesn't say.
+- **The image atlas doesn't compact**: a page is released when its last image goes, so one small image keeps a page
+  of 512 x 512.
 - **Build and frame costs.** What was tried and measured on an element's build, the per-child checks, the standard
   globals in bindings and steady frames, and why the rest stays as it is: [Tried and
   measured](development.md#tried-and-measured). Open: `ui.__load`'s collector pause checks the heap only when an
@@ -219,7 +232,8 @@ Follow-ups not scheduled yet:
   window docked by a drag shows ImGui's own tab for its first frame; ImGui's dock tab bar is the frame height (32dp
   under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
   rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
-  still undocks).
+  still undocks). In a terminal, a line between two areas of a floating group doesn't join the group's border (by the
+  code, `Lines::join()` in the docking feature's terminal look; not looked at in a run).
 - **SDL_GPU and the other platforms** ([Renderers](architecture.md#renderers)): run SDL_GPU on Linux (Vulkan; Wayland
   and X11); it's been run on Windows and Android only. [Android](getting-started.md#android) builds, packages and runs on the
   emulator; left: real devices. SDL's surface counts the system gestures' insets in the safe area and `ImluiActivity`
