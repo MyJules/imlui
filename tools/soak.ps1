@@ -6,7 +6,7 @@
     Soak test of an imlui app: runs it in its soak mode for a while, then checks that no memory counter keeps growing.
 
 .DESCRIPTION
-    Starts the app with its soak environment (for example IMLUI_STEAM_SELFTEST=soak), captures its log, and parses
+    Starts the app with its soak environment (for example MYAPP_SELFTEST=soak), captures its log, and parses
     the lines its soak loop logs once per round:
 
         soak: cycle=12, t=431.2, privateBytes=..., privateWS=..., elements=..., luaHeap=..., cache.image.cache=...
@@ -38,13 +38,13 @@
     sample.
 
 .EXAMPLE
-    pwsh tools/soak.ps1 -Exe ../imlui-steam -Release -Env @{ IMLUI_STEAM_SELFTEST = 'soak' } -Minutes 60 -Renderer gpu
+    pwsh tools/soak.ps1 -Exe ../my-app -Release -Env @{ MYAPP_SELFTEST = 'soak' } -Minutes 60 -Renderer gpu
 
 .EXAMPLE
-    pwsh tools/soak.ps1 -Exe ../imlui-studio/build/clang-release/bin/imlui_studio.exe -Env @{ IMLUI_STUDIO_SELFTEST = 'soak' } -Minutes 5
+    pwsh tools/soak.ps1 -Exe ../my-app/build/clang-release/bin/my_app.exe -Env @{ MYAPP_SELFTEST = 'soak' } -Minutes 5
 
 .EXAMPLE
-    pwsh tools/soak.ps1 -Log build/soak/imlui_steam-gpu-20261201-0400/app.log    # analyse a run again
+    pwsh tools/soak.ps1 -Log build/soak/my_app-gpu-20261201-0400/app.log    # analyse a run again
 #>
 [CmdletBinding()]
 param(
