@@ -71,8 +71,6 @@ and the web ([Size budget](development.md#size-budget)). Left:
   decide), lld for `clang-linux-ship` (-179 KB, once the LLVM archive's `ld.lld` runs where `libxml2.so.2` is gone),
   Closure for the web's glue (needs `imlui.lib.js` to say `window.matchMedia`), and not linking the SDL_GPU renderer
   on the web (20 KB of SDL, more of imlui's).
-- **Android x86_64's size budget entry** is from before the text editor (`tests/size/budget.cmake`; the arm64, web,
-  Linux and Windows core entries were measured after it): measure it again.
 - **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
   `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 

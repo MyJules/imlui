@@ -6,8 +6,8 @@
 
 # Windows, clang-ship, with Visual Studio 2026's standard library (December 2026).
 imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
-                  CORE 6894080 ALL 9448448
-                  FEATURES notifications 178688 charts 59904 audio 475648 filedialogs 104448 markdown 12800 calendar 290816 colorpicker 44032 table 99840 docking 207360 keyhints 80384 twemoji 652288 textshaping 437760)
+                  CORE 6922752 ALL 9560064
+                  FEATURES notifications 178688 charts 66560 audio 474624 filedialogs 107520 markdown 12800 calendar 302080 colorpicker 49664 table 102400 docking 218112 keyhints 87552 twemoji 652288 textshaping 456704)
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
@@ -16,8 +16,8 @@ imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
 
 # Android x86_64 (the emulator), android-x86_64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
-                  CORE 6623870 ALL 9073280
-                  FEATURES notifications 81920 charts 53248 audio 512001 filedialogs 81921 markdown 12291 calendar 217091 colorpicker 98307 table 86019 docking 167936 keyhints 65539 twemoji 651267 textshaping 442371)
+                  CORE 6730366 ALL 9151104
+                  FEATURES notifications 81920 charts 61440 audio 512001 filedialogs 86017 markdown 12291 calendar 225283 colorpicker 45059 table 90115 docking 172032 keyhints 69635 twemoji 651267 textshaping 458755)
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
