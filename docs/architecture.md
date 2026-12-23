@@ -3114,7 +3114,7 @@ library's own rules in `src/CMakeLists.txt`):
 C++20 modules aren't installed as BMIs: a BMI belongs to one compiler version and one set of flags. The interface
 units are installed, and the exported targets carry what compiling them needs (`IMPORTED_CXX_MODULES_*`: the compile
 features, `$<$<CONFIG:Debug>:-ftrapv>`, and the link libraries whose usage requirements give the include folders and
-definitions, e.g. `IMGUI_USER_CONFIG="imlui_imconfig.h"`, `SPDLOG_COMPILED_LIB`, the `STBI_*` options). The app's
+definitions, e.g. `IMGUI_USER_CONFIG="imlui_imconfig.h"`, the `STBI_*` options). The app's
 CMake (4.5+, Ninja) compiles the BMIs in the app's build. Hence:
 
 - The vendored libraries are exported, not just linked: the wrappers' global module fragments include their headers,
