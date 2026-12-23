@@ -33,7 +33,7 @@ theme {
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `design` | string | `"material"` | The design: a skin that draws and measures the controls (`"material"`, `"fluent"`, or a skin the app registered in C++), or a design registered from Lua on one ([Designs from Lua](#designs-from-lua)). The theme starts from the design's values; its own win. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material'; ...)`) and keeps `"material"`. See [Designs](#designs). |
-| `tokens` | `{ token = value }` | the design's | Overrides of the design's tokens: the shared metrics every skin draws with (control height, radii, strokes, focus and underline styles, padding, density), the selection and hover fills of the features' neutral looks, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities and ripple; `tokensOf(design)` lists them). An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
+| `tokens` | `{ token = value }` | the design's | Overrides of the design's tokens: the shared metrics every skin draws with (control height, radii, strokes, focus and underline styles, padding, density), the selection, hover and pressed fills of the features' neutral looks, and the design's skin's own (Fluent's alias colors, Material's state-layer opacities and ripple; `tokensOf(design)` lists them). An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
 | `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | the design's `dark` (its default mode), else `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
@@ -432,7 +432,7 @@ width, and the focus ring inside a tab that has the keyboard focus. A closable w
 windows is a group of panes on the app's background with a floating window's 1dp `outlineVariant` outline, square
 once it is an OS window of its own. **Fluent** is in the table above (`DockSpace`). **The terminal** skin's is in
 [In a terminal](terminal.md#docking): its gap is two columns or one row with a line in it (`DockLook::gaps()`, given every
-gap of a dock tree at once so that the lines can meet), its areas are whole cells (`DockChrome::cell`).
+gap of a dock tree at once, and a floating group's frame, so that the lines meet each other and the frame's border), its areas are whole cells (`DockChrome::cell`).
 
 ImGui's own tabs elsewhere (an ImGui `TabBar`, a window's tab in the docking preview) are flat under Material too:
 `Tab` transparent, `TabHovered` an `onSurface` 8 % layer, `TabSelected` the window color under that layer,
@@ -472,14 +472,15 @@ The shared tokens:
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy. |
 | `selectedFill` | color | | `subtleBackgroundSelected` | `secondaryContainer` | A selected row's or item's background in the optional features' neutral looks (a Table's selected row). |
 | `selectedContent` | color | | `neutralForeground1` | `onSecondaryContainer` | Text and icons on `selectedFill`. |
-| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface` at `hoverOpacity` (0.08) | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day); pressed, a stronger alpha: under Material (and the designs built on it) times `pressedOpacity / hoverOpacity`, so a pressed row is as strong as a pressed control; under other designs 1.5 times. Under Material, `tokens { hoverOpacity = ... }` moves it with the controls' state layer; a `hoverFill` of the theme's wins. |
+| `hoverFill` | color | | `subtleBackgroundHover` | `onSurface` at `hoverOpacity` (0.08) | The layer over a hovered row or item in the neutral looks (a sorting header, a dock tab, a calendar day, a key hint). Under Material (and the designs built on it), `tokens { hoverOpacity = ... }` moves it with the controls' state layer; a `hoverFill` of the theme's wins. |
+| `pressedFill` | color | | `subtleBackgroundPressed` | `onSurface` at `pressedOpacity` (0.10) | The layer over a pressed row or item in the neutral looks. Under Material (and the designs built on it) it moves with `pressedOpacity`, as strong as a pressed control's state layer (`pressedOpacity / hoverOpacity` times the hover layer's alpha as drawn). A design that sets none, and a `hoverFill` set without a `pressedFill` in the same `tokens`, press at `hoverFill` with 1.5 times its alpha; a hover fill too opaque for that (alpha above 2/3, Fluent's) presses opaque with `onSurface` at 8% over it, so a pressed row is never the hovered color. |
 
-The three colors are what the optional features' **neutral looks** draw a selection and a hover with: the look a
+The four colors are what the optional features' **neutral looks** draw a selection, a hover and a press with: the look a
 feature's control has under a skin with no look of its own for it ([Features](features.md#features-and-skins)). Any
 color spec sets them (`"#RRGGBB[AA]"`, a role, `"role/alpha"`). A design that sets none (a skin written from scratch,
-a design registered from Lua) takes the scheme's: `secondaryContainer`, `onSecondaryContainer` and `onSurface` at 8%,
-so its tables and dock tabs follow its colors with no code. Material's and Fluent's own looks draw with their own
-colors (the same ones), so under them the three change only what a neutral look draws.
+a design registered from Lua) takes the scheme's: `secondaryContainer`, `onSecondaryContainer`, `onSurface` at 8% and
+at 1.5 times that pressed, so its tables and dock tabs follow its colors with no code. Material's and Fluent's own looks draw
+with their own colors (the same ones), so under them the four change only what a neutral look draws.
 
 The Fluent column is Fluent 2's **medium** size (Fluent UI React v9): `controlHeight` 32, the small size's 24 as
 `compactHeight`, `borderRadiusMedium` (4) and `borderRadiusXLarge` (8), `strokeWidthThin` (1) and a

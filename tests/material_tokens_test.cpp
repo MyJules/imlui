@@ -111,7 +111,10 @@ protected:
 // Without overrides the Material skin's tokens are Material 3's metrics; its overlay radius is the shape scale's
 // extraLarge (a dialog's corners), which a theme's `shape` sets as before.
 TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
-    EXPECT_EQ(skin().tokens(), schemeTokenColors(material::tokens(), theme().scheme)); // its scheme's fills
+    // Its scheme's fills; pressed at its pressedOpacity (TheHoverAndPressedFillsFollowTheStateLayerOpacities).
+    SkinTokens drawn = skin().tokens(), expected = schemeTokenColors(material::tokens(), theme().scheme);
+    drawn.pressedFill = expected.pressedFill = schemeTokenColor;
+    EXPECT_EQ(drawn, expected);
     const SkinTokens& t = skin().tokens();
     EXPECT_FLOAT_EQ(t.controlHeight, 40.0f);
     EXPECT_FLOAT_EQ(t.compactHeight, 32.0f);
@@ -130,26 +133,35 @@ TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The neutral looks' hover layer is Material's state layer: onSurface at hoverOpacity, pressed at pressedOpacity, so
-// `hoverOpacity` restyles a dock tab or a table header as it does Material's controls. A set hoverFill still wins.
-TEST_F(MaterialTokensTest, TheHoverFillFollowsTheStateLayerOpacities) {
+// The neutral looks' hover and pressed layers are Material's state layer: onSurface at hoverOpacity and pressedOpacity,
+// so `hoverOpacity` restyles a dock tab or a table header as it does Material's controls. A set hoverFill still wins,
+// and without a pressedFill of the theme's presses at 1.5 times its alpha; a set pressedFill wins too.
+TEST_F(MaterialTokensTest, TheHoverAndPressedFillsFollowTheStateLayerOpacities) {
     const auto alpha = [](Color c) { return static_cast<int>(c.a * 255.0f + 0.5f); };
+    const Color onSurface = theme().scheme.onSurface;
     SkinTokens k = designTokens(theme());
-    EXPECT_EQ(k.hoverFill, theme().scheme.onSurface.withAlpha(0.08f));
-    EXPECT_EQ(alpha(pressedFill(k.hoverFill, k.pressedAlphaScale)), 25); // 10%, Material's pressedOpacity
+    EXPECT_EQ(k.hoverFill, onSurface.withAlpha(0.08f));
+    EXPECT_EQ(k.pressedFill.withAlpha(1.0f), onSurface);
+    EXPECT_EQ(alpha(k.pressedFill), 25); // 1.25 x the hover's 20/255, as drawn: Material's 10%, as it always pressed
 
     applyTheme(R"(theme { tokens = { hoverOpacity = 0.12, pressedOpacity = 0.24 } })");
     EXPECT_TRUE(luaui::errors().empty());
     k = designTokens(theme());
-    EXPECT_EQ(k.hoverFill, theme().scheme.onSurface.withAlpha(0.12f));
+    EXPECT_EQ(k.hoverFill, onSurface.withAlpha(0.12f));
     EXPECT_EQ(skin().tokens().hoverFill, k.hoverFill);
-    EXPECT_EQ(alpha(pressedFill(k.hoverFill, k.pressedAlphaScale)), 62); // twice the hover's 31/255, as drawn
+    EXPECT_EQ(skin().tokens().pressedFill, k.pressedFill);
+    EXPECT_EQ(alpha(k.pressedFill), 62); // twice the hover's 31/255, as drawn
 
     applyTheme(R"(theme { tokens = { hoverOpacity = 0.12, hoverFill = "#12345640" } })");
     EXPECT_TRUE(luaui::errors().empty());
     k = designTokens(theme());
     EXPECT_EQ(k.hoverFill, *parseHex("#12345640"));
-    EXPECT_EQ(alpha(pressedFill(k.hoverFill, k.pressedAlphaScale)), 53); // 0x40 x (0.10 / 0.12)
+    EXPECT_EQ(k.pressedFill.withAlpha(1.0f), parseHex("#123456").value());
+    EXPECT_EQ(alpha(k.pressedFill), 96); // 1.5 x 0x40: the theme's hover, not Material's opacities
+
+    applyTheme(R"(theme { tokens = { hoverFill = "#12345640", pressedFill = "#654321" } })");
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(designTokens(theme()).pressedFill, *parseHex("#654321"));
 }
 
 // The defaults give the sizes Material always had.

@@ -1170,15 +1170,17 @@ Design design() {
     d.both.tokens = {{.name = "ripple", .value = false}};
     d.shape = Theme::Shape{.extraSmall = 0, .small = 0, .medium = 0, .large = 0, .extraLarge = 0};
     d.spacing = 16.0f;
+    // Material's under the theme (its fills, the hover and pressed ones at the theme's hoverOpacity and pressedOpacity),
+    // in cells.
     d.tokens = [](const Theme& t) {
-        SkinTokens k = material::tokens();
+        SkinTokens k = material::tokensUnder(t);
         k.controlHeight = k.compactHeight = k.iconSize = tui::cellH;
         k.paddingX = k.gap = tui::cellW;
         k.controlRadius = k.overlayRadius = 0.0f;
         k.strokeWidth = k.focusStrokeWidth = k.focusOffset = 0.0f;
         k.inputUnderline = false;
         k.inputUnderlineWidth = 0.0f;
-        return schemeTokenColors(k, t.scheme);
+        return k;
     };
     for (TextStyleInfo& s : d.typeScale) {
         const bool heading =

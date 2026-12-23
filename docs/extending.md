@@ -2329,8 +2329,8 @@ Two virtuals tell the kit what your skin does on purpose, so it holds you to the
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
-`iconSize`, `density`, and the selection and hover fills the features' neutral looks draw with (`selectedFill`,
-`selectedContent`, `hoverFill`; [Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
+`iconSize`, `density`, and the selection, hover and pressed fills the features' neutral looks draw with (`selectedFill`,
+`selectedContent`, `hoverFill`, `pressedFill`; [Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
 `MaterialSkin` keeps, returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin
 registered without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's
 `tokens` overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its forwards makes
@@ -3041,16 +3041,15 @@ with `lookOf<L>(feature, neutral)`. Looks are made on first use and live for the
 feature's token struct as a skin's are; each look gives its defaults (`tokenDefaults(theme)`) and reads the resolved
 values with `resolveFeatureTokens(specs, defaults, theme)`. See [A feature's tokens](theming.md#a-features-tokens).
 A neutral look takes no tokens of its own: it reads the shared ones (`designTokens(theme())` or `skin().tokens()`),
-including the selection and hover fills (`selectedFill`, `selectedContent`, `hoverFill`, with
-`pressedFill(hoverFill, pressedAlphaScale)` for a pressed item), which are the scheme's unless the design sets them, so a skin written from scratch gets them from
-its colors.
+including the selection, hover and pressed fills (`selectedFill`, `selectedContent`, `hoverFill`, `pressedFill`),
+which are the scheme's unless the design sets them, so a skin written from scratch gets them from its colors.
 
 **A button's face without its item.** A neutral look whose cells must look like the skin's buttons but aren't each an
 item (the calendar's days: one Tab stop, moved through with the arrow keys) draws them with
 `Skin::buttonFace(drawList, a, b, {variant, hovered, pressed, focused, disabled, radius})`, which paints a button of
 that variant in that state, hover and press layer and focus ring included, and returns its content color; the caller
 keeps the item (`InvisibleButton`, a grid's keys). The default draws it from the scheme and the shared tokens (Filled
-in `primary`, Tonal in `selectedFill`, Outlined in a `primary` stroke, Text bare, hover `hoverFill`, the skin's
+in `primary`, Tonal in `selectedFill`, Outlined in a `primary` stroke, Text bare, hover `hoverFill`, pressed `pressedFill`, the skin's
 `focusRing()`): a skin whose buttons look otherwise overrides it, and every neutral look follows. A neutral look takes
 icons only by name from the skin's list (`iconNames()`), never a pack's: the calendar's fields use the first of a few
 well-known names the pack has (`calendar_today`, `event`, `calendar_ltr`, ...; `schedule`, `clock`, ...; else a

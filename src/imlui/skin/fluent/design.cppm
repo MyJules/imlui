@@ -40,8 +40,8 @@ inline constexpr std::string_view mediumArrows = "imlui:/fonts/Inter-Arrows-Sela
 /// tokens() with `t.tokens` applied: what FluentSkin draws with under the design "fluent" itself (it draws with
 /// designTokens(t), so a design built on Fluent's draws with that design's tokens).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
-/// tokens() with the selection and hover fills of `t`'s colors (colorsFor(t): subtleBackgroundSelected,
-/// neutralForeground1, subtleBackgroundHover): the design's Design::tokens.
+/// tokens() with the selection, hover and pressed fills of `t`'s colors (colorsFor(t): subtleBackgroundSelected,
+/// neutralForeground1, subtleBackgroundHover, subtleBackgroundPressed): the design's Design::tokens.
 [[nodiscard]] SkinTokens tokensUnder(const Theme& t);
 /// The colors FluentSkin draws with under `t`: Fluent 2's alias colors over the brand ramp of keyColor(t)
 /// (colorsFor(keyColor(t), t.dark); in high contrast its contrast colors'), with the design's and the theme's color tokens over them (resolveSkinTokens(t):
@@ -308,6 +308,7 @@ SkinTokens tokensUnder(const Theme& t) {
     k.selectedFill = c.subtleBackgroundSelected;
     k.selectedContent = c.neutralForeground1;
     k.hoverFill = c.subtleBackgroundHover;
+    k.pressedFill = c.subtleBackgroundPressed;
     return k;
 }
 SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokensUnder(t), t.tokens, t.scheme, takesColorTokens(t)); }

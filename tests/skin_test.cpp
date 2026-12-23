@@ -442,8 +442,16 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     t.shape.extraLarge = 20.0f;
     SkinTokens expected = schemeTokenColors(material::tokens(), t.scheme);
     expected.overlayRadius = 20.0f;
-    EXPECT_EQ(d.tokens(t), expected);
-    EXPECT_EQ(material::tokensFor(t), expected);
+    // Pressed at Material's pressedOpacity, not the scheme's default (MaterialTokensTest checks it).
+    expected.pressedFill = t.scheme.onSurface.withAlpha(25.0f / 255.0f);
+    const auto samePressed = [](SkinTokens k, Color pressed) {
+        EXPECT_NEAR(k.pressedFill.a, pressed.a, 1e-6f);
+        EXPECT_EQ(k.pressedFill.withAlpha(pressed.a), pressed);
+        k.pressedFill = pressed;
+        return k;
+    };
+    EXPECT_EQ(samePressed(d.tokens(t), expected.pressedFill), expected);
+    EXPECT_EQ(samePressed(material::tokensFor(t), expected.pressedFill), expected);
     EXPECT_EQ(d.typeScale, material::typeScale());
     EXPECT_EQ(d.fonts.regular, material::regularFont); // Roboto, in the skin's files
     EXPECT_EQ(d.fonts.medium, material::mediumFont);
