@@ -113,9 +113,21 @@ private:
         ImGuiID node = 0;   ///< the dock node (0: floating)
         bool shown = false; ///< it has shown since the build: where it is now counts
     };
+    /// An unsplit area of the dock space, as followAreas() saw it last.
+    struct Leaf {
+        ImGuiID node = 0;
+        bool central = false;
+        std::vector<ImGuiID> above;   ///< the nodes it is a part of, the nearest first
+        std::vector<ImGuiID> windows; ///< docked there, the closed ones too
+    };
 
     void build(const Frame& frame, ImGuiID space, ImVec2 size);
     void buildNode(const DockLayout::Node& node, ImGuiID id);
+    /// Keeps the areas' names, the places and the closed windows with what they were given to when the user splits an
+    /// area or empties one. ImGui's node IDs don't: a split area's stays with the two halves together, both areas' go
+    /// when one is merged into the other, and the next new area gets the first free one. Right after ImGui updated the
+    /// tree.
+    void followAreas(ImGuiID space);
     /// Gives `window` (docked here) the focus, with its cursor showing.
     void focus(ImGuiWindow* window);
     /// A window just focused that never had the focus, or whose content comes with the next frames: its first control.
@@ -175,6 +187,9 @@ private:
     std::optional<DockLayout> m_loaded; ///< loadLayout's, built on the next frame
     std::vector<Place> m_placements;
     int m_builtFrame = 0; ///< the ImGui frame of the last build
+    std::vector<Leaf> m_leaves;
+    std::uint64_t m_leavesHash = 0; ///< of what followAreas() looks at: the same, nothing to follow
+    ImGuiID m_moved = 0;            ///< the window moveWindow() takes out of its area
     std::vector<Tabs> m_tabs;
     int m_settle = 0;      ///< frames left to settle the tabs after a build
     ImGuiID m_focused = 0; ///< focus()'s window, while m_focusing
@@ -260,6 +275,15 @@ int depthOf(const ImGuiDockNode* node) {
     while ((node = node->ParentNode))
         ++depth;
     return depth;
+}
+
+void mixHash(std::uint64_t& hash, std::uint64_t value) { hash = (hash ^ value) * 0x100000001B3; } // FNV-1a's step
+
+void hashTree(const ImGuiDockNode* node, std::uint64_t& hash) {
+    mixHash(hash, node->ID);
+    mixHash(hash, node->IsSplitNode() ? 1 : 2);
+    for (const ImGuiDockNode* child : node->ChildNodes)
+        if (child) hashTree(child, hash);
 }
 
 /// Writes what DockSpace::writeNode() reads of `node` and the nodes under it to `out` (layoutSignature()).
@@ -417,6 +441,7 @@ void DockSpace::render(Frame& frame) {
         ImGui::DockSpace(space, size, flags);
     }
     dock_chrome::popHostStyle();
+    followAreas(space);
     if (m_settle > 0) {
         settleTabs();
         --m_settle;
@@ -462,6 +487,8 @@ void DockSpace::build(const Frame& frame, ImGuiID space, ImVec2 size) {
     m_areas.clear();
     m_placements.clear();
     m_tabs.clear();
+    m_leaves.clear();
+    m_leavesHash = 0;
     // A new node (the old one and its splits removed, its windows undocked), the layout's size, then the splits.
     docking::undockClosed(space);
     ImGui::DockBuilderAddNode(space, ImGuiDockNodeFlags_DockSpace);
@@ -505,6 +532,95 @@ void DockSpace::buildNode(const DockLayout::Node& node, ImGuiID id) {
         m_placements.push_back({.window = key, .node = id});
     if (!node.windows.empty() || !node.selected.empty())
         m_tabs.push_back(Tabs{.node = id, .windows = node.windows, .selected = node.selected});
+}
+
+void DockSpace::followAreas(ImGuiID space) {
+    const ImGuiDockNode* root = ImGui::DockBuilderGetNode(space);
+    if (!root) return;
+    const auto& windows = ImGui::GetCurrentContext()->Windows;
+    std::uint64_t hash = 0;
+    hashTree(root, hash);
+    for (const ImGuiWindow* w : windows) {
+        if (!w->DockId) continue;
+        mixHash(hash, w->ID);
+        mixHash(hash, w->DockId);
+        mixHash(hash, w->DockNode != nullptr);
+    }
+    if (hash == m_leavesHash) return;
+    m_leavesHash = hash;
+
+    struct Move {
+        ImGuiID from = 0, to = 0;
+        std::size_t rank = std::numeric_limits<std::size_t>::max(); ///< the lowest one's name is `to`'s
+    };
+    std::vector<Move> moves;
+    const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(space);
+    const ImGuiID fallback = central ? central->ID : space;
+    for (const Leaf& leaf : m_leaves) {
+        // The node itself, now split, or the nearest one it was a part of that is still there, which took it in.
+        const ImGuiDockNode* at = ImGui::DockBuilderGetNode(leaf.node);
+        for (auto above = leaf.above.begin(); !contains(root, at); ++above) // the last one is the root
+            at = ImGui::DockBuilderGetNode(*above);
+        if (at->ID == leaf.node && at->IsLeafNode()) {
+            moves.push_back({leaf.node, leaf.node, 0});
+            continue;
+        }
+        Move move{.from = leaf.node};
+        const auto offer = [&](ImGuiID node, std::size_t rank) {
+            if (rank < move.rank) move = {leaf.node, node, rank};
+        };
+        constexpr std::size_t last = std::numeric_limits<std::size_t>::max() - 1;
+        if (leaf.central) offer(fallback, 0);
+        if (leaf.windows.empty() && at->IsLeafNode()) offer(at->ID, last);
+        for (const ImGuiID id : leaf.windows) {
+            const ImGuiWindow* w = ImGui::FindWindowByID(id);
+            if (!w || id == m_moved) continue;
+            // Where its windows are. The ones an area took in come after its own.
+            if (contains(at, w->DockNode)) {
+                const auto& there = w->DockNode->Windows;
+                offer(w->DockNode->ID, 1 + static_cast<std::size_t>(std::ranges::find(there, w) - there.begin()));
+            } else if (!w->DockNode && w->DockId == leaf.node && at->IsLeafNode()) {
+                offer(at->ID, last);
+            }
+        }
+        for (const ImGuiID id : leaf.windows)
+            if (ImGuiWindow* w = ImGui::FindWindowByID(id); w && !w->DockNode && w->DockId == leaf.node)
+                w->DockId = move.to ? move.to : fallback;
+        moves.push_back(move);
+    }
+    m_moved = 0;
+    const auto follow = [&](ImGuiID& node, bool name) {
+        const auto move = std::ranges::find(moves, node, &Move::from);
+        if (!node || move == moves.end()) return;
+        const bool taken = name && std::ranges::any_of(moves, [&](const Move& other) {
+                               return other.to == move->to && other.rank < move->rank;
+                           });
+        node = taken ? 0 : move->to; // 0: an area the user emptied, whose name is the central area's
+        if (!node && !name) node = fallback;
+    };
+    for (auto& [name, node] : m_areas)
+        follow(node, true);
+    for (Place& p : m_placements)
+        follow(p.node, false);
+    for (Tabs& t : m_tabs)
+        follow(t.node, false);
+
+    m_leaves.clear();
+    const auto collect = [&](this const auto& self, const ImGuiDockNode* node) -> void {
+        if (node->IsSplitNode()) {
+            self(node->ChildNodes[0]);
+            self(node->ChildNodes[1]);
+            return;
+        }
+        Leaf& leaf = m_leaves.emplace_back();
+        leaf.node = node->ID;
+        leaf.central = node->IsCentralNode();
+        for (const ImGuiDockNode* above = node->ParentNode; above; above = above->ParentNode)
+            leaf.above.push_back(above->ID);
+        for (const ImGuiWindow* w : windows)
+            if (w->DockId == node->ID) leaf.windows.push_back(w->ID);
+    };
+    collect(root);
 }
 
 void DockSpace::settleTabs() {
@@ -890,6 +1006,7 @@ bool DockSpace::moveWindow(Side side) {
         if (!target) return false;
         dock_chrome::moveWindow(window->ID, target->ID, ImGuiDir_None);
     }
+    m_moved = window->ID;
     focus(window);
     return true;
 }

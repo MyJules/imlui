@@ -845,6 +845,8 @@ imlui keeps no `imgui.ini`: each start builds `layout`, and what the user arrang
 each area's name (where the build named it), its `Window`s by name (each window's `layoutName`, else its `title`)
 in tab order and the selected one, and at the root the `floating` windows whose `dock` names this DockSpace or one of its areas.
 An area without a name, and with no window left that could open in it, isn't in it (but the central one).
+An area's name stays with its windows: when another is docked beside them, and when an area next to theirs is emptied
+(whose name is the central area's from then on).
 
 ```lua
 { split = "left", ratio = 0.25,

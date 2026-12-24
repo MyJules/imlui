@@ -1414,3 +1414,140 @@ TEST_F(DockingTest, AreasOfWindowsThatNeverShowDontMakeTheSavedLayoutTooDeep) {
            assert(ds:loadLayout(text)))");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// Area names follow what the user does to the areas (ImGui's numbers for them don't: a split area keeps its number for
+// both halves, a merge deletes both areas' numbers, and a new area takes the first free one).
+TEST_F(DockingTest, AnEmptiedAreasNameGoesToNoOtherArea) {
+    run(R"(
+        s = state { late = false }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.3, "tools", "main" } },
+            Window { title = "Tools", dock = "tools" },
+            Window { title = "Main", dock = "main" },
+            Window { title = "Late", dock = "main", open = bind(s, "late") },
+        })");
+    m_h.renderFrames("root", 3);
+    moveWindow("Tools", 0); // dragged out: its area goes
+    m_h.renderFrames("root", 2);
+    dropWindow("Tools", docking::spaceId("editor"), ImGuiDir_Down);
+    m_h.renderFrames("root", 3);
+    ASSERT_NE(imguiWindow("Tools")->DockNode, nullptr);
+    EXPECT_EQ(areaNode("ds", "main"), imguiWindow("Main")->DockNode);
+    EXPECT_EQ(areaNode("ds", "tools"), nullptr);
+    run(R"(local l = ds:saveLayout()
+           assert(l.split == "down" and not l[1].area and l[1].windows[1] == "Tools" and l[2].area == "main",
+                  ds:saveLayoutText())
+           s.late = true)");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(imguiWindow("Late")->DockNode, imguiWindow("Main")->DockNode);
+}
+
+TEST_F(DockingTest, AnAreasNameStaysWithItsWindowsWhenTheOneBesideItGoes) {
+    for (const bool changeDock : {false, true}) { // dragged out, or docked into the area beside it by its `dock`
+        SCOPED_TRACE(changeDock);
+        const std::string suffix = changeDock ? "2" : "1";
+        run(std::format(R"(
+            s = state {{ late = false, kept = true, dock = "a" }}
+            root = ApplicationWindow {{
+                padding = 0, scrollable = false,
+                DockSpace {{ id = "ds{0}", name = "editor{0}", layout = {{ split = "left", ratio = 0.3,
+                    {{ split = "up", "a", {{ area = "b", windows = {{ "B{0}", "Kept{0}", "Placed{0}" }} }} }}, "center" }} }},
+                Window {{ title = "A{0}", dock = function() return s.dock end }},
+                Window {{ title = "B{0}" }},
+                Window {{ title = "Kept{0}", open = bind(s, "kept") }},
+                Window {{ title = "Placed{0}", open = bind(s, "late") }},
+                Window {{ title = "Late{0}", dock = "b", open = bind(s, "late") }},
+            }})",
+                        suffix));
+        m_h.renderFrames("root", 3);
+        run("s.kept = false");
+        m_h.renderFrames("root", 2);
+        if (changeDock)
+            run("s.dock = 'b'");
+        else
+            moveWindow("A" + suffix, 0);
+        m_h.renderFrames("root", 3);
+        const ImGuiDockNode* b = imguiWindow("B" + suffix)->DockNode;
+        ASSERT_NE(b, nullptr);
+        EXPECT_EQ(areaNode(("ds" + suffix).c_str(), "b"), b);
+        EXPECT_EQ(areaNode(("ds" + suffix).c_str(), "a"), nullptr);
+        run(std::format(R"(local l = ds{0}:saveLayout()
+                           local there = table.concat(l[1].windows, " ")
+                           assert(l[1].area == "b" and there:find("Kept{0}") and there:find("Placed{0}"), there)
+                           s.late = true s.kept = true)",
+                        suffix));
+        m_h.renderFrames("root", 3);
+        for (const char* title : {"Late", "Kept", "Placed"})
+            EXPECT_EQ(imguiWindow(title + suffix)->DockNode, b) << title;
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
+}
+
+TEST_F(DockingTest, ASplitAreasNameStaysWithTheWindowsThatWereThere) {
+    run(R"(
+        s = state { late = false }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.4, "scene", "main" } },
+            Window { title = "Scene", dock = "scene" },
+            Window { title = "Main", dock = "main" },
+            Window { title = "Other" },
+            Window { title = "Late", dock = "scene", open = bind(s, "late") },
+        })");
+    m_h.renderFrames("root", 3);
+    dropWindow("Other", areaNode("ds", "scene")->ID, ImGuiDir_Up);
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(areaNode("ds", "scene"), imguiWindow("Scene")->DockNode);
+    // And beside the central area.
+    moveWindow("Other", 0);
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(areaNode("ds", "scene"), imguiWindow("Scene")->DockNode);
+    dropWindow("Other", areaNode("ds", "main")->ID, ImGuiDir_Left);
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(areaNode("ds", "main"), imguiWindow("Main")->DockNode);
+    run("s.late = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(imguiWindow("Late")->DockNode, imguiWindow("Scene")->DockNode);
+    // The keyboard moves one of two tabs out: the name stays with the other.
+    ImGui::FocusWindow(imguiWindow("Late"));
+    m_h.renderFrames("root", 2);
+    run("assert(ds:moveWindow('up'))");
+    m_h.renderFrames("root", 3);
+    ASSERT_NE(imguiWindow("Late")->DockNode, imguiWindow("Scene")->DockNode);
+    EXPECT_EQ(areaNode("ds", "scene"), imguiWindow("Scene")->DockNode);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Whatever is dragged where, in two DockSpaces that share ImGui's numbers: an area's name is where its own window is.
+TEST_F(DockingTest, AreaNamesFollowTheirWindowsThroughRandomDrags) {
+    run(R"(
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds1", name = "one", height = 290,
+                        layout = { split = "left", "a", { split = "up", "b", "c" } } },
+            DockSpace { id = "ds2", name = "two", height = 290, layout = { split = "down", "d", "e" } },
+            Repeater { model = { "a", "b", "c", "d", "e" }, delegate = function(n) return Window { title = n, dock = n } end },
+            Repeater { model = { "1", "2", "3", "4", "5" }, delegate = function(n) return Window { title = n } end },
+        })");
+    m_h.renderFrames("root", 3);
+    std::minstd_rand random{7};
+    const auto pick = [&](int count) { return static_cast<int>(random() % static_cast<unsigned>(count)); };
+    constexpr std::array names{"a", "b", "c", "d", "e"};
+    constexpr std::array sides{ImGuiDir_None, ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Up, ImGuiDir_Down};
+    for (int step = 0; step < 300; ++step) {
+        const std::string dragged = std::to_string(1 + pick(5));
+        if (imguiWindow(dragged)->DockNode) {
+            moveWindow(dragged, 0);
+        } else {
+            const std::string onto = pick(2) ? names[static_cast<std::size_t>(pick(5))] : std::to_string(1 + pick(5));
+            const ImGuiDockNode* target = imguiWindow(onto)->DockNode;
+            if (onto == dragged || !target) continue;
+            dropWindow(dragged, target->ID, sides[static_cast<std::size_t>(pick(5))]);
+        }
+        m_h.renderFrames("root", 1 + pick(3));
+        for (const char* name : names)
+            ASSERT_EQ(areaNode(*name < 'd' ? "ds1" : "ds2", name), imguiWindow(name)->DockNode) << name << " " << step;
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

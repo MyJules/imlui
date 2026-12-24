@@ -890,9 +890,14 @@ modal drawer, the snackbars) are `NoDocking`.
 
 - **Names.** A DockSpace's `name` and its `layout`'s area names share one app-wide name space (`imlui.features.docking.docking`).
   The dock space's ImGui ID is hashed from its name alone, not the ID stack. Every frame it renders, a DockSpace
-  publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up. When it dies
-  or takes another name, its nodes and their host window go at the start of the next frames (`collectSpaces`), unless
-  another DockSpace has the name by then.
+  publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up.
+  The nodes' IDs don't stay with the areas (a split one's is both halves', a merge ends both areas' and leaves the
+  parent's, a new node takes the first free one), so after each `ImGui::DockSpace()` that finds the tree or a window's
+  node changed, `followAreas` moves the names, the places and the closed windows' `DockId` along: to the leaf the
+  area's windows are in now (the one whose windows were there first, when two areas became one), the central node for
+  the central area, else the nearest node it was a part of. An area whose windows all left gets node 0, the central
+  one. When a DockSpace dies or takes another name, its nodes and their host window go at the start of the next frames
+  (`collectSpaces`), unless another DockSpace has the name by then.
 - **Layout.** On its first render (an element made by a reload too) and after `resetLayout()`, a DockSpace builds its
   `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows; `undockClosed`
   does the closed ones first, which ImGui leaves the node's ID, one it gives out again),
@@ -3808,7 +3813,7 @@ every program (`imgui.cpp`).
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
+| `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names), `undockClosed` (a dock space's closed windows, before its nodes go), `collectSpaces` (removes the dock spaces no DockSpace has any more) |
 | `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), read from its text form (`readDockLayoutText`: `imlui.lua.literal`, no code runs; `DockSpace` writes the text), `LuaConvert<DockLayout>` (a table or the text, from Lua) and `DockLayoutText` (pushed as the table) |
 | `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), `gap`, `CellFit` (areas of whole cells for a look that has them), `moveWindow` (a window into another area at the start of the next frame, so that it never floats in between), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
 | `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockGap`, `DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`, which a floating group's frame is given to as well): a skin's dock look |
