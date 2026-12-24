@@ -82,8 +82,9 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), nothing built yet: two optional features, `video` (a `Video` element that plays files and URLs)
-and `camera` (a `Camera` element: preview, photos, recording), the camera on top of the video feature. *Decided*:
+Planned (2026-12-24), step 1 built: two optional features, `video` (a `Video` element that plays files and URLs; no
+element yet) and `camera` (a `Camera` element: preview, photos, recording), the camera on top of the video feature.
+*Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
   web; on Linux FFmpeg or GStreamer when the system has one, loaded at run time, else the feature reports that video
@@ -105,8 +106,8 @@ Found out before the first step (2026-12-24, by reading and by small programs ou
 measured on a real phone):
 
 - **Frames on screen.** ImGui's texture protocol, which every renderer here follows, carries a texture whose pixels
-  change each frame (RGBA only), the rasterizer and so the headless tests included. SDL_GPU's uploader sends a
-  1920x1080 frame as eight submissions with a wait between them: it needs one buffer for a large update.
+  change each frame (RGBA only), the rasterizer and so the headless tests included. SDL_GPU's uploader sent a
+  1920x1080 frame as eight submissions with a wait between them; it now has one buffer for a large update.
   `requestFrameAfter` paces a video at its own rate. No decoded frame reaches SDL_GPU without a copy (its public API
   imports no texture); the web can draw the browser's video straight into the canvas.
 - **Colours.** Decoders and cameras give YUV (NV12, I420, YUY2). SDL here is built without its YUV conversion
@@ -138,8 +139,11 @@ measured on a real phone):
 
 The steps, each landing alone with tests that need no hardware (a generated clip, a fake camera):
 
-1. **Moving pictures on screen**: a texture that takes a new frame each tick without going through Lua, on every
-   renderer. The camera's preview uses it too.
+1. **Moving pictures on screen**: done ([changelog](changelog.md)). A texture that takes a new frame each tick without
+   going through Lua, on every renderer ([Images](architecture.md#images)), and the feature
+   [`video`](features.md#video) with the frame type, the colour conversion, the queue and the presenter
+   ([Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)), which the camera's
+   preview uses too. Not there yet: drawing a turned picture (a frame carries its rotation).
 2. **`Video` on Windows**: play, pause, seek, position and duration, volume, loop, the end and an error as events;
    its sound through the [audio](features.md#audio) feature, in step with the picture.
 3. **`Video` on Android.**

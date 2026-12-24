@@ -717,7 +717,20 @@ private bytes still there after they went with ImGui's backend, +24 MB batched, 
 textures are the backend's kind (`ImTextureID` the `SDL_GPUTexture*`), so its shutdown destroys them. Should the
 device not make a texture or take a batch, the frame isn't drawn (the backend's own catch-up in `present()` would
 assert making them its way) and counts as a failed frame: three in a row are a lost device (see below). A very large
-texture uploads in 1 MiB bands, waiting for the GPU between them. OpenGL is unchanged. A frame drawn again before
+new texture uploads in 1 MiB bands, waiting for the GPU between them.
+
+An *update* larger than 1 MiB is a video's frame (a [`StreamTexture`](#images)): a 1920 x 1080 one would be eight bands
+with a wait after each, every frame. The large updates of a frame go through a second buffer instead, their size
+together (at most 64 MiB, `maxLargeStagingBytes`; more goes in several submissions): one copy into it, one copy pass,
+one submission. It isn't cycled either: writing it waits for its own fence, a frame old and signaled by then. It is
+released when a texture larger than 1 MiB is destroyed (the video closed, or changed its size) and after 120 drawn
+frames without a large update (`largeStagingIdleUpdates`: a paused video). Observed with Direct3D 12 on NVIDIA
+(`GpuTextureUploadsWindowTest.AVideoPlaysAndGoes`, a debug build, 1920 x 1080): private bytes 115 MB before, 152 MB
+playing (two frames in memory and the texture among it), 144 MB after the texture and the buffer were released, and the
+same 152 and 144 MB for each video after that: the driver keeps what the first one took and uses it again.
+
+OpenGL is unchanged: ImGui's backend updates a rectangle with one `glTexSubImage2D` call, whatever its size (on
+OpenGL ES and WebGL from a copy without the texture's other columns). A frame drawn again before
 it's shown (a resize's extra passes) only replaces the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
 live resize, where OpenGL sets the swap interval. SDL is asked only for a change of mode: its Vulkan driver rebuilds
 the swapchain on every call, Metal's waits for the GPU. Multi-viewports work on both (each secondary window gets its own
@@ -2019,6 +2032,21 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 
 Lifecycle details (tickets, cancellation, shutdown order) are in `imlui.image.image_cache`.
 
+**A picture that changes all the time** (a video's frames, a camera's preview) is a `StreamTexture`
+(`imlui.image.stream_texture`), which has nothing to do with the cache, its budget or its atlas.
+
+- `setFrame(pixels, width, height)` takes the caller's RGBA buffer as the texture's pixels, queues one upload of the
+  whole (however many frames came since the last) and returns the buffer it replaces, so a running stream allocates
+  nothing and imlui copies nothing but into the renderer's upload memory. It asks for no frame.
+- The pixels stay while they are shown, unlike an image's: a lost device gets its texture again from them, and the
+  headless rasterizer reads them.
+- Another size is another texture. One let go (then, or with the stream) follows the images' rule:
+  `WantDestroyNextFrame`, destroyed by the renderer in the next frame, deleted before the one after, two frames it asks
+  for itself. The module looks after it in hooks of the ImGui context (before a frame, and when the context goes), so the
+  Engine doesn't know of streams and a program without one has none of this code. `StreamTexture::retiredCount()` and
+  the cache registry's `image.streams.released` say how many wait.
+- `setMaxTextureSize` is `ImageCache`'s: a frame longer on a side is an error, and the one before stays.
+
 ### Resource manifests
 
 What a resource package holds is described in Lua, like Qt's `.qrc` files. A **manifest**, by convention named
@@ -2836,12 +2864,13 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
-(`KeyHints` and its looks), `twemoji` (an emoji font) and `textshaping` (shaped text: HarfBuzz and SheenBidi); the
-[roadmap](roadmap.md) lists the next.
+(`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi) and `video`
+(moving pictures from C++, no element yet; the first that depends on another, `audio`); the [roadmap](roadmap.md) lists
+the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
-adds by folder after the skins. Like a skin it builds two targets, both excluded from `all`:
+adds by folder after the skins (in the folders' order: a feature comes after those it depends on). Like a skin it builds two targets, both excluded from `all`:
 
 | Target | Holds |
 |---|---|
@@ -3213,7 +3242,7 @@ elements, which draw through the skins), then the app (`imlui.app.*`, the Lua AP
 registry render through `RenderHost` (`imlui.types.render_host`), which the `Renderer` implements. What still goes up:
 
 - The diagnostics' `memory_stats`, `memory_watch` and `memory_overlay` read the type system's counts (`imlui.types`),
-  and `imlui.image.image_cache` uses the runtime's threads and frame requests: they sit above the other base modules.
+  and `imlui.image.image_cache` uses the runtime's threads and frame requests (`imlui.image.stream_texture` the latter): they sit above the other base modules.
 
 ### Third-party wrappers (`src/wrap/`)
 
@@ -3233,7 +3262,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)); `captureNextPresent(done)`: the next frame `present()` shows, read back inside it (SDL_GPU draws the frame once more into a texture of the swapchain's format and downloads it, waiting on the frame's fence; OpenGL `glReadPixels` of the back buffer before the swap). SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads`, the only modules with `SDL_gpu.h` |
-| `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps (see [Renderers](#renderers)) |
+| `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`, `largeStagingBytes()`, `maxLargeStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps, a video's frames through one of their own (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`; high contrast (and a Windows contrast theme's colors) and reduced motion; `watchSystemAppearance(window)`, which reports their changes. See [System colors](#system-colors) |
 | `imlui.platform.system_languages` | `readSystemLanguages()`: the languages the user prefers, best first, as tags (`SDL_GetPreferredLocales`) |
@@ -3637,6 +3666,7 @@ See [Registering C++ types](extending.md).
 | `imlui.image.encode` | `encodePng(width, height, rgba)`: RGBA8 rows to an opaque PNG (alpha dropped), through stb_image_write (module `stb_image_write`, in the core since `screenshot()`); empty on a size mismatch. The testing kit's snapshots use it too |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
+| `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
 
 ### Diagnostics (`src/imlui/diag/`)
 
@@ -3797,6 +3827,40 @@ drawn, hit (`caretX`, `offsetAtX`) and selected (`selectionSpans`) as the shaper
 line are placed left to right in their order: there is no reordering across parts. Left for later
 ([roadmap](roadmap.md#text-shaping)): bidi across a rich text's parts, the layout mirrored for right-to-left, a wrapped
 paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), and a terminal's cells.
+
+### Video feature (`src/imlui/features/video/`, target `imlui::feature_video`)
+
+Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
+features](#optional-features)), with `audio`, whose mixer a video's sound will go through. C++ alone so far, no
+element, Lua name or file: what the coming `Video` and `Camera` share ([roadmap](roadmap.md#video-and-camera)).
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `Yuy2`, `Bgra`, `Rgba`; up to three `planes` with strides, `color`: `ColorMatrix` and range, `rotation`, `keepAlive`, which holds the memory). `RgbaFrame`: one converted, with its pixels. `rgbaBytes` |
+| `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601 or BT.709, limited or full range, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
+| `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
+| `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
+| `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature` |
+
+**The way of a frame.** The producer's thread waits for room (`waitForRoom`), converts into a buffer the queue got back
+and queues it (`pushConverted`). In each frame that renders the picture, `FramePresenter::present(now)` takes the
+newest frame whose time has come (`take`), hands its pixels to the `StreamTexture`, gives the buffer that came back to
+the queue, and asks for the app's frame at the next one's time (`requestFrameAfter`). So a video of 30 frames a second
+has the app render 30 times a second, and nothing is allocated or converted on the main thread. A frame pushed
+unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a small preview.
+
+- **The clock is the caller's**: `now` is the source's position in seconds (a video's sound decides it). The queue only
+  compares.
+- **Late frames are dropped, not caught up with**: `take` passes over all but the newest due one (`dropped()`).
+- **Bounded**: 4 frames by default (8 MB each at 1920 x 1080), and one buffer more to go round. A full queue refuses
+  (`Full`), so a decoder waits; with `dropOldest`, for a camera, the oldest makes room.
+- **A seek** is `newGeneration()`: the frames that wait go, and what the producer still pushes for the generation before
+  is `Stale`. The shown picture stays until the new place's first frame.
+- **Waking**: a frame that finds the queue empty posts one `requestFrame()` to the main thread. An element that isn't
+  rendered (culled, hidden) takes nothing, so the queue stays full, wakes nobody, and its decoder waits; rendered again,
+  it shows the frame of its time. Paused (`present(now, false)`) asks for no frame either.
+- **Ending**: `close()` lets a waiting producer return, before its thread is joined. The queue is shared (`shared_ptr`),
+  so either side may go first. The cache registry's `video.frames` counts what waits.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

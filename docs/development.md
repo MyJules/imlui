@@ -683,7 +683,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     drawn under both skins at their sizes), `imlui_feature_table_tests` (`tests/features/table/`: Table's columns,
     sorting, selection and scrolling, TreeNode, the table looks and their chrome) and `imlui_feature_docking_tests`
     (`tests/features/docking/`: DockSpace's layouts, saved layouts and persistence, Windows docking through the
-    feature, the dock look's pass, the dock looks). A feature declared with `CONTROLS` also gets `<target>_skins`, the
+    feature, the dock look's pass, the dock looks), `imlui_feature_video_tests` (`tests/features/video/`: the color
+    conversion against the standards' formulas, the frame queue with a producer's thread, the presenter's frames on a
+    simulated clock; no codec, no file). A feature declared with `CONTROLS` also gets `<target>_skins`, the
     skin test kit with the feature, so its controls run under every linked skin ([The skin test
     kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
     (the charts', the calendar's, the color picker's, the table's, the docking's and the key hints' Material and
@@ -704,7 +706,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
     `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
-    `twemoji`; for audio also miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    `twemoji`, `textshaping`, `video`; for audio also miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
     appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
     ABI spells them.
@@ -809,13 +811,18 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   (`Window::vsyncPauses()`): none while the window is hidden and shown four times (each show renders one frame from
   inside the poll), one for a live resize of four steps inside one poll (on Windows, `imlui.test.window_events`'
   `resizeInNextPoll()` resizes from SDL's message hook), all four steps rendered, and none for a single step.
+- `stream_texture_test.cpp` covers `StreamTexture`: frames of a color and of a pattern in the rasterizer's output, the
+  buffers handed back, one upload a frame, a size change, the release (its frames counted, with the stream or its context
+  gone), a lost device and the frames it refuses.
 - `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
   `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
   uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many
   submissions as the 1 MiB buffer takes, a texture larger than it in bands of rows, odd sizes, partial updates by
-  `Updates` and by `UpdateRect`, `WantDestroy` only after an unused frame, and a texture the device can't make failing
+  `Updates` and by `UpdateRect`, `WantDestroy` only after an unused frame, a 1920 x 1080 texture updated in one submission each
+  time and its buffer released with it, large updates sharing a submission, their buffer's bound, and a texture the device can't make failing
   the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
-  busy, lets them go, and prints the private bytes before, with them and after (what SDL and the driver keep).
+  busy, lets them go, and prints the private bytes before, with them and after (what SDL and the driver keep);
+  it also plays 1920 x 1080 frames through a `StreamTexture` four times and prints the same.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1
@@ -1222,7 +1229,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
@@ -1328,7 +1335,7 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 | `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
 | `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
-| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 13 links) |
+| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 15 links) |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target: the definitions, the editor plugin, the sample UI tests and the whole repo's Lua (skipped when `lua-language-server` isn't on `PATH`) | 18 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
@@ -1359,8 +1366,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) fourteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all twelve (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) fifteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all thirteen (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at

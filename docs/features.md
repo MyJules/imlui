@@ -22,6 +22,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
+| [`video`](#video) | No element yet: the base of a coming `Video`, for an app's C++ | nothing over `audio` until an app uses its modules | all | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -56,7 +57,8 @@ picker; Windows' "all of them" is from before.
 | `textshaping` | 428 KB | 449 KB | 420 KB | 400 KB | 108 KB |
 | all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.34 MB (+1.90 MB) | +2.17 MB (+1.76 MB) | +1.91 MB (+1.52 MB) | +0.96 MB (+0.85 MB) |
 
-*Depends on*: the features a feature brings with it (its `DEPENDS`): none today.
+*Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
+above: with no element, all it adds yet is `audio`.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -401,6 +403,21 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
   shows.
 
 `FEATURES textshaping`.
+
+## video
+
+**No element yet, and nothing for scripts**: naming it today brings [`audio`](#audio) and C++ modules. It is the first
+step of the `Video` and `Camera` elements ([roadmap](roadmap.md#video-and-camera)): what shows a moving picture,
+whoever makes its frames. An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use it now:
+
+- a [`Frame`](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video) in the producer's memory:
+  NV12, I420, YUY2, BGRA or RGBA, BT.601 or BT.709, limited or full range, with its time and rotation;
+- its conversion to RGBA;
+- a bounded queue between the producer's thread and the main one, which a seek empties;
+- a presenter that shows each frame at its time in a texture and has the app render at the video's rate, not faster,
+  and not at all while no frame waits.
+
+`FEATURES video`.
 
 ## Backends
 

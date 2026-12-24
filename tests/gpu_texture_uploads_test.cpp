@@ -1,13 +1,14 @@
 // gpu_texture_uploads_test.cpp: ImGui's textures on SDL_GPU (imlui.platform.gpu_texture_uploads), a frame's uploads in
 // a batch through one staging buffer that is kept: what each status turns into, how many submissions a batch takes, and
-// the pixels read back from the GPU (new textures of odd sizes, partial updates, a texture larger than the buffer). Then
-// the window's renderer with hundreds of images in a frame, which prints the process's private bytes. Needs a GPU
+// the pixels read back from the GPU (new textures of odd sizes, partial updates, a texture larger than the buffer).
+// Then the window's renderer with hundreds of images in a frame, which prints the process's private bytes. Needs a GPU
 // SDL_GPU can drive: label `gl`.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
+import imlui.image.stream_texture;
 import imlui.platform.gpu_texture_uploads;
 import imlui.platform.memory;
 import imlui.platform.sdl_window;
@@ -187,6 +188,84 @@ TEST_F(GpuTextureUploadsTest, UpdatesCopyTheirRectangles) {
     expectOnGpu(other);
 }
 
+// A video's frames: the texture is made in bands as a photo is, then each update of the whole goes in one submission
+// through a buffer of its own, reused, which goes with the texture.
+TEST_F(GpuTextureUploadsTest, AVideoFrameIsOneSubmission) {
+    ImTextureData& video = add(1920, 1080);
+    EXPECT_GT(update().submissions, 1);
+    EXPECT_EQ(m_uploader->largeStagingBytes(), 0u);
+    expectOnGpu(video);
+    const ImTextureID id = video.GetTexID();
+    constexpr std::size_t frameBytes = std::size_t{1920} * 1080 * 4; // rows of 7680 bytes need no padding
+    std::size_t staging = 0;
+    for (int frame = 1; frame <= 5; ++frame) {
+        video.DestroyPixels();
+        const auto next = gpuTestTexture(1920, 1080, frame * 31);
+        video.Pixels = std::exchange(next->Pixels, nullptr);
+        ImTextureDataQueueUpload(&video, 0, 0, 1920, 1080);
+        const GpuTextureUploads done = update();
+        EXPECT_FALSE(done.failed);
+        EXPECT_EQ(done.updated, 1);
+        EXPECT_EQ(done.copies, 1);
+        EXPECT_EQ(done.submissions, 1);
+        EXPECT_EQ(done.bytes, frameBytes);
+        if (frame == 1) staging = m_uploader->largeStagingBytes();
+        EXPECT_GE(m_uploader->largeStagingBytes(), frameBytes);
+        EXPECT_LT(m_uploader->largeStagingBytes(), frameBytes + GpuTextureUploader::minStagingBytes);
+        EXPECT_EQ(m_uploader->largeStagingBytes(), staging);
+        expectOnGpu(video);
+        video.Updates.resize(0); // as ImGui's next frame does
+    }
+    EXPECT_EQ(video.GetTexID(), id);
+    EXPECT_LE(m_uploader->stagingBytes(), GpuTextureUploader::maxStagingBytes);
+
+    video.WantDestroyNextFrame = true;
+    video.Status = ImTextureStatus_WantDestroy;
+    video.UnusedFrames = 1;
+    EXPECT_EQ(update().destroyed, 1);
+    EXPECT_EQ(m_uploader->largeStagingBytes(), 0u);
+}
+
+// Two videos of odd widths (padded rows) and a glyph in a frame: the videos in one submission, the glyph in another.
+// Paused, they keep the buffer for a while only.
+TEST_F(GpuTextureUploadsTest, LargeUpdatesShareASubmission) {
+    ImTextureData& one = add(1281, 719);
+    ImTextureData& two = add(853, 480);
+    ImTextureData& atlas = add(64, 64);
+    ASSERT_EQ(update().created, 3);
+    for (ImTextureData* texture : {&one, &two}) {
+        std::memset(texture->Pixels, 0x5A, static_cast<std::size_t>(texture->GetSizeInBytes()));
+        std::memset(texture->GetPixelsAt(texture->Width - 1, texture->Height - 1), 0x11, 4);
+        ImTextureDataQueueUpload(texture, 0, 0, texture->Width, texture->Height);
+    }
+    std::memset(atlas.GetPixelsAt(5, 5), 0x77, 4);
+    ImTextureDataQueueUpload(&atlas, 5, 5, 1, 1);
+    const GpuTextureUploads done = update();
+    EXPECT_EQ(done.updated, 3);
+    EXPECT_EQ(done.copies, 3);
+    EXPECT_EQ(done.submissions, 2);
+    for (const auto& texture : m_textures)
+        expectOnGpu(*texture);
+    for (int i = 1; i < GpuTextureUploader::largeStagingIdleUpdates; ++i)
+        (void)update();
+    EXPECT_GT(m_uploader->largeStagingBytes(), 0u);
+    (void)update();
+    EXPECT_EQ(m_uploader->largeStagingBytes(), 0u);
+}
+
+// More than the large buffer may hold: several submissions, the buffer at its bound.
+TEST_F(GpuTextureUploadsTest, TheLargeBufferIsBounded) {
+    ImTextureData& huge = add(8192, 2300); // 75 MB
+    ASSERT_EQ(update().created, 1);
+    std::memset(huge.Pixels, 0x3C, static_cast<std::size_t>(huge.GetSizeInBytes()));
+    ImTextureDataQueueUpload(&huge, 0, 0, huge.Width, huge.Height);
+    const GpuTextureUploads done = update();
+    EXPECT_FALSE(done.failed);
+    EXPECT_EQ(done.submissions, 2);
+    EXPECT_EQ(m_uploader->largeStagingBytes(), GpuTextureUploader::maxLargeStagingBytes);
+    expectOnGpu(huge);
+}
+
 // WantDestroy once a frame went by unused: destroyed, its id gone; not before.
 TEST_F(GpuTextureUploadsTest, WantDestroyAfterAnUnusedFrame) {
     ImTextureData& texture = add(8, 8);
@@ -292,5 +371,46 @@ TEST(GpuTextureUploadsWindowTest, HundredsOfImagesInAFrame) {
         ImGui::UnregisterUserTexture(image.get());
         ImGui::GetPlatformIO().Textures.find_erase(image.get());
     }
+    window.destroy();
+}
+
+// The window's renderer playing 1920 x 1080 frames (StreamTexture), then without them, four times. Prints the process's
+// private bytes before, while one plays and after it (what SDL and the driver keep); checks only that the textures go.
+TEST(GpuTextureUploadsWindowTest, AVideoPlaysAndGoes) {
+    Window window;
+    ASSERT_TRUE(window.create({.title = "imlui video upload test", .width = 640, .height = 360, .visible = false}));
+    ASSERT_TRUE(window.open(GraphicsApi::Gpu));
+    if (window.rendererInfo()->api == GraphicsApi::OpenGL) GTEST_SKIP() << "no SDL_GPU here";
+    imlui::StreamTexture stream;
+    const auto frame = [&] {
+        window.pollEvents();
+        window.beginFrame();
+        if (stream.width() > 0)
+            ImGui::GetBackgroundDrawList()->AddImage(stream.texture(), ImVec2{0, 0}, ImVec2{640, 360});
+        window.endFrame(0.0f, 0.0f, 0.0f);
+    };
+    const auto megabytes = [] { return static_cast<double>(imlui::platform::privateBytes().value_or(0)) / 1e6; };
+    for (int i = 0; i < 30; ++i)
+        frame();
+    std::string report = std::format("{}: private bytes {:.1f} MB", window.rendererInfo()->driver, megabytes());
+    for (int video = 0; video < 4; ++video) {
+        std::vector<std::uint8_t> buffer;
+        for (int i = 0; i < 60; ++i) {
+            buffer.assign(std::size_t{1920} * 1080 * 4, static_cast<std::uint8_t>(i));
+            auto back = stream.setFrame(std::move(buffer), 1920, 1080);
+            ASSERT_TRUE(back.has_value()) << back.error();
+            buffer = std::move(*back);
+            frame();
+            EXPECT_EQ(stream.texture()._TexData->Status, ImTextureStatus_OK);
+        }
+        report += std::format(", playing {:.1f}", megabytes());
+        buffer = {};
+        stream.clear();
+        for (int i = 0; i < 30; ++i)
+            frame();
+        EXPECT_EQ(imlui::StreamTexture::retiredCount(), 0u);
+        report += std::format(", after it {:.1f}", megabytes());
+    }
+    std::cout << report << '\n';
     window.destroy();
 }
