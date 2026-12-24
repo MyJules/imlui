@@ -1,0 +1,643 @@
+// Tests for the video feature's player (imlui.features.video.player) and its sound ring, with a made-up video
+// (imlui.test.fake_video), the audio feature offline and a simulated clock: what is seen and heard at each time, seeks,
+// loops, the end, errors, a hidden video, a stalled decoder. The decoder's thread is a real one: the tests give it real
+// time to work in, and hold whatever it makes of it.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.features.audio.mixer;
+import imlui.features.audio.service;
+import imlui.features.video.decoder;
+import imlui.features.video.frame;
+import imlui.features.video.player;
+import imlui.features.video.sound_ring;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
+import imlui.test.fake_video;
+import imlui.testing.headless_frame;
+import imlui.testing.rasterizer;
+
+using namespace imlui;
+using namespace imlui::video;
+using imlui::test::FakeDecoder;
+using imlui::test::FakeVideo;
+using imlui::test::lumaOf;
+
+namespace {
+
+constexpr double noFrame = std::numeric_limits<double>::infinity();
+
+double ringTestNow = 0;
+double ringTestClock() { return ringTestNow; }
+
+std::vector<float> ramp(std::size_t frames, float from) {
+    std::vector<float> samples;
+    for (std::size_t i = 0; i < frames; ++i)
+        samples.insert(samples.end(), 2, from + static_cast<float>(i));
+    return samples;
+}
+
+/// A player as an element has it, in an app that renders the frames asked for and nothing else.
+struct Seen {
+    std::unique_ptr<Player> player;
+    bool rendered = true;
+    float x = 0;
+    int red = -1; ///< of the picture on screen
+};
+
+class PlayerTest : public ::testing::Test {
+protected:
+    static constexpr double step = 0.01;
+
+    void SetUp() override {
+        audio::newState();
+        audio::setOffline(true);
+        setDecoderFactory([this] { return std::make_unique<FakeDecoder>(video); });
+        frame();
+        runPosted();
+        clearFrameRequests();
+        frames = 0;
+    }
+    void TearDown() override {
+        seen.clear();
+        EXPECT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+        EXPECT_EQ(video->decoders, 0);
+        (void)audio::renderOffline(0);
+        audio::setOffline(false);
+        setDecoderFactory({});
+        runPosted();
+        clearFrameRequests();
+    }
+
+    Seen& open(const Player::Options& options = {}) {
+        auto& s = *seen.emplace_back(std::make_unique<Seen>());
+        s.x = static_cast<float>(seen.size() - 1) * 10;
+        s.player = std::make_unique<Player>(MediaSource{.name = "fake"}, options);
+        requestFrame();
+        return s;
+    }
+    Seen& openReady(const Player::Options& options = {}) {
+        Seen& s = open(options);
+        EXPECT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready && s.red >= 0; }));
+        return s;
+    }
+
+    void frame() {
+        beginFrameRequests();
+        h.renderFrame("nothing");
+        ++frames;
+    }
+    /// One hundredth of a second: the device takes its sound, and the frame is rendered that was asked for by then.
+    void tick() {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds{500};
+        while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
+        for (int i = 0; patient && i < 200 && std::ranges::any_of(seen, &PlayerTest::soundIsShort); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        heard = deviceRuns ? audio::renderOffline(static_cast<std::size_t>(step * audio::mixRate)) : std::vector<float>{};
+        h.advanceTime(step);
+        runPosted();
+        if (secondsUntilFrame() <= 0) frame();
+        if (eachTick) eachTick();
+    }
+    void play(double seconds) {
+        for (int i = 0; i < static_cast<int>(std::lround(seconds / step)); ++i) tick();
+    }
+    bool playUntil(const std::function<bool()>& done, double seconds = 20) {
+        for (int i = 0; i < static_cast<int>(seconds / step); ++i) {
+            if (done()) return true;
+            tick();
+        }
+        return done();
+    }
+    static bool soundIsShort(const std::unique_ptr<Seen>& s) {
+        return s->player && s->player->playing() && s->player->soundAhead() < 0.05 &&
+               s->player->position() < s->player->duration() - 0.1;
+    }
+    /// Real time for the threads, none for the app.
+    static bool eventually(const std::function<bool()>& done) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+        while (std::chrono::steady_clock::now() < until) {
+            runPosted();
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        return false;
+    }
+    /// The video's time of the last sample heard; -1 for silence.
+    [[nodiscard]] double heardTime() const {
+        if (heard.empty() || heard.back() == 0) return -1;
+        return static_cast<double>(heard.back()) * test::secondsPerSample;
+    }
+    [[nodiscard]] double pictureTime(const Seen& s) const {
+        return video->pictureFrom + (s.red - lumaOf(0)) / video->rate;
+    }
+
+    std::shared_ptr<FakeVideo> video = std::make_shared<FakeVideo>();
+    std::vector<std::unique_ptr<Seen>> seen;
+    std::vector<float> heard;
+    std::function<void()> eachTick;
+    bool deviceRuns = true;
+    bool patient = false; ///< time stands until there is sound to play: this machine may be busy
+    int frames = 0;
+    imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
+        .width = 60,
+        .height = 40,
+        .deltaTime = 1e-6F,
+        .textureBackend = true,
+        .keepTextures = true,
+        .afterTree =
+            [this] {
+                for (const auto& s : seen) {
+                    if (!s->player) continue;
+                    s->player->update(clockTime());
+                    if (!s->rendered) continue;
+                    s->player->present();
+                    if (s->player->picture().texture().width() == 0) continue;
+                    ImGui::GetForegroundDrawList()->AddImage(s->player->picture().texture().texture(), {s->x, 0},
+                                                             {s->x + 8, 6});
+                }
+            },
+        .afterRender =
+            [this] {
+                const auto shot = imlui::testing::rasterize(*ImGui::GetDrawData(), h.textures());
+                for (const auto& s : seen)
+                    if (s->player && s->rendered && s->player->picture().texture().width() > 0)
+                        s->red = shot.rgba[static_cast<std::size_t>(s->x) * 4];
+            }}};
+};
+
+} // namespace
+
+TEST(VideoSoundRing, HandsOutWhatWasWrittenAndTellsTheTime) {
+    ringTestNow = 100;
+    SoundRing ring{5.0, &ringTestClock};
+    EXPECT_EQ(ring.room(), SoundRing::capacity);
+    EXPECT_DOUBLE_EQ(ring.time(), 5.0);
+    std::vector<float> out(sampleCount(480));
+
+    // Too little to start with: silence, and the clock stands.
+    EXPECT_EQ(ring.write(ramp(100, 1)), 100U);
+    EXPECT_EQ(ring.read(out.data(), 480), 480U);
+    EXPECT_EQ(out[0], 0);
+    ringTestNow += 1;
+    EXPECT_DOUBLE_EQ(ring.time(), 5.0);
+
+    EXPECT_EQ(ring.write(ramp(SoundRing::resumeFrames, 101)), SoundRing::resumeFrames);
+    EXPECT_EQ(ring.read(out.data(), 480), 480U);
+    EXPECT_EQ(out[0], 1);
+    EXPECT_EQ(out[sampleCount(479) + 1], 480);
+    EXPECT_DOUBLE_EQ(ring.time(), 5.0);
+    ringTestNow += 0.004;
+    EXPECT_NEAR(ring.time(), 5.004, 1e-9);
+    ringTestNow += 1; // the device stopped: no further than what it took
+    EXPECT_NEAR(ring.time(), 5.01, 1e-9);
+    EXPECT_NEAR(ring.handedUntil(), 5.01, 1e-9);
+}
+
+TEST(VideoSoundRing, IsBoundedAndGoesRound) {
+    SoundRing ring{0, &ringTestClock};
+    std::vector<float> out(sampleCount(1000));
+    float next = 1;
+    float expected = 1;
+    for (int i = 0; i < 60; ++i) {
+        next += static_cast<float>(ring.write(ramp(1100, next)));
+        ASSERT_LE(ring.room(), SoundRing::capacity);
+        const bool started = i >= 4; // resumeFrames are there
+        ASSERT_EQ(ring.read(out.data(), 1000), 1000U);
+        if (!started) continue;
+        for (std::size_t f = 0; f < 1000; ++f, ++expected) ASSERT_EQ(out[sampleCount(f)], expected) << i;
+    }
+    while (ring.room() > 0) (void)ring.writeSilence(5000);
+    EXPECT_EQ(ring.write(ramp(10, 0)), 0U);
+}
+
+TEST(VideoSoundRing, EndsAfterTheLastSample) {
+    ringTestNow = 0;
+    SoundRing ring{0, &ringTestClock};
+    std::vector<float> out(sampleCount(480));
+    (void)ring.write(ramp(500, 1));
+    ring.finish(); // little, but no more comes
+    EXPECT_FALSE(ring.drained());
+    EXPECT_EQ(ring.read(out.data(), 480), 480U);
+    EXPECT_EQ(out[0], 1);
+    EXPECT_EQ(ring.read(out.data(), 480), 20U);
+    EXPECT_TRUE(ring.drained());
+    EXPECT_EQ(ring.read(out.data(), 480), 0U);
+    ringTestNow = 1;
+    EXPECT_NEAR(ring.time(), 500.0 / audio::mixRate, 1e-9);
+}
+
+TEST(VideoSoundRing, GivesTheLittleItHasWhenItsWriterWaits) {
+    SoundRing ring{0, &ringTestClock};
+    std::vector<float> out(sampleCount(480));
+    (void)ring.write(ramp(480, 1));
+    ring.setWriterWaits(true);
+    EXPECT_EQ(ring.read(out.data(), 480), 480U);
+    EXPECT_EQ(out[0], 1);
+}
+
+TEST_F(PlayerTest, OpensPausedOnItsFirstPicture) {
+    video->rotation = Rotation::Clockwise90;
+    Seen& s = open();
+    EXPECT_EQ(s.player->status(), Player::Status::Loading);
+    ASSERT_TRUE(playUntil([&] { return s.red >= 0; }));
+    EXPECT_EQ(s.player->status(), Player::Status::Ready);
+    EXPECT_EQ(s.red, lumaOf(0));
+    EXPECT_EQ(s.player->duration(), 1);
+    EXPECT_EQ(s.player->info().width, 8);
+    EXPECT_EQ(s.player->picture().rotation(), Rotation::Clockwise90);
+    play(0.5);
+    const int before = frames;
+    play(2);
+    EXPECT_EQ(frames, before) << "paused: no frames";
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+    EXPECT_EQ(s.player->position(), 0);
+    EXPECT_EQ(s.red, lumaOf(0));
+    EXPECT_EQ(heardTime(), -1);
+}
+
+TEST_F(PlayerTest, PicturesFollowTheSound) {
+    video->seconds = video->soundSeconds = video->duration = 2;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    int checks = 0;
+    eachTick = [&] {
+        if (heardTime() < 0 || !s.player->playing()) return;
+        ++checks;
+        // A picture's length, and the hundredth between two looks.
+        EXPECT_NEAR(pictureTime(s) + 0.5 / video->rate, heardTime(), 0.5 / video->rate + 2 * step);
+        EXPECT_NEAR(s.player->position(), heardTime(), 0.08);
+    };
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_GT(checks, 150);
+    EXPECT_EQ(s.red, lumaOf(49));
+    EXPECT_FALSE(s.player->playing());
+    EXPECT_EQ(s.player->position(), 2);
+    EXPECT_FALSE(s.player->takeEnded());
+    EXPECT_EQ(s.player->picture().error(), "");
+    play(0.1);
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+}
+
+TEST_F(PlayerTest, PausesAndGoesOn) {
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() >= 0.4; }));
+    s.player->setPlaying(false);
+    play(0.05);
+    const double at = s.player->position();
+    const int red = s.red;
+    play(1);
+    EXPECT_EQ(s.player->position(), at);
+    EXPECT_EQ(s.red, red);
+    EXPECT_EQ(heardTime(), -1);
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0; }));
+    EXPECT_NEAR(heardTime(), at, 3 * step) << "the sound goes on where it stopped";
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    // Again from the start.
+    s.player->setPlaying(true);
+    tick();
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0; }));
+    EXPECT_LT(heardTime(), 0.05);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(3); }));
+}
+
+TEST_F(PlayerTest, SeeksWhilePaused) {
+    Seen& s = openReady();
+    s.player->seek(0.5); // between the pictures at 0.48 and 0.52; the key frame is at 0.4
+    EXPECT_EQ(s.player->position(), 0.5);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(12); }));
+    play(0.2);
+    EXPECT_EQ(s.red, lumaOf(12));
+    EXPECT_EQ(s.player->position(), 0.5);
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+    s.player->seek(0.12); // a picture's own time
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(3); }));
+    s.player->seek(100); // the end: its last picture
+    EXPECT_EQ(s.player->position(), 1);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(24); }));
+    EXPECT_FALSE(s.player->takeEnded());
+    s.player->seek(-3);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(0); }));
+}
+
+TEST_F(PlayerTest, SeeksWhilePlaying) {
+    video->seconds = video->soundSeconds = video->duration = 8;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.2; }));
+    s.player->seek(6.01);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 1; }));
+    EXPECT_NEAR(heardTime(), 6.02, 0.005) << "the first sound is the place's, to the sample";
+    EXPECT_NEAR(pictureTime(s), 6.0, 1e-6);
+    s.player->seek(2);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0 && heardTime() < 5; }));
+    EXPECT_NEAR(heardTime(), 2.01, 0.005);
+    play(0.3);
+    EXPECT_NEAR(pictureTime(s), heardTime(), 0.06);
+}
+
+// A slider dragged: one seek at a time, and the last place wins.
+TEST_F(PlayerTest, SeeksDontPileUp) {
+    video->seconds = video->soundSeconds = video->duration = 8;
+    Seen& s = openReady();
+    video->set(&FakeVideo::stalls, true);
+    s.player->seek(1);
+    play(0.05);
+    for (int i = 0; i < 50; ++i) {
+        s.player->seek(1 + i * 0.1);
+        EXPECT_DOUBLE_EQ(s.player->position(), 1 + i * 0.1);
+        play(0.02);
+    }
+    video->set(&FakeVideo::stalls, false);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(147); })) << s.red; // 5.9 s
+    EXPECT_LE(video->seeksSoFar().size(), 3U);
+}
+
+TEST_F(PlayerTest, Loops) {
+    Seen& s = openReady({.loop = true});
+    patient = true;
+    s.player->setPlaying(true);
+    int rounds = 0;
+    int gaps = 0;
+    double before = 0;
+    eachTick = [&] {
+        const double now = heardTime();
+        if (now < 0) {
+            if (before > 0) ++gaps;
+            return;
+        }
+        if (now < before) ++rounds;
+        before = now;
+        EXPECT_NEAR(std::remainder(pictureTime(s) - now, 1.0), 0, 0.07);
+        EXPECT_LE(s.player->position(), 1);
+    };
+    ASSERT_TRUE(playUntil([&] { return rounds == 4; }));
+    EXPECT_EQ(gaps, 0) << "no silence between the rounds";
+    EXPECT_FALSE(s.player->takeEnded());
+    // Off in the middle of a round: it ends with this one.
+    s.player->setLoop(false);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }, 2));
+    EXPECT_EQ(rounds, 4);
+}
+
+TEST_F(PlayerTest, LoopTurnedOnNearTheEnd) {
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.9; }));
+    s.player->setLoop(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() < 0.5; }));
+    EXPECT_FALSE(s.player->takeEnded());
+    EXPECT_TRUE(s.player->playing());
+}
+
+TEST_F(PlayerTest, WithoutSoundTheAppsClockLeads) {
+    video->hasAudio = false;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    frames = 0;
+    double elapsed = 0;
+    eachTick = [&] { elapsed += step; };
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_NEAR(elapsed, 1, 0.1);
+    EXPECT_EQ(s.red, lumaOf(24));
+    EXPECT_LT(frames, 45) << "about the video's rate";
+}
+
+TEST_F(PlayerTest, PlaysOnWhenTheSoundEndsFirst) {
+    video->soundSeconds = 0.3;
+    video->pictureFrom = 0.1;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(s.red, lumaOf(24));
+}
+
+TEST_F(PlayerTest, PlaysASoundAlone) {
+    video->hasVideo = false;
+    Seen& s = open();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.5; }));
+    EXPECT_NEAR(s.player->position(), heardTime(), 0.08);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+}
+
+// A terminal: the sound, and not one picture.
+TEST_F(PlayerTest, PlaysWithoutPictures) {
+    Seen& s = open({.pictures = false});
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.5; }));
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(video->pictures, 0);
+    EXPECT_EQ(s.player->picture().texture().width(), 0);
+
+    video->hasAudio = false;
+    Seen& silent = open({.pictures = false});
+    silent.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return silent.player->takeEnded(); }));
+}
+
+// The device stands still (the app in the background, an output unplugged): so does the picture.
+TEST_F(PlayerTest, HoldsWithTheDevice) {
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.3; }));
+    const double at = heardTime();
+    deviceRuns = false;
+    play(2);
+    EXPECT_NEAR(pictureTime(s), at, 0.06);
+    EXPECT_NEAR(s.player->position(), at, 0.02);
+    EXPECT_EQ(s.player->status(), Player::Status::Buffering);
+    deviceRuns = true;
+    play(0.05);
+    EXPECT_NEAR(heardTime(), at, 0.07);
+    EXPECT_EQ(s.player->status(), Player::Status::Ready);
+}
+
+TEST_F(PlayerTest, HoldsWhileTheDecoderIsLate) {
+    video->seconds = video->soundSeconds = video->duration = 4;
+    for (const bool sound : {true, false}) {
+        video->hasAudio = sound;
+        Seen& s = openReady();
+        s.player->setPlaying(true);
+        ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+        video->set(&FakeVideo::stalls, true);
+        play(1.5);
+        EXPECT_EQ(s.player->status(), Player::Status::Buffering);
+        const double at = s.player->position();
+        EXPECT_LT(at, 0.9);
+        EXPECT_NEAR(pictureTime(s), at, 0.1);
+        video->set(&FakeVideo::stalls, false);
+        ASSERT_TRUE(playUntil([&] { return s.player->position() > at + 0.2; }));
+        EXPECT_LT(s.player->position(), at + 0.4) << "it goes on, it doesn't jump";
+        EXPECT_EQ(s.player->status(), Player::Status::Ready);
+        s.player.reset();
+    }
+}
+
+TEST_F(PlayerTest, HiddenTheSoundGoesOn) {
+    video->seconds = video->soundSeconds = video->duration = 4;
+    Seen& s = openReady();
+    patient = true;
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.3; }));
+    s.rendered = false;
+    play(0.3);
+    frames = 0;
+    const std::uint64_t kept = s.player->picture().texture().texture().GetTexID();
+    play(1);
+    EXPECT_LE(frames, 1) << "nothing to render";
+    EXPECT_GT(heardTime(), 1.5);
+    EXPECT_EQ(s.player->picture().texture().texture().GetTexID(), kept);
+    s.rendered = true;
+    requestFrame();
+    play(0.1);
+    EXPECT_GT(pictureTime(s), heardTime() - 0.1) << "at once where the sound is";
+    play(0.4);
+    EXPECT_NEAR(pictureTime(s), heardTime(), 0.06);
+    // Hidden to its end: the one frame that says so.
+    s.rendered = false;
+    play(0.3);
+    frames = 0;
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_LE(frames, 15); // one or two, more when this machine keeps the threads waiting; not 25 a second
+    s.rendered = true;
+    requestFrame();
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(99); }));
+    EXPECT_EQ(s.player->position(), 4);
+}
+
+TEST_F(PlayerTest, HiddenASilentOneCatchesUp) {
+    video->seconds = video->duration = 4;
+    video->hasAudio = false;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+    s.rendered = false;
+    play(0.2);
+    const int made = video->pictures;
+    frames = 0;
+    play(2);
+    EXPECT_LE(frames, 1);
+    EXPECT_LE(video->pictures, made + 1) << "nothing is decoded for nobody";
+    s.rendered = true;
+    requestFrame();
+    play(0.1);
+    EXPECT_NEAR(s.player->position(), 2.6, 0.1);
+    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.12);
+    s.rendered = false;
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }, 3));
+    EXPECT_EQ(s.player->position(), 4);
+
+    // One that loops: somewhere in the video still.
+    s.rendered = true;
+    s.player->setLoop(true);
+    s.player->setPlaying(true);
+    play(0.3);
+    s.rendered = false;
+    play(9);
+    s.rendered = true;
+    requestFrame();
+    play(0.1);
+    EXPECT_NEAR(s.player->position(), 1.4, 0.2);
+    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.12);
+}
+
+TEST_F(PlayerTest, SoughtWhileHiddenAndPaused) {
+    Seen& s = openReady();
+    s.rendered = false;
+    for (int i = 0; i < 4; ++i) frame();
+    s.player->seek(0.6);
+    play(0.2);
+    s.rendered = true;
+    frame();
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(15); }));
+    EXPECT_EQ(s.player->position(), 0.6);
+}
+
+TEST_F(PlayerTest, SaysWhatWentWrong) {
+    video->openError = "not a video";
+    Seen& s = open();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+    EXPECT_EQ(s.player->error(), "not a video");
+    EXPECT_FALSE(s.player->playing());
+
+    video->openError.clear();
+    video->failsAt = 0.5;
+    Seen& broken = openReady();
+    broken.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return broken.player->status() == Player::Status::Error; }));
+    EXPECT_EQ(broken.player->error(), "broken data");
+    EXPECT_GE(broken.red, lumaOf(0)) << "its last picture stays";
+    broken.player->seek(0);
+    broken.player->setPlaying(true);
+    play(0.5);
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+}
+
+TEST_F(PlayerTest, ClosesAStalledDecoderWithoutWaiting) {
+    video->set(&FakeVideo::stallsOpen, true);
+    Seen& s = open();
+    ASSERT_TRUE(eventually([&] { return video->decoders == 1; }));
+    s.player.reset(); // would hang here
+    EXPECT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+    EXPECT_EQ(video->decoders, 0);
+
+    // One that doesn't hear the cancel: the player is gone, its thread goes when it returns.
+    video->set(&FakeVideo::deaf, true);
+    Seen& deaf = open();
+    ASSERT_TRUE(eventually([&] { return video->decoders == 1; }));
+    deaf.player.reset();
+    play(0.1);
+    EXPECT_EQ(closingThreadCount(), 1U);
+    video->set(&FakeVideo::stallsOpen, false);
+    EXPECT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+}
+
+TEST_F(PlayerTest, TheProgramEndsWithAStalledDecoder) {
+    video->set(&FakeVideo::stallsOpen, true);
+    video->set(&FakeVideo::deaf, true);
+    Seen& s = open();
+    ASSERT_TRUE(eventually([&] { return video->decoders == 1; }));
+    shutdownPlayers(); // a second at most
+    EXPECT_EQ(closingThreadCount(), 0U);
+    s.player.reset();
+    video->set(&FakeVideo::stallsOpen, false);
+    EXPECT_TRUE(eventually([&] { return video->decoders == 0; }));
+}
+
+TEST_F(PlayerTest, TwoAtOnce) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    Seen& first = openReady({.gain = 0});
+    Seen& second = openReady({.start = 1});
+    EXPECT_EQ(second.red, lumaOf(25));
+    first.player->setPlaying(true);
+    second.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return second.player->position() > 1.5; }));
+    EXPECT_NEAR(first.player->position(), 0.5, 0.15);
+    EXPECT_NEAR(pictureTime(first), first.player->position(), 0.1);
+    EXPECT_NEAR(pictureTime(second), second.player->position(), 0.1);
+    first.player->setPlaying(false);
+    play(0.5);
+    EXPECT_NEAR(first.player->position(), 0.5, 0.15);
+    EXPECT_GT(second.player->position(), 1.9);
+}
+
+TEST_F(PlayerTest, ComesAndGoes) {
+    for (int i = 0; i < 60; ++i) {
+        Seen& s = open({.loop = i % 2 == 0});
+        s.player->setPlaying(i % 3 != 0);
+        if (i % 4 == 1) s.player->seek(0.5);
+        play(0.01 * (i % 7));
+        s.player.reset();
+        EXPECT_LE(closingThreadCount(), 60U);
+    }
+    EXPECT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+    EXPECT_EQ(video->decoders, 0);
+}

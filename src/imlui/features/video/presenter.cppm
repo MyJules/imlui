@@ -23,8 +23,13 @@ public:
 
     /// In each rendered frame, before the texture is drawn: shows the newest frame due at `now`, seconds on the
     /// source's clock, and asks for the app's frame at the next one's time (while the clock is `running`: paused, only
-    /// what is due now is shown). True when the picture changed.
+    /// what is due now is shown). The first frame of a generation shows as soon as it is there, whatever its time: a
+    /// paused video that was sought, one whose picture starts late. True when the picture changed.
     bool present(double now, bool running = true);
+    /// The next frame shows as a generation's first does: the picture is of long ago (the element was hidden).
+    void showNextAtOnce() { m_shownGeneration = 0; }
+    /// The generation of the frame shown; 0 before the first and after showNextAtOnce().
+    [[nodiscard]] std::uint64_t shownGeneration() const { return m_shownGeneration; }
 
     /// The picture: what to draw, and its size before the rotation. It stays after the last frame, and through a seek
     /// until the first frame of the new place.
@@ -43,6 +48,7 @@ private:
     StreamTexture m_texture;
     Rotation m_rotation = Rotation::None;
     std::optional<double> m_shownTime;
+    std::uint64_t m_shownGeneration = 0; ///< shownGeneration(); the queue's start at 1
     std::string m_error;
     /// The queue's frames in the cache registry: here, not in the queue, whose last holder may be the producer's
     /// thread.
@@ -64,6 +70,9 @@ FramePresenter::FramePresenter(std::shared_ptr<FrameQueue> queue)
 
 bool FramePresenter::present(double now, bool running) {
     std::optional<QueuedFrame> due = m_queue->take(now);
+    const std::uint64_t generation = m_queue->generation();
+    if (!due && m_shownGeneration != generation) due = m_queue->takeNext();
+    if (due) m_shownGeneration = generation;
     const bool changed = due && show(std::move(*due));
     if (running) requestFrameAfter(m_queue->secondsUntilNext(now)); // infinite without a frame: no request
     return changed;

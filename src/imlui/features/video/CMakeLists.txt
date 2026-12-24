@@ -4,3 +4,6 @@
 # no Lua names. DEPENDS audio: a video's sound goes through its mixer.
 imlui_feature(video DEPENDS audio
               DESCRIPTION "moving pictures from C++, the base of a coming Video element (nothing for scripts yet)")
+
+# imlui.features.video.platform's implementation for the platform (platform.cppm), with the modules.
+target_sources(imlui_feature_video PRIVATE platform/other.cpp)
