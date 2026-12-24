@@ -172,6 +172,81 @@ TEST_F(TextFieldApiTest, ASelectionMadeBeforeTheEditingIsScrolledIntoView) {
     }
 }
 
+// focus() on the field being edited (a Shortcut's handler, while the user types) does nothing: the next key goes in
+// where the caret is, a selection stays as it is.
+TEST_F(TextFieldApiTest, FocusOnTheFieldBeingEditedDoesNothing) {
+    run(R"(root = Column { TextField { id = "line", text = "hello" }, TextArea { id = "area", text = "hello" } })");
+    frames(2);
+    for (const std::string id : {"line", "area"}) {
+        SCOPED_TRACE(id);
+        focus(id);
+        press({ImGuiKey_Home});
+        press({ImGuiKey_RightArrow});
+        focus(id);
+        type("X");
+        run(std::format(R"(assert({0}.text == "hXello", {0}.text))", id));
+        press({ImGuiMod_Shift, ImGuiKey_RightArrow});
+        press({ImGuiMod_Shift, ImGuiKey_RightArrow});
+        focus(id);
+        run(std::format(R"(assert({0}.selectionStart == 3 and {0}.selectionEnd == 4,
+            {0}.selectionStart .. "," .. {0}.selectionEnd))",
+                        id));
+        press({ImGuiMod_Shift, ImGuiKey_LeftArrow}); // the caret still at the selection's end
+        type("-");
+        run(std::format(R"(assert({0}.text == "hX-llo", {0}.text))", id));
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
+TEST_F(TextFieldApiTest, FocusOnTheAreaBeingEditedKeepsTheScrollPosition) {
+    run(R"(root = Column { Probe { id = "p",
+        TextArea { id = "scrolled", text = ("line\n"):rep(100) .. "end", height = 120 } } })");
+    frames(2);
+    run("scrolled:select(#scrolled.text + 1, #scrolled.text)");
+    focus("scrolled");
+    const auto scroll = [] {
+        float y = 0.0f;
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (w->WasActive) y = std::max(y, w->Scroll.y);
+        return y;
+    };
+    const float atCaret = scroll();
+    ASSERT_GT(atCaret, 0.0f);
+    const Probe* p = m_h.instance<Probe>("p");
+    ASSERT_NE(p, nullptr);
+    ImGui::GetIO().AddMousePosEvent((p->min().x + p->max().x) * 0.5f, (p->min().y + p->max().y) * 0.5f);
+    frames();
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 5.0f); // the caret, at the end, goes out of view
+    frames(60);
+    const float scrolled = scroll();
+    ASSERT_LT(scrolled, atCaret);
+    focus("scrolled");
+    EXPECT_EQ(scroll(), scrolled);
+    type("!");
+    run(R"(assert(scrolled.text:sub(-4) == "end!", scrolled.text:sub(-10)))");
+}
+
+// A selection or a text the script sets just before the focus() shows, as without it.
+TEST_F(TextFieldApiTest, FocusOnTheFieldBeingEditedKeepsWhatTheScriptJustSet) {
+    run(R"(root = Column { TextField { id = "oneLine", text = "hello" }, TextArea { id = "lines", text = "hello" } })");
+    frames(2);
+    for (const std::string id : {"oneLine", "lines"}) {
+        SCOPED_TRACE(id);
+        focus(id);
+        run(std::format("{0}:select(2, 3); {0}:focus()", id));
+        frames(3);
+        run(std::format(R"(assert({0}.selectionStart == 2 and {0}.selectionEnd == 3,
+            {0}.selectionStart .. "," .. {0}.selectionEnd))",
+                        id));
+        type("Z");
+        run(std::format(R"(assert({0}.text == "hZlo", {0}.text))", id));
+        run(std::format(R"({0}.text = "other"; {0}:focus())", id)); // the caret where it was
+        frames(3);
+        type("+");
+        run(std::format(R"(assert({0}.text == "ot+her", {0}.text))", id));
+    }
+}
+
 // The props are settable, as the method: each keeps the other end (moved along when it would cross it).
 TEST_F(TextFieldApiTest, TheSelectionPropsAreSettable) {
     run(R"(

@@ -5,6 +5,7 @@
 
 import std;
 
+import imgui;
 import imlui.lua.errors;
 import imlui.theme.theme;
 import imlui.test.headless_frame;
@@ -98,6 +99,37 @@ TEST_P(FocusRequestTest, ATextFieldIsEditedWithItsTextSelected) {
         press("Enter");
         run(std::format(R"(assert(s.text == "{}", s.text))", typed));
     }
+}
+
+// The one being edited stays as it is: the caret, what is typed, and no focus indicator after a click.
+TEST_P(FocusRequestTest, TheFieldBeingEditedStaysAsItIs) {
+    run(R"(
+        s = state { text = "old", n = 12 }
+        root = Column { id = "form", SpinBox { id = "number", value = bind(s, "n"), min = 0, max = 10000 },
+                        TextField { id = "field", text = bind(s, "text") } })");
+    frames();
+    run("number:focus()");
+    frames();
+    press("End");
+    run(R"(ui.native.injectText("3"))");
+    frames();
+    ImGui::SetNavCursorVisible(false);                                        // as a click leaves it
+    for (const std::string_view asked : {"number:focus()", "form:focus()"}) { // the form's first control
+        run(asked);
+        frames();
+        EXPECT_FALSE(ImGui::GetCurrentContext()->NavCursorVisible) << asked;
+    }
+    run(R"(assert(s.n == 12, s.n); ui.native.injectText("4"))"); // still being typed
+    frames();
+    press("Enter");
+    run("assert(s.n == 1234, s.n); field:focus()");
+    frames();
+    press("End");
+    run("field:focus()");
+    frames();
+    run(R"(ui.native.injectText("er"))");
+    frames();
+    run(R"(assert(s.text == "older", s.text))");
 }
 
 TEST_P(FocusRequestTest, AContainerGivesItToItsFirstControl) {

@@ -12,6 +12,7 @@ import std;
 
 import imgui;
 import imlui.runtime.context_key;
+import imlui.runtime.focus_request;
 import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.controls;
@@ -152,6 +153,8 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
     TextEditorOptions o;
     o.selectAllOnActivate = true; // as InputScalar: the text all selected as the editing begins
     o.filter = spinBoxTypable;
+    // Asked for the focus while it is edited: it has it. Left to ImGui, the request would show the focus indicator.
+    if (ImGui::GetActiveID() == id) static_cast<void>(focus::take());
     textEditor("##value", text, width, o);
     if (ImGui::IsItemActive()) {
         spinEdit = {.id = id, .context = context, .frame = frame, .text = std::move(text)};

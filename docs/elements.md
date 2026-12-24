@@ -161,8 +161,9 @@ watch(s, "asking", function(open) if open then cancel:focus() end end) -- Enter 
 ```
 
 - **A button, a switch, a slider, ...** shows its focus indicator, and Space or Enter activates it. It isn't clicked.
-- **A `TextField`** is edited, its text selected: what is typed replaces it. One already being edited shows the `text`
-  the script set meanwhile.
+- **A `TextField`** is edited, its text selected: what is typed replaces it. A `TextArea` comes back to its caret.
+- **A field already being edited** (also a `SpinBox`'s number, a picker's text) stays as it is: the caret, the
+  selection and the scroll position. To select its text, call [`select()`](#textfield--textarea).
 - **An element with a common `onClicked`** (a clickable `Card`) is focused itself.
 - **Any other element** gives it to the first control inside it: `form:focus()` starts at the form's first field. One
   without a control leaves the focus where it was. So does a disabled one, or one that plays its `exit`.
@@ -2569,7 +2570,7 @@ handler, a binding) shows at once, the caret where it was (at most at the end): 
 self.text = t:upper() end` upper-cases as it is typed. A `select()` after it selects in the new text (an inline
 completion). Setting the text it already has changes nothing. A text the
 script sets starts a new undo history: `canUndo` becomes `false`.
-[`focus()`](#focus) starts the editing from a script.
+[`focus()`](#focus) starts the editing from a script; while the field is being edited it does nothing.
 
 **Methods:** `select(from, to)`, `undo()`, `redo()`.
 
