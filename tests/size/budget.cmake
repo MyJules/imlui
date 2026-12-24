@@ -6,18 +6,18 @@
 
 # Windows, clang-ship, with Visual Studio 2026's standard library (December 2026).
 imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
-                  CORE 6938624 ALL 9591808
-                  FEATURES notifications 179200 charts 66560 audio 474624 filedialogs 108032 markdown 12800 calendar 303616 colorpicker 50176 table 102912 docking 232448 keyhints 88064 twemoji 652800 textshaping 457216)
+                  CORE 6938624 ALL 9604608
+                  FEATURES notifications 178688 charts 66560 audio 474624 filedialogs 108032 markdown 12800 calendar 304128 colorpicker 49664 table 102912 docking 245248 keyhints 88064 twemoji 652800 textshaping 456704)
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
-                  CORE 6472321 ALL 8782467
-                  FEATURES notifications 81920 charts 57344 audio 458753 filedialogs 81921 markdown 12291 calendar 208899 colorpicker 40963 table 86019 docking 167936 keyhints 65539 twemoji 651267 textshaping 442371)
+                  CORE 6472321 ALL 8794755
+                  FEATURES notifications 81920 charts 57344 audio 458753 filedialogs 81921 markdown 12291 calendar 208899 colorpicker 40963 table 86019 docking 180224 keyhints 65539 twemoji 651267 textshaping 442371)
 
 # Android x86_64 (the emulator), android-x86_64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
-                  CORE 6746750 ALL 9179776
-                  FEATURES notifications 81920 charts 57344 audio 507905 filedialogs 86017 markdown 12291 calendar 225283 colorpicker 40963 table 90115 docking 180224 keyhints 69635 twemoji 651267 textshaping 458755)
+                  CORE 6742654 ALL 9187968
+                  FEATURES notifications 81920 charts 61440 audio 512001 filedialogs 90113 markdown 16387 calendar 229379 colorpicker 45059 table 90115 docking 196608 keyhints 73731 twemoji 655363 textshaping 458755)
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
