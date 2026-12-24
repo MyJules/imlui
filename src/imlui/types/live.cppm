@@ -85,9 +85,29 @@ private:
             if (state->queued) return;
             state->queued = true;
         }
-        // A dead owner drops the post, and `queued` stays set: no set() posts again.
-        state->handle.post([state] { apply(*state); });
+        state->handle.post([posted = std::make_shared<Posted>(state)] {
+            posted->ran = true;
+            apply(*posted->state);
+        });
     }
+
+    /// What a posted apply holds. One dropped before it ran (clearPosted(), at the end of an Engine's run()) is no longer
+    /// queued: the next set() posts again.
+    struct Posted {
+        explicit Posted(std::shared_ptr<State> s) : state{std::move(s)} {}
+        ~Posted() {
+            if (ran) return;
+            std::scoped_lock lock{state->mutex};
+            state->queued = false;
+        }
+        Posted(const Posted&) = delete;
+        Posted& operator=(const Posted&) = delete;
+        Posted(Posted&&) = delete;
+        Posted& operator=(Posted&&) = delete;
+
+        std::shared_ptr<State> state;
+        bool ran = false; ///< main thread, then its destructor
+    };
 
     /// Main thread, while the owner lives (Handle::post).
     static void apply(State& state) {
