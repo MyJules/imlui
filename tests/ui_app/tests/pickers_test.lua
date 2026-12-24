@@ -30,6 +30,7 @@ end
 --- What a field shows is its own: read through the value, and typed over with the keyboard.
 local function retype(t, id, text)
     t:click(id)
+    t:frames(3) -- Fluent's label, clicked, hands the focus on
     t:press("Ctrl+A")
     if text == "" then t:press("Delete") else t:type(text) end
 end
@@ -173,6 +174,23 @@ test("a date is typed, leniently", function(t)
     retype(t, "due", "7/4/2026")
     t:click("after") -- committed by leaving the field
     expect(pickers.date):eq("2026-07-04")
+end)
+
+-- What the format leaves out (the year, the century) isn't read back from the text the field wrote itself.
+test("a date whose text is edited and put back stays", function(t)
+    open(t)
+    for format, date in pairs({ ["d MMM"] = "2025-12-07", ["MM/dd/yy"] = "1930-05-06" }) do
+        pickerProps.date = { locale = { dateFormat = format } }
+        pickers.date = date
+        t:frames(2)
+        t:click("due")
+        t:press("End")
+        t:type("1")
+        t:press("Backspace", "Enter")
+        expect(pickers.date, format):eq(date)
+    end
+    expect(pickers.changes):eq(0)
+    expect(pickers.rejected):eq("")
 end)
 
 test("a text that isn't an allowed date is rejected and stays", function(t)
@@ -446,6 +464,41 @@ test("fluent: a time is picked in the list", function(t)
     expect(pickers.time):eq("")
 end)
 
+-- Without the seconds a `min` that has them starts at the next whole minute, the first one the field can write.
+test("limits with seconds in a field without them", function(t)
+    open(t, "fluent")
+    pickerProps.time = { min = "09:15:30", max = "09:20:30", minuteStep = 1 }
+    openTime(t)
+    expect(ui.rectOf("at", "09:15"), "before min"):falsy()
+    expect(shown(t, "at", "09:20")):truthy()
+    t:click(part("at", "09:16"))
+    expect(pickers.time):eq("09:16")
+    for text, time in pairs({ ["9:20"] = "09:20", ["9:16"] = "09:16" }) do
+        retype(t, "at", text)
+        t:press("Enter")
+        expect(pickers.time, text):eq(time)
+    end
+    local before = pickers.time
+    for _, text in ipairs({ "9:15", "9:21" }) do
+        retype(t, "at", text)
+        t:press("Enter")
+        expect(pickers.rejected):eq(text)
+    end
+    expect(pickers.time):eq(before)
+    -- No whole minute is left of the day: none can be picked.
+    pickerProps.time = { min = "23:59:30" }
+    t:press("Escape")
+    retype(t, "at", "23:59")
+    t:press("Enter")
+    expect(pickers.rejected):eq("23:59")
+    -- With the seconds the limits are as given.
+    pickerProps.time = { min = "09:15:30", seconds = true }
+    t:press("Escape")
+    openTime(t)
+    t:click(part("at", "09:15"))
+    expect(pickers.time):eq("09:15:30")
+end)
+
 test("a time is typed", function(t)
     open(t)
     for text, time in pairs({ ["14:30"] = "14:30", ["2:30 pm"] = "14:30", ["930"] = "09:30", ["12 am"] = "00:00" }) do
@@ -457,6 +510,47 @@ test("a time is typed", function(t)
     t:press("Enter")
     expect(pickers.rejected):eq("25:00")
 end)
+
+-- The rejected text goes when the popup's choice is the value the field has already, which changes nothing.
+for _, design in ipairs({ "material", "fluent" }) do
+    test(design .. ": the value chosen again replaces a rejected text", function(t)
+        open(t, design)
+        local function text(id)
+            t:click(id)
+            t:frames(3) -- Fluent's label, clicked, hands the focus on
+            t:press("Ctrl+A", "Ctrl+C", "Escape")
+            return clipboardText()
+        end
+        local function choose(id, name)
+            t:click(part(id, "open"))
+            t:frames(4)
+            t:click(part(id, name))
+            if design == "material" and name ~= "clear" then t:click(part(id, "ok")) end
+            t:frames(4)
+        end
+        retype(t, "due", "nonsense")
+        t:press("Enter")
+        expect(pickers.rejected):eq("nonsense")
+        choose("due", "2026-12-18")
+        expect(text("due")):eq("12/18/2026")
+
+        pickers.time = "14:30"
+        pickerProps.time = { clearable = true, min = "14:00", max = "15:00" } -- a short list: Clear is in view
+        t:frames(2)
+        retype(t, "at", "25:00")
+        t:press("Enter")
+        choose("at", design == "material" and "pm" or "14:30")
+        expect(text("at")):eq("2:30 PM")
+
+        pickers.time = "" -- Clear in an empty field
+        t:frames(2)
+        retype(t, "at", "25:00")
+        t:press("Enter")
+        choose("at", "clear")
+        expect(text("at")):eq("")
+        expect(pickers.changes):eq(0)
+    end)
+end
 
 test("two pickers make a range", function(t)
     open(t)

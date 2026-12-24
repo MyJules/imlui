@@ -174,6 +174,31 @@ TEST(ColorTables, OffsetsAndCountsPastTheirTableAreRejected) {
               "table 'CPAL' is broken: it has no palette");
 }
 
+// Found by the audit of December 2026. Color glyphs may share layer records, 65534 of them 1024 layers each from a file
+// under a megabyte: all of them together have a limit too.
+TEST(ColorTables, TheLayersOfAllGlyphsTogetherAreLimited) {
+    const auto problem = [](int count) {
+        test::FontSpec spec = test::colorFontSpec();
+        spec.glyphs.assign(static_cast<std::size_t>(count) + 1, {{{0, 0, 10, 10}}, 500});
+        spec.characters.clear();
+        spec.colorGlyphs.clear();
+        for (int glyph = 1; glyph <= count; ++glyph) {
+            spec.characters.emplace_back(0xE000 + static_cast<char32_t>(glyph), glyph);
+            spec.colorGlyphs.push_back({glyph, {}});
+        }
+        spec.colorGlyphs[0].layers.assign(maxColorLayers, {2, 0});
+        std::string font = test::buildFont(spec);
+        const std::size_t records = tableAt(font, "COLR") + 14;
+        for (std::size_t i = 0; i < spec.colorGlyphs.size(); ++i) { // each with the first one's layers
+            putU16At(font, records + 6 * i + 2, 0);
+            putU16At(font, records + 6 * i + 4, maxColorLayers);
+        }
+        return checkFont(bytesOf(font)).value_or("(accepted)");
+    };
+    EXPECT_EQ(problem(100), "(accepted)");
+    EXPECT_EQ(problem(1025), "table 'COLR' is broken: its glyphs have too many layers together");
+}
+
 // The layers aren't mapped to any character, but the loader rasterizes them: checkFont() checks their outlines as it
 // checks those ImGui can draw, and a damaged one that no color glyph uses still harms nothing.
 TEST(ColorTables, CheckFontChecksTheLayersOutlines) {

@@ -60,7 +60,8 @@ protected:
 
     /// What the popup did this frame.
     struct Popup {
-        bool open = false; ///< and stays open
+        bool open = false;   ///< and stays open
+        bool chosen = false; ///< a value was picked in it or cleared, also the one there was
         std::vector<PickerPart> parts;
     };
 
@@ -141,7 +142,8 @@ void PickerField::declare(TypeBuilder<PickerField>& type) {
     type.signal<std::string>("onRejected", {"text"})
         .doc("Called when what was typed isn't a value that can be picked (no date or time at all, outside `min` and "
              "`max`, a disabled day), with the text. The value stays as it was; the text stays in the field with the "
-             "error colors until it is edited again, Escape is pressed in it or the value changes.");
+             "error colors until it is edited again, Escape is pressed in it, a value is chosen in the popup or the "
+             "value changes.");
 }
 
 bool PickerField::large() const { return m_large; }
@@ -161,6 +163,8 @@ TextFieldOptions PickerField::fieldOptions() const {
 
 void PickerField::commit() {
     m_dirty = false;
+    // The value's own text again: read back, it would lose what the format doesn't show (the year).
+    if (m_text == m_shownValue) return;
     const std::string text = m_text;
     if (text.find_first_not_of(" \t") == std::string::npos) {
         if (m_clearable) clearValue();
@@ -227,6 +231,7 @@ void PickerField::render(Frame& frame) {
     }
     const ImVec2 a{res.box.x, res.box.y}, b{a.x + res.box.width, a.y + res.box.height};
     const Popup popup = renderPopup(frame, a, b);
+    if (popup.chosen) m_dirty = m_rejected = false; // a rejected text goes: the next frame shows the value's
     // Closed, but not by a click elsewhere, which puts the focus there.
     if (m_open && !popup.open && m_openedTyped && !ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         !ImGui::IsMouseClicked(ImGuiMouseButton_Right))

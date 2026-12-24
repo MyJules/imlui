@@ -2758,7 +2758,8 @@ can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` t
 by a tab switched with a `Shortcut`, reads it when it shows again, unless the value was set to another one meanwhile), in
 the order of the locale's format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
 month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
-colors and `onRejected` is called; the value stays. Escape brings the value's text back. The text the field writes itself is always
+colors and `onRejected` is called; the value stays. Escape brings the value's text back, and so does choosing in the popup, also the value there was. A text edited back to the value's own is no
+change, so a format that leaves out the year or the century doesn't lose it. The text the field writes itself is always
 read back, in any language; a word that names a weekday and a month (`mar` in Spanish) is taken for what gives a date.
 
 **The popup.** It opens by the field's icon or the Down key, for a finger by a tap anywhere on the field: the on-screen
@@ -2806,7 +2807,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
-| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
+| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. Without `seconds`, a `min` that has them starts at the next whole minute (`"09:15:30"` at 9:16). |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
 | `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30) and the neutral look's (unset: 15), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |

@@ -17,6 +17,10 @@ inline constexpr std::uint16_t foregroundColor = 0xFFFF;
 /// has 120.
 inline constexpr std::size_t maxColorLayers = 1024;
 
+/// The most layers all color glyphs of a font may have together, a layer record counted for each glyph that uses it:
+/// they may share records, so a small file could name 67 million. Segoe UI Emoji has 55 497.
+inline constexpr std::size_t maxColorLayersTogether = std::size_t{1} << 20;
+
 /// One layer of a color glyph: an ordinary glyph of the same font, filled with one color.
 struct ColorLayer {
     int glyph = 0;
@@ -40,7 +44,7 @@ public:
     /// version 0 records in it, or a COLR version it doesn't know, and when `font` isn't a font at all (checkFont() says
     /// why). An error (`table 'COLR' is broken: ...`) when a table is there but broken: an offset or count past its
     /// table, a glyph the font doesn't have, a palette index past the palette, base glyphs out of order, a glyph with
-    /// more than maxColorLayers layers, or COLR without CPAL.
+    /// more than maxColorLayers layers, more than maxColorLayersTogether in all, or COLR without CPAL.
     [[nodiscard]] static std::expected<ColorTables, std::string> read(std::span<const std::byte> font);
 
     /// Whether the font has no color glyph.
@@ -147,6 +151,7 @@ std::expected<ColorTables, std::string> ColorTables::read(std::span<const std::b
 
     const std::size_t bases = c + baseOffset, layers = c + layerOffset;
     std::optional<std::size_t> previous;
+    std::size_t together = 0;
     for (std::size_t i = 0; i < baseCount; ++i) {
         const std::size_t record = bases + 6 * i;
         const std::size_t glyph = r.u16(record), firstLayer = r.u16(record + 2), count = r.u16(record + 4);
@@ -156,6 +161,8 @@ std::expected<ColorTables, std::string> ColorTables::read(std::span<const std::b
         if (glyph >= glyphs) return broken("COLR", "a base glyph isn't in the font");
         if (count > maxColorLayers) return broken("COLR", "a glyph has too many layers");
         if (firstLayer + count > layerCount) return broken("COLR", "a glyph's layers lie past its layers");
+        together += count;
+        if (together > maxColorLayersTogether) return broken("COLR", "its glyphs have too many layers together");
     }
     for (std::size_t i = 0; i < layerCount; ++i) {
         const std::size_t record = layers + 4 * i;

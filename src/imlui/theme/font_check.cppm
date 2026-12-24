@@ -261,18 +261,23 @@ Problem readDict(const Reader& r, Range dict, std::string_view what, DictValues&
     return std::nullopt;
 }
 
-/// The Private DICT a font DICT points to, and the local subroutines INDEX in it (stbtt__get_subrs).
-Problem checkPrivate(const Reader& r, Range cff, const DictValues& fontDict) {
+/// The Private DICT a font DICT points to, and the local subroutines INDEX in it (stbtt__get_subrs). Adds their bytes
+/// to `read`, which has a limit far above any real font's: 256 font DICTs may share a large one, checked for each.
+Problem checkPrivate(const Reader& r, Range cff, const DictValues& fontDict, std::size_t& read) {
     const auto [size, offset] = fontDict.privateDict;
     if (size == 0 || offset == 0) return std::nullopt;
     if (offset > cff.end - cff.begin || size > cff.end - cff.begin - offset) return "CFF Private DICT is broken";
     DictValues priv;
     const std::size_t begin = cff.begin + offset;
+    read += size;
+    if (read > (std::size_t{1} << 22) + 4 * (cff.end - cff.begin)) return "the CFF Private DICTs are too complex";
     if (auto p = readDict(r, {begin, begin + size}, "Private DICT", priv)) return p;
     if (priv.subrs == 0) return std::nullopt;
     if (priv.subrs > cff.end - begin) return "CFF local subroutines are broken";
     std::size_t end = 0;
-    return readIndex(r, cff, begin + priv.subrs, "local subroutines", end);
+    if (auto p = readIndex(r, cff, begin + priv.subrs, "local subroutines", end)) return p;
+    read += end - (begin + priv.subrs);
+    return std::nullopt;
 }
 
 /// The FDSelect of a CID font: every glyph's FD must exist (stb_truetype asserts on an index past the FDArray).
@@ -321,13 +326,15 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs, std::size_t& 
     if (auto p = readIndex(r, cff, charStrings, "CharStrings", end)) return p;
     // A glyph's charstring is looked up by index without a check against the count.
     if (r.u16(charStrings) < glyphs) return "CFF CharStrings are truncated";
-    if (auto p = checkPrivate(r, cff, top)) return p;
+    std::size_t privateRead = 0;
+    if (auto p = checkPrivate(r, cff, top, privateRead)) return p;
     if (top.fdArray != 0) { // a CID font: one font DICT per FD, chosen by FDSelect
         if (top.fdSelect == 0 || top.fdArray > length) return "CFF FDArray is broken";
         const std::size_t fdArray = cff.begin + top.fdArray;
         if (auto p = readIndex(r, cff, fdArray, "FDArray", end)) return p;
         // Every font DICT and its Private DICT (read when a glyph of that FD is drawn).
         const std::uint32_t count = r.u16(fdArray);
+        if (count > 256) return "CFF FDArray is broken"; // FDSelect names one in a byte
         const std::uint32_t offSize = count ? r.u8(fdArray + 2) : 1;
         const std::size_t data = fdArray + 3 + (std::size_t{count} + 1) * offSize - 1;
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -335,7 +342,7 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs, std::size_t& 
             DictValues fd;
             const Range dict{data + r.un(first, offSize), data + r.un(first + offSize, offSize)};
             if (auto p = readDict(r, dict, "font DICT", fd)) return p;
-            if (auto p = checkPrivate(r, cff, fd)) return p;
+            if (auto p = checkPrivate(r, cff, fd, privateRead)) return p;
             localLookup = std::max(localLookup, dict.end - dict.begin + fd.privateDict[0]);
         }
         if (top.fdSelect > length) return "CFF FDSelect is broken";
@@ -384,18 +391,21 @@ Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length) {
 
 constexpr std::string_view missingGlyphs = "the character map maps to glyphs the font doesn't have";
 
-/// The character map stb_truetype picks (the last Unicode one) and its subtable. Every glyph index it can return
-/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's: drawableGlyphs().)
+/// The character map stb_truetype picks (the last Unicode one, else the last symbol one) and its subtable. Every glyph
+/// index it can return must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's:
+/// drawableGlyphs().)
 Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     if (cmap.length < 4) return "table 'cmap' is broken";
     const std::uint32_t count = r.u16(cmap.offset + 2);
     if (4 + 8 * std::size_t{count} > cmap.length) return "table 'cmap' is broken";
-    std::optional<std::size_t> subtable;
+    std::optional<std::size_t> subtable, symbol;
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::size_t record = cmap.offset + 4 + 8 * std::size_t{i};
         const std::uint32_t platform = r.u16(record), encoding = r.u16(record + 2);
         if (platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))) subtable = r.u32(record + 4);
+        if (platform == 3 && encoding == 0) symbol = r.u32(record + 4);
     }
+    if (!subtable) subtable = symbol;
     if (!subtable) return "the font has no Unicode character map";
     const std::size_t at = cmap.offset + *subtable;
     if (*subtable > cmap.length || cmap.length - *subtable < 8) return "the character map is broken";
@@ -815,23 +825,27 @@ std::expected<std::vector<std::size_t>, std::string> checkCharstringWork(const s
 }
 
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
-/// fitsAtlas(), `size` too). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
-/// through a buffer it thinks is 512 MiB long, so only checkCff()'s checks keep it inside the data.
+/// fitsAtlas(), `size` too). A box holds every coordinate, control points included, in 32 bits; the vertices drawn keep
+/// 16, and one that wraps leaves the box, which the rasterizer asserts on. Only for a font whose structure checkSfnt()
+/// found sound: stb_truetype reads the CFF table through a buffer it thinks is 512 MiB long, so only checkCff()'s
+/// checks keep it inside the data.
 Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t size) {
     bool asserted = false;
     std::size_t i = 0;
-    bool tooLarge = false;
+    bool tooLarge = false, outOfRange = false;
     {
         const stbtt::AssertWatch watch;
-        for (; i < glyphs.size() && !watch.tripped() && !tooLarge; ++i) {
+        for (; i < glyphs.size() && !watch.tripped() && !tooLarge && !outOfRange; ++i) {
             int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             stbtt::getGlyphBox(&info, glyphs[i], &x0, &y0, &x1, &y1);
             tooLarge = !fitsAtlas(std::int64_t{x1} - x0, std::int64_t{y1} - y0, size);
+            outOfRange = std::min(x0, y0) < -32768 || std::max(x1, y1) > 32767;
         }
         asserted = watch.tripped();
     }
     if (asserted) return "the CFF charstring of glyph " + std::to_string(glyphs[i - 1]) + " is broken";
     if (tooLarge) return "the outline of glyph " + std::to_string(glyphs[i - 1]) + " is far larger than the font";
+    if (outOfRange) return "the outline of glyph " + std::to_string(glyphs[i - 1]) + " is out of range";
     return std::nullopt;
 }
 

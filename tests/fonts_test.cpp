@@ -895,12 +895,24 @@ struct Format4 {
     }
 };
 
-/// A minimal TrueType font with `glyphs` glyphs and `subtable` as its (Windows Unicode) character map. Glyph i's
-/// outline is outlines[i] (padded to an even size), empty past the end of `outlines`.
-std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
-                        const std::vector<std::string>& outlines = {}) {
+/// A 'cmap' table of `subtables`, each with its platform and encoding.
+std::string cmapTable(const std::vector<std::tuple<std::uint32_t, std::uint32_t, std::string>>& subtables) {
+    Bytes table;
+    table.u16(0).u16(static_cast<std::uint32_t>(subtables.size()));
+    std::string data;
+    for (const auto& [platform, encoding, subtable] : subtables) {
+        table.u16(platform).u16(encoding);
+        table.u32(static_cast<std::uint32_t>(4 + 8 * subtables.size() + data.size()));
+        data += subtable;
+    }
+    return table.s + data;
+}
+
+/// A minimal TrueType font with `glyphs` glyphs and the 'cmap' table `cmap`. Glyph i's outline is outlines[i] (padded
+/// to an even size), empty past the end of `outlines`.
+std::string fontWithCmap(const std::string& cmap, std::uint32_t glyphs, const std::vector<std::string>& outlines = {}) {
     std::vector<std::pair<std::string, std::string>> tables;
-    tables.emplace_back("cmap", Bytes{}.u16(0).u16(1).u16(3).u16(1).u32(12).s + subtable);
+    tables.emplace_back("cmap", cmap);
     std::string head(54, '\0'); // indexToLocFormat (at 50) 0: short offsets
     tables.emplace_back("head", head);
     std::string hhea(36, '\0');
@@ -929,6 +941,12 @@ std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
         data.resize((data.size() + 3) & ~std::size_t{3}, '\0');
     }
     return font.s + data;
+}
+
+/// fontWithCmap() with `subtable` as its one (Windows Unicode) character map.
+std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
+                        const std::vector<std::string>& outlines = {}) {
+    return fontWithCmap(cmapTable({{3, 1, subtable}}), glyphs, outlines);
 }
 
 /// 0-1 -> glyphs 1-2 (by delta), A-C -> glyphs 1-3 (from glyphIdArray), and the closing 0xFFFF segment -> glyph 0.
@@ -1031,6 +1049,41 @@ TEST(FontCheck, CharacterMapsMapOnlyToGlyphsTheFontHas) {
     EXPECT_EQ(check(format12(13, 0, 0xFFFFFFFF, 3)), "(accepted)");
 }
 
+// Found by the audit of December 2026. A symbol font (Wingdings, Webdings, Marlett) has no Unicode character map, only
+// a symbol one (platform 3, encoding 0), which stb_truetype reads then: it was rejected.
+TEST(FontCheck, ASymbolFontIsReadThroughItsSymbolMap) {
+    const auto map = [](std::uint32_t glyph) { // U+F041 -> glyph
+        return Bytes{}.u16(6).u16(12).u16(0).u16(0xF041).u16(1).u16(glyph).s;
+    };
+    const std::string good = map(1), missingGlyph = map(9);
+    const auto problem = [](const std::vector<std::tuple<std::uint32_t, std::uint32_t, std::string>>& subtables) {
+        return checkFont(bytesOf(fontWithCmap(cmapTable(subtables), 4))).value_or("(accepted)");
+    };
+    const std::string missing = "the character map maps to glyphs the font doesn't have";
+    EXPECT_EQ(problem({{3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{1, 0, missingGlyph}, {3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{3, 0, missingGlyph}}), missing);
+    // The last one is read, and a Unicode one before any.
+    EXPECT_EQ(problem({{3, 0, good}, {3, 0, missingGlyph}}), missing);
+    EXPECT_EQ(problem({{3, 0, missingGlyph}, {3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{3, 1, good}, {3, 0, missingGlyph}}), "(accepted)");
+    EXPECT_EQ(problem({{0, 3, missingGlyph}, {3, 0, good}}), missing);
+    EXPECT_EQ(problem({{1, 0, good}}), "the font has no Unicode character map");
+}
+
+// The symbol fonts of Windows, where they are.
+TEST(FontCheck, AcceptsTheSymbolFontsOfWindows) {
+    bool any = false;
+    for (const char* name : {"wingding.ttf", "webdings.ttf", "symbol.ttf", "marlett.ttf"}) {
+        std::ifstream file{std::filesystem::path{"C:/Windows/Fonts"} / name, std::ios::binary};
+        if (!file) continue;
+        any = true;
+        const std::string font{std::istreambuf_iterator<char>{file}, {}};
+        EXPECT_EQ(checkFont(bytesOf(font)), std::nullopt) << name;
+    }
+    if (!any) GTEST_SKIP() << "none of them is installed";
+}
+
 namespace {
 
 /// A glyph's box: xMin, yMin, xMax, yMax.
@@ -1128,6 +1181,20 @@ std::string cffIndex(const std::vector<std::string>& elements) {
     return b.s;
 }
 
+/// An OpenType font of `glyphs` glyphs with the CFF table `cff`; 'A' is glyph 1, 'B' 2...
+std::string fontWithCff(const std::string& cff, std::size_t glyphs) {
+    std::vector<std::uint32_t> mapped;
+    for (std::uint32_t glyph = 1; glyph < glyphs; ++glyph)
+        mapped.push_back(glyph);
+    // minimalFont()'s tables, with CFF outlines at the end in the place of glyf.
+    std::string font = minimalFont(format6(mapped), static_cast<std::uint32_t>(glyphs));
+    const std::size_t record = recordOf(font, "glyf");
+    font.replace(record, 4, "CFF ");
+    writeU32(font, record + 8, static_cast<std::uint32_t>(font.size()));
+    writeU32(font, record + 12, static_cast<std::uint32_t>(cff.size()));
+    return font + cff;
+}
+
 /// An OpenType font whose glyph i runs charstrings[i], with the global subroutines `subrs`; 'A' is glyph 1, 'B' 2...
 std::string cffFont(const std::vector<std::string>& charstrings, const std::vector<std::string>& subrs) {
     const std::string header{"\x01\x00\x04\x04", 4};
@@ -1137,18 +1204,7 @@ std::string cffFont(const std::vector<std::string>& charstrings, const std::vect
     };
     const std::string rest = cffIndex({}) + cffIndex(subrs); // strings, global subroutines
     const std::size_t at = header.size() + name.size() + topDict(0).size() + rest.size();
-    const std::string cff = header + name + topDict(at) + rest + cffIndex(charstrings);
-
-    std::vector<std::uint32_t> mapped;
-    for (std::uint32_t glyph = 1; glyph < charstrings.size(); ++glyph)
-        mapped.push_back(glyph);
-    // minimalFont()'s tables, with CFF outlines at the end in the place of glyf.
-    std::string font = minimalFont(format6(mapped), static_cast<std::uint32_t>(charstrings.size()));
-    const std::size_t record = recordOf(font, "glyf");
-    font.replace(record, 4, "CFF ");
-    writeU32(font, record + 8, static_cast<std::uint32_t>(font.size()));
-    writeU32(font, record + 12, static_cast<std::uint32_t>(cff.size()));
-    return font + cff;
+    return fontWithCff(header + name + topDict(at) + rest + cffIndex(charstrings), charstrings.size());
 }
 
 /// `count` calls of global subroutine `subr` (of fewer than 200: their numbers start at -107).
@@ -1220,6 +1276,81 @@ TEST(FontCheck, CountsTheSubroutineEveryNumberEncodingNames) {
     chain(2);
     for (const auto& [number, index] : numbers)
         EXPECT_EQ(problem(number), "(accepted)") << index;
+}
+
+// Found by the audit of December 2026. stb_truetype measures a CFF glyph in 32 bits and keeps its vertices in 16: one
+// past them wrapped to the other side of the glyph's box, and drawing it tripped an assert of the rasterizer's, which
+// aborts the program.
+TEST(FontCheck, ACffOutlinePast16BitsIsRejected) {
+    const auto number = [](int v) { return Bytes{}.u8(28).u16(static_cast<std::uint32_t>(v) & 0xFFFF).s; };
+    // A charstring of `op` with its numbers, one after the other, and its end.
+    const auto charstring = [&](const std::vector<std::pair<std::vector<int>, std::uint8_t>>& ops) {
+        std::string s;
+        for (const auto& [numbers, op] : ops) {
+            for (const int v : numbers)
+                s += number(v);
+            s += static_cast<char>(op);
+        }
+        return s + "\x0E";
+    };
+    constexpr std::uint8_t rmoveto = 21, rlineto = 5, rrcurveto = 8;
+    const auto problem = [&](const std::string& glyph) {
+        std::string font = cffFont({"\x0E", glyph}, {});
+        const std::size_t hhea = readU32(font, recordOf(font, "hhea") + 8);
+        writeU16(font, hhea + 4, 4000);           // ascender
+        writeU16(font, hhea + 6, 0x10000 - 1000); // descender: the glyphs below are within 8 times the height
+        return checkFont(bytesOf(font)).value_or("(accepted)");
+    };
+    const std::string rejected = "the outline of glyph 1 is out of range";
+    EXPECT_EQ(problem(charstring(
+                  {{{500, 0}, rmoveto}, {{0, -20000}, rlineto}, {{0, -20000}, rlineto}, {{-400, 1000}, rlineto}})),
+              rejected);
+    // A curve's control point alone.
+    EXPECT_EQ(problem(charstring({{{0, 0}, rmoveto}, {{0, 20000, 0, 20000, 100, -20000}, rrcurveto}})), rejected);
+    // Each side's last value fits, the next one doesn't.
+    for (const auto& [x, y] : {std::pair{0, 1}, std::pair{1, 0}})
+        for (const int last : {32767, -32768}) {
+            const int past = last > 0 ? 1 : -1;
+            const auto to = [&, x = x, y = y](int more) {
+                return charstring({{{0, 0}, rmoveto},
+                                   {{x * last, y * last}, rlineto},
+                                   {{x * more, y * more}, rlineto},
+                                   {{y * 100, x * 100}, rlineto}});
+            };
+            EXPECT_EQ(problem(to(0)), "(accepted)") << x << " " << last;
+            EXPECT_EQ(problem(to(past)), rejected) << x << " " << last;
+        }
+}
+
+// Found by the audit of December 2026. A CID font's font DICTs may all name one Private DICT, whose subroutines were
+// read again for each: 65535 of them with 65535 subroutines, 4 billion reads, from a file of a megabyte.
+TEST(FontCheck, LimitsTheFontDictsOfACidFont) {
+    // A font of two glyphs whose `dicts` font DICTs share a Private DICT with `subrs` local subroutines.
+    const auto problem = [](std::size_t dicts, std::size_t subrs) {
+        const std::string header{"\x01\x00\x04\x04", 4};
+        const auto number = [](std::size_t v) { return Bytes{}.u8(29).u32(static_cast<std::uint32_t>(v)).s; };
+        // The operators CharStrings (17), FDArray (12 36) and FDSelect (12 37).
+        const auto start = [&](std::size_t charStrings, std::size_t fdArray, std::size_t fdSelect) {
+            return header + cffIndex({"test"}) +
+                   cffIndex({number(charStrings) + "\x11" + number(fdArray) + "\x0C\x24" + number(fdSelect) +
+                             "\x0C\x25"}) +
+                   cffIndex({}) + cffIndex({});
+        };
+        const std::string charStrings = cffIndex({"\x0E", "\x0E"});
+        const std::string fdSelect(3, '\0');                // format 0: both glyphs in font DICT 0
+        const std::string privateDict = number(6) + "\x13"; // Subrs (19): right after these 6 bytes
+        const std::size_t charStringsAt = start(0, 0, 0).size(), fdSelectAt = charStringsAt + charStrings.size(),
+                          privateAt = fdSelectAt + fdSelect.size();
+        const std::string shared = privateDict + cffIndex(std::vector<std::string>(subrs));
+        const std::string fontDict = number(privateDict.size()) + number(privateAt) + "\x12"; // Private (18)
+        const std::string cff = start(charStringsAt, privateAt + shared.size(), fdSelectAt) + charStrings + fdSelect +
+                                shared + cffIndex(std::vector<std::string>(dicts, fontDict));
+        return checkFont(bytesOf(fontWithCff(cff, 2))).value_or("(accepted)");
+    };
+    EXPECT_EQ(problem(1, 65535), "(accepted)");
+    EXPECT_EQ(problem(256, 100), "(accepted)");
+    EXPECT_EQ(problem(257, 1), "CFF FDArray is broken"); // FDSelect names one in a byte
+    EXPECT_EQ(problem(256, 65535), "the CFF Private DICTs are too complex");
 }
 
 TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
