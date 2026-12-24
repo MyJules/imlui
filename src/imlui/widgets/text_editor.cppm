@@ -700,8 +700,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         if (o.reload == FieldReload::SelectAll) {
             b.setTextSelectAll(value);
         } else if (o.reload == FieldReload::KeepCaret) {
-            b.setText(value);
-            b.select(b.caret(), b.caret());
+            if (b.setText(value)) b.select(b.caret(), b.caret());
         } else if (readOnly) {
             b.setText(value); // a read-only field shows its value as it is (nothing when it is the same)
         }

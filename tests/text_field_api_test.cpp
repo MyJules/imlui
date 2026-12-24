@@ -243,6 +243,37 @@ TEST_F(TextFieldApiTest, AScriptsTextKeepsTheSelectionInIt) {
     run(R"(assert(f.selectionStart == 4 and f.selectionEnd == 3, f.selectionStart .. "," .. f.selectionEnd))");
 }
 
+// Set while the field is edited, it shows with the caret where it was and nothing selected; a selection the script then
+// makes in it stays.
+TEST_F(TextFieldApiTest, AnInlineCompletionStaysSelected) {
+    run(R"(
+        calls = {}
+        root = Column { TextField { id = "f", text = "",
+            onTextChanged = function(self, t)
+                if t == "he" then
+                    self.text = "hello"
+                    self:select(#t + 1, #self.text)
+                end
+            end,
+            onSelectionChanged = function(_, s, e) calls[#calls + 1] = s .. "," .. e end } })");
+    frames(2);
+    focus("f");
+    type("he");
+    run(R"(assert(f.text == "hello", f.text))");
+    run(R"(assert(f.selectionStart == 3 and f.selectionEnd == 5, f.selectionStart .. "," .. f.selectionEnd))");
+    frames(5);
+    run(R"(assert(f.selectionStart == 3 and f.selectionEnd == 5, f.selectionStart .. "," .. f.selectionEnd))");
+    run(R"(assert(calls[#calls] == "3,5", table.concat(calls, " ")))");
+    type("y"); // typed over the completion
+    run(R"(assert(f.text == "hey", f.text))");
+
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    run(R"(f.text = "howdy")"); // no selection made in it
+    frames(2);
+    run(R"(assert(f.selectionStart == 4 and f.selectionEnd == 3, f.selectionStart .. "," .. f.selectionEnd))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
 // ------------------------------------------------------------------ maxLength
 
 TEST_F(TextFieldApiTest, MaxLengthCountsCharactersAndCutsAPaste) {

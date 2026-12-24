@@ -2560,7 +2560,8 @@ once when the selection or the caret moved (by the user, an edit, `undo()` or a 
 selection its handler makes is told to the props without calling it again.
 **Two-way:** `text`, `selectionStart`, `selectionEnd`. A `text` the script sets while the field is being edited (a
 handler, a binding) shows at once, the caret where it was (at most at the end): `onTextChanged = function(self, t)
-self.text = t:upper() end` upper-cases as it is typed. Setting the text it already has changes nothing. A text the
+self.text = t:upper() end` upper-cases as it is typed. A `select()` after it selects in the new text (an inline
+completion). Setting the text it already has changes nothing. A text the
 script sets starts a new undo history: `canUndo` becomes `false`.
 [`focus()`](#focus) starts the editing from a script.
 

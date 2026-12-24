@@ -396,8 +396,12 @@ void TextField::setText(std::string text) {
     m_text = std::move(text);
     m_scriptSet = true;
     // The script's text starts a new history (canUndo false), the selection kept in it (at most at its end); told on
-    // the next publish(), not in the middle of the property sync.
-    if (m_session.buffer) m_session.buffer->setText(m_text);
+    // the next publish(), not in the middle of the property sync. While it is edited only the caret is kept, here and
+    // not by the editor's reload: a selection the script makes in its text after setting it stays.
+    if (m_session.buffer && m_session.buffer->setText(m_text) && m_active) {
+        const std::uint32_t caret = m_session.buffer->caret();
+        m_session.buffer->select(caret, caret);
+    }
 }
 const std::string& TextField::label() const { return m_label; }
 void TextField::setLabel(std::string label) { m_label = std::move(label); }
