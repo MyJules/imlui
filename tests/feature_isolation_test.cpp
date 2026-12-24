@@ -1,8 +1,8 @@
 // A feature lives in its folder: no source of the library outside src/imlui/features/<name>/ imports one of the
 // feature's modules (imlui.features.<name>, imlui.features.<name>.*), so the core never refers to a feature and a
 // program without it links without it (the core reaches a feature only through the generated linkedFeatures(),
-// imlui.features.linked, and their looks through imlui.features.looks, which aren't a feature's). A feature may import another feature it declares (DEPENDS): listed
-// below with the reason, none yet. The sources are read from the source tree (IMLUI_SOURCE_DIR). The link-map check
+// imlui.features.linked, and their looks through imlui.features.looks, which aren't a feature's). A feature may import
+// another feature it declares (DEPENDS): listed below with the reason. The sources are read from the source tree (IMLUI_SOURCE_DIR). The link-map check
 // (feature_isolation.link_map) covers what an import can't show: a feature's code compiled into the core.
 #include <gtest/gtest.h>
 
@@ -31,8 +31,10 @@ std::string featureOfPath(std::string_view relative) {
     return slash == std::string_view::npos ? std::string{} : std::string{relative.substr(0, slash)};
 }
 
-/// Imports of one feature by another that declares it (DEPENDS), as "<importer>/<imported>". None yet.
-const std::set<std::string, std::less<>> declaredDependencies{};
+/// Imports of one feature by another that declares it (DEPENDS), as "<importer>/<imported>".
+const std::set<std::string, std::less<>> declaredDependencies{
+    "video/audio", // a video's sound goes through the mixer, its controls are the transport
+};
 
 } // namespace
 

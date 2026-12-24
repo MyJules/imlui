@@ -1204,8 +1204,8 @@ Some parts of imlui are **features** that a program links only when its build na
 `filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)), `markdown` (a `Text`'s [`format =
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
 [`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
-([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`) and `docking` (`DockSpace`, and
-`ApplicationWindow { docking = true }`).
+([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
+`ApplicationWindow { docking = true }`) and `video` ([`Video`](elements.md#video), with `audio`).
 
 | Function | Description |
 |---|---|
@@ -1320,7 +1320,7 @@ onAudioDevicesChanged(function() refreshOutputs() end)
 | `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed, or the system's default output changes; when the chosen output went, the default took over. Scoped like `onFrame`. See the notes for what each platform tells. |
 | `audio.outputs() -> { { id, name, default }, ... }` | The output devices there are now; `default` marks the system's default. An `id` stays the same for a device while the program runs. |
 | `audio.output` | The output chosen (`{ id, name, default }`), nil for the system's default. Set it to one of `outputs()`, an id, a name, or nil; an unknown one raises. What plays moves along. |
-| `audio.volume` | The master gain, 0 and up (1 by default). |
+| `audio.volume` | The master gain, 0 and up (1 by default), of a [`Video`](elements.md#video)'s sound too. |
 
 A **`Sound`** (what `playSound` returns) is one playing of a sound. Its fields are read live: `playing` (until it
 ends or is stopped; paused counts as playing), `paused`, `position` and `duration` (seconds; `duration` nil when the

@@ -119,6 +119,27 @@ TEST(DirectoryMount, ReadsListsAndChecksFiles) {
     EXPECT_NE(mount.origin().find("directory"), std::string::npos);
 }
 
+TEST(DirectoryMount, TellsWhereItsFilesAre) {
+    test::TempDir dir;
+    dir.write("a.txt", "loose");
+    dir.write("sub/b.txt", "b");
+    const auto loose = std::make_shared<DirectoryMount>(dir.path());
+    EXPECT_EQ(loose->diskFile("sub/b.txt"), dir.path() / "sub/b.txt");
+    EXPECT_FALSE(loose->diskFile("sub").has_value()); // a folder
+    EXPECT_FALSE(loose->diskFile("c.txt").has_value());
+    // The mount that serves the name answers, also when it has no file to show.
+    Resources res;
+    ASSERT_TRUE(res.mount("app:/", loose));
+    EXPECT_EQ(res.diskFile("app:/a.txt"), dir.path() / "a.txt");
+    ASSERT_TRUE(res.mount("app:/", std::make_shared<test::MemoryMount>(
+                                       std::initializer_list<std::pair<const std::string, std::string>>{
+                                           {"a.txt", "packed"}},
+                                       "memory")));
+    EXPECT_FALSE(res.diskFile("app:/a.txt").has_value());
+    EXPECT_EQ(res.diskFile("app:/sub/b.txt"), dir.path() / "sub/b.txt");
+    EXPECT_FALSE(res.diskFile("not a name").has_value());
+}
+
 TEST(DirectoryMount, RejectsPathsThatArentNormalized) {
     test::TempDir dir;
     dir.write("inner/x.txt", "x");

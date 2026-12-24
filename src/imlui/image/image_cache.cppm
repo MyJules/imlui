@@ -217,6 +217,8 @@ public:
     /// renderer's minimum (guaranteedTextureSize): a longer one fails with an error that says so. Unset, or 0
     /// from it: no limit.
     void setMaxTextureSize(std::function<int()> maxTextureSize);
+    /// What that function says now; 0 when it isn't known.
+    [[nodiscard]] int maxTextureSize() const;
     static constexpr int guaranteedTextureSize = 2048;
 
     /// How long (app clock seconds) an image may go undrawn before it is released even within the budget: collect()
@@ -1043,6 +1045,7 @@ void ImageCache::setBudget(std::size_t bytes) { m_budget = bytes; }
 void ImageCache::setMaxTextureSize(std::function<int()> maxTextureSize) {
     m_maxTextureSize = std::move(maxTextureSize);
 }
+int ImageCache::maxTextureSize() const { return m_maxTextureSize ? m_maxTextureSize() : 0; }
 double ImageCache::idleSeconds() const { return m_idleSeconds; }
 void ImageCache::setIdleSeconds(double seconds) { m_idleSeconds = seconds > 0.0 ? seconds : 0.0; } // NaN: 0
 

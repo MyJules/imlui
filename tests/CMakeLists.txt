@@ -387,11 +387,18 @@ imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS materi
 # glyph fonts and the cache. The scripts' fonts are the system's (skipped where it has none).
 imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKINS material fluent
                         SOURCES features/textshaping/textshaping_test.cpp LINKS imlui_test_support)
-# Video (C++ alone so far, no controls): the color conversion against the standards' formulas, and the frame queue and
-# the presenter on a simulated clock. No codec, no file.
+# Video: the color conversion against the standards' formulas, the frame queue and the presenter on a simulated clock,
+# the player and the Video element with a made-up video (fake_video.cppm), offline sound; and the platform's decoder on
+# files of a few KB (features/video/data).
 imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material fluent
                         SOURCES features/video/convert_test.cpp features/video/playback_test.cpp
+                                features/video/player_test.cpp features/video/video_test.cpp
+                                features/video/decoder_test.cpp
                         LINKS imlui_test_support)
+target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
+                                                 FILES features/video/fake_video.cppm)
+target_compile_definitions(imlui_feature_video_tests PRIVATE
+                           IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.
 add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp

@@ -53,6 +53,11 @@ public:
     /// Waits until there is room for a frame of `generation`. False when there won't be: another generation started, or
     /// the queue was closed.
     [[nodiscard]] bool waitForRoom(std::uint64_t generation);
+    /// Waits while the queue is full for `generation`, at most `seconds` (infinity: for good) and until a nudge():
+    /// false when it still is. A producer whose clock runs without the consumer looks at it in between (dropLate()).
+    [[nodiscard]] bool waitWhileFull(std::uint64_t generation, double seconds);
+    /// Drops the frames that wait and are late at `now`, all but the newest of them: the consumer isn't taking them.
+    void dropLate(double now);
     /// The generation frames are taken for now (1 at first): after a seek, decode from its place and push with this.
     [[nodiscard]] std::uint64_t generation() const;
     [[nodiscard]] bool closed() const;
@@ -61,10 +66,16 @@ public:
 
     /// The newest frame whose time has come at `now`; those before it are dropped. Nullopt when none has.
     [[nodiscard]] std::optional<QueuedFrame> take(double now);
+    /// The first frame that waits, whatever its time.
+    [[nodiscard]] std::optional<QueuedFrame> takeNext();
     /// Seconds from `now` until the next frame's time: 0 when it has come, infinite without a frame.
     [[nodiscard]] double secondsUntilNext(double now) const;
     /// A seek: drops the frames that wait and starts a new generation, which it returns.
     std::uint64_t newGeneration();
+    /// Drops the frames that wait, in the same generation.
+    void clear();
+    /// A waitWhileFull() returns now: something its producer goes by changed.
+    void nudge();
     /// No frame comes in any more, and a producer that waits returns: before joining its thread. For good.
     void close();
     /// Gives a buffer that was shown back for pushConverted().
@@ -95,6 +106,7 @@ private:
     std::uint64_t m_generation = 1;
     std::uint64_t m_dropped = 0;
     bool m_closed = false;
+    bool m_nudged = false;
 };
 
 } // namespace imlui::video
@@ -166,6 +178,30 @@ bool FrameQueue::waitForRoom(std::uint64_t generation) {
     return admits(generation) == Push::Queued;
 }
 
+bool FrameQueue::waitWhileFull(std::uint64_t generation, double seconds) {
+    std::unique_lock lock{m_mutex};
+    const auto done = [&] { return m_nudged || admits(generation) != Push::Full; };
+    if (std::isfinite(seconds))
+        (void)m_room.wait_for(lock, std::chrono::duration<double>{seconds}, done);
+    else
+        m_room.wait(lock, done);
+    m_nudged = false;
+    return admits(generation) != Push::Full;
+}
+
+void FrameQueue::dropLate(double now) {
+    std::vector<QueuedFrame> late; // destroyed after the lock, as in push()
+    const std::scoped_lock lock{m_mutex};
+    while (m_frames.size() > 1 && timeOf(m_frames[1]) <= now + dueTolerance) {
+        ++m_dropped;
+        if (auto* converted = std::get_if<RgbaFrame>(&m_frames.front()))
+            keepBuffer(std::move(converted->pixels));
+        else
+            late.push_back(std::move(m_frames.front()));
+        m_frames.pop_front();
+    }
+}
+
 std::uint64_t FrameQueue::generation() const {
     const std::scoped_lock lock{m_mutex};
     return m_generation;
@@ -197,6 +233,18 @@ std::optional<QueuedFrame> FrameQueue::take(double now) {
     return due;
 }
 
+std::optional<QueuedFrame> FrameQueue::takeNext() {
+    std::optional<QueuedFrame> next;
+    {
+        const std::scoped_lock lock{m_mutex};
+        if (m_frames.empty()) return std::nullopt;
+        next = std::move(m_frames.front());
+        m_frames.pop_front();
+    }
+    m_room.notify_all();
+    return next;
+}
+
 double FrameQueue::secondsUntilNext(double now) const {
     const std::scoped_lock lock{m_mutex};
     if (m_frames.empty()) return std::numeric_limits<double>::infinity();
@@ -204,17 +252,32 @@ double FrameQueue::secondsUntilNext(double now) const {
 }
 
 std::uint64_t FrameQueue::newGeneration() {
-    std::deque<QueuedFrame> gone; // destroyed after the lock, as in push()
     std::uint64_t started = 0;
     {
         const std::scoped_lock lock{m_mutex};
         started = ++m_generation;
+    }
+    clear(); // what is pushed meanwhile for the generation before is refused
+    return started;
+}
+
+void FrameQueue::clear() {
+    std::deque<QueuedFrame> gone; // destroyed after the lock, as in push()
+    {
+        const std::scoped_lock lock{m_mutex};
         gone.swap(m_frames);
         for (QueuedFrame& frame : gone)
             if (auto* converted = std::get_if<RgbaFrame>(&frame)) keepBuffer(std::move(converted->pixels));
     }
     m_room.notify_all();
-    return started;
+}
+
+void FrameQueue::nudge() {
+    {
+        const std::scoped_lock lock{m_mutex};
+        m_nudged = true;
+    }
+    m_room.notify_all();
 }
 
 void FrameQueue::close() {

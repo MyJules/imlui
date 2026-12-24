@@ -82,8 +82,9 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), step 1 built: two optional features, `video` (a `Video` element that plays files and URLs; no
-element yet) and `camera` (a `Camera` element: preview, photos, recording), the camera on top of the video feature.
+Planned (2026-12-24), steps 1 and 2 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows so far) and `camera` (a `Camera` element: preview, photos, recording), the camera on
+top of the video feature.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
@@ -133,7 +134,8 @@ measured on a real phone):
   SDL update). It gives no zoom, flash or focus and keeps Android's session to itself, so imlui's own Android code
   replaces it at that step; on the web imlui's own JavaScript is better from the start (SDL's has one unnamed camera
   and reads every frame back). A fake camera drives the real pipeline in tests.
-- **Sizes** (estimates but the camera's): 25 to 45 KB a platform's decoder, 60 to 90 KB the common part.
+- **Sizes**: on Windows the decoder is 28 KB, as estimated (25 to 45 KB a platform), the common part about 125 KB,
+  more than the 60 to 90 KB estimated.
 - **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
   mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
 
@@ -143,10 +145,19 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    going through Lua, on every renderer ([Images](architecture.md#images)), and the feature
    [`video`](features.md#video) with the frame type, the colour conversion, the queue and the presenter
    ([Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)), which the camera's
-   preview uses too. Not there yet: drawing a turned picture (a frame carries its rotation).
-2. **`Video` on Windows**: play, pause, seek, position and duration, volume, loop, the end and an error as events;
-   its sound through the [audio](features.md#audio) feature, in step with the picture.
-3. **`Video` on Android.**
+   preview uses too.
+2. **`Video` on Windows**: done ([changelog](changelog.md),
+   [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
+   Tried with files, resources and a local HTTP server, one that stalls and one that never answers included. Not
+   tried: https and servers on the internet, videos of an hour, 4K, HEVC and AV1, Windows N, sound over Bluetooth.
+   Left:
+   - **Decoding on the GPU**: the decoders run in software, which 4K may be too much for.
+   - **10-bit and HDR** pictures, **pixels that aren't square**: shown as the system's converter gives them, or refused.
+   - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late: right only by reading
+     the MP4's edit list ourselves.
+3. **`Video` on Android**: a `Decoder` over the NDK's extractor and codecs (`platform/android.cpp`); the player, the
+   element and their tests are there. It has to give pictures and sound in the order of their times, resample the
+   sound to 48 kHz stereo, and end a stalled call from another thread.
 4. **`Video` on the web**: the browser's own video drawn into the canvas.
 5. **`Video` on Linux.**
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the

@@ -37,6 +37,9 @@ public:
     /// When file `path` last changed. nullopt for a missing file and for immutable mounts (embedded, .pak),
     /// whose files never change while the program runs.
     [[nodiscard]] virtual std::optional<ResourceTime> modified(std::string_view path) const = 0;
+    /// Where file `path` is on disk, for what reads files by itself (an OS's video decoder); nullopt for a missing file
+    /// and for a mount whose files aren't files on disk (the default).
+    [[nodiscard]] virtual std::optional<std::filesystem::path> diskFile(std::string_view path) const;
     /// False for a mount whose files never change while the program runs (embedded, .pak): the Engine's hot reload
     /// doesn't poll when no mount can change. The default is true, so an unknown mount is polled.
     [[nodiscard]] virtual bool mayChange() const;
@@ -51,6 +54,8 @@ module :private;
 namespace imlui {
 
 bool Mount::mayChange() const { return true; }
+
+std::optional<std::filesystem::path> Mount::diskFile(std::string_view) const { return std::nullopt; }
 
 std::vector<std::string> Mount::listFiles(std::string_view path) const {
     std::vector<std::string> out;

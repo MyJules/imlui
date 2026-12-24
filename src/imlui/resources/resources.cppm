@@ -42,6 +42,9 @@ public:
     [[nodiscard]] std::optional<ResourceTime> modified(std::string_view name) const;
     /// Where `name` comes from (`directory 'E:/app' main.lua`), for logs; "" when no mount has it.
     [[nodiscard]] std::string origin(std::string_view name) const;
+    /// Where file `name` is on disk, when the mount that serves it has it there (Mount::diskFile()): nullopt for a
+    /// packed or embedded one, which read() gives.
+    [[nodiscard]] std::optional<std::filesystem::path> diskFile(std::string_view name) const;
     /// True when a mount's files may change while the program runs (Mount::mayChange: a directory): only then is
     /// there anything for a hot reload to look for.
     [[nodiscard]] bool mayChange() const;
@@ -200,6 +203,14 @@ std::string Resources::origin(std::string_view name) const {
     for (const Hit& hit : covering(*parsed))
         if (hit.mount->exists(hit.path)) return hit.mount->origin() + (hit.path.empty() ? "" : " " + hit.path);
     return {};
+}
+
+std::optional<std::filesystem::path> Resources::diskFile(std::string_view name) const {
+    const auto parsed = parseName(name);
+    if (!parsed) return std::nullopt;
+    for (const Hit& hit : covering(*parsed))
+        if (hit.mount->exists(hit.path)) return hit.mount->diskFile(hit.path);
+    return std::nullopt;
 }
 
 bool Resources::mayChange() const {

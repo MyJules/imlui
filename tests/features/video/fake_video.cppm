@@ -1,0 +1,173 @@
+// A video for the tests, without a codec: pictures whose luma is their number, sound whose samples are their time, a
+// decoder of them that stalls, fails and is watched as the test says.
+export module imlui.test.fake_video;
+
+import std;
+
+import imlui.features.audio.mixer;
+import imlui.features.video.decoder;
+import imlui.features.video.frame;
+
+export namespace imlui::test {
+
+/// What it is (set before a player opens it) and what became of it. Shared by the test and every decoder made of it.
+struct FakeVideo {
+    int width = 8;
+    int height = 6;
+    double rate = 25;
+    double seconds = 1;      ///< of the pictures
+    double soundSeconds = 1; ///< of the sound, which may end before them or after
+    int keyEvery = 5;        ///< a seek lands on each this many pictures
+    double duration = 1;     ///< as the file says
+    double pictureFrom = 0;  ///< the first picture's time
+    video::Rotation rotation = video::Rotation::None;
+    bool marked = false; ///< the stored picture's top left quarter is white
+    bool hasVideo = true;
+    bool hasAudio = true;
+    std::string openError{};
+    double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
+
+    std::mutex mutex{};
+    std::condition_variable wake{};
+    bool stallsOpen = false; ///< under the mutex, as what follows
+    bool stalls = false;     ///< next() doesn't return
+    bool deaf = false;       ///< nor does cancel() wake it
+    std::vector<double> seeks{};
+    std::string opened{}; ///< the source's name
+    video::MediaSource::Kind openedAs = video::MediaSource::Kind::File;
+    std::string openedBytes{}; ///< a source's in memory
+
+    std::atomic<int> decoders = 0; ///< alive
+    std::atomic<int> pictures = 0; ///< made
+
+    void set(bool FakeVideo::* what, bool on) {
+        {
+            const std::scoped_lock lock{mutex};
+            this->*what = on;
+        }
+        wake.notify_all();
+    }
+    [[nodiscard]] std::vector<double> seeksSoFar() {
+        const std::scoped_lock lock{mutex};
+        return seeks;
+    }
+};
+
+/// The luma of the picture numbered `number` from 0, which is its red on screen.
+[[nodiscard]] constexpr int lumaOf(int number) { return number % 250 + 5; }
+/// The sample of a time in the sound, and back.
+constexpr double secondsPerSample = 10;
+
+class FakeDecoder final : public video::Decoder {
+public:
+    explicit FakeDecoder(std::shared_ptr<FakeVideo> video) : m_video{std::move(video)} { ++m_video->decoders; }
+    ~FakeDecoder() override { --m_video->decoders; }
+    FakeDecoder(const FakeDecoder&) = delete;
+    FakeDecoder& operator=(const FakeDecoder&) = delete;
+    FakeDecoder(FakeDecoder&&) = delete;
+    FakeDecoder& operator=(FakeDecoder&&) = delete;
+
+    std::expected<video::MediaInfo, std::string> open(const video::MediaSource& source) override {
+        FakeVideo& v = *m_video;
+        {
+            const std::scoped_lock lock{v.mutex};
+            v.opened = source.name;
+            v.openedAs = source.kind;
+            v.openedBytes.assign(reinterpret_cast<const char*>(source.bytes.data()), source.bytes.size());
+        }
+        if (!goOn(&FakeVideo::stallsOpen)) return std::unexpected{std::string{"cancelled"}};
+        if (!v.openError.empty()) return std::unexpected{v.openError};
+        return video::MediaInfo{.width = v.width,
+                                .height = v.height,
+                                .rotation = v.rotation,
+                                .duration = v.duration,
+                                .frameInterval = 1 / v.rate,
+                                .hasVideo = v.hasVideo,
+                                .hasAudio = v.hasAudio};
+    }
+    std::expected<video::MediaItem, std::string> next() override {
+        FakeVideo& v = *m_video;
+        if (!goOn(&FakeVideo::stalls)) return std::unexpected{std::string{"cancelled"}};
+        const double end = std::numeric_limits<double>::infinity();
+        const double picture = v.hasVideo && m_pictures && m_picture < pictureCount()
+                                   ? v.pictureFrom + m_picture / v.rate
+                                   : end;
+        const double sound = v.hasAudio && m_sound < soundFrames() ? static_cast<double>(m_sound) / audio::mixRate : end;
+        if (picture == end && sound == end) return video::MediaEnd{};
+        if (std::min(picture, sound) >= v.failsAt) return std::unexpected{std::string{"broken data"}};
+        if (picture < sound) return makePicture(picture);
+        return makeSound(sound);
+    }
+    bool seek(double seconds) override {
+        FakeVideo& v = *m_video;
+        {
+            const std::scoped_lock lock{v.mutex};
+            v.seeks.push_back(seconds);
+        }
+        const int at = static_cast<int>(std::floor((seconds - v.pictureFrom) * v.rate + 1e-6));
+        m_picture = std::max(0, std::min(at, pictureCount() - 1) / v.keyEvery * v.keyEvery);
+        m_sound = std::min(static_cast<int>(seconds * audio::mixRate) / chunk * chunk, soundFrames());
+        return true;
+    }
+    void dropPictures() override { m_pictures = false; }
+    void cancel() override {
+        {
+            const std::scoped_lock lock{m_video->mutex};
+            m_cancelled = true;
+        }
+        m_video->wake.notify_all();
+    }
+
+private:
+    static constexpr int chunk = 1024;
+
+    [[nodiscard]] int pictureCount() const { return static_cast<int>(std::lround(m_video->seconds * m_video->rate)); }
+    [[nodiscard]] int soundFrames() const {
+        return static_cast<int>(std::lround(m_video->soundSeconds * audio::mixRate));
+    }
+    bool goOn(bool FakeVideo::* stall) {
+        FakeVideo& v = *m_video;
+        std::unique_lock lock{v.mutex};
+        v.wake.wait(lock, [&] { return !(v.*stall) || (m_cancelled && !v.deaf); });
+        return !m_cancelled;
+    }
+    video::MediaItem makePicture(double time) {
+        const auto size = static_cast<std::size_t>(m_video->width) * static_cast<std::size_t>(m_video->height);
+        auto memory = std::make_shared<std::vector<std::uint8_t>>(size + size / 2, std::uint8_t{128});
+        std::fill_n(memory->data(), size, static_cast<std::uint8_t>(lumaOf(m_picture)));
+        for (int y = 0; m_video->marked && y < m_video->height / 2; ++y)
+            std::fill_n(memory->data() + y * m_video->width, m_video->width / 2, std::uint8_t{255});
+        ++m_picture;
+        ++m_video->pictures;
+        return video::Frame{.time = time,
+                            .width = m_video->width,
+                            .height = m_video->height,
+                            .layout = video::PixelLayout::Nv12,
+                            .planes = {{{.data = memory->data(), .stride = m_video->width},
+                                        {.data = memory->data() + size, .stride = m_video->width}}},
+                            .color = {.fullRange = true},
+                            .rotation = m_video->rotation,
+                            .keepAlive = memory};
+    }
+    video::MediaItem makeSound(double time) {
+        const int frames = std::min(chunk, soundFrames() - m_sound);
+        video::SoundChunk made{.time = time};
+        made.samples.reserve(static_cast<std::size_t>(frames) * 2);
+        for (int i = 0; i < frames; ++i) {
+            const auto value =
+                static_cast<float>(static_cast<double>(m_sound + i) / audio::mixRate / secondsPerSample);
+            made.samples.push_back(value);
+            made.samples.push_back(value);
+        }
+        m_sound += frames;
+        return made;
+    }
+
+    std::shared_ptr<FakeVideo> m_video;
+    int m_picture = 0;
+    int m_sound = 0;
+    bool m_pictures = true;
+    bool m_cancelled = false; ///< under the video's mutex
+};
+
+} // namespace imlui::test
