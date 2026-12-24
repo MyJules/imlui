@@ -84,6 +84,8 @@ protected:
     std::vector<float> m_prefix; ///< the width of the value's first n bytes, for each n
     ImGuiPlatformImeData m_ime{};
     int m_drawVertices = 0; ///< the window's vertices after the field
+    /// The window's vertices after the field: where each is, and what of the font atlas it shows (its glyph).
+    std::vector<std::array<float, 4>> m_drawn;
 
 private:
     void draw() {
@@ -101,6 +103,9 @@ private:
         m_textX = m_min.x + style.FramePadding.x;
         m_ime = ImGui::GetCurrentContext()->PlatformImeData;
         m_drawVertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+        m_drawn.clear();
+        for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer)
+            m_drawn.push_back({v.pos.x, v.pos.y, v.uv.x, v.uv.y});
         m_seen.changed |= r.changed;
         m_seen.accepted |= r.accepted;
         m_seen.canceled |= r.canceled;
@@ -272,6 +277,23 @@ TEST_F(TextEditorTest, APasswordShowsBulletsAndCopiesNothing) {
     press({ImGuiMod_Ctrl, ImGuiKey_LeftArrow}); // over the whole text
     type("<");
     EXPECT_EQ(m_value, "<secret!");
+}
+
+// A line break set from outside (typed or pasted, none gets into a single line) doesn't show the characters.
+TEST_F(TextEditorTest, APasswordWithALineBreakShowsBulletsWhileEdited) {
+    ImGui::GetIO().ConfigInputTextCursorBlink = false;
+    m_options.password = true;
+    m_value = "secret\n";
+    activate();
+    frames();
+    const std::vector<std::array<float, 4>> secret = m_drawn;
+    m_value = "MMMMMM\n";
+    m_options.reload = FieldReload::KeepCaret;
+    frames();
+    m_options.reload = FieldReload::None;
+    frames();
+    ASSERT_TRUE(active());
+    EXPECT_EQ(m_drawn, secret) << "as many characters: the same bullets";
 }
 
 TEST_F(TextEditorTest, AReadOnlyFieldSelectsAndCopiesButDoesntChange) {

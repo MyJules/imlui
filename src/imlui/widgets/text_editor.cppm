@@ -1166,6 +1166,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             std::string scratch;
             if (showHint)
                 editorDrawLine(dl, font, g.FontSize, origin, textColor, o.hint, clip);
+            else if (bullets && l.lineCount() > 1)
+                editorDrawLine(dl, font, g.FontSize, origin, textColor, editorBullets(b.displayText()), clip);
             else
                 // As the layout measured it (its first line: a single line has no other, but for a line break set
                 // from outside, which the layout and InputText both show as one).
