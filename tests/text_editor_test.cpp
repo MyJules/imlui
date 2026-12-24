@@ -310,6 +310,22 @@ TEST_F(TextEditorTest, AReadOnlyFieldSelectsAndCopiesButDoesntChange) {
     EXPECT_FALSE(m_ime.WantTextInput) << "no text input for a field that takes none";
 }
 
+// Its value isn't its own to edit: a new one shows without a reload, made valid, and isn't written back.
+TEST_F(TextEditorTest, AReadOnlyFieldShowsTheValueItIsGiven) {
+    m_options.readOnly = true;
+    activate();
+    for (const auto& [value, shown] : {std::pair{"other", "other"}, std::pair{"a\r\nb", "a\nb"},
+                                       std::pair{"a\xFF", "a\uFFFD"}, std::pair{"", ""}, std::pair{"a\rb", "a\nb"}}) {
+        m_value = value;
+        for (int i = 0; i < 3; ++i) {
+            frames();
+            EXPECT_EQ(text_edit::text(), std::optional<std::string_view>{shown});
+        }
+        EXPECT_EQ(m_value, value);
+    }
+    EXPECT_FALSE(m_seen.changed);
+}
+
 TEST_F(TextEditorTest, TheHintShowsWhileTheTextIsEmpty) {
     m_value.clear();
     frames(2);

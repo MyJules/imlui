@@ -723,8 +723,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             b.selectAll();
         } else if (o.reload == FieldReload::KeepCaret) {
             if (st->load(value)) b.select(b.caret(), b.caret());
-        } else if (readOnly) {
-            st->load(value); // a read-only field shows its value as it is (nothing when it is the same)
+        } else if (readOnly && !st->holds(value)) {
+            st->load(value); // a read-only field shows its value as it is
         }
     }
 
