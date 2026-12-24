@@ -845,7 +845,8 @@ end)
 ```
 
 A listener may read and edit the model (an edit it makes is signalled in turn, after the notifications of the change
-being signalled: every listener hears them in the order the changes happened). The connections hold the model's Lua
+being signalled: every listener hears them in the order the changes happened; listeners that edit it again on every
+change, without an end, are stopped after 1000 rounds with a script error). The connections hold the model's Lua
 value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected; one made in
 a component instance or delegate, only while that lives (a page rebuilt again and again leaves no model behind). For
 "scroll to the end as rows come", a `ListView`'s `followBottom` needs no signal.

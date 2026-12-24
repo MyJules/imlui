@@ -1117,6 +1117,43 @@ TEST_F(ListModelTest, AListenersEditIsHeardAfterTheHeldNotifications) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// The same for an edit of one notification: a listener's own edit is heard by the listeners after it only once they heard
+// the change that caused it (the second one heard "inserted" before "removed").
+TEST_F(ListModelTest, AListenersEditIsHeardByTheOthersAfterItsCause) {
+    run(R"(heard = { {}, {} }
+        for i = 1, 2 do
+            connect(backend.logs, "onRowsRemoved", function(first, n)
+                heard[i][#heard[i] + 1] = "removed " .. first .. " " .. n
+                if i == 1 then backend:add("from the listener") end
+            end)
+            connect(backend.logs, "onRowsInserted", function(first, n)
+                heard[i][#heard[i] + 1] = "inserted " .. first .. " " .. n
+            end)
+        end)");
+    m_backend.logsModel.erase(0);
+    check(R"(table.concat(heard[1], ", ") == "removed 1 1, inserted 20 1")");
+    check(R"(table.concat(heard[2], ", ") == "removed 1 1, inserted 20 1")");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A listener whose every edit makes it edit again ends with an error, not in a loop for good.
+TEST_F(ListModelTest, AListenerThatEditsForeverIsStopped) {
+    m_backend.logsModel.appendRows(lines(100, 5000));
+    run(R"(count = 0
+        connect(backend.logs, "onRowsRemoved", function()
+            count = count + 1
+            if #backend.logs > 0 then backend:dropFirst() end
+        end))");
+    m_backend.logsModel.erase(0);
+    check("count < 2000");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    luaui::clearErrors();
+    run("count = 0");
+    m_backend.logsModel.erase(0, m_backend.logsModel.size()); // heard as before
+    check("count == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(ListModelTest, AListenerMayDestroyTheModelInACappedEdit) {
     class Doomed final : public ScriptObject {
     public:
