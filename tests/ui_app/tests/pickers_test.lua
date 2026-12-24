@@ -218,6 +218,18 @@ test("Escape in the field drops what was typed", function(t)
     expect(pickers.rejected):eq("")
 end)
 
+-- A script's focus() on the field being typed in: what is typed next goes on, nothing is selected.
+test("focus() while a date is typed changes nothing", function(t)
+    open(t)
+    retype(t, "due", "1/5/")
+    ui.ids.due:focus()
+    t:frames(3)
+    t:type("27")
+    t:press("Enter")
+    expect(pickers.rejected):eq("")
+    expect(pickers.date):eq("2027-01-05")
+end)
+
 test("an invalid value from the script is reported, and shows as none", function(t)
     open(t)
     t:expectError("a date \"YYYY-MM-DD\"", function()

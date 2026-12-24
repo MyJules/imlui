@@ -160,7 +160,7 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
                         .wrap = o.wrap,
                         .lineAdvance = st.lineAdvance};
     if (editing) {
-        e.reload = asked ? FieldReload::SelectAll : o.reload;
+        e.reload = o.reload; // asked for the focus it has: the caret, the selection and the scroll position stay
     } else if (clickFocus || nextFocus || (asked && !inert)) {
         // The editor keeps the caret of the field edited last; asked for, a single line starts with its text selected
         // (several lines come back to their caret, as InputText's).

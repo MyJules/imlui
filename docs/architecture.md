@@ -2434,7 +2434,8 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
   for every type. The last element asked for is kept by its id. When it renders, the `Renderer` calls
   `ImGui::SetKeyboardFocusHere()` before it, and again before an element inside it that renders in another window (a
   `Card`'s), until an item took it; when none did, the request is dropped, so it doesn't go to the next sibling. A text
-  field takes it itself (`focus::take()`). Behind a modal it waits. For the frames around a request nothing is culled
+  field takes it itself (`focus::take()`); so does a `SpinBox`'s number while it is edited, and one being edited does
+  nothing with it. Behind a modal it waits. For the frames around a request nothing is culled
   (`focus::searching()`), as the element may be out of view. A `ListView` still builds only its range
   (`cull::outOfReach`), or a request would build every delegate of its model: an item that isn't built has to be
   brought into view first.

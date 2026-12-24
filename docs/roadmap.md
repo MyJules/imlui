@@ -57,8 +57,7 @@ audit"). Left:
   - Docking: the hidden empty nodes of windows closed for good stay in ImGui's tree until the next build; a window
     that empties its area by becoming undockable may send one docking beside it to the central area in that frame
     (untested).
-  - *Decided* (2026-12-24), not done yet: `focus()` on a `TextField` or `TextArea` that is being edited does nothing
-    (it selects the whole text now, so the next key replaces it); a `DockSpace`'s `onLayoutChanged` and `persist`
+  - *Decided* (2026-12-24), not done yet: a `DockSpace`'s `onLayoutChanged` and `persist`
     answer to the user's changes only (a docked `Window` the script adds or removes fires and saves now).
 
 ## Smaller binaries and optional features
