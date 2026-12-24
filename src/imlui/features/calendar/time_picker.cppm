@@ -75,7 +75,8 @@ void TimePicker::declare(TypeBuilder<TimePicker>& type) {
         .property("min", &TimePicker::min, &TimePicker::setMin)
         .doc("The first time that can be picked, and where Fluent's list starts; `\"\"` for no limit. With a `min` "
              "after "
-             "the `max` none can (a range over midnight isn't one).")
+             "the `max` none can (a range over midnight isn't one). Without `seconds`, one that has them starts at the "
+             "next whole minute.")
         .property("max", &TimePicker::max, &TimePicker::setMax)
         .doc("The last time that can be picked; `\"\"` for no limit.")
         .property("seconds", &TimePicker::seconds, &TimePicker::setSeconds)
@@ -89,7 +90,16 @@ void TimePicker::declare(TypeBuilder<TimePicker>& type) {
             "Called when the user picked, typed or cleared the time, with the new `time` (after it was written back).");
 }
 
-calendar::TimeLimits TimePicker::limits() const { return {m_min.time, m_max.time}; }
+calendar::TimeLimits TimePicker::limits() const {
+    calendar::TimeLimits limits{m_min.time, m_max.time};
+    // Without seconds only whole minutes are written: from the first one that isn't before `min`.
+    if (!m_seconds && limits.min && limits.min->second > 0) {
+        const int minute = limits.min->hour * 60 + limits.min->minute + 1;
+        if (minute == 24 * 60) return {calendar::Time{23, 59, 0}, calendar::Time{0, 0, 0}}; // none is left
+        limits.min = calendar::Time{minute / 60, minute % 60, 0};
+    }
+    return limits;
+}
 
 std::string TimePicker::valueText() {
     return m_time.time ? calendar::formatTime(*m_time.time, resolvedLocale(), m_seconds) : std::string{};

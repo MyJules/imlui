@@ -464,6 +464,41 @@ test("fluent: a time is picked in the list", function(t)
     expect(pickers.time):eq("")
 end)
 
+-- Without the seconds a `min` that has them starts at the next whole minute, the first one the field can write.
+test("limits with seconds in a field without them", function(t)
+    open(t, "fluent")
+    pickerProps.time = { min = "09:15:30", max = "09:20:30", minuteStep = 1 }
+    openTime(t)
+    expect(ui.rectOf("at", "09:15"), "before min"):falsy()
+    expect(shown(t, "at", "09:20")):truthy()
+    t:click(part("at", "09:16"))
+    expect(pickers.time):eq("09:16")
+    for text, time in pairs({ ["9:20"] = "09:20", ["9:16"] = "09:16" }) do
+        retype(t, "at", text)
+        t:press("Enter")
+        expect(pickers.time, text):eq(time)
+    end
+    local before = pickers.time
+    for _, text in ipairs({ "9:15", "9:21" }) do
+        retype(t, "at", text)
+        t:press("Enter")
+        expect(pickers.rejected):eq(text)
+    end
+    expect(pickers.time):eq(before)
+    -- No whole minute is left of the day: none can be picked.
+    pickerProps.time = { min = "23:59:30" }
+    t:press("Escape")
+    retype(t, "at", "23:59")
+    t:press("Enter")
+    expect(pickers.rejected):eq("23:59")
+    -- With the seconds the limits are as given.
+    pickerProps.time = { min = "09:15:30", seconds = true }
+    t:press("Escape")
+    openTime(t)
+    t:click(part("at", "09:15"))
+    expect(pickers.time):eq("09:15:30")
+end)
+
 test("a time is typed", function(t)
     open(t)
     for text, time in pairs({ ["14:30"] = "14:30", ["2:30 pm"] = "14:30", ["930"] = "09:30", ["12 am"] = "00:00" }) do

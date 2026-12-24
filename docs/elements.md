@@ -2803,7 +2803,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
-| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
+| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. Without `seconds`, a `min` that has them starts at the next whole minute (`"09:15:30"` at 9:16). |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
 | `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30) and the neutral look's (unset: 15), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |
