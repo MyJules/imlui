@@ -2812,7 +2812,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
-| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. Without `seconds`, a `min` that has them starts at the next whole minute (`"09:15:30"` at 9:16). |
+| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. Without `seconds`, a `min` that has them starts at the next whole minute (`"09:15:30"` at 9:16); a `time` already between the two stays allowed. |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
 | `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30) and the neutral look's (unset: 15), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |
@@ -2833,7 +2833,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 The time can be typed as `14:30`, `2:30 pm`, `2 pm`, `9` or `930`. It opens, is rejected and is used with the keyboard as
 the [DatePicker](#datepicker). In Material's boxes two digits move on to the next one, Up and Down step, A and P choose
 the half of the day, Enter takes the time and Escape leaves it. Fluent's list starts at the time (else at the current
-one). Parts for UI tests: `"open"`; Material's `"hour"`, `"minute"`, `"second"`, `"am"`, `"pm"`, `"ok"`, `"cancel"`;
+one), its Clear above it, always in view. Parts for UI tests: `"open"`; Material's `"hour"`, `"minute"`, `"second"`, `"am"`, `"pm"`, `"ok"`, `"cancel"`;
 Fluent's rows by their times (`"14:30"`); `"clear"`.
 
 ---

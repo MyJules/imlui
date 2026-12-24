@@ -53,8 +53,7 @@ audit"). Left:
   fixes are in the [changelog](changelog.md). Left of that reading, seen and not changed:
   - Text editor: `text::textLines` can still start a wrapped line at a combining mark after a blank, which the
     editor's layout no longer does.
-  - Calendar: a Material `TimePicker` without seconds whose time is inside its `min`'s partial first minute opens its
-    popup with the time marked as not allowed; Fluent's time list opens at the current time, its Clear row out of view.
+  - Calendar: the neutral look's time list (a terminal's too) opens at the current time, its Clear row out of view.
   - Docking: a name saved for a window that no longer exists stays in the saved layout until `resetLayout()` (it can't
     be told from a closed window's); a `Window` whose `dock` changes to the area beside the one it empties lands in
     the central area; the hidden empty nodes of windows closed for good stay in ImGui's tree until the next build.

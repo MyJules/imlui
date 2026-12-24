@@ -141,6 +141,7 @@ PickerField::Popup TimePicker::renderPopup(Frame&, ImVec2 a, ImVec2 b) {
     TimePopupOptions o;
     o.selected = m_time.time;
     o.limits = limits();
+    o.selectedAllowed = m_time.time && calendar::TimeLimits{m_min.time, m_max.time}.contains(*m_time.time);
     o.initial = o.limits.clamp({now.hour, now.minute, 0});
     o.minuteStep = m_minuteStep.value_or(0);
     o.seconds = m_seconds;
