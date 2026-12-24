@@ -1,0 +1,834 @@
+// imlui.features.video.platform on Android: the NDK's extractor (AMediaExtractor), which takes the file apart, and a
+// codec (AMediaCodec) for each of its two streams, used synchronously on the player's decode thread and into memory:
+// no surface, so nothing of a video ends when the app's window goes to the background.
+//
+// One extractor gives the packets of both streams in the order of their times. A codec takes only so many, and a
+// device's may hold several pictures back until it got more, so the packets the other stream isn't ready for wait in
+// a queue. A stream that is shorter than the other gets its codec's end as soon as the file is read past it, so the
+// codec gives what it holds back in time; one with a long gap is read ahead for no further than mostAhead, after which
+// it is taken for silent.
+//
+// A picture is copied out of its codec's buffer (imlui.features.video.codec_picture), which goes back at once: a
+// device has few of them, and a seek takes them all, also those a Frame would still point into.
+//
+// No Java of imlui's. The system reads URLs through its own, so a thread that opens, reads or closes one is attached to
+// the Java VM (SDL does that, and detaches it at the thread's end). The system tries an address that doesn't answer
+// for half a minute and then doesn't say why, so it is asked for once before, with Java's HttpURLConnection. All that
+// may stall: an open runs on a thread of its own, which cancel() leaves to itself, and a stalled read ends when its
+// source is closed.
+module;
+
+#include <SDL3/SDL.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <jni.h>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaDataSource.h>
+#include <media/NdkMediaError.h>
+#include <media/NdkMediaExtractor.h>
+#include <media/NdkMediaFormat.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+module imlui.features.video.platform;
+
+import std;
+
+import imlui.features.audio.converter;
+import imlui.features.audio.mixer;
+import imlui.features.video.codec_picture;
+import imlui.features.video.decoder;
+import imlui.features.video.frame;
+import imlui.log;
+
+namespace imlui::video {
+
+namespace {
+
+constexpr double microseconds = 1e6;
+constexpr double never = -std::numeric_limits<double>::infinity();
+/// How long a wait for a codec lasts before cancel() is looked for again.
+constexpr std::int64_t waitMicroseconds = 10'000;
+/// How far the file is read, past what waits of the one stream and the last packet of the other, for the other's next.
+constexpr double mostAhead = 10;
+/// How far the file is read past a stream's length before it is over, seconds: files say their lengths roughly.
+constexpr double pastItsEnd = 1;
+/// The waits after which a stream without packets that far is silent: its codec has nothing left either.
+constexpr int silentAfter = 5;
+/// The waits after which a codec that has packets and gives nothing is given up.
+constexpr int stuckAfter = 1000;
+/// The codecs tried, after one failed, before the next item: the device's again, then the software one.
+constexpr int mostRestarts = 2;
+/// How far a sound's time may be from the end of the one before, seconds, and still go on from it: files round them.
+constexpr double soundSeam = 0.02;
+/// How far a sound's counted time may be behind the file's for the same sound, seconds.
+constexpr double soundRounding = 0.002;
+/// How much of a URL's end may be missing: files say their length roughly.
+constexpr double lengthSlack = 2;
+/// How long before its place a seek starts the sound, seconds: a codec's first packet after one only primes it.
+constexpr double soundLead = 0.1;
+
+// android.media.AudioFormat's encodings, MediaFormat's color standards and ranges, CodecCapabilities' color format.
+constexpr std::int32_t pcm16 = 2;
+constexpr std::int32_t pcm8 = 3;
+constexpr std::int32_t pcmFloat = 4;
+constexpr std::int32_t pcm24 = 21;
+constexpr std::int32_t pcm32 = 22;
+constexpr std::int32_t standardBt601Pal = 2;
+constexpr std::int32_t standardBt601Ntsc = 4;
+constexpr std::int32_t rangeFull = 1;
+constexpr std::int32_t flexibleYuv420 = 0x7F420888;
+
+struct MediaDeleter {
+    void operator()(AMediaFormat* format) const { AMediaFormat_delete(format); }
+    void operator()(AMediaCodec* codec) const { AMediaCodec_delete(codec); }
+    void operator()(AMediaExtractor* extractor) const { AMediaExtractor_delete(extractor); }
+};
+using MediaFormat = std::unique_ptr<AMediaFormat, MediaDeleter>;
+using MediaCodec = std::unique_ptr<AMediaCodec, MediaDeleter>;
+using MediaExtractor = std::unique_ptr<AMediaExtractor, MediaDeleter>;
+
+std::int32_t number(const MediaFormat& format, const char* key, std::int32_t otherwise = 0) {
+    std::int32_t value = 0;
+    return format && AMediaFormat_getInt32(format.get(), key, &value) ? value : otherwise;
+}
+
+/// Android's own decoder, in software, for a stream of pictures; nullptr when there is none. Every device has them, but
+/// only Java can list them: by their names, the second where the first isn't in use yet (Android 10).
+MediaCodec softwareDecoder(std::string_view mime) {
+    struct Names {
+        std::string_view mime;
+        const char* name;
+        const char* before;
+    };
+    constexpr std::array<Names, 5> known{{
+        {"video/avc", "c2.android.avc.decoder", "OMX.google.h264.decoder"},
+        {"video/hevc", "c2.android.hevc.decoder", "OMX.google.hevc.decoder"},
+        {"video/x-vnd.on2.vp8", "c2.android.vp8.decoder", "OMX.google.vp8.decoder"},
+        {"video/x-vnd.on2.vp9", "c2.android.vp9.decoder", "OMX.google.vp9.decoder"},
+        {"video/av01", "c2.android.av1.decoder", "c2.android.av1-dav1d.decoder"},
+    }};
+    const auto* const found = std::ranges::find(known, mime, &Names::mime);
+    if (found == known.end()) return nullptr;
+    MediaCodec codec{AMediaCodec_createCodecByName(found->name)};
+    if (!codec) codec.reset(AMediaCodec_createCodecByName(found->before));
+    return codec;
+}
+
+/// The calling thread may use Java from here on; nullptr when there is none (a program that is no app).
+JNIEnv* attachToJava() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
+
+/// How long a server may take to answer, milliseconds.
+constexpr jint answerTimeout = 15'000;
+
+/// Why `url` can't be had, empty when it can: what the server answers, or Java's words (no such host, no internet
+/// permission, http that the app's manifest doesn't allow). On a thread attached to Java.
+std::string whyNoAnswer(JNIEnv* env, const std::string& url) {
+    if (env->PushLocalFrame(16) != 0) {
+        env->ExceptionClear();
+        return {};
+    }
+    const auto failed = [env] { return env->ExceptionCheck() == JNI_TRUE; };
+    // Each step only after one that threw nothing: JNI allows no other call then.
+    jint code = 0;
+    [&] {
+        jclass urlType = env->FindClass("java/net/URL");
+        if (failed()) return;
+        jclass type = env->FindClass("java/net/HttpURLConnection");
+        if (failed()) return;
+        jstring text = env->NewStringUTF(url.c_str());
+        if (failed()) return;
+        jobject address = env->NewObject(urlType, env->GetMethodID(urlType, "<init>", "(Ljava/lang/String;)V"), text);
+        if (failed()) return;
+        jobject connection =
+            env->CallObjectMethod(address, env->GetMethodID(urlType, "openConnection", "()Ljava/net/URLConnection;"));
+        if (failed()) return;
+        env->CallVoidMethod(connection, env->GetMethodID(type, "setConnectTimeout", "(I)V"), answerTimeout);
+        env->CallVoidMethod(connection, env->GetMethodID(type, "setReadTimeout", "(I)V"), answerTimeout);
+        code = env->CallIntMethod(connection, env->GetMethodID(type, "getResponseCode", "()I"));
+        if (failed()) return;
+        env->CallVoidMethod(connection, env->GetMethodID(type, "disconnect", "()V"));
+    }();
+    std::string why;
+    if (jthrowable thrown = env->ExceptionOccurred()) {
+        env->ExceptionClear();
+        why = "no connection";
+        jclass type = env->GetObjectClass(thrown);
+        auto* words = static_cast<jstring>(
+            env->CallObjectMethod(thrown, env->GetMethodID(type, "getMessage", "()Ljava/lang/String;")));
+        if (failed()) {
+            env->ExceptionClear();
+        } else if (words) {
+            if (const char* chars = env->GetStringUTFChars(words, nullptr)) {
+                why = chars;
+                env->ReleaseStringUTFChars(words, chars);
+            }
+        }
+    } else if (code >= 400) {
+        why = std::format("the server answers {}", code);
+    }
+    env->PopLocalFrame(nullptr);
+    return why;
+}
+
+/// Where the extractor reads: the data source of a URL or of bytes, or nothing for a file.
+struct Reading {
+    std::shared_ptr<AMediaDataSource> source{};
+    MediaExtractor extractor{}; ///< goes before its source
+    std::span<const std::byte> bytes{};
+    std::shared_ptr<const void> keepAlive{};
+};
+
+/// AMediaDataSource's callbacks, on any thread of the system's.
+ssize_t readBytes(void* reading, off64_t offset, void* out, size_t size) {
+    const std::span<const std::byte> bytes = static_cast<const Reading*>(reading)->bytes;
+    if (offset < 0) return -1;
+    // Nothing at the end, as a file gives: the documented -1 loses the read before it too, whose rest was asked for.
+    if (static_cast<std::uint64_t>(offset) >= bytes.size()) return 0;
+    const std::size_t count = std::min(size, bytes.size() - static_cast<std::size_t>(offset));
+    std::memcpy(out, bytes.data() + offset, count);
+    return static_cast<ssize_t>(count);
+}
+ssize_t sizeOfBytes(void* reading) { return static_cast<ssize_t>(static_cast<const Reading*>(reading)->bytes.size()); }
+void closeBytes(void* /*reading*/) {}
+
+/// A URL being opened, on a thread of its own.
+struct Opening {
+    std::string url;
+    std::mutex mutex; ///< guards what follows
+    std::condition_variable changed;
+    bool abandoned = false;
+    bool done = false;
+    std::string error;
+    std::shared_ptr<AMediaDataSource> source; ///< as soon as it is there, to be closed
+    std::unique_ptr<Reading> reading;         ///< at the end
+};
+
+/// The message when it can't be opened.
+std::string openReading(Opening& opening, Reading& reading) {
+    JNIEnv* const env = attachToJava();
+    if (!env) return "there is no Java VM";
+    if (std::string why = whyNoAnswer(env, opening.url); !why.empty()) return why;
+    const auto abandoned = [&] {
+        const std::scoped_lock lock{opening.mutex};
+        opening.source = reading.source;
+        return opening.abandoned;
+    };
+    if (abandoned()) return "cancelled";
+    // It may connect in here already.
+    reading.source = std::shared_ptr<AMediaDataSource>{AMediaDataSource_newUri(opening.url.c_str(), 0, nullptr),
+                                                       [](AMediaDataSource* source) {
+                                                           if (source) AMediaDataSource_delete(source);
+                                                       }};
+    reading.extractor.reset(AMediaExtractor_new());
+    if (abandoned()) return "cancelled";
+    if (!reading.source || !reading.extractor ||
+        AMediaExtractor_setDataSourceCustom(reading.extractor.get(), reading.source.get()) != AMEDIA_OK)
+        return "not a video Android can read";
+    return {};
+}
+
+void openUrl(const std::shared_ptr<Opening>& opening) {
+    auto reading = std::make_unique<Reading>();
+    std::string error = openReading(*opening, *reading);
+    {
+        const std::scoped_lock lock{opening->mutex};
+        opening->error = std::move(error);
+        opening->source.reset();
+        opening->done = true;
+        if (!opening->abandoned) opening->reading = std::move(reading);
+    }
+    opening->changed.notify_all();
+    reading.reset(); // nobody waits any more: closed here
+}
+
+/// What went wrong with a codec, or in the file.
+struct Failure {
+    std::string message;
+    bool codec = false; ///< the codec's own, which another one may get past
+};
+
+class AndroidDecoder final : public Decoder {
+public:
+    AndroidDecoder() = default;
+    ~AndroidDecoder() override {
+        if (m_closer.joinable()) m_closer.join();
+    }
+    AndroidDecoder(const AndroidDecoder&) = delete;
+    AndroidDecoder& operator=(const AndroidDecoder&) = delete;
+    AndroidDecoder(AndroidDecoder&&) = delete;
+    AndroidDecoder& operator=(AndroidDecoder&&) = delete;
+
+    std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
+    std::expected<MediaItem, std::string> next() override;
+    bool seek(double seconds) override;
+    void dropPictures() override;
+    void cancel() override;
+
+private:
+    /// A sample as the file has it, encoded.
+    struct Packet {
+        std::int64_t time = 0; ///< microseconds
+        std::vector<std::uint8_t> bytes{};
+    };
+    struct Item {
+        double time = 0;
+        MediaItem data;
+    };
+    /// One of the two streams: its next item is decoded ahead, so the earlier of both can be given first.
+    struct Stream {
+        std::size_t track = 0;
+        MediaFormat format{}; ///< the file's; none: not there, or not wanted
+        std::string mime{};
+        MediaCodec codec{};
+        std::deque<Packet> packets{}; ///< read, and not the codec's yet
+        std::optional<Item> waiting{};
+        double length = 0;     ///< seconds, as the file says; 0 when it doesn't
+        double read = never;   ///< the last packet's time
+        bool software = false; ///< the device's decoder is given up
+        bool over = true;
+        bool silent = false;   ///< nothing of it for a while (mostAhead): not waited for until a packet comes
+        bool fed = false;      ///< the codec got something since it was started or flushed
+        bool answered = false; ///< it gave something since it was started
+        bool endSent = false;
+        double given = never;  ///< the last item's time
+        double skipTo = never; ///< what isn't after it was given before (restart())
+    };
+
+    [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
+    [[nodiscard]] std::expected<void, std::string> connectUrl(const std::string& url);
+    [[nodiscard]] std::expected<void, std::string> connectFile(const MediaSource& source);
+    /// The message when there is no codec for the stream, or none that takes it. A device has a few hardware decoders
+    /// for all its apps: with none left, its software one.
+    [[nodiscard]] std::expected<void, std::string> startCodec(Stream& stream);
+    [[nodiscard]] static std::expected<void, std::string> startCodec(Stream& stream, MediaCodec codec);
+    /// Moves both streams on without waiting; false when there was nothing to do.
+    [[nodiscard]] std::expected<bool, Failure> advance();
+    [[nodiscard]] std::expected<bool, Failure> feed(Stream& stream);
+    [[nodiscard]] std::expected<bool, Failure> take(Stream& stream, std::int64_t wait);
+    [[nodiscard]] std::expected<void, Failure> readPacket();
+    /// The stream to wait for before anything can be given; nullptr when there is none.
+    [[nodiscard]] Stream* missing();
+    /// No packet of it is to come.
+    [[nodiscard]] bool allRead(const Stream& stream) const;
+    [[nodiscard]] bool readFarAhead(const Stream& stream) const;
+    [[nodiscard]] std::optional<MediaItem> earlier();
+    /// Codecs in place of ones that failed, at the place they were: the system takes them back from an app in the
+    /// background when another needs them. One that gave nothing yet, or fails a second time, makes way for software.
+    [[nodiscard]] bool restart(bool again);
+    [[nodiscard]] std::expected<void, std::string> picture(const MediaFormat& format, double time,
+                                                           std::span<const std::uint8_t> data);
+    [[nodiscard]] std::expected<void, std::string> sound(const MediaFormat& format, double time,
+                                                         std::span<const std::uint8_t> data);
+
+    std::atomic<bool> m_cancelled = false;
+    std::mutex m_sourceMutex; ///< m_opening and m_urlSource, for cancel()
+    std::shared_ptr<Opening> m_opening;
+    std::shared_ptr<AMediaDataSource> m_urlSource;
+    std::thread m_closer;
+
+    std::unique_ptr<Reading> m_reading;
+    Stream m_video;
+    Stream m_audio;
+    double m_place = 0;         ///< the last seek's
+    double m_readUntil = never; ///< the last packet's time
+    double m_length = 0;
+    bool m_isUrl = false;
+    bool m_allRead = false;
+    int m_restarts = 0; ///< since the last item
+    Rotation m_rotation = Rotation::None;
+
+    // The sound's conversion, and where on its stream's clock it is.
+    std::unique_ptr<audio::StreamConverter> m_converter;
+    std::array<std::int32_t, 3> m_soundFormat{}; ///< the converter's: encoding, channels, rate
+    double m_soundFrom = 0;
+    std::uint64_t m_soundFrames = 0; ///< the codec's, since m_soundFrom
+    std::uint64_t m_soundMade = 0;   ///< the mixer's
+};
+
+void AndroidDecoder::cancel() {
+    if (m_cancelled.exchange(true)) return;
+    const std::scoped_lock lock{m_sourceMutex};
+    std::shared_ptr<AMediaDataSource> source = m_urlSource;
+    if (m_opening) {
+        {
+            const std::scoped_lock opening{m_opening->mutex};
+            m_opening->abandoned = true;
+            source = m_opening->source;
+        }
+        m_opening->changed.notify_all();
+    }
+    if (!source) return;
+    // It may take its time.
+    m_closer = std::thread{[source = std::move(source)] {
+        if (attachToJava()) AMediaDataSource_close(source.get());
+    }};
+}
+
+std::expected<void, std::string> AndroidDecoder::connectUrl(const std::string& url) {
+    m_isUrl = true;
+    const auto opening = std::make_shared<Opening>();
+    opening->url = url;
+    {
+        const std::scoped_lock lock{m_sourceMutex};
+        if (m_cancelled) return std::unexpected{std::string{"cancelled"}};
+        m_opening = opening;
+    }
+    (void)attachToJava(); // for the reads and the end, which are this thread's
+    std::thread{&openUrl, opening}.detach();
+    {
+        std::unique_lock lock{opening->mutex};
+        opening->changed.wait(lock, [&] { return opening->done || opening->abandoned; });
+        if (opening->abandoned) return std::unexpected{std::string{"cancelled"}};
+        m_reading = std::move(opening->reading);
+    }
+    const std::scoped_lock lock{m_sourceMutex};
+    m_opening.reset();
+    if (m_cancelled) return std::unexpected{std::string{"cancelled"}};
+    if (!opening->error.empty()) return std::unexpected{"can't open '" + url + "': " + opening->error};
+    m_urlSource = m_reading->source;
+    return {};
+}
+
+std::expected<void, std::string> AndroidDecoder::connectFile(const MediaSource& source) {
+    const std::string what = "can't open '" + source.name + "'";
+    const int file = ::open(source.path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (file < 0) {
+        const int reason = errno;
+        if (reason == ENOENT || reason == ENOTDIR) return std::unexpected{what + ": no such file"};
+        return std::unexpected{what + ": " + std::generic_category().message(reason)};
+    }
+    struct stat about{};
+    const bool known = fstat(file, &about) == 0 && S_ISREG(about.st_mode);
+    const media_status_t status =
+        known ? AMediaExtractor_setDataSourceFd(m_reading->extractor.get(), file, 0, about.st_size)
+              : AMEDIA_ERROR_UNSUPPORTED;
+    close(file); // the extractor has its own
+    if (status != AMEDIA_OK) return std::unexpected{what + ": not a video Android can read"};
+    return {};
+}
+
+std::expected<void, std::string> AndroidDecoder::connect(const MediaSource& source) {
+    if (source.kind == MediaSource::Kind::Url) return connectUrl(source.name);
+    m_reading = std::make_unique<Reading>();
+    m_reading->extractor.reset(AMediaExtractor_new());
+    if (!m_reading->extractor) return std::unexpected{std::string{"video isn't supported here: no media extractor"}};
+    if (source.kind == MediaSource::Kind::File) return connectFile(source);
+    m_reading->bytes = source.bytes;
+    m_reading->keepAlive = source.keepAlive;
+    m_reading->source = std::shared_ptr<AMediaDataSource>{AMediaDataSource_new(), [](AMediaDataSource* data) {
+                                                              if (data) AMediaDataSource_delete(data);
+                                                          }};
+    AMediaDataSource* const data = m_reading->source.get();
+    if (data) {
+        AMediaDataSource_setUserdata(data, m_reading.get());
+        AMediaDataSource_setReadAt(data, &readBytes);
+        AMediaDataSource_setGetSize(data, &sizeOfBytes);
+        AMediaDataSource_setClose(data, &closeBytes);
+    }
+    if (!data || AMediaExtractor_setDataSourceCustom(m_reading->extractor.get(), data) != AMEDIA_OK)
+        return std::unexpected{"can't open '" + source.name + "': not a video Android can read"};
+    return {};
+}
+
+std::expected<void, std::string> AndroidDecoder::startCodec(Stream& stream, MediaCodec codec) {
+    if (!codec) return std::unexpected{std::format("Android has no decoder for it ({})", stream.mime)};
+    media_status_t status = AMediaCodec_configure(codec.get(), stream.format.get(), nullptr, nullptr, 0);
+    if (status == AMEDIA_OK) status = AMediaCodec_start(codec.get());
+    if (status != AMEDIA_OK)
+        return std::unexpected{
+            std::format("Android's decoder doesn't take it ({}, {})", stream.mime, static_cast<int>(status))};
+    stream.codec = std::move(codec);
+    return {};
+}
+
+std::expected<void, std::string> AndroidDecoder::startCodec(Stream& stream) {
+    stream.codec.reset(); // first: a device has few
+    stream.fed = stream.answered = false;
+    if (!stream.software) {
+        auto started = startCodec(stream, MediaCodec{AMediaCodec_createDecoderByType(stream.mime.c_str())});
+        if (started) return started;
+        if (!startCodec(stream, softwareDecoder(stream.mime))) return started; // the device's own reason
+        log::info("video: in software: {}", started.error());
+        stream.software = true;
+        return {};
+    }
+    if (startCodec(stream, softwareDecoder(stream.mime))) return {};
+    return startCodec(stream, MediaCodec{AMediaCodec_createDecoderByType(stream.mime.c_str())}); // sound has only this
+}
+
+std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& source) {
+    if (m_cancelled) return std::unexpected{std::string{"cancelled"}};
+    if (auto connected = connect(source); !connected) return std::unexpected{std::move(connected.error())};
+
+    const std::string what = "can't play '" + source.name + "'";
+    AMediaExtractor* const extractor = m_reading->extractor.get();
+    const std::size_t tracks = AMediaExtractor_getTrackCount(extractor);
+    for (std::size_t i = 0; i < tracks; ++i) {
+        MediaFormat format{AMediaExtractor_getTrackFormat(extractor, i)};
+        const char* mime = nullptr;
+        if (!format || !AMediaFormat_getString(format.get(), AMEDIAFORMAT_KEY_MIME, &mime) || !mime) continue;
+        const std::string_view type{mime};
+        Stream& stream = type.starts_with("video/") ? m_video : m_audio;
+        if (stream.format || (&stream == &m_audio && !type.starts_with("audio/"))) continue; // the first of each
+        stream.track = i;
+        stream.mime = type;
+        stream.format = std::move(format);
+    }
+
+    MediaInfo info;
+    if (m_video.format) {
+        info.hasVideo = true;
+        const MediaFormat& format = m_video.format;
+        info.width = number(format, AMEDIAFORMAT_KEY_WIDTH);
+        info.height = number(format, AMEDIAFORMAT_KEY_HEIGHT);
+        if (const std::int32_t rate = number(format, AMEDIAFORMAT_KEY_FRAME_RATE); rate > 0)
+            info.frameInterval = 1.0 / rate;
+        switch (number(format, AMEDIAFORMAT_KEY_ROTATION)) { // clockwise
+        case 90: m_rotation = Rotation::Clockwise90; break;
+        case 180: m_rotation = Rotation::Clockwise180; break;
+        case 270: m_rotation = Rotation::Clockwise270; break;
+        default: break;
+        }
+        info.rotation = m_rotation;
+        // One of the plain layouts, whichever the device has, not a vendor's tiles.
+        AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, flexibleYuv420);
+        if (auto started = startCodec(m_video); !started)
+            return std::unexpected{what + ", its pictures: " + started.error()};
+    }
+    if (m_audio.format) {
+        info.hasAudio = true;
+        AMediaFormat_setInt32(m_audio.format.get(), AMEDIAFORMAT_KEY_AAC_MAX_OUTPUT_CHANNEL_COUNT, audio::mixChannels);
+        if (auto started = startCodec(m_audio); !started) {
+            if (!info.hasVideo) return std::unexpected{what + ", its sound: " + started.error()};
+            log::warn("video: '{}' plays without its sound: {}", source.name, started.error());
+            m_audio.format.reset();
+            info.hasAudio = false;
+        }
+    }
+    if (!info.hasVideo && !info.hasAudio) return std::unexpected{what + ": nothing in it to play"};
+    for (Stream* stream : {&m_video, &m_audio}) {
+        if (!stream->format) continue;
+        stream->over = false;
+        std::int64_t duration = 0;
+        if (AMediaFormat_getInt64(stream->format.get(), AMEDIAFORMAT_KEY_DURATION, &duration))
+            stream->length = static_cast<double>(duration) / microseconds;
+        info.duration = std::max(info.duration, stream->length);
+        if (AMediaExtractor_selectTrack(extractor, stream->track) != AMEDIA_OK)
+            return std::unexpected{what + ": its streams can't be read"};
+    }
+    m_length = info.duration;
+    return info;
+}
+
+std::expected<void, Failure> AndroidDecoder::readPacket() {
+    AMediaExtractor* const extractor = m_reading->extractor.get();
+    const int track = AMediaExtractor_getSampleTrackIndex(extractor);
+    const ssize_t size = track < 0 ? -1 : AMediaExtractor_getSampleSize(extractor);
+    if (size < 0) {
+        m_allRead = true;
+        // The end and a lost connection look alike.
+        if (m_isUrl && m_length > 0 && std::max(m_readUntil, 0.0) < m_length - lengthSlack)
+            return std::unexpected{Failure{.message = "the connection was lost"}};
+        return {};
+    }
+    Packet packet{.time = AMediaExtractor_getSampleTime(extractor)};
+    packet.bytes.resize(static_cast<std::size_t>(size));
+    const ssize_t read = AMediaExtractor_readSampleData(extractor, packet.bytes.data(), packet.bytes.size());
+    if ((AMediaExtractor_getSampleFlags(extractor) & AMEDIAEXTRACTOR_SAMPLE_FLAG_ENCRYPTED) != 0)
+        return std::unexpected{Failure{.message = "it is copy-protected"}};
+    AMediaExtractor_advance(extractor); // at the end the next call finds no sample
+    const double time = static_cast<double>(packet.time) / microseconds;
+    m_readUntil = std::max(m_readUntil, time);
+    Stream& stream = m_video.format && static_cast<std::size_t>(track) == m_video.track ? m_video : m_audio;
+    if (read <= 0 || !stream.format || stream.endSent) return {};
+    packet.bytes.resize(static_cast<std::size_t>(read));
+    stream.read = std::max(stream.read, time);
+    stream.silent = false;
+    stream.packets.push_back(std::move(packet));
+    return {};
+}
+
+std::expected<bool, Failure> AndroidDecoder::feed(Stream& stream) {
+    AMediaCodec* const codec = stream.codec.get();
+    bool moved = false;
+    while (!stream.endSent && (!stream.packets.empty() || allRead(stream))) {
+        const ssize_t index = AMediaCodec_dequeueInputBuffer(codec, 0);
+        if (index == AMEDIACODEC_INFO_TRY_AGAIN_LATER) break;
+        std::size_t room = 0;
+        std::uint8_t* const buffer =
+            index < 0 ? nullptr : AMediaCodec_getInputBuffer(codec, static_cast<std::size_t>(index), &room);
+        if (!buffer) return std::unexpected{Failure{.message = "Android's decoder failed", .codec = true}};
+        std::size_t size = 0;
+        std::uint64_t time = 0;
+        std::uint32_t flags = 0;
+        if (stream.packets.empty()) {
+            flags = AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
+            stream.endSent = true;
+        } else {
+            const Packet& packet = stream.packets.front();
+            size = packet.bytes.size();
+            time = static_cast<std::uint64_t>(packet.time);
+            if (size > room) return std::unexpected{Failure{.message = "a part of it is larger than it says"}};
+            std::memcpy(buffer, packet.bytes.data(), size);
+            stream.packets.pop_front();
+        }
+        if (AMediaCodec_queueInputBuffer(codec, static_cast<std::size_t>(index), 0, size, time, flags) != AMEDIA_OK)
+            return std::unexpected{Failure{.message = "Android's decoder failed", .codec = true}};
+        stream.fed = moved = true;
+    }
+    return moved;
+}
+
+std::expected<bool, Failure> AndroidDecoder::take(Stream& stream, std::int64_t wait) {
+    AMediaCodec* const codec = stream.codec.get();
+    AMediaCodecBufferInfo about{};
+    const ssize_t index = AMediaCodec_dequeueOutputBuffer(codec, &about, wait);
+    if (index == AMEDIACODEC_INFO_TRY_AGAIN_LATER) return false;
+    if (index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED || index == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+        stream.answered = true;
+        return true;
+    }
+    if (index < 0) return std::unexpected{Failure{.message = "Android's decoder failed", .codec = true}};
+    stream.answered = true;
+    const auto buffer = static_cast<std::size_t>(index);
+    const double time = static_cast<double>(about.presentationTimeUs) / microseconds;
+    std::expected<void, std::string> made;
+    if (about.size > 0 && (about.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) == 0 && time > stream.skipTo) {
+        std::size_t room = 0;
+        // At the data: `about.offset` is in it.
+        const std::uint8_t* const data = AMediaCodec_getOutputBuffer(codec, buffer, &room);
+        MediaFormat format{AMediaCodec_getBufferFormat(codec, buffer)};
+        if (!data || !format)
+            made = std::unexpected{std::string{"what Android's decoder made can't be read"}};
+        else if (&stream == &m_video)
+            made = picture(format, time, {data, room});
+        else
+            made = sound(format, time, {data, std::min(room, static_cast<std::size_t>(about.size))});
+    }
+    AMediaCodec_releaseOutputBuffer(codec, buffer, false);
+    if (!made) return std::unexpected{Failure{.message = std::move(made.error())}};
+    if ((about.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) stream.over = true;
+    return true;
+}
+
+std::expected<void, std::string> AndroidDecoder::picture(const MediaFormat& format, double time,
+                                                         std::span<const std::uint8_t> data) {
+    CodecPictureFormat about{.colorFormat = number(format, AMEDIAFORMAT_KEY_COLOR_FORMAT),
+                             .width = number(format, AMEDIAFORMAT_KEY_WIDTH),
+                             .height = number(format, AMEDIAFORMAT_KEY_HEIGHT),
+                             .stride = number(format, AMEDIAFORMAT_KEY_STRIDE),
+                             .sliceHeight = number(format, AMEDIAFORMAT_KEY_SLICE_HEIGHT)};
+    CodecPictureFormat::Crop crop;
+    if (AMediaFormat_getRect(format.get(), AMEDIAFORMAT_KEY_DISPLAY_CROP, &crop.left, &crop.top, &crop.right,
+                             &crop.bottom))
+        about.crop = crop;
+    void* image = nullptr;
+    std::size_t imageSize = 0;
+    if (AMediaFormat_getBuffer(format.get(), "image-data", &image, &imageSize) && image)
+        about.imageData = {static_cast<const std::byte*>(image), imageSize};
+    const auto layout = codecPicture(about);
+    if (!layout) return std::unexpected{"it has " + layout.error() + ", which imlui can't show"};
+    auto frame = copyCodecPicture(*layout, data);
+    if (!frame) return std::unexpected{std::string{"a picture is cut short"}};
+    frame->time = time;
+    frame->rotation = m_rotation;
+    switch (number(format, AMEDIAFORMAT_KEY_COLOR_STANDARD)) {
+    case 0: frame->color.matrix = layout->height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601; break;
+    case standardBt601Pal:
+    case standardBt601Ntsc: frame->color.matrix = ColorMatrix::Bt601; break;
+    default: frame->color.matrix = ColorMatrix::Bt709; break; // BT.2020 is nearer to it
+    }
+    frame->color.fullRange = number(format, AMEDIAFORMAT_KEY_COLOR_RANGE) == rangeFull;
+    m_video.waiting = Item{.time = time, .data = std::move(*frame)};
+    return {};
+}
+
+std::expected<void, std::string> AndroidDecoder::sound(const MediaFormat& format, double time,
+                                                       std::span<const std::uint8_t> data) {
+    const std::array wanted{number(format, AMEDIAFORMAT_KEY_PCM_ENCODING, pcm16),
+                            number(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT),
+                            number(format, AMEDIAFORMAT_KEY_SAMPLE_RATE)};
+    const auto [encoding, channels, rate] = wanted;
+    if (!m_converter || m_soundFormat != wanted) {
+        std::optional<audio::SampleFormat> samples;
+        switch (encoding) {
+        case pcm8: samples = audio::SampleFormat::U8; break;
+        case pcm16: samples = audio::SampleFormat::S16; break;
+        case pcm24: samples = audio::SampleFormat::S24; break;
+        case pcm32: samples = audio::SampleFormat::S32; break;
+        case pcmFloat: samples = audio::SampleFormat::F32; break;
+        default: break;
+        }
+        m_converter = samples ? audio::makeStreamConverter(*samples, channels, rate) : nullptr;
+        if (!m_converter)
+            return std::unexpected{std::format(
+                "its sound has {} channels at {} Hz (encoding {}), which imlui can't play", channels, rate, encoding)};
+        m_soundFormat = wanted;
+        m_soundFrom = never;
+    }
+    // The converter's sound has no seams, so its time is counted, and the file's only tells where there is a gap.
+    if (std::abs(time - (m_soundFrom + static_cast<double>(m_soundFrames) / rate)) > soundSeam) {
+        m_converter->reset();
+        m_soundFrom = time;
+        m_soundFrames = m_soundMade = 0;
+    }
+    SoundChunk chunk{.time = m_soundFrom + static_cast<double>(m_soundMade) / audio::mixRate};
+    m_soundFrames += m_converter->convert(std::as_bytes(data), chunk.samples);
+    m_soundMade += chunk.samples.size() / static_cast<std::size_t>(audio::mixChannels);
+    if (!chunk.samples.empty()) m_audio.waiting = Item{.time = chunk.time, .data = std::move(chunk)};
+    return {};
+}
+
+AndroidDecoder::Stream* AndroidDecoder::missing() {
+    Stream* silent = nullptr;
+    for (Stream* stream : {&m_audio, &m_video}) {
+        if (stream->waiting || stream->over) continue;
+        if (!stream->silent) return stream;
+        silent = stream;
+    }
+    return m_video.waiting || m_audio.waiting ? nullptr : silent;
+}
+
+bool AndroidDecoder::allRead(const Stream& stream) const {
+    return m_allRead || (stream.length > 0 && m_readUntil > std::max(stream.length, stream.read) + pastItsEnd);
+}
+
+bool AndroidDecoder::readFarAhead(const Stream& stream) const {
+    const Stream& other = &stream == &m_video ? m_audio : m_video;
+    return other.waiting && m_readUntil > std::max(other.waiting->time, stream.read) + mostAhead;
+}
+
+std::expected<bool, Failure> AndroidDecoder::advance() {
+    bool moved = false;
+    for (Stream* stream : {&m_audio, &m_video}) {
+        if (stream->over) continue;
+        if (!stream->waiting) {
+            const auto took = take(*stream, 0);
+            if (!took) return took;
+            moved |= *took;
+        }
+        const auto fed = feed(*stream);
+        if (!fed) return fed;
+        moved |= *fed;
+    }
+    const Stream* const wanted = missing();
+    if (!moved && wanted && wanted->packets.empty() && !allRead(*wanted) && !readFarAhead(*wanted)) {
+        if (auto read = readPacket(); !read) return std::unexpected{std::move(read.error())};
+        moved = true;
+    }
+    return moved;
+}
+
+std::optional<MediaItem> AndroidDecoder::earlier() {
+    if (missing()) return std::nullopt;
+    if (!m_video.waiting && !m_audio.waiting) return MediaEnd{};
+    const bool video = m_video.waiting && (!m_audio.waiting || m_video.waiting->time < m_audio.waiting->time);
+    Stream& stream = video ? m_video : m_audio;
+    Item item = std::move(*stream.waiting);
+    stream.waiting.reset();
+    stream.given = item.time;
+    m_restarts = 0;
+    return std::move(item.data);
+}
+
+std::expected<MediaItem, std::string> AndroidDecoder::next() {
+    int waits = 0;
+    while (!m_cancelled) {
+        if (auto item = earlier()) return std::move(*item);
+        auto moved = advance();
+        if (moved && !*moved) {
+            Stream* const stream = missing();
+            if (!stream) continue;
+            moved = take(*stream, waitMicroseconds);
+            if (moved && !*moved) {
+                ++waits;
+                if (waits >= silentAfter && stream->packets.empty() && !stream->endSent && readFarAhead(*stream))
+                    stream->silent = true;
+                if (waits >= stuckAfter)
+                    moved = std::unexpected{Failure{.message = "Android's decoder doesn't answer", .codec = true}};
+            }
+        }
+        if (moved) {
+            if (*moved) waits = 0;
+            continue;
+        }
+        if (m_cancelled) break; // that is why
+        if (!moved.error().codec || m_restarts == mostRestarts || !restart(m_restarts++ > 0))
+            return std::unexpected{"the video broke off: " + moved.error().message};
+        waits = 0;
+    }
+    return std::unexpected{std::string{"cancelled"}};
+}
+
+bool AndroidDecoder::restart(bool again) {
+    log::warn("video: Android's decoder failed, or was taken back: starting it again");
+    const std::array given{m_video.given, m_audio.given};
+    double place = std::numeric_limits<double>::infinity();
+    for (Stream* stream : {&m_video, &m_audio}) {
+        if (!stream->format) continue;
+        place = std::min(place, std::max(stream->given, m_place));
+        stream->software = stream->software || again || stream->given == never;
+        stream->codec.reset(); // seek() makes another
+    }
+    const double asked = m_place;
+    if (!seek(place)) return false;
+    m_place = asked;
+    m_video.given = m_video.skipTo = given[0];
+    m_audio.given = given[1];
+    m_audio.skipTo = given[1] + soundRounding;
+    return true;
+}
+
+void AndroidDecoder::dropPictures() {
+    if (!m_video.format) return;
+    AMediaExtractor_unselectTrack(m_reading->extractor.get(), m_video.track);
+    m_video = Stream{};
+}
+
+bool AndroidDecoder::seek(double seconds) {
+    if (m_cancelled) return false;
+    AMediaExtractor* const extractor = m_reading->extractor.get();
+    const auto go = [&](double to) {
+        if (to > 0)
+            return AMediaExtractor_seekTo(extractor, std::llround(to * microseconds),
+                                          AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC) == AMEDIA_OK;
+        // The start is before 0, where an encoder's sound begins (a seek to 0 leaves out the packet that primes the
+        // codec, and a loop would have a gap): the streams' first packets come when they are chosen again.
+        bool chosen = true;
+        for (const Stream* stream : {&m_video, &m_audio})
+            if (stream->format) AMediaExtractor_unselectTrack(extractor, stream->track);
+        for (const Stream* stream : {&m_video, &m_audio})
+            if (stream->format) chosen = chosen && AMediaExtractor_selectTrack(extractor, stream->track) == AMEDIA_OK;
+        return chosen;
+    };
+    if (!go(seconds)) return false;
+    // The sound's lead, unless it would take the pictures to the key frame before the one they are at.
+    const double at = static_cast<double>(AMediaExtractor_getSampleTime(extractor)) / microseconds;
+    const double lead = std::max(0.0, seconds - soundLead);
+    if (seconds > 0 && m_audio.format && (!m_video.format || at <= lead) && !go(lead)) return false;
+    m_place = seconds;
+    m_readUntil = never;
+    m_allRead = false;
+    m_soundFrom = never;
+    for (Stream* stream : {&m_video, &m_audio}) {
+        if (!stream->format) continue;
+        stream->packets.clear();
+        stream->waiting.reset();
+        stream->over = stream->silent = stream->endSent = false;
+        stream->given = stream->skipTo = stream->read = never;
+        // One flushed before its first answer forgets how the stream is encoded: another instead.
+        const bool flushed =
+            stream->codec &&
+            (!stream->fed || (stream->answered && AMediaCodec_flush(stream->codec.get()) == AMEDIA_OK));
+        if (!flushed && !startCodec(*stream)) return false;
+        stream->fed = false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() { return std::make_unique<AndroidDecoder>(); }
+
+} // namespace imlui::video

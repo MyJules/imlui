@@ -98,7 +98,7 @@ protected:
         decoder = std::move(*made);
     }
     void TearDown() override { decoder.reset(); }
-    /// False when the test is to be skipped: a Windows without its H.264 decoder.
+    /// False when the test is to be skipped: a system without an H.264 decoder.
     bool open(const MediaSource& source) {
         auto opened = decoder->open(source);
         if (opened) {
@@ -117,7 +117,7 @@ protected:
 
 } // namespace
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
 TEST(PlatformDecoder, SaysThatThereIsNone) {
     const auto made = platformDecoder();
     ASSERT_FALSE(made.has_value());
