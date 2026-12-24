@@ -3,11 +3,15 @@
 # definitions) and linked.cpp, linked by a program that names `video` in its FEATURES. DEPENDS audio: a video's sound
 # goes through its mixer, and the controls are its transport, which audio's own tests draw under every skin.
 imlui_feature(video DEPENDS audio
-              DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android)"
+              DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android, a browser's)"
               NAMES Video)
 
-# What plays a video (playback.cppm), with the modules: imlui's player with the platform's decoder (platform.cppm).
-if(WIN32)
+# What plays a video (playback.cppm), with the modules: imlui's player with the platform's decoder (platform.cppm), or in
+# a browser the browser. There the player's modules are compiled too, but nothing imports them, so no page has them: it
+# has no threads, and they would need some.
+if(EMSCRIPTEN)
+    set(platform playback/browser.cpp)
+elseif(WIN32)
     set(platform playback/player.cpp platform/windows.cpp)
 elseif(ANDROID)
     set(platform playback/player.cpp platform/android.cpp)
@@ -22,4 +26,11 @@ endif()
 # Android's extractor and codecs (in every device from API 21 on), and SDL for the Java VM a URL is read through.
 if(ANDROID)
     target_link_libraries(imlui_feature_video_core PRIVATE mediandk ext::sdl3)
+endif()
+# The browser's side (web/video.lib.js), linked into a page whose program links the feature.
+if(EMSCRIPTEN)
+    target_link_options(imlui_feature_video_core INTERFACE
+                        "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/video.lib.js\"")
+    set_property(TARGET imlui_feature_video_core APPEND PROPERTY INTERFACE_LINK_DEPENDS
+                 ${CMAKE_CURRENT_SOURCE_DIR}/web/video.lib.js)
 endif()

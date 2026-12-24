@@ -1,0 +1,268 @@
+// The video feature's JavaScript side (src/imlui/features/video/CMakeLists.txt: --js-library on the feature's target,
+// so only a page whose program links the feature has it): the browser's own <video> elements, which nobody sees, and their
+// pictures in textures of the app's WebGL context. The C++ declarations: playback/browser.cpp in this folder's parent.
+addToLibrary({
+    $imluiVideo: {
+        all: {}, // the videos, by the number C++ knows each by
+        count: 0,
+
+        // Tells the app that there is something to look at: it renders a frame.
+        changed: () => _imlui_web_video_changed(),
+
+        // `source`: a URL, or a Blob, which gets one for as long as the video lives.
+        open(source) {
+            const element = document.createElement('video');
+            const video = {
+                element,
+                blob: typeof source === 'string' ? '' : URL.createObjectURL(source),
+                gone: new AbortController(), // takes the listeners with it
+                start: 0,       // seconds: a place asked for before there was one to go to
+                opened: false,
+                wants: false,   // the app has it play
+                held: false,    // paused by the browser because nobody sees the page: goes on when somebody does
+                seen: true,     // the app shows it
+                fresh: false,   // its picture isn't in the texture yet
+                shown: -1,      // the place of the one that is, where the browser doesn't tell of new ones
+                texture: 0,     // its name in GL.textures
+                ended: false,   // news for the app, as the next two
+                stopped: false,
+                refused: false,
+                error: '',
+            };
+            const { signal } = video.gone;
+            const on = (type, handler) => element.addEventListener(type, handler, { signal });
+            const picture = () => {
+                video.fresh = true;
+                if (video.seen) imluiVideo.changed();
+            };
+            on('loadedmetadata', () => {
+                video.opened = true;
+                if (video.start > 0) element.currentTime = video.start;
+                imluiVideo.changed();
+            });
+            // Another size, or a length that was a guess, or something to play again, or nothing.
+            for (const type of ['resize', 'durationchange', 'waiting', 'playing']) on(type, imluiVideo.changed);
+            on('loadeddata', picture);
+            on('seeked', picture);
+            on('ended', () => {
+                if (!video.wants) return; // a paused one that was sent to its end
+                video.wants = false;
+                video.ended = true;
+                imluiVideo.changed();
+            });
+            on('pause', () => {
+                if (element.paused && !element.ended && !element.error) imluiVideo.interrupted(video, false);
+            });
+            on('error', () => imluiVideo.failed(video, video.blob ? '' : source));
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden || !video.held) return;
+                video.held = false;
+                imluiVideo.play(video);
+            }, { signal });
+            document.addEventListener('webglcontextlost', () => { // the texture is gone with it
+                imluiVideo.forget(video);
+                video.fresh = true;
+            }, { signal, capture: true });
+            if (element.requestVideoFrameCallback) {
+                const next = () => { video.frame = element.requestVideoFrameCallback(() => { picture(); next(); }); };
+                next();
+            }
+            element.playsInline = true; // an iPhone plays others in full screen
+            element.preload = 'auto';
+            if (!video.blob) element.crossOrigin = 'anonymous'; // or WebGL may not have the pictures of another site's
+            element.src = video.blob || source;
+            const number = ++imluiVideo.count;
+            imluiVideo.all[number] = video;
+            return number;
+        },
+
+        play(video) {
+            // Rejected too when a pause or an error comes first, which is no news.
+            video.element.play()?.catch((error) => {
+                if (error.name === 'NotAllowedError' && video.element.paused) imluiVideo.interrupted(video, true);
+            });
+        },
+
+        // It doesn't play, and the app didn't pause it: the browser, or its user with a media key.
+        interrupted(video, refused) {
+            if (!video.wants) return;
+            if (document.hidden) {
+                video.held = true;
+                return;
+            }
+            video.wants = false;
+            video.stopped = true;
+            video.refused = refused;
+            imluiVideo.changed();
+        },
+
+        // An element says only that it can't, so a URL (not '') is asked for once more, to say why.
+        async failed(video, url) {
+            if (video.error) return; // there was no file
+            const { code, message } = video.element.error;
+            let why = '';
+            if (code === 2) why = 'the connection was lost';
+            else if (url && !video.opened) why = await imluiVideo.unreachable(url, video.gone.signal);
+            if (video.gone.signal.aborted) return;
+            video.error = why || 'damaged, or of a kind this browser has no decoder for' + (message && ` (${message})`);
+            imluiVideo.changed();
+        },
+
+        // What keeps the page from reading `url`; '' when nothing does.
+        async unreachable(url, gone) {
+            const enough = new AbortController(); // the answer's first bytes are
+            const signal = enough.signal;
+            const stop = () => enough.abort();
+            gone.addEventListener('abort', stop);
+            const late = setTimeout(stop, 10000);
+            try {
+                const { ok, status } = await fetch(url, { signal });
+                return ok ? '' : `the server answers ${status}`;
+            } catch {
+                try {
+                    await fetch(url, { signal, mode: 'no-cors' });
+                    return 'its server doesn\'t let other sites\' pages read it (CORS: no Access-Control-Allow-Origin' +
+                        ' for this page in its answer)';
+                } catch {
+                    return 'no connection, or the browser blocks the address';
+                }
+            } finally {
+                clearTimeout(late);
+                gone.removeEventListener('abort', stop);
+                stop();
+            }
+        },
+
+        // The texture with the picture of this moment.
+        picture(video, maxSize) {
+            const { element } = video;
+            const { videoWidth, videoHeight } = element;
+            const gl = GL.currentContext.GLctx; // the app's only one
+            if (!element.requestVideoFrameCallback && element.currentTime !== video.shown) video.fresh = true;
+            // 2, HAVE_CURRENT_DATA: there is a picture. While it seeks the one before stays.
+            if (!video.fresh || element.readyState < 2 || !videoWidth || gl.isContextLost()) return video.texture;
+            video.fresh = false;
+            video.shown = element.currentTime;
+            if (maxSize && Math.max(videoWidth, videoHeight) > maxSize) return video.texture;
+            const { TEXTURE_2D, RGBA, UNSIGNED_BYTE, TEXTURE_MIN_FILTER, LINEAR } = gl;
+            const made = !video.texture;
+            if (made) {
+                const texture = gl.createTexture();
+                video.texture = texture.name = GL.getNewId(GL.textures);
+                GL.textures[video.texture] = texture;
+            }
+            gl.bindTexture(TEXTURE_2D, GL.textures[video.texture]);
+            if (made) gl.texParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR); // it has no smaller copies
+            // Upright: the browser turns a phone's recording, and says its size as it is seen.
+            gl.texImage2D(TEXTURE_2D, 0, RGBA, RGBA, UNSIGNED_BYTE, element);
+            gl.bindTexture(TEXTURE_2D, null);
+            return video.texture;
+        },
+
+        forget(video) {
+            const { texture } = video;
+            video.texture = 0;
+            if (!texture) return;
+            // After the frame that may be on its way, whose drawing names it.
+            setTimeout(() => {
+                GL.currentContext?.GLctx.deleteTexture(GL.textures[texture]); // none: the app has quit
+                GL.textures[texture] = null;
+            });
+        },
+    },
+    $imluiVideo__deps: ['$GL', 'imlui_web_video_changed'],
+
+    imlui_web_video_open__deps: ['$imluiVideo', '$UTF8ToString', '$FS'],
+    imlui_web_video_open: (kind, sourceText, bytes, size) => {
+        const source = UTF8ToString(sourceText);
+        if (kind === 1) return imluiVideo.open(source);
+        // Safari wants to be told what a Blob is; the others look at the bytes.
+        const extension = source.slice(source.lastIndexOf('.') + 1).toLowerCase();
+        const type = `video/${{ webm: 'webm', ogv: 'ogg', ogg: 'ogg' }[extension] ?? 'mp4'}`;
+        let content = [];
+        let error = '';
+        try {
+            // A file: in memory (one the user picked or dropped: imluiFiles).
+            content = kind === 0 ? FS.readFile(source) : HEAPU8.subarray(bytes, bytes + size);
+        } catch {
+            error = 'there is no such file, or it can\'t be read';
+        }
+        const number = imluiVideo.open(new Blob([content], { type }));
+        imluiVideo.all[number].error = error;
+        return number;
+    },
+
+    imlui_web_video_close__deps: ['$imluiVideo'],
+    imlui_web_video_close: (number) => {
+        const video = imluiVideo.all[number];
+        const { element, frame, blob, gone } = video;
+        delete imluiVideo.all[number];
+        gone.abort();
+        element.cancelVideoFrameCallback?.(frame);
+        element.pause();
+        element.removeAttribute('src');
+        element.load(); // lets the decoder and the connection go now, not when the element is collected
+        if (blob) URL.revokeObjectURL(blob);
+        imluiVideo.forget(video);
+    },
+
+    imlui_web_video_play__deps: ['$imluiVideo'],
+    imlui_web_video_play: (number, on) => {
+        const video = imluiVideo.all[number];
+        video.wants = !!on;
+        video.held = video.ended = video.stopped = false;
+        if (on) imluiVideo.play(video);
+        else video.element.pause();
+    },
+
+    imlui_web_video_seek__deps: ['$imluiVideo'],
+    imlui_web_video_seek: (number, seconds) => {
+        const video = imluiVideo.all[number];
+        if (video.opened) video.element.currentTime = seconds;
+        else video.start = seconds;
+        if (!video.ended) return;
+        // The app hasn't heard of the end yet: for it the video plays on, from there.
+        video.ended = false;
+        video.wants = true;
+        imluiVideo.play(video);
+    },
+
+    imlui_web_video_loop__deps: ['$imluiVideo'],
+    imlui_web_video_loop: (number, on) => { imluiVideo.all[number].element.loop = !!on; },
+
+    imlui_web_video_volume__deps: ['$imluiVideo'],
+    imlui_web_video_volume: (number, volume) => {
+        const { element } = imluiVideo.all[number];
+        element.volume = volume; // not on an iPhone, whose volume is its user's
+        element.muted = volume === 0; // a page may play this without a click
+    },
+
+    imlui_web_video_seen__deps: ['$imluiVideo'],
+    imlui_web_video_seen: (number, on) => { imluiVideo.all[number].seen = !!on; },
+
+    imlui_web_video_state__deps: ['$imluiVideo'],
+    imlui_web_video_state: (number, numbers) => {
+        const video = imluiVideo.all[number];
+        const { element } = video;
+        const { currentTime, duration, videoWidth, videoHeight, readyState } = element;
+        // The length of a stream without an end isn't one, nor of what isn't there yet.
+        HEAPF64.set([currentTime, Number.isFinite(duration) ? duration : 0, videoWidth, videoHeight], numbers / 8);
+        const state = [
+            video.opened,
+            video.opened && video.wants && readyState < 3, // HAVE_FUTURE_DATA
+            video.ended,
+            video.stopped,
+            video.refused,
+            video.error,
+            element.requestVideoFrameCallback,
+        ].reduce((bits, is, i) => bits | (is ? 1 << i : 0), 0);
+        video.ended = video.stopped = false;
+        return state;
+    },
+
+    imlui_web_video_error__deps: ['$imluiVideo', '$stringToNewUTF8'],
+    imlui_web_video_error: (number) => stringToNewUTF8(imluiVideo.all[number].error),
+
+    imlui_web_video_picture__deps: ['$imluiVideo'],
+    imlui_web_video_picture: (number, maxSize) => imluiVideo.picture(imluiVideo.all[number], maxSize),
+});
