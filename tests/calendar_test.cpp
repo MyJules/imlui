@@ -289,6 +289,11 @@ TEST(CalendarTest, Times) {
     EXPECT_EQ(parsedTime("2:30 pm"), "14:30:00");
     EXPECT_EQ(parsedTime("2 p.m."), "14:00:00");
     EXPECT_EQ(parsedTime("12am"), "00:00:00");
+    // The mark first, with or without a space before it, or between the numbers.
+    EXPECT_EQ(parsedTime("PM 2:30"), "14:30:00");
+    EXPECT_EQ(parsedTime(" PM 2:30"), "14:30:00");
+    EXPECT_EQ(parsedTime("2 pm 30"), "14:30:00");
+    EXPECT_EQ(parsedTime("2 pm noon"), "none");
     EXPECT_EQ(parsedTime("9"), "09:00:00");
     EXPECT_EQ(parsedTime("930"), "09:30:00");
     EXPECT_EQ(parsedTime("143015"), "14:30:15");

@@ -120,7 +120,7 @@ struct Locale {
 [[nodiscard]] std::string formatTime(const Time& t, const Locale& locale, bool seconds);
 /// The time a user typed: "14:30", "2:30 pm", "2 p.m.", "9", "930", "143015"; any separator. Without AM or PM it is
 /// a 24-hour time, in a 12-hour locale too. Nothing when it isn't a time.
-[[nodiscard]] std::optional<Time> parseTime(std::string_view text, const Locale& locale);
+[[nodiscard]] std::optional<Time> parseTime(std::string_view typed, const Locale& locale);
 /// The times a list offers: from `limits.min` (else midnight) every `stepMinutes` (1 to 1440) up to `limits.max`.
 [[nodiscard]] std::vector<Time> timeOptions(const TimeLimits& limits, int stepMinutes);
 
@@ -577,7 +577,8 @@ std::string formatTime(const Time& t, const Locale& locale, bool seconds) {
     return out;
 }
 
-std::optional<Time> parseTime(std::string_view text, const Locale& locale) {
+std::optional<Time> parseTime(std::string_view typed, const Locale& locale) {
+    std::string text{typed};
     std::optional<bool> pm;
     std::vector<std::string_view> numbers;
     // The locale's AM and PM may be several words: taken off first.
@@ -589,7 +590,7 @@ std::optional<Time> parseTime(std::string_view text, const Locale& locale) {
         const std::size_t end = at + mark.size();
         if ((at > 0 && isLetter(text[at - 1])) || (end < text.size() && isLetter(text[end]))) return;
         pm = isPm;
-        text = at == 0 ? text.substr(end) : text.substr(0, at);
+        text.replace(at, mark.size(), " ");
     };
     takeOff(locale.am, false);
     takeOff(locale.pm, true);
