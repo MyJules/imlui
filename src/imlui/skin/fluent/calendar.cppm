@@ -14,7 +14,8 @@
 //   the links   -> "Go to today" at the right, which shows today and picks nothing; in a flyout of a field that can be
 //                  emptied, "Clear" at the left (v9's field is emptied by deleting its text, which works here too).
 //   the flyouts -> the menus' surface with 12dp padding. A day clicked is taken and closes it. The times are a listbox
-//                  (the dropdown's rows), a time every half an hour unless told otherwise.
+//                  (the dropdown's rows), a time every half an hour unless told otherwise; "Clear" is a row above
+//                  them, over a divider, that doesn't scroll, as the list opens at the field's time.
 //
 // `large` (a phone): 44dp cells, rows and links, which v9 hasn't.
 export module imlui.skin.fluent.calendar;
@@ -415,12 +416,48 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     const float beside = widgets::popupRoomBeside(a, b, dp(flyoutGap), dp(popupMargin));
     const float maxH = std::min(rows(12), beside >= rows(4) ? beside : widgets::popupRoom(dp(popupMargin)).y);
     const auto view = ImGui::GetID("##times");
-    // A touch drag or fling of the list: its new scroll, applied as the flyout begins (ImGui clamps it).
-    if (ImGui::IsPopupOpen(popupId))
+    // A touch drag or fling of the list: its new scroll, applied as its window begins (ImGui clamps it).
+    const auto scrollByTouch = [&] {
         if (const ImVec2 d = touch::scrollDelta(view); d.y != 0.0f)
             ImGui::SetNextWindowScroll({-1.0f, std::max(0.0f, st.scroll + d.y)});
+    };
+    if (!o.clearable && ImGui::IsPopupOpen(popupId)) scrollByTouch();
     res.open = beginFlyout(look, popupId, a, b, b.x - a.x, dp(flyoutGap), {pad, pad}, maxH);
     if (!res.open) return res;
+    // The rows and their texts are kept while the list is the same (a minute's step has 1440 of them).
+    const calendar::TimeList& list =
+        calendar::timeList(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultTimeStep, *o.locale, o.seconds);
+    const std::vector<calendar::Time>& times = list.times;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, rowGap});
+    // As wide as the field, less `bar`.
+    const auto pushRowsBox = [&](float bar) {
+        layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, b.x - a.x - 2.0f * pad - bar), draw::hugeExtent));
+    };
+    // Clear stays in view: the times scroll in a window of their own below it, as wide as the flyout (its scrollbar at
+    // the flyout's edge) and with room for the focus ring around its rows. The flyout is as large as the two.
+    const ImVec2 top = ImGui::GetCursorScreenPos();
+    ImVec2 extent;
+    if (o.clearable) {
+        pushRowsBox(0.0f);
+        res.cleared = listboxRow(look, "##clear", o.locale->clear, {}, false, rowH);
+        layout::popBox();
+        widgets::notePart(res.parts, "clear");
+        extent = ImGui::GetItemRectSize();
+        const float all = rows(static_cast<float>(times.size())) - 2.0f * pad + 2.0f * rowGap;
+        const float line = std::max(1.0f, std::round(dp(1))), listY = rowH + rowGap + line;
+        const float listH = std::max(1.0f, std::min(std::ceil(all), std::floor(maxH - 2.0f * pad - listY + rowGap)));
+        extent.y = listY + listH - rowGap;
+        const float left = ImGui::GetWindowPos().x;
+        draw::hLine(ImGui::GetWindowDrawList(), left, left + ImGui::GetWindowSize().x, top.y + rowH + rowGap,
+                    look.colors.neutralStroke2, line);
+        ImGui::SetCursorScreenPos({left, top.y + listY});
+        scrollByTouch();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, rowGap});
+        ImGui::BeginChild("##list", {ImGui::GetWindowSize().x, listH},
+                          ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding,
+                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleVar();
+    }
     // Not only when the popup appears: the design may change under an open one.
     const bool appearing = !std::exchange(st.listed, true);
     st.scroll = ImGui::GetScrollY();
@@ -429,16 +466,9 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     touch::offer(view, ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem), false, scrollMax > 0.0f);
     touch::holdActive(view);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, rowGap});
     // As wide as the field, the scrollbar included.
     const float bar = scrollMax > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;
-    layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, b.x - a.x - 2.0f * pad - bar), draw::hugeExtent));
-    if (o.clearable && listboxRow(look, "##clear", o.locale->clear, {}, false, rowH)) res.cleared = true;
-    if (o.clearable) widgets::notePart(res.parts, "clear");
-    // The rows and their texts are kept while the list is the same (a minute's step has 1440 of them).
-    const calendar::TimeList& list =
-        calendar::timeList(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultTimeStep, *o.locale, o.seconds);
-    const std::vector<calendar::Time>& times = list.times;
+    pushRowsBox(bar);
     // The selected time's row, else the first one from where the list starts on, is in view and has the focus.
     const calendar::Time start = o.selected.value_or(o.initial);
     const auto from = std::ranges::lower_bound(times, start);
@@ -459,9 +489,19 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
             }
             ImGui::PopID();
             widgets::notePart(res.parts, list.names[i]);
+            extent.x = std::max(extent.x, ImGui::GetItemRectSize().x + bar);
         }
     }
     layout::popBox();
+    if (o.clearable) {
+        ImGui::EndChild();
+        // The child's own item reaches over the flyout's padding.
+        ImGui::GetCurrentWindow()->DC.CursorMaxPos = top;
+        ImGui::SetCursorScreenPos(top);
+        ImGui::Dummy(extent);
+        // A row in a child window doesn't close the popup, as one in the popup itself does.
+        if (res.picked) ImGui::CloseCurrentPopup();
+    }
     ImGui::PopStyleVar();
     endFlyout();
     return res;

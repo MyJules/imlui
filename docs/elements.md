@@ -2832,7 +2832,7 @@ A text field for a time of day (`FEATURES calendar`, as [`DatePicker`](#datepick
 The time can be typed as `14:30`, `2:30 pm`, `2 pm`, `9` or `930`. It opens, is rejected and is used with the keyboard as
 the [DatePicker](#datepicker). In Material's boxes two digits move on to the next one, Up and Down step, A and P choose
 the half of the day, Enter takes the time and Escape leaves it. Fluent's list starts at the time (else at the current
-one). Parts for UI tests: `"open"`; Material's `"hour"`, `"minute"`, `"second"`, `"am"`, `"pm"`, `"ok"`, `"cancel"`;
+one), its Clear above it, always in view. Parts for UI tests: `"open"`; Material's `"hour"`, `"minute"`, `"second"`, `"am"`, `"pm"`, `"ok"`, `"cancel"`;
 Fluent's rows by their times (`"14:30"`); `"clear"`.
 
 ---

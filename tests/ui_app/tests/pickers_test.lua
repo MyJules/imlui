@@ -464,6 +464,47 @@ test("fluent: a time is picked in the list", function(t)
     expect(pickers.time):eq("")
 end)
 
+-- The list scrolls below its Clear row, whose place is above it.
+test("fluent: Clear is in view wherever the time list is scrolled to", function(t)
+    open(t, "fluent")
+    pickerProps.time = { clearable = true }
+    pickers.time = "14:30"
+    t:frames(2)
+    openTime(t)
+    local field, clear, row = t:rect("at"), t:rect(part("at", "clear")), t:rect(part("at", "14:30"))
+    expect(clear.y):gt(field.y + field.height)
+    expect(row.y, "the time in view, below it"):gt(clear.y + clear.height)
+    expect(row.y + row.height):lt(ui.window.height)
+    t:press("DownArrow", "Enter") -- the focus is on the time
+    expect(pickers.time):eq("15:00")
+    expect(shown(t, "at", "clear"), "closed"):falsy()
+    -- A finger scrolls the times; Clear stays.
+    openTime(t)
+    local from = t:rect(part("at", "15:00"))
+    local x, y, scale = from.x + 20, from.y + 10, ui.contentScale()
+    native.injectTouch(1, "down", x * scale, y * scale)
+    for i = 1, 6 do
+        t:frames(2)
+        native.injectTouch(1, "move", x * scale, (y - 10 * i) * scale)
+    end
+    t:frames(2)
+    expect(t:rect(part("at", "15:00")).y):lt(from.y - 20)
+    expect(t:rect(part("at", "clear")).y):near(clear.y, 0.5)
+    native.injectTouch(1, "up", x * scale, (y - 60) * scale)
+    t:frames(2)
+    expect(pickers.time, "a drag picks nothing"):eq("15:00")
+    t:click(part("at", "clear"))
+    expect(pickers.time):eq("")
+    expect(shown(t, "at", "clear"), "closed"):falsy()
+    -- With the keyboard: up from the first time.
+    pickerProps.time = { clearable = true, min = "09:00", max = "10:00" }
+    pickers.time = "09:30"
+    t:frames(4)
+    openTime(t)
+    t:press("UpArrow", "UpArrow", "Enter")
+    expect(pickers.time):eq("")
+end)
+
 -- Without the seconds a `min` that has them starts at the next whole minute, the first one the field can write.
 test("limits with seconds in a field without them", function(t)
     open(t, "fluent")
