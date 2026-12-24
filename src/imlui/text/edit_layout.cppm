@@ -535,6 +535,8 @@ std::size_t EditLayout::layOut(std::size_t paragraph, Paragraph* out) const {
         std::uint32_t next = end;
         while (next < size && (text[next] == ' ' || text[next] == '\t'))
             ++next;
+        // A blank that a mark joins starts its cluster: the next line starts with it.
+        if (next > end && next < size) next = std::max(end, static_cast<std::uint32_t>(clusterStart(text, next)));
         // Blanks a line wrapped at that run to the paragraph's end start no line: they hang past this one's end.
         const bool last = next >= size;
         if (out)

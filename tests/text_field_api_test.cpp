@@ -150,6 +150,28 @@ TEST_F(TextFieldApiTest, SelectWhileTheFieldIsntEditedIsKeptForItsEditing) {
     run(R"(assert(f.text == "hZlo", f.text))");
 }
 
+// The view shows a selection made before the editing, as one made during it.
+TEST_F(TextFieldApiTest, ASelectionMadeBeforeTheEditingIsScrolledIntoView) {
+    run(R"(
+        long = ("word "):rep(200) .. "end"
+        many = ("line\n"):rep(100) .. "end"
+        root = Column { Probe { id = "lineProbe", TextField { id = "f", text = long } },
+                        Probe { id = "areaProbe", TextArea { id = "area", text = many, height = 120 } } })");
+    frames(2);
+    for (const auto& [id, probe] : {std::pair{"f", "lineProbe"}, std::pair{"area", "areaProbe"}}) {
+        SCOPED_TRACE(id);
+        run(std::format("{0}:select(#{0}.text - 2, #{0}.text)", id));
+        focus(id);
+        const Probe* p = m_h.instance<Probe>(probe);
+        ASSERT_NE(p, nullptr);
+        const ImVec2 caret = ImGui::GetCurrentContext()->PlatformImeData.InputPos;
+        EXPECT_GE(caret.x, p->min().x);
+        EXPECT_LE(caret.x, p->max().x);
+        EXPECT_GE(caret.y, p->min().y);
+        EXPECT_LE(caret.y, p->max().y);
+    }
+}
+
 // The props are settable, as the method: each keeps the other end (moved along when it would cross it).
 TEST_F(TextFieldApiTest, TheSelectionPropsAreSettable) {
     run(R"(
@@ -241,6 +263,92 @@ TEST_F(TextFieldApiTest, AScriptsTextKeepsTheSelectionInIt) {
     run(R"(f.text = "hey")");
     frames(2);
     run(R"(assert(f.selectionStart == 4 and f.selectionEnd == 3, f.selectionStart .. "," .. f.selectionEnd))");
+}
+
+// Set while the field is edited, it shows with the caret where it was and nothing selected; a selection the script then
+// makes in it stays.
+TEST_F(TextFieldApiTest, AnInlineCompletionStaysSelected) {
+    run(R"(
+        calls = {}
+        root = Column { TextField { id = "f", text = "",
+            onTextChanged = function(self, t)
+                if t == "he" then
+                    self.text = "hello"
+                    self:select(#t + 1, #self.text)
+                end
+            end,
+            onSelectionChanged = function(_, s, e) calls[#calls + 1] = s .. "," .. e end } })");
+    frames(2);
+    focus("f");
+    type("he");
+    run(R"(assert(f.text == "hello", f.text))");
+    run(R"(assert(f.selectionStart == 3 and f.selectionEnd == 5, f.selectionStart .. "," .. f.selectionEnd))");
+    frames(5);
+    run(R"(assert(f.selectionStart == 3 and f.selectionEnd == 5, f.selectionStart .. "," .. f.selectionEnd))");
+    run(R"(assert(calls[#calls] == "3,5", table.concat(calls, " ")))");
+    type("y"); // typed over the completion
+    run(R"(assert(f.text == "hey", f.text))");
+
+    press({ImGuiMod_Ctrl, ImGuiKey_A});
+    run(R"(f.text = "howdy")"); // no selection made in it
+    frames(2);
+    run(R"(assert(f.selectionStart == 4 and f.selectionEnd == 3, f.selectionStart .. "," .. f.selectionEnd))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
+// ------------------------------------------------------------------ a text the editor makes valid
+
+// Line breaks other than "\n" and invalid UTF-8 are made valid in the editor's copy; the field's own `text` stays as
+// the script set it until an edit.
+TEST_F(TextFieldApiTest, FocusingATextMadeValidIsntAnEdit) {
+    int n = 0;
+    for (const char* element : {"TextField", "TextArea"})
+        for (const char* bytes : {"a\\r\\nb", "a\\rb", "a\\xFFb"}) {
+            SCOPED_TRACE(std::format("{} {}", element, bytes));
+            const std::string id = std::format("f{}", ++n);
+            run(std::format(R"(
+                raw = "{}"
+                changes = 0
+                root = Column {{ {} {{ id = "{}", text = raw, onTextChanged = function() changes = changes + 1 end }},
+                                Button {{ "x" }} }}
+                f = {}
+            )",
+                            bytes, element, id, id));
+            frames(2);
+            focus(id);
+            press({ImGuiKey_End});
+            run("assert(changes == 0 and f.text == raw, changes)");
+            press({ImGuiKey_Tab});
+            frames(2);
+            run("assert(changes == 0 and f.text == raw, changes)");
+            focus(id);
+            press({ImGuiMod_Ctrl, ImGuiKey_End});
+            type("!");
+            const std::string valid = std::string_view{bytes}.contains("xFF") ? "a\\u{FFFD}b!" : "a\\nb!";
+            run(std::format(R"(assert(changes == 1 and f.text == "{}", changes))", valid));
+            press({ImGuiKey_Backspace}); // erased again: still the edited text
+            run(std::format(R"(assert(changes == 2 and f.text .. "!" == "{}", changes))", valid));
+        }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
+// Shift + Tab back to such a field keeps its caret, as to any other.
+TEST_F(TextFieldApiTest, ComingBackToATextMadeValidKeepsTheCaret) {
+    int n = 0;
+    for (const char* bytes : {"abc", "a\\xFFc"}) {
+        SCOPED_TRACE(bytes);
+        const std::string id = std::format("f{}", ++n);
+        run(std::format(R"(root = Column {{ TextField {{ id = "{0}", text = "{1}" }}, Button {{ "x" }} }}
+                           f = {0})",
+                        id, bytes));
+        frames(2);
+        focus(id);
+        press({ImGuiKey_Home});
+        press({ImGuiKey_Tab});
+        press({ImGuiMod_Shift, ImGuiKey_Tab});
+        frames(2);
+        run(R"(assert(f.selectionStart == 1 and f.selectionEnd == 0, f.selectionStart .. "," .. f.selectionEnd))");
+    }
 }
 
 // ------------------------------------------------------------------ maxLength

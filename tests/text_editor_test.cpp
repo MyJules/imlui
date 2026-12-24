@@ -84,6 +84,8 @@ protected:
     std::vector<float> m_prefix; ///< the width of the value's first n bytes, for each n
     ImGuiPlatformImeData m_ime{};
     int m_drawVertices = 0; ///< the window's vertices after the field
+    /// The window's vertices after the field: where each is, and what of the font atlas it shows (its glyph).
+    std::vector<std::array<float, 4>> m_drawn;
 
 private:
     void draw() {
@@ -101,6 +103,9 @@ private:
         m_textX = m_min.x + style.FramePadding.x;
         m_ime = ImGui::GetCurrentContext()->PlatformImeData;
         m_drawVertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+        m_drawn.clear();
+        for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer)
+            m_drawn.push_back({v.pos.x, v.pos.y, v.uv.x, v.uv.y});
         m_seen.changed |= r.changed;
         m_seen.accepted |= r.accepted;
         m_seen.canceled |= r.canceled;
@@ -274,6 +279,23 @@ TEST_F(TextEditorTest, APasswordShowsBulletsAndCopiesNothing) {
     EXPECT_EQ(m_value, "<secret!");
 }
 
+// A line break set from outside (typed or pasted, none gets into a single line) doesn't show the characters.
+TEST_F(TextEditorTest, APasswordWithALineBreakShowsBulletsWhileEdited) {
+    ImGui::GetIO().ConfigInputTextCursorBlink = false;
+    m_options.password = true;
+    m_value = "secret\n";
+    activate();
+    frames();
+    const std::vector<std::array<float, 4>> secret = m_drawn;
+    m_value = "MMMMMM\n";
+    m_options.reload = FieldReload::KeepCaret;
+    frames();
+    m_options.reload = FieldReload::None;
+    frames();
+    ASSERT_TRUE(active());
+    EXPECT_EQ(m_drawn, secret) << "as many characters: the same bullets";
+}
+
 TEST_F(TextEditorTest, AReadOnlyFieldSelectsAndCopiesButDoesntChange) {
     m_options.readOnly = true;
     activate();
@@ -286,6 +308,22 @@ TEST_F(TextEditorTest, AReadOnlyFieldSelectsAndCopiesButDoesntChange) {
     press({ImGuiMod_Ctrl, ImGuiKey_C});
     EXPECT_EQ(test::HeadlessFrame::clipboardText(), "hello world");
     EXPECT_FALSE(m_ime.WantTextInput) << "no text input for a field that takes none";
+}
+
+// Its value isn't its own to edit: a new one shows without a reload, made valid, and isn't written back.
+TEST_F(TextEditorTest, AReadOnlyFieldShowsTheValueItIsGiven) {
+    m_options.readOnly = true;
+    activate();
+    for (const auto& [value, shown] : {std::pair{"other", "other"}, std::pair{"a\r\nb", "a\nb"},
+                                       std::pair{"a\xFF", "a\uFFFD"}, std::pair{"", ""}, std::pair{"a\rb", "a\nb"}}) {
+        m_value = value;
+        for (int i = 0; i < 3; ++i) {
+            frames();
+            EXPECT_EQ(text_edit::text(), std::optional<std::string_view>{shown});
+        }
+        EXPECT_EQ(m_value, value);
+    }
+    EXPECT_FALSE(m_seen.changed);
 }
 
 TEST_F(TextEditorTest, TheHintShowsWhileTheTextIsEmpty) {
@@ -500,6 +538,23 @@ TEST_F(TextEditorCompositionTest, ItShowsInlineUnderlinedButIsntTheValue) {
     EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) - 1.0f, 1.0f) << "the caret again";
 }
 
+TEST_F(TextEditorCompositionTest, TheConvertedPartHasItsThickLineAtTheTextsEnd) {
+    for (const char* text : {"", "hello world"}) {
+        SCOPED_TRACE(text);
+        m_value = text;
+        activate();
+        press({ImGuiKey_End});
+        compose("kana");
+        const int thin = m_drawVertices;
+        compose("kana", 0, 4); // all of it being converted
+        EXPECT_EQ(m_drawVertices - thin, rectVertices);
+        press({ImGuiKey_Escape});
+        press({ImGuiKey_Escape});
+        ASSERT_FALSE(active());
+        (void)text_edit::takeCompositionCancel();
+    }
+}
+
 TEST_F(TextEditorCompositionTest, ACommitIsOneUndoStep) {
     activate();
     type("x");
@@ -583,6 +638,31 @@ TEST_F(TextEditorCompositionTest, AClickCancelsIt) {
     EXPECT_FALSE(active());
     EXPECT_EQ(m_value, "hello_ world");
     EXPECT_TRUE(text_edit::takeCompositionCancel());
+}
+
+// The click is on the text as it is shown, the composition in it: the caret goes where it was aimed in the text.
+TEST_F(TextEditorCompositionTest, AClickPutsTheCaretWhereItWasAimed) {
+    activate();
+    press({ImGuiKey_Home});
+    compose("kana");
+    click(xAt(6) + width("kana"), midY()); // past it: before "world"
+    type("_");
+    EXPECT_EQ(m_value, "hello _world");
+
+    frames(30); // the next click isn't a double click
+    press({ImGuiKey_Home});
+    compose("kana");
+    click(xAt(0) + width("ka"), midY()); // in it: where it was being typed
+    type("<");
+    EXPECT_EQ(m_value, "<hello _world");
+
+    frames(30);
+    ASSERT_TRUE(text_edit::select(0, 6)); // "<hello"
+    frames();
+    compose("ab"); // shown in place of the selection
+    click(xAt(0) + width("ab _wo"), midY());
+    type("-");
+    EXPECT_EQ(m_value, "<hello _wo-rld");
 }
 
 TEST_F(TextEditorCompositionTest, OneOfBeforeIsntShownInAFieldActivatedLater) {

@@ -67,6 +67,8 @@ public:
     [[nodiscard]] std::uint32_t length() const { return m_length; }
     /// Counts the changes of displayText(): a layout built for another revision is stale.
     [[nodiscard]] std::uint64_t revision() const { return m_revision; }
+    /// Counts the changes of text(): the revision() without the compositions'.
+    [[nodiscard]] std::uint64_t textRevision() const { return m_textRevision; }
 
     /// The text from outside (the app's value). The caret and the anchor stay where they were, at most at the end;
     /// the undo history is cleared. False, and nothing done, when the text is the same.
@@ -119,6 +121,8 @@ public:
 
     /// The start of the cluster at or before `offset`, at most the end.
     [[nodiscard]] std::uint32_t snap(std::uint32_t offset) const;
+    /// The start of the cluster before `offset`; of the one `offset` is inside (the caret after typing what joins the
+    /// character after it).
     [[nodiscard]] std::uint32_t previousCluster(std::uint32_t offset) const;
     [[nodiscard]] std::uint32_t nextCluster(std::uint32_t offset) const;
     /// Where Ctrl + Left goes from `offset`: the start of a word, by ImGui's InputText rules.
@@ -151,6 +155,9 @@ public:
     [[nodiscard]] bool composing() const { return !m_composition.empty(); }
     /// The composition in displayText() (to underline); empty at the caret when there is none.
     [[nodiscard]] Range compositionRange() const;
+    /// The offset in text() of `offset` in displayText() (a click on the text as it is shown): in the composition,
+    /// where it is typed.
+    [[nodiscard]] std::uint32_t fromDisplay(std::uint32_t offset) const;
     /// The selection in displayText(): while composing, no selection, the caret in the composition.
     [[nodiscard]] Selection displaySelection() const;
 
@@ -184,6 +191,7 @@ private:
     std::string m_text;
     std::uint32_t m_length = 0;
     std::uint64_t m_revision = 0;
+    std::uint64_t m_textRevision = 0;
     Selection m_selection;
     std::deque<Edit> m_undo;  ///< the newest last
     std::vector<Edit> m_redo; ///< the next to redo last
@@ -347,6 +355,7 @@ bool EditBuffer::setText(std::string_view text) {
     m_text = std::move(valid);
     m_length = editCount(m_text);
     ++m_revision;
+    ++m_textRevision;
     m_selection = {snap(m_selection.anchor), snap(m_selection.caret)};
     clearHistory();
     return true;
@@ -465,6 +474,7 @@ void EditBuffer::splice(std::uint32_t at, std::uint32_t count, std::string_view 
     m_length = m_length - editCount(std::string_view{m_text}.substr(at, count)) + editCount(with);
     m_text.replace(at, count, with);
     ++m_revision;
+    ++m_textRevision;
 }
 
 void EditBuffer::keep(Edit e) {
@@ -649,8 +659,9 @@ std::uint32_t EditBuffer::snap(std::uint32_t offset) const {
 }
 
 std::uint32_t EditBuffer::previousCluster(std::uint32_t offset) const {
+    offset = std::min(offset, size());
     const std::uint32_t at = snap(offset);
-    return at == 0 ? 0 : snap(editPreviousPoint(m_text, at));
+    return at == 0 || at < offset ? at : snap(editPreviousPoint(m_text, at));
 }
 
 std::uint32_t EditBuffer::nextCluster(std::uint32_t offset) const {
@@ -729,6 +740,12 @@ EditBuffer::Range EditBuffer::compositionRange() const {
     if (!composing()) return {m_selection.caret, m_selection.caret};
     const std::uint32_t at = m_selection.begin();
     return {at, at + static_cast<std::uint32_t>(m_composition.size())};
+}
+
+std::uint32_t EditBuffer::fromDisplay(std::uint32_t offset) const {
+    const Range shown = compositionRange();
+    if (!composing() || offset <= shown.begin) return offset;
+    return offset < shown.end ? shown.begin : m_selection.end() + (offset - shown.end);
 }
 
 EditBuffer::Selection EditBuffer::displaySelection() const {

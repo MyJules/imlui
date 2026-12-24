@@ -578,6 +578,18 @@ TEST_F(ShapedEditLayoutTest, ShapedParagraphsWrapAsTextLines) {
     EXPECT_GT(shapedLines, 100u);
 }
 
+// A blank that a mark joins starts its cluster: a line wrapped there starts with the blank, not with the mark.
+TEST_F(ShapedEditLayoutTest, LinesStartAtClusters) {
+    for (const std::string_view text : {"cafe\u0301 \u0301word more words", "cafe\u0301  \u0301word more words"})
+        for (float wrap = 1.0f; wrap < 200.0f; wrap += 1.0f) {
+            const Layout l = layout(text, wrap);
+            for (std::size_t line = 0; line < l.lineCount(); ++line) {
+                const std::uint32_t begin = l.lineRange(line).begin;
+                ASSERT_EQ(text::clusterStart(text, begin), begin) << "line " << line << " wrapped at " << wrap;
+            }
+        }
+}
+
 // On a shaped line the caret is the shaper's (logical: the leading edge of the cluster at the offset), and a hit at
 // a caret gives a position whose caret is there, on the same line, whether the line wraps or not.
 TEST_F(ShapedEditLayoutTest, CaretsAndHitsOnShapedLines) {

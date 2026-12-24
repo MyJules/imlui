@@ -175,6 +175,18 @@ struct EditorState {
     ~EditorState() { text_edit::detach(id); }
 
     [[nodiscard]] text::EditBuffer& buffer() const { return *edited; }
+    /// The buffer holds `value`, set from outside; whether its text changed.
+    bool load(std::string_view value) {
+        const bool changed = buffer().setText(value);
+        madeValid = buffer().text() == value ? std::string_view{} : value;
+        madeValidRevision = buffer().textRevision();
+        return changed;
+    }
+    /// Whether the buffer holds `value`: it is its text, or was made valid from it and not edited since.
+    [[nodiscard]] bool holds(std::string_view value) const {
+        return buffer().text() == value ||
+               (!value.empty() && value == madeValid && buffer().textRevision() == madeValidRevision);
+    }
 
     ImGuiID id = 0;
     std::uint64_t context = 0;
@@ -183,6 +195,10 @@ struct EditorState {
     bool ownBuffer = true; ///< `edited` is the editor's own (counted in its cache), not a field's session's
     text::EditLayout layout;
     std::string revertTo; ///< the value when the editing began: Escape puts it back
+    /// The value last loaded where the buffer had to make it valid ("\r\n", invalid UTF-8), else empty, and the
+    /// buffer's textRevision() then: until an edit the value isn't the buffer's text, and isn't written back.
+    std::string madeValid;
+    std::uint64_t madeValidRevision = 0;
     float scrollX = 0.0f;
     float caretAnim = 0.0f; ///< ImGui's CursorAnim
     bool follow = false;    ///< the view scrolls to the caret on the next draw (ImGui's CursorFollow)
@@ -217,7 +233,9 @@ const bool editorRegistered = diag::registerCache(
         // A field's session buffer is counted where the field keeps it.
         const text::EditBuffer& b = editorState->buffer();
         const std::size_t buffer = editorState->ownBuffer ? b.text().capacity() + b.historyBytes() : 0;
-        return diag::CacheSize{.entries = 1, .bytes = sizeof(EditorState) + editorState->revertTo.capacity() + buffer};
+        return diag::CacheSize{.entries = 1,
+                               .bytes = sizeof(EditorState) + editorState->revertTo.capacity() +
+                                        editorState->madeValid.capacity() + buffer};
     },
     [] {
         // Kept for coming back to: dropped unless it is being edited.
@@ -447,7 +465,10 @@ void editorUnderlineComposition(ImDrawList* dl, const text::EditBuffer& b, const
     // The converted part, as the input method counts it in its text (the buffer's is the same but for an invalid byte).
     const std::uint32_t from = std::min(range.begin + c.targetBegin, range.end);
     const std::uint32_t to = std::min(range.begin + c.targetEnd, range.end);
-    if (from < to) underline(b.snap(from), b.snap(to), std::max(1.0f, std::round(dp(compositionTargetLineDp))));
+    const auto snapped = [&](std::uint32_t at) {
+        return static_cast<std::uint32_t>(text::clusterStart(b.displayText(), at));
+    };
+    if (from < to) underline(snapped(from), snapped(to), std::max(1.0f, std::round(dp(compositionTargetLineDp))));
 }
 
 /// Where the input method's candidates show while it composes: the start of the part it converts, or of the
@@ -625,8 +646,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile. A field
             // with a session keeps them in it: they last as long as it does.
             TextEditSession* session = o.session;
-            const bool recycle =
-                st != nullptr && (!session || st->edited == session->buffer) && st->buffer().text() == value;
+            const bool recycle = st != nullptr && (!session || st->edited == session->buffer) && st->holds(value);
             if (!recycle) {
                 editorState.reset(); // its detach() first, then the new one's attach()
                 editorState = std::make_unique<EditorState>();
@@ -639,7 +659,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                     st->ownBuffer = false;
                 }
                 st->buffer().setOptions(editorOptions(o, readOnly, multiline));
-                st->buffer().setText(value);
+                st->load(value);
             }
             // A selection the field's owner made while it wasn't edited is kept (a click puts the caret anyway).
             const bool keepSelection = session && std::exchange(session->keepSelection, false);
@@ -649,6 +669,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->scrollX = 0.0f;
             st->caretAnim = -caretBlinkHold;
             st->pressActivated = userClicked;
+            if (keepSelection && !userClicked) st->follow = true; // the view shows it
             // A single line's text is selected when the keyboard brings it in (InputText's; not several lines').
             selectAll = o.selectAllOnActivate ||
                         (!multiline && !keepSelection &&
@@ -698,12 +719,12 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->desiredX.reset();
         }
         if (o.reload == FieldReload::SelectAll) {
-            b.setTextSelectAll(value);
+            st->load(value);
+            b.selectAll();
         } else if (o.reload == FieldReload::KeepCaret) {
-            b.setText(value);
-            b.select(b.caret(), b.caret());
-        } else if (readOnly) {
-            b.setText(value); // a read-only field shows its value as it is (nothing when it is the same)
+            if (st->load(value)) b.select(b.caret(), b.caret());
+        } else if (readOnly && !st->holds(value)) {
+            st->load(value); // a read-only field shows its value as it is
         }
     }
 
@@ -730,7 +751,12 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         const ImVec2 mouse{io.MousePos.x - (multiline ? view.origin.x : frame.Min.x + style.FramePadding.x) +
                                st->scrollX,
                            multiline ? io.MousePos.y - view.origin.y + view.scroll.y : g.FontSize * 0.5f};
-        const auto mouseAt = [&] { return st->layout.offsetAt(mouse.x, mouse.y); };
+        // Where it is in the text: the layout is of the text as it is shown, a composition in it.
+        const auto mouseAt = [&] {
+            text::EditLayout::Position at = st->layout.offsetAt(mouse.x, mouse.y);
+            at.offset = b.fromDisplay(at.offset);
+            return at;
+        };
         const auto mouseOffset = [&] { return mouseAt().offset; };
         const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
         if (selectAll) {
@@ -1094,7 +1120,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer();
         if (revert && !readOnly) b.setText(st->revertTo);
-        if (!readOnly && value != b.text()) {
+        if (!readOnly && !st->holds(value)) {
             value = b.text();
             res.changed = true;
         }
@@ -1166,6 +1192,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             std::string scratch;
             if (showHint)
                 editorDrawLine(dl, font, g.FontSize, origin, textColor, o.hint, clip);
+            else if (bullets && l.lineCount() > 1)
+                editorDrawLine(dl, font, g.FontSize, origin, textColor, editorBullets(b.displayText()), clip);
             else
                 // As the layout measured it (its first line: a single line has no other, but for a line break set
                 // from outside, which the layout and InputText both show as one).
