@@ -113,7 +113,8 @@ ImGuiDockNode* focusedArea(ImGuiID space) {
         if (ImGuiDockNode* node = focused->RootWindow->DockNode; node && rootOf(node)->ID == space) return node;
     const ImGuiDockNode* root = ImGui::DockBuilderGetNode(space);
     ImGuiDockNode* last = root ? ImGui::DockBuilderGetNode(root->LastFocusedNodeId) : nullptr;
-    if (last && last->IsLeafNode() && last->IsVisible && last->Windows.Size > 0) return last;
+    // Its ID may be another tree's area by now: ImGui gives a deleted node's to a new one.
+    if (last && rootOf(last) == root && last->IsLeafNode() && last->IsVisible && last->Windows.Size > 0) return last;
     for (ImGuiDockNode* area : areasOf(space))
         if (area->Windows.Size > 0) return area;
     return nullptr;

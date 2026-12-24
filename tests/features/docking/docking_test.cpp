@@ -469,6 +469,17 @@ void moveWindow(std::string_view title, ImGuiID node) {
     ImGui::DockBuilderDockWindow(w->Name, node);
 }
 
+/// Drops the floating Window titled `title` on dock node `node`, on its `side` (none: as a tab), as the user's drag
+/// does at its end: on the next frame.
+void dropWindow(std::string_view title, ImGuiID node, ImGuiDir side) {
+    ImGuiWindow* w = imguiWindow(title);
+    ASSERT_NE(w, nullptr) << title;
+    ASSERT_EQ(w->DockNode, nullptr) << title;
+    ImGuiDockNode* target = ImGui::DockBuilderGetNode(node);
+    ASSERT_NE(target, nullptr);
+    ImGui::DockContextQueueDock(ImGui::GetCurrentContext(), nullptr, target, w, side, 0.5f, false);
+}
+
 /// The names (layoutName, else title) of the tabs of dock node `node`, in order.
 std::vector<std::string> tabTitles(const ImGuiDockNode* node) {
     std::vector<std::string> out;
@@ -1313,4 +1324,36 @@ TEST_F(DockPersistTest, WhatTakesAFewFramesAsksForThem) {
     EXPECT_EQ(imguiWindow("Scene")->DockNode->Windows.Size, 2);
     EXPECT_NE(savedText().find("\"Scene\""), std::string::npos) << savedText();
     EXPECT_TRUE(std::isinf(secondsUntilFrame()));
+}
+
+// ImGui gives a new area the number of one that is gone: the area of one DockSpace that had the focus last may be
+// another's by now, which this one's methods moved the borders of.
+TEST_F(DockingTest, TheAreaFocusedLastIsTheDockSpacesOwn) {
+    run(R"(
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "l", name = "l", height = 280, layout = { split = "left", "la", "lb" } },
+            DockSpace { id = "r", name = "r", height = 280 },
+            Window { title = "LA", dock = "la" }, Window { title = "LB", dock = "lb" },
+            Window { title = "R1", dock = "r" }, Window { title = "R2", dock = "r" },
+        })");
+    m_h.renderFrames("root", 4);
+    const ImGuiID last = areaNode("l", "la")->ID;
+    ImGui::FocusWindow(imguiWindow("LA"));
+    m_h.renderFrames("root", 3);
+    moveWindow("LA", 0);
+    moveWindow("R2", 0);
+    m_h.renderFrames("root", 3);
+    ASSERT_EQ(ImGui::DockBuilderGetNode(last), nullptr);
+    dropWindow("R2", docking::spaceId("r"), ImGuiDir_Right);
+    m_h.renderFrames("root", 3);
+    ImGui::FocusWindow(nullptr);
+    const ImGuiDockNode* recycled = ImGui::DockBuilderGetNode(last);
+    ASSERT_NE(recycled, nullptr);
+    ASSERT_NE(recycled->ParentNode, nullptr);
+    ASSERT_EQ(recycled->ParentNode->ID, docking::spaceId("r"));
+    const float width = recycled->Size.x;
+    run("assert(not l:resizeArea('left', 40), 'l has one area, no border')");
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(recycled->Size.x, width);
 }
