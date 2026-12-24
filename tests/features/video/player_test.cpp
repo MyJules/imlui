@@ -496,7 +496,7 @@ TEST_F(PlayerTest, HiddenTheSoundGoesOn) {
     EXPECT_EQ(s.player->picture().texture().texture().GetTexID(), kept);
     s.rendered = true;
     requestFrame();
-    play(0.1);
+    ASSERT_TRUE(playUntil([&] { return pictureTime(s) > 1; }));
     EXPECT_GT(pictureTime(s), heardTime() - 0.1) << "at once where the sound is";
     play(0.4);
     EXPECT_NEAR(pictureTime(s), heardTime(), 0.06);

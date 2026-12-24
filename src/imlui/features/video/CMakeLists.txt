@@ -7,4 +7,13 @@ imlui_feature(video DEPENDS audio
               NAMES Video)
 
 # imlui.features.video.platform's implementation for the platform (platform.cppm), with the modules.
-target_sources(imlui_feature_video_core PRIVATE platform/other.cpp)
+if(WIN32)
+    set(platform platform/windows.cpp)
+else()
+    set(platform platform/other.cpp)
+endif()
+target_sources(imlui_feature_video_core PRIVATE ${platform})
+# Media Foundation's DLLs are loaded when a video opens (Windows N lacks them): linked are its GUIDs, and COM.
+if(WIN32)
+    target_link_libraries(imlui_feature_video_core PRIVATE mfuuid ole32)
+endif()
