@@ -7,6 +7,8 @@
 // Areas squeezed to nothing take windows, and the splitter beside them stays.
 // DockSpace { persist }: saved on a change, restored on the next run, a reset that holds, a bad saved file that falls
 // back to `layout` without an error, a loaded layout saved, persist without an app reported.
+// Windows the script adds, drops, closes or docks elsewhere are neither told nor saved, a change of the user's beside
+// them is.
 #include <gtest/gtest.h>
 
 import std;
@@ -18,6 +20,8 @@ import imlui.runtime.frame_request;
 import imlui.features.docking.dock_chrome;
 import imlui.features.docking.dock_space;
 import imlui.features.docking.docking;
+import imlui.features.docking.look;
+import imlui.features.docking.neutral;
 import imlui.ui.elements.window;
 import imlui.types.element;
 import imlui.types.frame;
@@ -1143,6 +1147,234 @@ TEST_F(DockPersistTest, EveryKindOfChangeIsSavedAndNoChangeIsNotWritten) {
     m_h->renderFrames("root", 10);
     EXPECT_FALSE(std::filesystem::exists(saved())) << "nothing changed";
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Only the user's changes are told and saved: not the ones the script makes to the set of Windows, which the next
+// change of the user's saves with it.
+class DockScriptChangeTest : public DockPersistTest {
+protected:
+    void SetUp() override {
+        start(R"(
+            s = state { docs = { "A", "B" }, tool = true, toolDock = "side", title = "Info", can = true }
+            changes = 0
+            root = ApplicationWindow {
+                app = "DockPersistTest", padding = 0, scrollable = false,
+                DockSpace {
+                    id = "ds", name = "editor", persist = "layout.lua",
+                    layout = { split = "left", ratio = 0.25, "side", { split = "down", ratio = 0.5, "low", "main" } },
+                    onLayoutChanged = function() changes = changes + 1 end,
+                },
+                Window { title = "Scene", dock = "side" },
+                Window { title = "Console", dock = "low" },
+                Window { title = function() return s.title end, dock = "low", dockable = function() return s.can end },
+                Window { title = "Tool", dock = function() return s.toolDock end, open = bind(s, "tool") },
+                Repeater {
+                    model = function() return s.docs end,
+                    delegate = function(name)
+                        return Window { title = name, dock = "main", open = true, onOpenChanged = function()
+                            local left = {}
+                            for _, d in ipairs(s.docs) do if d ~= name then left[#left + 1] = d end end
+                            s.docs = left
+                        end }
+                    end,
+                },
+            })");
+        m_h->renderFrames("root", 5);
+        expectTold(0, "the start");
+        reapplyTheme(); // the sizes of ImGui's style, for the mouse; the areas' gap changes their ratios
+        m_h->renderFrames("root", 5);
+        run("changes = 0");
+        std::filesystem::remove(saved());
+        // The harness's own window, as large as the app's, would take the mouse.
+        ImGui::BringWindowToDisplayBehind(ImGui::FindWindowByName("##headless"),
+                                          ImGui::FindWindowByName("##ApplicationWindow"));
+    }
+    /// The user's changes told since the last call, each saved; what was saved holds the whole arrangement.
+    void expectTold(int count, std::string_view what) {
+        const std::string told = std::format("assert(changes == {}, changes) changes = 0", count);
+        EXPECT_EQ(m_h->run(told), "") << what;
+        run("changes = 0");
+        EXPECT_EQ(std::filesystem::exists(saved()), count > 0) << what << ": " << savedText();
+        if (count > 0) EXPECT_EQ(savedText(), m_h->instance<DockSpace>("ds")->saveLayoutText()) << what;
+        std::filesystem::remove(saved());
+    }
+    /// At least one change of the user's was told and saved (the script's, beside it, may have settled after it).
+    void expectToldAndSaved(std::string_view what) {
+        EXPECT_EQ(m_h->run("assert(changes > 0) changes = 0"), "") << what;
+        EXPECT_TRUE(std::filesystem::exists(saved())) << what;
+        std::filesystem::remove(saved());
+    }
+    /// Runs `code`, renders until its effects are over and collects what it dropped.
+    void script(std::string_view code) {
+        run(code);
+        m_h->renderFrames("root", 6);
+        run("collectgarbage() collectgarbage()");
+        m_h->renderFrames("root", 6);
+    }
+    void mouse(ImVec2 at, bool down) {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+    }
+    /// The middle of the close button of the tab of the Window `title`, or of the tab's label.
+    static ImVec2 tabPoint(std::string_view title, bool close) {
+        const ImGuiWindow* w = imguiWindow(title);
+        const dock_chrome::AreaLook look = dock_chrome::areaLook(*w->DockNode, docking::dockLook().chrome());
+        for (const docking::DockTab& tab : look.tabs)
+            if (tab.id == w->TabId)
+                return close ? ImVec2{(tab.closeMin.x + tab.closeMax.x) / 2, (tab.closeMin.y + tab.closeMax.y) / 2}
+                             : ImVec2{tab.min.x + 4.0f, (tab.min.y + tab.max.y) / 2};
+        ADD_FAILURE() << "no tab " << title;
+        return {};
+    }
+};
+
+TEST_F(DockScriptChangeTest, WindowsTheScriptChangesAreNotTold) {
+    const std::string start = m_h->instance<DockSpace>("ds")->saveLayoutText().value_or("");
+    for (const std::string_view code :
+         {"s.docs = { 'A', 'B', 'C' }", "s.docs = { 'C', 'D' }", "s.docs = {}", "s.docs = { 'E' }", "s.tool = false",
+          "s.tool = true", "s.toolDock = 'main'", "s.tool = false", "s.docs = {}", "s.tool = true",
+          "s.toolDock = 'low'", "s.title = 'Details'", "s.can = false", "s.can = true", "s.toolDock = 'side'",
+          "s.docs = { 'F', 'G' }"}) {
+        script(code);
+        expectTold(0, code);
+    }
+    EXPECT_NE(m_h->instance<DockSpace>("ds")->saveLayoutText(), start);
+    // The user's next change saves the arrangement as it is, the script's changes in it.
+    moveWindow("Console", imguiWindow("Scene")->DockId);
+    m_h->renderFrames("root", 6);
+    EXPECT_NE(savedText().find("\"F\", \"G\""), std::string::npos) << savedText();
+    EXPECT_EQ(savedText().find("\"A\""), std::string::npos) << savedText();
+    expectTold(1, "the user's");
+}
+
+// An area the script empties takes its closed windows along, and the areas beside it other shares.
+TEST_F(DockScriptChangeTest, AnAreaTheScriptEmptiesIsNotTold) {
+    script("s.tool = false");
+    moveWindow("Scene", 0);
+    m_h->renderFrames("root", 6);
+    expectTold(1, "Scene undocked");
+    script("s.tool = true");
+    script("s.toolDock = 'main'");
+    expectTold(0, "the side area is gone");
+}
+
+// Nor when the app goes to the background before the next frame.
+TEST_F(DockScriptChangeTest, TheBackgroundDoesntSaveTheScriptsChanges) {
+    run("s.docs = { 'A', 'B', 'C' }");
+    for (int i = 0; i < 6; ++i) {
+        m_h->renderFrame("root");
+        run("native.injectLifecycle('background')");
+        m_h->advanceTime(0.0);
+        EXPECT_FALSE(std::filesystem::exists(saved())) << i << ": " << savedText();
+    }
+    expectTold(0, "a window added");
+}
+
+// The user's change on the frame of the script's, or on the ones its effects take, isn't lost.
+TEST_F(DockScriptChangeTest, TheUsersChangeBesideTheScriptsIsTold) {
+    const std::array<std::string_view, 4> codes{"s.docs = { 'A', 'B', 'C' }", "s.docs = { 'A', 'B' }", "s.tool = false",
+                                                "s.tool = true"};
+    for (int late = 0; late < 5; ++late) {
+        for (const std::string_view code : codes) {
+            const std::string what = std::format("{}, {} frames later", code, late);
+            run(code);
+            m_h->renderFrames("root", late);
+            const ImGuiWindow* scene = imguiWindow("Scene");
+            const bool together = imguiWindow("Console")->DockId == scene->DockId;
+            moveWindow("Console", together ? imguiWindow("Info")->DockId : scene->DockId);
+            m_h->renderFrames("root", 6);
+            expectToldAndSaved(what + ": a window moved");
+        }
+        run(codes[static_cast<std::size_t>(late % 2)]);
+        m_h->renderFrames("root", late);
+        ImGui::FocusWindow(imguiWindow("Scene"));
+        run("assert(ds:resizeArea('right', 10))");
+        m_h->renderFrames("root", 6);
+        expectToldAndSaved("a border moved by the keyboard");
+        ImGui::FocusWindow(imguiWindow("Scene"));
+        script("");
+        run("changes = 0");
+        std::filesystem::remove(saved());
+        run(codes[static_cast<std::size_t>(late % 2)]);
+        m_h->renderFrames("root", late);
+        const std::string selected = selectedTitle(imguiWindow("Scene")->DockNode);
+        run("assert(ds:selectTab('next'))");
+        m_h->renderFrames("root", 6);
+        EXPECT_NE(selectedTitle(imguiWindow("Scene")->DockNode), selected);
+        expectToldAndSaved("a tab selected by the keyboard");
+    }
+}
+
+TEST_F(DockScriptChangeTest, ASplitterDraggedWhileTheScriptAddsAWindowIsTold) {
+    for (int at = 0; at < 4; ++at) {
+        const ImGuiDockNode* root = imguiWindow("Scene")->DockNode;
+        while (root->ParentNode)
+            root = root->ParentNode;
+        ImVec2 p = dock_chrome::splitterRect(*root).GetCenter();
+        mouse(p, false);
+        m_h->renderFrames("root", 6);
+        const auto step = [&](int i) {
+            if (i == at) run(std::format("s.docs = {{ 'A', 'B', 'New{}' }}", at));
+            m_h->renderFrame("root");
+        };
+        mouse(p, true);
+        step(0);
+        p.x += 30.0f;
+        mouse(p, true);
+        step(1);
+        step(2);
+        run("assert(changes == 0, 'told while dragging')");
+        mouse(p, false);
+        step(3);
+        m_h->renderFrames("root", 6);
+        run("assert(changes == 1, changes)");
+        std::filesystem::remove(saved());
+        run("changes = 0");
+        script("");
+        expectTold(0, "after the drag");
+    }
+}
+
+TEST_F(DockScriptChangeTest, ATabTheUserSelectsWhileTheScriptAddsAWindowIsTold) {
+    script("s.toolDock = 'low'");
+    ImGui::FocusWindow(imguiWindow("Console"));
+    m_h->renderFrames("root", 6);
+    std::filesystem::remove(saved());
+    run("changes = 0");
+    const ImVec2 at = tabPoint("Info", false);
+    mouse(at, false);
+    m_h->renderFrames("root", 2);
+    mouse(at, true);
+    run("s.docs = { 'A', 'B', 'C' }");
+    m_h->renderFrame("root");
+    mouse(at, false);
+    m_h->renderFrames("root", 6);
+    ASSERT_NE(savedText().find("selected = \"Info\""), std::string::npos) << savedText();
+}
+
+// Closed with its button: the user's, also when the script drops the window's element then, or adds another.
+TEST_F(DockScriptChangeTest, AWindowTheUserClosesIsTold) {
+    script("s.docs = { 'A', 'B', 'C' }");
+    for (const std::string_view add : {"", "s.toolDock = 'main'"}) {
+        const std::string closed = selectedTitle(imguiWindow("A")->DockNode);
+        ASSERT_FALSE(closed.empty());
+        const ImVec2 at = tabPoint(closed, true);
+        mouse(at, false);
+        m_h->renderFrames("root", 2);
+        mouse(at, true);
+        m_h->renderFrame("root");
+        mouse(at, false);
+        m_h->renderFrame("root");
+        run(add);
+        m_h->renderFrames("root", 6);
+        run(std::format("for _, d in ipairs(s.docs) do assert(d ~= '{}', d) end", closed));
+        EXPECT_NE(m_h->run("assert(changes == 0)"), "") << add;
+        EXPECT_TRUE(std::filesystem::exists(saved())) << add;
+        run("changes = 0");
+        std::filesystem::remove(saved());
+        script(""); // the element collected
+        expectTold(0, "collected");
+    }
 }
 
 // A closed window hides its area, and ImGui gives the area beside it the whole size: the saved ratio stays the one both

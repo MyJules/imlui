@@ -838,7 +838,9 @@ returns whether it did anything.
 **Signals:** `onLayoutChanged(self, layout)`: the user changed the arrangement (moved a splitter, docked, undocked or
 moved a window, selected a tab); `layout` is `saveLayout()`'s. Told once the mouse button is up (at the end of a
 drag, not during it), and not for a build (the first frame, `resetLayout()`, `loadLayout()`) nor for a resize of the
-DockSpace (the ratios follow its size).
+DockSpace (the ratios follow its size). Nor for what the script does to the `Window`s: one it adds, drops (from a
+`Repeater`'s model, say), opens or closes through `open`, renames, or docks elsewhere through `dock` changes what
+`saveLayout()` gives, but isn't told; a window the user closes with its close button is.
 
 #### Saving the arrangement
 
@@ -877,7 +879,8 @@ return ApplicationWindow { app = "MyEditor", docking = true, padding = 0, scroll
 - The first time the DockSpace is built (each start, and after a hot reload), the saved arrangement is loaded instead
   of `layout`, when there is one (a `loadLayout()` before the first frame wins over it).
 - Every change the user makes (when `onLayoutChanged` is told, just before it) is saved, and so is a layout the
-  script loads with `loadLayout()`, once it is built. The file is replaced atomically.
+  script loads with `loadLayout()`, once it is built. The file is replaced atomically. `Window`s the script adds, drops
+  or docks elsewhere write nothing by themselves; the user's next change saves the whole arrangement, them included.
 - `resetLayout()` deletes it, so the next start builds `layout` too, until the user changes the arrangement again.
 - When the app goes to the background (a phone, where the OS may then kill it without a quit), what waited for a later
   frame is saved at once: a loaded layout not settled yet, a deletion `resetLayout()` asked for, a change the user is
