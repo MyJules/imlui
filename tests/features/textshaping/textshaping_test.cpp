@@ -17,6 +17,7 @@ import imlui.features.textshaping.shaper;
 import imlui.features.textshaping.unicode;
 import imlui.lua.errors;
 import imlui.test.headless_frame;
+import imlui.text.edit_buffer;
 import imlui.text.shaping;
 import imlui.text.text;
 import imlui.theme.color_font;
@@ -772,4 +773,16 @@ TEST_F(TextShapingTest, AFullCacheKeepsWhatIsUsed) {
     // The text measured last is still there.
     (void)text::textExtent(face, 20.0f, std::format("cafe\u0301 number {}", others - 1));
     EXPECT_EQ(textshaping::shapeCount(), start + others);
+}
+
+// A joiner typed before an emoji makes one cluster of it and the letter before, the caret inside: Backspace erases back
+// to that cluster's start, not the letter before it too.
+TEST_F(TextShapingTest, BackspaceAfterAJoinerErasesOneCluster) {
+    text::EditBuffer b;
+    b.setText("ab\U0001F4BB");
+    b.moveTo(2);
+    ASSERT_TRUE(b.insert("\u200D"));
+    ASSERT_NE(b.snap(b.caret()), b.caret()) << "inside a cluster";
+    EXPECT_TRUE(b.eraseBackward());
+    EXPECT_EQ(b.text(), "a\U0001F4BB");
 }

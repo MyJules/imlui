@@ -148,6 +148,22 @@ TEST_F(EditBufferTest, MovesAndErasesByTheShapersClusters) {
     EXPECT_EQ(limited.text(), "a");
 }
 
+// Typing what joins the character after it leaves the caret inside a cluster: back is to that cluster's start.
+TEST_F(EditBufferTest, BackFromInsideAClusterIsToItsStart) {
+    useTestShaper();
+    Buffer b = with(cat({"ab", grin}));
+    b.moveTo(2);
+    ASSERT_TRUE(b.insert("\xE2\x80\x8D")); // a ZWJ: b, it and the emoji are one now
+    ASSERT_EQ(b.caret(), 5u);
+    EXPECT_EQ(b.previousCluster(b.caret()), 1u);
+    EXPECT_TRUE(b.eraseBackward());
+    EXPECT_EQ(b.text(), cat({"a", grin}));
+    EXPECT_TRUE(b.undo());
+    EXPECT_EQ(b.caret(), 5u);
+    b.moveToPreviousCluster();
+    EXPECT_EQ(b.caret(), 1u);
+}
+
 TEST_F(EditBufferTest, MovesByWordsAsImGui) {
     const std::string s = "hello, world  foo.bar";
     Buffer b = with(s);

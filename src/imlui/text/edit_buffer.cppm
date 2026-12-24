@@ -121,6 +121,8 @@ public:
 
     /// The start of the cluster at or before `offset`, at most the end.
     [[nodiscard]] std::uint32_t snap(std::uint32_t offset) const;
+    /// The start of the cluster before `offset`; of the one `offset` is inside (the caret after typing what joins the
+    /// character after it).
     [[nodiscard]] std::uint32_t previousCluster(std::uint32_t offset) const;
     [[nodiscard]] std::uint32_t nextCluster(std::uint32_t offset) const;
     /// Where Ctrl + Left goes from `offset`: the start of a word, by ImGui's InputText rules.
@@ -657,8 +659,9 @@ std::uint32_t EditBuffer::snap(std::uint32_t offset) const {
 }
 
 std::uint32_t EditBuffer::previousCluster(std::uint32_t offset) const {
+    offset = std::min(offset, size());
     const std::uint32_t at = snap(offset);
-    return at == 0 ? 0 : snap(editPreviousPoint(m_text, at));
+    return at == 0 || at < offset ? at : snap(editPreviousPoint(m_text, at));
 }
 
 std::uint32_t EditBuffer::nextCluster(std::uint32_t offset) const {
