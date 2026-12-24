@@ -133,6 +133,13 @@
       "cacheVariables": { "IMLUI_SIZE_PROBES": "ON" }
     },
     {
+      "name": "web-tests",
+      "inherits": "web",
+      "displayName": "Web, Release, with the browser tests (tests/web)",
+      "description": "web with IMLUI_WEB_TESTS: builds the browser tests' apps (target imlui_web_video_page) for `ctest --preset web-tests -L web` (docs/development.md, \"Browser tests\").",
+      "cacheVariables": { "IMLUI_WEB_TESTS": "ON" }
+    },
+    {
       "name": "clang-fuzz",
       "inherits": "clang-base",
       "displayName": "Clang RelWithDebInfo + libFuzzer + AddressSanitizer + UBSan (tests/fuzz)",
@@ -156,6 +163,7 @@
     { "name": "clang-linux-ship", "configurePreset": "clang-linux-ship" },
     { "name": "web", "configurePreset": "web" },
     { "name": "web-size", "configurePreset": "web-size" },
+    { "name": "web-tests", "configurePreset": "web-tests" },
     { "name": "android-arm64", "configurePreset": "android-arm64" },
     { "name": "android-x86_64", "configurePreset": "android-x86_64" },
     { "name": "android-arm64-size", "configurePreset": "android-arm64-size" },
@@ -171,6 +179,7 @@
     { "name": "clang-linux-asan", "configurePreset": "clang-linux-asan", "output": { "outputOnFailure": true } },
     { "name": "clang-linux-ship", "configurePreset": "clang-linux-ship", "output": { "outputOnFailure": true } },
     { "name": "web-size", "configurePreset": "web-size", "output": { "outputOnFailure": true } },
+    { "name": "web-tests", "configurePreset": "web-tests", "output": { "outputOnFailure": true } },
     { "name": "android-arm64-size", "configurePreset": "android-arm64-size", "output": { "outputOnFailure": true } },
     { "name": "android-x86_64-size", "configurePreset": "android-x86_64-size", "output": { "outputOnFailure": true } },
     {
