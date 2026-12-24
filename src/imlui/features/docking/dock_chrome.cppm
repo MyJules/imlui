@@ -19,6 +19,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.features.docking.docking;
 import imlui.features.docking.look;
 import imlui.features.docking.neutral;
 import imlui.theme.dpi;
@@ -344,6 +345,7 @@ void onEndFrame(ImGuiContext* ctx, ImGuiContextHook* hook) {
 void onNewFramePre(ImGuiContext* ctx, ImGuiContextHook* hook) {
     State& st = *static_cast<State*>(hook->UserData);
     ImGuiStyle& style = ctx->Style;
+    docking::collectSpaces();
     for (const State::Move& move : std::exchange(st.moves, {}))
         carryOut(*ctx, move);
     holdMovingWindow(*ctx);

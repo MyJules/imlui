@@ -55,14 +55,22 @@ bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t g
 /// test's), doesn't find them as its own.
 void withdraw(const void* owner);
 
-/// `owner` (a DockSpace) has built the dock space `space`, its only one: it lives until withdraw(), also on the frames
-/// its DockSpace doesn't render (hidden, culled).
+/// `owner` (a DockSpace) has built the dock space `space`, its only one: it lives until withdraw(), or until its owner
+/// claims another (it was renamed), also on the frames its DockSpace doesn't render (hidden, culled).
 void claimSpace(const void* owner, ImGuiID space);
+
+/// Removes the dock spaces no DockSpace claims any more from the current ImGui context: their nodes (the windows docked
+/// there float) and the window ImGui drew them in. Between frames (the dock look's NewFrame hook calls it).
+void collectSpaces();
 
 /// Keeps the windows docked in the dock space `space` docked on this frame, when a living DockSpace has it
 /// (claimSpace) and didn't render yet: ImGui undocks, for good, a window that begins on a frame its dock space wasn't
 /// submitted on. Called by a docked Window before its Begin; hidden with its DockSpace, it comes back with it.
 void keepSpaceAlive(ImGuiID space);
+
+/// Undocks the closed windows of the dock space `space`, before its nodes go (ImGui undocks the others): each keeps the
+/// ID of the node it was in, which ImGui gives to a new one. Also one whose node is gone already.
+void undockClosed(ImGuiID space);
 
 /// Where a layout puts a Window.
 struct Placement {
@@ -146,12 +154,23 @@ struct Space {
     const void* owner = nullptr;
     std::uint64_t context = 0;
     ImGuiID space = 0;
+    ImGuiID host = 0; ///< the window ImGui draws it in (collectSpaces())
 };
 
 /// The dock spaces of the living DockSpaces (claimSpace): one each, gone with it.
 std::vector<Space>& spaces() {
     static auto* const list = platform::newUntilExit<std::vector<Space>>(); // never deleted, see windows()
     return *list;
+}
+
+/// The ones they have left, for collectSpaces(). `owner` isn't used.
+std::vector<Space>& leftSpaces() {
+    static auto* const list = platform::newUntilExit<std::vector<Space>>(); // never deleted, see windows()
+    return *list;
+}
+
+bool isClaimed(ImGuiID space, std::uint64_t context) {
+    return std::ranges::any_of(spaces(), [&](const Space& s) { return s.space == space && s.context == context; });
 }
 
 /// A map is swept of its stale entries once it has grown to this many, and then each time it doubled.
@@ -238,7 +257,10 @@ std::optional<Area> find(std::string_view name) {
 void withdraw(const void* owner) {
     std::erase_if(entries(), [&](const auto& e) { return e.second.owner == owner; });
     std::erase_if(placements(), [&](const auto& e) { return e.second.owner == owner; });
-    std::erase_if(spaces(), [&](const Space& s) { return s.owner == owner; });
+    std::erase_if(spaces(), [&](const Space& s) {
+        if (s.owner == owner) leftSpaces().push_back(s);
+        return s.owner == owner;
+    });
 }
 
 void claimSpace(const void* owner, ImGuiID space) {
@@ -248,17 +270,50 @@ void claimSpace(const void* owner, ImGuiID space) {
         list.push_back(Space{.owner = owner, .context = contextKey(), .space = space});
         return;
     }
+    if (it->space != space) leftSpaces().push_back(*it);
     it->context = contextKey();
     it->space = space;
+}
+
+void collectSpaces() {
+    const std::uint64_t context = contextKey();
+    // Of another context (most likely gone), or claimed again, by the DockSpace a reload made.
+    std::erase_if(leftSpaces(), [&](const Space& s) { return s.context != context || isClaimed(s.space, context); });
+    for (Space& s : leftSpaces()) {
+        const ImGuiDockNode* node = ImGui::DockBuilderGetNode(s.space);
+        if (!node) continue;
+        s.host = node->HostWindow ? node->HostWindow->ID : 0;
+        undockClosed(s.space);
+        ImGui::DockBuilderRemoveNode(s.space);
+        // ImGui keeps an entry for every ID it had a node for: a space's, made from its name, isn't used again.
+        auto& nodes = ImGui::GetCurrentContext()->DockContext.Nodes.Data;
+        nodes.resize(static_cast<int>(
+            std::remove_if(nodes.begin(), nodes.end(), [](const ImGuiStoragePair& n) { return !n.val_p; }) -
+            nodes.begin()));
+    }
+    std::erase_if(leftSpaces(), [](const Space& s) {
+        ImGuiID host = s.host;
+        int left = 1; // the window stays for a frame or two after it was drawn last
+        imgui::discardWindows(&host, &left);
+        return left == 0;
+    });
 }
 
 void keepSpaceAlive(ImGuiID space) {
     const ImGuiDockNode* node = ImGui::DockBuilderGetNode(space);
     if (!node || node->LastFrameAlive >= ImGui::GetFrameCount()) return;
-    const std::uint64_t context = contextKey();
-    if (std::ranges::none_of(spaces(), [&](const Space& s) { return s.space == space && s.context == context; }))
-        return;
+    if (!isClaimed(space, contextKey())) return;
     ImGui::DockSpace(space, {}, node->SharedFlags | ImGuiDockNodeFlags_KeepAliveOnly);
+}
+
+void undockClosed(ImGuiID space) {
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (window->DockNode || !window->DockId) continue;
+        const ImGuiDockNode* root = ImGui::DockBuilderGetNode(window->DockId);
+        while (root && root->ParentNode)
+            root = root->ParentNode;
+        if (!root || root->ID == space) window->DockId = 0;
+    }
 }
 
 bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
@@ -331,7 +386,9 @@ const bool registeredEntries =
     diag::registerCache("docking.windows", diag::Bound::ownedByElement(),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = windows().size()}; }) &&
     diag::registerCache("docking.spaces", diag::Bound::ownedByElement(),
-                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = spaces().size()}; });
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = spaces().size()}; }) &&
+    diag::registerCache("docking.leftSpaces", diag::Bound::drained(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = leftSpaces().size()}; });
 
 } // namespace
 

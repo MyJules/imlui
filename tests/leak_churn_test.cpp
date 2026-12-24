@@ -698,6 +698,27 @@ TEST_F(LeakChurnTest, WindowsCreatedDockedAndDestroyed) {
     });
 }
 
+// DockSpaces with new names each cycle: a dead one's dock nodes, and the window ImGui draws them in, go.
+TEST_F(LeakChurnTest, DockSpacesCreatedRenamedAndDestroyed) {
+    run(R"(
+        s = state { gen = 0 }
+        root = ApplicationWindow { padding = 0, scrollable = false,
+            DockSpace { id = "renamed", name = "first", height = 100, layout = { split = "left", "one", "two" } },
+            Repeater { model = function() return { s.gen } end,
+                       delegate = function(n)
+                           return DockSpace { name = "space " .. n, height = 100,
+                                              layout = { split = "left", "a" .. n, "b" .. n } }
+                       end },
+            Window { title = "Docked", dock = "one", Text { "in" } },
+        })");
+    frame(3);
+    churn("dock spaces", 10, 60, [&](int i) {
+        run("s.gen = s.gen + 1");
+        run(std::format("renamed.name = 'renamed {}'", i));
+        frame(3);
+    });
+}
+
 // ------------------------------------------------------------------ 2. hover, press and focus on dying elements
 
 TEST_F(LeakChurnTest, HoverPressAndFocusOnElementsThatDie) {

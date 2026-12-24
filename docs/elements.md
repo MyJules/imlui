@@ -808,7 +808,7 @@ return ApplicationWindow {
 **Methods:**
 
 - `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
-  undocking every window, then docks the `Window`s that name an area of it again. With `persist`, it also deletes the
+  undocking every window (closed ones too), then docks the `Window`s that name an area of it again. With `persist`, it also deletes the
   saved arrangement, so the reset holds at the next start.
 - `saveLayout() -> table`: the current arrangement, in `layout`'s form (see [below](#saving-the-arrangement)); `nil`
   before the DockSpace first rendered.
@@ -846,6 +846,9 @@ imlui keeps no `imgui.ini`: each start builds `layout`, and what the user arrang
 `saveLayout()` describes the arrangement in `layout`'s form, with the windows in it: the splits and their ratios,
 each area's name (where the build named it), its `Window`s by name (each window's `layoutName`, else its `title`)
 in tab order and the selected one, and at the root the `floating` windows whose `dock` names this DockSpace or one of its areas.
+An area without a name, and with no window left that could open in it, isn't in it (but the central one).
+An area's name stays with its windows: when another is docked beside them, and when an area next to theirs is emptied
+(whose name is the central area's from then on).
 
 ```lua
 { split = "left", ratio = 0.25,
@@ -857,7 +860,8 @@ in tab order and the selected one, and at the root the `floating` windows whose 
 `loadLayout()` builds it again and docks each window it names where it says (a placement by name wins over the
 window's `dock`). It degrades gracefully when the app changed since the save:
 
-- a window it names that doesn't exist (any more) is ignored;
+- a window it names that doesn't exist (any more), or is closed, is ignored; until a window with that name shows,
+  `saveLayout()` keeps it where the loaded layout has it (a closed window opens there, also in a later run);
 - a window it doesn't name docks at its `dock`, as with the `layout` prop;
 - an area name of the `layout` prop it lacks (the user emptied that area, which ImGui merges away, or the app added
   it since) is the central area, so a window docking there doesn't float.
