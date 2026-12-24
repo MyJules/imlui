@@ -7,6 +7,7 @@ import lua;
 
 import imgui;
 import imlui.runtime.context_key;
+import imlui.runtime.frame_request;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -419,6 +420,7 @@ void DockSpace::render(Frame& frame) {
         p.shown = shown(p);
     }
     trackChanges(size);
+    if (m_settle > 0 || m_focusing > 0 || m_quiet > 0) requestFrame(); // each counts down
 }
 
 void DockSpace::destroyed() { docking::withdraw(this); }
@@ -805,6 +807,7 @@ Results<bool, std::optional<std::string>> DockSpace::loadLayout(DockLayout layou
     m_loaded = std::move(layout);
     m_built = false;
     m_saveAfterBuild = true;
+    requestFrame();
     return {{true, std::nullopt}};
 }
 
@@ -839,7 +842,9 @@ bool DockSpace::selectTab(TabStep to) {
 bool DockSpace::resizeArea(Side side, std::optional<double> by) {
     if (!m_built || !m_resizable || !docking::enabled()) return false;
     ImGuiDockNode* area = docking::focusedArea(docking::spaceId(m_builtName));
-    return area && docking::moveBorder(*area, toDir(side), dp(static_cast<float>(by.value_or(16.0))));
+    if (!area || !docking::moveBorder(*area, toDir(side), dp(static_cast<float>(by.value_or(16.0))))) return false;
+    requestFrame();
+    return true;
 }
 
 bool DockSpace::moveWindow(Side side) {
@@ -865,6 +870,7 @@ void DockSpace::focus(ImGuiWindow* window) {
     ImGui::SetNavCursorVisible(true);
     m_focused = window->ID;
     m_focusing = 4;
+    requestFrame();
 }
 
 void DockSpace::settleFocus() {
@@ -892,6 +898,7 @@ void DockSpace::resetLayout() {
     m_built = false;
     m_loaded.reset();
     m_saveAfterBuild = false;
+    requestFrame();
     // The saved arrangement goes too, so the reset holds at the next start: deleted on the next frame, where the
     // storage is known (restore()).
     m_forget = !m_persist.empty();

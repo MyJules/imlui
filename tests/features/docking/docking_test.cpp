@@ -14,6 +14,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.runtime.context_key;
+import imlui.runtime.frame_request;
 import imlui.features.docking.dock_chrome;
 import imlui.features.docking.dock_space;
 import imlui.features.docking.docking;
@@ -1273,4 +1274,43 @@ TEST_F(DockingTest, ABuildUndocksClosedWindowsToo) {
     EXPECT_EQ(imguiWindow("Tool")->DockId, areaNode("ds", "view")->ID);
     EXPECT_FALSE(window("logWindow")->docked());
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// On demand, as the Engine renders, with nothing else asking for frames (a script's timer calls it while the app
+// idles): what takes a few frames asks for them, and for no more.
+TEST_F(DockPersistTest, WhatTakesAFewFramesAsksForThem) {
+    start();
+    const auto whileRequested = [&] {
+        int n = 0;
+        for (; n < 100 && secondsUntilFrame() == 0.0; ++n)
+            m_h->renderFrame("root");
+        return n;
+    };
+    whileRequested();
+    run(R"(assert(ds:loadLayout { split = "right", ratio = 0.4,
+                                  { area = "scene", windows = { "Console", "Scene" }, selected = "Console" }, "view" }))");
+    EXPECT_LT(whileRequested(), 100) << "the app kept asking for frames";
+    EXPECT_EQ(tabTitles(areaNode("scene")), (std::vector<std::string>{"Console", "Scene"}));
+    EXPECT_EQ(selectedTitle(areaNode("scene")), "Console");
+    ASSERT_TRUE(std::filesystem::exists(saved())) << "a loaded layout is saved once it settled";
+
+    run("ds:resetLayout()");
+    EXPECT_LT(whileRequested(), 100);
+    EXPECT_FALSE(std::filesystem::exists(saved()));
+    ASSERT_NE(areaNode("console"), nullptr);
+    EXPECT_EQ(tabTitles(areaNode("console")), (std::vector<std::string>{"Console"}));
+
+    ImGui::FocusWindow(imguiWindow("Scene"));
+    whileRequested();
+    const float width = areaNode("scene")->Size.x;
+    run("assert(ds:resizeArea('right'))");
+    EXPECT_LT(whileRequested(), 100);
+    EXPECT_GT(areaNode("scene")->Size.x, width);
+
+    run("assert(ds:moveWindow('right'))");
+    EXPECT_LT(whileRequested(), 100);
+    ASSERT_NE(imguiWindow("Scene")->DockNode, nullptr);
+    EXPECT_EQ(imguiWindow("Scene")->DockNode->Windows.Size, 2);
+    EXPECT_NE(savedText().find("\"Scene\""), std::string::npos) << savedText();
+    EXPECT_TRUE(std::isinf(secondsUntilFrame()));
 }
