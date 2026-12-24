@@ -150,6 +150,13 @@ private:
 using DecoderFactory = std::function<std::unique_ptr<Decoder>()>;
 /// Tests: what makes the decoders of the players from now on; empty: platformDecoder().
 void setDecoderFactory(DecoderFactory factory);
+/// Whether a picture is left out for the sound's sake, on a PC too slow for every one: getting one ready takes `cost`
+/// seconds of the thread that also feeds the sound, `ahead` is how long what is fed lasts, `sinceLast` how much of the
+/// video passed since the last one shown. Some always come: at most every other moment goes into them.
+[[nodiscard]] constexpr bool pictureGivesWay(double ahead, double sinceLast, double cost) {
+    const double bounded = std::min(cost, 0.25);
+    return ahead < bounded * 1.5 && sinceLast < bounded * 2;
+}
 /// The threads of closed players that aren't done yet.
 [[nodiscard]] std::size_t closingThreadCount();
 /// The program ends: closes every player's decoder and waits for the threads, a second at most; one that hangs in a
@@ -277,6 +284,7 @@ private:
     void waitForChange(double seconds);
     bool deliver(const Frame& frame);
     bool deliverCandidate();
+    [[nodiscard]] bool givesWay(const Frame& frame) const;
     /// Room in the ring: false when the generation is over, or the sound isn't wanted any more.
     bool waitForRing();
     bool writeSound(std::span<const float> samples);
@@ -298,6 +306,10 @@ private:
     double m_lastEnd = 0;    ///< where what came so far ends
     /// The last picture at or before m_from: the one to see there, once the next is known to be after it.
     std::optional<Frame> m_candidate;
+    /// The last picture left out (pictureGivesWay()): shown after all when it is the video's last.
+    std::optional<Frame> m_leftOut;
+    double m_pictureCost = 0; ///< seconds the last one's conversion took
+    double m_lastPicture = -infinite; ///< its time
 };
 
 bool Feeder::open() {
@@ -333,6 +345,8 @@ void Feeder::fail(std::string message) {
 
 bool Feeder::nextGeneration() {
     m_candidate.reset();
+    m_leftOut.reset();
+    m_lastPicture = -infinite;
     std::unique_lock lock{m_shared->mutex};
     m_shared->changed.wait(lock, [&] { return m_shared->closed || m_shared->generation != m_generation; });
     if (m_shared->closed) return false;
@@ -415,7 +429,20 @@ bool Feeder::takeFrame(Frame frame) {
     // No sound from before this picture is missing (Decoder::next()): a gap in it is silence.
     if (soundPaces() && frame.time - m_ring->writtenUntil() > soundJitter && !writeSilenceUntil(frame.time))
         return false;
+    if (look() && givesWay(frame)) {
+        fed(frame.time + m_info.frameInterval);
+        m_leftOut = std::move(frame);
+        return true;
+    }
+    m_leftOut.reset();
     return deliver(frame);
+}
+
+bool Feeder::givesWay(const Frame& frame) const {
+    if (!m_wishes.playing || m_wishes.hidden || frame.time <= m_from + FrameQueue::dueTolerance) return false;
+    const double ahead =
+        soundPaces() ? m_ring->writtenUntil() - m_ring->handedUntil() : frame.time - m_wishes.clock;
+    return pictureGivesWay(ahead, frame.time - m_lastPicture, m_pictureCost);
 }
 
 bool Feeder::deliverCandidate() {
@@ -434,8 +461,11 @@ bool Feeder::deliver(const Frame& frame) {
             pushed();
             return true; // nobody sees it, and the sound goes on
         }
+        const double begun = steadySeconds();
         switch (m_shared->queue->pushConverted(frame, m_generation)) {
         case FrameQueue::Push::Queued:
+            m_pictureCost = steadySeconds() - begun;
+            m_lastPicture = frame.time;
             pushed();
             fed(frame.time + m_info.frameInterval);
             return true;
@@ -512,6 +542,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
 
 bool Feeder::takeEnd() {
     if (!deliverCandidate()) return false;
+    if (const auto last = std::exchange(m_leftOut, std::nullopt); last && !deliver(*last)) return false;
     if (!m_info.hasVideo && !m_info.hasAudio) m_lastEnd = std::max(m_lastEnd, m_info.duration + m_offset);
     if (soundPaces()) {
         m_lastEnd = std::max(m_lastEnd, m_ring->writtenUntil());

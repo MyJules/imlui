@@ -239,6 +239,19 @@ TEST(VideoSoundRing, GivesTheLittleItHasWhenItsWriterWaits) {
     EXPECT_EQ(out[0], 1);
 }
 
+TEST(VideoPictures, GiveWayToTheSoundOnASlowPc) {
+    // Fast enough: none is left out, not even while the sound is short.
+    EXPECT_FALSE(pictureGivesWay(0.13, 0.033, 0.003));
+    EXPECT_FALSE(pictureGivesWay(0, 0.033, 0.003));
+    // 70 ms a picture: only while enough sound waits, and then every other moment at the least.
+    EXPECT_FALSE(pictureGivesWay(0.2, 0.033, 0.07));
+    EXPECT_TRUE(pictureGivesWay(0.05, 0.033, 0.07));
+    EXPECT_FALSE(pictureGivesWay(0.05, 0.15, 0.07));
+    // Far too slow: two a second.
+    EXPECT_TRUE(pictureGivesWay(0.3, 0.4, 2));
+    EXPECT_FALSE(pictureGivesWay(0.3, 0.5, 2));
+}
+
 TEST_F(PlayerTest, OpensPausedOnItsFirstPicture) {
     video->rotation = Rotation::Clockwise90;
     Seen& s = open();
