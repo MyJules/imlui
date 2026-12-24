@@ -151,6 +151,9 @@ public:
     [[nodiscard]] bool composing() const { return !m_composition.empty(); }
     /// The composition in displayText() (to underline); empty at the caret when there is none.
     [[nodiscard]] Range compositionRange() const;
+    /// The offset in text() of `offset` in displayText() (a click on the text as it is shown): in the composition,
+    /// where it is typed.
+    [[nodiscard]] std::uint32_t fromDisplay(std::uint32_t offset) const;
     /// The selection in displayText(): while composing, no selection, the caret in the composition.
     [[nodiscard]] Selection displaySelection() const;
 
@@ -729,6 +732,12 @@ EditBuffer::Range EditBuffer::compositionRange() const {
     if (!composing()) return {m_selection.caret, m_selection.caret};
     const std::uint32_t at = m_selection.begin();
     return {at, at + static_cast<std::uint32_t>(m_composition.size())};
+}
+
+std::uint32_t EditBuffer::fromDisplay(std::uint32_t offset) const {
+    const Range shown = compositionRange();
+    if (!composing() || offset <= shown.begin) return offset;
+    return offset < shown.end ? shown.begin : m_selection.end() + (offset - shown.end);
 }
 
 EditBuffer::Selection EditBuffer::displaySelection() const {

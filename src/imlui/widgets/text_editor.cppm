@@ -729,7 +729,12 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         const ImVec2 mouse{io.MousePos.x - (multiline ? view.origin.x : frame.Min.x + style.FramePadding.x) +
                                st->scrollX,
                            multiline ? io.MousePos.y - view.origin.y + view.scroll.y : g.FontSize * 0.5f};
-        const auto mouseAt = [&] { return st->layout.offsetAt(mouse.x, mouse.y); };
+        // Where it is in the text: the layout is of the text as it is shown, a composition in it.
+        const auto mouseAt = [&] {
+            text::EditLayout::Position at = st->layout.offsetAt(mouse.x, mouse.y);
+            at.offset = b.fromDisplay(at.offset);
+            return at;
+        };
         const auto mouseOffset = [&] { return mouseAt().offset; };
         const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
         if (selectAll) {

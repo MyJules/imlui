@@ -607,6 +607,31 @@ TEST_F(TextEditorCompositionTest, AClickCancelsIt) {
     EXPECT_TRUE(text_edit::takeCompositionCancel());
 }
 
+// The click is on the text as it is shown, the composition in it: the caret goes where it was aimed in the text.
+TEST_F(TextEditorCompositionTest, AClickPutsTheCaretWhereItWasAimed) {
+    activate();
+    press({ImGuiKey_Home});
+    compose("kana");
+    click(xAt(6) + width("kana"), midY()); // past it: before "world"
+    type("_");
+    EXPECT_EQ(m_value, "hello _world");
+
+    frames(30); // the next click isn't a double click
+    press({ImGuiKey_Home});
+    compose("kana");
+    click(xAt(0) + width("ka"), midY()); // in it: where it was being typed
+    type("<");
+    EXPECT_EQ(m_value, "<hello _world");
+
+    frames(30);
+    ASSERT_TRUE(text_edit::select(0, 6)); // "<hello"
+    frames();
+    compose("ab"); // shown in place of the selection
+    click(xAt(0) + width("ab _wo"), midY());
+    type("-");
+    EXPECT_EQ(m_value, "<hello _wo-rld");
+}
+
 TEST_F(TextEditorCompositionTest, OneOfBeforeIsntShownInAFieldActivatedLater) {
     activate();
     frames();
