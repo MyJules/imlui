@@ -890,7 +890,9 @@ modal drawer, the snackbars) are `NoDocking`.
 
 - **Names.** A DockSpace's `name` and its `layout`'s area names share one app-wide name space (`imlui.features.docking.docking`).
   The dock space's ImGui ID is hashed from its name alone, not the ID stack. Every frame it renders, a DockSpace
-  publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up.
+  publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up. When it dies
+  or takes another name, its nodes and their host window go at the start of the next frames (`collectSpaces`), unless
+  another DockSpace has the name by then.
 - **Layout.** On its first render (an element made by a reload too) and after `resetLayout()`, a DockSpace builds its
   `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows; `undockClosed`
   does the closed ones first, which ImGui leaves the node's ID, one it gives out again),
