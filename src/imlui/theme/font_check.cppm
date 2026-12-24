@@ -261,18 +261,23 @@ Problem readDict(const Reader& r, Range dict, std::string_view what, DictValues&
     return std::nullopt;
 }
 
-/// The Private DICT a font DICT points to, and the local subroutines INDEX in it (stbtt__get_subrs).
-Problem checkPrivate(const Reader& r, Range cff, const DictValues& fontDict) {
+/// The Private DICT a font DICT points to, and the local subroutines INDEX in it (stbtt__get_subrs). Adds their bytes
+/// to `read`, which has a limit far above any real font's: 256 font DICTs may share a large one, checked for each.
+Problem checkPrivate(const Reader& r, Range cff, const DictValues& fontDict, std::size_t& read) {
     const auto [size, offset] = fontDict.privateDict;
     if (size == 0 || offset == 0) return std::nullopt;
     if (offset > cff.end - cff.begin || size > cff.end - cff.begin - offset) return "CFF Private DICT is broken";
     DictValues priv;
     const std::size_t begin = cff.begin + offset;
+    read += size;
+    if (read > (std::size_t{1} << 22) + 4 * (cff.end - cff.begin)) return "the CFF Private DICTs are too complex";
     if (auto p = readDict(r, {begin, begin + size}, "Private DICT", priv)) return p;
     if (priv.subrs == 0) return std::nullopt;
     if (priv.subrs > cff.end - begin) return "CFF local subroutines are broken";
     std::size_t end = 0;
-    return readIndex(r, cff, begin + priv.subrs, "local subroutines", end);
+    if (auto p = readIndex(r, cff, begin + priv.subrs, "local subroutines", end)) return p;
+    read += end - (begin + priv.subrs);
+    return std::nullopt;
 }
 
 /// The FDSelect of a CID font: every glyph's FD must exist (stb_truetype asserts on an index past the FDArray).
@@ -321,13 +326,15 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs, std::size_t& 
     if (auto p = readIndex(r, cff, charStrings, "CharStrings", end)) return p;
     // A glyph's charstring is looked up by index without a check against the count.
     if (r.u16(charStrings) < glyphs) return "CFF CharStrings are truncated";
-    if (auto p = checkPrivate(r, cff, top)) return p;
+    std::size_t privateRead = 0;
+    if (auto p = checkPrivate(r, cff, top, privateRead)) return p;
     if (top.fdArray != 0) { // a CID font: one font DICT per FD, chosen by FDSelect
         if (top.fdSelect == 0 || top.fdArray > length) return "CFF FDArray is broken";
         const std::size_t fdArray = cff.begin + top.fdArray;
         if (auto p = readIndex(r, cff, fdArray, "FDArray", end)) return p;
         // Every font DICT and its Private DICT (read when a glyph of that FD is drawn).
         const std::uint32_t count = r.u16(fdArray);
+        if (count > 256) return "CFF FDArray is broken"; // FDSelect names one in a byte
         const std::uint32_t offSize = count ? r.u8(fdArray + 2) : 1;
         const std::size_t data = fdArray + 3 + (std::size_t{count} + 1) * offSize - 1;
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -335,7 +342,7 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs, std::size_t& 
             DictValues fd;
             const Range dict{data + r.un(first, offSize), data + r.un(first + offSize, offSize)};
             if (auto p = readDict(r, dict, "font DICT", fd)) return p;
-            if (auto p = checkPrivate(r, cff, fd)) return p;
+            if (auto p = checkPrivate(r, cff, fd, privateRead)) return p;
             localLookup = std::max(localLookup, dict.end - dict.begin + fd.privateDict[0]);
         }
         if (top.fdSelect > length) return "CFF FDSelect is broken";

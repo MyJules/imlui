@@ -1269,6 +1269,37 @@ TEST(FontCheck, ACffOutlinePast16BitsIsRejected) {
         }
 }
 
+// Found by the audit of December 2026. A CID font's font DICTs may all name one Private DICT, whose subroutines were
+// read again for each: 65535 of them with 65535 subroutines, 4 billion reads, from a file of a megabyte.
+TEST(FontCheck, LimitsTheFontDictsOfACidFont) {
+    // A font of two glyphs whose `dicts` font DICTs share a Private DICT with `subrs` local subroutines.
+    const auto problem = [](std::size_t dicts, std::size_t subrs) {
+        const std::string header{"\x01\x00\x04\x04", 4};
+        const auto number = [](std::size_t v) { return Bytes{}.u8(29).u32(static_cast<std::uint32_t>(v)).s; };
+        // The operators CharStrings (17), FDArray (12 36) and FDSelect (12 37).
+        const auto start = [&](std::size_t charStrings, std::size_t fdArray, std::size_t fdSelect) {
+            return header + cffIndex({"test"}) +
+                   cffIndex({number(charStrings) + "\x11" + number(fdArray) + "\x0C\x24" + number(fdSelect) +
+                             "\x0C\x25"}) +
+                   cffIndex({}) + cffIndex({});
+        };
+        const std::string charStrings = cffIndex({"\x0E", "\x0E"});
+        const std::string fdSelect(3, '\0');                // format 0: both glyphs in font DICT 0
+        const std::string privateDict = number(6) + "\x13"; // Subrs (19): right after these 6 bytes
+        const std::size_t charStringsAt = start(0, 0, 0).size(), fdSelectAt = charStringsAt + charStrings.size(),
+                          privateAt = fdSelectAt + fdSelect.size();
+        const std::string shared = privateDict + cffIndex(std::vector<std::string>(subrs));
+        const std::string fontDict = number(privateDict.size()) + number(privateAt) + "\x12"; // Private (18)
+        const std::string cff = start(charStringsAt, privateAt + shared.size(), fdSelectAt) + charStrings + fdSelect +
+                                shared + cffIndex(std::vector<std::string>(dicts, fontDict));
+        return checkFont(bytesOf(fontWithCff(cff, 2))).value_or("(accepted)");
+    };
+    EXPECT_EQ(problem(1, 65535), "(accepted)");
+    EXPECT_EQ(problem(256, 100), "(accepted)");
+    EXPECT_EQ(problem(257, 1), "CFF FDArray is broken"); // FDSelect names one in a byte
+    EXPECT_EQ(problem(256, 65535), "the CFF Private DICTs are too complex");
+}
+
 TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     // stb_truetype decodes a glyph's outline when ImGui rasterizes it, trusting every count and offset, and fetches
     // the parts of a composite glyph by recursion. Every glyph but 0 is drawn here: 'A' maps to glyph 1, 'B' to 2...
