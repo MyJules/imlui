@@ -19,6 +19,8 @@
 //
 // Offline mode (tests): no device is opened; renderOffline() runs the mixer for a number of frames on the calling
 // thread and hands back what it would have played.
+//
+// A sound of another feature's (a video's) comes as a Source of its own (play(source)), mixed like the rest.
 module;
 
 #include "miniaudio.h"
@@ -74,6 +76,11 @@ void release(SoundId sound);
 
 /// Plays `sound`. The message when it can't: an unknown sound, or no output device (then logged once too).
 [[nodiscard]] std::expected<VoiceId, std::string> play(SoundId sound, const Mixer::PlayOptions& options);
+/// Plays a source of the caller's; the calls below take its voice as they take a sound's. A live one gives as many
+/// frames as it is asked for, silence for what it doesn't have yet: fewer end the voice. It is read and destroyed on the
+/// audio thread, so what it shares with others it holds by a shared_ptr.
+[[nodiscard]] std::expected<VoiceId, std::string> play(std::unique_ptr<Source> source,
+                                                       const Mixer::PlayOptions& options);
 void stop(VoiceId voice, float fadeSeconds);
 void pause(VoiceId voice);
 void resume(VoiceId voice);
@@ -85,6 +92,10 @@ void seek(VoiceId voice, double seconds);
 [[nodiscard]] std::optional<VoiceInfo> voiceInfo(VoiceId voice);
 /// The voices that ended since the last call, in order; they are forgotten.
 [[nodiscard]] std::vector<VoiceId> takeEnded();
+
+/// Whether something takes the mix: an open output device, or renderOffline() in offline mode. False before the first
+/// play, and after a device that went away with no other to take over: the voices then stand still.
+[[nodiscard]] bool hasOutput();
 
 [[nodiscard]] float masterGain();
 void setMasterGain(float gain);
@@ -109,6 +120,7 @@ void shutdown();
 
 /// Tests: no device from now on (true), or a real one again (false). Turning it on closes an open device.
 void setOffline(bool offline);
+[[nodiscard]] bool isOffline();
 /// Tests, offline: mixes `frames` frames on this thread; the interleaved stereo samples.
 [[nodiscard]] std::vector<float> renderOffline(std::size_t frames);
 /// Tests: miniaudio's null backend from now on (a device that consumes in real time, nothing heard), or the platform's
@@ -337,6 +349,12 @@ bool openDevice(State& s) {
     return true;
 }
 
+VoiceId startVoice(State& s, std::unique_ptr<Source> source, const Mixer::PlayOptions& options) {
+    auto [id, voiceState] = s.mixer.play(std::move(source), options);
+    s.voices.emplace(id, Voice{std::move(voiceState)});
+    return id;
+}
+
 std::optional<Output> findOutput(std::uint32_t id) {
     for (auto& o : outputs())
         if (o.id == id) return o;
@@ -433,10 +451,17 @@ std::expected<VoiceId, std::string> play(SoundId soundId, const Mixer::PlayOptio
         source = StreamSource::open(it->second.bytes);
         if (!source) return std::unexpected{std::string{"can't stream the sound"}};
     }
-    auto [id, voiceState] = s.mixer.play(std::move(source), options);
-    s.voices.emplace(id, Voice{std::move(voiceState)});
-    return id;
+    return startVoice(s, std::move(source), options);
 }
+
+std::expected<VoiceId, std::string> play(std::unique_ptr<Source> source, const Mixer::PlayOptions& options) {
+    State& s = state();
+    if (!source) return std::unexpected{std::string{"no source"}};
+    if (!s.offline && !openDevice(s)) return std::unexpected{std::string{"no audio output device"}};
+    return startVoice(s, std::move(source), options);
+}
+
+bool hasOutput() { return state().offline || state().device; }
 
 void stop(VoiceId voice, float fadeSeconds) { state().mixer.stop(voice, fadeSeconds); }
 void pause(VoiceId voice) { state().mixer.pause(voice); }
@@ -573,6 +598,8 @@ void setOffline(bool offline) {
     }
     s.offline = offline;
 }
+
+bool isOffline() { return state().offline; }
 
 std::vector<float> renderOffline(std::size_t frames) {
     std::vector<float> out(frames * static_cast<std::size_t>(mixChannels));

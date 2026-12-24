@@ -460,6 +460,49 @@ TEST_F(ServiceTest, AnEndAsksForAFrame) {
     clearFrameRequests();
 }
 
+// A sound that isn't a file's (a video's): mixed, paused and stopped like the others, and let go by the audio thread.
+TEST_F(ServiceTest, ASourceOfTheCallersPlays) {
+    auto alive = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = alive;
+    /// Live: what it doesn't have yet is silence, until it says it is over.
+    class Live final : public Source {
+    public:
+        explicit Live(std::shared_ptr<int> left) : m_left{std::move(left)} {}
+        std::size_t read(float* out, std::size_t frames) override {
+            if (*m_left < 0) return 0;
+            const auto n = std::min(frames, static_cast<std::size_t>(*m_left));
+            std::fill_n(out, n * 2, 0.5f);
+            std::fill_n(out + n * 2, (frames - n) * 2, 0.0f);
+            *m_left -= static_cast<int>(n);
+            return frames;
+        }
+        bool seek(std::uint64_t) override { return false; }
+        [[nodiscard]] std::optional<std::uint64_t> length() const override { return std::nullopt; }
+
+    private:
+        std::shared_ptr<int> m_left;
+    };
+    *alive = 150;
+    const auto voice = play(std::make_unique<Live>(alive), {.gain = 0.5f, .paused = true});
+    ASSERT_TRUE(voice) << voice.error();
+    EXPECT_TRUE(hasOutput());
+    EXPECT_FLOAT_EQ(renderOffline(100)[0], 0.0f);
+    EXPECT_EQ(*alive, 150) << "paused, it isn't read";
+    resume(*voice);
+    EXPECT_FLOAT_EQ(renderOffline(100)[0], 0.25f);
+    fade(*voice, 1, 0);
+    const auto out = renderOffline(100);
+    EXPECT_FLOAT_EQ(out[2 * 49], 0.5f);
+    EXPECT_FLOAT_EQ(out[2 * 50], 0.0f) << "it ran dry";
+    EXPECT_TRUE(voiceInfo(*voice)->playing) << "but isn't over";
+    *alive = -1;
+    alive.reset();
+    (void)renderOffline(100);
+    EXPECT_EQ(takeEnded(), std::vector<VoiceId>{*voice});
+    EXPECT_TRUE(watch.expired());
+    EXPECT_FALSE(play(std::unique_ptr<Source>{}, {}));
+}
+
 TEST_F(ServiceTest, ANewStateStopsEverything) {
     auto sound = load(*readFile("tone.wav"), "tone.wav", false);
     ASSERT_TRUE(sound);
