@@ -36,7 +36,7 @@ built-in and your own.
 - [Progress, data and drawing](#progress-data-and-drawing): [ProgressBar](#progressbar),
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
-- [Media](#media): [AudioPlayer](#audioplayer)
+- [Media](#media): [AudioPlayer](#audioplayer) · [Video](#video)
 - [Non-visual](#non-visual): [Timer](#timer), [Shortcut](#shortcut)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
@@ -3302,6 +3302,66 @@ Column {
 AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the transport, from the skin's controls
 ```
 
+### Video
+
+A video as an element: a file, one of the app's resources or a URL, played by the system's own decoder and drawn like
+an [`Image`](#image). Part of the `video` [feature](features.md#video), which brings `audio`: a program has it when its
+build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows for
+now**; on the other platforms its `status` is `"error"` and `onError` says that video isn't supported there. H.264 with
+AAC in an MP4 is the one combination to count on; what else plays is the system's matter
+([which files](features.md#video)).
+
+Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
+only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
+or none. `controls = true` puts [`AudioPlayer`](#audioplayer)'s transport below the picture, made of the skin's own
+controls; a set `height` counts it in.
+
+The sound goes through the app's mixer, so `audio.volume` and the chosen output apply, and the picture follows the
+sound. Without a sound track or an output device it plays by the app's clock. On a PC too slow for every picture the
+sound goes on and pictures are left out. A video that plays asks for frames at its own rate, a paused one for none.
+
+**Hidden, it plays on.** Like `AudioPlayer` it plays wherever it is in the tree: on a page that isn't shown its sound
+goes on and no picture is made ready, and shown again it has the picture of its time. To pause it there, bind `playing`
+to what shows the page. It pauses when its container drops it (`playing` turns `false`, `position` stays), and stops
+for good when it is collected or the script reloads.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`) or an `http://` or `https://` URL. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
+| `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
+| `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
+| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
+| `muted` | bool | `false` | Silent, `volume` kept. |
+| `loop` | bool | `false` | Starts over at the end, the sound without a gap. A looping video never sends `onEnded`. |
+| `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
+| `controls` | bool | `false` | Draws the transport below the picture. |
+| `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
+| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`) and with an error. Under a function binding an ended video stays stopped until the function has returned `false` and then `true` again. |
+| `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
+| `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
+| `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The video's pixels, upright; `0` until known. |
+| `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
+
+**Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`). At its end a video keeps its last
+picture and `position` is the `duration` (an `AudioPlayer` goes back to `0`); `play()` then starts it over.
+**Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
+further: a missing or damaged file, one the system has no decoder for, a lost connection. Without an `onError` the
+message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
+`videoWidth`, `videoHeight` and `status`.
+**Two-way:** `playing`, `position`.
+
+```lua
+Video { "intro.mp4", width = "fill", controls = true }
+
+local clip = Video { source = "https://example.com/clip.mp4", autoplay = true, muted = true, rounding = 12,
+                     onError = function(self, message) notes.text = message end }
+Column {
+    clip,
+    CircularProgress { visible = function() return clip.status == "loading" or clip.status == "buffering" end },
+    Slider { value = bind(clip, "position"), max = bind(clip, "duration"), width = "fill" },
+}
+```
+
 ## Non-visual
 
 `ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer` and `BottomSheet` are
@@ -3449,7 +3509,7 @@ Column {
 | `TimePicker` | `time` |
 | `Table` | `currentRow`, `selectedRows`, `sortColumn`, `sortDescending` |
 | `Timer` | `running` |
-| `AudioPlayer` | `playing`, `position` |
+| `AudioPlayer`, `Video` | `playing`, `position` |
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |
 
@@ -3480,6 +3540,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
 | `AudioPlayer` | `onEnded(self)` |
+| `Video` | `onEnded(self)`, `onError(self, message)` |
 
 ### Non-visual elements
 

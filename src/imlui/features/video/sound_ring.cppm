@@ -126,7 +126,7 @@ std::size_t SoundRing::write(std::span<const float> samples) {
 }
 
 std::size_t SoundRing::writeSilence(std::size_t frames) {
-    static constexpr std::array<float, 1024> silence{};
+    static constexpr std::array<float, 128> silence{};
     std::size_t done = 0;
     while (done < frames) {
         const std::size_t n = write(std::span{silence}.first(std::min(silence.size(), sampleCount(frames - done))));

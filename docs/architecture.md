@@ -1726,7 +1726,9 @@ Each prefix has a stack of **mounts** (`Mount`), each at a mount point: the pref
 one. If that mount has the name but can't read it, `read` finds nothing rather than an earlier mount's copy.
 
 `read` returns a `ResourceData` (module `imlui.resources.data`): the bytes plus a shared handle that keeps them alive.
-`readText` returns a string copy. `exists`, `list`, `listRecursive`, `modified` and `origin` complete the API.
+`readText` returns a string copy. `exists`, `list`, `listRecursive`, `modified` and `origin` complete the API, and
+`diskFile`: the path of the file on disk that `read` would serve, when its mount is a folder, for what reads a large
+file piece by piece (a [video](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
 
 **Lifetime of the bytes.** They stay valid while the `ResourceData` (or a copy) exists **and** its mount does.
 Whoever keeps pointing into the bytes keeps the handle. The font library holds one per atlas font. Images and Lua
@@ -2865,8 +2867,8 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
 (`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi) and `video`
-(moving pictures from C++, no element yet; the first that depends on another, `audio`); the [roadmap](roadmap.md) lists
-the next.
+(the `Video` element, moving pictures from C++; the first that depends on another, `audio`); the [roadmap](roadmap.md)
+lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -3374,7 +3376,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.lua.painter` | Canvas painter: `registerPainter` (the painter's methods and the paths' metatable: a path is a tagged userdata of its commands in dp, flattened when filled or stroked), `beginPaint` (with a `DotGrid` in a terminal's cells: the strokes are dots), `endPaint` (resets the transform, writes out the dots; reports a `save()` left without its `restore()`); the transform (an affine map applied to every point, gradient and stroke; text and icons rasterized at the size they show at, their quads mapped when turned); `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.window_object` | `WindowObject`: `ui.window`, the app window's size, zoom and state for scripts (a singleton of imlui's own, [The `window` object](#the-window-object)), and `frameBegan()`, which signals what changed |
-| `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
+| `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/`; `resourcesOf(state)`: the resources given there, for an element's C++ |
 | `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`; `decode` and `maxDepth`, `imlui.lua.literal` for `savedState`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
 
 ### Controls (`src/imlui/controls/`, namespace `imlui`)
@@ -3641,7 +3643,7 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.name` | `ResourceName`, `parseName`, `normalizeName`, `normalizePath`, `hasPrefix`, `resolveName(base, name)`, `folderOf` |
 | `imlui.resources.path_text` | `pathToUtf8(path)` (nullopt without a UTF-8 form: on Windows, an unpaired surrogate), `pathToUtf8Lossy(path)`: OS paths as text, never throwing on a name the file system allows |
 | `imlui.resources.data` | `ResourceData`: the bytes `read` returns and the handle that keeps them alive (`bytes`, `data`, `size`, `text`, `owner`) |
-| `imlui.resources.mount` | `Mount`: the interface of a file source (`read`, `exists`, `list`, `listFiles`, `modified`, `origin`, `mayChange`); `ResourceTime` |
+| `imlui.resources.mount` | `Mount`: the interface of a file source (`read`, `exists`, `list`, `listFiles`, `modified`, `origin`, `diskFile`, `mayChange`); `ResourceTime` |
 | `imlui.resources.directory_mount` | `DirectoryMount`: a folder on disk, with a per-file read cache (the most recently read kept alive up to `retainedBytes`), and an optional `ResourceSelection` |
 | `imlui.resources.glob` | `globMatch(pattern, path)` (time proportional to pattern × path), `globRoot`, `globProblem`: manifest patterns. Its own library, `imlui_glob`, shared by the tools and the library |
 | `imlui.resources.selection` | `ResourceSelection`: a manifest group's `files`, `include`, `exclude` and `unmatched` paths; `contains(path)`, `mayContainUnder(folder)` |
@@ -3730,7 +3732,7 @@ watching at all.
 | `imlui.features.audio.formats` | The formats a program decodes: `Format`, `FormatDecoder` (a format and its miniaudio decoding backend, from `external/imlui_miniaudio.c`'s `imlui_miniaudio_wav()` and the others), `wavDecoder()`, `vorbisDecoder()`, `mp3Decoder()`, `flacDecoder()`, `formatName`, `formatOption` (the name `AUDIO_FORMATS` takes), and `linkedFormats()`, defined by the unit the build generates for each program that links the feature (`imlui_audio_formats.cpp`, from its `AUDIO_FORMATS`: `imlui_set_audio_formats`, `cmake/ImluiFeatures.cmake`), so the linker keeps only those formats' decoders. No private module fragment, as the program's unit is one of the module's |
 | `imlui.features.audio.decoders` | Decoding with miniaudio, as `ma_decoder` does but through one format's backend: `ma_decoder`'s init calls every format's, which would keep all four in every program. `detectFormat(bytes)` (by the first bytes: RIFF/WAVE, Ogg, fLaC, ID3 or an MPEG frame's sync; the format's backend is used, no other is tried), `openDecoder(shared bytes, output)` (an error message for an unknown or damaged file, more than 8 channels, or a format the program doesn't link, which names `AUDIO_FORMATS`), `Decoder` (`channels`, `rate`: what `read` gives, the file's own or the `output` asked for, converted by miniaudio's data converter with `ma_decoder`'s defaults; `fileChannels`, `fileRate`; `frames` when known, `read` interleaved floats, `seek`). Memory only; the decoder keeps the bytes alive |
 | `imlui.features.audio.mixer` | `Mixer`: voices summed into stereo floats at 48 kHz (`mixRate`), each with a gain, a pan (balance: the far side drops linearly), loop, pause, seek and linear fades (`fade`, `stop` with a fade-out, `fadeIn` at play), a master gain, the sum clamped to [-1, 1]. `render()` runs on the audio thread; the other calls queue a command under a short lock, applied at the next buffer's start. `VoiceState` (atomics: position, playing, paused, gain; the length) is what the main thread reads back. A voice that ends (its source ran out, or a stop's fade finished) is reported once to the ended handler, on the audio thread. `setHeld` keeps it silent without advancing (tests). `Source` (a voice's samples in the mixer's format), `Clip`/`ClipSource` (decoded samples shared by the voices of a sound). Pure C++: the tests render it offline |
-| `imlui.features.audio.service` | The main thread's side: `load(bytes, name, stream)` (decoded at load into the mixer's format, or streamed: the file stays encoded and each voice decodes it on the audio thread; by default sounds over 20 s stream), `play`, the voice calls, `voiceInfo`, `takeEnded` (posted from the audio thread: `post()` wakes the loop), `outputs` (`id`: imlui's, kept by a device while the program runs; `name`; `isDefault`), `output`/`setOutput`, `takeDevicesChanged` (miniaudio's `rerouted` and `stopped` notifications; a lost device reopens on the default), `watchDevices` (the list read every two seconds, on the main thread, while a Lua handler is live; not on the web), the master gain. The device (`ma_device`, float stereo 48 kHz, miniaudio converting to the device's format; its data callback is the mixer's `render`) opens at the first play; `newState` stops every voice and forgets the sounds, `shutdown` closes the device and the `ma_context`. A browser starts the page's audio suspended and miniaudio resumes it at the first click or tap: the callback doesn't run before, so the voices wait (logged once). On Android the device stops while the app is in the background (SDL's app events) and starts after. `setOffline`/`renderOffline` and `useNullBackend` (miniaudio's null backend) for the tests |
+| `imlui.features.audio.service` | The main thread's side: `load(bytes, name, stream)` (decoded at load into the mixer's format, or streamed: the file stays encoded and each voice decodes it on the audio thread; by default sounds over 20 s stream), `play` (a loaded sound, or a `Source` of the caller's: a video's sound), `hasOutput`, `isOffline`, the voice calls, `voiceInfo`, `takeEnded` (posted from the audio thread: `post()` wakes the loop), `outputs` (`id`: imlui's, kept by a device while the program runs; `name`; `isDefault`), `output`/`setOutput`, `takeDevicesChanged` (miniaudio's `rerouted` and `stopped` notifications; a lost device reopens on the default), `watchDevices` (the list read every two seconds, on the main thread, while a Lua handler is live; not on the web), the master gain. The device (`ma_device`, float stereo 48 kHz, miniaudio converting to the device's format; its data callback is the mixer's `render`) opens at the first play; `newState` stops every voice and forgets the sounds, `shutdown` closes the device and the `ma_context`. A browser starts the page's audio suspended and miniaudio resumes it at the first click or tap: the callback doesn't run before, so the voices wait (logged once). On Android the device stops while the app is in the background (SDL's app events) and starts after. `setOffline`/`renderOffline` and `useNullBackend` (miniaudio's null backend) for the tests |
 | `imlui.features.audio.lua_functions` | `luaFunctions()`: the feature's functions in `imlui.native` (`audioLoad`, `audioSoundInfo`, `audioRelease`, `audioPlay`, `audioVoice`, `audioVoiceInfo`, `audioTakeEnded`, `audioMasterGain`, `audioOutputs`, `audioOutput`, `audioSetOutput`, `audioDevicesChanged`, `audioWatchDevices`, `audioPlayerLoader`; for tests `audioOffline`, `audioRenderOffline`, `audioNullBackend`) |
 | `imlui.features.audio.player` | The `AudioPlayer` element: a ticking element (like `Timer`) that owns one voice of its `source`, loaded through the Lua part's loader (`audioPlayerLoader`, kept in the Lua registry under `playerLoaderKey`, so sounds are shared with `playSound` and go with the state). Its tick makes the voice follow the props (start, pause, resume, seek, volume, loop), notices its end (`onEnded`), reads its position every 1/15 s while it plays and asks for a frame then; paused or stopped it asks for none. A seek's old position is ignored until the mixer applies it, so a binding never sees it jump back. `dropped()` stops the voice when its container dropped it, also while a variable holds it (`playing` false, the position kept); `destroyed()` stops it when it's collected or the state closed |
 | `imlui.features.audio.transport` | `transport`/`transportSize`/`transportOutset`: the player's `controls = true` row, composed of the skin's `iconButton` (its play and pause glyphs drawn over it, as the skin draws only the icons it lists) and `slider` and the theme's text; `timeLabel`. No look: it is the same under every skin. The kit draws it as the feature's control (`CONTROLS`) |
@@ -3831,8 +3833,8 @@ paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), a
 ### Video feature (`src/imlui/features/video/`, target `imlui::feature_video`)
 
 Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
-features](#optional-features)), with `audio`, whose mixer a video's sound will go through. C++ alone so far, no
-element, Lua name or file: what the coming `Video` and `Camera` share ([roadmap](roadmap.md#video-and-camera)).
+features](#optional-features)), with `audio`, whose mixer a video's sound goes through. The frame, the conversion, the
+queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.md#video-and-camera)).
 
 | Module | Purpose |
 |---|---|
@@ -3840,7 +3842,12 @@ element, Lua name or file: what the coming `Video` and `Camera` share ([roadmap]
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601 or BT.709, limited or full range, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
-| `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature` |
+| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
+| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `other.cpp` (not supported yet) |
+| `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; `soundSource(ring)`: it as a mixer's `Source` |
+| `imlui.features.video.player` | `Player`: a video being played, without Lua or a look: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
+| `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Player`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) and `audio`'s transport |
+| `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature`: `Video`, its Lua part (which stores the creating script as `__base`, as `ui.Image` does), the Engine's shutdown |
 
 **The way of a frame.** The producer's thread waits for room (`waitForRoom`), converts into a buffer the queue got back
 and queues it (`pushConverted`). In each frame that renders the picture, `FramePresenter::present(now)` takes the
@@ -3861,6 +3868,40 @@ unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a
   it shows the frame of its time. Paused (`present(now, false)`) asks for no frame either.
 - **Ending**: `close()` lets a waiting producer return, before its thread is joined. The queue is shared (`shared_ptr`),
   so either side may go first. The cache registry's `video.frames` counts what waits.
+
+**How a video plays.** The main thread says what it wants (playing, a place, loop, hidden) under a short lock; the decode
+thread takes items from the decoder in the order of their times and puts each where there is room, waiting otherwise.
+
+- **The clock is the sound's.** Each read of the ring by the audio thread tells which seconds it handed out, and the
+  ring's `time()` goes through them, never past them: a ring that ran dry (a slow connection), a device that stopped
+  and a pause all hold the picture with the sound. A gap in a sound track is filled with silence, so a video goes on
+  after its sound's end. Without a sound track or a device the app's clock leads, no further than the pictures came.
+- **A slow PC**: a picture whose conversion would take longer than the sound that waits is left out
+  (`pictureGivesWay()`), so the sound isn't kept waiting and the video doesn't slow down. Some pictures always come.
+- **A seek** makes a new generation and a new ring, so nothing is reset under the audio thread. The decoder lands on a
+  key frame; the player skips to the place. Seeks asked for while one is under way (a slider dragged) leave one behind
+  it, the last.
+- **A loop** is one unbroken stretch of the clock: the decoder starts over while the end still plays, and the rounds say
+  which place in the video a time is.
+- **Hidden** (two updates without a `present()`): with sound, pictures are thrown away unconverted and the app renders
+  no frames for it, but for one at the end. Without, the clock goes on alone and the player seeks when it's seen again.
+- **Closing never waits.** `cancel()` makes a stalled decoder return, and the thread is joined by a later frame, when it
+  is done (`video.closing`). At the program's end `shutdownPlayers` waits a second at most and leaves a thread that
+  hangs in the OS to the process's end, with a warning.
+
+**Windows' decoder** (`platform/windows.cpp`):
+
+- `mfplat.dll` and `mfreadwrite.dll` are loaded at the first video, so an app starts on Windows N. Media Foundation and
+  COM's multithreaded apartment then stay for the program's life: taken down with a video's thread, the next URL
+  crashed in Windows' network components.
+- Pictures are NV12 with their decoder's padding (1080 rows come as 1088), cut by the media type's aperture; the matrix
+  and range are the file's, else BT.709 from 720 rows up and BT.601 below. The rotation is the clockwise turn.
+- Opening is asynchronous with a wait that `cancel()` ends; a stalled read ends when `cancel()` shuts the source down,
+  on a thread of its own, as that may take its time.
+- **Its decoders run in software**: no Direct3D device is given to the reader, as every frame has to reach the CPU.
+- **An MP4's edit list is applied in part.** A video with B-frames may have its first picture up to two frames late
+  (67 ms at 30 a second), and nothing the source reader tells sets it apart from a file whose pictures do begin later.
+  imlui shows the first picture at once and leaves the times as they come.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

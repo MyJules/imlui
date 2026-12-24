@@ -22,7 +22,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
-| [`video`](#video) | No element yet: the base of a coming `Video`, for an app's C++ | nothing over `audio` until an app uses its modules | all | `audio` |
+| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 152 KB over `audio` | Windows for now | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -58,7 +58,7 @@ picker; Windows' "all of them" is from before.
 | all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.34 MB (+1.90 MB) | +2.17 MB (+1.76 MB) | +1.91 MB (+1.52 MB) | +0.96 MB (+0.85 MB) |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
-above: with no element, all it adds yet is `audio`.
+above: on Windows it adds 152 KB to what `audio` does; the other platforms' decoders are to come.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -406,9 +406,30 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 
 ## video
 
-**No element yet, and nothing for scripts**: naming it today brings [`audio`](#audio) and C++ modules. It is the first
-step of the `Video` and `Camera` elements ([roadmap](roadmap.md#video-and-camera)): what shows a moving picture,
-whoever makes its frames. An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use it now:
+The [`Video`](elements.md#video) element: a file, one of the app's resources or a URL, with play and pause, seeking,
+volume, loop, and controls made of the skin's own.
+
+```lua
+Video { "intro.mp4", width = "fill", controls = true }
+```
+
+**It plays on Windows for now.** Elsewhere it links and its element says, as an error, that video isn't supported
+there yet; Android, the web and Linux are the [next steps](roadmap.md#video-and-camera).
+
+- **The system's decoders, none bundled:** on Windows Media Foundation, loaded when the first video opens. **H.264 with
+  AAC in an MP4** is the one combination to count on, on every platform to come. Windows has more (MOV, WMV, and HEVC
+  or AV1 where their Store extension is installed); a file it has no decoder for is an `onError`.
+- **Windows N** has no Media Foundation until its user installs the Media Feature Pack: the app starts, and a video
+  is an `onError` that names the pack.
+- **Where a video comes from:** a file is read as it plays, a URL as it arrives, a resource that is embedded or in a
+  `.pak` from memory. So a long video belongs in a file next to the app or on a server, not in its resources.
+- **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply. Trimming
+  audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a video's sound.
+- **Not there:** subtitles, a choice of tracks, a playback rate, full screen by itself (give the `Video` the window's
+  size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range.
+- **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
+
+An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:
 
 - a [`Frame`](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video) in the producer's memory:
   NV12, I420, YUY2, BGRA or RGBA, BT.601 or BT.709, limited or full range, with its time and rotation;

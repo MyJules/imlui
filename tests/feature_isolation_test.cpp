@@ -1,8 +1,8 @@
 // A feature lives in its folder: no source of the library outside src/imlui/features/<name>/ imports one of the
 // feature's modules (imlui.features.<name>, imlui.features.<name>.*), so the core never refers to a feature and a
 // program without it links without it (the core reaches a feature only through the generated linkedFeatures(),
-// imlui.features.linked, and their looks through imlui.features.looks, which aren't a feature's). A feature may import another feature it declares (DEPENDS): listed
-// below with the reason. The sources are read from the source tree (IMLUI_SOURCE_DIR). The link-map check
+// imlui.features.linked, and their looks through imlui.features.looks, which aren't a feature's). A feature may import
+// another feature it declares (DEPENDS): listed below with the reason. The sources are read from the source tree (IMLUI_SOURCE_DIR). The link-map check
 // (feature_isolation.link_map) covers what an import can't show: a feature's code compiled into the core.
 #include <gtest/gtest.h>
 
