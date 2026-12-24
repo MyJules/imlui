@@ -6,13 +6,13 @@ imlui_feature(video DEPENDS audio
               DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android)"
               NAMES Video)
 
-# imlui.features.video.platform's implementation for the platform (platform.cppm), with the modules.
+# What plays a video (playback.cppm), with the modules: imlui's player with the platform's decoder (platform.cppm).
 if(WIN32)
-    set(platform platform/windows.cpp)
+    set(platform playback/player.cpp platform/windows.cpp)
 elseif(ANDROID)
-    set(platform platform/android.cpp)
+    set(platform playback/player.cpp platform/android.cpp)
 else()
-    set(platform platform/other.cpp)
+    set(platform playback/player.cpp platform/other.cpp)
 endif()
 target_sources(imlui_feature_video_core PRIVATE ${platform})
 # Media Foundation's DLLs are loaded when a video opens (Windows N lacks them): linked are its GUIDs, and COM.

@@ -28,9 +28,11 @@ import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.platform;
+import imlui.features.video.playback;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
 import imlui.features.video.sound_ring;
+import imlui.image.stream_texture;
 import imlui.log;
 import imlui.platform.leak_report;
 import imlui.runtime.clock;
@@ -40,54 +42,36 @@ import imlui.runtime.main_thread;
 export namespace imlui::video {
 
 /// Main thread only, as everything here.
-class Player {
+class Player final : public Playback {
 public:
-    enum class Status {
-        Loading,
-        Ready,
-        Buffering, ///< playing, with nothing to play yet
-        Error      ///< error() says what; for good
-    };
-    struct Options {
-        double start = 0; ///< seconds
-        bool loop = false;
-        float gain = 1;
-        bool pictures = true; ///< false: sound alone (a terminal)
-    };
-
     /// Opens `source`, paused.
     Player(MediaSource source, const Options& options);
-    ~Player();
+    ~Player() override;
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
     Player(Player&&) = delete;
     Player& operator=(Player&&) = delete;
 
-    /// Playing at the end starts over.
-    void setPlaying(bool playing);
-    void setLoop(bool loop);
-    void setGain(float gain);
-    /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused.
-    void seek(double seconds);
+    void setPlaying(bool playing) override;
+    void setLoop(bool loop) override;
+    void setGain(float gain) override;
+    void seek(double seconds) override;
 
-    /// In each tick of the app, rendered or not.
-    void update(double now);
-    /// In each frame that shows the video, before its picture is drawn.
+    void update(double now) override;
+    Picture present(int maxTextureSize) override;
     void present();
 
-    [[nodiscard]] Status status() const;
-    [[nodiscard]] const std::string& error() const { return m_error; }
-    [[nodiscard]] bool playing() const { return m_playing; }
-    /// The place asked for until its picture is there, then where the clock is. At the end the duration.
-    [[nodiscard]] double position() const;
+    [[nodiscard]] Status status() const override;
+    [[nodiscard]] const std::string& error() const override { return m_error; }
+    [[nodiscard]] bool playing() const override { return m_playing; }
+    [[nodiscard]] double position() const override;
     [[nodiscard]] double duration() const { return m_info.duration; }
-    /// Empty until it is opened.
-    [[nodiscard]] const MediaInfo& info() const { return m_info; }
+    [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] FramePresenter& picture() { return m_presenter; }
     /// The sound that is decoded and not played yet, seconds: what it can go on with when the decoder stalls.
     [[nodiscard]] double soundAhead() const;
-    /// Whether it played to its end since the last call: it is paused there then.
-    [[nodiscard]] bool takeEnded() { return std::exchange(m_endedNews, false); }
+    [[nodiscard]] bool takeEnded() override { return std::exchange(m_endedNews, false); }
+    [[nodiscard]] bool takeStopped() override { return false; } // nobody else does
 
     /// A stretch of the clock along which the video's time goes on: from the generation's start, then one per loop.
     struct Round {
@@ -936,6 +920,13 @@ void Player::update(double now) {
     double left = end() - clockNow;
     if (!std::isfinite(left) && !m_loop && m_info.duration > 0) left = m_info.duration - position();
     if (std::isfinite(left)) lookAgain(std::max(left, positionInterval));
+}
+
+Playback::Picture Player::present(int maxTextureSize) {
+    m_presenter.texture().setMaxTextureSize([maxTextureSize] { return maxTextureSize; });
+    present();
+    const StreamTexture& texture = m_presenter.texture();
+    return {.texture = texture.texture(), .rotation = m_presenter.rotation(), .shown = texture.width() > 0};
 }
 
 void Player::present() {

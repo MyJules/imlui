@@ -1,6 +1,6 @@
-// Video: a video as an element: a file, one of the app's resources or a URL, played by a Player (imlui.features.video.
-// player) and drawn like an Image. Its properties follow AudioPlayer's (imlui.features.audio.player) where they mean the
-// same, and its controls are the same transport.
+// Video: a video as an element: a file, one of the app's resources or a URL, played by a Playback (imlui.features.
+// video.playback) and drawn like an Image. Its properties follow AudioPlayer's (imlui.features.audio.player) where they
+// mean the same, and its controls are the same transport.
 //
 // It ticks from its creation, rendered or not, as AudioPlayer does: its sound goes on in a hidden page. A container that
 // drops it pauses it. In a terminal it is its sound and its `alt`: the pictures aren't decoded.
@@ -14,11 +14,9 @@ import imlui.color;
 import imlui.features.audio.transport;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
-import imlui.features.video.player;
-import imlui.features.video.presenter;
+import imlui.features.video.playback;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
-import imlui.image.stream_texture;
 import imlui.lua.errors;
 import imlui.lua.resources;
 import imlui.resources;
@@ -95,7 +93,7 @@ private:
     /// The element's own field `name` as a string, or `otherwise`.
     [[nodiscard]] std::string rawString(const char* name, std::string_view otherwise) const;
     void load();
-    /// Brings the player to what the properties say and the properties to what it did.
+    /// Brings the playback to what the properties say and the properties to what it did.
     void update(double now);
     void fail(const std::string& message);
     /// Writes the properties a script reads into the element table where it holds none, as AudioPlayer does.
@@ -115,7 +113,7 @@ private:
     };
     [[nodiscard]] Layout layout(const imlui::Frame& frame, float width, float height) const;
     void renderAlt(const imlui::Frame& frame);
-    void renderPicture(imlui::Frame& frame, ImVec2 size);
+    void renderPicture(imlui::Frame& frame, ImVec2 size, const Playback::Picture& picture);
     void renderControls(float width);
 
     std::string m_source;
@@ -134,7 +132,7 @@ private:
     int m_videoHeight = 0;
     Status m_status = Status::Empty;
 
-    std::unique_ptr<Player> m_player;
+    std::unique_ptr<Playback> m_playback;
     bool m_published = false;
     bool m_sourceChanged = false;
     bool m_seekPending = false;         ///< `position` was set: seek there
@@ -241,12 +239,12 @@ void drawTurned(ImDrawList* dl, ImTextureRef texture, const ImageQuad& q, Rotati
     dl->PopTexture();
 }
 
-Video::Status statusOf(Player::Status status) {
+Video::Status statusOf(Playback::Status status) {
     switch (status) {
-    case Player::Status::Loading: return Video::Status::Loading;
-    case Player::Status::Ready: return Video::Status::Ready;
-    case Player::Status::Buffering: return Video::Status::Buffering;
-    case Player::Status::Error: break;
+    case Playback::Status::Loading: return Video::Status::Loading;
+    case Playback::Status::Ready: return Video::Status::Ready;
+    case Playback::Status::Buffering: return Video::Status::Buffering;
+    case Playback::Status::Error: break;
     }
     return Video::Status::Error;
 }
@@ -270,7 +268,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("rounding", &Video::rounding, &Video::setRounding)
         .doc("The picture's corner radius (dp); not applied to `\"tile\"`.")
         .property("volume", &Video::volume, &Video::setVolume)
-        .doc("The sound's gain, `1` (default) as recorded, `0` silent; more than 1 amplifies. Not negative.")
+        .doc("The sound's gain, `1` (default) as recorded, `0` silent; more than 1 amplifies (not in a browser). Not "
+             "negative.")
         .property("muted", &Video::muted, &Video::setMuted)
         .doc("Silent, keeping `volume` (`false`).")
         .property("loop", &Video::loop, &Video::setLoop)
@@ -285,7 +284,8 @@ void Video::declare(TypeBuilder<Video>& type) {
              "Not shown in a window.")
         .property("playing", &Video::playing, &Video::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` at the end (with `onEnded`) and "
-             "with an error. Played again at the end, it starts over.")
+             "with an error, and in a browser when that refuses to play it (with sound, before the user's first click or "
+             "key). Played again at the end, it starts over.")
         .property("position", &Video::position, &Video::setPosition)
         .animatable(false)
         .doc("**Two-way.** Seconds from the start, read about 15 times a second while playing; setting it seeks (held "
@@ -317,12 +317,12 @@ void Video::declare(TypeBuilder<Video>& type) {
 Video::Video() { setTicking(true); }
 
 void Video::dropped() {
-    if (m_player) m_player->setPlaying(false);
+    if (m_playback) m_playback->setPlaying(false);
     setPlayingFromHere(false);
 }
 
 void Video::destroyed() {
-    m_player.reset();
+    m_playback.reset();
     setTicking(false);
 }
 
@@ -343,7 +343,7 @@ std::string Video::rawString(const char* name, std::string_view otherwise) const
 
 void Video::load() {
     m_sourceChanged = false;
-    m_player.reset();
+    m_playback.reset();
     m_nextPoll = 0.0;
     // `position` set along with the source: where it starts.
     if (!std::exchange(m_seekPending, false)) set(&Video::m_position, 0.0, "position");
@@ -366,11 +366,11 @@ void Video::load() {
         fail(media.error());
         return;
     }
-    m_player = std::make_unique<Player>(
-        std::move(*media), Player::Options{.start = std::isfinite(m_position) ? std::max(0.0, m_position) : 0.0,
-                                           .loop = m_loop,
-                                           .gain = gain(),
-                                           .pictures = !terminal});
+    m_playback = openPlayback(
+        std::move(*media), Playback::Options{.start = std::isfinite(m_position) ? std::max(0.0, m_position) : 0.0,
+                                             .loop = m_loop,
+                                             .gain = gain(),
+                                             .pictures = !terminal});
     set(&Video::m_status, Status::Loading, "status");
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
 }
@@ -382,32 +382,33 @@ void Video::fail(const std::string& message) {
 }
 
 void Video::update(double now) {
-    if (!m_player || m_status == Status::Error) {
+    if (!m_playback || m_status == Status::Error) {
         if (m_playing) setPlayingFromHere(false);
         return;
     }
-    Player& player = *m_player;
+    Playback& playback = *m_playback;
     const bool sought = std::exchange(m_seekPending, false);
-    if (sought) player.seek(m_position);
-    const bool toggled = player.playing() != wantsToPlay();
-    player.setPlaying(wantsToPlay());
-    player.update(now);
+    if (sought) playback.seek(m_position);
+    const bool toggled = playback.playing() != wantsToPlay();
+    playback.setPlaying(wantsToPlay());
+    playback.update(now);
 
-    const MediaInfo& info = player.info();
+    const MediaInfo& info = playback.info();
     const bool sideways = info.rotation == Rotation::Clockwise90 || info.rotation == Rotation::Clockwise270;
     set(&Video::m_videoWidth, sideways ? info.height : info.width, "videoWidth");
     set(&Video::m_videoHeight, sideways ? info.width : info.height, "videoHeight");
     set(&Video::m_duration, info.duration, "duration");
-    if (player.status() == Player::Status::Error) {
-        fail(player.error());
+    if (playback.status() == Playback::Status::Error) {
+        fail(playback.error());
         return;
     }
-    set(&Video::m_status, statusOf(player.status()), "status");
-    const bool ended = player.takeEnded();
-    if (sought || toggled || ended || !player.playing() || now >= m_nextPoll) {
+    set(&Video::m_status, statusOf(playback.status()), "status");
+    const bool ended = playback.takeEnded();
+    if (sought || toggled || ended || !playback.playing() || now >= m_nextPoll) {
         m_nextPoll = now + positionPoll;
-        set(&Video::m_position, player.position(), "position");
+        set(&Video::m_position, playback.position(), "position");
     }
+    if (playback.takeStopped()) setPlayingFromHere(false);
     if (!ended) return;
     setPlayingFromHere(false);
     emit("onEnded");
@@ -455,7 +456,7 @@ void Video::setPlayingFromHere(bool playing) {
 
 void Video::stop() {
     setPlayingFromHere(false);
-    m_seekPending = m_player != nullptr;
+    m_seekPending = m_playback != nullptr;
     set(&Video::m_position, 0.0, "position");
 }
 
@@ -471,15 +472,15 @@ void Video::setSource(std::string source) {
 }
 void Video::setVolume(double volume) {
     m_volume = volume;
-    if (m_player) m_player->setGain(gain());
+    if (m_playback) m_playback->setGain(gain());
 }
 void Video::setMuted(bool muted) {
     m_muted = muted;
-    if (m_player) m_player->setGain(gain());
+    if (m_playback) m_playback->setGain(gain());
 }
 void Video::setLoop(bool loop) {
     m_loop = loop;
-    if (m_player) m_player->setLoop(loop);
+    if (m_playback) m_playback->setLoop(loop);
 }
 void Video::setPlaying(bool playing) {
     if (!playing) m_stoppedUnderBinding = false;
@@ -525,14 +526,11 @@ void Video::render(imlui::Frame& frame) {
         renderAlt(frame);
         barTop = pos.y + ImGui::GetItemRectSize().y;
         // Seen by its controls alone, which its position moves; without them nothing asks for a frame.
-        if (m_player && m_controls) m_player->present();
+        if (m_playback && m_controls) (void)m_playback->present(0);
     } else {
-        if (m_player) {
-            const int largest = frame.images() ? frame.images()->maxTextureSize() : 0;
-            m_player->picture().texture().setMaxTextureSize([largest] { return largest; });
-            m_player->present();
-        }
-        renderPicture(frame, l.picture);
+        Playback::Picture picture;
+        if (m_playback) picture = m_playback->present(frame.images() ? frame.images()->maxTextureSize() : 0);
+        renderPicture(frame, l.picture, picture);
     }
     if (m_controls) {
         ImGui::SetCursorScreenPos({pos.x, barTop});
@@ -552,12 +550,10 @@ void Video::renderAlt(const imlui::Frame& frame) {
         text::text(m_alt, videoAltStyle, color);
 }
 
-void Video::renderPicture(imlui::Frame& frame, ImVec2 size) {
+void Video::renderPicture(imlui::Frame& frame, ImVec2 size, const Playback::Picture& picture) {
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
-    if (!m_player || size.x <= 0.0f || size.y <= 0.0f) return;
-    const FramePresenter& picture = m_player->picture();
-    if (picture.texture().width() == 0) return;
+    if (!picture.shown || size.x <= 0.0f || size.y <= 0.0f) return;
 
     const Color color{1.0f, 1.0f, 1.0f, ImGui::GetStyle().Alpha}; // as Image's
     ImDrawList* dl = frame.drawList();
@@ -565,14 +561,14 @@ void Video::renderPicture(imlui::Frame& frame, ImVec2 size) {
                m_fillMode, videoQuads);
     const float radius = videoQuads.size() == 1 ? frame.dp(m_rounding) : 0.0f;
     for (const ImageQuad& q : videoQuads)
-        drawTurned(dl, picture.texture().texture(), q, picture.rotation(), color.u32(), radius);
+        drawTurned(dl, picture.texture, q, picture.rotation, color.u32(), radius);
 }
 
 void Video::renderControls(float width) {
     const audio::TransportState shown{.playing = wantsToPlay(),
                                       .position = m_position,
                                       .duration = m_duration,
-                                      .enabled = m_player && m_status != Status::Error};
+                                      .enabled = m_playback && m_status != Status::Error};
     const audio::TransportResult r = audio::transport("##transport", shown, width);
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
