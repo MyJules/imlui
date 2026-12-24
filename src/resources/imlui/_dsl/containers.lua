@@ -9,6 +9,7 @@ local types, lastIndex = dsl.types, dsl.lastIndex
 local scopeOf, inScope, newScope = dsl.scopeOf, dsl.inScope, dsl.newScope
 local isElement, setParent, holder, finishElement = dsl.isElement, dsl.setParent, dsl.holder, dsl.finishElement
 local beginBulk, noteDelegate, modelFnsOf = dsl.beginBulk, dsl.noteDelegate, dsl.modelFnsOf
+local checkRetype = dsl.checkRetype
 local EMPTY, dropped, DROP_ON_ERROR = dsl.EMPTY, dsl.dropped, dsl.DROP_ON_ERROR
 local hasPresence, presenceList, noteReplaced = dsl.hasPresence, dsl.presenceList, dsl.noteReplaced
 
@@ -18,8 +19,10 @@ local hasPresence, presenceList, noteReplaced = dsl.hasPresence, dsl.presenceLis
 
 -- The Lua-side containers take a table of props (their model, delegate, condition, item or classes are named), raising
 -- at the caller's line for anything else: `Repeater "x"` would fail later on a field of a string, far from the cause.
+-- (And for an element of another type.)
 local function checkProps(name, p)
     if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
+    checkRetype(p, name, 3)
 end
 
 -- The Lua-side containers' own props, which their types (InlineContainer, ListView) don't declare: a dev build's check

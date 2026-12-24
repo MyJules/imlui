@@ -211,7 +211,8 @@ Returns a constructor for element type `name`. Calling it with a table **turns t
 (it is not copied): the prelude sets `__type`, gives the table the metatable that all elements of the type share
 (for its methods and [`parent`](#selfparent)), sets its children's `parent`, remembers the id scope it's built in and
 registers `id`. The table's identity matters because it is the element's ImGui ID and
-holds its per-element state.
+holds its per-element state. So a table is one element: given to the constructor of another type, it raises (to the same
+type's, it is the same element).
 
 ```lua
 Button { text = "OK", onClicked = function(self) print("clicked", self.text) end }

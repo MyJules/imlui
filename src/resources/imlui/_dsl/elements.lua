@@ -352,6 +352,15 @@ local PLAIN_META = { __imlui_shared = true, __index = function(t, k) if k == "pa
 
 local function isElement(v) return type(v) == "table" and type(rawget(v, "__type")) == "string" end
 
+-- Raises when `props`, given to the constructor of `name`, is an element of another type already: its instance stays the
+-- first type's. `level`: error()'s, of the constructor's caller. (The same type again is fine.)
+local function checkRetype(props, name, level)
+    if isElement(props) and rawget(props, "__type") ~= name then
+        error(("%s: the table is a %s already; give each element a table of its own"):format(name,
+            rawget(props, "__type")), level + 1)
+    end
+end
+
 -- Gives element `el` the metatable its type shares, unless it has one: a registered type's (types.meta, without
 -- creating the instance, which the first render or method call does), else PLAIN_META.
 local function shareMeta(el)
@@ -617,6 +626,7 @@ function ui.element(name)
                 return props
             end
         end
+        checkRetype(props, name, 2)
         props.__type = name
         if registry then registry.attach(props) end
         return (finishElement(props)) -- not a tail call: the check of its props looks for the caller's frame
@@ -721,5 +731,6 @@ dsl.pruneRecords, dsl.addRecord, dsl.liveFns = pruneRecords, addRecord, liveFns
 dsl.display, dsl.callReporting = display, callReporting
 dsl.parents, dsl.isElement, dsl.holder, dsl.setParent, dsl.finishElement = parents, isElement, holder, setParent,
     finishElement
+dsl.checkRetype = checkRetype
 dsl.beginBulk, dsl.noteDelegate = beginBulk, noteDelegate
 dsl.reportedProps = reportedProps -- (counted by ui.__memory)
