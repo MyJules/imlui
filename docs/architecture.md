@@ -2019,6 +2019,21 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 
 Lifecycle details (tickets, cancellation, shutdown order) are in `imlui.image.image_cache`.
 
+**A picture that changes all the time** (a video's frames, a camera's preview) is a `StreamTexture`
+(`imlui.image.stream_texture`), which has nothing to do with the cache, its budget or its atlas.
+
+- `setFrame(pixels, width, height)` takes the caller's RGBA buffer as the texture's pixels, queues one upload of the
+  whole (however many frames came since the last) and returns the buffer it replaces, so a running stream allocates
+  nothing and imlui copies nothing but into the renderer's upload memory. It asks for no frame.
+- The pixels stay while they are shown, unlike an image's: a lost device gets its texture again from them, and the
+  headless rasterizer reads them.
+- Another size is another texture. One let go (then, or with the stream) follows the images' rule:
+  `WantDestroyNextFrame`, destroyed by the renderer in the next frame, deleted before the one after, two frames it asks
+  for itself. The module looks after it in hooks of the ImGui context (before a frame, and when the context goes), so the
+  Engine doesn't know of streams and a program without one has none of this code. `StreamTexture::retiredCount()` and
+  the cache registry's `image.streams.released` say how many wait.
+- `setMaxTextureSize` is `ImageCache`'s: a frame longer on a side is an error, and the one before stays.
+
 ### Resource manifests
 
 What a resource package holds is described in Lua, like Qt's `.qrc` files. A **manifest**, by convention named
@@ -3213,7 +3228,7 @@ elements, which draw through the skins), then the app (`imlui.app.*`, the Lua AP
 registry render through `RenderHost` (`imlui.types.render_host`), which the `Renderer` implements. What still goes up:
 
 - The diagnostics' `memory_stats`, `memory_watch` and `memory_overlay` read the type system's counts (`imlui.types`),
-  and `imlui.image.image_cache` uses the runtime's threads and frame requests: they sit above the other base modules.
+  and `imlui.image.image_cache` uses the runtime's threads and frame requests (`imlui.image.stream_texture` the latter): they sit above the other base modules.
 
 ### Third-party wrappers (`src/wrap/`)
 
@@ -3637,6 +3652,7 @@ See [Registering C++ types](extending.md).
 | `imlui.image.encode` | `encodePng(width, height, rgba)`: RGBA8 rows to an opaque PNG (alpha dropped), through stb_image_write (module `stb_image_write`, in the core since `screenshot()`); empty on a size mismatch. The testing kit's snapshots use it too |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
+| `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
 
 ### Diagnostics (`src/imlui/diag/`)
 

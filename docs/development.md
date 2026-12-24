@@ -809,6 +809,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   (`Window::vsyncPauses()`): none while the window is hidden and shown four times (each show renders one frame from
   inside the poll), one for a live resize of four steps inside one poll (on Windows, `imlui.test.window_events`'
   `resizeInNextPoll()` resizes from SDL's message hook), all four steps rendered, and none for a single step.
+- `stream_texture_test.cpp` covers `StreamTexture`: frames of a color and of a pattern in the rasterizer's output, the
+  buffers handed back, one upload a frame, a size change, the release (its frames counted, with the stream or its context
+  gone), a lost device and the frames it refuses.
 - `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
   `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
   uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many
@@ -1222,7 +1225,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
