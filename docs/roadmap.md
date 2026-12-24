@@ -91,11 +91,15 @@ and `camera` (a `Camera` element: preview, photos, recording), the camera on top
   is the one combination the docs promise everywhere. A bundled FFmpeg was considered and not taken (megabytes in
   every app that uses video, the LGPL's duties for a statically linked app, H.264's patents the app author's concern,
   no build of it in CMake).
-- **The camera starts on SDL's** (vendored, its camera part is off today: `SDL_CAMERA`), which gives a preview and
-  frames on the four platforms; imlui's own code per platform comes only for what SDL has none of (zoom, flash,
-  focus).
+- **The camera is SDL's on Windows and Linux** (vendored; its camera sources compiled inside the camera feature, so
+  other apps pay nothing) **and imlui's own code on Android and the web** from the start: SDL's keeps Android's
+  session to itself, so zoom, flash and focus could not be added to it, and on the web it has one unnamed camera.
 - **Platforms**: Windows, Android, Linux, the web.
-- **`camera` needs `video`**; an app that names neither pays nothing.
+- **`camera` needs `video`, and `video` needs `audio`**: a video's sound goes through imlui's mixer (the app's
+  volume, mute and output apply, and it stays in step with the picture). An app that names none pays nothing.
+- **Linux**: FFmpeg first, with its table of offsets per major version; GStreamer later as a fallback, if it is
+  asked for.
+- A recording on the web is the type the browser writes (WebM in Firefox), which the app is told.
 
 Found out before the first step (2026-12-24, by reading and by small programs outside the repository; nothing
 measured on a real phone):
