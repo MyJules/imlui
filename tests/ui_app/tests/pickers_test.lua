@@ -175,6 +175,23 @@ test("a date is typed, leniently", function(t)
     expect(pickers.date):eq("2026-07-04")
 end)
 
+-- What the format leaves out (the year, the century) isn't read back from the text the field wrote itself.
+test("a date whose text is edited and put back stays", function(t)
+    open(t)
+    for format, date in pairs({ ["d MMM"] = "2025-12-07", ["MM/dd/yy"] = "1930-05-06" }) do
+        pickerProps.date = { locale = { dateFormat = format } }
+        pickers.date = date
+        t:frames(2)
+        t:click("due")
+        t:press("End")
+        t:type("1")
+        t:press("Backspace", "Enter")
+        expect(pickers.date, format):eq(date)
+    end
+    expect(pickers.changes):eq(0)
+    expect(pickers.rejected):eq("")
+end)
+
 test("a text that isn't an allowed date is rejected and stays", function(t)
     open(t)
     pickerProps.date = { max = "2026-12-31" }

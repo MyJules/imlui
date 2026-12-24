@@ -161,6 +161,8 @@ TextFieldOptions PickerField::fieldOptions() const {
 
 void PickerField::commit() {
     m_dirty = false;
+    // The value's own text again: read back, it would lose what the format doesn't show (the year).
+    if (m_text == m_shownValue) return;
     const std::string text = m_text;
     if (text.find_first_not_of(" \t") == std::string::npos) {
         if (m_clearable) clearValue();
