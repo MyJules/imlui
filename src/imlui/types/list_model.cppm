@@ -625,11 +625,19 @@ void ListModel::changed(Change change, bool repaired) {
     ++m_revision;
     requestFrame();
     if (!m_listened) return;
-    if (m_signalHolds > 0)
-        m_heldSignals.push_back({kind, first, n, destination, nullptr});
-    else
-        emitChange({kind, first, n, destination, nullptr}); // last: a listener may edit or destroy it
+    // Held also when nothing else holds: an edit a listener makes is heard after this one, by every listener. Last: a
+    // listener may edit the model or destroy it.
+    const HeldSignals hold{*this};
+    m_heldSignals.push_back({kind, first, n, destination, nullptr});
 }
+
+namespace {
+
+/// How many times in a row the listeners' own changes are signalled, each round made on hearing the one before: past
+/// it, they would go on for good.
+constexpr std::size_t maxSignalRounds = 1000;
+
+} // namespace
 
 ListModel::HeldSignals::HeldSignals(ListModel& model) : m_model{&model}, m_life{model.handle()} {
     ++model.m_signalHolds;
@@ -644,7 +652,16 @@ ListModel::HeldSignals::~HeldSignals() {
     }
     // The hold stays raised while the held notifications go out: a change a listener makes queues behind the ones
     // still waiting, so every listener hears them in the order they happened.
+    std::size_t rounds = 0, roundEnd = model.m_heldSignals.size();
     for (std::size_t i = 0; i < model.m_heldSignals.size(); ++i) {
+        if (i == roundEnd) { // from here on: what the listeners changed on hearing the ones before
+            if (++rounds == maxSignalRounds) {
+                luaui::reportError("ListModel: its listeners change it again on every change they hear; stopped after " +
+                                   std::to_string(rounds) + " rounds");
+                break;
+            }
+            roundEnd = model.m_heldSignals.size();
+        }
         const Change change = model.m_heldSignals[i]; // a copy: a listener's change may grow the list
         model.emitChange(change);
         if (!m_life.alive()) return; // a listener destroyed the model

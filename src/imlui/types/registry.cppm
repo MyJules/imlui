@@ -756,13 +756,15 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
     // The singleton this one replaces leaves the installed states: unlinked if it lives on (its notify() no longer
     // reaches them, and it can't be left pointing at a state that closes later), and destroyed here if the registry
     // owned it. Their global sees that through its box (Box::registered, Box::life) and raises on access either way.
-    // The same object again keeps its globals, and its owner: re-registering a registry-owned object by reference
-    // mustn't destroy it when the old entry is erased below.
+    // The same object again keeps its globals, its reload hook (Singleton::installed), and its owner: re-registering a
+    // registry-owned object by reference mustn't destroy it when the old entry is erased below.
     std::shared_ptr<bool> registered = std::make_shared<bool>(true);
+    bool installed = false;
     for (const Singleton& s : m_singletons) {
         if (s.name != name || s.own != own) continue;
         if (s.object == &object) {
             registered = s.registered;
+            installed = s.installed;
             if (!owner) owner = s.owner;
             continue;
         }
@@ -773,7 +775,7 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
     auto defaults = std::make_shared<const TypeInfo::Defaults>(ref.captureDefaults(object));
     ScriptObject::Handle life = object.handle();
     m_singletons.push_back({std::move(name), &object, &ref, std::move(owner), std::move(defaults), std::move(life),
-                            false, std::move(pushValue), std::move(registered), own});
+                            installed, std::move(pushValue), std::move(registered), own});
     return ref;
 }
 

@@ -103,7 +103,9 @@ void settle(const Motion& m);
 /// the last frame, with an `exit`), so the container keeps it until gone(); false when it is gone now (its next
 /// appearance plays its enter).
 bool leave(const luaui::Node& node);
-/// Whether an element that leave() kept is gone: its exit ended (or it wasn't rendered since it began).
+/// Whether an element that leave() kept is gone: its exit ended (or it wasn't rendered since it began). The container
+/// asks on every frame it renders, which keeps the element exiting on it, also past its exit's end (a sibling it
+/// leaves with still exits), until comeBack().
 [[nodiscard]] bool gone(const luaui::Node& node);
 /// The element is back in its container's children: an exit under way turns around, and one that ended has the next
 /// frame play its enter.
@@ -138,7 +140,7 @@ struct State {
     bool easing = false; ///< an enter or a turnaround under way: `easedMask` is eased until it settles
     std::uint8_t easedMask = 0;
     int rendered = -1;      ///< the last frame its visual props were read (motion())
-    int hiddenAt = -1;      ///< the last frame exiting() kept it rendering
+    int hiddenAt = -1;      ///< the last frame exiting(), or its container (leave(), gone()), kept it rendering
     int doneAt = -1;        ///< the frame its exit ended: it renders on it, and is gone from the next
     int enteredAt = -1;     ///< the frame it appeared with an enter playing (its own or an ancestor's)
     double exitStart = 0.0; ///< clockTime() when its exit began
@@ -320,8 +322,10 @@ Motion motion(const luaui::Node& node) {
     const int frame = ImGui::GetFrameCount();
     Motion m;
     m.element = id;
-    // Exiting while its container keeps it (away) or exiting() kept it on this frame; else it is shown, as itself.
-    if (st->phase == Phase::Exiting && (st->away || st->hiddenAt == frame)) {
+    // Taken out by a container that didn't keep it on this frame (it stopped rendering mid-exit): shown elsewhere.
+    if (st->phase == Phase::Exiting && st->away && st->hiddenAt != frame) comeBack(node);
+    // Exiting while its container or exiting() kept it on this frame; else it is shown, as itself.
+    if (st->phase == Phase::Exiting && st->hiddenAt == frame) {
         const Values exit = hasExit ? parse(node, luaui::keys::exit) : Values{};
         m.exiting = true;
         m.toExit = exit.mask;
@@ -428,7 +432,10 @@ bool leave(const luaui::Node& node) {
     if (!st) return false;
     const int frame = ImGui::GetFrameCount();
     st->away = true;
-    if (st->phase == Phase::Exiting && !exitOver(*st, frame)) return true; // its `visible` went false already
+    if (st->phase == Phase::Exiting && !exitOver(*st, frame)) { // its `visible` went false already
+        st->hiddenAt = frame;
+        return true;
+    }
     if (st->phase == Phase::Shown && hasExit && st->rendered >= frame - 1 && exitPlays(node)) {
         beginExit(*st, frame);
         return true;
@@ -440,9 +447,8 @@ bool leave(const luaui::Node& node) {
 bool gone(const luaui::Node& node) {
     State* st = findState(node);
     if (!st || st->phase != Phase::Exiting) return true;
-    if (!exitOver(*st, ImGui::GetFrameCount())) return false;
-    st->phase = Phase::Hidden;
-    return true;
+    st->hiddenAt = ImGui::GetFrameCount();
+    return exitOver(*st, st->hiddenAt);
 }
 
 void comeBack(const luaui::Node& node) {

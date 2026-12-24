@@ -481,6 +481,26 @@ TEST(SignalReloadTest, ConnectionsStayWithTheirState) {
     clearFrameRequests();
 }
 
+// A singleton registered again under its name (the same object) while a state has it: the next install still tells it
+// that its script is being replaced.
+TEST(SignalReloadTest, ASingletonRegisteredAgainKeepsItsReloadHook) {
+    luaui::clearErrors();
+    reloadLog = {};
+    TypeRegistry types;
+    Sensor sensor;
+    types.registerSingleton("sensor", sensor);
+    lua::State* first = newUiState(types);
+    types.registerSingleton("sensor", sensor);
+    EXPECT_EQ(reloadLog.reloads, 0);
+    lua::State* second = newUiState(types);
+    EXPECT_EQ(reloadLog.reloads, 1);
+    EXPECT_EQ(reloadLog.stateAtReload, first);
+    lua::close(first);
+    lua::close(second);
+    EXPECT_TRUE(luaui::errors().empty());
+    clearFrameRequests();
+}
+
 // scriptReloading() runs in install() for every singleton an earlier state had, before the new state links it: still
 // linked to the running script's state, which it may notify. Not on the first install, and not again when a failed
 // reload goes back to the old state (activate()).

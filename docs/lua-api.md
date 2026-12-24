@@ -211,7 +211,8 @@ Returns a constructor for element type `name`. Calling it with a table **turns t
 (it is not copied): the prelude sets `__type`, gives the table the metatable that all elements of the type share
 (for its methods and [`parent`](#selfparent)), sets its children's `parent`, remembers the id scope it's built in and
 registers `id`. The table's identity matters because it is the element's ImGui ID and
-holds its per-element state.
+holds its per-element state. So a table is one element: given to the constructor of another type, it raises (to the same
+type's, it is the same element).
 
 ```lua
 Button { text = "OK", onClicked = function(self) print("clicked", self.text) end }
@@ -845,7 +846,8 @@ end)
 ```
 
 A listener may read and edit the model (an edit it makes is signalled in turn, after the notifications of the change
-being signalled: every listener hears them in the order the changes happened). The connections hold the model's Lua
+being signalled: every listener hears them in the order the changes happened; listeners that edit it again on every
+change, without an end, are stopped after 1000 rounds with a script error). The connections hold the model's Lua
 value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected; one made in
 a component instance or delegate, only while that lives (a page rebuilt again and again leaves no model behind). For
 "scroll to the end as rows come", a `ListView`'s `followBottom` needs no signal.

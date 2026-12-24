@@ -436,7 +436,9 @@ Repeater { model = function() return s.items end, key = function(item) return it
   `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
 - **Not rendered, not kept.** The container references an exiting child weakly once a frame goes by without it
   rendering (its container culled, in a hidden tab): its exit is over then, the child is dropped on the container's
-  next call, and it can be collected (a `Timer` in it stops) even if the container never renders again.
+  next call, and it can be collected (a `Timer` in it stops) even if the container never renders again. One that
+  another place shows meanwhile (a page kept in a table, in the tab switched to) is shown there: it turns around when
+  that is on the very next frame, else it enters.
 - **Errors.** An `enter` or `exit` that isn't a table, a name that isn't a visual prop, and a value that isn't a
   finite number are reported once in the error overlay; the other entries work.
 - **Cost.** Without `enter` and `exit`, an element pays nothing more per frame (its sync tells it has neither, see

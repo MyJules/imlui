@@ -155,3 +155,22 @@ TEST_F(LiveTest, DeadOwnerIsLeftAlone) {
     Live<double>::Writer{}.set(3.0); // an empty writer
     EXPECT_EQ(postedCount(), 0u);
 }
+
+// The queue is dropped with an apply in it while the owner lives (the end of an Engine's run(), whose host may run it
+// again): the next set posts again.
+TEST_F(LiveTest, ADroppedApplyDoesntStopTheNextOnes) {
+    run("m = Meter {}");
+    Meter* m = m_h->instance<Meter>("m");
+    ASSERT_NE(m, nullptr);
+    m->set(1.0);
+    EXPECT_EQ(postedCount(), 1u);
+    clearPosted();
+    EXPECT_EQ(m->load(), 0.0);
+    m->set(2.0);
+    m->set(3.0);
+    EXPECT_EQ(runPosted(), 1u);
+    EXPECT_EQ(m->load(), 3.0);
+    m->set(4.0);
+    EXPECT_EQ(runPosted(), 1u);
+    EXPECT_EQ(m->load(), 4.0);
+}

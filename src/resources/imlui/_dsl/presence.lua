@@ -266,15 +266,17 @@ local function leaveTree(c)
     return hasPresence(c) and native.presenceLeave(c) or false
 end
 
--- Whether the exit of element `c` (that leaveTree said exits) ended.
+-- Whether the exit of element `c` (that leaveTree said exits) ended. Asks every child of an inline one, also after one
+-- that still exits: asking is what keeps a child exiting on this frame (native.presenceGone).
 local function goneTree(c)
     if rawget(c, "__inline") then
         local list, n = innerShown(c)
+        local all = true
         for i = 1, n do
             local x = rawget(list, i)
-            if isElement(x) and not goneTree(x) then return false end
+            if isElement(x) and not goneTree(x) then all = false end
         end
-        return true
+        return all
     end
     return native.presenceGone(c)
 end

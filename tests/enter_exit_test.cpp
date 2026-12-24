@@ -438,18 +438,20 @@ TEST_F(EnterExitTest, AnExitWithNothingToMoveGoesAtOnce) {
     EXPECT_FALSE(rendered("q"));
 }
 
-// Back in its container after its exit ended (before the container asked whether it is gone), an element plays its
-// enter again, from its `enter` values: it doesn't turn around from its `exit` values.
+// Back in its container after its exit ended (on the frame the container would have found it gone), an element plays its
+// enter again, from its `enter` values: it doesn't turn around from its `exit` values. (The Column stands in for a
+// container, which asks presenceGone on every frame it keeps an exiting child.)
 TEST_F(EnterExitTest, BackAfterItsExitEndedPlaysItsEnter) {
     run(std::string{R"(
         p = Probe { enter = { opacity = 0.5 }, exit = { opacity = 0 }, )"} +
         std::string{linear} + R"( }
-        root = Column { __children = function() return { p } end })");
+        away = false
+        root = Column { __children = function() if away then native.presenceGone(p) end return { p } end })");
     framesUntilIdle();
-    run("assert(native.presenceLeave(p))");
-    frames(20); // the exit ended (16 frames); nothing asked presenceGone
+    run("assert(native.presenceLeave(p)); away = true");
+    frames(20); // the exit ended (16 frames)
     EXPECT_EQ(probe().look.opacity, 0.0f);
-    run("native.presenceReturn(p)");
+    run("native.presenceReturn(p); away = false");
     frame();
     EXPECT_FLOAT_EQ(probe().look.opacity, 0.5f + 1.0f / 32.0f);
 }
@@ -1075,4 +1077,98 @@ TEST_F(EnterExitTest, AnInlinePageShownByAnotherLoaderPassesOnThatOnesProps) {
     frame();
     ASSERT_TRUE(rendered());
     EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f);
+}
+
+// A page kept in a table whose container stops rendering in the middle of its exit (its tab is left) and that another
+// place shows from the next frame on: it is shown there, turning around from where it was, with its input. (It stayed
+// exiting for good: at its `exit` values, inert, until the first container rendered again.)
+TEST_F(EnterExitTest, APageLeftMidExitIsShownElsewhere) {
+    int n = 0;
+    for (const std::string_view second : {"page", "If { condition = true, page }", "Loader { item = page }"}) {
+        SCOPED_TRACE(second);
+        const std::string id = std::format("p{}", ++n);
+        run(std::format(R"(
+            s = state {{ open = true, tab = 1 }}
+            local page = Probe {{ id = "{}", exit = {{ opacity = 0 }}, {} }}
+            root = Column {{
+                Column {{ visible = function() return s.tab == 1 end,
+                         If {{ condition = function() return s.open end, page }} }},
+                Column {{ visible = function() return s.tab == 2 end, {} }} }})",
+                        id, linear, second));
+        framesUntilIdle();
+        run("s.open = false");
+        frames(4);
+        ASSERT_TRUE(rendered(id));
+        EXPECT_TRUE(probe(id).look.exiting);
+        EXPECT_FLOAT_EQ(probe(id).look.opacity, 0.75f);
+        run("s.tab = 2");
+        for (int i = 1; i <= 4; ++i) {
+            frame();
+            ASSERT_TRUE(rendered(id));
+            EXPECT_FALSE(probe(id).look.exiting);
+            EXPECT_FALSE(probe(id).flagged);
+            EXPECT_GT(probe(id).look.opacity, 0.75f);
+        }
+        framesUntilIdle();
+        EXPECT_EQ(probe(id).look.opacity, 1.0f);
+        // Back in the first tab, where it was taken out: gone, and shown again by its container.
+        run("s.tab = 1");
+        frame();
+        EXPECT_FALSE(rendered(id));
+        run("s.open = true");
+        framesUntilIdle();
+        EXPECT_TRUE(rendered(id));
+        EXPECT_EQ(probe(id).look.opacity, 1.0f);
+    }
+}
+
+// The same, shown elsewhere only some frames after its container stopped rendering: its exit was over by then, so it
+// appears like after any other, with its enter.
+TEST_F(EnterExitTest, APageLeftMidExitAndShownLaterEnters) {
+    run(std::format(R"(
+        s = state {{ open = true, tab = 1 }}
+        local page = Probe {{ id = "p", enter = {{ opacity = 0 }}, exit = {{ opacity = 0 }}, {} }}
+        root = Column {{
+            Column {{ visible = function() return s.tab == 1 end,
+                     If {{ condition = function() return s.open end, page }} }},
+            Column {{ visible = function() return s.tab == 2 end, page }} }})",
+                    linear));
+    framesUntilIdle();
+    run("s.open = false");
+    frames(4);
+    run("s.tab = 3");
+    frames(5);
+    EXPECT_FALSE(rendered());
+    run("s.tab = 2");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FALSE(probe().look.exiting);
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
+    framesUntilIdle();
+    EXPECT_EQ(probe().look.opacity, 1.0f);
+}
+
+// The children of an inline page that leaves exit together: one whose exit ended first stays at its `exit` values, inert,
+// until the last one's did, whatever their order.
+TEST_F(EnterExitTest, AnInlinePagesChildrenStayGoneUntilTheLastExitEnds) {
+    run(R"(
+        s = state { on = true }
+        local function fast(id) return Probe { id = id, exit = { opacity = 0 }, transition = { opacity = 100 } } end
+        local page = If { condition = true, fast("first"),
+                          Probe { id = "slow", exit = { opacity = 0 }, transition = { opacity = 500 } }, fast("last") }
+        root = Column { Loader { item = function() return s.on and page or nil end, exit = { opacity = 0 } } })");
+    framesUntilIdle();
+    run("s.on = false");
+    frames(10); // past the fast ones' 100 ms
+    for (int i = 0; i < 10; ++i) {
+        frame();
+        ASSERT_TRUE(rendered("slow"));
+        for (const std::string_view id : {"first", "last"}) {
+            SCOPED_TRACE(id);
+            EXPECT_TRUE(probe(id).look.exiting);
+            EXPECT_EQ(probe(id).look.opacity, 0.0f);
+        }
+    }
+    framesUntilIdle();
+    EXPECT_EQ(probesNextFrame(), 0);
 }

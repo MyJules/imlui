@@ -393,6 +393,33 @@ TEST_F(ElementScopesTest, TheShortPathLinksEveryKindOfChild) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// A table that is an element of one type can't be made one of another (it kept the first type's instance under the
+// second's name): the constructor raises at its caller's line, naming both, and the element stays what it was. The same
+// type again is the same element.
+TEST_F(ElementScopesTest, ATableStaysAnElementOfItsType) {
+    run(R"(
+        button = Button { text = "x" }
+        cond = If { condition = true }
+        local function raises(make, t, was, name)
+            local ok, err = pcall(function() local el = make(t) return el end)
+            err = tostring(err)
+            assert(not ok, name .. ": no error")
+            assert(err:find("^test:%d+: " .. name .. ": the table is a " .. was .. " already"), err)
+            assert(t.__type == was, t.__type)
+        end
+        raises(Text, button, "Button", "Text")
+        raises(If, button, "Button", "If")
+        raises(ListView, button, "Button", "ListView")
+        raises(Text, cond, "If", "Text")
+        assert(rawget(button, "__inline") == nil)
+        assert(Button(button) == button and If(cond) == cond))");
+    m_h.registerType<test::RenderCounter>("Again");
+    run("again = ui.element('Again') {}");
+    m_h.registerType<test::RenderCounter>("Again"); // the same name, another TypeInfo
+    run("assert(ui.element('Again')(again) == again)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 // types.build's not-plain keys live in C++, the DSL's in Lua (CHILD_KEYS): the DSL checks at load that they are the
 // same keys, and a difference fails the load with both lists named.
 TEST_F(ElementScopesTest, ThePlainPathKeysOfCxxAndTheDslAreTheSame) {
