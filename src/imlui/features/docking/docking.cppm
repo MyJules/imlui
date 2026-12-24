@@ -64,6 +64,10 @@ void claimSpace(const void* owner, ImGuiID space);
 /// submitted on. Called by a docked Window before its Begin; hidden with its DockSpace, it comes back with it.
 void keepSpaceAlive(ImGuiID space);
 
+/// Undocks the closed windows of the dock space `space`, before its nodes go (ImGui undocks the others): each keeps the
+/// ID of the node it was in, which ImGui gives to a new one. Also one whose node is gone already.
+void undockClosed(ImGuiID space);
+
 /// Where a layout puts a Window.
 struct Placement {
     ImGuiID node = 0;             ///< the dock node it docks into (0 when floating)
@@ -259,6 +263,16 @@ void keepSpaceAlive(ImGuiID space) {
     if (std::ranges::none_of(spaces(), [&](const Space& s) { return s.space == space && s.context == context; }))
         return;
     ImGui::DockSpace(space, {}, node->SharedFlags | ImGuiDockNodeFlags_KeepAliveOnly);
+}
+
+void undockClosed(ImGuiID space) {
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (window->DockNode || !window->DockId) continue;
+        const ImGuiDockNode* root = ImGui::DockBuilderGetNode(window->DockId);
+        while (root && root->ParentNode)
+            root = root->ParentNode;
+        if (!root || root->ID == space) window->DockId = 0;
+    }
 }
 
 bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {

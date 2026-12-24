@@ -806,7 +806,7 @@ return ApplicationWindow {
 **Methods:**
 
 - `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
-  undocking every window, then docks the `Window`s that name an area of it again. With `persist`, it also deletes the
+  undocking every window (closed ones too), then docks the `Window`s that name an area of it again. With `persist`, it also deletes the
   saved arrangement, so the reset holds at the next start.
 - `saveLayout() -> table`: the current arrangement, in `layout`'s form (see [below](#saving-the-arrangement)); `nil`
   before the DockSpace first rendered.

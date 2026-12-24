@@ -1225,3 +1225,52 @@ TEST_F(DockingTest, AWindowGoneSinceItShowedLeavesTheSavedLayout) {
     m_h.renderFrames("root", 3);
     run("assert(not ds:saveLayoutText():find('doc'), ds:saveLayoutText())");
 }
+
+// A closed window is undocked by a build as the others are. ImGui kept the node it was docked in, whose number the new
+// tree gives another area: the window was saved there, and docked there when it opened.
+TEST_F(DockingTest, ABuildUndocksClosedWindowsToo) {
+    run(R"(
+        s = state { open = true }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor",
+                        layout = { split = "left", ratio = 0.25, "scene", { split = "down", ratio = 0.5, "console", "view" } } },
+            Window { title = "Scene", dock = "scene" },
+            Window { title = "Console", dock = "console" },
+            Window { title = "View", dock = "view" },
+            Window { id = "tool", title = "Tool", open = bind(s, "open") },
+            Window { id = "logWindow", title = "Log", dock = "scene", open = bind(s, "open") },
+        })");
+    m_h.renderFrames("root", 3);
+    const auto dockThenClose = [&] {
+        moveWindow("Tool", areaNode("ds", "console")->ID);
+        moveWindow("Log", areaNode("ds", "console")->ID);
+        m_h.renderFrames("root", 3);
+        run("s.open = false");
+        m_h.renderFrames("root", 3);
+        run("assert(#ds:saveLayout()[2][1].windows == 3, ds:saveLayoutText())");
+    };
+    dockThenClose();
+    run("ds:resetLayout()");
+    m_h.renderFrames("root", 5);
+    // The one the user docked is in no area, the other in the one it names, where it will dock.
+    run(R"(local text = ds:saveLayoutText()
+           assert(not text:find("Tool") and not text:find("floating"), text)
+           assert(ds:saveLayout()[1].windows[2] == "Log" and #ds:saveLayout()[2][1].windows == 1, text)
+           s.open = true)");
+    m_h.renderFrames("root", 3);
+    EXPECT_FALSE(window("tool")->docked());
+    EXPECT_EQ(imguiWindow("Log")->DockId, areaNode("ds", "scene")->ID);
+
+    dockThenClose();
+    run(R"(assert(ds:loadLayout { split = "left", ratio = 0.3, "scene", { split = "down", "console",
+                                  { area = "view", windows = { "View", "Tool" } }, }, floating = { "Log" } }))");
+    m_h.renderFrames("root", 5);
+    run(R"(local l, text = ds:saveLayout(), ds:saveLayoutText()
+           assert(l[2][2].windows[2] == "Tool" and l.floating[1] == "Log" and #l[2][1].windows == 1, text)
+           s.open = true)");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(imguiWindow("Tool")->DockId, areaNode("ds", "view")->ID);
+    EXPECT_FALSE(window("logWindow")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

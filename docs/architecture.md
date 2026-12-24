@@ -892,7 +892,8 @@ modal drawer, the snackbars) are `NoDocking`.
   The dock space's ImGui ID is hashed from its name alone, not the ID stack. Every frame it renders, a DockSpace
   publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up.
 - **Layout.** On its first render (an element made by a reload too) and after `resetLayout()`, a DockSpace builds its
-  `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows),
+  `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows; `undockClosed`
+  does the closed ones first, which ImGui leaves the node's ID, one it gives out again),
   `DockBuilderSetNodeSize`, one `DockBuilderSplitNode` per split, `DockBuilderFinish`. Each build has a new
   *generation*.
 - **Docking a Window.** `Window` is the core's and doesn't import the feature: it asks a `WindowDock`
@@ -928,7 +929,8 @@ modal drawer, the snackbars) are `NoDocking`.
   `layoutName`, else their `title`: every `Window` names itself to `imlui.features.docking.docking` while it lives (`nameWindow`:
   that name, its ImGui window ID, its `dock`; a `layoutName` another window named itself by on the same frame is refused and reported; one that didn't, closed or dropped from the tree and not collected yet, loses it to the new window), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
   leaf's tab bar, then those the last build placed there that haven't shown since (`Place::shown`: closed so far, their
-  names not known yet). The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
+  names not known yet). A named one closed since before the build is listed where it will dock (`nodeOf`: its place, else
+  its `dock`). The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
   parser of literals (no Lua runs). `loadLayout` builds it like `layout`, and the leaves' windows become *places*:
   the DockSpace publishes them by name each frame like its areas (`place`), and a `Window` docks at its place once
   per generation before its `dock`; the tabs are ordered and the selected one chosen on the frames after the build,

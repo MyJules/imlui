@@ -134,6 +134,9 @@ private:
     [[nodiscard]] bool names(std::string_view name) const;
     /// Whether the Window `place` is about has shown since the build.
     [[nodiscard]] bool shown(const Place& place) const;
+    /// The dock node the Window `w` is in (0: it floats), or docks into when it opens if it has been closed since
+    /// before the build. nullopt: neither, or m_placements tells.
+    [[nodiscard]] std::optional<ImGuiID> nodeOf(const docking::NamedWindow& w, const ImGuiDockNode* central) const;
     /// Emits onLayoutChanged when the arrangement changed since it was last told (not while a mouse button is down,
     /// nor for a build or a resize of the dock space), and saves it with `persist`.
     void trackChanges(ImVec2 size);
@@ -444,6 +447,7 @@ void DockSpace::build(const Frame& frame, ImGuiID space, ImVec2 size) {
     m_placements.clear();
     m_tabs.clear();
     // A new node (the old one and its splits removed, its windows undocked), the layout's size, then the splits.
+    docking::undockClosed(space);
     ImGui::DockBuilderAddNode(space, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(space, size);
     buildNode(layout.root, space);
@@ -528,6 +532,17 @@ bool DockSpace::shown(const Place& place) const {
            });
 }
 
+std::optional<ImGuiID> DockSpace::nodeOf(const docking::NamedWindow& w, const ImGuiDockNode* central) const {
+    if (w.frame >= m_builtFrame) {
+        const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
+        return window ? std::optional{window->DockId} : std::nullopt;
+    }
+    if (!names(w.dock) || std::ranges::contains(m_placements, w.key, &Place::window)) return std::nullopt;
+    const auto area = std::ranges::find(m_areas, w.dock, &std::pair<std::string, ImGuiID>::first);
+    if (area != m_areas.end() && area->second) return area->second;
+    return central ? std::optional{central->ID} : std::nullopt;
+}
+
 bool DockSpace::writeLayout(std::string& out) const {
     if (!m_built || !docking::enabled()) return false;
     const ImGuiID space = docking::spaceId(m_builtName);
@@ -561,6 +576,7 @@ bool DockSpace::layoutSignature(std::vector<std::uint64_t>& out) const {
         out.push_back(w.window);
         text(w.key);
         text(w.dock);
+        out.push_back(w.frame >= m_builtFrame);
         const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
         out.push_back(window != nullptr);
         if (!window) continue;
@@ -612,9 +628,9 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
         std::string_view selected;
         m_scratch.clear();
         for (const docking::NamedWindow& w : docking::namedWindows()) {
-            if (w.context != context) continue;
+            if (w.context != context || nodeOf(w, central) != node->ID) continue;
             const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
-            if (!window || window->DockId != node->ID) continue;
+            if (!window) continue;
             auto rank = static_cast<std::size_t>(window->DockOrder < 0 ? 0x8000 : window->DockOrder) + 0x10000;
             if (node->TabBar)
                 for (int i = 0; i < node->TabBar->Tabs.Size; ++i)
@@ -652,8 +668,7 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
         m_scratch.clear();
         for (const docking::NamedWindow& w : docking::namedWindows()) {
             if (w.context != context || w.dock.empty() || !names(w.dock)) continue;
-            const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
-            if (window && window->DockId == 0) m_scratch.emplace_back(0, w.key);
+            if (nodeOf(w, central) == 0u) m_scratch.emplace_back(0, w.key);
         }
         for (const Place& p : m_placements)
             if (p.node == 0 && !shown(p)) m_scratch.emplace_back(0, p.window);
