@@ -3306,10 +3306,10 @@ AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the t
 
 A video as an element: a file, one of the app's resources or a URL, played by the system's own decoder and drawn like
 an [`Image`](#image). Part of the `video` [feature](features.md#video), which brings `audio`: a program has it when its
-build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows for
-now**; on the other platforms its `status` is `"error"` and `onError` says that video isn't supported there. H.264 with
-AAC in an MP4 is the one combination to count on; what else plays is the system's matter
-([which files](features.md#video)).
+build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows and
+Android for now**; on the other platforms its `status` is `"error"` and `onError` says that video isn't supported there.
+H.264 with AAC in an MP4 is the one combination to count on; what else plays is the system's matter
+([which files](features.md#video), and what a URL needs on Android).
 
 Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
@@ -3322,7 +3322,8 @@ sound goes on and pictures are left out. A video that plays asks for frames at i
 
 **Hidden, it plays on.** Like `AudioPlayer` it plays wherever it is in the tree: on a page that isn't shown its sound
 goes on and no picture is made ready, and shown again it has the picture of its time. To pause it there, bind `playing`
-to what shows the page. It pauses when its container drops it (`playing` turns `false`, `position` stays), and stops
+to what shows the page. An Android app that goes to the background is another matter: its videos hold still there and go
+on when it is back. It pauses when its container drops it (`playing` turns `false`, `position` stays), and stops
 for good when it is collected or the script reloads.
 
 | Prop | Type | Default | Notes |

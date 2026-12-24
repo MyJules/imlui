@@ -337,7 +337,7 @@ imlui_add_feature_tests(imlui_feature_notifications_tests FEATURE notifications 
 imlui_add_feature_tests(imlui_feature_charts_tests FEATURE charts SKINS material fluent REQUIRE_OWN
                         SOURCES features/charts/charts_test.cpp LINKS imlui_test_support)
 imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material fluent
-                        SOURCES features/audio/audio_test.cpp LINKS imlui_test_support)
+                        SOURCES features/audio/audio_test.cpp features/audio/converter_test.cpp LINKS imlui_test_support)
 # The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
 target_compile_definitions(imlui_feature_audio_tests PRIVATE
                            IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
@@ -391,7 +391,8 @@ imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKIN
 # the player and the Video element with a made-up video (fake_video.cppm), offline sound; and the platform's decoder on
 # files of a few KB (features/video/data).
 imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material fluent
-                        SOURCES features/video/convert_test.cpp features/video/playback_test.cpp
+                        SOURCES features/video/convert_test.cpp features/video/codec_picture_test.cpp
+                                features/video/playback_test.cpp
                                 features/video/player_test.cpp features/video/video_test.cpp
                                 features/video/decoder_test.cpp
                         LINKS imlui_test_support)

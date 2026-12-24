@@ -791,7 +791,7 @@ up by name: the keyboard's height, a permission request's result, a tap on a not
 C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
 one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
 (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
-all three).
+all three), and `libmediandk` with `FEATURES video`.
 
 **Resources.** Embedded by default (`IMLUI_DEV_PATHS` is `OFF` when cross-compiling), so `libmain.so` carries them.
 A packed build (`-DIMLUI_PACK_RESOURCES=ON -DIMLUI_EMBED_RESOURCES=OFF`, as the desktop's `clang-pak` preset) keeps
