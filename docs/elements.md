@@ -2572,7 +2572,8 @@ script sets starts a new undo history: `canUndo` becomes `false`.
   and `select(n, n - 1)` puts the caret before byte `n` with nothing selected. A position inside a character takes the
   whole character in (the start goes back to its first byte, the end on to its last); positions are clamped to the
   text (`select(1, #f.text)` is everything). A field being edited shows it at once; one that isn't keeps it for its
-  next editing: Tab or `focus()` then keeps it instead of selecting all (a click puts the caret where it clicks). A
+  next editing: Tab or `focus()` then keeps it instead of selecting all, scrolled into view (a click puts the caret where
+  it clicks). A
   password's positions are those of its real text; a read-only field selects too.
 - `undo()` takes the last edit back, as Ctrl + Z does (an edit is a run of typing up to a blank or a pause, a paste, an
   erase), and `redo()` does it again, as Ctrl + Y: whether the field is being edited or not, so an Undo button that

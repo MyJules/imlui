@@ -669,6 +669,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->scrollX = 0.0f;
             st->caretAnim = -caretBlinkHold;
             st->pressActivated = userClicked;
+            if (keepSelection && !userClicked) st->follow = true; // the view shows it
             // A single line's text is selected when the keyboard brings it in (InputText's; not several lines').
             selectAll = o.selectAllOnActivate ||
                         (!multiline && !keepSelection &&

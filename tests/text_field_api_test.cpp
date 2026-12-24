@@ -150,6 +150,28 @@ TEST_F(TextFieldApiTest, SelectWhileTheFieldIsntEditedIsKeptForItsEditing) {
     run(R"(assert(f.text == "hZlo", f.text))");
 }
 
+// The view shows a selection made before the editing, as one made during it.
+TEST_F(TextFieldApiTest, ASelectionMadeBeforeTheEditingIsScrolledIntoView) {
+    run(R"(
+        long = ("word "):rep(200) .. "end"
+        many = ("line\n"):rep(100) .. "end"
+        root = Column { Probe { id = "lineProbe", TextField { id = "f", text = long } },
+                        Probe { id = "areaProbe", TextArea { id = "area", text = many, height = 120 } } })");
+    frames(2);
+    for (const auto& [id, probe] : {std::pair{"f", "lineProbe"}, std::pair{"area", "areaProbe"}}) {
+        SCOPED_TRACE(id);
+        run(std::format("{0}:select(#{0}.text - 2, #{0}.text)", id));
+        focus(id);
+        const Probe* p = m_h.instance<Probe>(probe);
+        ASSERT_NE(p, nullptr);
+        const ImVec2 caret = ImGui::GetCurrentContext()->PlatformImeData.InputPos;
+        EXPECT_GE(caret.x, p->min().x);
+        EXPECT_LE(caret.x, p->max().x);
+        EXPECT_GE(caret.y, p->min().y);
+        EXPECT_LE(caret.y, p->max().y);
+    }
+}
+
 // The props are settable, as the method: each keeps the other end (moved along when it would cross it).
 TEST_F(TextFieldApiTest, TheSelectionPropsAreSettable) {
     run(R"(
