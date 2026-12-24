@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji textshaping)
+                   keyhints twemoji textshaping video)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -387,6 +387,11 @@ imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS materi
 # glyph fonts and the cache. The scripts' fonts are the system's (skipped where it has none).
 imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKINS material fluent
                         SOURCES features/textshaping/textshaping_test.cpp LINKS imlui_test_support)
+# Video (C++ alone so far, no controls): the color conversion against the standards' formulas, and the frame queue and
+# the presenter on a simulated clock. No codec, no file.
+imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material fluent
+                        SOURCES features/video/convert_test.cpp features/video/playback_test.cpp
+                        LINKS imlui_test_support)
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.
 add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp
@@ -464,10 +469,11 @@ if(NOT EMSCRIPTEN)
     # HarfBuzz's and SheenBidi's code too (C and C++ names).
     set(feature_patterns_textshaping "@textshaping@imlui@" "5imlui11textshaping" "imlui::textshaping::" "hb_shape"
                                      "SBAlgorithmCreate")
+    set(feature_patterns_video "@video@imlui@" "5imlui5video" "imlui::video::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
     foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-                    textshaping)
+                    textshaping video)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -538,7 +544,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
-                   imlui_audio_wav_only_tests imlui_core_only_tests)
+                   imlui_feature_video_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
@@ -745,7 +751,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji textshaping)
+                       docking keyhints twemoji textshaping video)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)

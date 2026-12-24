@@ -2864,12 +2864,13 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
-(`KeyHints` and its looks), `twemoji` (an emoji font) and `textshaping` (shaped text: HarfBuzz and SheenBidi); the
-[roadmap](roadmap.md) lists the next.
+(`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi) and `video`
+(moving pictures from C++, no element yet; the first that depends on another, `audio`); the [roadmap](roadmap.md) lists
+the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
-adds by folder after the skins. Like a skin it builds two targets, both excluded from `all`:
+adds by folder after the skins (in the folders' order: a feature comes after those it depends on). Like a skin it builds two targets, both excluded from `all`:
 
 | Target | Holds |
 |---|---|
@@ -3826,6 +3827,40 @@ drawn, hit (`caretX`, `offsetAtX`) and selected (`selectionSpans`) as the shaper
 line are placed left to right in their order: there is no reordering across parts. Left for later
 ([roadmap](roadmap.md#text-shaping)): bidi across a rich text's parts, the layout mirrored for right-to-left, a wrapped
 paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), and a terminal's cells.
+
+### Video feature (`src/imlui/features/video/`, target `imlui::feature_video`)
+
+Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
+features](#optional-features)), with `audio`, whose mixer a video's sound will go through. C++ alone so far, no
+element, Lua name or file: what the coming `Video` and `Camera` share ([roadmap](roadmap.md#video-and-camera)).
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `Yuy2`, `Bgra`, `Rgba`; up to three `planes` with strides, `color`: `ColorMatrix` and range, `rotation`, `keepAlive`, which holds the memory). `RgbaFrame`: one converted, with its pixels. `rgbaBytes` |
+| `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601 or BT.709, limited or full range, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
+| `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
+| `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
+| `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature` |
+
+**The way of a frame.** The producer's thread waits for room (`waitForRoom`), converts into a buffer the queue got back
+and queues it (`pushConverted`). In each frame that renders the picture, `FramePresenter::present(now)` takes the
+newest frame whose time has come (`take`), hands its pixels to the `StreamTexture`, gives the buffer that came back to
+the queue, and asks for the app's frame at the next one's time (`requestFrameAfter`). So a video of 30 frames a second
+has the app render 30 times a second, and nothing is allocated or converted on the main thread. A frame pushed
+unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a small preview.
+
+- **The clock is the caller's**: `now` is the source's position in seconds (a video's sound decides it). The queue only
+  compares.
+- **Late frames are dropped, not caught up with**: `take` passes over all but the newest due one (`dropped()`).
+- **Bounded**: 4 frames by default (8 MB each at 1920 x 1080), and one buffer more to go round. A full queue refuses
+  (`Full`), so a decoder waits; with `dropOldest`, for a camera, the oldest makes room.
+- **A seek** is `newGeneration()`: the frames that wait go, and what the producer still pushes for the generation before
+  is `Stale`. The shown picture stays until the new place's first frame.
+- **Waking**: a frame that finds the queue empty posts one `requestFrame()` to the main thread. An element that isn't
+  rendered (culled, hidden) takes nothing, so the queue stays full, wakes nobody, and its decoder waits; rendered again,
+  it shows the frame of its time. Paused (`present(now, false)`) asks for no frame either.
+- **Ending**: `close()` lets a waiting producer return, before its thread is joined. The queue is shared (`shared_ptr`),
+  so either side may go first. The cache registry's `video.frames` counts what waits.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

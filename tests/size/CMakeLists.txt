@@ -17,7 +17,7 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR IMLUI_DEV_PATHS OR NOT IMLUI_EMBED
 endif()
 
 set(features notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-             textshaping)
+             textshaping video)
 set(probes core ${features} all)
 set(programs "")
 set(probe_targets "")
