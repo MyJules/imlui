@@ -9,6 +9,8 @@ export namespace imlui::test {
 class TempDir {
 public:
     TempDir();
+    /// Named after `stamp`, a time: two test processes may start on the same one.
+    explicit TempDir(std::chrono::steady_clock::rep stamp);
     ~TempDir();
     TempDir(const TempDir&) = delete;
     TempDir& operator=(const TempDir&) = delete;
@@ -38,15 +40,13 @@ namespace imlui::test {
 
 namespace fs = std::filesystem;
 
-namespace {
-std::atomic<int> counter{0};
-} // namespace
+TempDir::TempDir() : TempDir(std::chrono::steady_clock::now().time_since_epoch().count()) {}
 
-TempDir::TempDir() {
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    m_path = fs::temp_directory_path() /
-             ("imlui_test_" + std::to_string(stamp) + "_" + std::to_string(counter.fetch_add(1)));
-    fs::create_directories(m_path);
+TempDir::TempDir(std::chrono::steady_clock::rep stamp) {
+    int n = 0;
+    do // create_directory() says whether this call made it: a name another process took is left to it
+        m_path = fs::temp_directory_path() / std::format("imlui_test_{}_{}", stamp, n++);
+    while (!fs::create_directory(m_path));
 }
 
 TempDir::~TempDir() {

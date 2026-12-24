@@ -914,10 +914,10 @@ modal drawer, the snackbars) are `NoDocking`.
   window, so a `Window` whose DockSpace hasn't rendered yet in the frame (an area found from the last frame only)
   isn't docked; on the next frame, if the DockSpace did render after it, that is reported (the DockSpace must come
   first in the tree), and if it didn't render at all (hidden, culled at the edge of the view) the window just floated.
-  A docked window docking elsewhere is taken out of its area first (`imgui::undockWindow`): ImGui's own move, inside
+  A docked window docking elsewhere is taken out of its area first (`docking::leaveArea`): ImGui's own move, inside
   `Begin`, merges an area it leaves empty into its sibling and deletes it, and the root keeps the deleted node as its
   central node until the next `NewFrame`, which docking the window then reads (a use after free; the merge may delete
-  the target area too, which is then looked up again). Before each `Window`'s `Begin`, `imgui::repairDockRoots()`
+  the target area too, the one beside: its names then stand for the parent, where the window docks). Before each `Window`'s `Begin`, `imgui::repairDockRoots()`
   points every dock root back at live nodes, for a window that left an area earlier in the frame.
 - **Small dock spaces.** ImGui gives the areas of a dock space (or of a share of one) smaller than its separators no
   size, and asserts on it when a window shows in one or the splitter beside them is dragged. `repairDockRoots()` gives
@@ -3535,7 +3535,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 
 | Module | Purpose |
 |---|---|
-| `imlui.ui.window_docking` | What a `Window` asks of the docking feature (namespace `imlui::window_docking`): `WindowInfo`, `WindowDock` (`beforeBegin`: names the window for saved layouts and returns the node to dock into; `nodeNow`; `installChrome`; `pane`), `setFactory` (the feature's, set when it registers its types) and `make` (null without the feature) |
+| `imlui.ui.window_docking` | What a `Window` asks of the docking feature (namespace `imlui::window_docking`): `WindowInfo`, `WindowDock` (`beforeBegin`: names the window for saved layouts and returns the node to dock into; `leaveArea`; `installChrome`; `pane`), `setFactory` (the feature's, set when it registers its types) and `make` (null without the feature) |
 | `imlui.ui.text_span` | `LuaConvert<text::TextSpan>`: a part of a `Text`'s `spans` (a string or a table), compared in place |
 | `imlui.ui.choice_option` | `ChoiceOption`, `ChoiceValue` and their `LuaConvert`s: the `options` and `value` of `ComboBox`, `SegmentedButton` and `RadioGroup` (an option a string or a table; a value a string, integer, float or boolean that keeps its Lua type and compares as Lua does), compared in place; `indexOfValue` (the first option with a value, what the skins draw as selected), `ChoiceIcons` (the options' icons through the theme's aliases, made again on a theme change) |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `outOfReach` (the same without the focus search's exemption: `ListView`'s range), `watch`/`held`/`noteNonVisual`/`forgoNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements but a `Shortcut`), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |

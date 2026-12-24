@@ -55,10 +55,8 @@ audit"). Left:
     editor's layout no longer does.
   - Calendar: the neutral look's time list (a terminal's too) opens at the current time, its Clear row out of view.
   - Docking: a name saved for a window that no longer exists stays in the saved layout until `resetLayout()` (it can't
-    be told from a closed window's); a `Window` whose `dock` changes to the area beside the one it empties lands in
-    the central area; the hidden empty nodes of windows closed for good stay in ImGui's tree until the next build.
-  - `FolderListingTest.OddNames` failed once in a parallel run (an extra folder in its listing, which looks like a
-    temp folder shared with another test) and passes alone.
+    be told from a closed window's); the hidden empty nodes of windows closed for good stay in ImGui's
+    tree until the next build.
 
 ## Smaller binaries and optional features
 

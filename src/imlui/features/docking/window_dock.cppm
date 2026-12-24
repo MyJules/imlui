@@ -48,14 +48,7 @@ public:
         return dockIfDue(w);
     }
 
-    ImGuiID nodeNow(const window_docking::WindowInfo& w) const override {
-        if (m_dockFromLayout) {
-            const std::optional<Placement> placed = placement(w.layoutKey);
-            return placed ? placed->node : 0;
-        }
-        const std::optional<Area> area = find(w.dock);
-        return area ? area->node : 0;
-    }
+    ImGuiID leaveArea(ImGuiID window, ImGuiID node) const override { return docking::leaveArea(window, node); }
 
     void installChrome() const override { dock_chrome::install(); }
 
@@ -107,7 +100,6 @@ private:
             // floating).
             if (area && area->generation == placed->generation) m_dockedGeneration = area->generation;
             if (placed->floating) return 0;
-            m_dockFromLayout = true;
             return placed->node;
         }
         if (w.dock.empty()) return 0;
@@ -129,7 +121,6 @@ private:
             return 0;
         }
         m_dockedGeneration = area->generation;
-        m_dockFromLayout = false;
         return area->node;
     }
 
@@ -137,7 +128,6 @@ private:
     std::string m_dockedTo;               ///< the `dock` it docked to last
     std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
     std::uint64_t m_placedGeneration = 0; ///< the layout build that placed it last (docking::placement)
-    bool m_dockFromLayout = false;        ///< dockIfDue() docked it where a layout placed it (else at `dock`)
     int m_firstFrame = -1;                ///< the ImGui frame it first tried to dock on
     bool m_warnedDock = false;            ///< an area not found was logged
     /// A frame its area (or the layout placing it) was published on the frame before only: told on the next frame

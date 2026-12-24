@@ -1484,6 +1484,59 @@ TEST_F(DockingTest, AnAreasNameStaysWithItsWindowsWhenTheOneBesideItGoes) {
     }
 }
 
+// A window whose `dock` changes to the area beside the one it empties, which ImGui merges with it into their parent
+// before the window docks: it goes where that area is now, not into the central one. So does a window docking there
+// after it on the same frame.
+TEST_F(DockingTest, AWindowDocksIntoTheAreaBesideTheOneItEmpties) {
+    run(R"(
+        s = state { dock = "a", other = "c" }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor",
+                        layout = { split = "left", { split = "up", "a", "b" }, { split = "down", "c", "main" } } },
+            Window { title = "Mover", dock = function() return s.dock end },
+            Window { title = "Follower", dock = function() return s.other end },
+            Window { title = "Beside", dock = "b" },
+            Window { title = "Main", dock = "main" },
+        })");
+    m_h.renderFrames("root", 3);
+    run("s.dock = 'b' s.other = 'b'");
+    m_h.renderFrames("root", 3);
+    const ImGuiDockNode* b = imguiWindow("Beside")->DockNode;
+    ASSERT_NE(b, nullptr);
+    EXPECT_NE(b, imguiWindow("Main")->DockNode);
+    EXPECT_EQ(imguiWindow("Mover")->DockNode, b);
+    EXPECT_EQ(imguiWindow("Follower")->DockNode, b);
+    EXPECT_EQ(areaNode("ds", "b"), b);
+    EXPECT_EQ(areaNode("ds", "a"), nullptr);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// The same with no window in that area: it keeps its name, and the one the window left has none.
+TEST_F(DockingTest, AWindowDocksIntoTheEmptyAreaBesideTheOneItEmpties) {
+    run(R"(
+        s = state { dock = "a", late = false }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", { split = "up", "a", "b" }, "main" } },
+            Window { title = "Mover", dock = function() return s.dock end },
+            Window { title = "Main", dock = "main" },
+            Window { title = "Late", dock = "b", open = bind(s, "late") },
+        })");
+    m_h.renderFrames("root", 3);
+    run("s.dock = 'b'");
+    m_h.renderFrames("root", 3);
+    const ImGuiDockNode* b = imguiWindow("Mover")->DockNode;
+    ASSERT_NE(b, nullptr);
+    EXPECT_NE(b, imguiWindow("Main")->DockNode);
+    EXPECT_EQ(areaNode("ds", "b"), b);
+    EXPECT_EQ(areaNode("ds", "a"), nullptr);
+    run("s.late = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(imguiWindow("Late")->DockNode, b);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(DockingTest, ASplitAreasNameStaysWithTheWindowsThatWereThere) {
     run(R"(
         s = state { late = false }
