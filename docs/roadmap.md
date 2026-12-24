@@ -37,8 +37,6 @@ each small:
   panel indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the
   stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot
   per row (an `icon` prop), not menu-wide as v9's hasIcons does.
-- **Navigation**: a rail's label wraps at spaces only, so one long word wider than the rail's 68dp of room is cut
-  with an ellipsis.
 - **Motion**: the toast's stack room (CollapseDelayed's size phase).
 - **Text**: a text of more than 2000 bytes without wrapping keeps ImGui's line spacing.
 - Screenshots against Fluent UI React's storybook, side by side.
@@ -167,8 +165,7 @@ Follow-ups not scheduled yet:
 
 - **Keys, left after the [`Shortcut`](elements.md#shortcut) element and [`KeyHints`](elements.md#keyhints):** two OS
   windows are untested (the headless harness opens one: each viewport's content is a layer of its own, and the
-  focused one's counts). A selectable `Text`'s own menu shows "Ctrl+C" and "Ctrl+A" as written, not through
-  `keyLabel` as a `MenuItem`'s keys are (`src/imlui/ui/elements/text.cppm`).
+  focused one's counts).
 - [The terminal](terminal.md#what-doesnt-show): images. An `Image` shows its `alt` text there; whether to draw it in
   half blocks is undecided.
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the

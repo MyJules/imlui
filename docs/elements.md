@@ -1714,7 +1714,8 @@ A navigation destination. It takes the look of the navigation container it's ren
   `labelMedium` label below;
 - **in a `NavigationRail`** (and a `NavigationSuite`'s rail layout): a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
   A label too long for the rail's width wraps to a **second line**, centred, at the spaces (a word longer than the
-  line is cut), and the destination grows by that line; past two lines the rest is cut with an ellipsis. Both designs
+  line is cut under Material; Fluent draws the label smaller to fit it, down to 10dp, and breaks a word too wide even
+  then across the two lines), and the destination grows by that line; past two lines the rest is cut with an ellipsis. Both designs
   do this: Material 3's rail allows two-line labels, and Fluent 2's vertical nav items stack a short caption under the
   icon the same way (Fluent breaks the lines by its bold selected label, so a label doesn't reflow when chosen). A bar
   destination keeps one line, cut with an ellipsis.
@@ -2116,7 +2117,8 @@ With `selectable = true`, plain or rich:
 - A drag selects, a double click selects a word and a triple click the paragraph (up to the line breaks in the text); held,
   a drag goes on by words or paragraphs. Shift + click moves the selection's end, and so do Shift + the arrow keys, Home
   and End (with Ctrl: by words, to the text's ends). A drag out of a `ScrollView` scrolls it.
-- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both. The menu's labels are English: give a `menu` of
+- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both, its keys labelled as a `MenuItem`'s `keys`
+  are (`keyLabel()`, where the app runs). The menu's labels are English: give a `menu` of
   your own for others. What is copied is the plain text: a wrapped line has no line break.
 - A click elsewhere takes the selection away, after the click's handler ran: a Copy button can call `text:copy()`.
 - A click on selectable text in a clickable `Card` clicks the card, a click on a link chooses the link; a drag from there

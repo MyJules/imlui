@@ -7,9 +7,15 @@ import std;
 
 import imgui;
 import lua;
+import imlui.controls;
+import imlui.input.key_label;
 import imlui.lua.errors;
 import imlui.runtime.touch_scroll;
+import imlui.skin;
+import imlui.skin.material;
 import imlui.test.headless_frame;
+import imlui.test.scoped_skins;
+import imlui.text.rich_text;
 import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -133,6 +139,19 @@ protected:
 };
 
 constexpr std::string_view fox = "The quick brown fox jumps";
+
+/// The keys each menu item was drawn with by the KeysSkin, by its id ("##copy").
+std::map<std::string, std::string> drawnKeys;
+
+/// Material, recording the keys of the menu items it draws.
+class KeysSkin final : public MaterialSkin {
+public:
+    [[nodiscard]] std::string_view name() const override { return "keys"; }
+    bool menuItem(const char* id, const MenuItemOptions& o) const override {
+        drawnKeys[id] = std::string{o.keys};
+        return MaterialSkin::menuItem(id, o);
+    }
+};
 
 } // namespace
 
@@ -519,6 +538,35 @@ TEST_F(RichTextTest, TheContextMenuCopiesAndSelects) {
         EXPECT_EQ(clipboard(), fox);
         EXPECT_EQ(selected(), fox); // the menu's clicks keep the selection
     });
+}
+
+// The default menu's keys are the chords the text handles, labelled as keyLabel() labels them where the app runs (a
+// MenuItem's are): a window's keycaps, a terminal's.
+TEST_F(RichTextTest, TheContextMenusKeysAreLabelledWhereTheAppRuns) {
+    const test::ScopedSkins skins;
+    registerSkin("keys", [] { return std::make_unique<KeysSkin>(); });
+    run("theme { design = 'keys' }");
+    applyPendingTheme();
+    for (const bool characters : {false, true}) {
+        SCOPED_TRACE(characters ? "in a terminal" : "in a window");
+        drawnKeys.clear();
+        m_h->renderer().setCharacters(characters);
+        show(std::format("root = Column {{ Text {{ id = 't{}', '{}', selectable = true }} }}", characters, fox));
+        const ImVec2 t = topLeft(std::format("t{}", characters));
+        mouse({t.x + dp(10), t.y + dp(8)});
+        ImGui::GetIO().AddMouseButtonEvent(1, true);
+        frames();
+        ImGui::GetIO().AddMouseButtonEvent(1, false);
+        frames(5);
+        const KeyLabelOptions options = currentKeyLabelOptions(characters);
+        EXPECT_EQ(drawnKeys["##copy"], keyLabel({.chord = text::RichText::copyChord}, options));
+        EXPECT_EQ(drawnKeys["##all"], keyLabel({.chord = text::RichText::selectAllChord}, options));
+        EXPECT_EQ(drawnKeys["##all"], "Ctrl+A"); // the same in both: Ctrl with a letter is a keycap in a terminal too
+        key("Escape");
+    }
+    m_h->renderer().setCharacters(false);
+    setTheme(Theme{});
+    applyPendingTheme();
 }
 
 TEST_F(RichTextTest, AMenuOfTheAppsOwnReplacesIt) {
