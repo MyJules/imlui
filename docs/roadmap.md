@@ -54,9 +54,12 @@ audit"). Left:
   - Text editor: `text::textLines` can still start a wrapped line at a combining mark after a blank, which the
     editor's layout no longer does.
   - Calendar: the neutral look's time list (a terminal's too) opens at the current time, its Clear row out of view.
-  - Docking: a name saved for a window that no longer exists stays in the saved layout until `resetLayout()` (it can't
-    be told from a closed window's); the hidden empty nodes of windows closed for good stay in ImGui's
-    tree until the next build.
+  - Docking: the hidden empty nodes of windows closed for good stay in ImGui's tree until the next build; a window
+    that empties its area by becoming undockable may send one docking beside it to the central area in that frame
+    (untested).
+  - *Decided* (2026-12-24), not done yet: `focus()` on a `TextField` or `TextArea` that is being edited does nothing
+    (it selects the whole text now, so the next key replaces it); a `DockSpace`'s `onLayoutChanged` and `persist`
+    answer to the user's changes only (a docked `Window` the script adds or removes fires and saves now).
 
 ## Smaller binaries and optional features
 
@@ -241,6 +244,8 @@ Follow-ups not scheduled yet:
 
 ## Kept as designed
 
+- A saved dock layout keeps the name of a window that no longer exists until `resetLayout()`: it can't be told from a
+  closed window's, which keeps its place. An app that docks windows under ever-new names collects them there.
 - `onFrame` callbacks run only on rendered frames (rendering is on demand); use `ui.requestFrame()`, a timer or
   `Canvas { animated = true }` for self-changing state.
 - `ui.scheme()` returns a fresh copy of the 42 roles each call, so a script that changes its copy changes nothing
