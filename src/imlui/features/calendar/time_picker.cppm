@@ -142,7 +142,8 @@ PickerField::Popup TimePicker::renderPopup(Frame&, ImVec2 a, ImVec2 b) {
         clearValue();
     else if (res.picked)
         take(res.picked);
-    return {.open = res.open && !res.cleared && !res.picked, .parts = std::move(res.parts)};
+    const bool chosen = res.cleared || res.picked;
+    return {.open = res.open && !chosen, .chosen = chosen, .parts = std::move(res.parts)};
 }
 
 const TimeValue& TimePicker::time() const { return m_time; }

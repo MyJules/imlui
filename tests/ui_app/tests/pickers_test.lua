@@ -30,6 +30,7 @@ end
 --- What a field shows is its own: read through the value, and typed over with the keyboard.
 local function retype(t, id, text)
     t:click(id)
+    t:frames(3) -- Fluent's label, clicked, hands the focus on
     t:press("Ctrl+A")
     if text == "" then t:press("Delete") else t:type(text) end
 end
@@ -474,6 +475,47 @@ test("a time is typed", function(t)
     t:press("Enter")
     expect(pickers.rejected):eq("25:00")
 end)
+
+-- The rejected text goes when the popup's choice is the value the field has already, which changes nothing.
+for _, design in ipairs({ "material", "fluent" }) do
+    test(design .. ": the value chosen again replaces a rejected text", function(t)
+        open(t, design)
+        local function text(id)
+            t:click(id)
+            t:frames(3) -- Fluent's label, clicked, hands the focus on
+            t:press("Ctrl+A", "Ctrl+C", "Escape")
+            return clipboardText()
+        end
+        local function choose(id, name)
+            t:click(part(id, "open"))
+            t:frames(4)
+            t:click(part(id, name))
+            if design == "material" and name ~= "clear" then t:click(part(id, "ok")) end
+            t:frames(4)
+        end
+        retype(t, "due", "nonsense")
+        t:press("Enter")
+        expect(pickers.rejected):eq("nonsense")
+        choose("due", "2026-12-18")
+        expect(text("due")):eq("12/18/2026")
+
+        pickers.time = "14:30"
+        pickerProps.time = { clearable = true, min = "14:00", max = "15:00" } -- a short list: Clear is in view
+        t:frames(2)
+        retype(t, "at", "25:00")
+        t:press("Enter")
+        choose("at", design == "material" and "pm" or "14:30")
+        expect(text("at")):eq("2:30 PM")
+
+        pickers.time = "" -- Clear in an empty field
+        t:frames(2)
+        retype(t, "at", "25:00")
+        t:press("Enter")
+        choose("at", "clear")
+        expect(text("at")):eq("")
+        expect(pickers.changes):eq(0)
+    end)
+end
 
 test("two pickers make a range", function(t)
     open(t)
