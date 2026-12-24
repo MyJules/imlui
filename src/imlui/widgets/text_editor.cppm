@@ -447,7 +447,10 @@ void editorUnderlineComposition(ImDrawList* dl, const text::EditBuffer& b, const
     // The converted part, as the input method counts it in its text (the buffer's is the same but for an invalid byte).
     const std::uint32_t from = std::min(range.begin + c.targetBegin, range.end);
     const std::uint32_t to = std::min(range.begin + c.targetEnd, range.end);
-    if (from < to) underline(b.snap(from), b.snap(to), std::max(1.0f, std::round(dp(compositionTargetLineDp))));
+    const auto snapped = [&](std::uint32_t at) {
+        return static_cast<std::uint32_t>(text::clusterStart(b.displayText(), at));
+    };
+    if (from < to) underline(snapped(from), snapped(to), std::max(1.0f, std::round(dp(compositionTargetLineDp))));
 }
 
 /// Where the input method's candidates show while it composes: the start of the part it converts, or of the

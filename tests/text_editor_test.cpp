@@ -522,6 +522,23 @@ TEST_F(TextEditorCompositionTest, ItShowsInlineUnderlinedButIsntTheValue) {
     EXPECT_NEAR(m_ime.InputPos.x, xAt(m_value.size()) - 1.0f, 1.0f) << "the caret again";
 }
 
+TEST_F(TextEditorCompositionTest, TheConvertedPartHasItsThickLineAtTheTextsEnd) {
+    for (const char* text : {"", "hello world"}) {
+        SCOPED_TRACE(text);
+        m_value = text;
+        activate();
+        press({ImGuiKey_End});
+        compose("kana");
+        const int thin = m_drawVertices;
+        compose("kana", 0, 4); // all of it being converted
+        EXPECT_EQ(m_drawVertices - thin, rectVertices);
+        press({ImGuiKey_Escape});
+        press({ImGuiKey_Escape});
+        ASSERT_FALSE(active());
+        (void)text_edit::takeCompositionCancel();
+    }
+}
+
 TEST_F(TextEditorCompositionTest, ACommitIsOneUndoStep) {
     activate();
     type("x");
