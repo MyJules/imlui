@@ -1121,8 +1121,13 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     // Escape puts back the text the editing began with; the value follows the editor's text (ImGui's live edit).
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer();
-        if (revert && !readOnly) b.setText(st->revertTo);
-        if (!readOnly && !st->holds(value)) {
+        if (revert && !readOnly) {
+            st->load(st->revertTo);
+            if (value != st->revertTo) { // as it was given, not as the buffer made it valid
+                value = st->revertTo;
+                res.changed = true;
+            }
+        } else if (!readOnly && !st->holds(value)) {
             value = b.text();
             res.changed = true;
         }

@@ -51,8 +51,7 @@ audit"). Left:
   commands), so the collector doesn't see them.
 - Docking, `font_check`, `imlui.types`, the calendar feature and the text editor were read later (2026-12-24); the
   fixes are in the [changelog](changelog.md). Left of that reading, seen and not changed:
-  - Text editor: Escape after an edit of a text that was made valid (Windows line ends) puts back the valid text, not
-    the one given; `text::textLines` can still start a wrapped line at a combining mark after a blank, which the
+  - Text editor: `text::textLines` can still start a wrapped line at a combining mark after a blank, which the
     editor's layout no longer does.
   - Calendar: a Material `TimePicker` without seconds whose time is inside its `min`'s partial first minute opens its
     popup with the time marked as not allowed; Fluent's time list opens at the current time, its Clear row out of view.
