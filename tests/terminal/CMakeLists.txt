@@ -118,7 +118,13 @@ if(WIN32) # a Screen for real: a program of its own, which the tests run in a ps
                 IMLUI_TERMINAL_UI_TESTS="$<TARGET_FILE:imlui_terminal_ui_tests>"
                 IMLUI_TERMINAL_WATCH_TESTS="$<TARGET_FILE:imlui_terminal_watch_tests>")
 endif()
-gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+# The test that times a hundred key repeats runs with no other test beside it: in a full parallel run of a debug build
+# it took as long as the pile-up it looks for would (6.6 s).
+gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+                     TEST_FILTER "-ScreenInAConsole.AHeldKeysRepeatsDontPileUp")
+gtest_discover_tests(imlui_terminal_io_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+                     TEST_FILTER "ScreenInAConsole.AHeldKeysRepeatsDontPileUp" TEST_LIST imlui_terminal_io_timed_tests
+                     PROPERTIES RUN_SERIAL ON)
 
 # The other way around too: a program for the terminal alone has none of SDL, of the GPU renderers, or of ImGui's
 # backends for them, also with the file dialogs, whose system's dialogs are SDL's; the one with both backends, the check's
