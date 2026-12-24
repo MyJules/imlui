@@ -80,6 +80,50 @@ and the web ([Size budget](development.md#size-budget)). Left:
 - **A size budget entry for CI's Linux runner** (SDL with X11, Wayland and KMSDRM): the Linux job runs the check with
   `-NoSize` until one is added from a run's log ([Continuous integration](development.md#continuous-integration)).
 
+## Video and camera
+
+Planned (2026-12-24), nothing built yet: two optional features, `video` (a `Video` element that plays files and URLs)
+and `camera` (a `Camera` element: preview, photos, recording), the camera on top of the video feature. *Decided*:
+
+- **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
+  web; on Linux FFmpeg or GStreamer when the system has one, loaded at run time, else the feature reports that video
+  isn't supported. One Lua API over a backend per system, as notifications and permissions have. H.264 with AAC in MP4
+  is the one combination the docs promise everywhere. A bundled FFmpeg was considered and not taken (megabytes in
+  every app that uses video, the LGPL's duties for a statically linked app, H.264's patents the app author's concern,
+  no build of it in CMake).
+- **The camera starts on SDL's** (vendored, its camera part is off today: `SDL_CAMERA`), which gives a preview and
+  frames on the four platforms; imlui's own code per platform comes only for what SDL has none of (zoom, flash,
+  focus).
+- **Platforms**: Windows, Android, Linux, the web.
+- **`camera` needs `video`**; an app that names neither pays nothing.
+
+Before the first step, found out without changing code: how each renderer takes a frame per tick cheaply, and
+whether Windows and Android can hand over decoded frames without a copy; how well SDL's camera works on each platform
+in the vendored version, and what the Android emulator's camera can exercise; what loading FFmpeg or GStreamer at run
+time takes across distributions; the rough size of each feature.
+
+The steps, each landing alone with tests that need no hardware (a generated clip, a fake camera):
+
+1. **Moving pictures on screen**: a texture that takes a new frame each tick without going through Lua, on every
+   renderer. The camera's preview uses it too.
+2. **`Video` on Windows**: play, pause, seek, position and duration, volume, loop, the end and an error as events;
+   its sound through the [audio](features.md#audio) feature, in step with the picture.
+3. **`Video` on Android.**
+4. **`Video` on the web**: the browser's own video drawn into the canvas.
+5. **`Video` on Linux.**
+6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
+   [`camera` permission](lua-api.md#permissions).
+7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone.
+8. **Microphone capture** in the audio feature ([below](#smaller-binaries-and-optional-features)), which a recording
+   with sound needs.
+9. **Recording**: video with sound to MP4 through the system's encoders.
+10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
+    web.
+11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
+
+Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a
+virtual webcam prove the code path, not the picture, a device's orientation or its hardware encoder.
+
 ## Text shaping
 
 The optional feature [`textshaping`](features.md#textshaping) shapes and
