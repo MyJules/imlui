@@ -1,6 +1,7 @@
 // What one test leaves must not reach the next: the ImGui context's key (imlui.runtime.context_key), which tells a new
 // context from a destroyed one allocated at the same address, and what the headless harness resets between tests (the
-// theme, the touch and pointer input) and the scroll links a top-level bar opens.
+// theme, the touch and pointer input) and the scroll links a top-level bar opens. Nor what one does the test beside it:
+// each has a temporary folder of its own.
 #include <gtest/gtest.h>
 
 import std;
@@ -12,6 +13,7 @@ import imlui.runtime.touch_scroll;
 import imlui.theme.theme;
 import imlui.ui.scroll_link;
 import imlui.test.headless_frame;
+import imlui.test.temp_dir;
 
 using namespace imlui;
 
@@ -34,6 +36,14 @@ void runFrame() {
 }
 
 } // namespace
+
+// CTest runs each test in a process of its own: two that start at the same tick of the clock mustn't share a folder.
+TEST(TempDirTest, TwoOfTheSameTimeAreTwoFolders) {
+    const test::TempDir first{1}, second{1};
+    EXPECT_NE(first.path(), second.path());
+    first.write("a.txt", "x");
+    EXPECT_TRUE(std::filesystem::is_empty(second.path()));
+}
 
 TEST(ContextKeyTest, OneKeyPerContextAndNoneWithout) {
     ASSERT_EQ(ImGui::GetCurrentContext(), nullptr);

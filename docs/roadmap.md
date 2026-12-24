@@ -60,8 +60,6 @@ audit"). Left:
   - Docking: a name saved for a window that no longer exists stays in the saved layout until `resetLayout()` (it can't
     be told from a closed window's); the hidden empty nodes of windows closed for good stay in ImGui's
     tree until the next build.
-  - `FolderListingTest.OddNames` failed once in a parallel run (an extra folder in its listing, which looks like a
-    temp folder shared with another test) and passes alone.
 
 ## Smaller binaries and optional features
 
