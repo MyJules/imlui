@@ -6,8 +6,8 @@
 // background (Skin::applicationBackground, else ImGui's WindowBg), the gaps just that background; a floating group has
 // a floating Window's outline (or a 1px `outlineVariant` one when the skin's Windows have none). Its tabs are the
 // skin's tabs' roles: a 1px `outlineVariant` divider under the tab bar, the label in Title Small, `onSurface` selected
-// and `onSurfaceVariant` not, the shared `hoverFill` under a hovered tab or close button (pressed: pressedFill(), a
-// stronger alpha; by default `onSurface` at 8%), the close button's cross in the label's color, the skin's own focus ring (Skin::focusRing) inside a focused tab; the
+// and `onSurfaceVariant` not, the shared `hoverFill` under a hovered tab or close button (by default `onSurface` at
+// 8%; pressed, the shared `pressedFill`), the close button's cross in the label's color, the skin's own focus ring (Skin::focusRing) inside a focused tab; the
 // selected tab's indicator a 2dp `primary` line under its whole width. A hovered splitter shows a `primary` pill
 // (60% hovered), as thick as the tokens' `focusStrokeWidth` and 40dp long (48dp dragged).
 export module imlui.features.docking.neutral;
@@ -85,7 +85,7 @@ void NeutralDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
     const Scheme& s = widgets::scheme();
     const SkinTokens tk = designTokens(theme());
     if (tab.pressed || tab.hovered)
-        draw::fillRoundRect(dl, tab.min, tab.max, 0.0f, tab.pressed ? pressedFill(tk.hoverFill, tk.pressedAlphaScale) : tk.hoverFill);
+        draw::fillRoundRect(dl, tab.min, tab.max, 0.0f, tab.pressed ? tk.pressedFill : tk.hoverFill);
     const Color fg = tab.selected ? s.onSurface : s.onSurfaceVariant;
     constexpr TextStyle style = TextStyle::TitleSmall;
     // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
@@ -96,7 +96,7 @@ void NeutralDockLook::tab(ImDrawList* dl, const DockTab& tab) const {
         const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            draw::fillCircle(dl, c, side * 0.5f + dp(2), tab.closePressed ? pressedFill(tk.hoverFill, tk.pressedAlphaScale) : tk.hoverFill);
+            draw::fillCircle(dl, c, side * 0.5f + dp(2), tab.closePressed ? tk.pressedFill : tk.hoverFill);
         // A cross, not an icon: the skin's icon pack names its glyphs its own way.
         const float r = side * 0.25f, thickness = line(1.5f);
         const ImU32 col = widgets::col(fg);

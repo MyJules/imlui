@@ -157,7 +157,7 @@ belongs to one feature.
 A feature with elements a skin draws (`charts`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`) asks the skin for its
 **look**: the skin's own, else its base skin's (`imlui_skin(<name> BASE material)`), else a neutral look the feature
 ships, drawn with the skin's own controls, colors and corner radius, and a selection and a hover in the shared
-`selectedFill`, `selectedContent` and `hoverFill` tokens (the scheme's colors unless the design sets them:
+`selectedFill`, `selectedContent`, `hoverFill` and `pressedFill` tokens (the scheme's colors unless the design sets them:
 [Tokens](theming.md#tokens)). The neutral looks are meant to ship as they are, not as a stopgap: the calendar's days
 and header are the skin's buttons (`Skin::buttonFace()`), the date and time fields are typed in with the skin's icons
 when its pack has a calendar and a clock, the time list steps by 15 minutes (`minuteStep`), the color popup's hex

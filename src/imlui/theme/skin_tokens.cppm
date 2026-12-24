@@ -3,7 +3,7 @@
 //
 // Two sets. The **shared** tokens are SkinTokens: the metrics of a flat design (control height, corner radii, stroke
 // widths, focus and underline styles, paddings, density) that every skin and the ImGui style under each read, so one
-// `controlHeight` restyles Material, Fluent and an app's skin alike, and the selection and hover fills the optional
+// `controlHeight` restyles Material, Fluent and an app's skin alike, and the selection, hover and pressed fills the optional
 // features' neutral looks draw with (their defaults the theme's scheme's: schemeTokenColors()). A **skin's own** tokens are the values only it
 // reads (Fluent's alias colors, Material's state-layer opacities): it declares them with a field table over the struct
 // it draws with, a TokenField per token (its TokenSpec: name, kind, range or choices, doc; and how to read and set it
@@ -55,15 +55,13 @@ struct SkinTokens {
     float gap = 8.0f;                           ///< the gap between a control's parts (icon and label, label and glyph)
     float iconSize = 20.0f;                     ///< the size of icons inside controls
     float density = 1.0f;                       ///< multiplies heights, paddings and gaps: < 1 compact, > 1 roomy
-    /// The selection and hover fills the optional features' neutral looks draw with (a Table's selected row, a dock
-    /// tab's state): schemeTokenColor (the scheme's, below) until a theme resolves them. A skin with looks of its own
-    /// sets them to what its controls draw with, so a look built from scratch on it matches.
+    /// The selection, hover and pressed fills the optional features' neutral looks draw with (a Table's selected row,
+    /// a dock tab's state): schemeTokenColor (the scheme's, below) until a theme resolves them. A skin with looks of its
+    /// own sets them to what its controls draw with, so a look built from scratch on it matches.
     Color selectedFill = schemeTokenColor;    ///< a selected row's or item's background (`secondaryContainer`)
     Color selectedContent = schemeTokenColor; ///< text and icons on selectedFill (`onSecondaryContainer`)
-    Color hoverFill = schemeTokenColor; ///< the layer over a hovered row or item (`onSurface/0.08`)
-    /// Not a token: what a pressed item's layer multiplies hoverFill's alpha by (pressedFill()). The design's: 1.5,
-    /// Material's pressedOpacity / hoverOpacity, so a pressed row is as strong as a pressed control.
-    float pressedAlphaScale = 1.5f;
+    Color hoverFill = schemeTokenColor;       ///< the layer over a hovered row or item (`onSurface/0.08`)
+    Color pressedFill = schemeTokenColor;     ///< the layer over a pressed one (pressedFillFor(hoverFill))
 
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
@@ -236,18 +234,17 @@ void applyResolved(T& s, std::span<const TokenField<T>> fields, std::span<const 
 /// `base` with its colors still schemeTokenColor set from `scheme` (schemeTokenColors()), then the shared tokens of
 /// `overrides` applied in order (a color's roles against `scheme`); one that isn't a shared token, or has a
 /// tokenProblem(), is skipped, and so is a color without `colors` (a theme in high contrast, takesColorTokens()).
+/// Overrides that set hoverFill and not pressedFill press as their hover does: pressedFillFor() it, not `base`'s.
 [[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides,
                                              const Scheme& scheme, bool colors = true);
 /// `tokens` with each color still schemeTokenColor set to the scheme's: selectedFill `secondaryContainer`,
-/// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%.
+/// selectedContent `onSecondaryContainer`, hoverFill `onSurface` at 8%, pressedFill pressedFillFor(hoverFill).
 [[nodiscard]] SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme);
-/// A pressed row's or item's layer: `hover` (SkinTokens::hoverFill) at `scale` (SkinTokens::pressedAlphaScale) times
-/// its alpha, the alpha as drawn (8 bits), so the default (`onSurface` at 8%) and the same written as "#RRGGBB14" press
-/// alike.
-[[nodiscard]] constexpr Color pressedFill(Color hover, float scale) {
-    const float drawn = static_cast<float>(static_cast<int>(hover.a * 255.0f + 0.5f)) / 255.0f;
-    return hover.withAlpha(std::clamp(drawn * scale, 0.0f, 1.0f));
-}
+/// The pressed fill of a design or theme that sets hoverFill and not pressedFill: `hover` at 1.5 times its alpha as
+/// drawn (8 bits, so the default `onSurface` at 8% and the same written "#RRGGBB14" press alike). A hover too opaque
+/// for that (its alpha above 2/3) presses opaque, with the scheme's `onSurface` at 8% over it, so an opaque hover fill
+/// still presses to another color.
+[[nodiscard]] Color pressedFillFor(Color hover, const Scheme& scheme);
 
 } // namespace imlui
 
@@ -263,7 +260,7 @@ constexpr std::array<std::string_view, 2> buttonFillNames{"filled", "outline"};
 constexpr std::string_view neutralLooksOnly =
     "drawn by the optional features' neutral looks, which a skin with looks of its own doesn't use";
 
-constexpr std::array<TokenField<SkinTokens>, 17> sharedFields{
+constexpr std::array<TokenField<SkinTokens>, 18> sharedFields{
     tokenField<&SkinTokens::controlHeight>({.name = "controlHeight",
                                             .doc = "A standard control's height (dp): buttons, text fields, combo "
                                                    "boxes.",
@@ -330,8 +327,14 @@ constexpr std::array<TokenField<SkinTokens>, 17> sharedFields{
         {.name = "hoverFill",
          .kind = TokenKind::Color,
          .doc = "The layer over a hovered row or item in the features' neutral looks (a sorting header, a dock tab, a "
-                "day); pressed, a stronger alpha (Material: its `pressedOpacity`, else 1.5 times). Default: the "
-                "scheme's `onSurface/0.08`; Material's `onSurface` at its `hoverOpacity`.",
+                "day). Default: the scheme's `onSurface/0.08`; Material's `onSurface` at its `hoverOpacity`.",
+         .unchecked = neutralLooksOnly}),
+    tokenField<&SkinTokens::pressedFill>(
+        {.name = "pressedFill",
+         .kind = TokenKind::Color,
+         .doc = "The layer over a pressed row or item in the features' neutral looks. Default: Material's `onSurface` "
+                "at its `pressedOpacity`; Fluent's `subtleBackgroundPressed`; else, and wherever `hoverFill` is set "
+                "without it, `hoverFill` at 1.5 times its alpha (an opaque one: with `onSurface/0.08` over it).",
          .unchecked = neutralLooksOnly}),
 };
 
@@ -431,17 +434,30 @@ SkinTokens schemeTokenColors(SkinTokens tokens, const Scheme& scheme) {
     fill(tokens.selectedFill, scheme.secondaryContainer);
     fill(tokens.selectedContent, scheme.onSecondaryContainer);
     fill(tokens.hoverFill, scheme.onSurface.withAlpha(0.08f));
+    fill(tokens.pressedFill, pressedFillFor(tokens.hoverFill, scheme));
     return tokens;
+}
+
+Color pressedFillFor(Color hover, const Scheme& scheme) {
+    const float drawn = static_cast<float>(static_cast<int>(clampUnit(hover.a) * 255.0f + 0.5f)) / 255.0f;
+    if (drawn * 1.5f <= 1.0f) return hover.withAlpha(drawn * 1.5f);
+    return overlay(hover.withAlpha(1.0f), scheme.onSurface, 0.08f);
 }
 
 SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides, const Scheme& scheme,
                                bool colors) {
     base = schemeTokenColors(base, scheme);
+    bool hoverSet = false, pressedSet = false;
     for (const TokenOverride& o : overrides) {
         const auto it = std::ranges::find(sharedFields, o.name, [](const auto& f) { return f.spec.name; });
         if (it == sharedFields.end() || (it->spec.kind == TokenKind::Color && !colors)) continue;
-        if (const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, scheme)) it->set(base, *v);
+        const std::optional<TokenResolved> v = resolveToken(it->spec, o.value, scheme);
+        if (!v) continue;
+        it->set(base, *v);
+        hoverSet = hoverSet || it->spec.name == "hoverFill";
+        pressedSet = pressedSet || it->spec.name == "pressedFill";
     }
+    if (hoverSet && !pressedSet) base.pressedFill = pressedFillFor(base.hoverFill, scheme);
     return base;
 }
 

@@ -128,7 +128,8 @@ is a whole number of characters, whatever the terminal's size. The selected tab 
 the keyboard focus is.
 
 The mouse does what it does in a window: click a tab, drag the line between two areas, drag a tab to another area (the
-blocks that appear are where it can go) or out of them all, where it floats.
+blocks that appear are where it can go) or out of them all, where it floats. A floating group of areas has a border, and
+the lines between its areas join it (`┬`, `┴`, `├`, `┤`).
 
 The keyboard has no keys of its own for it. Bind the ones you like with [`Shortcut`](elements.md#shortcut)s:
 
@@ -243,7 +244,10 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
 - All text is one size: every text style is 16 px high, weight by style (bold titles).
 - What the skin's controls share is `imlui.skin.terminal.tui`: sizes in cells, characters, and the colors of a focused,
   hovered, pressed and disabled control (`tui::inkIn`). A feature's terminal look
-  (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can.
+  (`src/imlui/features/<feature>/looks/terminal.cppm`) draws with it, as an app's own control can. The design's
+  shared `hoverFill` and `pressedFill` tokens are Material's state layer (`onSurface` at `hoverOpacity` and
+  `pressedOpacity`, [Tokens](theming.md#tokens)): no control of the skin draws with them, only a feature's neutral
+  look, where a feature has no terminal look.
 - The skin draws lines, boxes and marks as characters (`┌─┐│└┘`, `[x]`, `▏`, ...) through imlui's text drawing. Thin
   strokes (under a cell) don't show: the renderer samples a shape at each cell's center. What wants lines asks for dots
   (`imlui.draw.dots`): a `DotGrid` over the cells of the draw list's clip rect takes them and writes them out as braille

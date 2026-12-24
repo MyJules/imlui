@@ -629,7 +629,8 @@ function hasClipboardText() end
 ---@field density? number Multiplies heights, paddings and gaps, not radii or strokes (0.5..2; Fluent 1).
 ---@field selectedFill? Color A selected row's or item's background in the features' neutral looks (default: the scheme's secondaryContainer).
 ---@field selectedContent? Color Text and icons on selectedFill (default: the scheme's onSecondaryContainer).
----@field hoverFill? Color The layer over a hovered row or item in the features' neutral looks; pressed, 1.5x its alpha (default: onSurface/0.08).
+---@field hoverFill? Color The layer over a hovered row or item in the features' neutral looks (default: onSurface/0.08).
+---@field pressedFill? Color The layer over a pressed row or item in the features' neutral looks (default: hoverFill at 1.5x its alpha; an opaque one with onSurface/0.08 over it).
 
 ---Applies theme table `t` at the start of the next frame and returns the scheme it produces (docs/theming.md).
 ---@param t ThemeTable

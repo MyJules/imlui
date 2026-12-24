@@ -39,9 +39,13 @@ inline constexpr std::string_view mediumArrows = "imlui:/fonts/Inter-Arrows-Robo
 /// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
 /// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).
 [[nodiscard]] SkinTokens tokens();
-/// The tokens MaterialSkin draws with under `t`: tokens() with the overlay radius of `t.shape.extraLarge`, then
-/// `t.tokens` applied (designTokens(t) under the Material design).
+/// The tokens MaterialSkin draws with under `t`: tokensUnder(t) with `t.tokens` applied (designTokens(t) under the
+/// Material design).
 [[nodiscard]] SkinTokens tokensFor(const Theme& t);
+/// tokens() under `t`: the overlay radius of `t.shape.extraLarge`, and the selection, hover and pressed fills of its
+/// scheme, the hover and pressed ones at its look's hoverOpacity and pressedOpacity: the design's Design::tokens, and
+/// the start of a design built on Material's (the terminal's), so its neutral looks follow those opacities too.
+[[nodiscard]] SkinTokens tokensUnder(const Theme& t);
 
 /// The tokens the Material skin declares beyond the shared ones (its TokenSchema): Material 3's state-layer opacities,
 /// its disabled opacities and the press ripple. The defaults are Material 3's.
@@ -147,20 +151,23 @@ const TokenSchema materialTokenSchema{
     .defaults = [](const Theme&) { return readTokenValues<MaterialLook>(MaterialLook{}, materialLookFields); },
 };
 
-/// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
-/// `shape.extraLarge` and the selection and hover fills of its scheme (a list's: secondaryContainer, its content
-/// onSecondaryContainer, an onSurface state layer at the look's hoverOpacity, pressed at its pressedOpacity), so the
-/// neutral looks' rows press and hover as Material's controls do.
-SkinTokens underTheme(const Theme& t) {
+} // namespace
+
+// The selection and hover fills of a list (secondaryContainer, its content onSecondaryContainer, an onSurface state
+// layer at the look's hoverOpacity, pressed at its pressedOpacity), so the neutral looks' rows press and hover as
+// Material's controls do. Pressed is pressedOpacity / hoverOpacity times the hover layer's alpha as drawn (8 bits), the
+// pixel a pressed row always had (25 of 255 by default, not 0.10's 26).
+SkinTokens tokensUnder(const Theme& t) {
     SkinTokens base = tokens();
     base.overlayRadius = t.shape.extraLarge;
     const MaterialLook look = lookFor(t);
     base.hoverFill = t.scheme.onSurface.withAlpha(look.hoverOpacity);
-    base.pressedAlphaScale = look.hoverOpacity > 0.0f ? look.pressedOpacity / look.hoverOpacity : 1.0f;
+    const float hoverDrawn = static_cast<float>(static_cast<int>(look.hoverOpacity * 255.0f + 0.5f)) / 255.0f;
+    base.pressedFill = t.scheme.onSurface.withAlpha(
+        look.hoverOpacity > 0.0f ? std::min(hoverDrawn * look.pressedOpacity / look.hoverOpacity, 1.0f)
+                                 : look.pressedOpacity);
     return schemeTokenColors(base, t.scheme);
 }
-
-} // namespace
 
 SkinTokens tokens() {
     SkinTokens t;
@@ -178,11 +185,10 @@ SkinTokens tokens() {
     t.gap = 8.0f;
     t.iconSize = 18.0f;
     t.density = 1.0f;
-    t.pressedAlphaScale = MaterialLook{}.pressedOpacity / MaterialLook{}.hoverOpacity;
     return t;
 }
 
-SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t), t.tokens, t.scheme); }
+SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokensUnder(t), t.tokens, t.scheme); }
 
 const TokenSchema& tokenSchema() { return materialTokenSchema; }
 
@@ -248,7 +254,7 @@ Design design() {
     Design d;
     d.label = "Material";
     d.both.seed = toHex(seed);
-    d.tokens = underTheme;
+    d.tokens = tokensUnder;
     d.skinTokens = &materialTokenSchema;
     d.typeScale = typeScale();
     d.fonts.regular = regularFont;

@@ -1899,17 +1899,56 @@ into shared textures:
 - **Slot reuse.** A slot freed by an image that goes (evicted, idle, trimmed, refreshed) is used again only two frames
   after the frame it was freed in: draw lists of that frame and the one before may still sample it, the rule a
   released texture follows (it is destroyed after the next frame).
+- **Compaction.** A page is released when its last image goes, so without more, one image keeps a whole page:
+  measured with the cache (`ImageCache` alone, 15 images of their own first), dropping 90% of 300 icons at random
+  left 3, 7 and 12 pages held for 48, 64 and 96 px where 1, 1 and 2 were needed (2, 6 and 10 MiB kept for nothing);
+  of 1000 icons, 9, 17 and 34 MiB; keeping one icon a page, every page stayed. A window of 60 scrolling over a long
+  list wasted a page or two (freed slots are reused). So `compactAtlas()`, after `evict()` in `collect()`.
+  - **When.** Once an image left a page that still holds others (and there are two pages at least), and only after
+    the atlas has been quiet for `atlasQuietSeconds` (1 s of the app clock: no image went into a page or left one)
+    and two frames have passed since the last change (so the slots freed can be used). Images leave pages mostly
+    while a list scrolls or a filter is typed in, when a frame must not hitch, and those images may come back moments
+    later; there is little to win then (a page or two, above). Frames are on demand, so the wait is one frame request
+    timed for the period's end (`requestFrameAfter`), made again only once that frame came (`sweepIdle()` and
+    `trim()` make it too): an app that renders no frames compacts a second after its images went.
+  - **What.** It takes the page with the fewest images and tries them on a copy of the other pages' room, in the
+    order `placeInAtlas()` takes pages. When they all fit, it moves them, `atlasMovesPerFrame` (8) a frame, and the
+    page is released with its last one; then it looks again in the next frame, while the atlas stays quiet. When they
+    don't fit nothing moves, and nothing runs again until another image leaves a page. An image that goes into a page
+    or leaves one during a compaction stops it after the move in hand until the next quiet period (the next look
+    starts from the pages as they are then).
+  - **Pixels.** A page keeps no CPU copy, and copying between textures isn't in ImGui's texture protocol (a GPU copy
+    would be code in every renderer), so a moved image is decoded again from its file. With `setAsync(true)` (the
+    engine's) on the background pool, as a new image is: the `collect()` that finds the page starts the decodes,
+    their results come back as a new image's do (a frame requested for them), and a later quiet `collect()` moves
+    them; a result whose image went meanwhile is dropped with it. Measured in a release build (icon-like PNGs with
+    alpha of 48 to 96 px, a 96 px JPEG, from a directory mount): a move costs the main thread 15 to 20 us (writing the
+    slot, a frame's 8 about 0.15 ms, at worst 0.3 ms), the collect() that starts the decodes 20 to 35 us. Decoded on
+    the main thread (without async: tests, tools) a move is 150 to 300 us (at worst 0.7 ms), most of it the file's read and
+    time (about 100 us, up to 0.5 ms; the decode is 17 to 56 us), 8 of them 1.2 to 2.5 ms (at worst 6 ms), which is why the engine's are decoded on the pool.
+  - The moved image is written into its new slot like a new image (an update rect of the new page) and its old slot
+    freed with the two-frame rule. Elements look their image up every frame (`texture()`, `uvMin()`, `uvMax()`), so
+    the next frame draws from the new place, and the frames before drew from the old one, which stays until they are
+    drawn. An image whose file changed (another size, another time, gone) isn't moved, and its page is no longer
+    looked at (`stuck`) until it goes. After the moves, the cases above held the pages needed (one page of 96 px
+    icons left over in the scrolling case, whose images didn't fit the others' room). `atlasMoveCount()` counts the
+    moves; they aren't decodes in `decodeCount()`.
 - **Budget.** `bytes()` and the budget count an image's pixels whether it is in a page or not; a page's empty space
   isn't counted. `textureCount()` counts pages as textures; `atlasPageCount()` and `atlasImageCount()` say how many
   pages and images there are.
 - **Off.** `ImageCache::setAtlas(false)`, the root `ApplicationWindow`'s `imageAtlas = false`: new images get
-  textures of their own; images already in a page stay there until they go, and the page with the last one.
+  textures of their own; images already in pages stay in pages (compaction still moves them) until they go, and a
+  page with its last one.
 - **Device loss.** The backend's restart path calls `clear()` before its first frame, which drops every image and so
   every page (a page made again by ImGui after the backend destroyed it has nothing to upload, and is never given new
   images).
 - `image_atlas_test` covers it, including a rasterized comparison (an image in a page draws as with its own texture,
-  scaled up and down; without the gutter, neighbours bleed in) and 330 icons of 48 and 64 px taking 20 textures (15 of
-  their own, 5 pages) instead of 330.
+  scaled up and down; without the gutter, neighbours bleed in), 330 icons of 48 and 64 px taking 20 textures (15 of
+  their own, 5 pages) instead of 330, and compaction: 7 pages left with an image each end as one, two pages that
+  don't fit in one move nothing, an image whose file changed isn't moved, and a moved image's rasterized frame is the
+  same as before its move; nothing moves while images keep coming and going (a scroll), and it compacts a quiet
+  period after; one frame is asked for at the period's end; an image that arrives mid-compaction pauses it; moves
+  decoded on the background pool, and an image that goes while its move decodes.
 - A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
   such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
   then kept.
@@ -3264,7 +3303,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.scheme_color` | Color specs against a given scheme: `resolveColor(spec, scheme)` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha). Imports no theme, so the theme layer resolves skin tokens with it |
 | `imlui.theme.theme_for` | A theme's starting values from its design: `themeFor(design, dark)` (a whole `Theme` made as a Lua theme naming the design is), `designSeed`, `designDark` (`DesignDark`), `applyDesignMetrics`, `applyDesignColors` (the design's `DesignSection` colors, its color specs resolved against the generated scheme), `applyContrast` (`ContrastChoice`), `defaultTheme()` (an app that sets no theme) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
-| `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`; the generic token schema: `TokenKind`, `TokenSpec` (name, kind, doc, range, choices, `unchecked`), `TokenValue`, `TokenOverride`, `TokenResolved`, `TokenField<T>` (`tokenField<&T::m>`, `tokenField<&T::outer, &Inner::m>`), `tokenSpecs`, `readTokenValues`, `applyResolved`; the shared ones (`sharedTokenFields`, `sharedTokenSpecs`, `findToken`), `tokenValueProblem`, `tokenProblem`, `resolveToken`, `tokenValueOf` (colors as `"#RRGGBBAA"`), `applyTokenOverrides` (with the theme's scheme), the selection and hover colors' scheme defaults (`schemeTokenColor`, `schemeTokenColors`, `pressedFill`) |
+| `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`; the generic token schema: `TokenKind`, `TokenSpec` (name, kind, doc, range, choices, `unchecked`), `TokenValue`, `TokenOverride`, `TokenResolved`, `TokenField<T>` (`tokenField<&T::m>`, `tokenField<&T::outer, &Inner::m>`), `tokenSpecs`, `readTokenValues`, `applyResolved`; the shared ones (`sharedTokenFields`, `sharedTokenSpecs`, `findToken`), `tokenValueProblem`, `tokenProblem`, `resolveToken`, `tokenValueOf` (colors as `"#RRGGBBAA"`), `applyTokenOverrides` (with the theme's scheme), the selection, hover and pressed colors' scheme defaults (`schemeTokenColor`, `schemeTokenColors`, `pressedFillFor`: the pressed fill of a hover fill alone) |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
 
 ### Lua bridge (`src/imlui/lua/`, namespace `imlui::luaui`)
@@ -3763,13 +3802,13 @@ every program (`imgui.cpp`).
 | `imlui.features.docking.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
 | `imlui.features.docking.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), read from its text form (`readDockLayoutText`: `imlui.lua.literal`, no code runs; `DockSpace` writes the text), `LuaConvert<DockLayout>` (a table or the text, from Lua) and `DockLayoutText` (pushed as the table) |
 | `imlui.features.docking.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), `gap`, `CellFit` (areas of whole cells for a look that has them), `moveWindow` (a window into another area at the start of the next frame, so that it never floats in between), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
-| `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockGap`, `DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`): a skin's dock look |
+| `imlui.features.docking.look` | `DockChrome`, `DockTab`, `DockGap`, `DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`, which a floating group's frame is given to as well): a skin's dock look |
 | `imlui.features.docking.areas` | The areas of a dock tree for the keyboard, on a dock space's ImGui ID: `focusedArea`, `hasFocus`, `shownWindow`, `neighbour`, `following`, `followingTab`, `moveBorder`: what `DockSpace`'s `focusArea`, `selectTab`, `resizeArea` and `moveWindow` do |
 | `imlui.features.docking.neutral` | `NeutralDockLook` (panes of the skin's Window surface, its focus ring, scheme roles and the shared tokens), `dockLook()`, `dockLookOf(skin)` |
 | `imlui.features.docking.dock_space` | The `DockSpace` element |
 | `imlui.features.docking.window_dock` | `makeWindowDock`: a Window's `WindowDock` (`imlui.ui.window_docking`), its docking state and the order checks |
 | `imlui.features.docking.looks.fluent` | Fluent's dock look (`FluentDockLook`, target `imlui_feature_docking_look_fluent`): `chrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `tab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `floatingFrame` (`shadow28`), `fluentDockHandleLength`, `fluentDockHandleActiveLength` |
-| `imlui.features.docking.looks.terminal` | `TerminalDockLook` (target `imlui_feature_docking_look_terminal`): the tabs' rows and the lines between areas, in characters |
+| `imlui.features.docking.looks.terminal` | `TerminalDockLook` (target `imlui_feature_docking_look_terminal`): the tabs' rows and the lines between areas, in characters, with a floating group's border, which the lines join |
 | `imlui.features.docking.looks.material` | `MaterialDockLook` (target `imlui_feature_docking_look_material`): Material 3's pane layout |
 | `imlui.features.docking.linked` | The entry, `imlui::docking::linkedFeature`: `DockSpace` and the Windows' factory, the kit's dock tabs and floating frame, the files (its Lua part, its definitions file) |
 

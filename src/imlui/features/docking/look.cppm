@@ -79,9 +79,11 @@ public:
     /// is under it, as a floating Window is: into its draw list, over its areas' panes (a shadow draws only outside the
     /// rect).
     virtual void floatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const = 0;
-    /// Draws the gaps of one dock tree, all at once so that lines in them can meet. Nothing by default: they show the
-    /// background, and a hovered splitter chrome()'s handle.
-    virtual void gaps(ImDrawList*, std::span<const DockGap>) const {}
+    /// Draws the gaps of one dock tree, all at once so that lines in them can meet. `frame`: for a floating group whose
+    /// floatingFrame() was drawn, the rect that was given (it is called then with no gaps too), so that the lines can
+    /// meet the frame; else nullopt. Nothing by default: they show the background, and a hovered splitter chrome()'s
+    /// handle.
+    virtual void gaps(ImDrawList*, std::span<const DockGap>, std::optional<ImRect> /*frame*/) const {}
 };
 
 } // namespace imlui::docking

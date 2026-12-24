@@ -209,13 +209,6 @@ Follow-ups not scheduled yet:
   (UI Automation on Windows first, AT-SPI on Linux), and turns its actions (focus, click, set value, scroll into view)
   into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
   content, and ImGui widgets that own their own text (`TextField`, tables).
-- **A feature's neutral look under a design with an opaque hover fill.** Pressed is the hover fill at a stronger
-  alpha (`pressedFill()`), so an opaque `hoverFill` (Fluent's) presses to the same color: a pressed color token would
-  tell them apart. Fluent's own looks don't show it; a skin of an app's with Fluent's tokens and no look of its own
-  would. The terminal design takes `hoverFill` at a fixed 0.08 and not from `hoverOpacity`, which
-  [Theming](theming.md#tokens) doesn't say.
-- **The image atlas doesn't compact**: a page is released when its last image goes, so one small image keeps a page
-  of 512 x 512.
 - **Build and frame costs.** What was tried and measured on an element's build, the per-child checks, the standard
   globals in bindings and steady frames, and why the rest stays as it is: [Tried and
   measured](development.md#tried-and-measured). Open: `ui.__load`'s collector pause checks the heap only when an
@@ -227,8 +220,7 @@ Follow-ups not scheduled yet:
   window docked by a drag shows ImGui's own tab for its first frame; ImGui's dock tab bar is the frame height (32dp
   under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
   rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
-  still undocks). In a terminal, a line between two areas of a floating group doesn't join the group's border (by the
-  code, `Lines::join()` in the docking feature's terminal look; not looked at in a run).
+  still undocks).
 - **SDL_GPU and the other platforms** ([Renderers](architecture.md#renderers)): run SDL_GPU on Linux (Vulkan; Wayland
   and X11); it's been run on Windows and Android only. [Android](getting-started.md#android) builds, packages and runs on the
   emulator; left: real devices. SDL's surface counts the system gestures' insets in the safe area and `ImluiActivity`

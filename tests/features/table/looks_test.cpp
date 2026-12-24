@@ -231,10 +231,10 @@ TEST_F(TableLooksTest, TheNeutralLookDrawsUnderEachSkin) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The neutral look's selected row and hovered header are the shared selection and hover tokens: the scheme's by
-// default (secondaryContainer, onSecondaryContainer, onSurface at 8%), Fluent's subtle fills under Fluent, and a
-// theme's `tokens` restyle them (pressed under Material: the hover fill at pressedOpacity / hoverOpacity, 1.25x, its
-// alpha).
+// The neutral look's selected row and hovered and pressed header are the shared selection, hover and pressed tokens:
+// the scheme's by default (secondaryContainer, onSecondaryContainer, onSurface at 8%; pressed under Material at
+// pressedOpacity / hoverOpacity, 1.25x, its alpha), Fluent's subtle fills under Fluent, and a theme's `tokens` restyle
+// them (a hover of the theme's without a pressed fill presses at 1.5 times its alpha).
 TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     applyTheme(R"(theme { design = "material" })");
     const auto chrome = [&] {
@@ -255,6 +255,8 @@ TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     EXPECT_EQ(c.header, f.subtleBackgroundSelected);
     EXPECT_EQ(c.selectedText, f.neutralForeground1);
     EXPECT_EQ(c.headerHovered, f.subtleBackgroundHover);
+    EXPECT_EQ(c.headerPressed, f.subtleBackgroundPressed);
+    EXPECT_NE(c.headerPressed, c.headerHovered);
 
     applyTheme(R"(theme { design = "material", tokens = {
         selectedFill = "#FF0000", selectedContent = "primary", hoverFill = "error/0.2" } })");
@@ -262,6 +264,9 @@ TEST_F(TableLooksTest, TheNeutralLookTakesTheSelectionAndHoverTokens) {
     EXPECT_EQ(c.header, *parseHex("#FF0000"));
     EXPECT_EQ(c.selectedText, widgets::scheme().primary);
     EXPECT_EQ(c.headerHovered, widgets::scheme().error.withAlpha(0.2f));
-    EXPECT_NEAR(c.headerPressed.a, 0.25f, 1e-6f);
+    EXPECT_NEAR(c.headerPressed.a, 0.3f, 1e-6f); // 1.5 x the theme's 51/255
+
+    applyTheme(R"(theme { design = "material", tokens = { hoverFill = "error/0.2", pressedFill = "#00FF00" } })");
+    EXPECT_EQ(chrome().headerPressed, *parseHex("#00FF00"));
     EXPECT_TRUE(luaui::errors().empty());
 }

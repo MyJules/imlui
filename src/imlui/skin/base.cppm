@@ -86,8 +86,8 @@ public:
     /// many buttons in one tab stop, which a button() each would break: the features' neutral calendar draws its days,
     /// months and years with it (and its header's buttons), so a skin written from scratch gets them in its own
     /// buttons' look by overriding it. Default: the theme's roles (Filled `primary`, Tonal `selectedFill`, Outlined a
-    /// `primary` outline, Text and the others none) with the shared `hoverFill` layer, the control radius and
-    /// focusRing().
+    /// `primary` outline, Text and the others none) with the shared `hoverFill` layer (`pressedFill` pressed), the
+    /// control radius and focusRing().
     virtual Color buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& face) const;
 
     // Buttons
@@ -360,7 +360,7 @@ Color Skin::buttonFace(ImDrawList* dl, ImVec2 a, ImVec2 b, const ButtonFace& fac
     if (outline.a > 0) draw::strokeRoundRect(dl, a, b, r, outline, std::max(1.0f, dp(1)));
     const Color hover = token(tk.hoverFill, s.onSurface.withAlpha(0.08f));
     if (!face.disabled && (face.hovered || face.pressed))
-        draw::fillRoundRect(dl, a, b, r, face.pressed ? pressedFill(hover, tk.pressedAlphaScale) : hover);
+        draw::fillRoundRect(dl, a, b, r, face.pressed ? token(tk.pressedFill, pressedFillFor(hover, s)) : hover);
     if (face.focused) focusRing(dl, a, b, r);
     return content;
 }

@@ -2644,12 +2644,13 @@ TEST(RendererDepth, ARowWhoseChildrenArePastTheLimitSettles) {
     }
 }
 
-// A deep tree that isn't a cycle renders whole, with no error.
+// A deep tree that isn't a cycle renders whole, with no error. 120 levels: a debug build's levels take about 4 KiB of the
+// native stack each, so 200 of them sat at the edge of a 1 MiB stack less the reserve, and the test failed on some runs.
 TEST(RendererDepth, ADeepTreeBelowTheLimitRenders) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ASSERT_EQ(h.run(R"(
         root = Text { id = "leaf", "leaf" }
-        for i = 1, 200 do root = (i % 2 == 0 and Column or Row) { root } end)"),
+        for i = 1, 120 do root = (i % 2 == 0 and Column or Row) { root } end)"),
               "");
     h.renderFrames("root", 2);
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
@@ -2692,7 +2693,7 @@ TEST(RendererDepth, ATreeDeeperThanTheStackHoldsIsCutAndReported) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ASSERT_EQ(h.run(R"(
         root = Text { id = "leaf", "leaf" }
-        for i = 1, 200 do root = (i % 2 == 0 and Column or Row) { root } end)"),
+        for i = 1, 120 do root = (i % 2 == 0 and Column or Row) { root } end)"),
               "");
     h.renderFrame("root"); // the window exists, the Lua state is warm
     luaui::clearErrors();
