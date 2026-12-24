@@ -759,6 +759,8 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
         };
         const auto mouseOffset = [&] { return mouseAt().offset; };
         const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
+        // A press that cancels a composition starts no drag: the text shifts under it as the composition's goes.
+        const bool composing = b.composing();
         if (selectAll) {
             b.selectAll();
             st->selectAllLock = true;
@@ -776,7 +778,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             }
             st->affinity = text::EditLayout::Affinity::Downstream;
             st->desiredX.reset();
-            st->pressed = true;
+            st->pressed = !composing;
             st->pressByTouch = touch;
             st->touch = EditorTouch::None;
             st->caretAnim = -caretBlinkHold;
@@ -789,7 +791,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                 st->desiredX.reset();
                 editorStartUnit(*st, EditorUnit::Character);
                 st->unitAnchor = {b.selection().anchor, b.selection().anchor};
-                st->pressed = true;
+                st->pressed = touch || !composing; // a finger's cancels it later: as a tap or a long press
                 st->pressByTouch = touch;
                 st->touch = touch ? EditorTouch::Watching : EditorTouch::None;
                 st->touched = at;
@@ -809,7 +811,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                         touch::claimPress(); // the finger is the selection's from here on: no view scrolls with it
                         b.selectWordAt(st->touched.offset);
                         editorStartUnit(*st, EditorUnit::Word);
-                        st->touch = EditorTouch::Selecting;
+                        st->touch = composing ? EditorTouch::None : EditorTouch::Selecting;
                         st->follow = true;
                         st->caretAnim = -caretBlinkHold;
                     }
@@ -1119,8 +1121,13 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     // Escape puts back the text the editing began with; the value follows the editor's text (ImGui's live edit).
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer();
-        if (revert && !readOnly) b.setText(st->revertTo);
-        if (!readOnly && !st->holds(value)) {
+        if (revert && !readOnly) {
+            st->load(st->revertTo);
+            if (value != st->revertTo) { // as it was given, not as the buffer made it valid
+                value = st->revertTo;
+                res.changed = true;
+            }
+        } else if (!readOnly && !st->holds(value)) {
             value = b.text();
             res.changed = true;
         }

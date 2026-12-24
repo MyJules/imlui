@@ -332,6 +332,42 @@ TEST_F(TextFieldApiTest, FocusingATextMadeValidIsntAnEdit) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
 }
 
+// Escape puts back the text as the script set it, not as the editor made it valid: also when the edits were taken back.
+TEST_F(TextFieldApiTest, EscapePutsBackTheTextBeforeItWasMadeValid) {
+    int n = 0;
+    for (const char* element : {"TextField", "TextArea"})
+        for (const char* bytes : {"a\\r\\nb", "a\\rb", "a\\xFFb"})
+            for (const bool erased : {false, true}) {
+                SCOPED_TRACE(std::format("{} {} {}", element, bytes, erased));
+                const std::string id = std::format("e{}", ++n);
+                run(std::format(R"(
+                    raw = "{}"
+                    changes, cancels, last = 0, 0, nil
+                    root = Column {{ {} {{ id = "{}", text = raw,
+                                          onTextChanged = function(_, t) changes = changes + 1; last = t end,
+                                          onCanceled = function() cancels = cancels + 1 end }},
+                                    Button {{ "x" }} }}
+                    f = {}
+                )",
+                                bytes, element, id, id));
+                frames(2);
+                focus(id);
+                press({ImGuiKey_Escape}); // nothing edited: nothing changes
+                run("assert(changes == 0 and cancels == 1 and f.text == raw, changes)");
+                focus(id);
+                press({ImGuiMod_Ctrl, ImGuiKey_End});
+                type("!");
+                if (erased) press({ImGuiKey_Backspace});
+                run("assert(f.text ~= raw); before = changes");
+                press({ImGuiKey_Escape});
+                run("assert(f.text == raw, f.text)");
+                run("assert(changes == before + 1 and last == raw and cancels == 2, changes)");
+                frames(3);
+                run("assert(changes == before + 1 and f.text == raw, changes)");
+            }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
 // Shift + Tab back to such a field keeps its caret, as to any other.
 TEST_F(TextFieldApiTest, ComingBackToATextMadeValidKeepsTheCaret) {
     int n = 0;

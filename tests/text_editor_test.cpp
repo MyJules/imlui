@@ -665,6 +665,50 @@ TEST_F(TextEditorCompositionTest, AClickPutsTheCaretWhereItWasAimed) {
     EXPECT_EQ(m_value, "<hello _wo-rld");
 }
 
+// The composition's text goes with the press, so the text shifts under the mouse: moving on with the button held isn't a
+// drag. The next press is as any other.
+TEST_F(TextEditorCompositionTest, ThePressThatCancelsItDoesntDrag) {
+    activate();
+    press({ImGuiKey_Home});
+    compose("kana");
+    mouseTo(xAt(6) + width("kana"), midY()); // before "world"
+    mouseButton(true);
+    mouseTo(xAt(6) + width("kana") + 3.0f, midY());
+    mouseTo(xAt(2), midY());
+    EXPECT_EQ(text_edit::selection()->begin(), text_edit::selection()->end());
+    mouseButton(false);
+    type("_");
+    EXPECT_EQ(m_value, "hello _world");
+
+    frames(30); // the next press isn't a double click
+    mouseTo(xAt(0) + 1.0f, midY());
+    mouseButton(true);
+    mouseTo(xAt(5), midY());
+    mouseButton(false);
+    type("Y");
+    EXPECT_EQ(m_value, "Y _world");
+}
+
+// A finger's long press selects the word it is on, and moving on doesn't select more.
+TEST_F(TextEditorCompositionTest, TheLongPressThatCancelsItDoesntDrag) {
+    activate();
+    frames(30);
+    press({ImGuiKey_Home});
+    compose("kana");
+    ImGui::GetIO().AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    mouseTo(xAt(8) + width("kana"), midY()); // in "world"
+    mouseButton(true);
+    frames(40); // more than half a second
+    EXPECT_EQ(text_edit::selection()->begin(), 6u);
+    EXPECT_EQ(text_edit::selection()->end(), 11u);
+    mouseTo(xAt(2), midY());
+    EXPECT_EQ(text_edit::selection()->begin(), 6u);
+    EXPECT_EQ(text_edit::selection()->end(), 11u);
+    mouseButton(false);
+    ImGui::GetIO().AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+    frames();
+}
+
 TEST_F(TextEditorCompositionTest, OneOfBeforeIsntShownInAFieldActivatedLater) {
     activate();
     frames();
