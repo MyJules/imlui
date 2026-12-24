@@ -49,8 +49,19 @@ audit"). Left:
 
 - Canvas paths keep their commands outside Lua's heap (`PathData` in `src/imlui/lua/painter.cppm`, capped at 65 536
   commands), so the collector doesn't see them.
-- Not read in that audit: docking, `font_check`, most of `imlui.types`, the calendar module, and the text editor,
-  which came after it (`imlui.widgets.text_editor`, `imlui.text.edit_buffer`, `imlui.text.edit_layout`).
+- Docking, `font_check`, `imlui.types`, the calendar feature and the text editor were read later (2026-12-24); the
+  fixes are in the [changelog](changelog.md). Left of that reading, seen and not changed:
+  - Text editor: a click during an input method's composition cancels it and the text shifts under the mouse, so a
+    drag that goes on selects from the aimed caret to what is under the pointer now; Escape after an edit of a text
+    that was made valid (Windows line ends) puts back the valid text, not the one given; `text::textLines` can still
+    start a wrapped line at a combining mark after a blank, which the editor's layout no longer does.
+  - Calendar: a Material `TimePicker` without seconds whose time is inside its `min`'s partial first minute opens its
+    popup with the time marked as not allowed; Fluent's time list opens at the current time, its Clear row out of view.
+  - Docking: a name saved for a window that no longer exists stays in the saved layout until `resetLayout()` (it can't
+    be told from a closed window's); a `Window` whose `dock` changes to the area beside the one it empties lands in
+    the central area; the hidden empty nodes of windows closed for good stay in ImGui's tree until the next build.
+  - `FolderListingTest.OddNames` failed once in a parallel run (an extra folder in its listing, which looks like a
+    temp folder shared with another test) and passes alone.
 
 ## Smaller binaries and optional features
 
