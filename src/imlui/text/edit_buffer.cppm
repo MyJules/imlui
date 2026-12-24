@@ -67,6 +67,8 @@ public:
     [[nodiscard]] std::uint32_t length() const { return m_length; }
     /// Counts the changes of displayText(): a layout built for another revision is stale.
     [[nodiscard]] std::uint64_t revision() const { return m_revision; }
+    /// Counts the changes of text(): the revision() without the compositions'.
+    [[nodiscard]] std::uint64_t textRevision() const { return m_textRevision; }
 
     /// The text from outside (the app's value). The caret and the anchor stay where they were, at most at the end;
     /// the undo history is cleared. False, and nothing done, when the text is the same.
@@ -187,6 +189,7 @@ private:
     std::string m_text;
     std::uint32_t m_length = 0;
     std::uint64_t m_revision = 0;
+    std::uint64_t m_textRevision = 0;
     Selection m_selection;
     std::deque<Edit> m_undo;  ///< the newest last
     std::vector<Edit> m_redo; ///< the next to redo last
@@ -350,6 +353,7 @@ bool EditBuffer::setText(std::string_view text) {
     m_text = std::move(valid);
     m_length = editCount(m_text);
     ++m_revision;
+    ++m_textRevision;
     m_selection = {snap(m_selection.anchor), snap(m_selection.caret)};
     clearHistory();
     return true;
@@ -468,6 +472,7 @@ void EditBuffer::splice(std::uint32_t at, std::uint32_t count, std::string_view 
     m_length = m_length - editCount(std::string_view{m_text}.substr(at, count)) + editCount(with);
     m_text.replace(at, count, with);
     ++m_revision;
+    ++m_textRevision;
 }
 
 void EditBuffer::keep(Edit e) {

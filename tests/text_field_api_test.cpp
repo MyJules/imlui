@@ -274,6 +274,61 @@ TEST_F(TextFieldApiTest, AnInlineCompletionStaysSelected) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
 }
 
+// ------------------------------------------------------------------ a text the editor makes valid
+
+// Line breaks other than "\n" and invalid UTF-8 are made valid in the editor's copy; the field's own `text` stays as
+// the script set it until an edit.
+TEST_F(TextFieldApiTest, FocusingATextMadeValidIsntAnEdit) {
+    int n = 0;
+    for (const char* element : {"TextField", "TextArea"})
+        for (const char* bytes : {"a\\r\\nb", "a\\rb", "a\\xFFb"}) {
+            SCOPED_TRACE(std::format("{} {}", element, bytes));
+            const std::string id = std::format("f{}", ++n);
+            run(std::format(R"(
+                raw = "{}"
+                changes = 0
+                root = Column {{ {} {{ id = "{}", text = raw, onTextChanged = function() changes = changes + 1 end }},
+                                Button {{ "x" }} }}
+                f = {}
+            )",
+                            bytes, element, id, id));
+            frames(2);
+            focus(id);
+            press({ImGuiKey_End});
+            run("assert(changes == 0 and f.text == raw, changes)");
+            press({ImGuiKey_Tab});
+            frames(2);
+            run("assert(changes == 0 and f.text == raw, changes)");
+            focus(id);
+            press({ImGuiMod_Ctrl, ImGuiKey_End});
+            type("!");
+            const std::string valid = std::string_view{bytes}.contains("xFF") ? "a\\u{FFFD}b!" : "a\\nb!";
+            run(std::format(R"(assert(changes == 1 and f.text == "{}", changes))", valid));
+            press({ImGuiKey_Backspace}); // erased again: still the edited text
+            run(std::format(R"(assert(changes == 2 and f.text .. "!" == "{}", changes))", valid));
+        }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors()[0];
+}
+
+// Shift + Tab back to such a field keeps its caret, as to any other.
+TEST_F(TextFieldApiTest, ComingBackToATextMadeValidKeepsTheCaret) {
+    int n = 0;
+    for (const char* bytes : {"abc", "a\\xFFc"}) {
+        SCOPED_TRACE(bytes);
+        const std::string id = std::format("f{}", ++n);
+        run(std::format(R"(root = Column {{ TextField {{ id = "{0}", text = "{1}" }}, Button {{ "x" }} }}
+                           f = {0})",
+                        id, bytes));
+        frames(2);
+        focus(id);
+        press({ImGuiKey_Home});
+        press({ImGuiKey_Tab});
+        press({ImGuiMod_Shift, ImGuiKey_Tab});
+        frames(2);
+        run(R"(assert(f.selectionStart == 1 and f.selectionEnd == 0, f.selectionStart .. "," .. f.selectionEnd))");
+    }
+}
+
 // ------------------------------------------------------------------ maxLength
 
 TEST_F(TextFieldApiTest, MaxLengthCountsCharactersAndCutsAPaste) {

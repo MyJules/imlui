@@ -175,6 +175,18 @@ struct EditorState {
     ~EditorState() { text_edit::detach(id); }
 
     [[nodiscard]] text::EditBuffer& buffer() const { return *edited; }
+    /// The buffer holds `value`, set from outside; whether its text changed.
+    bool load(std::string_view value) {
+        const bool changed = buffer().setText(value);
+        madeValid = buffer().text() == value ? std::string_view{} : value;
+        madeValidRevision = buffer().textRevision();
+        return changed;
+    }
+    /// Whether the buffer holds `value`: it is its text, or was made valid from it and not edited since.
+    [[nodiscard]] bool holds(std::string_view value) const {
+        return buffer().text() == value ||
+               (!value.empty() && value == madeValid && buffer().textRevision() == madeValidRevision);
+    }
 
     ImGuiID id = 0;
     std::uint64_t context = 0;
@@ -183,6 +195,10 @@ struct EditorState {
     bool ownBuffer = true; ///< `edited` is the editor's own (counted in its cache), not a field's session's
     text::EditLayout layout;
     std::string revertTo; ///< the value when the editing began: Escape puts it back
+    /// The value last loaded where the buffer had to make it valid ("\r\n", invalid UTF-8), else empty, and the
+    /// buffer's textRevision() then: until an edit the value isn't the buffer's text, and isn't written back.
+    std::string madeValid;
+    std::uint64_t madeValidRevision = 0;
     float scrollX = 0.0f;
     float caretAnim = 0.0f; ///< ImGui's CursorAnim
     bool follow = false;    ///< the view scrolls to the caret on the next draw (ImGui's CursorFollow)
@@ -217,7 +233,9 @@ const bool editorRegistered = diag::registerCache(
         // A field's session buffer is counted where the field keeps it.
         const text::EditBuffer& b = editorState->buffer();
         const std::size_t buffer = editorState->ownBuffer ? b.text().capacity() + b.historyBytes() : 0;
-        return diag::CacheSize{.entries = 1, .bytes = sizeof(EditorState) + editorState->revertTo.capacity() + buffer};
+        return diag::CacheSize{.entries = 1,
+                               .bytes = sizeof(EditorState) + editorState->revertTo.capacity() +
+                                        editorState->madeValid.capacity() + buffer};
     },
     [] {
         // Kept for coming back to: dropped unless it is being edited.
@@ -628,8 +646,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             // Coming back to the field kept keeps its caret and history, unless its text changed meanwhile. A field
             // with a session keeps them in it: they last as long as it does.
             TextEditSession* session = o.session;
-            const bool recycle =
-                st != nullptr && (!session || st->edited == session->buffer) && st->buffer().text() == value;
+            const bool recycle = st != nullptr && (!session || st->edited == session->buffer) && st->holds(value);
             if (!recycle) {
                 editorState.reset(); // its detach() first, then the new one's attach()
                 editorState = std::make_unique<EditorState>();
@@ -642,7 +659,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
                     st->ownBuffer = false;
                 }
                 st->buffer().setOptions(editorOptions(o, readOnly, multiline));
-                st->buffer().setText(value);
+                st->load(value);
             }
             // A selection the field's owner made while it wasn't edited is kept (a click puts the caret anyway).
             const bool keepSelection = session && std::exchange(session->keepSelection, false);
@@ -701,11 +718,12 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
             st->desiredX.reset();
         }
         if (o.reload == FieldReload::SelectAll) {
-            b.setTextSelectAll(value);
+            st->load(value);
+            b.selectAll();
         } else if (o.reload == FieldReload::KeepCaret) {
-            if (b.setText(value)) b.select(b.caret(), b.caret());
+            if (st->load(value)) b.select(b.caret(), b.caret());
         } else if (readOnly) {
-            b.setText(value); // a read-only field shows its value as it is (nothing when it is the same)
+            st->load(value); // a read-only field shows its value as it is (nothing when it is the same)
         }
     }
 
@@ -1101,7 +1119,7 @@ TextEditorResult editorItem(const char* label, std::string& value, ImVec2 sizeAr
     if (g.ActiveId == id) {
         text::EditBuffer& b = st->buffer();
         if (revert && !readOnly) b.setText(st->revertTo);
-        if (!readOnly && value != b.text()) {
+        if (!readOnly && !st->holds(value)) {
             value = b.text();
             res.changed = true;
         }
