@@ -240,6 +240,9 @@ void signDockNode(const ImGuiDockNode* node, std::vector<std::uint64_t>& out) {
     out.push_back(node->ID);
     out.push_back(std::bit_cast<std::uint32_t>(node->Size.x));
     out.push_back(std::bit_cast<std::uint32_t>(node->Size.y));
+    out.push_back(std::bit_cast<std::uint32_t>(node->SizeRef.x));
+    out.push_back(std::bit_cast<std::uint32_t>(node->SizeRef.y));
+    out.push_back(node->IsVisible);
     if (node->IsSplitNode()) {
         out.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(node->SplitAxis) + 2));
         signDockNode(node->ChildNodes[0], out);
@@ -563,8 +566,15 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
         const ImGuiDockNode* second = centralFirst ? c0 : c1;
         const bool x = node->SplitAxis == ImGuiAxis_X;
         const std::string_view split = x ? (centralFirst ? "right" : "left") : (centralFirst ? "down" : "up");
-        const float avail = (x ? node->Size.x : node->Size.y) - dock_chrome::gap();
-        const float part = x ? first->Size.x : first->Size.y;
+        const auto along = [&](const ImVec2& size) { return x ? size.x : size.y; };
+        float avail = along(node->Size) - dock_chrome::gap();
+        float part = along(first->Size);
+        if (!first->IsVisible || !second->IsVisible) {
+            // One hidden (its windows are closed): the other has the whole size now. As ImGui shares it once both show:
+            // the central side takes what the first leaves, else both by their SizeRef.
+            part = along(first->SizeRef);
+            if (!contains(second, central)) avail = part + along(second->SizeRef);
+        }
         const double ratio = avail > 0.0f ? std::clamp(static_cast<double>(part / avail), 0.01, 0.99) : 0.5;
         out += "{ split = ";
         appendLuaString(out, split);

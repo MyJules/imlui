@@ -1132,3 +1132,35 @@ TEST_F(DockPersistTest, EveryKindOfChangeIsSavedAndNoChangeIsNotWritten) {
     EXPECT_FALSE(std::filesystem::exists(saved())) << "nothing changed";
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// A closed window hides its area, and ImGui gives the area beside it the whole size: the saved ratio stays the one both
+// get when the window opens again (it was saved as 0.99, or from the size the hidden area had before a resize).
+TEST_F(DockingTest, AHiddenAreaKeepsItsShareInASavedLayout) {
+    run(R"(
+        s = state { files = true, outline = true }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "main",
+                        layout = { split = "left", ratio = 0.25, { split = "up", ratio = 0.4, "files", "outline" }, "editor" } },
+            Window { title = "Files", dock = "files", open = bind(s, "files") },
+            Window { title = "Outline", dock = "outline", open = bind(s, "outline") },
+            Window { title = "Editor", dock = "editor" },
+        }
+        function near(value, expected) assert(math.abs(value - expected) < 0.01, value .. ": " .. ds:saveLayoutText()) end)");
+    m_h.renderFrames("root", 5);
+    run("near(ds:saveLayout()[1].ratio, 0.4) s.outline = false");
+    m_h.renderFrames("root", 3);
+    run("near(ds:saveLayout()[1].ratio, 0.4) s.outline = true s.files = false");
+    m_h.renderFrames("root", 3);
+    m_h.setSize(800.0f, 300.0f);
+    m_h.renderFrames("root", 3);
+    run("near(ds:saveLayout()[1].ratio, 0.4) s.outline = false");
+    m_h.renderFrames("root", 3);
+    m_h.setSize(500.0f, 300.0f);
+    m_h.renderFrames("root", 3);
+    // Both closed: the split beside the central area, which keeps its size in pixels, not its share.
+    run("closed = ds:saveLayout() near(closed[1].ratio, 0.4) s.files = true s.outline = true");
+    m_h.renderFrames("root", 3);
+    run("near(closed.ratio, ds:saveLayout().ratio) near(closed.ratio, 0.4)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

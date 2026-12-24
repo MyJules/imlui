@@ -923,7 +923,8 @@ modal drawer, the snackbars) are `NoDocking`.
   ImGui's ini section: that keys windows and nodes by ImGui IDs (hashes of scope paths, not names an app can read or
   keep stable across versions), stores nothing for `NoSavedSettings` windows, and isn't the form `layout` takes.
   Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
-  is the first child's share of the size less the separator, as the build divides it. Windows are named by their
+  is the first child's share of the size less the separator, as the build divides it (while one of the two is hidden,
+  its windows closed, the share both get when it shows again, from their `SizeRef`). Windows are named by their
   `layoutName`, else their `title`: every `Window` names itself to `imlui.features.docking.docking` while it lives (`nameWindow`:
   that name, its ImGui window ID, its `dock`; a `layoutName` another window named itself by on the same frame is refused and reported; one that didn't, closed or dropped from the tree and not collected yet, loses it to the new window), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
   leaf's tab bar. The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
