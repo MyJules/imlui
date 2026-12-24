@@ -991,7 +991,8 @@ TEST(ScreenInAConsole, AHeldKeysRepeatsDontPileUp) {
     for (int i = 0; i < 100; ++i)
         held += "\x1b[B";
     console.type(held);
-    EXPECT_TRUE(console.waitForOutput("HUNDRED", std::chrono::seconds{3})) // 6.6 s at a frame every 33 ms
+    // 6.6 s at a frame every 33 ms. 5 s and not less: a debug build beside fifteen other tests took over 3 s.
+    EXPECT_TRUE(console.waitForOutput("HUNDRED", std::chrono::seconds{5}))
         << testing::PrintToString(console.output());
 }
 
