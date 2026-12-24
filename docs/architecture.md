@@ -927,7 +927,8 @@ modal drawer, the snackbars) are `NoDocking`.
   its windows closed, the share both get when it shows again, from their `SizeRef`). Windows are named by their
   `layoutName`, else their `title`: every `Window` names itself to `imlui.features.docking.docking` while it lives (`nameWindow`:
   that name, its ImGui window ID, its `dock`; a `layoutName` another window named itself by on the same frame is refused and reported; one that didn't, closed or dropped from the tree and not collected yet, loses it to the new window), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
-  leaf's tab bar. The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
+  leaf's tab bar, then those the last build placed there that haven't shown since (`Place::shown`: closed so far, their
+  names not known yet). The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
   parser of literals (no Lua runs). `loadLayout` builds it like `layout`, and the leaves' windows become *places*:
   the DockSpace publishes them by name each frame like its areas (`place`), and a `Window` docks at its place once
   per generation before its `dock`; the tabs are ordered and the selected one chosen on the frames after the build,

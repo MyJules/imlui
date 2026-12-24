@@ -106,6 +106,12 @@ private:
         std::vector<std::string> windows;
         std::string selected;
     };
+    /// Where the layout built last puts a Window.
+    struct Place {
+        std::string window; ///< its layoutName, else its title
+        ImGuiID node = 0;   ///< the dock node (0: floating)
+        bool shown = false; ///< it has shown since the build: where it is now counts
+    };
 
     void build(const Frame& frame, ImGuiID space, ImVec2 size);
     void buildNode(const DockLayout::Node& node, ImGuiID id);
@@ -126,6 +132,8 @@ private:
     [[nodiscard]] std::string_view areaName(ImGuiID node) const;
     /// Whether `name` is this DockSpace's name or one of its areas'.
     [[nodiscard]] bool names(std::string_view name) const;
+    /// Whether the Window `place` is about has shown since the build.
+    [[nodiscard]] bool shown(const Place& place) const;
     /// Emits onLayoutChanged when the arrangement changed since it was last told (not while a mouse button is down,
     /// nor for a build or a resize of the dock space), and saves it with `persist`.
     void trackChanges(ImVec2 size);
@@ -157,8 +165,9 @@ private:
     std::string m_builtName; ///< the name the layout was built for: a new name builds it again
     std::uint64_t m_generation = 0;
     std::vector<std::pair<std::string, ImGuiID>> m_areas;
-    std::optional<DockLayout> m_loaded;                        ///< loadLayout's, built on the next frame
-    std::vector<std::pair<std::string, ImGuiID>> m_placements; ///< Window layoutName or title, dock node (0: floating)
+    std::optional<DockLayout> m_loaded; ///< loadLayout's, built on the next frame
+    std::vector<Place> m_placements;
+    int m_builtFrame = 0; ///< the ImGui frame of the last build
     std::vector<Tabs> m_tabs;
     int m_settle = 0;      ///< frames left to settle the tabs after a build
     ImGuiID m_focused = 0; ///< focus()'s window, while m_focusing
@@ -171,7 +180,7 @@ private:
     std::vector<std::uint64_t> m_textSignature;
     std::vector<std::uint64_t> m_signature; ///< this frame's, a buffer reused
     std::string m_lastText; ///< the arrangement last told (onLayoutChanged) or settled
-    mutable std::vector<std::pair<std::size_t, const docking::NamedWindow*>> m_scratch; ///< writeNode's windows
+    mutable std::vector<std::pair<std::size_t, std::string_view>> m_scratch; ///< writeNode's windows: rank, name
 };
 
 } // namespace imlui
@@ -268,11 +277,11 @@ std::string_view windowKey(const ImGuiWindow* window) {
     return {};
 }
 
-void appendNames(std::string& out, std::span<const std::pair<std::size_t, const docking::NamedWindow*>> windows) {
+void appendNames(std::string& out, std::span<const std::pair<std::size_t, std::string_view>> windows) {
     out += "{ ";
     for (std::size_t i = 0; i < windows.size(); ++i) {
         if (i) out += ", ";
-        appendLuaString(out, windows[i].second->key);
+        appendLuaString(out, windows[i].second);
     }
     out += " }";
 }
@@ -402,8 +411,10 @@ void DockSpace::render(Frame& frame) {
     for (const auto& [name, node] : m_areas)
         if (!docking::publish(name, space, node, m_generation, this))
             luaui::reportError(std::format("DockSpace: the name \"{}\" is used twice", name));
-    for (const auto& [key, node] : m_placements)
-        docking::place(key, space, node, m_generation, this); // a window two DockSpaces place: the first's
+    for (Place& p : m_placements) {
+        docking::place(p.window, space, p.node, m_generation, this); // a window two DockSpaces place: the first's
+        p.shown = shown(p);
+    }
     trackChanges(size);
 }
 
@@ -427,6 +438,7 @@ void DockSpace::build(const Frame& frame, ImGuiID space, ImVec2 size) {
     m_built = true;
     m_builtName = m_name;
     m_generation = docking::nextGeneration();
+    m_builtFrame = ImGui::GetFrameCount();
     docking::claimSpace(this, space);
     m_areas.clear();
     m_placements.clear();
@@ -436,7 +448,7 @@ void DockSpace::build(const Frame& frame, ImGuiID space, ImVec2 size) {
     ImGui::DockBuilderSetNodeSize(space, size);
     buildNode(layout.root, space);
     for (const std::string& key : layout.floating)
-        m_placements.emplace_back(key, 0);
+        m_placements.push_back({.window = key});
     if (loaded) {
         // The `layout` prop's areas the loaded layout lacks (the user merged them away, or the app added them since):
         // the central area, so a Window docking there doesn't float.
@@ -470,7 +482,7 @@ void DockSpace::buildNode(const DockLayout::Node& node, ImGuiID id) {
             m_areas.emplace_back(node.area, id);
     }
     for (const std::string& key : node.windows)
-        m_placements.emplace_back(key, id);
+        m_placements.push_back({.window = key, .node = id});
     if (!node.windows.empty() || !node.selected.empty())
         m_tabs.push_back(Tabs{.node = id, .windows = node.windows, .selected = node.selected});
 }
@@ -510,6 +522,12 @@ bool DockSpace::names(std::string_view name) const {
     return name == m_name || std::ranges::find(m_areas, name, &std::pair<std::string, ImGuiID>::first) != m_areas.end();
 }
 
+bool DockSpace::shown(const Place& place) const {
+    return place.shown || std::ranges::any_of(docking::namedWindows(), [&](const docking::NamedWindow& w) {
+               return w.frame >= m_builtFrame && w.key == place.window && w.context == contextKey();
+           });
+}
+
 bool DockSpace::writeLayout(std::string& out) const {
     if (!m_built || !docking::enabled()) return false;
     const ImGuiID space = docking::spaceId(m_builtName);
@@ -534,6 +552,8 @@ bool DockSpace::layoutSignature(std::vector<std::uint64_t>& out) const {
         text(name);
         out.push_back(id);
     }
+    for (const Place& p : m_placements)
+        out.push_back(p.shown);
     signDockNode(root, out);
     const std::uint64_t context = contextKey();
     for (const docking::NamedWindow& w : docking::namedWindows()) {
@@ -588,6 +608,8 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
     } else {
         // The named Windows docked here (also closed ones: they keep their dock node), in tab order.
         const std::uint64_t context = contextKey();
+        const ImGuiID selectedTab = node->TabBar ? node->TabBar->SelectedTabId : node->SelectedTabId;
+        std::string_view selected;
         m_scratch.clear();
         for (const docking::NamedWindow& w : docking::namedWindows()) {
             if (w.context != context) continue;
@@ -597,14 +619,12 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
             if (node->TabBar)
                 for (int i = 0; i < node->TabBar->Tabs.Size; ++i)
                     if (node->TabBar->Tabs[i].Window == window) rank = static_cast<std::size_t>(i);
-            m_scratch.emplace_back(rank, &w);
+            m_scratch.emplace_back(rank, w.key);
+            if (window->TabId == selectedTab) selected = w.key;
         }
-        std::ranges::stable_sort(m_scratch, {}, &std::pair<std::size_t, const docking::NamedWindow*>::first);
-        const ImGuiID selectedTab = node->TabBar ? node->TabBar->SelectedTabId : node->SelectedTabId;
-        std::string_view selected;
-        for (const auto& [rank, w] : m_scratch)
-            if (const ImGuiWindow* window = ImGui::FindWindowByID(w->window); window && window->TabId == selectedTab)
-                selected = w->key;
+        for (const Place& p : m_placements) // not shown yet: where the layout puts them
+            if (p.node == node->ID && !shown(p)) m_scratch.emplace_back(0x20000, p.window);
+        std::ranges::stable_sort(m_scratch, {}, &std::pair<std::size_t, std::string_view>::first);
         if (!root && m_scratch.empty() && !area.empty()) {
             appendLuaString(out, area);
             return;
@@ -629,21 +649,19 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
     if (root) {
         // The floating Windows that would dock here: left floating when the layout is loaded.
         const std::uint64_t context = contextKey();
-        bool any = false;
+        m_scratch.clear();
         for (const docking::NamedWindow& w : docking::namedWindows()) {
             if (w.context != context || w.dock.empty() || !names(w.dock)) continue;
             const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
-            if (!window || window->DockId != 0) continue;
-            if (!any) {
-                out += std::exchange(sep, ", ");
-                out += "floating = { ";
-                any = true;
-            } else {
-                out += ", ";
-            }
-            appendLuaString(out, w.key);
+            if (window && window->DockId == 0) m_scratch.emplace_back(0, w.key);
         }
-        if (any) out += " }";
+        for (const Place& p : m_placements)
+            if (p.node == 0 && !shown(p)) m_scratch.emplace_back(0, p.window);
+        if (!m_scratch.empty()) {
+            out += std::exchange(sep, ", ");
+            out += "floating = ";
+            appendNames(out, m_scratch);
+        }
     }
     out += sep == " " ? "}" : " }";
 }

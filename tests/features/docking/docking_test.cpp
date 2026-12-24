@@ -1164,3 +1164,64 @@ TEST_F(DockingTest, AHiddenAreaKeepsItsShareInASavedLayout) {
     run("near(closed.ratio, ds:saveLayout().ratio) near(closed.ratio, 0.4)");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// A Window closed since the start hasn't shown, but the saved layout says where it goes: it is saved there again (it
+// was dropped, and docked at its `dock` in the run after).
+TEST_F(DockPersistTest, AWindowClosedSinceTheStartKeepsItsSavedPlace) {
+    const auto code = [](std::string_view open) {
+        return std::format(R"(
+            s = state {{ open = {} }}
+            root = ApplicationWindow {{
+                app = "DockPersistTest", padding = 0, scrollable = false,
+                DockSpace {{
+                    id = "ds", name = "editor", persist = "layout.lua",
+                    layout = {{ split = "left", ratio = 0.25, "scene", {{ split = "down", ratio = 0.5, "console", "view" }} }},
+                }},
+                Window {{ title = "Scene", dock = "scene" }},
+                Window {{ title = "Console", dock = "console" }},
+                Window {{ title = "Inspector", dock = "view", open = bind(s, "open") }},
+                Window {{ title = "Notes", dock = "view", open = bind(s, "open") }},
+            }})",
+                           open);
+    };
+    start(code("true"));
+    moveWindow("Inspector", areaNode("scene")->ID);
+    moveWindow("Notes", 0);
+    m_h->renderFrames("root", 3);
+    run("s.open = false");
+    m_h->renderFrames("root", 3);
+    ASSERT_NE(savedText().find("\"Inspector\""), std::string::npos) << savedText();
+
+    start(code("false"));
+    const std::string before = savedText();
+    rearrange();
+    ASSERT_NE(savedText(), before);
+    run(R"(l = ds:saveLayout()
+           assert(l[1].windows[3] == "Inspector" and l.floating[1] == "Notes", ds:saveLayoutText())
+           assert(ui.storage.read('layout.lua') == ds:saveLayoutText(), ui.storage.read('layout.lua'))
+           s.open = true)");
+    m_h->renderFrame("root"); // listed once from the frame it opens on, in the same place
+    run("assert(#ds:saveLayout()[1].windows == 3 and #ds:saveLayout().floating == 1, ds:saveLayoutText())");
+
+    start(code("true"));
+    EXPECT_EQ(imguiWindow("Inspector")->DockId, areaNode("scene")->ID);
+    EXPECT_EQ(imguiWindow("Notes")->DockId, 0u);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// One that showed and is gone for good (a document's) isn't kept: its element is no more.
+TEST_F(DockingTest, AWindowGoneSinceItShowedLeavesTheSavedLayout) {
+    run(R"(
+        s = state { items = { "doc" } }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", "side", { area = "main", windows = { "doc" } } } },
+            Repeater { model = function() return s.items end, delegate = function(item) return Window { title = item } end },
+        })");
+    m_h.renderFrames("root", 3);
+    run("assert(ds:saveLayoutText():find('doc'), ds:saveLayoutText()) s.items = {}");
+    m_h.renderFrames("root", 3);
+    run("collectgarbage() collectgarbage()");
+    m_h.renderFrames("root", 3);
+    run("assert(not ds:saveLayoutText():find('doc'), ds:saveLayoutText())");
+}

@@ -855,7 +855,8 @@ in tab order and the selected one, and at the root the `floating` windows whose 
 `loadLayout()` builds it again and docks each window it names where it says (a placement by name wins over the
 window's `dock`). It degrades gracefully when the app changed since the save:
 
-- a window it names that doesn't exist (any more) is ignored;
+- a window it names that doesn't exist (any more), or is closed, is ignored; until a window with that name shows,
+  `saveLayout()` keeps it where the loaded layout has it (a closed window opens there, also in a later run);
 - a window it doesn't name docks at its `dock`, as with the `layout` prop;
 - an area name of the `layout` prop it lacks (the user emptied that area, which ImGui merges away, or the app added
   it since) is the central area, so a window docking there doesn't float.
