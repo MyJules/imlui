@@ -1145,6 +1145,8 @@ theme {
   them with the rest of the theme at the start of the next frame. Fonts are size-independent in ImGui (since 1.92), so one
   file per face covers every style, `fontScale` and DPI. The font data is read through Resources without a copy,
   so fonts embedded in the executable work the same as files.
+- **Symbol fonts** (Wingdings, Webdings) have no Unicode character map: their characters are at U+F020 to U+F0FF, the
+  font's own code plus F000 (`"\u{F04A}"` is Wingdings' `J`, a smiling face).
 - **Errors.** A missing file, a file that isn't a font, a damaged font, a name that leaves its prefix's root
   (`../../x.ttf`) or a value that isn't a string is reported in the error overlay
   (`theme.fonts.regular: font 'app:/fonts/Inter.ttf' not found`,

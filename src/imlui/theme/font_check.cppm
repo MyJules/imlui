@@ -391,18 +391,21 @@ Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length) {
 
 constexpr std::string_view missingGlyphs = "the character map maps to glyphs the font doesn't have";
 
-/// The character map stb_truetype picks (the last Unicode one) and its subtable. Every glyph index it can return
-/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's: drawableGlyphs().)
+/// The character map stb_truetype picks (the last Unicode one, else the last symbol one) and its subtable. Every glyph
+/// index it can return must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's:
+/// drawableGlyphs().)
 Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     if (cmap.length < 4) return "table 'cmap' is broken";
     const std::uint32_t count = r.u16(cmap.offset + 2);
     if (4 + 8 * std::size_t{count} > cmap.length) return "table 'cmap' is broken";
-    std::optional<std::size_t> subtable;
+    std::optional<std::size_t> subtable, symbol;
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::size_t record = cmap.offset + 4 + 8 * std::size_t{i};
         const std::uint32_t platform = r.u16(record), encoding = r.u16(record + 2);
         if (platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))) subtable = r.u32(record + 4);
+        if (platform == 3 && encoding == 0) symbol = r.u32(record + 4);
     }
+    if (!subtable) subtable = symbol;
     if (!subtable) return "the font has no Unicode character map";
     const std::size_t at = cmap.offset + *subtable;
     if (*subtable > cmap.length || cmap.length - *subtable < 8) return "the character map is broken";

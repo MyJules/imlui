@@ -895,12 +895,24 @@ struct Format4 {
     }
 };
 
-/// A minimal TrueType font with `glyphs` glyphs and `subtable` as its (Windows Unicode) character map. Glyph i's
-/// outline is outlines[i] (padded to an even size), empty past the end of `outlines`.
-std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
-                        const std::vector<std::string>& outlines = {}) {
+/// A 'cmap' table of `subtables`, each with its platform and encoding.
+std::string cmapTable(const std::vector<std::tuple<std::uint32_t, std::uint32_t, std::string>>& subtables) {
+    Bytes table;
+    table.u16(0).u16(static_cast<std::uint32_t>(subtables.size()));
+    std::string data;
+    for (const auto& [platform, encoding, subtable] : subtables) {
+        table.u16(platform).u16(encoding);
+        table.u32(static_cast<std::uint32_t>(4 + 8 * subtables.size() + data.size()));
+        data += subtable;
+    }
+    return table.s + data;
+}
+
+/// A minimal TrueType font with `glyphs` glyphs and the 'cmap' table `cmap`. Glyph i's outline is outlines[i] (padded
+/// to an even size), empty past the end of `outlines`.
+std::string fontWithCmap(const std::string& cmap, std::uint32_t glyphs, const std::vector<std::string>& outlines = {}) {
     std::vector<std::pair<std::string, std::string>> tables;
-    tables.emplace_back("cmap", Bytes{}.u16(0).u16(1).u16(3).u16(1).u32(12).s + subtable);
+    tables.emplace_back("cmap", cmap);
     std::string head(54, '\0'); // indexToLocFormat (at 50) 0: short offsets
     tables.emplace_back("head", head);
     std::string hhea(36, '\0');
@@ -929,6 +941,12 @@ std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
         data.resize((data.size() + 3) & ~std::size_t{3}, '\0');
     }
     return font.s + data;
+}
+
+/// fontWithCmap() with `subtable` as its one (Windows Unicode) character map.
+std::string minimalFont(const std::string& subtable, std::uint32_t glyphs,
+                        const std::vector<std::string>& outlines = {}) {
+    return fontWithCmap(cmapTable({{3, 1, subtable}}), glyphs, outlines);
 }
 
 /// 0-1 -> glyphs 1-2 (by delta), A-C -> glyphs 1-3 (from glyphIdArray), and the closing 0xFFFF segment -> glyph 0.
@@ -1029,6 +1047,41 @@ TEST(FontCheck, CharacterMapsMapOnlyToGlyphsTheFontHas) {
     EXPECT_EQ(check(format12(12, 0x1F600, 0x1F602, 1)), "(accepted)"); // emoji: ImGui asks for those too
     EXPECT_EQ(check(format12(12, 0x1F600, 0x1F603, 1)), missing);
     EXPECT_EQ(check(format12(13, 0, 0xFFFFFFFF, 3)), "(accepted)");
+}
+
+// Found by the audit of December 2026. A symbol font (Wingdings, Webdings, Marlett) has no Unicode character map, only
+// a symbol one (platform 3, encoding 0), which stb_truetype reads then: it was rejected.
+TEST(FontCheck, ASymbolFontIsReadThroughItsSymbolMap) {
+    const auto map = [](std::uint32_t glyph) { // U+F041 -> glyph
+        return Bytes{}.u16(6).u16(12).u16(0).u16(0xF041).u16(1).u16(glyph).s;
+    };
+    const std::string good = map(1), missingGlyph = map(9);
+    const auto problem = [](const std::vector<std::tuple<std::uint32_t, std::uint32_t, std::string>>& subtables) {
+        return checkFont(bytesOf(fontWithCmap(cmapTable(subtables), 4))).value_or("(accepted)");
+    };
+    const std::string missing = "the character map maps to glyphs the font doesn't have";
+    EXPECT_EQ(problem({{3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{1, 0, missingGlyph}, {3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{3, 0, missingGlyph}}), missing);
+    // The last one is read, and a Unicode one before any.
+    EXPECT_EQ(problem({{3, 0, good}, {3, 0, missingGlyph}}), missing);
+    EXPECT_EQ(problem({{3, 0, missingGlyph}, {3, 0, good}}), "(accepted)");
+    EXPECT_EQ(problem({{3, 1, good}, {3, 0, missingGlyph}}), "(accepted)");
+    EXPECT_EQ(problem({{0, 3, missingGlyph}, {3, 0, good}}), missing);
+    EXPECT_EQ(problem({{1, 0, good}}), "the font has no Unicode character map");
+}
+
+// The symbol fonts of Windows, where they are.
+TEST(FontCheck, AcceptsTheSymbolFontsOfWindows) {
+    bool any = false;
+    for (const char* name : {"wingding.ttf", "webdings.ttf", "symbol.ttf", "marlett.ttf"}) {
+        std::ifstream file{std::filesystem::path{"C:/Windows/Fonts"} / name, std::ios::binary};
+        if (!file) continue;
+        any = true;
+        const std::string font{std::istreambuf_iterator<char>{file}, {}};
+        EXPECT_EQ(checkFont(bytesOf(font)), std::nullopt) << name;
+    }
+    if (!any) GTEST_SKIP() << "none of them is installed";
 }
 
 namespace {
