@@ -183,32 +183,93 @@ TEST_F(FluentNavigationTest, WrapLinesCanBreakALongWord) {
         const auto cut = draw::wrapLines(style, word, width, 2, brk);
         ASSERT_EQ(cut.size(), 2u);
         EXPECT_FALSE(cut[0].ends_with(draw::ellipsis(style))) << cut[0];
-        EXPECT_TRUE(cut[1].ends_with(draw::ellipsis(style))) << cut[1]; // too long for two lines
+        EXPECT_TRUE(cut[1].ends_with(draw::ellipsis(style))) << cut[1];   // too long for two lines
         EXPECT_EQ(draw::wrapLines(style, word, 0.5f, 2, brk).size(), 1u); // not a character fits: cut, nothing left
     });
 }
 
-// A Fluent rail destination whose one-word label is wider than the rail's 68dp of room ("Notifications" in the
-// selected, Semibold caption is 71dp) draws the word whole on two lines, the destination a line taller, selected or
-// not; a word too long even for two lines is still cut.
-TEST_F(FluentNavigationTest, ARailDestinationBreaksAOneWordLabelOntoTwoLines) {
+// A Fluent rail label with a word a little too wide for the rail is one line at a smaller size, no smaller than
+// caption2's 10dp and in whole pixels, in an item as high as any one-line one; at each scale.
+TEST_F(FluentNavigationTest, ARailLabelALittleTooWideIsDrawnSmaller) {
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+        SCOPED_TRACE(scale);
+        setContentScale(scale);
+        reapplyTheme();
+        inFrame([] {
+            constexpr TextStyle strong = TextStyle::LabelMedium;
+            const float width = dp(80), room = width - 2.0f * dp(fluent::plateInsetX + 2.0f);
+            const float one = skin().navigationRailItemSize(width).y;
+            for (const std::string_view label :
+                 {"Notifications", "Applications", "Organization", "Subscriptions", "Configuration"}) {
+                SCOPED_TRACE(label);
+                EXPECT_GT(draw::measure(strong, label).x, room);
+                const fluent::NavItemLabel l = fluent::railLabel(label, width);
+                EXPECT_EQ(l.whole, label);
+                EXPECT_LE(l.wholeWidth, room);
+                EXPECT_LT(l.size, fontSize(strong));
+                EXPECT_GE(l.size, 10.0f - 0.001f);
+                EXPECT_NEAR(fontPixels(l.size), std::round(fontPixels(l.size)), 0.01f);
+                EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, label).y, one);
+            }
+            // With more words: small enough for the widest one, wrapped at the space.
+            const fluent::NavItemLabel two = fluent::railLabel("My Notifications", width);
+            EXPECT_EQ(two.wrapped, (std::vector<std::string>{"My", "Notifications"}));
+            EXPECT_GT(two.size, 0.0f);
+        });
+    }
+    setContentScale(1.0f);
+    expectNoErrors();
+}
+
+// What fits, on one line or wrapped at spaces, keeps the label's size, a cut last line too; a word too wide even at the
+// smallest size is broken across two lines at the label's size.
+TEST_F(FluentNavigationTest, OtherRailLabelsKeepTheirSize) {
     inFrame([] {
-        constexpr TextStyle strong = TextStyle::LabelMedium; // the lines are broken by the selected style
+        constexpr TextStyle strong = TextStyle::LabelMedium;
         const float width = dp(80), room = width - 2.0f * dp(fluent::plateInsetX + 2.0f);
-        const std::string_view label = "Notifications";
-        ASSERT_GT(draw::measure(strong, label).x, room);
-        const auto lines = draw::wrapLines(strong, label, room, 2, draw::LongWord::Break);
-        ASSERT_EQ(lines.size(), 2u);
-        EXPECT_EQ(lines[0] + lines[1], label);
-        const float one = skin().navigationRailItemSize(width).y;
-        const float line = draw::measure(strong, "Ag").y;
-        EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, label).y, one + line);
-        EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "Benachrichtigungseinstellungen").y, one + line);
+        const fluent::NavItemLabel fits = fluent::railLabel("Preferences", width);
+        EXPECT_EQ(fits.whole, "Preferences");
+        EXPECT_FLOAT_EQ(fits.size, 0.0f);
+        for (const std::string_view label : {"Dates & colors", "Dates & colors and many more things than that"}) {
+            const fluent::NavItemLabel l = fluent::railLabel(label, width);
+            EXPECT_EQ(l.wrapped, draw::wrapLines(strong, label, room, 2)) << label;
+            EXPECT_FLOAT_EQ(l.size, 0.0f) << label;
+        }
+        const fluent::NavItemLabel broken = fluent::railLabel("Recommendations", width);
+        ASSERT_EQ(broken.wrapped.size(), 2u);
+        EXPECT_EQ(broken.wrapped[0] + broken.wrapped[1], "Recommendations");
+        EXPECT_FLOAT_EQ(broken.size, 0.0f);
+        EXPECT_FLOAT_EQ(skin().navigationRailItemSize(width, "Recommendations").y,
+                        skin().navigationRailItemSize(width).y + draw::measure(strong, "Ag").y);
     });
-    run(R"(root = NavigationRail { height = 400, spacing = 0,
-        NavigationItem { id = "on", icon = "home", "Notifications", selected = true },
-        NavigationItem { id = "off", icon = "home", "Notifications" } })");
-    frames(2);
+    expectNoErrors();
+}
+
+// The glyphs drawn for a shrunk label, selected or not: the same size (the capital's height) and inside the room.
+TEST_F(FluentNavigationTest, AShrunkRailLabelIsDrawnAtOneSizeSelectedOrNot) {
+    setContentScale(2.0f); // whole pixels tell the sizes apart
+    reapplyTheme();
+    inFrame([] {
+        const float width = dp(80), inset = dp(fluent::plateInsetX + 2.0f);
+        const auto drawn = [&](const char* id, std::string_view label, bool selected) {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const int from = dl->VtxBuffer.Size;
+            skin().navigationRailItem(id, "", label, selected, "", width);
+            // The text's vertices: the shapes' have the white pixel's coordinates.
+            const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
+            ImRect ink{{1e9f, 1e9f}, {-1e9f, -1e9f}};
+            for (int i = from; i < dl->VtxBuffer.Size; ++i)
+                if (const ImDrawVert& v = dl->VtxBuffer[i]; v.uv.x != white.x || v.uv.y != white.y) ink.Add(v.pos);
+            EXPECT_GE(ink.Min.x, p.x + inset - 1.0f) << label;
+            EXPECT_LE(ink.Max.x, p.x + width - inset + 1.0f) << label;
+            return ink.GetHeight();
+        };
+        const float on = drawn("on", "Configuration", true), off = drawn("off", "Configuration", false);
+        EXPECT_NEAR(on, off, 1.0f); // the two faces' hinting
+        EXPECT_LT(on, drawn("full", "Config", true));
+    });
+    setContentScale(1.0f);
     expectNoErrors();
 }
 
@@ -412,4 +473,3 @@ TEST_F(FluentNavigationTest, ChromeGivesFluentContainerColors) {
     frames(2);
     expectNoErrors();
 }
-
