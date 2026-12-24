@@ -272,7 +272,7 @@ TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupStat
         if (!o.seconds && o.selected && o.selected->hour == hour && o.selected->minute == *numbers[1])
             time = o.selected;
     }
-    const bool allowed = time && o.limits.contains(*time);
+    const bool allowed = time && (o.limits.contains(*time) || (o.selectedAllowed && time == o.selected));
 
     const float top = p.y + titleH + dp(20);
     float x = p.x;

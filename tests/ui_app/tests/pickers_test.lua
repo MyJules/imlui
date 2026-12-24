@@ -499,6 +499,31 @@ test("limits with seconds in a field without them", function(t)
     expect(pickers.time):eq("09:15:30")
 end)
 
+-- A time inside `min`'s own minute is after it, though no whole minute there is: the popup takes it as it is.
+test("material: a time in the first minute of a min with seconds", function(t)
+    open(t)
+    pickerProps.time = { locale = { hour24 = true }, min = "09:15:30" }
+    pickers.time = "09:15:45"
+    t:frames(2)
+    openTime(t)
+    t:click(part("at", "ok"))
+    expect(shown(t, "at", "hour"), "OK takes it"):falsy()
+    expect(pickers.time, "with its seconds"):eq("09:15:45")
+    openTime(t)
+    digits(t, "0914")
+    t:click(part("at", "ok"))
+    expect(shown(t, "at", "hour"), "another time before min"):truthy()
+    t:press("Escape")
+    -- A time before `min` isn't taken, the field's own neither.
+    pickers.time = "09:15:15"
+    t:frames(2)
+    openTime(t)
+    t:click(part("at", "ok"))
+    expect(shown(t, "at", "hour"), "the same minute, before min"):truthy()
+    t:press("Escape")
+    expect(pickers.time):eq("09:15:15")
+end)
+
 test("a time is typed", function(t)
     open(t)
     for text, time in pairs({ ["14:30"] = "14:30", ["2:30 pm"] = "14:30", ["930"] = "09:30", ["12 am"] = "00:00" }) do

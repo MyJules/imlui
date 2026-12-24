@@ -252,6 +252,9 @@ struct TimePopupOptions {
     std::optional<calendar::Time> selected;
     calendar::Time initial{}; ///< where it starts when nothing is selected
     calendar::TimeLimits limits;
+    /// `selected` may be chosen as it is though `limits` lack it: without `seconds` they start at a whole minute, and it
+    /// may be in the part of a minute before.
+    bool selectedAllowed = false;
     int minuteStep = 0;   ///< between the times a list offers, and what Up and Down add; 0: the design's
     bool seconds = false; ///< seconds too
     const calendar::Locale* locale = nullptr;
