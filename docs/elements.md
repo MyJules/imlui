@@ -3306,10 +3306,10 @@ AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the t
 
 A video as an element: a file, one of the app's resources or a URL, played by the system's own decoder and drawn like
 an [`Image`](#image). Part of the `video` [feature](features.md#video), which brings `audio`: a program has it when its
-build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows and
-Android for now**; on the other platforms its `status` is `"error"` and `onError` says that video isn't supported there.
-H.264 with AAC in an MP4 is the one combination to count on; what else plays is the system's matter
-([which files](features.md#video), and what a URL needs on Android).
+build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows, on
+Android and in a browser**; on the other platforms its `status` is `"error"` and `onError` says that video isn't
+supported there. H.264 with AAC in an MP4 is the one combination to count on; what else plays is the system's matter
+([which files](features.md#video), and what a URL needs on Android and on the web).
 
 Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
@@ -3320,24 +3320,30 @@ The sound goes through the app's mixer, so `audio.volume` and the chosen output 
 sound. Without a sound track or an output device it plays by the app's clock. On a PC too slow for every picture the
 sound goes on and pictures are left out. A video that plays asks for frames at its own rate, a paused one for none.
 
+**In a browser** the browser plays the sound and leads. It refuses to start one with sound before the user has clicked or
+typed in the page: `playing` turns `false` again, with `onPlayingChanged`; the `status` stays `"ready"` and `onError`
+isn't called, as `play()` works later. The same happens when the user pauses it with a media key. So start it from a
+button, or `autoplay` it `muted`.
+
 **Hidden, it plays on.** Like `AudioPlayer` it plays wherever it is in the tree: on a page that isn't shown its sound
 goes on and no picture is made ready, and shown again it has the picture of its time. To pause it there, bind `playing`
 to what shows the page. An Android app that goes to the background is another matter: its videos hold still there and go
-on when it is back. It pauses when its container drops it (`playing` turns `false`, `position` stays), and stops
-for good when it is collected or the script reloads.
+on when it is back. In a browser's hidden tab a video goes on, or holds still where the browser stops it (a phone's
+does), and goes on when the page is seen again; its events (`onEnded`) come then. It pauses when its container drops it
+(`playing` turns `false`, `position` stays), and stops for good when it is collected or the script reloads.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`) or an `http://` or `https://` URL. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
-| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
+| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
 | `muted` | bool | `false` | Silent, `volume` kept. |
-| `loop` | bool | `false` | Starts over at the end, the sound without a gap. A looping video never sends `onEnded`. |
+| `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport below the picture. |
 | `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
-| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`) and with an error. Under a function binding an ended video stays stopped until the function has returned `false` and then `true` again. |
+| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended video stays stopped until the function has returned `false` and then `true` again. |
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
 | `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
 | `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The video's pixels, upright; `0` until known. |

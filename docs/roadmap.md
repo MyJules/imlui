@@ -82,9 +82,9 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 3 built: two optional features, `video` (a [`Video`](elements.md#video) element that
-plays files and URLs, on Windows and Android so far) and `camera` (a `Camera` element: preview, photos, recording), the
-camera on top of the video feature.
+Planned (2026-12-24), steps 1 to 4 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows, Android and the web so far) and `camera` (a `Camera` element: preview, photos,
+recording), the camera on top of the video feature.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
@@ -136,7 +136,7 @@ measured on a real phone):
   and reads every frame back). A fake camera drives the real pipeline in tests.
 - **Sizes**: on Windows the decoder is 28 KB, as estimated (25 to 45 KB a platform), the common part about 125 KB,
   more than the 60 to 90 KB estimated. On Android the decoder is 40 KB, the whole 152 KB over
-  audio (arm64; 44 and 164 KB on x86_64).
+  audio (arm64; 44 and 164 KB on x86_64). On the web it is 41 KB over audio, everything included.
 - **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
   mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
 
@@ -154,6 +154,9 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    Left:
    - **Decoding on the GPU**: the decoders run in software, which 4K may be too much for.
    - **10-bit and HDR** pictures, **pixels that aren't square**: shown as the system's converter gives them, or refused.
+   - **A cancelled read may never return** on a busy PC: `cancel()` shuts the source down while Media Foundation's
+     `ReadSample` waits for it, and now and then nothing wakes that. The closed video's thread stays until the program's
+     end, and `DecoderTest.StopsWhenItIsCancelled` hangs (32 at once, 40 times each: 20 of them did).
    - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late: right only by reading
      the MP4's edit list ourselves.
 3. **`Video` on Android**: done ([changelog](changelog.md),
@@ -164,8 +167,15 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **10-bit and HDR** pictures, which a phone may record by default: an error for now.
    - **The screen stays on** while a video plays: nothing asks for it, here or on Windows.
    - **`content://` addresses** (what a phone's gallery gives an app) as a source.
-4. **`Video` on the web**: the browser's own video drawn into the canvas. It isn't a `Decoder`: the browser plays the
-   sound and keeps the time, so what is under the element has to be replaceable there, not the decoder alone.
+4. **`Video` on the web**: done ([changelog](changelog.md),
+   [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)): the browser's own
+   video drawn into the canvas, behind an interface the element talks to (`Playback`), not a `Decoder`.
+   Tried in Chrome 159 on Windows, headless ([browser tests](development.md#browser-tests)), a server that stalls and one
+   that breaks off included. Not tried: Firefox, Safari, a phone's browser, HEVC, HDR, 4K. Left:
+   - **Safari and iPhones**: they let a page start sound only inside the tap's own event, and the app hears of a tap in
+     its next frame, so a play button may be refused there. An iPhone has no volume for a page to set, only muted.
+   - **A video track the browser can't decode** next to a sound it can (HEVC with AAC) is likely its sound alone, 0 x 0
+     pixels and no error: not tried.
 5. **`Video` on Linux.**
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).

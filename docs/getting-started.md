@@ -1056,6 +1056,16 @@ What works differently:
 - **Files** (`FEATURES filedialogs`): `pickFile` shows the browser's picker and gives the path of a copy in memory. `pickSaveFile` asks nothing, and
   `writeFile` downloads the file, each time. `pickFolder` fails with a message. See
   [File dialogs](lua-api.md#file-dialogs-and-the-users-files).
+- **Videos** (`FEATURES video`): the browser plays them, hidden, and its pictures are drawn on the canvas.
+  - With sound it starts one only after the user's first click or key, else `playing` turns `false` again; `muted` starts
+    always. `volume` doesn't amplify, and `audio.output` doesn't move a video's sound.
+  - A URL on another site needs that site's `Access-Control-Allow-Origin`: without it `onError` says so. It is asked for
+    without cookies. To seek, its server must answer in ranges.
+  - A resource is copied for the browser while its `Video` lives. A path is one in the page's memory, such as
+    `pickFile`'s. A video next to `index.html` is a URL: give its full address.
+  - Browsers without `requestVideoFrameCallback` (Firefox before 132, Safari before 15.4) don't say when a picture is
+    new, so there the app looks 30 times a second.
+  - Checked in Chrome on a desktop; Firefox, Safari and phones aren't yet.
 - **Drops**: `onDropped` gets the paths of copies in memory, like `pickFile`'s: `writeFile` to one is a download, and the
   oldest are freed past 256 MB. Folders are left out.
 - **Phones**: touch and the [on-screen keyboard](elements.md#the-on-screen-keyboard) work as in an app, with its corrections
