@@ -3834,7 +3834,8 @@ paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), a
 ### Video feature (`src/imlui/features/video/`, target `imlui::feature_video`)
 
 Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
-features](#optional-features)), with `audio`, whose mixer a video's sound goes through. The frame, the conversion, the
+features](#optional-features)), with `audio`, whose mixer a video's sound goes through. The element talks to a
+`Playback`: imlui's `Player` with the platform's decoder, or in a browser the browser's own video. The frame, the conversion, the
 queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.md#video-and-camera)).
 
 | Module | Purpose |
@@ -3844,11 +3845,12 @@ queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.m
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
-| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `other.cpp` (not supported yet) |
+| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; `soundSource(ring)`: it as a mixer's `Source` |
-| `imlui.features.video.player` | `Player`: a video being played, without Lua or a look: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
-| `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Player`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) and `audio`'s transport |
+| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `status`, `error`, `position`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
+| `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
+| `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) and `audio`'s transport |
 | `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature`: `Video`, its Lua part (which stores the creating script as `__base`, as `ui.Image` does), the Engine's shutdown |
 
 **The way of a frame.** The producer's thread waits for room (`waitForRoom`), converts into a buffer the queue got back
@@ -3934,6 +3936,33 @@ nothing.
   (`video: in software`).
 - **In the background** the app's audio device stops, so a video's clock does, its ring fills and the decode thread
   waits.
+
+**In a browser** (`playback/browser.cpp`, `web/video.lib.js`) nothing of the above runs but the element: the browser
+fetches, decodes, sounds and keeps the time, which is why the seam is `Playback` and not `Decoder` (a page has no
+threads either). `Player` and what is under it are compiled and not linked: nothing there imports them.
+
+- **A `<video>` element per `Playback`**, never in the document. C++ says what it wants through a few functions
+  (`imlui_web_video_*`) and reads the element's state once a tick; the element's events only ask for a frame
+  (`imlui_web_video_changed`). News (ended, stopped) are kept until that read, so nothing calls into Lua from an event.
+- **Pictures**: `requestVideoFrameCallback` marks a new one and asks for a frame of the app's; `present()` then puts it
+  into a WebGL texture of its own with `texImage2D(video)`, which never brings the pixels to the app. The texture is made
+  in Emscripten's table (`GL.textures`), so its number is an `ImTextureID` and ImGui's OpenGL backend draws it as any
+  other. It isn't a `StreamTexture`, which holds its pixels in memory. Let go, it is deleted after the frame that may
+  still draw it; a lost WebGL context takes it, and the next picture makes another. The browser hands a turned recording
+  over upright, so `rotation` is always `None`.
+- **Unseen** (as `Player`: two updates without a `present()`) new pictures wake nobody and aren't uploaded; the end does.
+- **Stopped by somebody else**: a `play()` the browser refuses and a `pause` the app didn't ask for are `takeStopped()`,
+  and `playing` turns `false`. While the document is hidden they are the browser's housekeeping: the video is held and
+  plays again when the page is seen.
+- **Why it fails**: an element says only "source not supported" for a missing file, a refusing server and a strange
+  codec alike. So a URL that didn't open is fetched once more, no further than the answer's head: its HTTP status, or
+  with `no-cors` whether there is a server at all, tells a 404, a missing `Access-Control-Allow-Origin` and no connection
+  from a video that can't be decoded. Every URL is asked for with CORS (`crossOrigin`): without it another site's video
+  would play, but WebGL may not read it.
+- **Bytes** become a `Blob` with an address of its own (`blob:`), revoked with the `Playback`; so do files of the page's
+  file system.
+- **Letting go**: the listeners go with an `AbortController`, the frame callback is cancelled, and the element loses its
+  source, which frees the decoder and the connection at once.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

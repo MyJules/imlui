@@ -1,0 +1,387 @@
+// The Video element in a real browser (web.video, tests/web/CMakeLists.txt): the browser plays the clips of the native
+// tests in the app beside this file, and each check looks at the element's properties and at the page's pixels.
+//   node run.mjs <the app's folder> <tests/features/video/data> [<screenshot.png>] [--gpu]
+// Exits with 77 (skipped) without a Chrome. --gpu: the machine's own graphics, not a software renderer.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { findChrome, openPage, serve, wait } from '../browser.mjs';
+
+const args = process.argv.slice(2).filter((arg) => arg !== '--gpu');
+const [app, clips, screenshotFile] = args;
+const chrome = findChrome();
+if (!chrome) {
+    console.log('skipped: no Chrome (set CHROME to its program)');
+    process.exit(77);
+}
+
+const site = await serve([app, clips], {
+    answer(request, response) {
+        if (request.url === '/broken.mp4') return !!response.end('this is no video');
+        if (request.url === '/silence.mp4') return true; // never an answer
+        if (request.url === '/cut.mp4') { // the connection breaks after the first bytes
+            response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': 100000 });
+            response.write('x');
+            setTimeout(() => response.destroy(), 100);
+            return true;
+        }
+        return false;
+    },
+});
+const open = await serve([clips], { headers: { 'Access-Control-Allow-Origin': '*' } });
+const closed = await serve([clips]);
+
+// What the page makes and lets go.
+const before = `
+    window.videos = [];
+    window.blobs = new Set();
+    const { createElement } = Document.prototype;
+    Document.prototype.createElement = function(name, ...rest) {
+        const element = createElement.call(this, name, ...rest);
+        if (name === 'video') videos.push(element);
+        return element;
+    };
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (blob) => { const url = createObjectURL(blob); blobs.add(url); return url; };
+    URL.revokeObjectURL = (url) => { blobs.delete(url); revokeObjectURL(url); };
+    window.uploads = 0;
+    const { texImage2D } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.texImage2D = function(...given) {
+        if (given.at(-1) instanceof HTMLVideoElement) uploads++;
+        return texImage2D.apply(this, given);
+    };`;
+
+let page;
+const lua = async (code) => {
+    const answer = await page.run(`(() => {
+        const code = stringToNewUTF8(${JSON.stringify(code)});
+        const answer = UTF8ToString(Module._imlui_test_run(code));
+        _free(code);
+        return answer;
+    })()`);
+    assert.doesNotMatch(answer, /^error: |^no answer$/);
+    return answer;
+};
+const until = (condition, ms) =>
+    page.until(condition, async () => await lua(`return ${condition}`) === 'true', ms).catch(async (error) => {
+        error.message += `\n${await lua('return v and table.concat({ v.status, tostring(v.playing), v.position, ' +
+                                        'events.playing, table.concat(events.errors, "|") }, " ")')}`;
+        throw error;
+    });
+const number = async (expression) => Number(await lua(`return ${expression}`));
+const near = (value, wanted, by, what) => assert.ok(Math.abs(value - wanted) <= by, `${what}: ${value}, not ${wanted}`);
+/** Shows `Video { <props> }` as `v`, whose properties are there after its first frame. */
+const video = async (props) => {
+    await lua(`v = video { ${props} } show(v)`);
+    await until('v.status ~= nil');
+};
+/** What picture N of plain.mp4 looks like right of its white quarter (data/README.md). */
+const gray = (picture) => Math.min(255, Math.round(20 * picture * 255 / 219));
+const grayAt = async (x, y) => (await page.colors([x, y]))[0][0];
+const untilGray = (wanted, x, y) => page.until(`the gray ${wanted} at ${x}, ${y}`,
+    async () => Math.abs(await grayAt(x, y) - wanted) <= 8);
+
+const checks = {
+    async 'sound is refused before a click: playing turns false, no error'() {
+        await video(`"${site.url}/plain.mp4", autoplay = true`);
+        await until('events.playing == "+-"');
+        assert.equal(await lua('return v.playing'), 'false');
+        await until('v.status == "ready"');
+        await wait(300);
+        assert.equal(await lua('return v.status .. #events.errors .. events.ended'), 'ready00');
+        assert.equal(await number('v.position'), 0);
+        assert.ok(page.console.some((line) => /doesn't let '.*plain\.mp4' start/.test(line)), page.console.join('\n'));
+        // A function that goes on saying true doesn't make it try again and again.
+        await lua('on = true');
+        await video('"app:/clips/plain.mp4", playing = function() return on end');
+        await until('events.playing == "-"');
+        await wait(300);
+        assert.equal(await lua('return events.playing'), '-');
+    },
+
+    async 'muted autoplay plays, and is stopped when it gets loud without a click'() {
+        await video(`"${site.url}/plain.mp4", autoplay = true, muted = true, loop = true`);
+        await until('v.playing and v.position > 0.2');
+        await lua('v.muted = false');
+        await until('not v.playing');
+        assert.equal(await lua('return v.status .. #events.errors'), 'ready0');
+    },
+
+    async 'the paused first picture, its size and length'() {
+        await video(`"${site.url}/plain.mp4"`);
+        await until('v.status == "ready" and v.duration > 0');
+        near(await number('v.duration'), 1, 0.05, 'duration');
+        assert.equal(await lua('return v.videoWidth .. "x" .. v.videoHeight .. tostring(v.playing)'), '160x96false');
+        await untilGray(255, 20, 20);
+        await untilGray(gray(0), 120, 70);
+    },
+
+    async 'after a click it plays with sound to its end, and again from the start'() {
+        await page.click(700, 500);
+        const uploads = await page.run('uploads');
+        await lua('events.playing = "" v:play()');
+        const seen = new Set();
+        await page.until('its end', async () => {
+            seen.add(await grayAt(120, 70));
+            return await lua('return events.ended') === '1';
+        });
+        assert.ok(seen.size >= 4, `saw the grays ${[...seen]}`);
+        assert.ok(await page.run('uploads') - uploads >= 6, 'uploads');
+        assert.equal(await lua('return tostring(v.playing) .. v.status .. events.playing'), 'falseready+-');
+        assert.equal(await lua('return v.position == v.duration'), 'true');
+        await untilGray(gray(9), 120, 70);
+        await lua('v:play()');
+        await until('v.playing and v.position > 0 and v.position < 0.6');
+    },
+
+    async 'pause holds the place, a seek shows the picture there'() {
+        await video(`"${site.url}/plain.mp4", playing = true`);
+        await until('v.position > 0.2');
+        await lua('v:pause()');
+        await wait(100);
+        const at = await number('v.position');
+        const uploads = await page.run('uploads');
+        await wait(300);
+        assert.equal(await number('v.position'), at);
+        assert.equal(await page.run('uploads'), uploads);
+        for (const [place, picture] of [[0.75, 7], [0.25, 2], [0, 0]]) {
+            await lua(`v.position = ${place}`);
+            await untilGray(gray(picture), 120, 70);
+            near(await number('v.position'), place, 0.001, 'position');
+        }
+        await lua('v.position = 50');
+        await until('v.position == v.duration');
+        assert.equal(await lua('return events.ended'), '0');
+        await lua('v:stop()');
+        await until('v.position == 0');
+    },
+
+    async 'it starts at a position given with the source'() {
+        await video(`"${site.url}/plain.mp4", position = 0.55`);
+        await untilGray(gray(5), 120, 70);
+        near(await number('v.position'), 0.55, 0.001, 'position');
+    },
+
+    async 'a loop starts over and never ends'() {
+        await video(`"${site.url}/plain.mp4", loop = true, autoplay = true`);
+        for (let i = 0; i < 2; ++i) {
+            await until('v.position > 0.7');
+            await until('v.position < 0.4');
+        }
+        assert.equal(await lua('return events.ended .. events.playing'), '0+');
+        await lua('v.loop = false');
+        await until('events.ended == 1');
+    },
+
+    async 'the volume, muted and the app\'s volume are the browser\'s'() {
+        const sound = () => page.run('videos.at(-1).volume + " " + videos.at(-1).muted');
+        await lua('v.volume = 0.5');
+        await page.until('half', async () => await sound() === '0.5 false');
+        await lua('audio.volume = 0.5');
+        await page.until('a quarter', async () => await sound() === '0.25 false');
+        await lua('v.muted = true');
+        await page.until('muted', async () => await sound() === '0 true');
+        await lua('audio.volume = 1 v.muted = false v.volume = 3');
+        await page.until('the most', async () => await sound() === '1 false');
+    },
+
+    async 'a resource plays from memory'() {
+        await video('"clips/plain.mp4", playing = true');
+        await until('v.position > 0.3');
+        assert.equal(await page.run('blobs.size'), 1);
+        assert.match(await page.run('videos.at(-1).src'), /^blob:/);
+        await until('events.ended == 1');
+        await untilGray(gray(9), 120, 70);
+        await video(`"${site.url}/plain.mp4"`);
+        await until('v.status == "ready"');
+        await lua('collectgarbage() collectgarbage()');
+        await page.until('its bytes gone', async () => await page.run('blobs.size') === 0);
+    },
+
+    async 'a file of the page\'s memory plays'() {
+        await page.run(`fetch('/plain.mp4').then((r) => r.arrayBuffer())
+            .then((bytes) => FS.writeFile('/tmp/picked.mp4', new Uint8Array(bytes)))`);
+        await video('"/tmp/picked.mp4", playing = true');
+        await until('events.ended == 1');
+        await video('"/tmp/nothing.mp4", playing = true');
+        await until('v.status == "error" and not v.playing');
+        assert.match(await lua('return events.errors[1]'), /can't play '\/tmp\/nothing\.mp4': there is no such file/);
+    },
+
+    async 'a turned recording is upright, turned once'() {
+        await video(`"${site.url}/turned.mp4"`);
+        await until('v.videoWidth == 96 and v.videoHeight == 160');
+        // A quarter counterclockwise: the white quarter is at the bottom left.
+        await untilGray(255, 20, 140);
+        assert.ok(await grayAt(20, 20) < 20 && await grayAt(75, 20) < 20 && await grayAt(75, 140) < 20);
+    },
+
+    async 'another site\'s video plays when that allows it'() {
+        await video(`"${open.url}/plain.mp4", playing = true`);
+        await untilGray(255, 20, 20);
+        await until('events.ended == 1');
+    },
+
+    async 'what can\'t be played says why'() {
+        for (const [source, why] of [
+            [`${closed.url}/plain.mp4`, /its server doesn't let other sites' pages read it \(CORS/],
+            [`${site.url}/missing.mp4`, /the server answers 404/],
+            [`${site.url}/broken.mp4`, /damaged, or of a kind this browser has no decoder for/],
+            [`${site.url}/cut.mp4`, /damaged|connection/],
+            ['http://127.0.0.1:1/plain.mp4', /no connection, or the browser blocks the address/],
+        ]) {
+            await video(`"${source}", playing = true`);
+            await until('v.status == "error" and not v.playing');
+            const message = await lua('return table.concat(events.errors, "|")');
+            assert.match(message, why);
+            assert.ok(message.startsWith(`can't play '${source}': `) && !message.includes('|'), message);
+        }
+        await video(`"${site.url}/silence.mp4", playing = true`);
+        await wait(300);
+        assert.equal(await lua('return v.status .. tostring(v.playing)'), 'loadingtrue');
+    },
+
+    async 'nothing to play is buffering, once it lasts'() {
+        await video(`"${site.url}/plain.mp4", loop = true, playing = true`);
+        await until('v.position > 0');
+        // The clips are too small for a slow server to leave the browser something to begin with.
+        await page.run(`Object.defineProperty(videos.at(-1), 'readyState', { value: 2, configurable: true }), 0`);
+        await until('v.status == "buffering"');
+        assert.equal(await lua('return tostring(v.playing)'), 'true');
+        await page.run('delete videos.at(-1).readyState, 0');
+        await until('v.status == "ready"');
+    },
+
+    async 'not shown it plays on without pictures, and comes back at its place'() {
+        await video(`"${site.url}/bframes.mp4", loop = true, autoplay = true`);
+        await until('v.position > 0.1');
+        await lua('setVisible(false)');
+        await wait(300);
+        const uploads = await page.run('uploads');
+        const [from, before] = await page.run('[videos.at(-1).currentTime, videos.at(-1).paused]');
+        await wait(350);
+        assert.equal(await page.run('uploads'), uploads);
+        assert.equal(before, false);
+        assert.notEqual(await page.run('videos.at(-1).currentTime'), from);
+        await lua('setVisible(true)');
+        await page.until('pictures', async () => await page.run('uploads') > uploads);
+        // And its end is heard of.
+        await lua('setVisible(false) v.loop = false');
+        await until('events.ended == 1');
+        await lua('setVisible(true)');
+    },
+
+    async 'dropped it pauses, collected it is gone'() {
+        await video('"clips/bframes.mp4", loop = true, autoplay = true');
+        await until('v.position > 0.1');
+        await page.run('window.last = videos.at(-1), 0');
+        await lua('show(nil)');
+        await until('not v.playing');
+        assert.equal(await page.run('last.paused'), true);
+        const textures = () => page.run('GL.textures.filter((texture) => texture).length');
+        const with1 = await textures();
+        await lua('v = nil collectgarbage() collectgarbage()');
+        await page.until('nothing left', async () => await page.run('blobs.size') === 0 &&
+                         await page.run('videos.every((video) => !video.getAttribute("src"))'));
+        assert.equal(await page.run('last.networkState'), 0);
+        await page.until('its texture gone', async () => await textures() === with1 - 1);
+    },
+
+    async 'a reload of the scripts leaves nothing behind'() {
+        for (let i = 0; i < 3; ++i) {
+            await video('"clips/plain.mp4", loop = true, autoplay = true');
+            await until('v.position > 0.1');
+            const made = await page.run('videos.length');
+            await lua('require("imlui").reload { fresh = true }');
+            await page.until('the reload', async () => await lua('return v == nil') === 'true');
+            assert.equal(await page.run('videos.length'), made);
+        }
+        assert.equal(await page.run('blobs.size'), 0);
+        assert.equal(await page.run('videos.filter((video) => video.getAttribute("src")).length'), 0);
+    },
+
+    async 'the browser pausing it is told; for a hidden page it goes on afterwards'() {
+        await video(`"${site.url}/bframes.mp4", loop = true, autoplay = true`);
+        await until('v.position > 0.1');
+        await page.run('videos.at(-1).pause()'); // a media key's doing
+        await until('not v.playing');
+        await lua('v:play()');
+        await until('v.playing');
+        await page.run(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }),
+                        videos.at(-1).pause()`);
+        await wait(200);
+        assert.equal(await lua('return tostring(v.playing)'), 'true');
+        await page.run(`delete document.hidden, document.dispatchEvent(new Event('visibilitychange')), 0`);
+        await page.until('it to go on', async () => !await page.run('videos.at(-1).paused'));
+        assert.equal(await lua('return events.playing'), '+-+');
+    },
+
+    async 'a lost WebGL context gets its picture again'() {
+        await video(`"${site.url}/plain.mp4", position = 0.55`);
+        await untilGray(gray(5), 120, 70);
+        await page.run(`(window.lose = GL.currentContext.GLctx.getExtension('WEBGL_lose_context')).loseContext(), 0`);
+        await wait(300);
+        await page.run('lose.restoreContext(), 0');
+        await untilGray(gray(5), 120, 70);
+        await untilGray(255, 20, 20);
+    },
+
+    async 'without requestVideoFrameCallback (older browsers) the pictures come too'() {
+        await page.run(`window.kept = HTMLVideoElement.prototype.requestVideoFrameCallback,
+                        delete HTMLVideoElement.prototype.requestVideoFrameCallback, 0`);
+        await video(`"${site.url}/plain.mp4"`);
+        await untilGray(255, 20, 20);
+        const uploads = await page.run('uploads');
+        await lua('v:play()');
+        await until('events.ended == 1');
+        assert.ok(await page.run('uploads') - uploads >= 6);
+        await untilGray(gray(9), 120, 70);
+        await lua('v.position = 0.25');
+        await untilGray(gray(2), 120, 70);
+        await page.run('HTMLVideoElement.prototype.requestVideoFrameCallback = kept, 0');
+    },
+
+    async 'its controls play it'() {
+        await video(`"${site.url}/plain.mp4", controls = true, loop = true, width = 480`);
+        await until('v.status == "ready"');
+        await page.click(20, 288 + 24);
+        await until('v.playing and v.position > 0.2');
+        if (screenshotFile) writeFileSync(screenshotFile, Buffer.from(await page.screenshot(), 'base64'));
+        await page.click(20, 288 + 24);
+        await until('not v.playing');
+    },
+
+    async 'an app that quits leaves no video playing'() { // the last one: there is no app after it
+        await video('"clips/plain.mp4", loop = true, autoplay = true');
+        await until('v.position > 0.1');
+        await lua('quit()');
+        await page.until('nothing left', async () => await page.run('blobs.size') === 0 &&
+                         await page.run('videos.every((video) => !video.getAttribute("src"))'));
+        await wait(100); // what its end left for later
+    },
+};
+
+let failures = 0;
+try {
+    page = await openPage(chrome, `${site.url}/index.html`, { before, gpu: process.argv.includes('--gpu') });
+    await page.until('the app to start',
+                     () => lua('return 1').catch(() => false), 60000);
+    for (const [name, check] of Object.entries(checks)) {
+        try {
+            await check();
+            console.log(`ok      ${name}`);
+        } catch (error) {
+            ++failures;
+            console.log(`FAILED  ${name}\n${error.stack}`);
+        }
+    }
+    const exceptions = page.console.filter((line) => /^exception: |GL_INVALID|INVALID_OPERATION/.test(line));
+    if (exceptions.length) {
+        ++failures;
+        console.log(`FAILED  the page's console:\n${exceptions.join('\n')}`);
+    }
+} finally {
+    await page?.close();
+    for (const server of [site, open, closed]) server.close();
+}
+console.log(failures ? `${failures} failed` : 'all passed');
+process.exitCode = failures ? 1 : 0;

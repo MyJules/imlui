@@ -448,6 +448,7 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-linux-asan` | Linux only: `clang-linux-debug` with AddressSanitizer + UBSan, and LeakSanitizer, which ASan runs at exit there. Test presets `clang-linux-asan` and `clang-linux-asan-headless`. |
 | `clang-linux-ship` | Linux only: `clang-ship` on Linux, Release with `IMLUI_DEV_PATHS=OFF`, libc++ and libc++abi linked in statically (`-nostdlib++`, `-l:libc++.a -l:libc++abi.a`, `-static-libgcc`: the program needs glibc and the system's libraries only) and the executables stripped (`-s`). Linux's Release build: `tools/check.ps1`'s `size` and `release` stages use it. |
 | `android-arm64-size`, `android-x86_64-size`, `web-size` | `android-arm64`, `android-x86_64` and `web` with the [size probes](#size-budget) (`IMLUI_SIZE_PROBES=ON`). |
+| `web-tests` | `web` with the [browser tests](#browser-tests) (`IMLUI_WEB_TESTS=ON`). |
 
 **Configure time: SDL's checks are shared.** SDL's CMake runs about 170 configure checks (each a `try_compile`, about
 1.3 s on Windows with clang, so about 4 minutes for a new build folder or `--fresh`; a re-configure keeps them in the
@@ -908,7 +909,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   D-Bus session of their own and checks what it gets.
 - **`web.library`** (`tests/web_library_test.mjs`, where CMake finds a `node`; no window) runs the functions of
   `web/imlui.lib.js` in Node.js with the browser's parts faked: the storage's database connection closed under the page, and
-  the WebGL context lost and restored.
+  the WebGL context lost and restored. What needs a real browser is in the [browser tests](#browser-tests).
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
   thing: `dev` with the build's defaults (in a dev build the smoke app's source folders, filtered by the manifest,
@@ -927,6 +928,28 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   one of them printed (`only in dev: summary: file app:/data/notes.txt 93 ...`). In a dev build the `dev` run reads
   the source folders while the other two use what the last build embedded or packed, so run it after building: an
   edited smoke app file fails it until the next build.
+
+### Browser tests
+
+`tests/web/` has apps built for the web, each driven in a real Chrome by a Node.js script (22 or later, no packages).
+They aren't part of the native presets or of `tools/check.ps1` (a build of the library for the web, minutes long): run
+them after a change to the video feature or its JavaScript.
+
+```sh
+cmake --preset web-tests                                          # EMSDK set, as for `web`
+cmake --build build/web-tests --target imlui_web_video_page
+ctest --preset web-tests -L web -V
+```
+
+- **`tests/web/browser.mjs`**: a server for the app's folder (in ranges, with other answers where a test wants them), a
+  headless Chrome with a profile of its own, silent (`--mute-audio`), drawing in software unless `--gpu` is given, and
+  its DevTools protocol: JavaScript in the page, clicks, screenshots, the colors in them. Chrome is found in its usual
+  places or through the environment variable `CHROME`; without one the test is skipped.
+- **`web.video`** (`tests/web/video/run.mjs`): the [`Video`](elements.md#video) element with the native tests' clips.
+  The app hands its Lua to the script (`imlui_test_run`), and the page's pixels show which picture is seen. It covers
+  playing, pausing, seeking, the loop, the end, sources (URLs, another site with and without its leave, resources,
+  files), the errors, a refused start, the page hidden, the element hidden, dropped and reloaded, the WebGL context lost,
+  and a browser without `requestVideoFrameCallback`. A file name after the clips' folder saves a screenshot.
 
 ### The skin test kit
 

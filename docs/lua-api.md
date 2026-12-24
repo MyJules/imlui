@@ -1336,7 +1336,8 @@ Notes:
   and shared by its playings; a streamed one keeps its file in memory, encoded, and each playing decodes it as it goes
   (on the audio thread).
 - In a browser, sound waits for the user's first click or tap (the page may not play before: the autoplay rule; a
-  key press doesn't count). Sounds started before then wait, and start then.
+  key press doesn't count). Sounds started before then wait, and start then. A [`Video`](elements.md#video) doesn't wait:
+  its `playing` turns `false` again.
 - On Android, sound pauses while the app is in the background.
 - Device changes: on Windows, macOS and Linux, while an `onAudioDevicesChanged` handler is live, the device list is
   read every two seconds, so plugging in or removing a device calls it; so does the default output changing while a

@@ -8,7 +8,7 @@ import std;
 
 import imlui.embedded.imlui_feature_video;
 import imlui.features.linked;
-import imlui.features.video.player;
+import imlui.features.video.playback;
 import imlui.features.video.video;
 import imlui.resources;
 import imlui.resources.package;
@@ -18,7 +18,7 @@ namespace imlui::video {
 
 void registerTypes(TypeRegistry& types) { types.registerType<Video>("Video"); }
 
-void shutdownHook() { shutdownPlayers(); }
+void shutdownHook() { shutdownPlaybacks(); }
 
 std::vector<ResourcePackage> packages() { return embedded::imlui_feature_video::packages(); }
 

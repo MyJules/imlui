@@ -1,0 +1,75 @@
+// What plays a video under the Video element (imlui.features.video.video). One implementation unit per kind of platform
+// in playback/, chosen by this folder's CMakeLists.txt, says what openPlayback() makes: where imlui decodes, a Player
+// (imlui.features.video.player: a decoder on a thread, the audio feature's mixer, a clock); in a browser one of its own
+// video elements, which decodes, sounds and keeps the time by itself. The program links the one it uses alone.
+export module imlui.features.video.playback;
+
+import std;
+
+import imgui;
+import imlui.features.video.decoder;
+import imlui.features.video.frame;
+
+export namespace imlui::video {
+
+/// One video being played. Main thread only.
+class Playback {
+public:
+    enum class Status {
+        Loading,
+        Ready,
+        Buffering, ///< playing, with nothing to play yet
+        Error      ///< error() says what; for good
+    };
+    struct Options {
+        double start = 0; ///< seconds
+        bool loop = false;
+        float gain = 1;
+        bool pictures = true; ///< false: sound alone (a terminal)
+    };
+    struct Picture {
+        ImTextureRef texture{}; ///< good for this frame
+        Rotation rotation = Rotation::None;
+        bool shown = false; ///< false: there is none yet
+    };
+
+    Playback() = default;
+    virtual ~Playback() = default;
+    Playback(const Playback&) = delete;
+    Playback& operator=(const Playback&) = delete;
+    Playback(Playback&&) = delete;
+    Playback& operator=(Playback&&) = delete;
+
+    /// Playing at the end starts over.
+    virtual void setPlaying(bool playing) = 0;
+    virtual void setLoop(bool loop) = 0;
+    virtual void setGain(float gain) = 0;
+    /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused.
+    virtual void seek(double seconds) = 0;
+
+    /// In each tick of the app, rendered or not.
+    virtual void update(double now) = 0;
+    /// In each frame that shows the video, before it is drawn: the picture of this moment. `maxTextureSize`: the
+    /// renderer's longest side in pixels, 0 when it isn't known.
+    virtual Picture present(int maxTextureSize) = 0;
+
+    [[nodiscard]] virtual Status status() const = 0;
+    [[nodiscard]] virtual const std::string& error() const = 0;
+    [[nodiscard]] virtual bool playing() const = 0;
+    /// The place asked for until its picture is there, then where it plays. At the end the duration.
+    [[nodiscard]] virtual double position() const = 0;
+    /// Empty until it is opened.
+    [[nodiscard]] virtual const MediaInfo& info() const = 0;
+    /// Whether it played to its end since the last call: it is paused there then.
+    [[nodiscard]] virtual bool takeEnded() = 0;
+    /// Whether something else than setPlaying() paused it since the last call (a browser that refuses to play, or its
+    /// user's media keys). No error: setPlaying(true) tries again.
+    [[nodiscard]] virtual bool takeStopped() = 0;
+};
+
+/// Opens `source`, paused. It never fails here: the playback's status says so.
+[[nodiscard]] std::unique_ptr<Playback> openPlayback(MediaSource source, const Playback::Options& options);
+/// The program ends: what the playbacks left running (Player's threads) ends too.
+void shutdownPlaybacks();
+
+} // namespace imlui::video
