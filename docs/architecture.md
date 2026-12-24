@@ -923,7 +923,8 @@ modal drawer, the snackbars) are `NoDocking`.
   area's windows (`imlui.features.docking.dock_layout`: `{ area, windows, selected }` leaves, a root `floating` list), rather than
   ImGui's ini section: that keys windows and nodes by ImGui IDs (hashes of scope paths, not names an app can read or
   keep stable across versions), stores nothing for `NoSavedSettings` windows, and isn't the form `layout` takes.
-  Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
+  A split with a side nothing is left in (`isLeftover`: ImGui keeps the area of windows that closed) is written as the
+  other side alone. Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
   is the first child's share of the size less the separator, as the build divides it (while one of the two is hidden,
   its windows closed, the share both get when it shows again, from their `SizeRef`). Windows are named by their
   `layoutName`, else their `title`: every `Window` names itself to `imlui.features.docking.docking` while it lives (`nameWindow`:

@@ -124,6 +124,9 @@ private:
     void settleTabs();
     /// Writes the current arrangement's text form to `out`. False (nothing written) before the dock space exists.
     bool writeLayout(std::string& out) const;
+    /// Whether nothing is left in the area `node`, or in those it is split into: no name, no Window docked, closed or
+    /// placed there, not the central area.
+    [[nodiscard]] bool isLeftover(const ImGuiDockNode* node, const ImGuiDockNode* central) const;
     void writeNode(const ImGuiDockNode* node, const ImGuiDockNode* central, std::string_view inherited, bool root,
                    std::string& out) const;
     /// Writes to `out` every value writeLayout()'s text depends on (the nodes, their sizes and tabs, the named Windows'
@@ -246,6 +249,17 @@ bool contains(const ImGuiDockNode* node, const ImGuiDockNode* target) {
     if (!node || !target) return false;
     if (node == target) return true;
     return contains(node->ChildNodes[0], target) || contains(node->ChildNodes[1], target);
+}
+
+/// An area deeper than this isn't saved for Windows alone that a layout placed there and that never showed: they may be
+/// gone for good, and a layout nested deeper than 32 can't be read again.
+constexpr int maxPlacedDepth = 24;
+
+int depthOf(const ImGuiDockNode* node) {
+    int depth = 0;
+    while ((node = node->ParentNode))
+        ++depth;
+    return depth;
 }
 
 /// Writes what DockSpace::writeNode() reads of `node` and the nodes under it to `out` (layoutSignature()).
@@ -589,12 +603,28 @@ bool DockSpace::layoutSignature(std::vector<std::uint64_t>& out) const {
     return true;
 }
 
+bool DockSpace::isLeftover(const ImGuiDockNode* node, const ImGuiDockNode* central) const {
+    if (node == central || node->Windows.Size > 0 || !areaName(node->ID).empty()) return false;
+    if (node->IsSplitNode())
+        return isLeftover(node->ChildNodes[0], central) && isLeftover(node->ChildNodes[1], central);
+    const std::uint64_t context = contextKey();
+    return std::ranges::none_of(
+               docking::namedWindows(),
+               [&](const docking::NamedWindow& w) { return w.context == context && nodeOf(w, central) == node->ID; }) &&
+           (depthOf(node) > maxPlacedDepth ||
+            std::ranges::none_of(m_placements, [&](const Place& p) { return p.node == node->ID && !shown(p); }));
+}
+
 void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* central, std::string_view inherited,
                           bool root, std::string& out) const {
     std::string_view area = areaName(node->ID);
     if (area.empty()) area = inherited;
     std::string_view sep = " ";
     if (node->IsSplitNode()) {
+        // ImGui keeps an area whose windows closed, also when they are gone for good: the other one alone, then.
+        for (const int i : {0, 1})
+            if (isLeftover(node->ChildNodes[i], central))
+                return writeNode(node->ChildNodes[1 - i], central, area, root, out);
         // Written so the central node is always in `second` (DockBuilderSplitNode gives it the part opposite the
         // split side): a split towards the side of the child that doesn't hold it, at that child's share.
         const ImGuiDockNode* c0 = node->ChildNodes[0];

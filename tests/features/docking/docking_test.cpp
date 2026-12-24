@@ -1357,3 +1357,60 @@ TEST_F(DockingTest, TheAreaFocusedLastIsTheDockSpacesOwn) {
     m_h.renderFrames("root", 2);
     EXPECT_FLOAT_EQ(recycled->Size.x, width);
 }
+
+// An area whose windows are gone for good (documents docked beside the last one, then closed) isn't saved: each made
+// the saved layout a split deeper, until it was too deep to be read again.
+TEST_F(DockingTest, AreasLeftEmptyForGoodAreNotSaved) {
+    run(R"(
+        s = state { docs = {} }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.25, "side", "main" } },
+            Window { title = "Side", dock = "side" },
+            Window { title = "Main", dock = "main" },
+            Repeater { model = function() return s.docs end, delegate = function(doc) return Window { title = doc } end },
+        })");
+    m_h.renderFrames("root", 3);
+    for (int i = 1; i <= 34; ++i) {
+        const std::string doc = std::format("doc {}", i);
+        run(std::format("s.docs = {{ '{}' }}", doc));
+        m_h.renderFrames("root", 2);
+        dropWindow(doc, ImGui::DockBuilderGetCentralNode(docking::spaceId("editor"))->ID, ImGuiDir_Right);
+        m_h.renderFrames("root", 3);
+        ASSERT_NE(imguiWindow(doc)->DockNode, nullptr);
+        if (i == 1) run("assert(ds:saveLayoutText():find('doc 1'), ds:saveLayoutText())");
+        run("s.docs = {}");
+        m_h.renderFrames("root", 3);
+        run("collectgarbage() collectgarbage()");
+    }
+    m_h.renderFrames("root", 3);
+    run(R"(local l = assert(ds:saveLayout(), "too deep")
+           assert(l.split == "left" and l[1].area == "side" and not l[2].split and l[2].windows[1] == "Main",
+                  ds:saveLayoutText())
+           assert(ds:loadLayout(ds:saveLayoutText())))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Nor do windows that a loaded layout places and that never show (closed ones, or no more) make it that deep.
+TEST_F(DockingTest, AreasOfWindowsThatNeverShowDontMakeTheSavedLayoutTooDeep) {
+    run(R"(
+        layout = { area = "main", windows = { "Main" } }
+        for i = 1, 30 do layout = { split = "left", { windows = { "gone " .. i } }, layout } end
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = layout },
+            Window { title = "Main" },
+            Repeater { model = { "1", "2", "3", "4" }, delegate = function(doc) return Window { title = doc } end },
+        })");
+    m_h.renderFrames("root", 3);
+    run("assert(ds:saveLayoutText():find('gone 1'))");
+    for (const char* doc : {"1", "2", "3", "4"}) {
+        dropWindow(doc, ImGui::DockBuilderGetCentralNode(docking::spaceId("editor"))->ID, ImGuiDir_Right);
+        m_h.renderFrames("root", 3);
+    }
+    run(R"(assert(ds:saveLayout(), "too deep")
+           local text = ds:saveLayoutText()
+           assert(text:find('windows = { "4" }', 1, true) and text:find('"gone 30"', 1, true), text)
+           assert(ds:loadLayout(text)))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
