@@ -97,10 +97,40 @@ and `camera` (a `Camera` element: preview, photos, recording), the camera on top
 - **Platforms**: Windows, Android, Linux, the web.
 - **`camera` needs `video`**; an app that names neither pays nothing.
 
-Before the first step, found out without changing code: how each renderer takes a frame per tick cheaply, and
-whether Windows and Android can hand over decoded frames without a copy; how well SDL's camera works on each platform
-in the vendored version, and what the Android emulator's camera can exercise; what loading FFmpeg or GStreamer at run
-time takes across distributions; the rough size of each feature.
+Found out before the first step (2026-12-24, by reading and by small programs outside the repository; nothing
+measured on a real phone):
+
+- **Frames on screen.** ImGui's texture protocol, which every renderer here follows, carries a texture whose pixels
+  change each frame (RGBA only), the rasterizer and so the headless tests included. SDL_GPU's uploader sends a
+  1920x1080 frame as eight submissions with a wait between them: it needs one buffer for a large update.
+  `requestFrameAfter` paces a video at its own rate. No decoded frame reaches SDL_GPU without a copy (its public API
+  imports no texture); the web can draw the browser's video straight into the canvas.
+- **Colours.** Decoders and cameras give YUV (NV12, I420, YUY2). SDL here is built without its YUV conversion
+  (`SDL_LEAN_AND_MEAN`), which would cost every app 126 KB, and Media Foundation's own conversion is eight times
+  slower than taking NV12: imlui converts itself, on the decoder's thread first, in a shader if a phone asks for it.
+- **Windows**: `IMFSourceReader` on a thread of the video's own, NV12 and PCM pulled, the sound through imlui's
+  mixer. Its frames are padded (1080 rows come as 1088, known after the first sample), one clip with B-frames had
+  its first picture 67 ms late, sound and picture restart apart after a seek, and Media Foundation is loaded on
+  demand (Windows N has none).
+- **Android**: the NDK's `AMediaExtractor` and `AMediaCodec`, no Java; ran on the API 29 and 36 emulators. The
+  buffer layout differs per device.
+- **The web**: the browser's video element plays its own sound (imlui forwards the volume); frames through
+  `requestVideoFrameCallback`; autoplay with sound needs a gesture; a recording is MP4 in Chrome and Safari, WebM in
+  Firefox, so recording tells the app the type it wrote.
+- **Linux**: FFmpeg loaded at run time works with no headers at build time, with a table of struct offsets per major
+  version (58 to 63 today, a row a year; an unknown major is refused), GStreamer as a possible fallback (stable ABI,
+  a slow first start). A default Ubuntu GNOME desktop has neither with H.264: the error names what to install.
+- **Sound**: the audio feature needs one addition, playing a source the caller gives; `video` then depends on
+  `audio`. The output's delay isn't known, so sound over Bluetooth lags the picture by 100 to 200 ms at first.
+- **SDL's camera** (3.4.20): usable for the first step on Windows, Android and Linux's V4L2, not as built here (no
+  YUV camera opens). Compiled inside the camera feature from SDL's own sources it costs camera apps about 20 KB and
+  others nothing, taking native frames that imlui converts; that uses SDL's internal functions (rechecked at each
+  SDL update). It gives no zoom, flash or focus and keeps Android's session to itself, so imlui's own Android code
+  replaces it at that step; on the web imlui's own JavaScript is better from the start (SDL's has one unnamed camera
+  and reads every frame back). A fake camera drives the real pipeline in tests.
+- **Sizes** (estimates but the camera's): 25 to 45 KB a platform's decoder, 60 to 90 KB the common part.
+- **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
+  mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
 
 The steps, each landing alone with tests that need no hardware (a generated clip, a fake camera):
 
