@@ -391,7 +391,7 @@ imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKIN
 # and the player with a made-up video (fake_video.cppm), offline sound.
 imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material fluent
                         SOURCES features/video/convert_test.cpp features/video/playback_test.cpp
-                                features/video/player_test.cpp
+                                features/video/player_test.cpp features/video/video_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
                                                  FILES features/video/fake_video.cppm)

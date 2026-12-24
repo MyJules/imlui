@@ -33,6 +33,9 @@ export namespace imlui::luaui {
 /// too.
 void registerResources(lua::State* state, const Resources& resources, std::set<std::string>* loaded = nullptr);
 
+/// The Resources registerResources() gave `state`, for an element that reads a file itself; null without.
+[[nodiscard]] const Resources* resourcesOf(lua::State* state);
+
 } // namespace imlui::luaui
 
 module :private;
@@ -262,6 +265,9 @@ int searcher(lua::State* state) {
     }
 }
 
+/// Where registerResources() leaves the Resources in the registry, a light userdata.
+constexpr const char* resourcesKey = "imlui.resources";
+
 constexpr struct {
     const char* name;
     lua::CFunction fn;
@@ -290,6 +296,8 @@ int openLibrary(lua::State* state) {
 
 void registerResources(lua::State* state, const Resources& resources, std::set<std::string>* loaded) {
     const Context ctx{&resources, loaded};
+    lua::pushlightuserdata(state, const_cast<Resources*>(&resources)); // only ever read through
+    lua::setfield(state, lua::registryIndex, resourcesKey);
     lua::getglobal(state, "package");
 
     lua::getfield(state, -1, "preload");
@@ -320,6 +328,13 @@ void registerResources(lua::State* state, const Resources& resources, std::set<s
     lua::pushnil(state); // loadlib(path, fn) loads any DLL and calls into it
     lua::setfield(state, -2, "loadlib");
     lua::pop(state);
+}
+
+const Resources* resourcesOf(lua::State* state) {
+    lua::getfield(state, lua::registryIndex, resourcesKey);
+    const auto* resources = static_cast<const Resources*>(lua::touserdata(state, -1));
+    lua::pop(state);
+    return resources;
 }
 
 } // namespace imlui::luaui

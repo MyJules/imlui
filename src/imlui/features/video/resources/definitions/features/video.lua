@@ -1,0 +1,5 @@
+---@meta imlui_feature_video
+-- The video feature's editor definitions (imlui_add_app's FEATURES video): written next to imlui.lua as
+-- feature_video.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files as
+-- imlui:/definitions/features/video.lua. The Video element, its constructor and its props are in types.lua, generated
+-- from the program's registered types (Video among them when the feature is linked).

@@ -1,0 +1,27 @@
+// The definitions of imlui.features.video.linked. Compiled into the target that holds the feature's files
+// (imlui_feature_video in the build tree, imlui_feature_video_files_install for an install: cmake/ImluiFeatures.cmake's
+// imlui_feature()), not with the modules, so one compiled set of modules serves both, as a skin's linked.cpp does.
+// Module-only translation unit.
+module imlui.features.video.linked;
+
+import std;
+
+import imlui.embedded.imlui_feature_video;
+import imlui.features.linked;
+import imlui.features.video.player;
+import imlui.features.video.video;
+import imlui.resources;
+import imlui.resources.package;
+import imlui.types.registry;
+
+namespace imlui::video {
+
+void registerTypes(TypeRegistry& types) { types.registerType<Video>("Video"); }
+
+void shutdownHook() { shutdownPlayers(); }
+
+std::vector<ResourcePackage> packages() { return embedded::imlui_feature_video::packages(); }
+
+void mount(Resources& resources) { embedded::imlui_feature_video::mount(resources); }
+
+} // namespace imlui::video

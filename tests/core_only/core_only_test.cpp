@@ -227,6 +227,7 @@ TEST(CoreOnlyTest, AnUnlinkedFeatureIsAClearError) {
         check("playSound", function() playSound("click.wav") end, "audio")
         check("preloadSound", function() preloadSound("click.wav") end, "audio")
         check("AudioPlayer", function() local p = AudioPlayer { "music/track.ogg" }; return p end, "audio")
+        check("Video", function() local v = Video { "intro.mp4" }; return v end, "video")
         check("onAudioDevicesChanged", function() onAudioDevicesChanged(function() end) end, "audio")
         check("audio.volume", function() return audio.volume end, "audio")
         check("audio.outputs", function() audio.outputs() end, "audio")

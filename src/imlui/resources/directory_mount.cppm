@@ -64,6 +64,7 @@ public:
     [[nodiscard]] std::vector<std::string> listFiles(std::string_view path) const override;
     [[nodiscard]] std::optional<ResourceTime> modified(std::string_view path) const override;
     [[nodiscard]] std::string origin() const override;
+    [[nodiscard]] std::optional<std::filesystem::path> diskFile(std::string_view path) const override;
 
 private:
     using Buffer = std::shared_ptr<const std::vector<std::byte>>;
@@ -271,6 +272,15 @@ std::optional<fs::path> DirectoryMount::servedFile(std::string_view path) const 
     auto filePath = file(path, &linkEnd);
     if (!filePath || (linkEnd != 0 && !selected(path, linkEnd))) return std::nullopt;
     return filePath;
+}
+
+std::optional<fs::path> DirectoryMount::diskFile(std::string_view path) const {
+    return guarded(*this, "a look for the file", path, std::optional<fs::path>{}, [&] {
+        auto filePath = servedFile(path);
+        std::error_code ec;
+        if (filePath && !fs::is_regular_file(*filePath, ec)) filePath.reset();
+        return filePath;
+    });
 }
 
 bool DirectoryMount::mayHoldSelected(std::string_view path, std::size_t linkEnd) const {

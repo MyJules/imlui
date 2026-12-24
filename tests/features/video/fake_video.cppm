@@ -21,6 +21,7 @@ struct FakeVideo {
     double duration = 1;     ///< as the file says
     double pictureFrom = 0;  ///< the first picture's time
     video::Rotation rotation = video::Rotation::None;
+    bool marked = false; ///< the stored picture's top left quarter is white
     bool hasVideo = true;
     bool hasAudio = true;
     std::string openError{};
@@ -33,6 +34,8 @@ struct FakeVideo {
     bool deaf = false;       ///< nor does cancel() wake it
     std::vector<double> seeks{};
     std::string opened{}; ///< the source's name
+    video::MediaSource::Kind openedAs = video::MediaSource::Kind::File;
+    std::string openedBytes{}; ///< a source's in memory
 
     std::atomic<int> decoders = 0; ///< alive
     std::atomic<int> pictures = 0; ///< made
@@ -69,6 +72,8 @@ public:
         {
             const std::scoped_lock lock{v.mutex};
             v.opened = source.name;
+            v.openedAs = source.kind;
+            v.openedBytes.assign(reinterpret_cast<const char*>(source.bytes.data()), source.bytes.size());
         }
         if (!goOn(&FakeVideo::stallsOpen)) return std::unexpected{std::string{"cancelled"}};
         if (!v.openError.empty()) return std::unexpected{v.openError};
@@ -130,6 +135,8 @@ private:
         const auto size = static_cast<std::size_t>(m_video->width) * static_cast<std::size_t>(m_video->height);
         auto memory = std::make_shared<std::vector<std::uint8_t>>(size + size / 2, std::uint8_t{128});
         std::fill_n(memory->data(), size, static_cast<std::uint8_t>(lumaOf(m_picture)));
+        for (int y = 0; m_video->marked && y < m_video->height / 2; ++y)
+            std::fill_n(memory->data() + y * m_video->width, m_video->width / 2, std::uint8_t{255});
         ++m_picture;
         ++m_video->pictures;
         return video::Frame{.time = time,
