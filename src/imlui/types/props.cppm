@@ -327,14 +327,19 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, 
     return prop == VisualProp::Opacity ? std::clamp(eased, 0.0f, 1.0f) : eased; // (an easing that overshoots)
 }
 
+/// The largest size in pixels: ImGui casts positions to int, which is undefined for an infinite size (or a few absurd
+/// ones stacked).
+constexpr float maxSizePixels = 1e7f;
+
 /// A `width` or `height` of `v` (dp, or the fill and auto values), eased by the element's transition for it when it
 /// is a fixed size. Any other value is taken at once and drops the animation, so the next fixed size starts there:
 /// fill and auto have no size to ease from (transition::dropSize reads the table only for an element that eased a
 /// size before).
 float easedSize(const luaui::Node& node, std::string_view name, float v) {
     if (v > 0.0f) {
-        const float eased = transition::transitionedSize(node, name, v);
-        return eased == v ? v : std::max(eased, minEasedSize); // an overshoot below 0 would read as auto or fill
+        const float target = std::min(v, maxSizePixels / dp(1.0f)); // an infinite target can't be eased to
+        const float eased = transition::transitionedSize(node, name, target);
+        return eased == target ? v : std::max(eased, minEasedSize); // an overshoot below 0 would read as auto or fill
     }
     transition::dropSize(node, name);
     return v;
@@ -361,9 +366,7 @@ float sizeProp(const luaui::Node& node, const char* key) {
         v = luaui::toFloat(sizeValue(node, key, node.push(key)));
         lua::pop(node.state());
     }
-    // Capped: ImGui casts positions to int, which is undefined for an infinite size (or a few absurd ones stacked).
-    constexpr float maxPixels = 1e7f;
-    return v > 0 ? std::min(dp(v), maxPixels) : v;
+    return v > 0 ? std::min(dp(v), maxSizePixels) : v;
 }
 
 std::string labelId(std::string_view text, const char* id) {

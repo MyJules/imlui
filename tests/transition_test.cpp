@@ -562,6 +562,27 @@ TEST_F(TransitionTest, ContainerFitsAnEasedSizeOnceItSettles) {
     EXPECT_FLOAT_EQ(settled - probe("p").height, gap);
 }
 
+// An infinite size is capped (sizeProp) with a transition for it too: from the first frame, and eased to from another
+// size (it was about 0, and stayed at the size before).
+TEST_F(TransitionTest, AnInfiniteSizeEasesToTheCap) {
+    run(R"(
+        s = state { open = false }
+        root = Column { Probe { id = "p", width = math.huge, transition = { width = 200, height = 200 },
+                                height = function() return s.open and math.huge or 100 end } })");
+    frames(2);
+    EXPECT_FLOAT_EQ(probe().width, 1e7f);
+    EXPECT_EQ(probe().height, dp(100.0f));
+    run("s.open = true");
+    frames(2);
+    EXPECT_GT(probe().height, dp(100.0f));
+    EXPECT_LT(probe().height, 1e7f);
+    framesUntilIdle();
+    EXPECT_FLOAT_EQ(probe().height, 1e7f);
+    run("s.open = false");
+    framesUntilIdle();
+    EXPECT_EQ(probe().height, dp(100.0f));
+}
+
 // A declared `width` and the common `width` (sizeProp) are two readers of one name: they ease apart, each with an id of
 // its own (they shared one, and reset each other's value every frame).
 TEST_F(TransitionTest, DeclaredAndCommonPropsOfOneNameEaseApart) {
