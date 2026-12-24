@@ -687,14 +687,13 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     conversion against the standards' formulas, the frame queue with a producer's thread, the presenter's frames on a
     simulated clock, the player and the `Video` element with a made-up video (`fake_video.cppm`: pictures whose
     brightness is their number, sound whose samples are their time) and the audio feature offline, so nothing is heard;
-    Windows' decoder on three clips of a few KB, how they were made in `data/README.md`, skipped where the system has no
-    H.264). A feature declared with `CONTROLS` also gets `<target>_skins`, the
-    skin test kit with the feature, so its controls run under every linked skin ([The skin test
-    kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a skin without a look of its own
-    (the charts', the calendar's, the color picker's, the table's, the docking's and the key hints' Material and
-    Fluent).
-    `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test program or is missing from
-    `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
+    the platform's decoder, Windows' and Android's, on three clips of a few KB, how they were made in `data/README.md`,
+    skipped where the system has no H.264; where an Android codec's buffer has its picture, on every machine). A feature
+    declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
+    every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
+    skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
+    key hints' Material and Fluent). `tests/CMakeLists.txt` fails the configure when one of imlui's features has no test
+    program or is missing from `imlui_tests`' `FEATURES` (which links them all, so the other tests see a full program).
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
     files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode`, `DockSpace`,

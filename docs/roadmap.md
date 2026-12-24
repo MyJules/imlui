@@ -82,9 +82,9 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 and 2 built: two optional features, `video` (a [`Video`](elements.md#video) element that
-plays files and URLs, on Windows so far) and `camera` (a `Camera` element: preview, photos, recording), the camera on
-top of the video feature.
+Planned (2026-12-24), steps 1 to 3 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows and Android so far) and `camera` (a `Camera` element: preview, photos, recording), the
+camera on top of the video feature.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
@@ -135,7 +135,8 @@ measured on a real phone):
   replaces it at that step; on the web imlui's own JavaScript is better from the start (SDL's has one unnamed camera
   and reads every frame back). A fake camera drives the real pipeline in tests.
 - **Sizes**: on Windows the decoder is 28 KB, as estimated (25 to 45 KB a platform), the common part about 125 KB,
-  more than the 60 to 90 KB estimated.
+  more than the 60 to 90 KB estimated. On Android the decoder is 40 KB, the whole 152 KB over
+  audio (arm64; 44 and 164 KB on x86_64).
 - **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
   mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
 
@@ -155,10 +156,16 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **10-bit and HDR** pictures, **pixels that aren't square**: shown as the system's converter gives them, or refused.
    - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late: right only by reading
      the MP4's edit list ourselves.
-3. **`Video` on Android**: a `Decoder` over the NDK's extractor and codecs (`platform/android.cpp`); the player, the
-   element and their tests are there. It has to give pictures and sound in the order of their times, resample the
-   sound to 48 kHz stereo, and end a stalled call from another thread.
-4. **`Video` on the web**: the browser's own video drawn into the canvas.
+3. **`Video` on Android**: done ([changelog](changelog.md),
+   [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
+   Tried on the API 29 and 36 emulators (x86_64, the emulator's decoder and Android's software one) with files,
+   resources, a local HTTP server that stalls, drops connections and never answers, and one https address. Not tried: a
+   real phone and its hardware decoders, 4K, sound over Bluetooth, a call or another app taking the sound. Left:
+   - **10-bit and HDR** pictures, which a phone may record by default: an error for now.
+   - **The screen stays on** while a video plays: nothing asks for it, here or on Windows.
+   - **`content://` addresses** (what a phone's gallery gives an app) as a source.
+4. **`Video` on the web**: the browser's own video drawn into the canvas. It isn't a `Decoder`: the browser plays the
+   sound and keeps the time, so what is under the element has to be replaceable there, not the decoder alone.
 5. **`Video` on Linux.**
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).

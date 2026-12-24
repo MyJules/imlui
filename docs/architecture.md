@@ -3731,6 +3731,7 @@ watching at all.
 |---|---|
 | `imlui.features.audio.formats` | The formats a program decodes: `Format`, `FormatDecoder` (a format and its miniaudio decoding backend, from `external/imlui_miniaudio.c`'s `imlui_miniaudio_wav()` and the others), `wavDecoder()`, `vorbisDecoder()`, `mp3Decoder()`, `flacDecoder()`, `formatName`, `formatOption` (the name `AUDIO_FORMATS` takes), and `linkedFormats()`, defined by the unit the build generates for each program that links the feature (`imlui_audio_formats.cpp`, from its `AUDIO_FORMATS`: `imlui_set_audio_formats`, `cmake/ImluiFeatures.cmake`), so the linker keeps only those formats' decoders. No private module fragment, as the program's unit is one of the module's |
 | `imlui.features.audio.decoders` | Decoding with miniaudio, as `ma_decoder` does but through one format's backend: `ma_decoder`'s init calls every format's, which would keep all four in every program. `detectFormat(bytes)` (by the first bytes: RIFF/WAVE, Ogg, fLaC, ID3 or an MPEG frame's sync; the format's backend is used, no other is tried), `openDecoder(shared bytes, output)` (an error message for an unknown or damaged file, more than 8 channels, or a format the program doesn't link, which names `AUDIO_FORMATS`), `Decoder` (`channels`, `rate`: what `read` gives, the file's own or the `output` asked for, converted by miniaudio's data converter with `ma_decoder`'s defaults; `fileChannels`, `fileRate`; `frames` when known, `read` interleaved floats, `seek`). Memory only; the decoder keeps the bytes alive |
+| `imlui.features.audio.converter` | `StreamConverter`: a stream's sound, as a system's decoder gives it (`SampleFormat`: 8, 16, 24 or 32 bits, or floats; up to 8 channels, any rate), into the mixer's format piece by piece, without seams. `makeStreamConverter`, null for what it can't take. miniaudio's data converter |
 | `imlui.features.audio.mixer` | `Mixer`: voices summed into stereo floats at 48 kHz (`mixRate`), each with a gain, a pan (balance: the far side drops linearly), loop, pause, seek and linear fades (`fade`, `stop` with a fade-out, `fadeIn` at play), a master gain, the sum clamped to [-1, 1]. `render()` runs on the audio thread; the other calls queue a command under a short lock, applied at the next buffer's start. `VoiceState` (atomics: position, playing, paused, gain; the length) is what the main thread reads back. A voice that ends (its source ran out, or a stop's fade finished) is reported once to the ended handler, on the audio thread. `setHeld` keeps it silent without advancing (tests). `Source` (a voice's samples in the mixer's format), `Clip`/`ClipSource` (decoded samples shared by the voices of a sound). Pure C++: the tests render it offline |
 | `imlui.features.audio.service` | The main thread's side: `load(bytes, name, stream)` (decoded at load into the mixer's format, or streamed: the file stays encoded and each voice decodes it on the audio thread; by default sounds over 20 s stream), `play` (a loaded sound, or a `Source` of the caller's: a video's sound), `hasOutput`, `isOffline`, the voice calls, `voiceInfo`, `takeEnded` (posted from the audio thread: `post()` wakes the loop), `outputs` (`id`: imlui's, kept by a device while the program runs; `name`; `isDefault`), `output`/`setOutput`, `takeDevicesChanged` (miniaudio's `rerouted` and `stopped` notifications; a lost device reopens on the default), `watchDevices` (the list read every two seconds, on the main thread, while a Lua handler is live; not on the web), the master gain. The device (`ma_device`, float stereo 48 kHz, miniaudio converting to the device's format; its data callback is the mixer's `render`) opens at the first play; `newState` stops every voice and forgets the sounds, `shutdown` closes the device and the `ma_context`. A browser starts the page's audio suspended and miniaudio resumes it at the first click or tap: the callback doesn't run before, so the voices wait (logged once). On Android the device stops while the app is in the background (SDL's app events) and starts after. `setOffline`/`renderOffline` and `useNullBackend` (miniaudio's null backend) for the tests |
 | `imlui.features.audio.lua_functions` | `luaFunctions()`: the feature's functions in `imlui.native` (`audioLoad`, `audioSoundInfo`, `audioRelease`, `audioPlay`, `audioVoice`, `audioVoiceInfo`, `audioTakeEnded`, `audioMasterGain`, `audioOutputs`, `audioOutput`, `audioSetOutput`, `audioDevicesChanged`, `audioWatchDevices`, `audioPlayerLoader`; for tests `audioOffline`, `audioRenderOffline`, `audioNullBackend`) |
@@ -3843,7 +3844,8 @@ queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.m
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
-| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `other.cpp` (not supported yet) |
+| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `other.cpp` (not supported yet) |
+| `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; `soundSource(ring)`: it as a mixer's `Source` |
 | `imlui.features.video.player` | `Player`: a video being played, without Lua or a look: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Player`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) and `audio`'s transport |
@@ -3902,6 +3904,36 @@ thread takes items from the decoder in the order of their times and puts each wh
 - **An MP4's edit list is applied in part.** A video with B-frames may have its first picture up to two frames late
   (67 ms at 30 a second), and nothing the source reader tells sets it apart from a file whose pictures do begin later.
   imlui shows the first picture at once and leaves the times as they come.
+
+**Android's decoder** (`platform/android.cpp`): `AMediaExtractor` takes the file apart, an `AMediaCodec` per stream
+decodes it, on the decode thread and into memory. There is no surface, so the window going to the background ends
+nothing.
+
+- **The order of the times.** One extractor gives both streams' packets, and a codec holds pictures back until it got
+  more, so the packets the other stream isn't ready for wait in a queue. A stream shorter than the other gets its
+  codec's end as soon as the file is read past it; one with a gap of more than 10 s is taken for silent until it goes
+  on.
+- **Pictures** are copied out of the codec's buffer at once: a device has few of them, and a seek takes them all. The
+  layout differs per device, so each buffer is asked for its own (`image-data`, else color format, stride, slice height
+  and crop). 4:2:0 with 8 bits only; 10 bits are an error. The matrix without the file's word is BT.709 from 720 rows
+  up.
+- **Sound** goes through `imlui.features.audio.converter`, and its time is counted: files round theirs.
+- **A seek** starts the sound 0.1 s early, as a codec's first packet after one only primes it. The start is reached by
+  choosing the tracks again: a seek to 0 leaves the priming packet, which is before 0, out. Android 10 doesn't
+  apply an MP4's edit list, so there AAC begins 21 ms late, and a loop has a gap that long.
+- **No Java of imlui's**, but the system reads URLs through its own, so those threads are attached to the VM
+  (`SDL_GetAndroidJNIEnv`). It tries an address that doesn't answer for half a minute and doesn't say why, so
+  `HttpURLConnection` asks for it first, through JNI: "the server answers 404" is its answer.
+- **`cancel()`** leaves an opening to the thread it runs on, and ends a stalled read by closing its data source, on
+  another thread. A connection that ends looks like the video's end: it is lost when more than 2 s are missing.
+- **Codecs are taken back** by the system when another app needs them, which a background app loses first. The decoder
+  makes new ones, seeks back and leaves out what it gave before.
+- **In software when the device's decoder can't**: a device has a few hardware decoders for all its apps (the emulator's
+  run out at three or four). With none left, or one that fails twice or gives nothing, Android's own (`c2.android.*`,
+  `OMX.google.*` on Android 10) takes over, for this video; that one failing too is an error. The log says so
+  (`video: in software`).
+- **In the background** the app's audio device stops, so a video's clock does, its ring fills and the decode thread
+  waits.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 
