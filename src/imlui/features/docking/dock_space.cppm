@@ -33,7 +33,7 @@ export namespace imlui {
 /// Props:   name = "dockspace" (what Windows dock to; app-wide), resizable = true (the splitters move),
 ///          splittable = true (a window can be docked beside another, not only as a tab), autoHideTabBar = false,
 ///          persist = unset (a ui.storage name: the arrangement is restored from it at the first build and saved to it
-///          on every change; resetLayout() deletes it)
+///          on every change of the user's; resetLayout() deletes it)
 /// Raw:     layout (the initial split: an area name, an area { area, windows, selected }, or
 ///          { split = "left"|"right"|"up"|"down", ratio = 0.5, a, b }; DockLayout), width (size, default fill),
 ///          height (size, default: the remaining height)
@@ -120,6 +120,14 @@ private:
         std::vector<ImGuiID> above;   ///< the nodes it is a part of, the nearest first
         std::vector<ImGuiID> windows; ///< docked there, the closed ones too
     };
+    /// A named Window as followScript() saw it last.
+    struct Known {
+        docking::NamedWindow window;
+        bool shown = false;    ///< it rendered (not closed)
+        bool dockable = false; ///< its `dockable` prop
+        int changed = 0;       ///< the ImGui frame one of these changed on, or it came
+        int seen = 0;          ///< the ImGui frame it was listed on last
+    };
 
     void build(const Frame& frame, ImGuiID space, ImVec2 size);
     void buildNode(const DockLayout::Node& node, ImGuiID id);
@@ -153,9 +161,16 @@ private:
     /// The dock node the Window `w` is in (0: it floats), or docks into when it opens if it has been closed since
     /// before the build. nullopt: neither, or m_placements tells.
     [[nodiscard]] std::optional<ImGuiID> nodeOf(const docking::NamedWindow& w, const ImGuiDockNode* central) const;
-    /// Emits onLayoutChanged when the arrangement changed since it was last told (not while a mouse button is down,
-    /// nor for a build or a resize of the dock space), and saves it with `persist`.
-    void trackChanges(ImVec2 size);
+    /// Emits onLayoutChanged when the user changed the arrangement since it was last told (not while a mouse button is
+    /// down, nor for a build, a resize of the dock space or what the script did to its Windows), and saves it with
+    /// `persist`.
+    void trackChanges(lua::State* state, ImVec2 size);
+    /// Notes the Windows that came, went, opened, closed or got another name, `dock` or `dockable` since the last
+    /// frame. Whether one did within the last `scriptFrames`: what that does to the arrangement still shows.
+    bool followScript();
+    /// Whether m_text differs from m_lastText only by what the script did: not by where the Windows it left alone are,
+    /// nor their order, with no border the user moves, tab they select or window they close.
+    [[nodiscard]] bool onlyTheScripts(lua::State* state) const;
     /// Before the first build: takes the state's Storage, deletes the saved arrangement after a resetLayout(), and
     /// otherwise loads it into m_loaded (unless loadLayout() gave one).
     void restore(lua::State* state);
@@ -196,12 +211,16 @@ private:
     int m_focusing = 0;    ///< frames left to find its first control
     int m_quiet = 0;       ///< frames left whose changes aren't the user's (a build, a resize)
     ImVec2 m_lastSize{};
-    std::string m_text;     ///< this frame's arrangement (text form), a buffer reused
+    std::string m_text; ///< this frame's arrangement (text form), a buffer reused
     /// What m_text was written from (layoutSignature()): trackChanges() writes it again only when this frame's differs,
     /// since writing it looks up every named Window for every area. Empty: m_text isn't written.
     std::vector<std::uint64_t> m_textSignature;
     std::vector<std::uint64_t> m_signature; ///< this frame's, a buffer reused
-    std::string m_lastText; ///< the arrangement last told (onLayoutChanged) or settled
+    std::string m_lastText; ///< the arrangement last told (onLayoutChanged) or settled, with the script's changes since
+    bool m_pending = false; ///< the user changed it since, not told yet: a mouse button is down
+    int m_userFrame = -100; ///< the ImGui frame the user last moved a border, selected a tab or closed a window on
+    int m_scriptFrame = -100; ///< the ImGui frame followScript() last found a change on
+    std::vector<Known> m_known;
     mutable std::vector<std::pair<std::size_t, std::string_view>> m_scratch; ///< writeNode's windows: rank, name
 };
 
@@ -326,6 +345,38 @@ bool justLeft(ImGuiID window) {
     });
 }
 
+/// The frames a Window that opens, closes or docks takes until its tab, and the selection, are what they stay.
+constexpr int scriptFrames = 3;
+
+/// Whether the user moves a border under `node`, holds a tab there (a press selects it), or has just closed a window
+/// with its close button (it goes on the next frame).
+bool userActs(const ImGuiDockNode* node) {
+    if (!node) return false;
+    if (node->WantCloseAll || node->WantCloseTabId) return true;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (node->IsSplitNode() && g.ActiveId && g.ActiveId == dock_chrome::splitterId(*node) &&
+        (g.IO.MouseDelta.x != 0.0f || g.IO.MouseDelta.y != 0.0f))
+        return true;
+    if (node->TabBar && g.ActiveId && std::ranges::contains(node->TabBar->Tabs, g.ActiveId, &ImGuiTabItem::ID))
+        return true;
+    return userActs(node->ChildNodes[0]) || userActs(node->ChildNodes[1]);
+}
+
+/// The arrangement of the windows `left` alone (their areas, sides and order), as text to compare; takes them out of
+/// `left` (a name may be there twice: a Window dropped and not collected yet has the one of its new one).
+std::string outline(const DockLayout::Node& node, std::vector<std::string_view>& left) {
+    if (!node.children.empty()) {
+        const std::string first = outline(node.children[0], left);
+        const std::string second = outline(node.children[1], left);
+        if (first.empty() || second.empty()) return first + second;
+        return std::format("({}{}|{})", static_cast<int>(node.split), first, second);
+    }
+    std::string out;
+    for (const std::string& name : node.windows)
+        if (std::erase(left, name)) appendLuaString(out, name);
+    return out;
+}
+
 void appendNames(std::string& out, std::span<const std::pair<std::size_t, std::string_view>> windows) {
     out += "{ ";
     for (std::size_t i = 0; i < windows.size(); ++i) {
@@ -405,7 +456,8 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         .signal<DockLayoutText>("onLayoutChanged", {"layout"})
         .doc("The user changed the arrangement (moved a splitter, docked, undocked or moved a window, selected a "
              "tab): `layout` is `saveLayout()`'s. Told once the mouse button is up, not while dragging; not for a "
-             "build (the first frame, `resetLayout`, `loadLayout`) nor for a resize of the DockSpace.");
+             "build (the first frame, `resetLayout`, `loadLayout`) nor for a resize of the DockSpace, nor for "
+             "`Window`s the script adds, drops, opens, closes or docks elsewhere (`layout` has them).");
     type.rawProperty<DockLayout>("layout").doc(
         "The initial layout, built on the first frame (so again after a reload) and by `resetLayout()`: an "
         "area name, or `{ split = \"left\"|\"right\"|\"up\"|\"down\", ratio = 0.5, first, second }`, which splits "
@@ -465,7 +517,7 @@ void DockSpace::render(Frame& frame) {
         docking::place(p.window, space, p.node, m_generation, this); // a window two DockSpaces place: the first's
         p.shown = shown(p);
     }
-    trackChanges(size);
+    trackChanges(frame.node().state(), size);
     if (m_settle > 0 || m_focusing > 0 || m_quiet > 0) requestFrame(); // each counts down
 }
 
@@ -836,7 +888,51 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
     out += sep == " " ? "}" : " }";
 }
 
-void DockSpace::trackChanges(ImVec2 size) {
+bool DockSpace::followScript() {
+    const int frame = ImGui::GetFrameCount();
+    const std::uint64_t context = contextKey();
+    // The Windows that are there from the first build settle with it (m_quiet).
+    const int changed = m_known.empty() && m_quiet > 1 ? frame - scriptFrames : frame;
+    for (const docking::NamedWindow& w : docking::namedWindows()) {
+        if (w.context != context) continue;
+        const ImGuiWindow* window = ImGui::FindWindowByID(w.window);
+        const bool shown = w.frame >= frame - 1; // its Window renders after this
+        const bool dockable = !window || (window->Flags & ImGuiWindowFlags_NoDocking) == 0;
+        auto known = std::ranges::find(m_known, w.owner, [](const Known& k) { return k.window.owner; });
+        if (known == m_known.end()) known = m_known.insert(known, Known{});
+        const docking::NamedWindow& was = known->window;
+        if (was.owner != w.owner || was.window != w.window || was.key != w.key || was.dock != w.dock ||
+            known->shown != shown || known->dockable != dockable) {
+            *known = {.window = w, .shown = shown, .dockable = dockable, .changed = changed};
+            m_scriptFrame = changed;
+        }
+        known->seen = frame;
+    }
+    if (std::erase_if(m_known, [&](const Known& k) { return k.seen != frame; })) m_scriptFrame = frame;
+    return frame - m_scriptFrame < scriptFrames;
+}
+
+bool DockSpace::onlyTheScripts(lua::State* state) const {
+    const int frame = ImGui::GetFrameCount();
+    if (frame - m_userFrame < scriptFrames) return false;
+    std::vector<std::string_view> kept;
+    for (const Known& k : m_known)
+        if (k.shown && frame - k.changed >= scriptFrames) kept.push_back(k.window.key);
+    const auto read = [&](std::string_view text) {
+        const DockLayout layout = readDockLayoutText(state, text, "layout");
+        std::vector<std::string_view> left = kept;
+        std::string out = outline(layout.root, left);
+        for (const std::string& name : layout.floating)
+            if (std::erase(left, name)) appendLuaString(out, name);
+        return out;
+    };
+    return read(m_lastText) == read(m_text);
+}
+
+void DockSpace::trackChanges(lua::State* state, ImVec2 size) {
+    const bool script = followScript();
+    if (script) requestFrame();
+    if (userActs(ImGui::DockBuilderGetNode(docking::spaceId(m_builtName)))) m_userFrame = ImGui::GetFrameCount();
     m_signature.clear();
     if (!layoutSignature(m_signature)) {
         m_textSignature.clear();
@@ -856,13 +952,22 @@ void DockSpace::trackChanges(ImVec2 size) {
         // A build, or a resize (the ratios follow the size): not the user's change, the new arrangement to compare to.
         m_quiet = std::max(m_quiet - 1, 0);
         m_lastText = m_text;
+        m_pending = false;
         // A layout the script loaded is the arrangement now: saved once it settled, as the user's changes are.
         if (m_quiet == 0 && m_settle == 0 && std::exchange(m_saveAfterBuild, false)) persistText(m_text);
         return;
     }
-    if (m_text == m_lastText) return;
+    if (m_text == m_lastText) {
+        m_pending = false;
+        return;
+    }
+    if (script && !m_pending && onlyTheScripts(state)) {
+        m_lastText = m_text;
+        return;
+    }
     // Mid-drag (a splitter, a window being docked): told at the drag's end.
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+    m_pending = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (m_pending) return;
     m_lastText = m_text;
     persistText(m_text); // before the signal: a handler may change the arrangement or the element
     emit("onLayoutChanged", DockLayoutText{m_text});
@@ -932,8 +1037,7 @@ void DockSpace::savePending() {
     std::string text;
     if (!writeLayout(text)) return;
     // A user's change not told yet (a drag in progress): saved, and still told (and saved again) when it ends.
-    const bool changed = m_quiet == 0 && m_settle == 0 && text != m_lastText;
-    if (!changed && !std::exchange(m_saveAfterBuild, false)) return;
+    if (!m_pending && !std::exchange(m_saveAfterBuild, false)) return;
     persistText(text);
 }
 
@@ -988,6 +1092,7 @@ bool DockSpace::selectTab(TabStep to) {
     ImGuiWindow* window = area ? docking::followingTab(*area, to == TabStep::Next ? 1 : -1) : nullptr;
     if (!window) return false;
     area->TabBar->NextSelectedTabId = window->TabId;
+    m_userFrame = ImGui::GetFrameCount();
     focus(window);
     return true;
 }
@@ -996,6 +1101,7 @@ bool DockSpace::resizeArea(Side side, std::optional<double> by) {
     if (!m_built || !m_resizable || !docking::enabled()) return false;
     ImGuiDockNode* area = docking::focusedArea(docking::spaceId(m_builtName));
     if (!area || !docking::moveBorder(*area, toDir(side), dp(static_cast<float>(by.value_or(16.0))))) return false;
+    m_userFrame = ImGui::GetFrameCount();
     requestFrame();
     return true;
 }

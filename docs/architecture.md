@@ -945,8 +945,11 @@ modal drawer, the snackbars) are `NoDocking`.
   per generation before its `dock`; the tabs are ordered and the selected one chosen on the frames after the build,
   once ImGui has made them. `layout` area names the loaded layout lacks are published at node 0, which `find` resolves
   to the central node. `onLayoutChanged` compares the text each frame with the last one told; a change waits for the
-  left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it. The frames all this takes
-  after a build, a resize or a focus are counted down, and the DockSpace asks for the next one (`requestFrame`) until
+  left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it. So does what the script
+  does to the `Window`s: for three frames after one came, went, opened, closed or got another name or `dock`
+  (`followScript`), a difference is the user's only when the windows that were left alone are arranged differently, or
+  the user moved a border, pressed a tab or closed a window in those frames (`onlyTheScripts`). The frames all this takes
+  after a build, a resize, a script's change or a focus are counted down, and the DockSpace asks for the next one (`requestFrame`) until
   they are over.
 - **Look.** ImGui lays the areas out, moves the splitters and handles the tabs (clicks, drags, reordering,
   undocking, the drop preview); the look is the skin's dock look (`docking::DockLook`: `chrome`, `tab`,
