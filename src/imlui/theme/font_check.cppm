@@ -815,23 +815,27 @@ std::expected<std::vector<std::size_t>, std::string> checkCharstringWork(const s
 }
 
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
-/// fitsAtlas(), `size` too). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
-/// through a buffer it thinks is 512 MiB long, so only checkCff()'s checks keep it inside the data.
+/// fitsAtlas(), `size` too). A box holds every coordinate, control points included, in 32 bits; the vertices drawn keep
+/// 16, and one that wraps leaves the box, which the rasterizer asserts on. Only for a font whose structure checkSfnt()
+/// found sound: stb_truetype reads the CFF table through a buffer it thinks is 512 MiB long, so only checkCff()'s
+/// checks keep it inside the data.
 Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t size) {
     bool asserted = false;
     std::size_t i = 0;
-    bool tooLarge = false;
+    bool tooLarge = false, outOfRange = false;
     {
         const stbtt::AssertWatch watch;
-        for (; i < glyphs.size() && !watch.tripped() && !tooLarge; ++i) {
+        for (; i < glyphs.size() && !watch.tripped() && !tooLarge && !outOfRange; ++i) {
             int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             stbtt::getGlyphBox(&info, glyphs[i], &x0, &y0, &x1, &y1);
             tooLarge = !fitsAtlas(std::int64_t{x1} - x0, std::int64_t{y1} - y0, size);
+            outOfRange = std::min(x0, y0) < -32768 || std::max(x1, y1) > 32767;
         }
         asserted = watch.tripped();
     }
     if (asserted) return "the CFF charstring of glyph " + std::to_string(glyphs[i - 1]) + " is broken";
     if (tooLarge) return "the outline of glyph " + std::to_string(glyphs[i - 1]) + " is far larger than the font";
+    if (outOfRange) return "the outline of glyph " + std::to_string(glyphs[i - 1]) + " is out of range";
     return std::nullopt;
 }
 

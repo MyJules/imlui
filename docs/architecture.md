@@ -1813,7 +1813,8 @@ So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`
 - what ImGui does with the result: a positive font height, glyph boxes that fit the atlas at the largest text size, no outline above the baseline
   when the box ends below it;
 - CFF charstrings, run through a private copy of stb_truetype (the `stb_truetype` wrapper) whose asserts are recorded
-  instead of aborting, once their work was counted: nested subroutines can make a few bytes run for hours;
+  instead of aborting, once their work was counted: nested subroutines can make a few bytes run for hours. Their
+  coordinates must fit the 16 bits stb_truetype keeps of them;
 - a font's color tables (COLR and CPAL, `ColorTables::read`) whole: every offset and count inside its table, every
   glyph in the font, every palette index in the palette, base glyphs in order, at most `maxColorLayers` layers. The
   layers of the color glyphs ImGui can draw count as drawn glyphs (their outlines are checked like the others'), and

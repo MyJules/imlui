@@ -1128,6 +1128,20 @@ std::string cffIndex(const std::vector<std::string>& elements) {
     return b.s;
 }
 
+/// An OpenType font of `glyphs` glyphs with the CFF table `cff`; 'A' is glyph 1, 'B' 2...
+std::string fontWithCff(const std::string& cff, std::size_t glyphs) {
+    std::vector<std::uint32_t> mapped;
+    for (std::uint32_t glyph = 1; glyph < glyphs; ++glyph)
+        mapped.push_back(glyph);
+    // minimalFont()'s tables, with CFF outlines at the end in the place of glyf.
+    std::string font = minimalFont(format6(mapped), static_cast<std::uint32_t>(glyphs));
+    const std::size_t record = recordOf(font, "glyf");
+    font.replace(record, 4, "CFF ");
+    writeU32(font, record + 8, static_cast<std::uint32_t>(font.size()));
+    writeU32(font, record + 12, static_cast<std::uint32_t>(cff.size()));
+    return font + cff;
+}
+
 /// An OpenType font whose glyph i runs charstrings[i], with the global subroutines `subrs`; 'A' is glyph 1, 'B' 2...
 std::string cffFont(const std::vector<std::string>& charstrings, const std::vector<std::string>& subrs) {
     const std::string header{"\x01\x00\x04\x04", 4};
@@ -1137,18 +1151,7 @@ std::string cffFont(const std::vector<std::string>& charstrings, const std::vect
     };
     const std::string rest = cffIndex({}) + cffIndex(subrs); // strings, global subroutines
     const std::size_t at = header.size() + name.size() + topDict(0).size() + rest.size();
-    const std::string cff = header + name + topDict(at) + rest + cffIndex(charstrings);
-
-    std::vector<std::uint32_t> mapped;
-    for (std::uint32_t glyph = 1; glyph < charstrings.size(); ++glyph)
-        mapped.push_back(glyph);
-    // minimalFont()'s tables, with CFF outlines at the end in the place of glyf.
-    std::string font = minimalFont(format6(mapped), static_cast<std::uint32_t>(charstrings.size()));
-    const std::size_t record = recordOf(font, "glyf");
-    font.replace(record, 4, "CFF ");
-    writeU32(font, record + 8, static_cast<std::uint32_t>(font.size()));
-    writeU32(font, record + 12, static_cast<std::uint32_t>(cff.size()));
-    return font + cff;
+    return fontWithCff(header + name + topDict(at) + rest + cffIndex(charstrings), charstrings.size());
 }
 
 /// `count` calls of global subroutine `subr` (of fewer than 200: their numbers start at -107).
@@ -1220,6 +1223,50 @@ TEST(FontCheck, CountsTheSubroutineEveryNumberEncodingNames) {
     chain(2);
     for (const auto& [number, index] : numbers)
         EXPECT_EQ(problem(number), "(accepted)") << index;
+}
+
+// Found by the audit of December 2026. stb_truetype measures a CFF glyph in 32 bits and keeps its vertices in 16: one
+// past them wrapped to the other side of the glyph's box, and drawing it tripped an assert of the rasterizer's, which
+// aborts the program.
+TEST(FontCheck, ACffOutlinePast16BitsIsRejected) {
+    const auto number = [](int v) { return Bytes{}.u8(28).u16(static_cast<std::uint32_t>(v) & 0xFFFF).s; };
+    // A charstring of `op` with its numbers, one after the other, and its end.
+    const auto charstring = [&](const std::vector<std::pair<std::vector<int>, std::uint8_t>>& ops) {
+        std::string s;
+        for (const auto& [numbers, op] : ops) {
+            for (const int v : numbers)
+                s += number(v);
+            s += static_cast<char>(op);
+        }
+        return s + "\x0E";
+    };
+    constexpr std::uint8_t rmoveto = 21, rlineto = 5, rrcurveto = 8;
+    const auto problem = [&](const std::string& glyph) {
+        std::string font = cffFont({"\x0E", glyph}, {});
+        const std::size_t hhea = readU32(font, recordOf(font, "hhea") + 8);
+        writeU16(font, hhea + 4, 4000);           // ascender
+        writeU16(font, hhea + 6, 0x10000 - 1000); // descender: the glyphs below are within 8 times the height
+        return checkFont(bytesOf(font)).value_or("(accepted)");
+    };
+    const std::string rejected = "the outline of glyph 1 is out of range";
+    EXPECT_EQ(problem(charstring(
+                  {{{500, 0}, rmoveto}, {{0, -20000}, rlineto}, {{0, -20000}, rlineto}, {{-400, 1000}, rlineto}})),
+              rejected);
+    // A curve's control point alone.
+    EXPECT_EQ(problem(charstring({{{0, 0}, rmoveto}, {{0, 20000, 0, 20000, 100, -20000}, rrcurveto}})), rejected);
+    // Each side's last value fits, the next one doesn't.
+    for (const auto& [x, y] : {std::pair{0, 1}, std::pair{1, 0}})
+        for (const int last : {32767, -32768}) {
+            const int past = last > 0 ? 1 : -1;
+            const auto to = [&, x = x, y = y](int more) {
+                return charstring({{{0, 0}, rmoveto},
+                                   {{x * last, y * last}, rlineto},
+                                   {{x * more, y * more}, rlineto},
+                                   {{y * 100, x * 100}, rlineto}});
+            };
+            EXPECT_EQ(problem(to(0)), "(accepted)") << x << " " << last;
+            EXPECT_EQ(problem(to(past)), rejected) << x << " " << last;
+        }
 }
 
 TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
