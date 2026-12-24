@@ -319,6 +319,13 @@ std::string_view windowKey(const ImGuiWindow* window) {
     return {};
 }
 
+/// Whether the Window whose ImGui window is `window` left its area for another since the last frame's DockSpace.
+bool justLeft(ImGuiID window) {
+    return std::ranges::any_of(docking::namedWindows(), [&](const docking::NamedWindow& w) {
+        return w.window == window && w.left >= ImGui::GetFrameCount() - 1 && w.context == contextKey();
+    });
+}
+
 void appendNames(std::string& out, std::span<const std::pair<std::size_t, std::string_view>> windows) {
     out += "{ ";
     for (std::size_t i = 0; i < windows.size(); ++i) {
@@ -574,7 +581,7 @@ void DockSpace::followAreas(ImGuiID space) {
         if (leaf.windows.empty() && at->IsLeafNode()) offer(at->ID, last);
         for (const ImGuiID id : leaf.windows) {
             const ImGuiWindow* w = ImGui::FindWindowByID(id);
-            if (!w || id == m_moved) continue;
+            if (!w || id == m_moved || justLeft(id)) continue;
             // Where its windows are. The ones an area took in come after its own.
             if (contains(at, w->DockNode)) {
                 const auto& there = w->DockNode->Windows;

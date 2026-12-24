@@ -243,11 +243,9 @@ void Window::render(Frame& frame) {
         // Docking elsewhere: out of its area first. ImGui's own move, inside Begin, deletes the area it leaves when
         // that empties it (merged into its sibling) and then reads the deleted node while docking the window
         // (imgui::repairDockRoots()). The merge may delete the area it goes to too (the sibling, merged into their
-        // parent): then the same placement finds the node that took its place.
-        if (imguiWindow && imguiWindow->DockNode && imguiWindow->DockNode->ID != node) {
-            imgui::undockWindow(m_windowId);
-            if (!ImGui::DockBuilderGetNode(node)) node = m_dockHook->nodeNow(dockInfo());
-        }
+        // parent): then it docks into the parent.
+        if (imguiWindow && imguiWindow->DockNode && imguiWindow->DockNode->ID != node)
+            node = m_dockHook->leaveArea(m_windowId, node);
         ImGui::SetNextWindowDockID(node, ImGuiCond_Always);
     }
     const bool shown = ImGui::Begin(title.c_str(), closable ? &keep : nullptr, flags);

@@ -99,6 +99,7 @@ struct NamedWindow {
     ImGuiID window = 0;                    ///< its ImGui window's ID
     std::string dock;                      ///< its `dock` prop
     int frame = -1;                        ///< the ImGui frame it named itself on last (a closed Window doesn't)
+    int left = -1;                         ///< the ImGui frame it left its area on for another (leaveArea)
 };
 
 /// Names the Window `owner` (on every frame it renders): `key` (its layoutName when `named`, else its title), the ImGui
@@ -107,6 +108,11 @@ struct NamedWindow {
 /// (a Window closed, or dropped from the tree and not collected yet: the one this was built again for) loses it to
 /// this.
 bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock);
+
+/// Takes the docked ImGui window `window` out of its area, before it docks into `node`: where `node` is then. An area
+/// that empties is merged with the one beside it into their parent; the names and places published for that one on this
+/// frame follow it there.
+ImGuiID leaveArea(ImGuiID window, ImGuiID node);
 
 /// Forgets the Window `owner` (it is destroyed).
 void forgetWindow(const void* owner);
@@ -366,6 +372,21 @@ bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID win
     if (it->key != key) it->key = key;
     if (it->dock != dock) it->dock = dock;
     return true;
+}
+
+ImGuiID leaveArea(ImGuiID window, ImGuiID node) {
+    const ImGuiDockNode* from = ImGui::FindWindowByID(window)->DockNode;
+    const ImGuiDockNode* parent = from->ParentNode;
+    const ImGuiID merged = parent ? parent->ID : 0;
+    const ImGuiID beside = parent ? parent->ChildNodes[parent->ChildNodes[0] == from ? 1 : 0]->ID : 0;
+    imgui::undockWindow(window);
+    for (NamedWindow& w : windows())
+        if (w.window == window && w.context == contextKey()) w.left = ImGui::GetFrameCount();
+    if (!beside || ImGui::DockBuilderGetNode(beside)) return node;
+    for (Entries* map : {&entries(), &placements()})
+        for (auto& [name, e] : *map)
+            if (e.node == beside && e.context == contextKey()) e.node = merged;
+    return node == beside ? merged : node;
 }
 
 void forgetWindow(const void* owner) {
