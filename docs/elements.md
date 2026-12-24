@@ -2615,7 +2615,8 @@ the input method puts it; the input method's candidates show under its start. Wh
 `text`: no `onTextChanged`, nothing in the undo history, until the input method commits it, which comes as typed text,
 one undo step. While it composes the input method has the keys (Enter, Backspace, the arrows are its own); Escape
 drops the composition, a second one ends the editing. A click, in the field or elsewhere, Tab or the field ending
-drops it too (what SDL does when the text input stops: the composition is canceled, not committed). A password
+drops it too (what SDL does when the text input stops: the composition is canceled, not committed); the press that
+does selects nothing by a drag, as the text shifts under it. A password
 field doesn't show it (what is committed goes in); a read-only one takes none. Android's keyboards and a phone's
 browser send no composition: the word being typed comes in as text, as before.
 
