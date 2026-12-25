@@ -18,7 +18,7 @@ module;
 #if defined(_WIN32)
 // The native window handle, for the title bar colors (DwmSetWindowAttribute).
 #include <windows.h>
-#include <commctrl.h> // SetWindowSubclass: a maximized borderless window's client area (maximizedFrameProc)
+#include <commctrl.h> // SetWindowSubclass: a maximized borderless window's client area (borderlessProc)
 #include <dwmapi.h>
 #include <shellapi.h> // SHAppBarMessage: an auto-hiding taskbar's edge
 #endif
@@ -408,17 +408,21 @@ bool maximizedRect(HWND hwnd, RECT& rc, RECT& monitorRect) {
     return true;
 }
 
-/// Both messages are answered after SDL's. WM_WINDOWPOSCHANGING: a maximized window is the rect itself, not that rect
+/// The messages are answered after SDL's. WM_WINDOWPOSCHANGING: a maximized window is the rect itself, not that rect
 /// grown by the frame. After a restore, Windows maximized it again over the whole monitor grown by the frame (-7, -7 to
 /// 1927, 1087 on a 1920 x 1080 monitor), so the second maximize covered the taskbar, which took no clicks where the
 /// window lay. (The first one keeps Windows' own rect, the work area grown by the frame as for any maximized window:
 /// what shows ends at the taskbar.) WM_NCCALCSIZE: the client area of a maximized window is that rect, whatever the
-/// window's size.
-LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, maximizedFrameProc, id);
+/// window's size. WM_STYLECHANGING, which any change of the window's state sends: ImGui's backend turns SDL's
+/// borderless windowed style off for the windows it makes (the hint SDL_BORDERLESS_WINDOWED_STYLE, read for every
+/// window), and this one keeps it. A fullscreen one's styles go after this (imlui.platform.windowed_fullscreen).
+LRESULT CALLBACK borderlessProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, borderlessProc, id);
     const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
     RECT rc{}, monitor{};
     if (msg == WM_WINDOWPOSCHANGING) {
+    if (msg == WM_STYLECHANGING && static_cast<int>(wparam) == GWL_STYLE)
+        reinterpret_cast<STYLESTRUCT*>(lparam)->styleNew |= WS_CAPTION | WS_SYSMENU;
         // The maximized rect, whatever computed it (Windows from SDL's WM_GETMINMAXINFO answer: the whole screen).
         auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
         if ((pos->flags & SWP_NOSIZE) == 0 && IsZoomed(hwnd) && maximizedRect(hwnd, rc, monitor)) {
@@ -441,7 +445,7 @@ void styleBorderless([[maybe_unused]] SDL_Window* window) {
     auto* hwnd = static_cast<HWND>(
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     if (!hwnd) return;
-    SetWindowSubclass(hwnd, maximizedFrameProc, 1, 0); // removed with the window (WM_NCDESTROY)
+    SetWindowSubclass(hwnd, borderlessProc, 1, 0); // removed with the window (WM_NCDESTROY)
 
     constexpr DWORD cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE; the SDK may lack it
     constexpr int round = 2;               // DWMWCP_ROUND

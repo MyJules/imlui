@@ -71,7 +71,7 @@ namespace imlui::platform {
 
 namespace {
 
-constexpr UINT_PTR subclassId = 2; // 1: SdlWindow's maximizedFrameProc
+constexpr UINT_PTR subclassId = 2; // 1: SdlWindow's borderlessProc
 constexpr LONG frameStyles = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX | WS_MAXIMIZE;
 constexpr UINT quietly = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 

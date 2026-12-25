@@ -162,6 +162,30 @@ TEST_P(WindowFullscreenTest, MinimizedAndBackItStillCovers) {
     expectCovers();
 }
 
+// A window without a title bar keeps the styles Windows animates, snaps and shows the system menu by
+// (SdlWindow::openWith): ImGui's backend has SDL set others from the window's first change of state on.
+TEST_P(WindowFullscreenTest, MinimizedAndBackItKeepsItsStyles) {
+    show();
+    const RECT before = rect();
+    const LONG style = frameStyle();
+    EXPECT_EQ(style, WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX);
+    ShowWindow(m_hwnd, SW_SHOWMINNOACTIVE);
+    (void)m_window.waitEvents(0.0);
+    EXPECT_TRUE(m_window.minimized());
+    EXPECT_EQ(frameStyle(), style);
+    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
+    frame();
+    EXPECT_EQ(frameStyle(), style);
+    m_window.maximize();
+    frame();
+    EXPECT_EQ(frameStyle(), style);
+    m_window.restore();
+    frame();
+    EXPECT_EQ(frameStyle(), style);
+    const RECT after = rect();
+    EXPECT_TRUE(EqualRect(&before, &after));
+}
+
 // A script may write window.fullscreen from a timer while the window is minimized.
 TEST_P(WindowFullscreenTest, ChangedWhileMinimizedItShowsOnceItIsBack) {
     show();
@@ -185,8 +209,7 @@ TEST_P(WindowFullscreenTest, ChangedWhileMinimizedItShowsOnceItIsBack) {
     bringBack();
     const RECT after = rect();
     EXPECT_TRUE(EqualRect(&before, &after));
-    // Without a title bar SDL sets other styles after any minimize (ImGui's backend turns its borderless style off).
-    if (framed()) EXPECT_EQ(frameStyle(), style);
+    EXPECT_EQ(frameStyle(), style);
 
     m_window.maximize();
     frame();
