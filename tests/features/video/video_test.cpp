@@ -11,6 +11,7 @@ import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.player;
+import imlui.image.decode;
 import imlui.image.encode;
 import imlui.lua.errors;
 import imlui.platform.os_services;
@@ -447,6 +448,200 @@ TEST_F(LuaVideoTest, ShowsItsPosterUntilItPlays) {
     luaui::clearErrors();
 }
 
+TEST_F(LuaVideoTest, ShowsItsSubtitles) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    dir.write("text.srt", "1\n00:00:00,500 --> 00:00:01,000\n<i>First</i>\nline\n\n"
+                          "2\n00:00:01,500 --> 00:00:02,000\nSecond \xD0\x96\n\n");
+    run(R"(texts = {}
+           v = Video { "clip.mp4", width = 320, height = 240, subtitles = "text.srt",
+                       onSubtitleTextChanged = function(self, t) texts[#texts + 1] = t end }
+           root = Column { v })");
+    check("v.subtitleText == ''");
+    // The pictures are gray, 255 at most in none; the letters are white, the box darkens.
+    const auto brightest = [&](int from, int to) {
+        int most = 0;
+        for (int y = from; y < to; ++y)
+            for (int x = 20; x < 300; ++x) most = std::max(most, red(static_cast<float>(x), static_cast<float>(y)));
+        return most;
+    };
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    frames(10);
+    check("v.subtitleText == ''");
+    EXPECT_LT(brightest(180, 240), 20);
+    run("v.position = 0.7"); // a seek, paused
+    ASSERT_TRUE(until("v.subtitleText == 'First\\nline'"));
+    frames(20);
+    EXPECT_GT(brightest(180, 240), 230);
+    EXPECT_LT(brightest(0, 150), 40) << "at the bottom";
+    const int beside = red(5, 225);
+    EXPECT_LT(red(160, 229), beside) << "on a dark box";
+    run("v.showSubtitles = false");
+    frames(2);
+    EXPECT_LT(brightest(180, 240), 40);
+    check("v.subtitleText == 'First\\nline'");
+    run("v.showSubtitles = true; v.position = 1.2");
+    frames(20);
+    check("v.subtitleText == ''");
+    EXPECT_LT(brightest(180, 240), 60);
+
+    // Played, at a rate, round after round: each at its time.
+    run("texts = {}; seen = {}; v.position = 0; v.loop = true; v.playbackRate = 2; v:play()");
+    for (int i = 0; i < 2000 && !holds("#texts >= 6"); ++i) {
+        frame();
+        run("if v.subtitleText ~= '' then seen[v.subtitleText] = v.position end");
+        ASSERT_TRUE(holds("v.subtitleText ~= 'First\\nline' or (v.position > 0.35 and v.position < 1.15)"));
+        ASSERT_TRUE(holds("v.subtitleText:sub(1, 6) ~= 'Second' or (v.position > 1.35 and v.position < 2.15)"));
+    }
+    check(R"(texts[1] == 'First\nline' and texts[2] == '' and texts[3] == 'Second \u{416}' and texts[4] == '')");
+    check(R"(texts[5] == 'First\nline')");
+
+    // Another file, none, and those that can't be.
+    dir.write("other.vtt", "WEBVTT\n\n00:00.000 --> 00:03.000 line:0\n<v Someone>Always</v>\n");
+    run("v:pause(); v.loop = false; v.subtitles = 'other.vtt'");
+    ASSERT_TRUE(until("v.subtitleText == 'Always'"));
+    run("v.subtitles = ''");
+    frames(3);
+    check("v.subtitleText == ''");
+    const auto refused = [&](const std::string& source, std::string_view why) {
+        run(std::format("v.subtitles = [[{}]]", source));
+        for (int i = 0; i < 1000 && luaui::errors().empty(); ++i) frame();
+        frames(5);
+        ASSERT_EQ(luaui::errors().size(), 1U) << source;
+        EXPECT_EQ(luaui::errors().front(), std::format("Video: subtitles: {}", why));
+        luaui::clearErrors();
+        check("v.status == 'ready' and v.subtitleText == ''");
+    };
+    refused("none.srt", "resource 'app:/none.srt' not found");
+    refused("clip.mp4", "'app:/clip.mp4': not an .srt or .vtt file: no cue in it");
+    refused("https://example.org/a.srt", "'https://example.org/a.srt': a URL: only a resource or a file is read");
+    refused("/nowhere/a.srt", "'/nowhere/a.srt': no such file");
+    // By its full path.
+    const std::u8string path = (dir.path() / "text.srt").generic_u8string();
+    run(std::format("v.subtitles = [[{}]]; v.position = 1.6", std::string{path.begin(), path.end()}));
+    ASSERT_TRUE(until("v.subtitleText:sub(1, 6) == 'Second'"));
+    // No video, no moment to have a text for.
+    run("v.source = ''");
+    frames(3);
+    check("v.subtitleText == ''");
+}
+
+TEST_F(LuaVideoTest, SubtitlesWaitForThePosterAndClearTheControls) {
+    const std::vector<std::uint8_t> black = [] {
+        std::vector<std::uint8_t> rgba(16 * 16 * 4, 0);
+        for (std::size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 255;
+        return rgba;
+    }();
+    const std::vector<std::byte> png = encodePng(16, 16, black);
+    dir.write("poster.png", std::string_view{reinterpret_cast<const char*>(png.data()), png.size()});
+    dir.write("text.srt", "1\n00:00:00,000 --> 00:00:09,000\nHHHHHHHHHH\n");
+    run(R"(v = Video { "clip.mp4", width = 320, height = 240, fillMode = "stretch", poster = "poster.png",
+                       subtitles = "text.srt", controls = true }
+           root = Column { v })");
+    ASSERT_TRUE(until("v.subtitleText ~= ''"));
+    frames(10);
+    // The rows with white letters, of the whole window.
+    const auto rows = [&] {
+        std::pair found{shot.height, -1};
+        for (int y = 0; y < shot.height; ++y)
+            for (int x = shot.width / 2 - 40; x < shot.width / 2 + 40; ++x)
+                if (shot.rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(shot.width) +
+                               static_cast<std::size_t>(x)) * 4] > 250)
+                    found = {std::min(found.first, y), y};
+        return found;
+    };
+    run("v.controls = false; v.height = 180");
+    frames(3);
+    EXPECT_LT(red(160, 170), 20) << "the poster alone";
+    run("v.position = 0.2");
+    frames(20);
+    int white = 0;
+    for (int x = 100; x < 220; ++x)
+        for (int y = 150; y < 180; ++y) white += red(static_cast<float>(x), static_cast<float>(y)) > 230 ? 1 : 0;
+    EXPECT_GT(white, 30);
+
+    // Full screen: at the bottom, and above the controls while they show.
+    setWindowActionHandler([](WindowAction) {});
+    const auto shown = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            frame();
+            if (const auto r = takeWindowRequests(); r.fullscreen) setWindowState({.fullscreen = *r.fullscreen});
+        }
+    };
+    run("v.fullscreen = true");
+    shown(5);
+    const auto [top, bottom] = rows();
+    EXPECT_GT(top, 230);
+    EXPECT_GT(bottom, 270);
+    run("v.controls = true");
+    shown(5);
+    const int bar = 300 - 60; // its button and the room around it, about
+    int lowest = 0;
+    for (int y = 0; y < bar; ++y)
+        for (int x = 160; x < 240; ++x)
+            if (shot.rgba[(static_cast<std::size_t>(y) * 400 + static_cast<std::size_t>(x)) * 4] > 250) lowest = y;
+    EXPECT_GT(lowest, 180) << "above the bar";
+    run("v.fullscreen = false");
+    shown(3);
+    setWindowState({});
+    setWindowActionHandler({});
+}
+
+TEST_F(LuaVideoTest, GivesThePictureOnScreen) {
+    video->marked = true;
+    video->rotation = Rotation::Clockwise90;
+    run(R"(v = Video { "clip.mp4" }; root = Column { v }
+           function take() got, failed = nil, nil; v:capture():next(function(p) got = p end, function(e) failed = e end) end
+           take())");
+    ASSERT_TRUE(until("failed"));
+    check("failed == 'Video:capture: there is no picture yet'");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    run("v.position = 0.4");
+    frames(20);
+    run("take()");
+    ASSERT_TRUE(until("got"));
+    check("got.width == 6 and got.height == 8 and got.source:match('^picture:/%d+%.png$') and got.nothing == nil");
+    check("tostring(got) == 'Picture (6 x 8)'");
+
+    // To a file, as a PNG: the pixels that are on screen, the stored top left at the top right.
+    const std::u8string folder = dir.path().generic_u8string();
+    run(std::format("folder = [[{}]]; got:save(folder .. '/a.png'):next(function(p) saved = p end)",
+                    std::string{folder.begin(), folder.end()}));
+    ASSERT_TRUE(until("saved == folder .. '/a.png'"));
+    std::ifstream in{dir.path() / "a.png", std::ios::binary};
+    const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+    const DecodedImage file = decodeImage(std::as_bytes(std::span{bytes}));
+    ASSERT_TRUE(file.ok()) << file.error;
+    ASSERT_EQ(file.width, 6);
+    ASSERT_EQ(file.height, 8);
+    for (std::size_t y = 0; y < 8; ++y)
+        for (std::size_t x = 0; x < 6; ++x)
+            EXPECT_EQ(file.rgba[(y * 6 + x) * 4], x >= 3 && y < 4 ? 255 : lumaOf(10)) << x << ", " << y;
+
+    // In an Image, while it is kept.
+    run(R"(shown = Image { source = got.source, width = 60, height = 80 }; root = Column { shown }; frozen = got
+           got:encode("jpeg"):next(function(b) jpeg = b end))");
+    ASSERT_TRUE(until("shown.status == 'ready' and jpeg"));
+    frames(2);
+    EXPECT_EQ(red(15, 60), lumaOf(10));
+    EXPECT_EQ(red(45, 10), 255);
+    check("jpeg:sub(1, 2) == '\\xFF\\xD8'");
+
+    // What isn't asked for right, and what can't be written.
+    check("not pcall(got.save, got, 'a.gif') and not pcall(got.save, got) and not pcall(got.encode, got, 'gif')");
+    check("not pcall(got.save) and not pcall(got.save, io or {}, 'a.png')");
+    run("got:save(folder .. '/no such folder/a.png'):next(nil, function(e) refused = e end)");
+    ASSERT_TRUE(until("refused"));
+    check("refused:find(\"can't save the picture to '\", 1, true) == 1");
+
+    run("name = got.source; got = nil; frozen = nil; root = Column {}; shown = nil; collectgarbage(); collectgarbage()");
+    frames(3);
+    EXPECT_FALSE(m_h.resources().exists("picture:/1.png"));
+
+    // Of a video that is only heard, or not there.
+    run("v = Video {}; root = Column { v }; take()");
+    ASSERT_TRUE(until("failed"));
+}
+
 TEST_F(LuaVideoTest, FullScreenItCoversTheWindow) {
     std::vector<WindowAction> asked;
     setWindowActionHandler([&](WindowAction action) { asked.push_back(action); });
@@ -730,6 +925,30 @@ TEST_F(LuaVideoTest, InATerminalItIsSoundAndText) {
     EXPECT_EQ(ImGui::FindWindowByName("###fullScreen"), nullptr);
     EXPECT_GT(last->size().x, 20);
     run("v.alt = ''");
+    frames(2);
+    EXPECT_EQ(last->size().y, 0);
+    // Its subtitles are a line, whose place is kept while there is none.
+    dir.write("text.srt", "1\n00:00:00,300 --> 00:00:00,600\nTwo\nlines\n");
+    run("texts = 0; v.onSubtitleTextChanged = function() texts = texts + 1 end; v.subtitles = 'text.srt'; v.position = 0");
+    frames(20);
+    const float line = last->size().y;
+    EXPECT_GT(line, 0);
+    EXPECT_EQ(last->size().x, 0);
+    run("v.position = 0.4");
+    ASSERT_TRUE(until("v.subtitleText == 'Two\\nlines'"));
+    frames(3);
+    EXPECT_GT(last->size().x, 20);
+    EXPECT_EQ(last->size().y, line);
+    run("v:capture():next(nil, function(e) failed = e end)");
+    ASSERT_TRUE(until("failed"));
+    // Nothing else asks for frames there: the text's own times do.
+    run("v.position = 0; texts = 0; v:play()");
+    frame();
+    clearFrameRequests();
+    frame();
+    EXPECT_LT(secondsUntilFrame(), 0.31);
+    ASSERT_TRUE(until("texts == 2"));
+    run("v.showSubtitles = false");
     frames(2);
     EXPECT_EQ(last->size().y, 0);
     m_h.renderer().setCharacters(false);

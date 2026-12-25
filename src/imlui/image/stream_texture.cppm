@@ -49,6 +49,8 @@ public:
     /// The frame's size in pixels; 0 x 0 without one.
     [[nodiscard]] int width() const { return m_texture ? m_texture->Width : 0; }
     [[nodiscard]] int height() const { return m_texture ? m_texture->Height : 0; }
+    /// The frame's pixels, as setFrame() took them; empty without one.
+    [[nodiscard]] std::span<const std::uint8_t> pixels() const { return m_pixels; }
 
     /// The longest side in pixels of a texture the renderer can draw (platform::Window::maxTextureSize()), as
     /// ImageCache::setMaxTextureSize(). Unset, or 0 from it: not known, no limit but ImGui's.

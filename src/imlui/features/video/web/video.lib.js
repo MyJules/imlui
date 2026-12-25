@@ -173,7 +173,24 @@ addToLibrary({
             // Upright: the browser turns a phone's recording, and says its size as it is seen.
             gl.texImage2D(TEXTURE_2D, 0, RGBA, RGBA, UNSIGNED_BYTE, element);
             gl.bindTexture(TEXTURE_2D, null);
+            video.size = [videoWidth, videoHeight];
             return video.texture;
+        },
+
+        // The texture's pixels, for a picture taken. No other site's video gets this far without its leave (CORS).
+        read(video, pixels) {
+            const gl = GL.currentContext.GLctx;
+            if (gl.isContextLost()) return false;
+            const { FRAMEBUFFER, FRAMEBUFFER_BINDING, COLOR_ATTACHMENT0, TEXTURE_2D, RGBA, UNSIGNED_BYTE } = gl;
+            const before = gl.getParameter(FRAMEBUFFER_BINDING);
+            const target = gl.createFramebuffer();
+            gl.bindFramebuffer(FRAMEBUFFER, target);
+            gl.framebufferTexture2D(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, GL.textures[video.texture], 0);
+            const complete = gl.checkFramebufferStatus(FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+            if (complete) gl.readPixels(0, 0, ...video.size, RGBA, UNSIGNED_BYTE, HEAPU8, pixels);
+            gl.bindFramebuffer(FRAMEBUFFER, before);
+            gl.deleteFramebuffer(target);
+            return complete;
         },
 
         forget(video) {
@@ -318,4 +335,13 @@ addToLibrary({
 
     imlui_web_video_picture__deps: ['$imluiVideo'],
     imlui_web_video_picture: (number, maxSize) => imluiVideo.picture(imluiVideo.all[number], maxSize),
+
+    imlui_web_video_picture_size__deps: ['$imluiVideo'],
+    imlui_web_video_picture_size: (number, size) => {
+        const video = imluiVideo.all[number];
+        HEAP32.set(video.texture ? video.size : [0, 0], size / 4);
+    },
+
+    imlui_web_video_picture_read__deps: ['$imluiVideo'],
+    imlui_web_video_picture_read: (number, pixels) => imluiVideo.read(imluiVideo.all[number], pixels),
 });

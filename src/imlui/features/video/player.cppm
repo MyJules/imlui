@@ -34,6 +34,7 @@ import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.platform;
 import imlui.features.video.playback;
+import imlui.features.video.picture;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
 import imlui.features.video.sound_decoder;
@@ -66,6 +67,7 @@ public:
 
     void update(double now) override;
     Picture present(int maxTextureSize) override;
+    [[nodiscard]] std::expected<ShownPicture, std::string> capture() const override;
     void present();
 
     [[nodiscard]] Status status() const override;
@@ -954,6 +956,17 @@ Playback::Picture Player::present(int maxTextureSize) {
     present();
     const StreamTexture& texture = m_presenter.texture();
     return {.texture = texture.texture(), .rotation = m_presenter.rotation(), .shown = texture.width() > 0};
+}
+
+std::expected<ShownPicture, std::string> Player::capture() const {
+    const StreamTexture& texture = m_presenter.texture();
+    if (texture.width() == 0) return std::unexpected{std::string{noPictureYet}};
+    return ShownPicture{.width = texture.width(),
+                        .height = texture.height(),
+                        .pixels = {std::from_range, texture.pixels()},
+                        .shownWidth = m_info.width,
+                        .shownHeight = m_info.height,
+                        .rotation = m_presenter.rotation()};
 }
 
 void Player::present() {

@@ -19,7 +19,7 @@ void registerTypes(TypeRegistry& types);
 /// Engine::run ends: the decoders' threads too.
 void shutdownHook();
 /// The feature's files: its Lua part (imlui:/imlui/_features/video.lua) and its editor definitions
-/// (imlui:/definitions/features/video.lua), from resources.lua.
+/// (imlui:/definitions/features/video.lua), from resources.lua; and the pictures taken, `picture:/`.
 [[nodiscard]] std::vector<ResourcePackage> packages();
 /// Mounts those files (their source folder in a dev build, the embedded copy or the archive otherwise).
 void mount(Resources& resources);

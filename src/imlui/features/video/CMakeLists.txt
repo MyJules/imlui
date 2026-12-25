@@ -33,10 +33,12 @@ endif()
 if(LINUX)
     target_link_libraries(imlui_feature_video_core PRIVATE ${CMAKE_DL_LIBS})
 endif()
-# The browser's side (web/video.lib.js), linked into a page whose program links the feature.
+# The browser's side (web/*.lib.js), linked into a page whose program links the feature.
 if(EMSCRIPTEN)
-    target_link_options(imlui_feature_video_core INTERFACE
-                        "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/video.lib.js\"")
-    set_property(TARGET imlui_feature_video_core APPEND PROPERTY INTERFACE_LINK_DEPENDS
-                 ${CMAKE_CURRENT_SOURCE_DIR}/web/video.lib.js)
+    foreach(library IN ITEMS video picture)
+        target_link_options(imlui_feature_video_core INTERFACE
+                            "SHELL:--js-library \"${CMAKE_CURRENT_SOURCE_DIR}/web/${library}.lib.js\"")
+        set_property(TARGET imlui_feature_video_core APPEND PROPERTY INTERFACE_LINK_DEPENDS
+                     ${CMAKE_CURRENT_SOURCE_DIR}/web/${library}.lib.js)
+    endforeach()
 endif()

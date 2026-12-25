@@ -8,6 +8,7 @@ import std;
 
 import imlui.embedded.imlui_feature_video;
 import imlui.features.linked;
+import imlui.features.video.picture_store;
 import imlui.features.video.playback;
 import imlui.features.video.video;
 import imlui.resources;
@@ -20,8 +21,15 @@ void registerTypes(TypeRegistry& types) { types.registerType<Video>("Video"); }
 
 void shutdownHook() { shutdownPlaybacks(); }
 
-std::vector<ResourcePackage> packages() { return embedded::imlui_feature_video::packages(); }
+std::vector<ResourcePackage> packages() {
+    std::vector<ResourcePackage> all = embedded::imlui_feature_video::packages();
+    all.push_back({.mountPoint = std::string{pictureFolder}, .files = pictureMount(), .sourceDir = {}});
+    return all;
+}
 
-void mount(Resources& resources) { embedded::imlui_feature_video::mount(resources); }
+void mount(Resources& resources) {
+    embedded::imlui_feature_video::mount(resources);
+    (void)resources.mount(pictureFolder, pictureMount());
+}
 
 } // namespace imlui::video
