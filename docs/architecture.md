@@ -3900,8 +3900,10 @@ thread takes items from the decoder in the order of their times and puts each wh
   crashed in Windows' network components.
 - Pictures are NV12 with their decoder's padding (1080 rows come as 1088), cut by the media type's aperture; the matrix
   and range are the file's, else BT.709 from 720 rows up and BT.601 below. The rotation is the clockwise turn.
-- Opening is asynchronous with a wait that `cancel()` ends; a stalled read ends when `cancel()` shuts the source down,
-  on a thread of its own, as that may take its time.
+- Opening is asynchronous with a wait that `cancel()` ends. A read or a seek waits for the media source's events, so
+  `cancel()` queues an error in the source (`QueueEvent(MEError)`), which every wait of the reader takes, on a thread of
+  its own, as that may take its time. The source is shut down after the reader is released, never while it reads: a
+  shutdown drops the events and wakes nobody, and the read, or the reader's release, could hang for good.
 - **Its decoders run in software**: no Direct3D device is given to the reader, as every frame has to reach the CPU.
 - **An MP4's edit list is applied in part.** A video with B-frames may have its first picture up to two frames late
   (67 ms at 30 a second), and nothing the source reader tells sets it apart from a file whose pictures do begin later.

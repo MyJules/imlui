@@ -154,9 +154,6 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    Left:
    - **Decoding on the GPU**: the decoders run in software, which 4K may be too much for.
    - **10-bit and HDR** pictures, **pixels that aren't square**: shown as the system's converter gives them, or refused.
-   - **A cancelled read may never return** on a busy PC: `cancel()` shuts the source down while Media Foundation's
-     `ReadSample` waits for it, and now and then nothing wakes that. The closed video's thread stays until the program's
-     end, and `DecoderTest.StopsWhenItIsCancelled` hangs (32 at once, 40 times each: 20 of them did).
    - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late: right only by reading
      the MP4's edit list ourselves.
 3. **`Video` on Android**: done ([changelog](changelog.md),
