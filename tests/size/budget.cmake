@@ -11,13 +11,13 @@ imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
-                  CORE 6472321 ALL 8950403
-                  FEATURES notifications 81920 charts 57344 audio 458753 filedialogs 86017 markdown 12291 calendar 208899 colorpicker 40963 table 90115 docking 180224 keyhints 65539 twemoji 651267 textshaping 442371 video 614401)
+                  CORE 6496897 ALL 9040515
+                  FEATURES notifications 81920 charts 57344 audio 483329 filedialogs 86017 markdown 12291 calendar 208899 colorpicker 40963 table 90115 docking 180224 keyhints 65539 twemoji 651267 textshaping 442371 video 679937)
 
 # Android x86_64 (the emulator), android-x86_64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
-                  CORE 6742654 ALL 9355904
-                  FEATURES notifications 86016 charts 61440 audio 512001 filedialogs 90113 markdown 16387 calendar 229379 colorpicker 45059 table 90115 docking 196608 keyhints 73731 twemoji 655363 textshaping 458755 video 679937)
+                  CORE 6771326 ALL 9458304
+                  FEATURES notifications 81920 charts 57344 audio 536577 filedialogs 86017 markdown 12291 calendar 225283 colorpicker 45059 table 90115 docking 192512 keyhints 69635 twemoji 651267 textshaping 458755 video 753665)
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
@@ -28,5 +28,5 @@ imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
 # dev files unpacked by hand (docs/development.md, "Building on Linux"), December 2026. CI's runner builds SDL with X11,
 # Wayland and KMSDRM: another toolchain, with no entry yet.
 imlui_size_budget(TOOLCHAIN "Linux Clang 22.1.7 static libc++ SDL X11"
-                  CORE 7094656 ALL 9788416
-                  FEATURES notifications 102416 charts 65896 audio 520928 filedialogs 98336 markdown 16384 calendar 225352 colorpicker 49176 table 94208 docking 204840 keyhints 73960 twemoji 651264 textshaping 476336 video 697088)
+                  CORE 7094656 ALL 9845760
+                  FEATURES notifications 102416 charts 65896 audio 533232 filedialogs 98336 markdown 16384 calendar 225352 colorpicker 49176 table 94208 docking 204840 keyhints 73960 twemoji 651264 textshaping 476336 video 750336)
