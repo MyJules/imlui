@@ -4,7 +4,8 @@
 -- features" there). Its native functions are the feature's (src/imlui/features/audio/lua_functions.cppm).
 --
 -- Sounds are resources, named like ui.resource's (relative to the calling script, or full), loaded once per Lua state
--- and kept; playSound returns a handle to one playing of it. A bad argument or a file that isn't a sound raises at the
+-- and kept, or files by their full path, which are loaded for each use: a user's music isn't kept in memory, and a file
+-- may change. playSound returns a handle to one playing of it. A bad argument or a file that isn't a sound raises at the
 -- caller's line; no output device is not an error: playSound returns nil (the log says why, once).
 local ui, dsl = ...
 if type(dsl) ~= "table" then
@@ -23,21 +24,33 @@ local live = {}   -- voice id -> handle, while it plays: a sound played and forg
 local optionKeys = { volume = true, pan = true, loop = true, paused = true, fadeIn = true, stream = true,
                      onEnded = true }
 
--- The sound `name` (resolved against `script`), loaded on first use. Raises at `level`.
-local function soundFor(name, stream, script, level)
-    if type(name) ~= "string" then error("a sound's resource name expected, got " .. type(name), level + 1) end
-    if resource == nil then error("audio: no resource system (the library runs without an engine)", level + 1) end
-    local full, err = resource.resolve(script, name)
-    if not full then error(err, level + 1) end
+-- The sound `name` (a full path, or a resource resolved against `script`): its id, its full name and whether it is kept
+-- for the next use; one that isn't, a file's unless `keep`, is the caller's to release. Raises at `level`.
+local function soundFor(name, stream, script, level, keep)
+    if type(name) ~= "string" then
+        error("a sound's resource name or full path expected, got " .. type(name), level + 1)
+    end
+    local isPath = native.audioIsPath(name)
+    local full, err = name, nil
+    if not isPath then
+        if resource == nil then error("audio: no resource system (the library runs without an engine)", level + 1) end
+        full, err = resource.resolve(script, name)
+        if not full then error(err, level + 1) end
+    end
     local key = full .. "|" .. tostring(stream)
     local id = sounds[key]
-    if id then return id, full end
-    local bytes, readErr = resource.read(full)
-    if not bytes then error(readErr, level + 1) end
-    local loaded, loadErr = native.audioLoad(bytes, full, stream)
-    if not loaded then error(loadErr, level + 1) end
-    sounds[key] = loaded
-    return loaded, full
+    if id then return id, full, true end
+    if isPath then
+        id, err = native.audioLoadFile(full, stream)
+    else
+        local bytes, readErr = resource.read(full)
+        if not bytes then error(readErr, level + 1) end
+        id, err = native.audioLoad(bytes, full, stream)
+    end
+    if not id then error(err, level + 1) end
+    local kept = keep or not isPath
+    if kept then sounds[key] = id end
+    return id, full, kept
 end
 
 local function checkOptions(opts, fn)
@@ -117,47 +130,56 @@ end
 function Handle.__tostring(h) return ("Sound(%s)"):format(h.__name) end
 
 --- playSound(name, { volume, pan, loop, paused, fadeIn, stream, onEnded }?) -> handle | nil: plays the sound file
---- `name` (WAV, Ogg Vorbis, MP3 or FLAC). nil when there is no output device.
+--- `name` (WAV, Ogg Vorbis, MP3 or FLAC; a resource, or a full path). nil when there is no output device.
 function ui.playSound(name, opts)
     opts = checkOptions(opts, "playSound")
-    local sound, full = soundFor(name, opts.stream, callerScript(name), 2)
-    local voice, err = native.audioPlay(sound, opts.volume, opts.pan, opts.loop, opts.paused, opts.fadeIn)
+    local sound, full, kept = soundFor(name, opts.stream, callerScript(name), 2)
+    local duration = native.audioSoundInfo(sound)
+    local ok, voice, err = pcall(native.audioPlay, sound, opts.volume, opts.pan, opts.loop, opts.paused, opts.fadeIn)
+    if not kept then native.audioRelease(sound) end -- the voice goes on
+    if not ok then error(voice, 0) end
     if not voice then
         if err == "no audio output device" then return nil end
         error("playSound: " .. err, 2)
     end
-    local duration = native.audioSoundInfo(sound)
     local h = setmetatable({ __voice = voice, __name = full, __duration = duration, __loop = opts.loop and true or false,
                              __pan = opts.pan or 0, __onEnded = opts.onEnded }, Handle)
     live[voice] = h
     return h
 end
 
---- preloadSound(name, { stream }?): loads the sound now, so its first playSound doesn't wait for the decoding.
+--- preloadSound(name, { stream }?): loads the sound now, so its first playSound doesn't wait for the decoding. It is
+--- kept, a file of a full path too.
 function ui.preloadSound(name, opts)
     if opts ~= nil and type(opts) ~= "table" then error("preloadSound: options must be a table", 2) end
     local stream = opts and opts.stream
     if stream ~= nil and type(stream) ~= "boolean" then error("preloadSound: `stream` must be a boolean", 2) end
-    soundFor(name, stream, callerScript(name), 2)
+    soundFor(name, stream, callerScript(name), 2, true)
 end
 
 --- AudioPlayer { source = "music/track.ogg", ... }: a sound as an element (src/imlui/features/audio/player.cppm).
---- `source` is a resource name; a relative one resolves (in C++, when it changes, so bindings work too) against the
---- folder of the script that created the player, stored as `__base`, through the loader below.
+--- `source` is a resource name or a full path; a relative name resolves (in C++, when it changes, so bindings work too)
+--- against the folder of the script that created the player, stored as `__base`, through the loader below.
 local player = ui.element("AudioPlayer")
+-- What the element writes back when it changes: these until then, so a script reads them at once.
+local playerDefaults = { playing = false, position = 0, duration = 0 }
 local function playerIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
+    for k, v in pairs(playerDefaults) do
+        if rawget(props, k) == nil then rawset(props, k, v) end
+    end
     return (player(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)
 end
 function ui.AudioPlayer(props) return (playerIn(props, callerScript(nil))) end
 -- In a script loaded as a resource, bound to it (tail calls included: `return AudioPlayer { ... }` in a component).
 dsl.scriptBound.AudioPlayer = function(script) return function(props) return (playerIn(props, script)) end end
 
--- What AudioPlayer loads its source with: the sound id, shared with playSound's, or nil and why.
+-- What AudioPlayer loads its source with: the sound id and whether it is shared with playSound's (else the player
+-- releases it), or nil and why.
 native.audioPlayerLoader(function(base, name, stream)
-    local ok, id = pcall(soundFor, name, stream, base, -1)
-    if ok then return id end
+    local ok, id, _, kept = pcall(soundFor, name, stream, base, -1)
+    if ok then return id, kept end
     return nil, id
 end)
 

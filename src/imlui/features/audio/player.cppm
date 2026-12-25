@@ -1,6 +1,6 @@
-// AudioPlayer: one sound resource played as an element, its state in properties (playing, position, volume, ...) that
-// bindings follow, headless or with a transport drawn from the skin's controls (`controls = true`, imlui.features.
-// audio.transport).
+// AudioPlayer: one sound (a resource, or a file by its full path) played as an element, its state in properties
+// (playing, position, volume, ...) that bindings follow, headless or with a transport drawn from the skin's controls
+// (`controls = true`, imlui.features.audio.transport).
 //
 // It ticks from its creation, rendered or not (Element::setTicking, like Timer), so a headless player works anywhere
 // in the script. While it plays it reads its voice's position about 15 times a second and asks for frames at that
@@ -8,8 +8,9 @@
 // Repeater delegate, a Loader page; Element::dropped(), also when a variable still holds it: `playing` turns false,
 // the position stays) or Lua collected its table. And when the Lua state closed (a hot reload, where the audio
 // feature's newState hook has already stopped every voice). One never put in a tree is never dropped: a headless
-// player a script keeps to control plays until it's stopped or collected. A sound is loaded through the audio feature's Lua part (the loader it registers, audioPlayerLoader),
-// which keeps each sound loaded once per Lua state, shared with playSound.
+// player a script keeps to control plays until it's stopped or collected. A sound is loaded through the audio feature's
+// Lua part (the loader it registers, audioPlayerLoader), which keeps a resource's loaded once per Lua state, shared with
+// playSound; a file's is the player's own, released with its source.
 export module imlui.features.audio.player;
 
 import std;
@@ -29,14 +30,14 @@ import imlui.types.type_builder;
 export namespace imlui::audio {
 
 /// Where the audio feature's Lua part leaves its sound loader in the registry (audioPlayerLoader): a function
-/// (base, name, stream) -> sound id | nil, message.
+/// (base, name, stream) -> sound id, whether it is shared | nil, message.
 inline constexpr const char* playerLoaderKey = "imlui.audio.playerLoader";
 
-/// A sound resource as an element.
+/// A sound as an element.
 ///
-/// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder),
-///          stream = unset (true: decoded as it plays; false: at load; unset: by its length), volume = 1,
-///          loop = false, autoplay = false, controls = false
+/// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, or a
+///          full path of a file), stream = unset (true: decoded as it plays; false: at load; unset: by its length),
+///          volume = 1, loop = false, autoplay = false, controls = false
 /// Two-way: playing, position (seconds; a write seeks)
 /// Read-only: duration (seconds, 0 while unknown)
 /// Signals: onEnded(self)
@@ -76,8 +77,12 @@ public:
     void stop();
 
 private:
-    /// Loads `source` (the old voice stops), when it or `stream` changed.
+    /// Loads `source` (the old voice stops), when it or `stream` changed, or to try again one that failed.
     void load();
+    /// `source` can't be loaded: told, and `playing` turns false.
+    void fail(const std::string& message);
+    /// Lets the sound go, when it is the player's own.
+    void releaseSound();
     /// Makes the voice follow the properties: starts, pauses or resumes it, seeks, notices its end, reads its position
     /// (at most every pollInterval) and asks for the next frame while it plays.
     void update(double now);
@@ -94,9 +99,6 @@ private:
     void setPositionFromHere(double seconds);
     void setDuration(double seconds);
     void reportOnce(const std::string& message);
-    /// Writes `playing`, `position` and `duration` into the element table where it holds none, so they read as
-    /// values (false, 0, 0) from the start, not nil.
-    void publish();
     /// `volume` as the mixer takes it: not negative, 1 for one that isn't a number.
     [[nodiscard]] float gain() const;
 
@@ -110,9 +112,10 @@ private:
     double m_position = 0.0;
     double m_duration = 0.0;
 
-    bool m_published = false;
     bool m_sourceChanged = false;
+    bool m_failed = false;              ///< `source` couldn't be loaded
     SoundId m_sound = 0;
+    bool m_ownsSound = false;           ///< nobody else has it: a file's
     VoiceId m_voice = 0;
     bool m_paused = false;              ///< the voice is paused (what we asked: the mixer applies it later)
     bool m_seekPending = false;         ///< `position` was set: seek there
@@ -139,15 +142,16 @@ constexpr std::string_view defaultBase = "app:/";
 } // namespace
 
 void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
-    type.doc("A sound resource as an element: `playing`, `position` and `volume` are properties that bindings follow "
+    type.doc("A sound as an element: `playing`, `position` and `volume` are properties that bindings follow "
              "and set. Headless by default (it takes no space); `controls = true` draws a transport from the skin's "
              "own controls (play / pause, the time, a position slider). It plays whether or not it is rendered (a "
              "hidden page), and stops when it leaves the tree (its container drops it: `playing` turns false, also "
              "when a variable still holds it) or the script reloads. One never put in a tree plays until stopped.\n"
              "`AudioPlayer { \"music/track.ogg\" }` sets `source`.")
         .property("source", &AudioPlayer::source, &AudioPlayer::setSource)
-        .doc("A sound resource (WAV, Ogg Vorbis, MP3 or FLAC): `\"app:/music/track.ogg\"`, or relative to the folder "
-             "of the script that created the player. The positional value. A change stops the old sound; `\"\"`: none.")
+        .doc("A sound file (WAV, Ogg Vorbis, MP3 or FLAC): a resource name (`\"app:/music/track.ogg\"`, or relative to "
+             "the folder of the script that created the player) or the full path of a file (`\"C:/music/track.ogg\"`). "
+             "The positional value. A change stops the old sound; `\"\"`: none.")
         .property("stream", &AudioPlayer::stream, &AudioPlayer::setStream)
         .doc("`true` decodes as it plays (long music), `false` all at load; unset: by its length, like `playSound`.")
         .property("volume", &AudioPlayer::volume, &AudioPlayer::setVolume)
@@ -161,7 +165,8 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
              "skin's own controls (`false`: headless, no space taken). Natural width 320dp; `width` sets it.")
         .property("playing", &AudioPlayer::playing, &AudioPlayer::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` when the sound ends (with "
-             "`onEnded`), or when there is no output device.")
+             "`onEnded`), when its file can't be played (set it again to try again) or when there is no output "
+             "device.")
         .property("position", &AudioPlayer::position, &AudioPlayer::setPosition)
         .animatable(false)
         .doc("**Two-way.** Seconds played, read about 15 times a second while playing; setting it seeks (clamped to "
@@ -171,7 +176,7 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
         .doc("Read-only: the sound's length in seconds, `0` without a sound (or while a stream's length is unknown).")
         .defaultProperty("source")
         .method("play", &AudioPlayer::play)
-        .doc("`playing = true`.")
+        .doc("`playing = true`. After a file that couldn't be loaded it tries again.")
         .method("pause", &AudioPlayer::pause)
         .doc("`playing = false`, keeping the position.")
         .method("stop", &AudioPlayer::stop)
@@ -193,19 +198,30 @@ void AudioPlayer::dropped() {
 
 void AudioPlayer::destroyed() {
     stopVoice();
+    releaseSound();
     setTicking(false);
 }
 
 void AudioPlayer::tick(double now) {
-    if (!m_published) publish();
+    if (m_failed && !m_sourceChanged && wantsToPlay()) { // played again: another try, told again when it fails
+        m_reported.clear();
+        m_sourceChanged = true;
+    }
     if (m_sourceChanged) load();
     update(now);
+}
+
+void AudioPlayer::releaseSound() {
+    if (m_ownsSound) release(m_sound);
+    m_ownsSound = false;
+    m_sound = 0;
 }
 
 void AudioPlayer::load() {
     m_sourceChanged = false;
     stopVoice();
-    m_sound = 0;
+    releaseSound();
+    if (std::exchange(m_failed, false)) m_stoppedUnderBinding = false; // it stopped for the other source
     m_seekPending = false;
     m_seekStale.reset();
     setPositionFromHere(0.0);
@@ -220,7 +236,7 @@ void AudioPlayer::load() {
     lua::settop(state, top);
     if (lua::getfield(state, lua::registryIndex, playerLoaderKey) != lua::Type::Function) {
         lua::settop(state, top);
-        reportOnce("AudioPlayer: the audio feature's Lua part didn't load");
+        fail("the audio feature's Lua part didn't load");
         return;
     }
     lua::pushstring(state, base);
@@ -232,21 +248,28 @@ void AudioPlayer::load() {
     if (lua::pcall(state, 3, 2, 0) != 0) {
         const std::string message{lua::tostring(state, -1)};
         lua::settop(state, top);
-        reportOnce("AudioPlayer: " + message);
+        fail(message);
         return;
     }
     if (!lua::isinteger(state, -2)) {
         const std::string message = lua::type(state, -1) == lua::Type::String ? std::string{lua::tostring(state, -1)}
                                                                                : std::string{"can't load " + m_source};
         lua::settop(state, top);
-        reportOnce("AudioPlayer: " + message);
+        fail(message);
         return;
     }
     m_sound = static_cast<SoundId>(lua::tointeger(state, -2));
+    m_ownsSound = !lua::toboolean(state, -1);
     lua::settop(state, top);
     m_reported.clear();
     if (const auto info = soundInfo(m_sound); info && info->duration) setDuration(*info->duration);
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
+}
+
+void AudioPlayer::fail(const std::string& message) {
+    m_failed = true;
+    setPlayingFromHere(false);
+    reportOnce("AudioPlayer: " + message);
 }
 
 bool AudioPlayer::start() {
@@ -340,18 +363,6 @@ void AudioPlayer::stopVoice() {
     if (m_voice) audio::stop(m_voice, 0.0f);
     m_voice = 0;
     m_paused = false;
-}
-
-void AudioPlayer::publish() {
-    m_published = true;
-    lua::State* state = luaState();
-    if (!state) return;
-    for (const char* name : {"playing", "position", "duration"}) {
-        if (!pushSelf()) return;
-        const bool unset = lua::getfield(state, -1, name) == lua::Type::Nil;
-        lua::pop(state, 2);
-        if (unset) notify(name);
-    }
 }
 
 bool AudioPlayer::wantsToPlay() const { return m_playing && !m_stoppedUnderBinding; }

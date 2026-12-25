@@ -21,8 +21,11 @@ export import imlui.features.audio.formats;
 
 export namespace imlui::audio {
 
+/// What a file that is none of the four formats is told.
+inline constexpr std::string_view notASound = "not a WAV, Ogg Vorbis, MP3 or FLAC file";
+
 /// What `bytes` start like: a RIFF/WAVE, an Ogg, a FLAC, an MP3 (an ID3 tag, or an MPEG audio frame's sync word).
-/// nullopt for anything else.
+/// nullopt for anything else. Its first 64 bytes are enough.
 [[nodiscard]] std::optional<Format> detectFormat(std::span<const std::byte> bytes);
 
 /// What a decoder hands out: 0 for the file's own channel count or rate.
@@ -89,6 +92,12 @@ bool startsWith(std::span<const std::byte> bytes, std::string_view magic, std::s
     for (std::size_t i = 0; i < magic.size(); ++i)
         if (bytes[at + i] != static_cast<std::byte>(magic[i])) return false;
     return true;
+}
+
+/// An Ogg whose first stream is Opus: the packet its first page holds says so.
+bool isOggOpus(std::span<const std::byte> bytes) {
+    constexpr std::size_t afterOneSegmentPageHeader = 28;
+    return startsWith(bytes, "OggS") && startsWith(bytes, "OpusHead", afterOneSegmentPageHeader);
 }
 
 /// The most channels a file may have: the mixer folds more to stereo, and a file claiming hundreds is damaged.
@@ -186,7 +195,8 @@ std::expected<std::unique_ptr<Decoder>, std::string> openDecoder(std::shared_ptr
                                                                 DecoderOutput output) {
     if (!bytes) return std::unexpected{std::string{"no data"}};
     const auto format = detectFormat(*bytes);
-    if (!format) return std::unexpected{std::string{"not a WAV, Ogg Vorbis, MP3 or FLAC file"}};
+    if (!format) return std::unexpected{std::string{notASound}};
+    if (isOggOpus(*bytes)) return std::unexpected{std::string{"an Ogg Opus file: imlui has no decoder for Opus"}};
     const FormatDecoder* linked = linkedDecoder(*format);
     if (!linked)
         return std::unexpected{std::format("{} isn't linked in this program: add {} to its AUDIO_FORMATS "
