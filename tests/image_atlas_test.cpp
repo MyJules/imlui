@@ -934,8 +934,11 @@ TEST(ImageAtlas, AnImageThatGoesWhileItsMoveDecodes) {
         cache.get(name);
     cache.trim();
     ASSERT_FALSE(cache.contains(victim));
-    ASSERT_TRUE(cache.waitForPending());
-    EXPECT_LE(compactTo(h, 1, 80), 80);
+    h.advanceTime(ImageCache::atlasQuietSeconds);
+    for (int i = 0; i < 40 && cache.atlasPageCount() > 1; ++i) {
+        ASSERT_TRUE(cache.waitForPending()); // frames come faster than a busy machine's decodes
+        h.renderFrame("nothing");
+    }
     EXPECT_EQ(cache.atlasPageCount(), 1u);
     EXPECT_EQ(cache.atlasImageCount(), kept.size());
     clearPosted(); // the decodes' frame requests, posted to the main thread

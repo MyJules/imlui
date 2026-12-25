@@ -139,7 +139,9 @@ measured on a real phone):
   audio (arm64; 44 and 164 KB on x86_64). On the web it is 41 KB over audio, everything included. On Linux
   it is 172 KB over audio.
 - **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
-  mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
+  mode). In [CI](development.md#continuous-integration) the real decoder's tests run on Linux, with Ubuntu's FFmpeg;
+  GitHub's Windows runner is a Windows Server and its image doesn't add the Media Foundation feature, so there they
+  likely skip (not checked in a run's log).
 
 The steps, each landing alone with tests that need no hardware (a generated clip, a fake camera):
 
@@ -187,7 +189,6 @@ The steps, each landing alone with tests that need no hardware (a generated clip
      system gives up.
    - **A server that doesn't answer in ranges** plays once; a seek or a loop is an error that speaks of a lost
      connection.
-   - **CI** has no FFmpeg, so the decoder's tests skip there (`ffmpeg` in its list of packages would run them).
    - **GStreamer** as a fallback, if it is asked for.
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).

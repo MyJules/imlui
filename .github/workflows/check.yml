@@ -101,7 +101,9 @@ jobs:
       # SDL's windowed build: X11 and Wayland (both drivers, as a desktop distribution's SDL has them), OpenGL / EGL /
       # GLES, KMSDRM (libdrm, libgbm), and D-Bus for the file dialogs' desktop portal. Audio needs none: SDL's audio is
       # off and miniaudio loads the system's libraries at run time. dbus-run-session with Python's dbus and gi modules
-      # let the linux_notifications test run (tests/CMakeLists.txt; without them it isn't added). The LLVM archive
+      # let the linux_notifications test run (tests/CMakeLists.txt; without them it isn't added). libavformat60 (FFmpeg
+      # 6.1; it brings libavcodec60 and libavutil58), which the video feature loads at run time, lets DecoderTest.* run
+      # instead of skipping; another Ubuntu's has another number. The LLVM archive
       # (12 GB unpacked) and two debug builds (about 8 GB each) don't fit in what the image leaves free, so its biggest
       # preinstalled SDKs, which imlui doesn't use, are removed first.
       - name: Install the system packages
@@ -112,7 +114,7 @@ jobs:
             libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
             libgl-dev libegl-dev libgles-dev libdrm-dev libgbm-dev libdbus-1-dev \
-            dbus-daemon python3-dbus python3-gi \
+            dbus-daemon python3-dbus python3-gi libavformat60 \
             xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl-mesa0
           df -h /
 

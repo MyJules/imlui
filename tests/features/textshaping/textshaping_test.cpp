@@ -22,6 +22,7 @@ import imlui.text.shaping;
 import imlui.text.text;
 import imlui.theme.color_font;
 import imlui.theme.font_library;
+import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import stb_truetype;
@@ -52,6 +53,8 @@ protected:
 
     /// The regular face with `fonts` (system font names) as the theme's fallback; null when one isn't on this machine.
     ImFont* faceWith(std::initializer_list<std::string_view> fonts) {
+        // A theme leaves out a system font that isn't there without an error, so ask.
+        if (!std::ranges::all_of(fonts, systemFontExists)) return nullptr;
         std::string list;
         for (const std::string_view f : fonts)
             list += std::format("'{}', ", f);
