@@ -21,12 +21,12 @@ imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
-                  CORE 5083181 ALL 7064546
-                  FEATURES notifications 44583 charts 41338 audio 349517 filedialogs 63862 markdown 10724 calendar 170683 colorpicker 31936 table 69940 docking 139650 keyhints 54258 twemoji 653197 textshaping 409376)
+                  CORE 5139967 ALL 7244642
+                  FEATURES notifications 44454 charts 44524 audio 358960 filedialogs 65542 markdown 10729 calendar 181603 colorpicker 33792 table 71632 docking 164167 keyhints 59567 twemoji 653096 textshaping 421554 video 401236)
 
 # Linux, clang-linux-ship (stripped, libc++ linked in), GNU ld 2.46, SDL with X11 only: WSL2 (Ubuntu 26.04) with the X11
 # dev files unpacked by hand (docs/development.md, "Building on Linux"), December 2026. CI's runner builds SDL with X11,
 # Wayland and KMSDRM: another toolchain, with no entry yet.
 imlui_size_budget(TOOLCHAIN "Linux Clang 22.1.7 static libc++ SDL X11"
-                  CORE 7020896 ALL 9443808
-                  FEATURES notifications 94224 charts 57408 audio 508640 filedialogs 90160 markdown 12288 calendar 213056 colorpicker 45072 table 90112 docking 176160 keyhints 65536 twemoji 651264 textshaping 459968)
+                  CORE 7094656 ALL 9788416
+                  FEATURES notifications 102416 charts 65896 audio 520928 filedialogs 98336 markdown 16384 calendar 225352 colorpicker 49176 table 94208 docking 204840 keyhints 73960 twemoji 651264 textshaping 476336 video 697088)
