@@ -133,7 +133,7 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
           std::round(std::min(dp(14.0f), (bMax.y - bMin.y) * 0.5f)), s.playing, content);
 
     float x = at.x + button.x + gap;
-    const Color text = s.enabled && s.seekable ? widgets::scheme().onSurfaceVariant : widgets::disabledContent();
+    const Color text = content;
     const float cy = at.y + size.y * 0.5f;
     if (labels) {
         const std::string played = timeLabel(s.position, longest);
