@@ -203,6 +203,20 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a
 virtual webcam prove the code path, not the picture, a device's orientation or its hardware encoder.
 
+A better `Video` (asked for 2026-12-25; Safari and iPhones are left out for now), in three rounds, each merged and
+checked before the next:
+
+1. **Formats** and **the API players expect**, side by side:
+   - 10-bit and HDR pictures shown (mapped to the screen's range) on Windows, Android and Linux; pixels that aren't
+     square; the 67 ms of a clip with B-frames on Windows; `content://` addresses on Android.
+   - The screen kept on while a video plays; `playbackRate` with the sound's pitch kept; a `poster` image before the
+     start; the built-in transport with volume, mute and full screen.
+2. **Tracks, loading and text**: the choice of a sound track, how much of a URL has loaded (for a seek bar),
+   subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
+   same).
+3. **Streaming and the GPU**, looked into first and then decided: what of HLS and DASH the systems already play,
+   and decoding on the GPU per platform (the decoders run in software, which 4K may be too much for).
+
 Found by using `Video` and the audio feature from an app (2026-12-25), what is left:
 
 - **Ogg Opus on Windows**: neither Media Foundation nor imlui has a decoder for it; `onError` says so.
