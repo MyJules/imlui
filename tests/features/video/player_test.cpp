@@ -343,6 +343,34 @@ TEST_F(PlayerTest, PausesAndGoesOn) {
     ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(3); }));
 }
 
+// The sound mixed right before the pause, as with a device or in a UI test (audio::followClock()): what it was still to
+// play of that doesn't move the place.
+TEST_F(PlayerTest, PausedItStandsStillAtAnyRate) {
+    audio::followClock();
+    deviceRuns = false;
+    patient = true;
+    eachTick = [] { (void)audio::takeEnded(); }; // mixes up to now
+    for (const double rate : {1.0, 0.5, 2.0}) {
+        SCOPED_TRACE(rate);
+        Seen& s = openReady({.rate = rate});
+        s.player->setPlaying(true);
+        for (const double place : {0.1, 0.4}) {
+            ASSERT_TRUE(playUntil([&] { return s.player->position() >= place; }));
+            s.player->setPlaying(false);
+            const double at = s.player->position();
+            for (int i = 0; i < 30; ++i) {
+                tick();
+                ASSERT_EQ(s.player->position(), at) << i;
+            }
+            s.player->setPlaying(true);
+            EXPECT_NEAR(s.player->position(), at, 2 * step * rate) << "it goes on from there";
+            EXPECT_GE(s.player->position(), at);
+        }
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        s.player.reset();
+    }
+}
+
 TEST_F(PlayerTest, SeeksWhilePaused) {
     Seen& s = openReady();
     s.player->seek(0.5); // between the pictures at 0.48 and 0.52; the key frame is at 0.4

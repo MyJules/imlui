@@ -73,8 +73,10 @@ protected:
     /// A frame, the sixtieth of a second of sound before it, and real time for the decoder's thread.
     void frame() {
         std::this_thread::sleep_for(std::chrono::microseconds{300});
-        const std::vector<float> sound = audio::renderOffline(800);
-        peak = std::ranges::max(sound);
+        if (!soundFollowsClock) {
+            const std::vector<float> sound = audio::renderOffline(800);
+            peak = std::ranges::max(sound);
+        }
         runPosted();
         m_h.renderFrame("root");
     }
@@ -105,6 +107,7 @@ protected:
     std::shared_ptr<FakeVideo> video = std::make_shared<FakeVideo>();
     test::TempDir dir;
     float peak = 0;
+    bool soundFollowsClock = false; ///< the app's frames mix it, as in a UI test
     imlui::testing::RasterImage shot;
     imlui::testing::HeadlessFrame m_h{imlui::testing::HeadlessFrame::Options{
         .width = 400,
@@ -152,6 +155,23 @@ TEST_F(LuaVideoTest, ItsPropertiesFollowThePlayer) {
     check("v.playing == false and v.position == 0");
     frames(10);
     check("v.position == 0 and ended == 1");
+}
+
+TEST_F(LuaVideoTest, PausedItsPositionStandsStill) {
+    run("native.audioFollowClock()");
+    soundFollowsClock = true;
+    for (const std::string_view rate : {"1", "2"}) {
+        SCOPED_TRACE(rate);
+        run(std::format("v = Video {{ 'clip.mp4', playing = true, playbackRate = {} }}; root = Column {{ v }}", rate));
+        ASSERT_TRUE(until("v.position > 0.2"));
+        run("v.playing = false");
+        frame();
+        run("at = v.position");
+        for (int i = 0; i < 30; ++i) {
+            frame();
+            ASSERT_TRUE(holds("v.playing == false and v.position == at")) << i;
+        }
+    }
 }
 
 TEST_F(LuaVideoTest, WithoutASourceItIsEmpty) {

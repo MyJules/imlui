@@ -6,7 +6,8 @@
 // The clock. With sound that plays, the picture follows it (SoundRing::time()) and never the other way round. Without
 // (no sound track, no output device) the app's clock drives the picture, held while the decoder is late. Both are the
 // video's time and run at its rate: the ring stretches the sound. What is asked for in real time (the next frame, a
-// wait) is divided by it.
+// wait) is divided by it. A pause holds the clock where it is (m_heldClock): the ring's own runs on through the sound
+// the device had already taken.
 //
 // A place in the video is a generation (the queue's): a seek starts one, with a ring of its own, and what the decoder
 // still makes for the one before goes nowhere. The decoder lands at or before the place, and the thread skips what lies
@@ -122,6 +123,7 @@ private:
     double m_target = 0;                 ///< where the generation starts
     std::optional<double> m_wantedPlace; ///< the next seek's, waiting for this one's picture
     double m_steadyClock = 0;            ///< the clock without sound
+    std::optional<double> m_heldClock;   ///< where a pause stopped it, until it plays or seeks
     double m_lastUpdate = 0;
     double m_lastClock = 0;
     double m_clockMovedAt = 0; ///< app time
@@ -693,6 +695,7 @@ void Player::start(double target) {
     m_wantedPlace.reset();
     m_atEnd = false;
     m_target = target;
+    m_heldClock.reset();
     m_steadyClock = target;
     m_fedUntil = target;
     m_feedEnd.reset();
@@ -716,6 +719,7 @@ void Player::start(double target) {
 }
 
 void Player::fail(std::string message) {
+    m_heldClock = clock();
     m_error = std::move(message);
     m_playing = false;
     stopVoice();
@@ -735,7 +739,10 @@ void Player::takeFeed() {
     m_shared->clock = clock();
 }
 
-double Player::clock() const { return soundPaces() && m_ring ? m_ring->time() : m_steadyClock; }
+double Player::clock() const {
+    if (m_heldClock) return *m_heldClock;
+    return soundPaces() && m_ring ? m_ring->time() : m_steadyClock;
+}
 
 double Player::placeAt(double clock) const {
     Round now = m_rounds.empty() ? Round{} : m_rounds.front();
@@ -783,6 +790,10 @@ void Player::setPlaying(bool playing) {
     if (playing == m_playing || !m_error.empty()) return;
     const bool wasSilent = m_silent;
     const double place = position();
+    if (playing)
+        m_heldClock.reset();
+    else
+        m_heldClock = clock();
     m_playing = playing;
     m_clockMovedAt = clockTime();
     if (playing) {
