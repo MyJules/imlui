@@ -119,11 +119,60 @@ TEST(VideoCodecPicture, BelievesTheSystemsDescriptionFirst) {
     expectSamples(*frame, 0, 0);
 }
 
+// P010, by its number and by the system's description: two bytes a sample, taken whole.
+TEST(VideoCodecPicture, TakesTenBits) {
+    constexpr int width = 16;
+    constexpr int height = 12;
+    constexpr std::size_t stride = 40;
+    std::vector<std::uint8_t> buffer(stride * (height + 2 + height / 2), 255);
+    const auto put = [&](std::size_t at, int value) {
+        const auto sample = static_cast<std::uint16_t>(value << 6);
+        std::memcpy(buffer.data() + at, &sample, sizeof sample);
+    };
+    const std::size_t chroma = stride * (height + 2);
+    for (std::size_t y = 0; y < height; ++y)
+        for (std::size_t x = 0; x < width; ++x) {
+            put(y * stride + x * 2, static_cast<int>(100 + y * width + x));
+            put(chroma + y / 2 * stride + x * 2, static_cast<int>(500 + y / 2 * width + x));
+        }
+    const auto description = imageData(10, {{{0, 2, stride}, {chroma, 4, stride}, {chroma + 2, 4, stride}}});
+    for (const bool described : {false, true}) {
+        CodecPictureFormat format{.colorFormat = 54,
+                                  .width = width,
+                                  .height = height,
+                                  .stride = stride,
+                                  .sliceHeight = height + 2,
+                                  .crop = CodecPictureFormat::Crop{.left = 2, .top = 4, .right = 14, .bottom = 11}};
+        if (described) format.imageData = description;
+        const auto picture = codecPicture(format);
+        ASSERT_TRUE(picture.has_value()) << picture.error();
+        const auto frame = copyCodecPicture(*picture, buffer);
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_EQ(frame->bits, 16);
+        ASSERT_EQ(frame->layout, PixelLayout::Nv12);
+        ASSERT_EQ(frame->width, 13);
+        ASSERT_EQ(frame->height, 8);
+        for (int y = 0; y < frame->height; ++y)
+            for (int x = 0; x < frame->width; ++x) {
+                const auto at = [&](std::size_t plane, int row) {
+                    std::uint16_t sample = 0;
+                    std::memcpy(&sample, frame->planes[plane].data + frame->planes[plane].stride * row + x * 2, 2);
+                    return sample >> 6;
+                };
+                ASSERT_EQ(at(0, y), 100 + (y + 4) * width + x + 2);
+                ASSERT_EQ(at(1, y / 2), 500 + (y / 2 + 2) * width + x + 2);
+            }
+        const std::size_t needed = chroma + (height / 2 - 1) * stride + width * 2;
+        EXPECT_TRUE(copyCodecPicture(*picture, std::span{buffer}.first(needed)).has_value());
+        EXPECT_FALSE(copyCodecPicture(*picture, std::span{buffer}.first(needed - 1)).has_value()) << "half a sample";
+    }
+}
+
 TEST(VideoCodecPicture, RefusesWhatItCantShow) {
-    const auto deep = imageData(10, {{{0, 2, 32}, {384, 4, 32}, {386, 4, 32}}});
+    const auto deep = imageData(12, {{{0, 2, 32}, {384, 4, 32}, {386, 4, 32}}});
     auto picture = codecPicture({.colorFormat = 54, .width = 16, .height = 12, .imageData = deep});
     ASSERT_FALSE(picture.has_value());
-    EXPECT_EQ(picture.error(), "pictures of 10 bits a color");
+    EXPECT_EQ(picture.error(), "pictures of 12 bits a color");
     picture = codecPicture({.colorFormat = 0x7FA30C03, .width = 16, .height = 12});
     ASSERT_FALSE(picture.has_value());
     EXPECT_EQ(picture.error(), "pictures in the color format 0x7FA30C03");

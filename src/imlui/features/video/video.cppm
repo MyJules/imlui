@@ -176,7 +176,7 @@ bool isUrl(std::string_view source) {
                std::ranges::equal(source.substr(0, scheme.size()), scheme, {},
                                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     };
-    return starts("http://") || starts("https://");
+    return starts("http://") || starts("https://") || starts("content://");
 }
 
 /// What `source` names, seen from the script `base`. The message when nothing.
