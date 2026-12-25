@@ -92,7 +92,7 @@ std::string because(std::string_view what, HRESULT hr) {
     switch (hr) {
     case MF_E_UNSUPPORTED_BYTESTREAM_TYPE:
     case MF_E_UNSUPPORTED_FORMAT:
-    case MF_E_INVALID_FILE_FORMAT: return std::format("{}: not a video Windows can read", what);
+    case MF_E_INVALID_FILE_FORMAT: return std::format("{}: not a video or sound Windows can read", what);
     case MF_E_TOPO_CODEC_NOT_FOUND:
     case MF_E_INVALIDMEDIATYPE: return std::format("{}: Windows has no decoder for it", what);
     default: break;
@@ -548,7 +548,7 @@ std::expected<MediaItem, std::string> WindowsDecoder::next() {
     if (cancelled()) return std::unexpected{std::string{"cancelled"}};
     HRESULT hr = readAhead(m_video, videoStream);
     if (SUCCEEDED(hr)) hr = readAhead(m_audio, audioStream);
-    if (FAILED(hr)) return std::unexpected{because("the video broke off", hr)};
+    if (FAILED(hr)) return std::unexpected{because("it broke off", hr)};
     if (!m_video.waiting && !m_audio.waiting) return MediaEnd{};
     const bool video = m_video.waiting && (!m_audio.waiting || m_video.waiting->time < m_audio.waiting->time);
     const Sample sample = *std::exchange((video ? m_video : m_audio).waiting, std::nullopt);
@@ -585,7 +585,7 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
     BYTE* data = nullptr;
     DWORD size = 0;
     if (SUCCEEDED(hr)) hr = buffer->Lock(&data, nullptr, &size);
-    if (FAILED(hr)) return std::unexpected{because("the video's sound can't be read", hr)};
+    if (FAILED(hr)) return std::unexpected{because("its sound can't be read", hr)};
     SoundChunk chunk{.time = sample.time};
     chunk.samples.resize(size / sizeof(float));
     std::memcpy(chunk.samples.data(), data, chunk.samples.size() * sizeof(float));

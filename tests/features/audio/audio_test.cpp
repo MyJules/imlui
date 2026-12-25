@@ -22,6 +22,7 @@ import imlui.runtime.main_thread;
 import imlui.skin;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.test.temp_dir;
 import imlui.ui.elements.slider;
 import imlui.types.element;
 import imlui.types.frame;
@@ -179,6 +180,9 @@ TEST(AudioDecoders, DamagedOrUnknownFilesAreErrorsNotCrashes) {
     EXPECT_FALSE(openDecoder(bytes(std::string_view{"RIFF\0\0\0\0WAVE", 12})));
     EXPECT_FALSE(openDecoder(bytes("OggS garbage that isn't vorbis")));
     EXPECT_FALSE(openDecoder(bytes("fLaC")));
+    const auto opus = openDecoder(bytes("OggS\0\2\0\0\0\0\0\0\0\0abcd\0\0\0\0abcd\1\x13OpusHead\1\2\0\0"sv));
+    ASSERT_FALSE(opus);
+    EXPECT_TRUE(opus.error().contains("no decoder for Opus")) << opus.error();
     // Each real file cut short still opens or fails cleanly, and reads what it has.
     for (const std::string name : {"tone.wav", "tone.ogg", "tone.mp3", "tone.flac"}) {
         auto whole = readFile(name);
@@ -628,7 +632,8 @@ TEST_F(LuaAudioTest, StreamedAndSeek) {
 }
 
 TEST_F(LuaAudioTest, BadArgumentsRaiseAtTheCallersLine) {
-    EXPECT_TRUE(error("playSound(42)").contains("a sound's resource name expected")) << error("playSound(42)");
+    EXPECT_TRUE(error("playSound(42)").contains("a sound's resource name or full path expected"))
+        << error("playSound(42)");
     EXPECT_TRUE(error("playSound('missing.wav')").contains("missing.wav"));
     EXPECT_TRUE(error("playSound('tone.wav', { volum = 1 })").contains("unknown option 'volum'"));
     EXPECT_TRUE(error("playSound('tone.wav', { volume = -1 })").contains("volume"));
@@ -641,6 +646,58 @@ TEST_F(LuaAudioTest, BadArgumentsRaiseAtTheCallersLine) {
     const std::string notSound = error("local s, err = native.audioLoad('hello', 'x.txt'); error(err)");
     EXPECT_TRUE(notSound.contains("x.txt") && notSound.contains("not a WAV")) << notSound;
     EXPECT_TRUE(error("playSound('tone.wav')\nplaySound(nil)").contains(":2:"));
+}
+
+TEST_F(LuaAudioTest, AFullPathIsAFilesSound) {
+    run(std::format("path = [[{}]]", (dataDir / "tone.ogg").generic_string()));
+    run("s = playSound(path); l = native.audioRenderOffline(4800)");
+    check("s.playing and l > 0.02 and math.abs(s.duration - 0.25) < 0.06 and tostring(s) == 'Sound(' .. path .. ')'");
+    // Streamed, it plays on without the sound it was loaded as.
+    run("s = playSound(path, { stream = true, loop = true }); native.audioRenderOffline(48000)");
+    run("l = native.audioRenderOffline(4800); s:stop()");
+    check("l > 0.02");
+    run("preloadSound(path); s = playSound(path)");
+    check("s.playing");
+    run(R"(p = AudioPlayer { path, autoplay = true }
+           root = Column { p })");
+    frames(1);
+    check("p.playing and math.abs(p.duration - 0.25) < 0.06");
+    run("native.audioRenderOffline(960); l = native.audioRenderOffline(960)");
+    check("l > 0.02");
+    // What can't be loaded: as with a resource.
+    const std::string missing = error("playSound('C:/no such folder/a.ogg', { volume = 1 })");
+    EXPECT_TRUE(missing.starts_with("test:1:") && missing.contains("sound 'C:/no such folder/a.ogg': no such file"))
+        << missing;
+    const std::string folder = error(std::format("playSound([[{}]])", dataDir.generic_string()));
+    EXPECT_TRUE(folder.contains("it is a folder")) << folder;
+    const std::string script = error(std::format("playSound([[{}/sub/player.lua]])", dataDir.generic_string()));
+    EXPECT_TRUE(script.contains("not a WAV")) << script;
+    EXPECT_TRUE(error("playSound(path, { stream = false, pan = 2 })").contains("`pan` must be from -1 to 1"));
+}
+
+TEST_F(LuaAudioTest, AFilesSoundIsLetGoAfterItsUse) {
+    run(std::format("path = [[{}]]", (dataDir / "tone.wav").generic_string()));
+    // The ids of sounds are given in order: the one a playing or a player loaded is the one before the next.
+    const auto isKept = [&](std::string_view use) {
+        run(std::format("local id = native.audioLoadFile(path); native.audioRelease(id); {}; last = id + 1", use));
+        return error("assert(native.audioSoundInfo(last))").empty();
+    };
+    EXPECT_FALSE(isKept("playSound(path)"));
+    EXPECT_FALSE(isKept("pcall(playSound, path, { volume = -1 })"));
+    EXPECT_TRUE(isKept("playSound('tone.wav')")) << "a resource";
+    run("p = AudioPlayer { path }; root = Column { p }");
+    run("before = native.audioLoadFile(path)");
+    frames(1);
+    check("native.audioSoundInfo(before + 1) ~= nil");
+    run("p.source = 'tone.ogg'");
+    frames(1);
+    check("native.audioSoundInfo(before + 1) == nil");
+    // A preloaded one is everyone's.
+    run("preloadSound(path); kept = before + 3; assert(native.audioSoundInfo(kept)); p.source = path");
+    frames(1);
+    run("p.source = ''; playSound(path)");
+    frames(1);
+    check("native.audioSoundInfo(kept) ~= nil");
 }
 
 TEST_F(LuaAudioTest, MasterVolume) {
@@ -915,6 +972,49 @@ TEST_F(LuaAudioTest, ABadSourceIsReportedOnce) {
     run("p.source = 'tone.wav'");
     frames(1);
     check("math.abs(p.duration - 0.25) < 0.01");
+}
+
+TEST_F(LuaAudioTest, ItsPropertiesReadBeforeTheFirstFrame) {
+    run(R"(changes = 0
+           p = AudioPlayer { "tone.wav", onPlayingChanged = function() changes = changes + 1 end })");
+    check("p.playing == false and p.position == 0 and p.duration == 0");
+    run("q = AudioPlayer { 'tone.wav', playing = true, position = 0.1 }");
+    check("q.playing == true and q.position == 0.1");
+    run("root = Column { p, q }");
+    frames(1);
+    check("changes == 0 and p.playing == false and q.playing == true");
+}
+
+TEST_F(LuaAudioTest, PlayTriesAFileThatFailedAgain) {
+    const test::TempDir dir;
+    const std::filesystem::path file = dir.path() / "late.wav";
+    run(std::format("path = [[{}]]", file.generic_string()));
+    run("p = AudioPlayer { path, autoplay = true }; root = Column { p }");
+    frames(3);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_TRUE(luaui::errors().front().contains("no such file")) << luaui::errors().front();
+    luaui::clearErrors();
+    check("p.playing == false");
+    run("p:play()"); // still not there: told again
+    frames(3);
+    EXPECT_EQ(luaui::errors().size(), 1u);
+    luaui::clearErrors();
+    check("p.playing == false");
+    std::filesystem::copy_file(dataDir / "tone.wav", file);
+    run("p:play()");
+    frames(1);
+    check("p.playing and math.abs(p.duration - 0.25) < 0.01");
+    // While a function says it plays: once, and again for another source.
+    run(R"(st = state { file = "missing.wav" }
+           p = AudioPlayer { source = bind(st, "file"), playing = function() return true end }
+           root = Column { p })");
+    frames(3);
+    EXPECT_EQ(luaui::errors().size(), 1u);
+    luaui::clearErrors();
+    run("st.file = 'tone.wav'");
+    frames(1);
+    run("native.audioRenderOffline(960); l = native.audioRenderOffline(960)");
+    check("l > 0");
 }
 
 TEST_F(LuaAudioTest, TheTransportPlaysAndPauses) {

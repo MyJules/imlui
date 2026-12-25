@@ -38,8 +38,8 @@ function Sound:fade(volume, seconds) end
 ---@param seconds number
 function Sound:seek(seconds) end
 
----Plays the sound file `name` (a resource: relative to this script, or full; WAV, Ogg Vorbis, MP3 or FLAC), loaded on
----first use and kept. nil when there is no output device (logged once). Raises for a bad argument or a file that isn't
+---Plays the sound file `name` (WAV, Ogg Vorbis, MP3 or FLAC). A resource (relative to this script, or full) is loaded on
+---first use and kept; a file by its full path (`"C:/music/a.ogg"`) is loaded each time, unless preloaded. nil when there is no output device (logged once). Raises for a bad argument or a file that isn't
 ---a sound.
 ---
 ---Needs `FEATURES audio` (docs/features.md).
@@ -48,7 +48,7 @@ function Sound:seek(seconds) end
 ---@return Sound?
 function playSound(name, options) end
 
----Loads the sound `name` now, so its first `playSound` doesn't wait for the decoding.
+---Loads the sound `name` now and keeps it, so its first `playSound` doesn't wait for the decoding.
 ---
 ---Needs `FEATURES audio` (docs/features.md).
 ---@param name string
@@ -87,6 +87,8 @@ ui.audio = audio
 
 ---@class imlui.native
 ---@field audioLoad fun(bytes: string, name: string, stream: boolean?): integer?, string? A sound from a file's bytes; nil and the message when it isn't one.
+---@field audioIsPath fun(name: string): boolean Whether it is a file's full path, not a resource's name.
+---@field audioLoadFile fun(path: string, stream: boolean?): integer?, string? A sound from a file's full path; nil and the message when it can't be read or isn't one.
 ---@field audioSoundInfo fun(sound: integer): number?, boolean Its duration in seconds (nil: unknown) and whether it streams.
 ---@field audioRelease fun(sound: integer) Forgets a sound; voices playing it go on.
 ---@field audioPlay fun(sound: integer, volume: number?, pan: number?, loop: boolean?, paused: boolean?, fadeIn: number?): integer?, string? A voice playing it; nil and the message when it can't ("no audio output device").
@@ -99,7 +101,7 @@ ui.audio = audio
 ---@field audioSetOutput fun(id: integer?): boolean?, string?
 ---@field audioDevicesChanged fun(): boolean Whether output devices came or went since the last call. Internal.
 ---@field audioWatchDevices fun(on: boolean) Reads the device list every two seconds while on. Internal.
----@field audioPlayerLoader fun(load: fun(base: string, name: string, stream: boolean?): integer?, string?) The loader AudioPlayer loads its source with. Internal: the feature's Lua part sets it.
+---@field audioPlayerLoader fun(load: fun(base: string, name: string, stream: boolean?): integer?, (string|boolean)?) The loader AudioPlayer loads its source with. Internal: the feature's Lua part sets it.
 ---@field audioNullBackend fun(on: boolean) Tests: miniaudio's null backend (a device that consumes in real time, silent).
 ---@field audioOffline fun(on: boolean) Tests: no output device; audioRenderOffline mixes instead.
 ---@field audioRenderOffline fun(frames: integer): number, number Tests: mixes `frames` frames (48 kHz) offline; the peaks of the left and right channels.

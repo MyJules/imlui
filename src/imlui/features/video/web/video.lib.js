@@ -104,7 +104,8 @@ addToLibrary({
             if (code === 2) why = 'the connection was lost';
             else if (url && !video.opened) why = await imluiVideo.unreachable(url, video.gone.signal);
             if (video.gone.signal.aborted) return;
-            video.error = why || 'damaged, or of a kind this browser has no decoder for' + (message && ` (${message})`);
+            video.error = why ||
+                'not a video or sound this browser can read, or damaged' + (message && ` (${message})`);
             imluiVideo.changed();
         },
 

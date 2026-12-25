@@ -225,7 +225,7 @@ const checks = {
         for (const [source, why] of [
             [`${closed.url}/plain.mp4`, /its server doesn't let other sites' pages read it \(CORS/],
             [`${site.url}/missing.mp4`, /the server answers 404/],
-            [`${site.url}/broken.mp4`, /damaged, or of a kind this browser has no decoder for/],
+            [`${site.url}/broken.mp4`, /not a video or sound this browser can read, or damaged/],
             [`${site.url}/cut.mp4`, /damaged|connection/],
             ['http://127.0.0.1:1/plain.mp4', /no connection, or the browser blocks the address/],
         ]) {

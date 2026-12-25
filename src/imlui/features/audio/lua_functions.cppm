@@ -8,6 +8,7 @@ export module imlui.features.audio.lua_functions;
 import std;
 
 import lua;
+import imlui.features.audio.files;
 import imlui.features.audio.mixer;
 import imlui.features.audio.player;
 import imlui.features.audio.service;
@@ -15,9 +16,9 @@ import imlui.features.linked;
 
 export namespace imlui::audio {
 
-/// audioLoad, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo, audioTakeEnded, audioMasterGain,
-/// audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices, audioPlayerLoader, and for tests
-/// audioOffline, audioRenderOffline, audioNullBackend.
+/// audioLoad, audioIsPath, audioLoadFile, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo,
+/// audioTakeEnded, audioMasterGain, audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices,
+/// audioPlayerLoader, and for tests audioOffline, audioRenderOffline, audioNullBackend.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::audio
@@ -56,21 +57,44 @@ void pushOptional(lua::State* state, std::optional<double> v) {
         lua::pushnil(state);
 }
 
+int pushLoaded(lua::State* state, const std::expected<SoundId, std::string>& id) {
+    if (!id) return pushFailure(state, id.error());
+    lua::pushinteger(state, static_cast<lua::Integer>(*id));
+    return 1;
+}
+
+std::optional<bool> streamArg(lua::State* state, int idx) {
+    if (lua::isnoneornil(state, idx)) return std::nullopt;
+    return lua::toboolean(state, idx);
+}
+
 // audioLoad(bytes, name, stream?) -> id | nil, message
 int loadFn(lua::State* state) {
     if (lua::type(state, 1) != lua::Type::String) lua::error(state, "audioLoad: the file's bytes expected");
     const std::string_view bytes = lua::tostring(state, 1);
     const std::string_view name = lua::type(state, 2) == lua::Type::String ? lua::tostring(state, 2) : "?";
-    std::optional<bool> stream;
-    if (!lua::isnoneornil(state, 3)) stream = lua::toboolean(state, 3);
     // Copied as a range: memcpy into an empty vector (audioLoad("")) passed its data(), null, which glibc declares
     // nonnull.
     const auto raw = std::as_bytes(std::span{bytes});
     std::vector<std::byte> data(raw.begin(), raw.end());
-    const auto id = load(std::move(data), name, stream);
-    if (!id) return pushFailure(state, id.error());
-    lua::pushinteger(state, static_cast<lua::Integer>(*id));
+    return pushLoaded(state, load(std::move(data), name, streamArg(state, 3)));
+}
+
+// audioIsPath(name) -> whether it is a file's full path, not a resource's name
+int isPathFn(lua::State* state) {
+    lua::pushboolean(state, lua::type(state, 1) == lua::Type::String && isFullPath(lua::tostring(state, 1)));
     return 1;
+}
+
+// audioLoadFile(path, stream?) -> id | nil, message: a file of the disk's.
+int loadFileFn(lua::State* state) {
+    if (lua::type(state, 1) != lua::Type::String) lua::error(state, "audioLoadFile: a file's path expected");
+    const std::string_view name = lua::tostring(state, 1);
+    const auto path = filePath(name);
+    if (!path) return pushFailure(state, "a sound's path that isn't valid UTF-8");
+    auto bytes = readSoundFile(*path);
+    if (!bytes) return pushFailure(state, std::format("sound '{}': {}", name, bytes.error()));
+    return pushLoaded(state, load(std::move(*bytes), name, streamArg(state, 2)));
 }
 
 // audioSoundInfo(id) -> duration | nil, streamed (nothing for an unknown id)
@@ -226,8 +250,8 @@ int watchDevicesFn(lua::State* state) {
     return 0;
 }
 
-// audioPlayerLoader(fn): the Lua part's sound loader, fn(base, name, stream) -> sound id | nil, message, which
-// AudioPlayer calls (kept in the registry under playerLoaderKey, so it goes with the Lua state).
+// audioPlayerLoader(fn): the Lua part's sound loader, fn(base, name, stream) -> sound id, shared | nil, message,
+// which AudioPlayer calls (kept in the registry under playerLoaderKey, so it goes with the Lua state).
 int playerLoaderFn(lua::State* state) {
     if (lua::type(state, 1) != lua::Type::Function) lua::error(state, "audioPlayerLoader: a function expected");
     lua::pushvalue(state, 1);
@@ -265,6 +289,8 @@ int renderOfflineFn(lua::State* state) {
 
 constexpr std::array functions{
     FeatureFunction{.name = "audioLoad", .fn = &loadFn},
+    FeatureFunction{.name = "audioIsPath", .fn = &isPathFn},
+    FeatureFunction{.name = "audioLoadFile", .fn = &loadFileFn},
     FeatureFunction{.name = "audioSoundInfo", .fn = &soundInfoFn},
     FeatureFunction{.name = "audioRelease", .fn = &releaseFn},
     FeatureFunction{.name = "audioPlay", .fn = &playFn},

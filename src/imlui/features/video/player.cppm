@@ -1,6 +1,7 @@
 // Player: plays one video, without drawing it: a decoder on a thread of its own, its frames through a FrameQueue to a
 // FramePresenter, its sound through a SoundRing to the audio feature's mixer. The Video element
-// (imlui.features.video.video) is its look; a platform adds a Decoder and nothing else.
+// (imlui.features.video.video) is its look; a platform adds a Decoder and nothing else, and what sound that can't open
+// the audio feature's decoders play (imlui.features.video.sound_decoder).
 //
 // The clock. With sound that plays, the picture follows it (SoundRing::time()) and never the other way round. Without
 // (no sound track, no output device) the app's clock drives the picture, held while the decoder is late.
@@ -31,6 +32,7 @@ import imlui.features.video.platform;
 import imlui.features.video.playback;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
+import imlui.features.video.sound_decoder;
 import imlui.features.video.sound_ring;
 import imlui.image.stream_texture;
 import imlui.log;
@@ -132,7 +134,7 @@ private:
 };
 
 using DecoderFactory = std::function<std::unique_ptr<Decoder>()>;
-/// Tests: what makes the decoders of the players from now on; empty: platformDecoder().
+/// Tests: what makes the decoders of the players from now on, in platformDecoder()'s place; empty: that one.
 void setDecoderFactory(DecoderFactory factory);
 /// Whether a picture is left out for the sound's sake, on a PC too slow for every one: getting one ready takes `cost`
 /// seconds of the thread that also feeds the sound, `ahead` is how long what is fed lasts, `sinceLast` how much of the
@@ -322,7 +324,7 @@ void Feeder::fail(std::string message) {
     {
         const std::scoped_lock lock{m_shared->mutex};
         if (m_shared->closed) return; // cancelled: nobody to tell
-        m_shared->error = message.empty() ? "can't play the video" : std::move(message);
+        m_shared->error = message.empty() ? "can't play it" : std::move(message);
     }
     post(&askFrameForPlayer);
 }
@@ -374,7 +376,7 @@ bool Feeder::feed() {
         double place = m_from;
         if (m_info.duration > 0) place = std::min(place, m_info.duration - beforeEnd);
         if (!m_decoder.seek(std::max(0.0, place))) {
-            fail("can't go to another place in this video");
+            fail("can't go to another place in it");
             return false;
         }
     }
@@ -656,13 +658,7 @@ Player::Player(MediaSource source, const Options& options)
     m_shared->source = std::move(source);
     m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
-    std::expected<std::unique_ptr<Decoder>, std::string> decoder =
-        decoderFactory() ? decoderFactory()() : platformDecoder();
-    if (!decoder) {
-        fail(std::move(decoder.error()));
-        return;
-    }
-    m_shared->decoder = std::move(*decoder);
+    m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : platformDecoder());
     start(std::max(0.0, options.start));
     runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared}, .shared = m_shared});
 }

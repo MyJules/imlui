@@ -22,7 +22,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
-| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 152 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
+| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 159 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -58,7 +58,7 @@ picker; Windows' "all of them" is from before.
 | all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.34 MB (+1.90 MB) | +2.17 MB (+1.76 MB) | +1.91 MB (+1.52 MB) | +0.96 MB (+0.85 MB) |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
-above: on Windows it adds 152 KB to what `audio` does, on Android 152 KB too (arm64), on the web 41 KB, where the
+above: on Windows it adds 159 KB to what `audio` does, on Android 152 KB too (arm64), on the web 41 KB, where the
 browser is the player; Linux' decoder is to come.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
@@ -209,7 +209,8 @@ program links the `terminal` skin (its chart look, `looks/terminal.cppm`, linked
 
 Sound files: `playSound` for effects and music played and forgotten, and the `AudioPlayer` element for one sound the
 UI controls, with `playing` and `position` that a slider binds to. The output devices (`audio.outputs()`,
-`audio.output`, `audio.volume`) and `onAudioDevicesChanged`. Built on miniaudio, with its own mixer; in a browser,
+`audio.output`, `audio.volume`) and `onAudioDevicesChanged`. The files are the app's resources, or any by their full
+path. Built on miniaudio, with its own mixer; in a browser,
 sound waits for the user's first click.
 
 ```lua
@@ -415,13 +416,18 @@ Video { "intro.mp4", width = "fill", controls = true }
 ```
 
 **It plays on Windows, on Linux, on Android and in a browser.** Elsewhere (macOS) it links and its element says, as an
-error, that video isn't supported there yet.
+error, that video isn't supported there yet (sound alone, below, plays).
 
 - **The system's decoders, none bundled:** on Windows Media Foundation, loaded when the first video opens, on Android
   the NDK's media library, on Linux the installed FFmpeg, on the web the browser itself. **H.264 with AAC in an MP4** is
   the one combination to count on.
   Windows has more (MOV, WMV, and HEVC or AV1 where their Store extension is installed), Android too (WebM with VP9 and
   Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+- **Sound alone** (a file without pictures) plays as a video does, what the system can open: on Windows MP3, WAV, FLAC,
+  M4A and WMA. Behind the system stand [`audio`](#audio)'s own decoders, for a file or a resource it refuses, not a URL:
+  WAV, Ogg Vorbis, MP3 and FLAC play everywhere, an Ogg on Windows too, and on a Linux without FFmpeg or a Windows N.
+  Such a file is in memory while it plays. In a browser there is only the browser's. Ogg Opus has no decoder of
+  imlui's: it plays where the system has one (Android, FFmpeg, most browsers), and elsewhere the `onError` says so.
 - **Linux needs FFmpeg's libraries** (`libavformat`, `libavcodec` and `libavutil`; any of FFmpeg 4 to 9, 64-bit), which
   not every desktop has: the package `ffmpeg` brings them. They are loaded when a video opens, so nothing is needed to
   build an app and it starts without them; a video is then an `onError` that says to install ffmpeg, and plays once it is
@@ -446,7 +452,7 @@ error, that video isn't supported there yet.
   not in its resources.
 - **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply (a browser
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
-  video's sound.
+  video's sound, only what plays of sound alone where the system can't.
 - **Not there:** subtitles, a choice of tracks, a playback rate, full screen by itself (give the `Video` the window's
   size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
   and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on

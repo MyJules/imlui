@@ -114,6 +114,8 @@ TEST_F(LuaVideoTest, ItsPropertiesFollowThePlayer) {
            v = Video { "clip.mp4", onStatusChanged = function(self, s) statuses[#statuses + 1] = s end,
                        onEnded = function(self) ended = ended + 1; who = self end }
            root = Column { v })");
+    check("v.status == 'loading' and v.playing == false and v.position == 0 and v.duration == 0"); // at once
+    check("v.videoWidth == 0 and v.videoHeight == 0");
     frame();
     check("v.playing == false and v.position == 0");
     ASSERT_TRUE(until("v.status == 'ready'"));
@@ -142,6 +144,16 @@ TEST_F(LuaVideoTest, ItsPropertiesFollowThePlayer) {
     check("v.playing == false and v.position == 0");
     frames(10);
     check("v.position == 0 and ended == 1");
+}
+
+TEST_F(LuaVideoTest, WithoutASourceItIsEmpty) {
+    run("v = Video {}; w = Video { source = '' }; root = Column { v, w }");
+    check("v.status == 'empty' and w.status == 'empty'");
+    // It had one until its first frame, or a binding to none.
+    run("u = Video { 'clip.mp4' }; u.source = ''; b = Video { source = function() return '' end }");
+    run("root = Column { v, w, u, b }");
+    frame();
+    check("v.status == 'empty' and w.status == 'empty' and u.status == 'empty' and b.status == 'empty'");
 }
 
 TEST_F(LuaVideoTest, SettingThePositionSeeks) {
@@ -241,12 +253,18 @@ TEST_F(LuaVideoTest, TellsAnError) {
     run("v.source = 'clip.mp4'");
     ASSERT_TRUE(until("#errors == 2"));
     check("errors[2] == 'no decoder for this' and v.status == 'error' and v.playing == false");
+    frames(5);
+    check("#errors == 2");
+    // Another source is another chance, and so is playing it again.
     run("v:play()");
-    frames(3);
-    check("v.playing == false and #errors == 2");
-    // Another source is another chance.
+    ASSERT_TRUE(until("#errors == 3"));
+    check("v.status == 'error' and v.playing == false");
     video->openError.clear();
-    run("v.source = 'app:/clip.mp4'");
+    run("v.autoplay = false; v.playing = true");
+    ASSERT_TRUE(until("v.status == 'ready' and v.playing"));
+    run("v.source = 'nothing.mp4'");
+    ASSERT_TRUE(until("#errors == 4"));
+    run("v.source = 'app:/clip.mp4'; v.autoplay = true");
     ASSERT_TRUE(until("v.status == 'ready' and v.playing"));
 
     // Nobody listens: a script error, once.
@@ -257,6 +275,30 @@ TEST_F(LuaVideoTest, TellsAnError) {
     ASSERT_EQ(luaui::errors().size(), 1U);
     EXPECT_EQ(luaui::errors().front(), "Video: no decoder for this");
     luaui::clearErrors();
+}
+
+TEST_F(LuaVideoTest, PlayedAgainAfterAnErrorItGoesOnFromThere) {
+    video->failsAt = 0.5;
+    run(R"(v = Video { "clip.mp4", autoplay = true,
+                       onError = function(self, message) errors[#errors + 1] = message end }
+           root = Column { v })");
+    ASSERT_TRUE(until("#errors == 1"));
+    run("at = v.position");
+    video->failsAt = std::numeric_limits<double>::infinity();
+    run("v:play()");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    check("v.playing and v.position >= at and #errors == 1");
+    ASSERT_TRUE(until("not v.playing and v.position == 1"));
+
+    // While a function says it plays: once, and again for another source.
+    run(R"(st = state { file = "nothing.mp4" }; errors = {}
+           v = Video { source = bind(st, "file"), playing = function() return true end,
+                       onError = function(self, message) errors[#errors + 1] = message end }
+           root = Column { v })");
+    frames(10);
+    check("#errors == 1");
+    run("st.file = 'clip.mp4'");
+    ASSERT_TRUE(until("v.position > 0.2"));
 }
 
 TEST_F(LuaVideoTest, IsSizedAndFilledAsAnImage) {
