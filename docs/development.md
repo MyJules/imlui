@@ -596,8 +596,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   too. Skipped by design: the leak-report and heap-count tests that need the Windows debug CRT (`LeakReportTest.*`,
   `LifetimeLeakTest.ReloadsLeaveNothingBehind`), the names-without-UTF-8 tests (file names are bytes on Linux),
   `Storage.AFailedReplaceKeepsTheOldContents` (a rename replaces a locked file there), the churn's env-driven modes,
-  `LuaDesignTest.FontsAreFilesSystemFontsIncluded`, `UserFileTest.WaitsForAFileHeldForAMoment` and
-  `TwemojiTest.TheSystemsEmojiFontOnlyForWhatTwemojiLacks` (Windows' fonts and file locks), and the four
+  `LuaDesignTest.FontsAreFilesSystemFontsIncluded`, `UserFileTest.WaitsForAFileHeldForAMoment`,
+  `TwemojiTest.TheSystemsEmojiFontOnlyForWhatTwemojiLacks` and the `TextShapingTest.*` that draw Arabic, Hebrew or
+  Devanagari (Windows' fonts and file locks), and the four
   `LinuxNotifications` tests on their own (the ctest `linux_notifications` runs them, with a D-Bus session and a
   notification server of its own); under ASan also the heap tests that read the process's memory and
   `TableTest.AListAtACollectedOnesAddressIsSorted`, which needs a freed address used again (ASan holds freed memory
@@ -624,7 +625,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   `./configure --prefix=<folder> --enable-shared --disable-programs --disable-doc --disable-autodetect
   --disable-everything --enable-decoder=h264,aac --enable-parser=h264,aac --enable-demuxer=mov
   --enable-protocol=file,http,tcp`, `make install`, `LD_LIBRARY_PATH=<folder>/lib`. Run so on December 25, 2026 with
-  FFmpeg 4.4, 5.1, 6.1, 7.1, 8.1 and 9.1 and Ubuntu's 8.0.
+  FFmpeg 4.4, 5.1, 6.1, 7.1, 8.1 and 9.1 and Ubuntu's 8.0, and with Ubuntu 24.04's 6.1, which CI installs, under
+  ASan too.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
