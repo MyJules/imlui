@@ -272,7 +272,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)
         .doc("Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
-             "position slider and the length, from the skin's own controls. `height` counts it in.")
+             "position slider and the length, from the skin's own controls. After an error its button tries again. "
+             "`height` counts it in.")
         .property("alt", &Video::alt, &Video::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
@@ -557,7 +558,8 @@ void Video::renderControls(float width) {
     const audio::TransportState shown{.playing = wantsToPlay(),
                                       .position = m_position,
                                       .duration = m_duration,
-                                      .enabled = m_playback && m_status != Status::Error};
+                                      .enabled = m_playback || m_status == Status::Error,
+                                      .seekable = m_status != Status::Error};
     const audio::TransportResult r = audio::transport("##transport", shown, width);
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
@@ -565,7 +567,7 @@ void Video::renderControls(float width) {
         set(&Video::m_position, *r.seekTo, "position");
     }
     if (r.toggled) setPlayingFromHere(!wantsToPlay());
-    update(clockTime());
+    if (m_status != Status::Error) update(clockTime()); // else the next tick tries again
     requestFrame();
 }
 

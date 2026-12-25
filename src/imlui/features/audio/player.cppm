@@ -25,7 +25,9 @@ import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.lua_convert;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 
 export namespace imlui::audio {
 
@@ -39,10 +41,13 @@ inline constexpr const char* playerLoaderKey = "imlui.audio.playerLoader";
 ///          full path of a file), stream = unset (true: decoded as it plays; false: at load; unset: by its length),
 ///          volume = 1, loop = false, autoplay = false, controls = false
 /// Two-way: playing, position (seconds; a write seeks)
-/// Read-only: duration (seconds, 0 while unknown)
-/// Signals: onEnded(self)
+/// Read-only: status ("empty", "loading", "ready", "error"), duration (seconds, 0 while unknown)
+/// Raw:     __base (the creating script)
+/// Signals: onEnded(self), onError(self, message)
 class AudioPlayer final : public Element {
 public:
+    enum class Status { Empty, Loading, Ready, Error };
+
     static void declare(TypeBuilder<AudioPlayer>& type);
 
     AudioPlayer();
@@ -71,15 +76,19 @@ public:
     /// Seeks there (clamped to the sound), now or when it next plays.
     void setPosition(double seconds);
     [[nodiscard]] double duration() const;
+    [[nodiscard]] Status status() const;
 
     void play();
     void pause();
     void stop();
 
 private:
+    /// The element's own field `name` as a string, or `otherwise`.
+    [[nodiscard]] std::string rawString(const char* name, std::string_view otherwise) const;
     /// Loads `source` (the old voice stops), when it or `stream` changed, or to try again one that failed.
     void load();
-    /// `source` can't be loaded: told, and `playing` turns false.
+    /// `source` can't be played: `status` says so, `playing` turns false, and onError has why (a script error without
+    /// a handler).
     void fail(const std::string& message);
     /// Lets the sound go, when it is the player's own.
     void releaseSound();
@@ -88,7 +97,7 @@ private:
     void update(double now);
     /// The voice ended by itself: playing turns false, the position goes back to 0, onEnded.
     void ended();
-    /// Starts a voice at `position`. False when it can't (no output device: not reported, the log says why).
+    /// Starts a voice at `position`. False when it can't (no output device is no error: the log says why).
     bool start();
     void stopVoice();
     /// Whether the voice should be playing: `playing`, unless it ended while `playing` is a function binding that
@@ -98,7 +107,7 @@ private:
     void setPlayingFromHere(bool playing);
     void setPositionFromHere(double seconds);
     void setDuration(double seconds);
-    void reportOnce(const std::string& message);
+    void setStatus(Status status);
     /// `volume` as the mixer takes it: not negative, 1 for one that isn't a number.
     [[nodiscard]] float gain() const;
 
@@ -111,9 +120,10 @@ private:
     bool m_playing = false;
     double m_position = 0.0;
     double m_duration = 0.0;
+    Status m_status = Status::Empty;
 
+    bool m_ticked = false;
     bool m_sourceChanged = false;
-    bool m_failed = false;              ///< `source` couldn't be loaded
     SoundId m_sound = 0;
     bool m_ownsSound = false;           ///< nobody else has it: a file's
     VoiceId m_voice = 0;
@@ -122,10 +132,22 @@ private:
     std::optional<double> m_seekStale;  ///< the voice's position when it sought: ignored until the seek shows
     bool m_stoppedUnderBinding = false; ///< ended while `playing` is a function binding that returned true
     double m_nextPoll = 0.0;            ///< the app clock time the position is read again
-    std::string m_reported;             ///< the last error reported (once per source)
 };
 
 } // namespace imlui::audio
+
+template <>
+struct imlui::EnumNames<imlui::audio::AudioPlayer::Status> {
+    static constexpr std::string_view name = "AudioPlayerStatus";
+    static constexpr std::string_view doc =
+        "Where an AudioPlayer is: empty (no source), loading (until its first frame), ready or error.";
+    static constexpr std::pair<imlui::audio::AudioPlayer::Status, std::string_view> values[] = {
+        {imlui::audio::AudioPlayer::Status::Empty, "empty"},
+        {imlui::audio::AudioPlayer::Status::Loading, "loading"},
+        {imlui::audio::AudioPlayer::Status::Ready, "ready"},
+        {imlui::audio::AudioPlayer::Status::Error, "error"},
+    };
+};
 
 module :private;
 
@@ -162,7 +184,8 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
         .doc("Starts playing as soon as its sound is loaded (`false`), and again whenever `source` changes.")
         .property("controls", &AudioPlayer::controls, &AudioPlayer::setControls)
         .doc("Draws a transport: a play / pause button, the time played, a position slider and the length, from the "
-             "skin's own controls (`false`: headless, no space taken). Natural width 320dp; `width` sets it.")
+             "skin's own controls (`false`: headless, no space taken). After an error its button tries again. Natural "
+             "width 320dp; `width` sets it.")
         .property("playing", &AudioPlayer::playing, &AudioPlayer::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` when the sound ends (with "
              "`onEnded`), when its file can't be played (set it again to try again) or when there is no output "
@@ -174,6 +197,9 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
              "\"duration\") }` is a seek bar.")
         .property("duration", &AudioPlayer::duration)
         .doc("Read-only: the sound's length in seconds, `0` without a sound (or while a stream's length is unknown).")
+        .property("status", &AudioPlayer::status)
+        .doc("Read-only: `\"empty\"` (no source), `\"loading\"` (until the frame after its `source` was set), "
+             "`\"ready\"` or `\"error\"`.")
         .defaultProperty("source")
         .method("play", &AudioPlayer::play)
         .doc("`playing = true`. After a file that couldn't be loaded it tries again.")
@@ -182,7 +208,10 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
         .method("stop", &AudioPlayer::stop)
         .doc("Stops and goes back to the start: `playing = false`, `position = 0`. No `onEnded`.")
         .signal<>("onEnded")
-        .doc("Called when the sound played to its end (not after `stop()`, a pause or a `source` change).");
+        .doc("Called when the sound played to its end (not after `stop()`, a pause or a `source` change).")
+        .signal<std::string>("onError", {"message"})
+        .doc("Called when the sound can't be played: the file is missing, damaged or of a kind there is no decoder for. "
+             "Without a handler the message is reported as a script error.");
 }
 
 AudioPlayer::AudioPlayer() { setTicking(true); }
@@ -203,12 +232,21 @@ void AudioPlayer::destroyed() {
 }
 
 void AudioPlayer::tick(double now) {
-    if (m_failed && !m_sourceChanged && wantsToPlay()) { // played again: another try, told again when it fails
-        m_reported.clear();
-        m_sourceChanged = true;
-    }
+    if (m_status == Status::Error && wantsToPlay()) m_sourceChanged = true; // played again: another try
     if (m_sourceChanged) load();
+    // The Lua part took a source it was made with for one that loads: it was a binding to none, or is gone.
+    if (!std::exchange(m_ticked, true) && m_status == Status::Empty && rawString("status", "") != "empty")
+        notify("status");
     update(now);
+}
+
+std::string AudioPlayer::rawString(const char* name, std::string_view otherwise) const {
+    std::string value{otherwise};
+    lua::State* state = luaState();
+    if (!state || !pushSelf()) return value;
+    if (lua::getfield(state, -1, name) == lua::Type::String) value = lua::tostring(state, -1);
+    lua::pop(state, 2);
+    return value;
 }
 
 void AudioPlayer::releaseSound() {
@@ -221,19 +259,18 @@ void AudioPlayer::load() {
     m_sourceChanged = false;
     stopVoice();
     releaseSound();
-    if (std::exchange(m_failed, false)) m_stoppedUnderBinding = false; // it stopped for the other source
+    if (m_status == Status::Error) m_stoppedUnderBinding = false; // it stopped for what failed
     m_seekPending = false;
     m_seekStale.reset();
     setPositionFromHere(0.0);
     setDuration(0.0);
-    if (m_source.empty()) return;
-
     lua::State* state = luaState();
-    if (!state || !pushSelf()) return;
-    const int top = lua::gettop(state) - 1;
-    std::string base{defaultBase};
-    if (lua::getfield(state, -1, "__base") == lua::Type::String) base = lua::tostring(state, -1);
-    lua::settop(state, top);
+    if (m_source.empty() || !state) {
+        setStatus(Status::Empty);
+        return;
+    }
+    const std::string base = rawString("__base", defaultBase);
+    const int top = lua::gettop(state);
     if (lua::getfield(state, lua::registryIndex, playerLoaderKey) != lua::Type::Function) {
         lua::settop(state, top);
         fail("the audio feature's Lua part didn't load");
@@ -261,15 +298,15 @@ void AudioPlayer::load() {
     m_sound = static_cast<SoundId>(lua::tointeger(state, -2));
     m_ownsSound = !lua::toboolean(state, -1);
     lua::settop(state, top);
-    m_reported.clear();
     if (const auto info = soundInfo(m_sound); info && info->duration) setDuration(*info->duration);
+    setStatus(Status::Ready);
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
 }
 
 void AudioPlayer::fail(const std::string& message) {
-    m_failed = true;
+    setStatus(Status::Error);
     setPlayingFromHere(false);
-    reportOnce("AudioPlayer: " + message);
+    if (!emit("onError", message)) luaui::reportError("AudioPlayer: " + message);
 }
 
 bool AudioPlayer::start() {
@@ -278,7 +315,10 @@ bool AudioPlayer::start() {
     options.loop = m_loop;
     const auto voice = audio::play(m_sound, options);
     if (!voice) {
-        if (voice.error() != "no audio output device") reportOnce("AudioPlayer: " + voice.error());
+        if (voice.error() == "no audio output device")
+            setPlayingFromHere(false);
+        else
+            fail(voice.error());
         return false;
     }
     m_voice = *voice;
@@ -306,13 +346,10 @@ void AudioPlayer::update(double now) {
         const double end = m_duration > 0.0 ? m_duration : std::numeric_limits<double>::max();
         setPositionFromHere(std::isfinite(m_position) ? std::clamp(m_position, 0.0, end) : 0.0);
     }
-    const bool want = wantsToPlay() && m_sound != 0;
+    const bool want = wantsToPlay() && m_status == Status::Ready;
     if (want && !m_voice) {
         m_seekPending = false; // start() seeks to `position`
-        if (!start()) {
-            setPlayingFromHere(false);
-            return;
-        }
+        if (!start()) return;
         m_nextPoll = now + pollInterval;
     } else if (want && m_paused) {
         resume(m_voice);
@@ -400,10 +437,10 @@ void AudioPlayer::setDuration(double seconds) {
     notify("duration");
 }
 
-void AudioPlayer::reportOnce(const std::string& message) {
-    if (message == m_reported) return;
-    m_reported = message;
-    luaui::reportError(message);
+void AudioPlayer::setStatus(Status status) {
+    if (status == m_status) return;
+    m_status = status;
+    notify("status");
 }
 
 void AudioPlayer::render(Frame& frame) {
@@ -414,7 +451,8 @@ void AudioPlayer::render(Frame& frame) {
     const TransportState s{.playing = wantsToPlay(),
                            .position = m_position,
                            .duration = m_duration,
-                           .enabled = m_sound != 0};
+                           .enabled = m_status == Status::Ready || m_status == Status::Error,
+                           .seekable = m_status == Status::Ready};
     const TransportResult r = transport("##transport", s, frame.resolvedWidth(transportNaturalWidth()));
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
@@ -479,5 +517,6 @@ void AudioPlayer::setPosition(double seconds) {
     m_seekPending = true;
 }
 double AudioPlayer::duration() const { return m_duration; }
+AudioPlayer::Status AudioPlayer::status() const { return m_status; }
 
 } // namespace imlui::audio
