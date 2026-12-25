@@ -22,7 +22,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
-| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 159 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
+| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -58,7 +58,7 @@ picker; Windows' "all of them" is from before.
 | all of them | +2.53 MB (+2.11 MB without `textshaping`) | +2.34 MB (+1.90 MB) | +2.17 MB (+1.76 MB) | +1.91 MB (+1.52 MB) | +0.96 MB (+0.85 MB) |
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
-above: on Windows it adds 159 KB to what `audio` does, on Android 152 KB too (arm64), on the web 41 KB, where the
+above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
 browser is the player; Linux' decoder is to come.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
