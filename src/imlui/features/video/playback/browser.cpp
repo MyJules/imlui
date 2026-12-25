@@ -28,6 +28,10 @@ int imlui_web_video_state(int video, double* numbers);
 char* imlui_web_video_error(int video);
 /// The GL texture with the picture of this moment; 0 without one.
 uint32_t imlui_web_video_picture(int video, int maxTextureSize);
+/// The size of the picture in that texture, into `size` (two ints); 0 x 0 without one.
+void imlui_web_video_picture_size(int video, int* size);
+/// Reads its pixels, RGBA, into `pixels`; false when the browser doesn't give them.
+bool imlui_web_video_picture_read(int video, void* pixels);
 }
 
 module imlui.features.video.playback;
@@ -37,6 +41,8 @@ import std;
 import imgui;
 import imlui.features.audio.service;
 import imlui.features.audio.time_stretch;
+import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.log;
 import imlui.runtime.frame_request;
 
@@ -86,6 +92,7 @@ public:
     void seek(double seconds) override;
     void update(double now) override;
     Picture present(int maxTextureSize) override;
+    [[nodiscard]] std::expected<ShownPicture, std::string> capture() const override;
 
     [[nodiscard]] Status status() const override;
     [[nodiscard]] const std::string& error() const override { return m_error; }
@@ -237,6 +244,20 @@ Playback::Picture BrowserPlayback::present(int maxTextureSize) {
     const std::uint32_t texture = imlui_web_video_picture(m_video, maxTextureSize);
     if (texture == 0) return {};
     return {.texture = ImTextureRef{static_cast<ImTextureID>(texture)}, .rotation = Rotation::None, .shown = true};
+}
+
+/// From the texture, not from the browser's video, which may be a picture ahead of what is on screen. It is upright and
+/// at the size to show it at.
+std::expected<ShownPicture, std::string> BrowserPlayback::capture() const {
+    std::array<int, 2> size{};
+    imlui_web_video_picture_size(m_video, size.data());
+    const auto [width, height] = size;
+    if (width <= 0 || height <= 0) return std::unexpected{std::string{noPictureYet}};
+    ShownPicture shown{.width = width, .height = height, .shownWidth = width, .shownHeight = height};
+    shown.pixels.resize(rgbaBytes(width, height));
+    if (!imlui_web_video_picture_read(m_video, shown.pixels.data()))
+        return std::unexpected{std::string{"the browser doesn't give the picture's pixels"}};
+    return shown;
 }
 
 } // namespace

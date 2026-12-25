@@ -3,3 +3,19 @@
 -- feature_video.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files as
 -- imlui:/definitions/features/video.lua. The Video element, its constructor and its props are in types.lua, generated
 -- from the program's registered types (Video among them when the feature is linked).
+
+---A still picture taken from a video (`Video`'s `capture()`), upright and at the size it is shown at.
+---@class Picture
+---@field source string Its name for an `Image`'s `source`, good while this value is kept.
+---@field width integer Pixels.
+---@field height integer Pixels.
+local Picture = {}
+---Saves it to `path`, as a PNG or a JPEG by the name's end (`.png`, `.jpg`, `.jpeg`), in place of what was there. In a
+---browser it is downloaded under the path's last part. The future's value is the path.
+---@param path string
+---@return Future<string>
+function Picture:save(path) end
+---The bytes of a file of it, for `writeFile`, a server or a database.
+---@param format "png"|"jpeg"
+---@return Future<string>
+function Picture:encode(format) end

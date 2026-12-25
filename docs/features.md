@@ -409,8 +409,8 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 ## video
 
 The [`Video`](elements.md#video) element: a file, one of the app's resources or a URL, with play and pause, seeking,
-volume, playback rate (the pitch kept), loop, a poster image, full screen, and controls made of the skin's own. The
-screen stays on while one plays.
+volume, playback rate (the pitch kept), loop, a poster image, subtitles, full screen, and controls made of the skin's
+own. The picture on screen can be taken, for an `Image` or a file. The screen stays on while one plays.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true }
@@ -471,7 +471,11 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply (a browser
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
-- **Not there:** subtitles, a choice of tracks, copy-protected videos, streams without an end.
+- **Subtitles** are read from `.srt` and `.vtt` files by imlui itself, so they are the same everywhere: a resource or a
+  file, not a URL. Those inside a video file (an MKV's, an MP4's) aren't shown, nor are WebVTT's places and styles.
+- **A picture taken** (`capture()`) is a `Picture`, to save as PNG or JPEG or to show in an `Image`. In a browser one of
+  another site's videos can be taken too, as a video only plays there with that site's leave.
+- **Not there:** a choice of tracks, copy-protected videos, streams without an end.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
 An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:
@@ -482,7 +486,8 @@ An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can us
 - its conversion to RGBA;
 - a bounded queue between the producer's thread and the main one, which a seek empties;
 - a presenter that shows each frame at its time in a texture and has the app render at the video's rate, not faster,
-  and not at all while no frame waits.
+  and not at all while no frame waits;
+- a `Picture` made of what is shown, saved as PNG or JPEG, or held for an `Image` and handed to Lua.
 
 `FEATURES video`.
 

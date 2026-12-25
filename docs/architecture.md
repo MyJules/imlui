@@ -3682,10 +3682,10 @@ See [Registering C++ types](extending.md).
 | Module | Purpose |
 |---|---|
 | `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
-| `imlui.image.encode` | `encodePng(width, height, rgba)`: RGBA8 rows to an opaque PNG (alpha dropped), through stb_image_write (module `stb_image_write`, in the core since `screenshot()`); empty on a size mismatch. The testing kit's snapshots use it too |
+| `imlui.image.encode` | `encodePng(width, height, rgba)`: RGBA8 rows to an opaque PNG (alpha dropped), through stb_image_write (module `stb_image_write`, in the core since `screenshot()`); empty on a size mismatch. The testing kit's snapshots use it too. `encodeJpeg(width, height, rgba, quality)` the same |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
-| `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
+| `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `pixels`, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
 
 ### Diagnostics (`src/imlui/diag/`)
 
@@ -3876,7 +3876,7 @@ paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), a
 Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
 features](#optional-features)), with `audio`, whose mixer a video's sound goes through. The element talks to a
 `Playback`: imlui's `Player` with the platform's decoder, or in a browser the browser's own video. The frame, the conversion, the
-queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.md#video-and-camera)).
+queue, the presenter and the picture taken are what the coming `Camera` shares ([roadmap](roadmap.md#video-and-camera)).
 
 | Module | Purpose |
 |---|---|
@@ -3890,9 +3890,15 @@ queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.m
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 (8 bits, or P010) or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.mp4_edits` | `mp4Starts(size, read)`: when an MP4's first picture and first sound are due, by its edit lists; for Windows, whose decoder leaves them out. A walk over the boxes that reads a few hundred bytes and trusts no number in them |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; at another rate (`setRate`) stretched on its way out by `audio`'s `TimeStretch`; `soundSource(ring)`: it as a mixer's `Source` |
-| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `status`, `error`, `position`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
+| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once, where the ring's runs on to the end of what the device had taken. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
+| `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
+| `imlui.features.video.subtitle_file` | `readSubtitles(MediaSource)`: a file, a `content://` address or bytes in memory, read and parsed. Any thread |
+| `imlui.features.video.subtitle_view` | `SubtitleView`: the cues of the moment (`follow`), their `text()`, and them drawn over a picture |
+| `imlui.features.video.picture` | `ShownPicture` (what is on screen as it is stored: pixels, turn, the size to show) and `makePicture` of it, a `Picture`: upright, that size, opaque. `encodedPicture`, `savePicture`, `plainPng`. Any thread |
+| `imlui.features.video.picture_store` | `holdPicture`: a `Picture` with a name (`picture:/3.png`) for as long as it is held, and `pictureMount()`, which serves the held ones |
+| `imlui.features.video.picture_object` | A held `Picture` as Lua's value of that name (`LuaConvert`) |
 | `imlui.features.video.full_screen` | `FullScreen`: an element over the whole window and the window over the screen. `enter`, `leave`, `follow` (each tick), `begin` and `end` around what it draws |
 | `imlui.features.video.awake` | `ScreenHold`: a video's part in keeping the screen on. The first asks the system (`OsServices::keepScreenOn`, SDL's; in a browser the page's wake lock), the last lets go; `screenHolds` |
 | `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature`: `Video`, its Lua part (which stores the creating script as `__base`, as `ui.Image` does), the Engine's shutdown |
@@ -3941,6 +3947,23 @@ thread takes items from the decoder in the order of their times and puts each wh
 - **Closing never waits.** `cancel()` makes a stalled decoder return, and the thread is joined by a later frame, when it
   is done (`video.closing`). At the program's end `shutdownPlayers` waits a second at most and leaves a thread that
   hangs in the OS to the process's end, with a warning.
+
+**Subtitles.** The file is read and parsed on a background thread (`readSubtitles`), by one lenient reader for both
+formats: a cue is a line with `-->` between two times and the lines up to an empty one; what stands before it is a number,
+a name, a note or a style, and left out. Files come from anywhere, so all of it is bounded: 8 MB a file, 4 KB a cue, 8 cues
+at once, each byte looked at a fixed number of times. A cue's time is the video's, so the element asks for the cues at
+`position` in each update, by a binary search and a look back that ends where no earlier cue lasts long enough
+(`m_endsBy`), and for a frame at `nextChange` while it plays: with a slow video, or none in a terminal, a text still
+comes and goes on time. They are drawn by `RichText` after the picture, in the same window, so full screen and the
+rounded box's clip apply, and what overlays the picture (full screen's transport) moves them up.
+
+**A picture taken.** `capture()` copies what is shown at once, on the main thread (the `StreamTexture` keeps its pixels in
+memory; in a browser `readPixels` of the video's texture, which can't be tainted: a video of another site only plays with
+its leave), so it is the picture that was on screen. The turn, the stretch and the encoding are a background task's. To an
+`Image` it is a resource like any: the feature brings a mount for `picture:/`, whose files are PNGs without compression
+made when they are read, so the image cache needs to know nothing of it. The name lives as long as Lua's value; the
+cache may keep the decoded image longer, as any. Lua sees a few bytes where there are megabytes, so the store counts them
+and has Lua collect its garbage for every 64 MB newly held.
 
 **Full screen** is a top-level ImGui window over the main viewport, as a modal bottom sheet's: not a popup, a layer of
 keys of its own (`key_layers::noteModal`), the focus taken and given back. The element keeps its place in the app with an

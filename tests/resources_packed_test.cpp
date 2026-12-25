@@ -64,8 +64,8 @@ constexpr bool libraryPacked = false;
 /// imlui_skin_fluent.pak, imlui_icons_material.pak, imlui_icons_fluent.pak, imlui_feature_notifications.pak,
 /// imlui_feature_charts.pak, imlui_feature_audio.pak, imlui_feature_filedialogs.pak, imlui_feature_calendar.pak,
 /// imlui_feature_colorpicker.pak, imlui_feature_table.pak, imlui_feature_docking.pak, imlui_feature_keyhints.pak,
-/// imlui_feature_twemoji.pak and imlui_feature_video.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 15 : 16;
+/// imlui_feature_twemoji.pak and imlui_feature_video.pak. And the pictures taken of videos, `picture:/`, in both.
+constexpr std::size_t libraryMounts = libraryPacked ? 16 : 17;
 
 /// Copies the library's imlui.pak, the Fluent skin's imlui_skin_fluent.pak, the packs' imlui_icons_*.pak and the
 /// feature's imlui_feature_notifications.pak (next to the test executable) into `folder`, as shipping a packed build

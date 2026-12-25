@@ -240,6 +240,82 @@ const checks = {
         await page.until('the poster again', () => red(120, 70));
     },
 
+    async 'its subtitles are drawn at their times'() {
+        // On the white quarter, stretched over the element's lower left: a dark box with white letters in it.
+        const box = async () => {
+            const points = [];
+            for (let x = 200; x < 280; x += 2) points.push([x, 268]);
+            const reds = (await page.colors(...points)).map(([r]) => r);
+            return Math.max(...reds) - Math.min(...reds) > 120;
+        };
+        await video(`"${site.url}/plain.mp4", subtitles = "text.srt", fillMode = "stretch", width = 480, height = 288`);
+        await until('v.status == "ready"');
+        assert.equal(await lua('return v.subtitleText'), '');
+        assert.equal(await box(), false);
+        await lua('v.position = 0.3');
+        await until('v.subtitleText == "Two"');
+        await page.until('the text', box);
+        await lua('v.showSubtitles = false');
+        await page.until('none', async () => !await box());
+        await lua('v.showSubtitles = true v.position = 0.5');
+        await until('v.subtitleText == ""');
+        await lua('texts = "" v.onSubtitleTextChanged = function(_, t) texts = texts .. t .. "." end ' +
+                  'v.position = 0 v.playbackRate = 0.5 v:play()');
+        await until('events.ended == 1');
+        assert.equal(await lua('return texts'), 'Two..Seven..');
+        await lua('v.subtitles = "none.srt"');
+        await until('v.subtitleText == ""');
+        assert.equal(await lua('return v.status .. #events.errors'), 'ready0');
+    },
+
+    async 'its picture is taken: shown by an Image, downloaded, upright'() {
+        await page.run(`window.downloads = [], HTMLAnchorElement.prototype.click = function() {
+            downloads.push(this.download);
+            fetch(this.href).then((r) => (URL.revokeObjectURL(this.href), r.blob())).then((blob) => createImageBitmap(blob)).then((bitmap) => {
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d');
+                context.drawImage(bitmap, 0, 0);
+                window.picture = { width: bitmap.width, height: bitmap.height,
+                                   red: (x, y) => context.getImageData(x, y, 1, 1).data[0] };
+            });
+        }, 0`);
+        const take = () => lua('got, failed = nil, nil ' +
+            'v:capture():next(function(p) got = p end, function(e) failed = tostring(e) end)');
+        await video(`"${site.url}/silence.mp4"`);
+        await take();
+        await until('failed ~= nil');
+        assert.equal(await lua('return failed'), 'Video:capture: there is no picture yet');
+        await video(`"${site.url}/plain.mp4", position = 0.55`);
+        await untilGray(gray(5), 120, 70);
+        await take();
+        await until('got ~= nil');
+        assert.equal(await lua('return got.width .. "x" .. got.height'), '160x96');
+        await lua('got:save("shot.png"):next(function(p) saved = p end)');
+        await page.until('the download', () => page.run('!!window.picture'));
+        await until('saved == "shot.png"');
+        assert.deepEqual(await page.run('[downloads.join(), picture.width, picture.height]'), ['shot.png', 160, 96]);
+        near(await page.run('picture.red(120, 70)'), gray(5), 8, 'its gray');
+        near(await page.run('picture.red(20, 20)'), 255, 8, 'its white');
+        await lua('i = Image { got.source, width = 160, height = 96 } show(i)');
+        await until('i.status == "ready"');
+        await untilGray(gray(5), 120, 70);
+        await untilGray(255, 20, 20);
+
+        // A turned one, whose white quarter is at the bottom left.
+        await page.run('delete window.picture, 0');
+        await video(`"${site.url}/turned.mp4"`);
+        await untilGray(255, 20, 140);
+        await take();
+        await until('got ~= nil');
+        await lua('got:save("turned.jpg")');
+        await page.until('the download', () => page.run('!!window.picture'));
+        assert.deepEqual(await page.run('[picture.width, picture.height]'), [96, 160]);
+        near(await page.run('picture.red(20, 140)'), 255, 8, 'its white');
+        assert.ok(await page.run('picture.red(20, 20)') < 24 && await page.run('picture.red(75, 140)') < 24);
+        await lua('got, i = nil, nil');
+        assert.equal(await page.run('blobs.size'), 0);
+        await page.run('delete HTMLAnchorElement.prototype.click, 0');
+    },
+
     async 'the screen is kept on while it plays where it is seen'() {
         await lua('show(nil)');
         await wait(200);

@@ -14,12 +14,19 @@ import imgui;
 import lua;
 import imlui.color;
 import imlui.features.audio.files;
+import imlui.features.audio.time_stretch;
 import imlui.features.audio.transport;
 import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.full_screen;
+import imlui.features.video.picture;
+import imlui.features.video.picture_object;
+import imlui.features.video.picture_store;
 import imlui.features.video.playback;
+import imlui.features.video.subtitle_file;
+import imlui.features.video.subtitle_view;
+import imlui.features.video.subtitles;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.lua.errors;
@@ -32,7 +39,9 @@ import imlui.text.text;
 import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.future;
 import imlui.types.lua_convert;
+import imlui.types.task;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.widgets.surface;
@@ -43,11 +52,13 @@ export namespace imlui::video {
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
-///          poster = "" (an image resource, until it first plays),
+///          poster = "" (an image resource, until it first plays), subtitles = "" (an .srt or .vtt file),
+///          showSubtitles = true,
 ///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
 /// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's),
 ///          fullscreen = false (over the window, and the window over the screen)
-/// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight
+/// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight,
+///          subtitleText (the current cues')
 /// Raw:     width, height (dp), __base (the creating script), __terminal
 /// Signals: onEnded(self), onError(self, message)
 class Video final : public Element {
@@ -74,6 +85,11 @@ public:
     void setPoster(std::string poster);
     [[nodiscard]] bool fullscreen() const { return m_fullscreen; }
     void setFullscreen(bool fullscreen);
+    [[nodiscard]] const std::string& subtitles() const { return m_subtitles; }
+    void setSubtitles(std::string subtitles);
+    [[nodiscard]] bool showSubtitles() const { return m_showSubtitles; }
+    void setShowSubtitles(bool show) { m_showSubtitles = show; }
+    [[nodiscard]] const std::string& subtitleText() const { return m_subtitleText; }
     [[nodiscard]] double volume() const { return m_volume; }
     void setVolume(double volume);
     [[nodiscard]] bool muted() const { return m_muted; }
@@ -102,6 +118,8 @@ public:
     void play() { setPlayingFromHere(true); }
     void pause() { setPlayingFromHere(false); }
     void stop();
+    /// The picture on screen, to keep.
+    [[nodiscard]] Future<std::shared_ptr<const Picture>> capture();
 
 private:
     /// The element's own field `name` as a string, or `otherwise`.
@@ -110,6 +128,9 @@ private:
     /// Brings the playback to what the properties say and the properties to what it did.
     void update(double now);
     void fail(const std::string& message);
+    void loadSubtitles();
+    /// Makes the cues of `position` the current ones, and asks for the frame in which others are.
+    void followSubtitles();
     /// `playing`, unless it ended while it is a function binding that still returns true.
     [[nodiscard]] bool wantsToPlay() const { return m_playing && !m_stoppedUnderBinding; }
     [[nodiscard]] bool isFunction(const char* property) const;
@@ -132,6 +153,11 @@ private:
         return !m_poster.empty() && !(m_posterName && m_posterName->empty()) && !(m_started && m_pictureShown);
     }
     void renderAlt(const imlui::Frame& frame);
+    /// A terminal's line for the subtitles: there while there may be some, so that nothing moves as they come and go.
+    [[nodiscard]] bool hasCueLine() const { return m_showSubtitles && !m_subtitles.empty(); }
+    void renderCueLine(const imlui::Frame& frame, float width);
+    /// The subtitles over the picture in the box from `min` to `max`.
+    void drawSubtitles(const imlui::Frame& frame, ImVec2 min, ImVec2 max);
     /// The picture or the poster at `pos`, filled into `size`.
     void drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, FillMode fillMode, float rounding,
                      const Playback::Picture& picture);
@@ -143,6 +169,9 @@ private:
     float m_rounding = 0.0f;
     std::string m_poster;
     bool m_fullscreen = false;
+    std::string m_subtitles;
+    bool m_showSubtitles = true;
+    std::string m_subtitleText;
     double m_volume = 1.0;
     bool m_muted = false;
     double m_playbackRate = 1.0;
@@ -172,6 +201,9 @@ private:
     bool m_barHovered = false; ///< the pointer was on the full screen's controls
     ScreenHold m_awake;
     int m_ticksUnseen = 0; ///< since the last render
+    bool m_subtitlesChanged = false;
+    Task m_subtitlesLoad;
+    SubtitleView m_cues;
 };
 
 } // namespace imlui::video
@@ -199,6 +231,8 @@ namespace {
 /// How often a video that plays tells its position, as AudioPlayer.
 constexpr double positionPoll = 1.0 / 15.0;
 constexpr TextStyle videoAltStyle = TextStyle::BodyMedium;
+/// The soonest a frame is asked for a cue: the clock's steps may leave it a hair before.
+constexpr double cueLeastWait = 0.001;
 /// The base a relative source resolves against without `__base` (an element made outside a script).
 constexpr std::string_view videoDefaultBase = "app:/";
 
@@ -270,6 +304,17 @@ void drawTurned(ImDrawList* dl, ImTextureRef texture, const ImageQuad& q, Rotati
     dl->PopTexture();
 }
 
+/// A cue's lines after each other, for a terminal's one line.
+std::string oneLine(std::string cue) {
+    std::ranges::replace(cue, '\n', ' ');
+    return cue;
+}
+
+/// How wide that line is where `width` is given, or 0.
+float cueLineWidth(const std::string& cue, float width) {
+    return width > 0.0f ? width : text::textSize(oneLine(cue), videoAltStyle).value_or(ImVec2{}).x;
+}
+
 Video::Status statusOf(Playback::Status status) {
     switch (status) {
     case Playback::Status::Loading: return Video::Status::Loading;
@@ -310,6 +355,16 @@ void Video::declare(TypeBuilder<Video>& type) {
              "inside, and `controls` lie over it at the bottom while the pointer or a key moves, or it is paused. It ends "
              "when the window leaves full screen another way and when the `Video` isn't shown any more. Nothing in a "
              "terminal.")
+        .property("subtitles", &Video::subtitles, &Video::setSubtitles)
+        .doc("The subtitles' file, SubRip (`.srt`) or WebVTT (`.vtt`): a resource, or the full path of a file, as "
+             "`source` (not a URL). They are drawn over the picture at the bottom, above full screen's `controls`; in a "
+             "terminal they are a line of text. Set another file for another language. One that can't be read is a "
+             "script error, and the video plays without. `\"\"`: none.")
+        .property("showSubtitles", &Video::showSubtitles, &Video::setShowSubtitles)
+        .doc("Draws the `subtitles` (`true`). `false` hides them; `subtitleText` still follows.")
+        .property("subtitleText", &Video::subtitleText)
+        .doc("Read-only: what the `subtitles` say at `position`, without markup, lines parted by `\\n`; `\"\"` when "
+             "nothing. For an app that draws them itself (with `showSubtitles = false`).")
         .property("volume", &Video::volume, &Video::setVolume)
         .doc("**Two-way** (the transport's slider sets it). The sound's gain, `1` (default) as recorded, `0` silent; "
              "more than 1 amplifies (not in a browser). Not negative.")
@@ -354,6 +409,11 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("`playing = false`, keeping the position.")
         .method("stop", &Video::stop)
         .doc("Stops and goes back to the start: `playing = false`, `position = 0`. No `onEnded`.")
+        .method("capture", &Video::capture)
+        .doc("Takes the picture that is on screen, upright and at the video's size (`videoWidth` x `videoHeight`), "
+             "without subtitles, poster or controls. The future's value is a `Picture`: `source` for an `Image` (while "
+             "the `Picture` is kept), `width`, `height`, `save(path)`, `encode(format)`. It fails when there is no "
+             "picture yet, in a terminal and for sound alone.")
         .signal<>("onEnded")
         .doc("Called when the video played to its end (not after `stop()`, a pause or a `source` change).")
         .signal<std::string>("onError", {"message"})
@@ -387,6 +447,8 @@ void Video::tick(double now) {
     m_screen.follow();
     if (m_screen.takeEnded()) setFullscreenFromHere(false);
     update(now);
+    if (std::exchange(m_subtitlesChanged, false)) loadSubtitles();
+    followSubtitles();
     // Seen: rendered since the tick before this one. In a minimized window only ticks go on, and only those asked for.
     ++m_ticksUnseen;
     const bool watched = m_playback && m_playback->playing() && m_status != Status::Error && m_videoWidth > 0 &&
@@ -447,6 +509,45 @@ void Video::fail(const std::string& message) {
     set(&Video::m_status, Status::Error, "status");
     setPlayingFromHere(false);
     if (!emit("onError", message)) luaui::reportError("Video: " + message);
+}
+
+void Video::loadSubtitles() {
+    m_subtitlesLoad.cancel();
+    m_cues.set({});
+    lua::State* state = luaState();
+    if (m_subtitles.empty() || !state) return;
+    const auto failed = [](const std::string& why) { luaui::reportError("Video: subtitles: " + why); };
+    auto file = findMedia(luaui::resourcesOf(state), rawString("__base", videoDefaultBase), m_subtitles);
+    if (!file) return failed(file.error());
+    m_subtitlesLoad = runAsync([file = std::move(*file)] { return readSubtitles(file); },
+                               [this, failed](std::expected<Subtitles, std::string> read) {
+                                   if (!read) return failed(read.error());
+                                   m_cues.set(std::move(*read));
+                                   requestFrame();
+                               });
+}
+
+void Video::followSubtitles() {
+    const bool there = m_playback && (m_status == Status::Ready || m_status == Status::Buffering);
+    const double place = there ? m_playback->position() : 0.0;
+    m_cues.follow(there ? std::optional{place} : std::nullopt);
+    set(&Video::m_subtitleText, m_cues.text(), "subtitleText");
+    if (!there || !m_playback->playing() || m_cues.subtitles().empty()) return;
+    // For where no picture asks for frames: a terminal, a hidden page.
+    double next = m_cues.subtitles().nextChange(place);
+    if (m_loop && m_duration > place) next = std::min(next, m_duration);
+    requestFrameAfter(std::max((next - place) / audio::heldRate(m_playbackRate), cueLeastWait)); // infinite: no request
+}
+
+Future<std::shared_ptr<const Picture>> Video::capture() {
+    auto shown = m_playback ? m_playback->capture()
+                            : std::expected<ShownPicture, std::string>{std::unexpect, noPictureYet};
+    if (!shown) {
+        auto [promise, future] = makePromise<std::shared_ptr<const Picture>>();
+        promise.reject("Video:capture: " + shown.error());
+        return future;
+    }
+    return runAsync([shown = std::move(*shown)] mutable { return holdPicture(makePicture(std::move(shown))); });
 }
 
 void Video::update(double now) {
@@ -551,6 +652,11 @@ void Video::setFullscreen(bool fullscreen) {
     if (!fullscreen) m_leftUnderBinding = false;
     m_fullscreen = fullscreen; // render() follows it
 }
+void Video::setSubtitles(std::string subtitles) {
+    if (subtitles == m_subtitles) return;
+    m_subtitles = std::move(subtitles);
+    m_subtitlesChanged = true;
+}
 void Video::setVolume(double volume) {
     m_volume = volume;
     if (m_playback) m_playback->setGain(gain());
@@ -618,11 +724,16 @@ std::optional<ImVec2> Video::intrinsicSize(const imlui::Frame& frame, float maxW
     const float width = frame.widthIn(maxWidth);
     const Layout l = layout(frame, width, height);
     if (!frame.characters()) return ImVec2{l.width, l.picture.y + l.bar};
-    if (m_alt.empty()) return ImVec2{l.width, l.bar};
+    ImVec2 below{l.width, l.bar};
+    if (hasCueLine()) {
+        below.x = std::max(below.x, cueLineWidth(m_subtitleText, l.width));
+        below.y += text::textInSize({}, videoAltStyle, 0.0f).y;
+    }
+    if (m_alt.empty()) return below;
     const std::optional<ImVec2> alt = width > 0.0f ? text::textInSize(m_alt, videoAltStyle, width)
                                                    : text::textSize(m_alt, videoAltStyle);
     if (!alt) return std::nullopt;
-    return ImVec2{std::max(l.width, alt->x), alt->y + l.bar};
+    return ImVec2{std::max(below.x, alt->x), alt->y + below.y};
 }
 
 void Video::render(imlui::Frame& frame) {
@@ -638,7 +749,12 @@ void Video::render(imlui::Frame& frame) {
     ImGui::BeginGroup();
     if (frame.characters()) {
         renderAlt(frame);
-        const float barTop = pos.y + ImGui::GetItemRectSize().y;
+        float barTop = pos.y + ImGui::GetItemRectSize().y;
+        if (hasCueLine()) {
+            ImGui::SetCursorScreenPos({pos.x, barTop});
+            renderCueLine(frame, l.width);
+            barTop += ImGui::GetItemRectSize().y;
+        }
         // Seen by its controls alone, which its position moves; without them nothing asks for a frame.
         if (m_playback && m_controls) (void)m_playback->present(0);
         if (m_controls) {
@@ -658,6 +774,7 @@ void Video::render(imlui::Frame& frame) {
         m_screen.giveFocusBack();
         ImGui::Dummy(l.picture);
         drawPicture(frame, pos, l.picture, m_fillMode, frame.dp(m_rounding), picture);
+        drawSubtitles(frame, pos, {pos.x + l.picture.x, pos.y + l.picture.y});
         if (m_controls) {
             ImGui::SetCursorScreenPos({pos.x, pos.y + l.picture.y});
             renderControls(frame, l.width);
@@ -670,10 +787,12 @@ void Video::renderFullscreen(imlui::Frame& frame, const Playback::Picture& pictu
     const FullScreen::Cover c = m_screen.begin(m_controls && (!wantsToPlay() || m_barHovered));
     drawPicture(frame, c.min, {c.max.x - c.min.x, c.max.y - c.min.y}, FillMode::Fit, 0.0f, picture);
     m_barHovered = false;
+    float textBottom = c.workMax.y;
     if (m_controls && c.controls) {
         const float pad = frame.dp(barPadding);
         const float width = std::max(c.workMax.x - c.workMin.x - 2.0f * pad, 1.0f);
         const float top = c.workMax.y - audio::transportSize(width).y - 2.0f * pad;
+        textBottom = top;
         const Color surface = frame.scheme().surfaceContainer;
         // Down to the edge, under a phone's bar.
         ImGui::GetWindowDrawList()->AddRectFilled({c.min.x, top}, c.max, surface.u32());
@@ -685,6 +804,7 @@ void Video::renderFullscreen(imlui::Frame& frame, const Playback::Picture& pictu
         renderControls(frame, width);
         widgets::popSurface();
     }
+    drawSubtitles(frame, c.workMin, {c.workMax.x, textBottom});
     m_screen.end();
     if (c.dismissed) setFullscreenFromHere(false);
 }
@@ -698,6 +818,15 @@ void Video::renderAlt(const imlui::Frame& frame) {
         text::textIn(m_alt, videoAltStyle, color, width, 0.0f);
     else
         text::text(m_alt, videoAltStyle, color);
+}
+
+void Video::renderCueLine(const imlui::Frame&, float width) {
+    text::textIn(oneLine(m_subtitleText), videoAltStyle, std::nullopt, cueLineWidth(m_subtitleText, width));
+}
+
+void Video::drawSubtitles(const imlui::Frame& frame, ImVec2 min, ImVec2 max) {
+    if (!m_showSubtitles || (posterShows() && !m_started)) return;
+    m_cues.draw(frame, min, max);
 }
 
 void Video::drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, FillMode fillMode, float rounding,

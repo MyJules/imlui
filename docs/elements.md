@@ -3369,6 +3369,18 @@ as it is there. A file of sound alone keeps it, as its cover. It is filled and r
 size until the video's own is known: with a poster of the video's proportions, or a set size, nothing moves. One that
 can't be loaded is a script error, told once.
 
+**`subtitles`** names an `.srt` (SubRip) or `.vtt` (WebVTT) file, whose text is drawn at the bottom of the picture at its
+times: white on a dark box, in the theme's font, as large as the picture allows (5.5% of its height, 12 to 48 dp), above
+the controls in full screen. It follows `position` at every `playbackRate`, through seeks, loops and pauses, the same
+everywhere, a browser included. Bold and underlined text is shown so; italics, colors and a cue's own place aren't.
+`showSubtitles = false` hides it, `subtitles = ""` lets it go, and for another language set another file (or bind it).
+`subtitleText` is the text of the moment, to show it your own way (with `showSubtitles = false`). While the poster stands
+in for the picture nothing is drawn on it. A file that is missing or no subtitles is a script error, told once; the video
+plays on without.
+
+**`capture()`** takes the picture on screen, upright, `videoWidth` x `videoHeight` pixels, without the subtitles, the
+controls or the poster: a future of a [`Picture`](#a-picture-taken).
+
 **`fullscreen = true`** shows the picture over the whole window, on black, and the window over the whole screen; `false`
 puts both back (a window that was full screen before stays so). The transport's button sets it, Escape and Android's Back
 leave. With `controls` the transport lies over the picture at the bottom while the pointer or a key moves and for 3
@@ -3403,6 +3415,8 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
 | `poster` | string | `""` | An image shown until the video first plays (above): a resource, as [`Image`](#image)'s `source`. |
+| `subtitles` | string | `""` | An `.srt` or `.vtt` file (above), in UTF-8, or UTF-16 with its byte order mark, 8 MB at most: a resource, the full path of a file, or on Android a `content://` address, as `source`; not a URL. |
+| `showSubtitles` | bool | `true` | Draws them. |
 | `fullscreen` | bool | `false` | **two-way.** Over the whole window, and the window over the whole screen (above). Under a function binding it stays left until the function has returned `false` and then `true` again. Nothing in a terminal. |
 | `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
 | `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
@@ -3415,16 +3429,17 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
 | `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
 | `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The size to show the video at, in pixels, upright: the stored picture's, with one side stretched where its pixels aren't square, as in a browser. `0` until known, and for sound alone. |
+| `subtitleText` | string | `""` | *Read-only.* The text of `subtitles` at `position`, its lines parted by `"\n"`, without markup; also while they aren't shown. |
 | `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
 
-**Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`). At its end a video keeps its last
+**Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`), `capture()` (above). At its end a video keeps its last
 picture and `position` is the `duration` (an `AudioPlayer` goes back to `0`); `play()` then starts it over. After an
 error `play()` (or `playing = true`) opens the same `source` again, at the `position` where it stopped: a connection may
 be back, a file there by now. Setting `source` to what it is already does nothing.
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
-`videoWidth`, `videoHeight`, `status`, `volume`, `muted` and `fullscreen`.
+`videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `fullscreen` and `subtitleText`.
 **Two-way:** `playing`, `position`, `volume`, `muted`, `fullscreen`.
 
 ```lua
@@ -3437,7 +3452,38 @@ Column {
     CircularProgress { visible = function() return clip.status == "loading" or clip.status == "buffering" end },
     Slider { value = bind(clip, "position"), max = bind(clip, "duration"), width = "fill" },
 }
+
+local film = Video { "film.mp4", subtitles = function() return "film." .. settings.language .. ".srt" end }
 ```
+
+#### A picture taken
+
+What `Video`'s `capture()` gives: a `Picture`, which stays as it is while the video goes on.
+
+```lua
+local still = state { picture = nil }
+Column {
+    clip,
+    Button { text = "Keep this picture", onClicked = async(function()
+        still.picture = await(clip:capture())
+        await(still.picture:save(folder .. "/still.png"))
+    end) },
+    Image { source = function() return still.picture and still.picture.source or "" end, width = 160 },
+}
+```
+
+| Member | Notes |
+|---|---|
+| `source` | Its name for an [`Image`](#image)'s `source`. Good while the `Picture` is kept: hold it as long as the image shows. |
+| `width`, `height` | Pixels. |
+| `save(path) -> future` | Writes a PNG or a JPEG, by the name's end (`.png`, `.jpg`, `.jpeg`), to a full path, in place of what was there. The value is the path. In a browser it is a download under the path's last part. |
+| `encode(format) -> future` | The bytes of a `"png"` or `"jpeg"` file, as a string: for a server, a database, or `writeFile` with a path of Android's `pickSaveFile` (a `content://` address, which `save` doesn't take). |
+
+- `capture()` fails while there is no picture (still loading, sound alone, after an error before the first one, in a
+  terminal), `save` when the file can't be written. The message says which.
+- It is as the video is shown: an HDR one in the screen's range, one whose pixels aren't square as wide as it should be, a
+  turned one upright.
+- Turning, stretching and encoding happen on another thread; a 1920 x 1080 picture takes 8 MB of memory while it is kept.
 
 ## Non-visual
 

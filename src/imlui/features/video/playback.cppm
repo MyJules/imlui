@@ -9,6 +9,7 @@ import std;
 import imgui;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.picture;
 
 export namespace imlui::video {
 
@@ -55,6 +56,8 @@ public:
     /// In each frame that shows the video, before it is drawn: the picture of this moment. `maxTextureSize`: the
     /// renderer's longest side in pixels, 0 when it isn't known.
     virtual Picture present(int maxTextureSize) = 0;
+    /// A copy of the picture the last present() gave. The message when there is none.
+    [[nodiscard]] virtual std::expected<ShownPicture, std::string> capture() const = 0;
 
     [[nodiscard]] virtual Status status() const = 0;
     [[nodiscard]] virtual const std::string& error() const = 0;
