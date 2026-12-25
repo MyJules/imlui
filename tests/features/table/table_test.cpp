@@ -267,6 +267,84 @@ TEST_F(TableTest, MultipleSelectionTakesCtrlShiftAndCtrlA) {
     EXPECT_EQ(m_h.instance<Table>("t")->selectedRows(), (std::vector<int>{1, 4}));
 }
 
+// Ctrl+A is the table's while a row's focus ring shows, a Shortcut's after a click: never both. So are Space and Enter
+// with Ctrl and Shift, which select as a click with them does.
+TEST_F(TableTest, KeepsItsKeysWhileARowsRingShows) {
+    run(R"(
+        s = state { picked = {} }
+        fired = {}
+        local function on(name) return function() fired[#fired + 1] = name end end
+        function picked() return table.concat(s.picked, " ") .. "|" .. table.concat(fired, " ") end
+        root = Column { spacing = 0,
+            Probe { id = "p", Table { columns = { "N" }, rows = { { 1 }, { 2 }, { 3 } }, selection = "multiple",
+                                      selectedRows = bind(s, "picked"), border = false, width = 400 } },
+            Shortcut { "Ctrl+A", onActivated = on("all") },
+            Shortcut { "A", onActivated = on("a") },
+            Shortcut { "Shift+Space", onActivated = on("range") },
+            Shortcut { "Ctrl+Space", onActivated = on("toggle") },
+        })");
+    frames(2);
+    const auto press = [&](ImGuiKeyChord mods, ImGuiKey key) {
+        ImGuiIO& io = ImGui::GetIO();
+        for (const bool down : {true, false}) {
+            if (mods != 0) io.AddKeyEvent(static_cast<ImGuiKey>(mods), down);
+            io.AddKeyEvent(key, down);
+            frames(2);
+        }
+    };
+    const ImVec2 a = m_h.instance<Probe>("p")->min();
+    const auto clickRow = [&](int row) {
+        m_h.click("root", a.x + 40.0f, a.y + headerHeight + rowHeight * (static_cast<float>(row) - 0.5f));
+        frames();
+    };
+    clickRow(1);
+    press(ImGuiMod_Ctrl, ImGuiKey_A);
+    EXPECT_LUA("picked() == '1|all', picked()");
+    press(ImGuiMod_Shift, ImGuiKey_Space);
+    EXPECT_LUA("picked() == '1|all range', picked()");
+    ImGui::SetNavCursorVisible(true); // as after Tab or an arrow key
+    frames(2);
+    run("fired = {}");
+    press(ImGuiMod_Ctrl, ImGuiKey_A);
+    EXPECT_LUA("picked() == '1 2 3|', picked()");
+    press(0, ImGuiKey_A); // no key of the table's
+    EXPECT_LUA("picked() == '1 2 3|a', picked()");
+    press(ImGuiMod_Ctrl, ImGuiKey_Space);
+    EXPECT_LUA("picked() == '2 3|a', picked()");
+    press(0, ImGuiKey_DownArrow);
+    press(ImGuiMod_Shift, ImGuiKey_Space);
+    EXPECT_LUA("picked() == '1 2|a', picked()");
+}
+
+// On the very frames the ring comes, Ctrl+A goes to one of the two, never to both or to none.
+TEST_F(TableTest, CtrlAAsTheRingComesGoesToOne) {
+    for (int wait = 0; wait < 4; ++wait) {
+        run(R"(
+            root = nil; collectgarbage()
+            s = state { picked = {} }
+            fired = 0
+            root = Column { spacing = 0,
+                Probe { id = "p", Table { columns = { "N" }, rows = { { 1 }, { 2 } }, selection = "multiple",
+                                          selectedRows = bind(s, "picked"), border = false, width = 400 } },
+                Shortcut { "Ctrl+A", onActivated = function() fired = fired + 1 end },
+            })");
+        frames(2);
+        const ImVec2 a = m_h.instance<Probe>("p")->min();
+        m_h.click("root", a.x + 40.0f, a.y + headerHeight + rowHeight * 0.5f);
+        frames(2);
+        ImGui::SetNavCursorVisible(true);
+        if (wait > 0) frames(wait);
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(ImGuiKey_A, true);
+        frames();
+        io.AddKeyEvent(ImGuiKey_A, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        frames(2);
+        EXPECT_LUA("fired + #s.picked - 1 == 1, fired .. ' ' .. #s.picked");
+    }
+}
+
 // A Shift range is the rows between as they are shown; the selection holds their indices in `rows`.
 TEST_F(TableTest, ARangeFollowsTheSortedOrder) {
     run(R"(

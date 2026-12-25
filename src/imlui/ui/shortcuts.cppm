@@ -81,7 +81,11 @@ struct Entry {
     Scope scope = Scope::Layer;
     bool hintOnly = false;           ///< without onActivated: it takes no key
     key_layers::Layer layer = 0;     ///< the layer of keys it rendered in
+    std::uint32_t taken = 0;         ///< a bit per chord (the first 32): it goes to something else now (fires())
     std::vector<std::uint64_t> path; ///< the elements it renders inside, outermost first
+
+    /// Whether its chord `i` would get to it: not one a focused control or an open menu keeps for itself.
+    [[nodiscard]] bool fires(std::size_t i) const { return i >= 32 || (taken >> i & 1u) == 0; }
 };
 
 /// A Shortcut element was made: activate() can run it until died().
@@ -103,11 +107,12 @@ void beginFrame(std::span<const std::uint64_t> focusPath);
 void finishFrame();
 
 /// The Shortcuts that would fire now, from the last frame rendered: enabled, in its top layer or with `scope = "app"`,
-/// hint-only ones too, in tree order.
+/// with a chord nothing else keeps (Entry::fires()), hint-only ones too, in tree order.
 [[nodiscard]] std::vector<const Entry*> active();
 /// The enabled Shortcuts of the layer `element` (its objectId()) rendered in, from the last frame rendered, in tree
-/// order. nullopt while that layer isn't known: the element hasn't rendered since it was first asked about (it is
-/// watched from now on, and a frame is asked for).
+/// order; while it is the top layer, less those whose chords something else keeps, as active(). nullopt while that
+/// layer isn't known: the element hasn't rendered since it was first asked about (it is watched from now on, and a
+/// frame is asked for).
 [[nodiscard]] std::optional<std::vector<const Entry*>> ofLayerOf(std::uint64_t element);
 /// Runs the onActivated of the Shortcut element `element`, rendered or not. False when it is gone.
 bool activate(std::uint64_t element);
@@ -246,6 +251,28 @@ bool leftToNav(const Entry& e, const ShortcutInput& input, const ShortcutFrame& 
            (input.wheel == 0 && focus_keys::activates(input.chord));
 }
 
+/// Whether every chord of `e` goes to something else now.
+bool allTaken(const Entry& e) {
+    if (e.taken == 0) return false;
+    for (std::size_t i = 0; i < e.chords.size(); ++i)
+        if (e.fires(i)) return false;
+    return true;
+}
+
+/// The chords of `e` that something else gets on the next frame (Entry::taken), once the routes of `f` are asked for.
+std::uint32_t takenChords(const Entry& e, const ShortcutFrame& f) {
+    if (!mayFire(e, f.top)) return 0;
+    std::uint32_t taken = 0;
+    for (std::size_t i = 0; i < std::min<std::size_t>(e.chords.size(), 32); ++i) {
+        const ShortcutInput& input = e.chords[i];
+        if (input.wheel == 0 &&
+            (leftToNav(e, input, f) || (ImGui::GetIO().WantTextInput && typesCharacter(input.chord)) ||
+             focus_keys::takenFromShortcuts(input.chord)))
+            taken |= 1u << i;
+    }
+    return taken;
+}
+
 /// Whether the top-most popup is open, begun on this frame and not modal (a menu, a list, a flyout): the top layer
 /// key_layers::top() gives then is that popup's.
 bool topPopupCloses() {
@@ -287,6 +314,7 @@ std::uint64_t signatureOf(const ShortcutFrame& f) {
         h = mix(h, e.element);
         h = mix(h, e.layer);
         h = mix(h, e.hintOnly ? 1u : 0u);
+        h = mix(h, e.taken);
         h = mix(h, e.data->revision);
     }
     return h;
@@ -329,6 +357,7 @@ void add(std::uint64_t element, const std::shared_ptr<const Data>& data, bool hi
     e.scope = data->scope;
     e.hintOnly = hintOnly;
     e.layer = key_layers::current();
+    e.taken = 0;
     if (!s.sparePaths.empty()) {
         e.path = std::move(s.sparePaths.back());
         s.sparePaths.pop_back();
@@ -411,6 +440,14 @@ void finishFrame() {
                 ImGui::SetShortcutRouting(input.chord, ImGuiInputFlags_RouteGlobal, focus_keys::shortcutOwner());
     }
 
+    // Which of them something else gets instead. While a mouse button is held, as before the press: it hides the focus
+    // ring, and what shows the list must not move the hint pressed away from under the mouse.
+    const bool held = ImGui::IsAnyMouseDown();
+    for (Entry& e : s.last.entries) {
+        const auto before = held ? std::ranges::find(now.entries, e.element, &Entry::element) : now.entries.end();
+        e.taken = before != now.entries.end() ? before->taken : takenChords(e, s.last);
+    }
+
     // The watches not asked about for a while.
     std::erase_if(s.watches, [&](const LayerWatch& w) {
         return w.context != s.last.context || w.asked < 0 || frame - w.asked > watchFrames || w.asked > frame;
@@ -434,7 +471,7 @@ std::vector<const Entry*> active() {
     std::vector<const Entry*> out;
     if (f.context != contextKey()) return out;
     for (const Entry& e : f.entries)
-        if (e.layer == f.top || e.scope == Scope::App) out.push_back(&e);
+        if ((e.layer == f.top || e.scope == Scope::App) && !allTaken(e)) out.push_back(&e);
     return out;
 }
 
@@ -457,7 +494,7 @@ std::optional<std::vector<const Entry*>> ofLayerOf(std::uint64_t element) {
     std::vector<const Entry*> out;
     if (s.last.context != contextKey()) return out;
     for (const Entry& e : s.last.entries)
-        if (e.layer == it->layer) out.push_back(&e);
+        if (e.layer == it->layer && !allTaken(e)) out.push_back(&e);
     return out;
 }
 

@@ -29,6 +29,7 @@ import imlui.ui.culling;
 import imlui.runtime.draw_transform;
 import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
+import imlui.runtime.focus_keys;
 import imlui.runtime.focus_request;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
@@ -861,16 +862,20 @@ void Renderer::contextMenu(const Node& node) {
             // A finger has no right button. What it pressed inside lets go: lifting it doesn't click too.
             openAt = io.MousePos;
             ImGui::ClearActiveID();
-        } else if (g.NavId != 0 && g.NavCursorVisible && g.NavWindow == ImGui::GetCurrentWindow() &&
-                   (ImGui::IsKeyPressed(ImGuiKey_Menu, false) ||
-                    (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F10, false)))) {
+        } else if (g.NavId != 0 && g.NavCursorVisible && g.NavWindow == ImGui::GetCurrentWindow()) {
             // The focused item, if it is inside: its rect, as the window's navigation keeps it.
             // (relative to the window's content start, as ImGui's WindowRectRelToAbs() reads it)
             const ImRect rel = g.NavWindow->NavRectRel[g.NavLayer];
             const ImVec2 off = g.NavWindow->DC.CursorStartPos;
             const ImVec2 min{rel.Min.x + off.x, rel.Min.y + off.y}, max{rel.Max.x + off.x, rel.Max.y + off.y};
             const ImVec2 c{(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f};
-            if (c.x >= a.x && c.x <= b.x && c.y >= a.y && c.y <= b.y) openAt = ImVec2{min.x, max.y};
+            if (c.x >= a.x && c.x <= b.x && c.y >= a.y && c.y <= b.y) {
+                // Its keys, a Shortcut's on them only without the focus ring (imlui.runtime.focus_keys).
+                for (const ImGuiKeyChord chord : {ImGuiKeyChord{ImGuiKey_Menu}, ImGuiMod_Shift | ImGuiKey_F10})
+                    if (focus_keys::takeChord(chord, g.NavId) &&
+                        ImGui::IsKeyChordPressed(chord, ImGuiInputFlags_None, g.NavId))
+                        openAt = ImVec2{min.x, max.y};
+            }
         }
     }
     if (openAt) {

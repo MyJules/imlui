@@ -881,7 +881,7 @@ function onFrame(fn) end
 
 ---A Shortcut element as `shortcuts()` lists it.
 ---@class ShortcutInfo
----@field keys string[] The chords as written; the first is the one to show.
+---@field keys string[] The chords as written, without those a focused control keeps now; the first is the one to show.
 ---@field hint string? The `hint` prop; nil when unset, "" or false.
 ---@field keyLabel string? The `keyLabel` prop; nil when "".
 ---@field description string? The `description` prop; nil when "".
@@ -892,7 +892,8 @@ function onFrame(fn) end
 ---@field run fun()? Calls its `onActivated`; nil for a hint-only one.
 
 ---The Shortcut elements of the last frame rendered, in tree order. Without `element`: those that would fire now
----(enabled, in the top layer of keys or with scope = "app"), hint-only ones too. With an element: the enabled ones of
+---(enabled, in the top layer of keys or with scope = "app", on a key no focused control keeps), hint-only ones too.
+---With an element: the enabled ones of
 ---the layer it renders in (empty until it rendered once after the first call).
 ---@param element? table
 ---@return ShortcutInfo[]

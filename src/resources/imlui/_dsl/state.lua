@@ -662,7 +662,8 @@ end
 local callbackLists = {}
 
 --- The Shortcut elements, as the last frame rendered had them, in tree order. Without `element`: those that would
---- fire now (enabled, in the top layer of keys or with scope = "app"), hint-only ones too. With an element: the enabled
+--- fire now (enabled, in the top layer of keys or with scope = "app", on a key that no focused control keeps for
+--- itself), hint-only ones too. With an element: the enabled
 --- ones of the layer it renders in (empty until it rendered once after the first call). Each is a table { keys = {
 --- the chords as written }, hint, keyLabel, description (nil when unset), priority, scope = "layer" | "app",
 --- hintOnly, element, run } where run() calls its onActivated (nil for a hint-only one).

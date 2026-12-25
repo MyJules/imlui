@@ -474,6 +474,78 @@ TEST_F(ShortcutElementTest, ShortcutsListsTheActiveOnes) {
     check("#shortcuts(inside) == 1 and shortcuts(inside)[1].keys[1] == 'Escape'");
 }
 
+// A Shortcut whose key the focused control keeps isn't listed, as a disabled one isn't: it wouldn't fire. One with
+// other keys is listed with those. Hint-only ones stay (they say what the control does with the key).
+TEST_F(ShortcutElementTest, ShortcutsLeavesOutTheKeysAControlKeeps) {
+    run(R"(
+        s = state { text = "", open = false }
+        local function f() end
+        root = Column {
+            Shortcut { "Space", onActivated = f },
+            Shortcut { keys = { "Enter", "K" }, onActivated = f },
+            Shortcut { "RightArrow", onActivated = f },
+            Shortcut { "Escape", scope = "app", onActivated = f },
+            Shortcut { "Space", hint = "press" },
+            Last { id = "button", Button { "Go", id = "go" } },
+            Slider { id = "slider", width = 200 },
+            Last { id = "input", TextField { id = "field", text = bind(s, "text"), width = 200 } },
+            Menu { "More", id = "more", MenuItem { "One" } },
+        }
+        function listed(element)
+            local out = {}
+            for _, e in ipairs(shortcuts(element)) do
+                out[#out + 1] = table.concat(e.keys, "/") .. (e.hintOnly and "?" or "")
+            end
+            return table.concat(out, " ")
+        end
+        listed(go))");
+    frames(3);
+    const auto expect = [&](std::string_view list) {
+        EXPECT_EQ(m_h.run(std::format("assert(listed() == '{0}', listed()); assert(listed(go) == '{0}', listed(go))",
+                                      list)),
+                  "");
+    };
+    expect("Space Enter/K RightArrow Escape Space?");
+    run("go:focus()");
+    frames(4);
+    expect("K RightArrow Escape Space?");
+    clickLast("button"); // no ring: they come first
+    frames(2);
+    expect("Space Enter/K RightArrow Escape Space?");
+    run("slider:focus()");
+    frames(4);
+    expect("Space Enter/K Escape Space?");
+    clickLast("input"); // typed in: Enter and Escape are the field's too, and the caret's arrows
+    frames(4);
+    expect("Space?");
+}
+
+// While a mouse button is held the list stays: a click on what shows it (a KeyHints) hides the focus ring, and the hint
+// pressed must not move away from under the mouse.
+TEST_F(ShortcutElementTest, ShortcutsStayTheSameWhileTheMouseIsDown) {
+    run(R"(
+        root = Column {
+            Shortcut { "Space", onActivated = function() end },
+            Shortcut { "F1", onActivated = function() end },
+            Button { "Go", id = "go" },
+            Last { id = "last", Text { "elsewhere" } },
+        }
+        go:focus())");
+    frames(4);
+    check("#shortcuts() == 1");
+    const ImVec2 at = m_h.instance<test::LastItemProbe>("last")->center();
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(at.x, at.y);
+    frames(1);
+    io.AddMouseButtonEvent(0, true);
+    frames(3);
+    EXPECT_FALSE(ImGui::GetCurrentContext()->NavCursorVisible);
+    check("#shortcuts() == 1");
+    io.AddMouseButtonEvent(0, false);
+    frames(2);
+    check("#shortcuts() == 2");
+}
+
 // The list changing (a dialog opened, a hint changed) asks for one more frame, so what shows it is current.
 TEST_F(ShortcutElementTest, AChangedListAsksForAFrame) {
     run(R"(

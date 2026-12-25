@@ -146,6 +146,24 @@ TEST_P(ContextMenuTest, TheMenuKeyAndShiftF10OpenTheFocusedElementsMenu) {
     EXPECT_EQ(open(), 0);
 }
 
+// The one rule of a key that both a focused element and a Shortcut use: the element's while its focus ring shows.
+TEST_P(ContextMenuTest, ItsKeysAreAShortcutsWithoutTheRing) {
+    show(R"(
+        fired = 0
+        root = Column { Shortcut { "Shift+F10", onActivated = function() fired = fired + 1 end },
+            Button { id = "b", "Button", contextMenu = Menu { MenuItem { "Open" } } } })");
+    key("Tab"); // the Button, with the ring
+    key("F10", true);
+    EXPECT_EQ(open(), 1);
+    check("fired == 0");
+    key("Escape");
+    ASSERT_EQ(open(), 0);
+    click(in("b")); // still the focused one, no ring
+    key("F10", true);
+    EXPECT_EQ(open(), 0);
+    check("fired == 1");
+}
+
 TEST_P(ContextMenuTest, TheInnermostElementWithOneWins) {
     show(R"(
         hits = ""
