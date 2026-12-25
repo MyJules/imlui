@@ -5,12 +5,13 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.lua.errors;
-import imlui.runtime.touch_scroll;
 import imlui.runtime.focus_keys;
+import imlui.runtime.touch_scroll;
 import imlui.widgets.common;
 import imlui.widgets.value_format;
 import imlui.diag.cache_registry;
@@ -23,6 +24,8 @@ export namespace imlui::widgets {
 /// A slider's value as its value label shows it: `v` printed with checkedSliderFormat(`valueFormat`) into `buf`
 /// (truncated to fit, empty when printing fails). Returns `buf`.
 const char* formatSliderValue(std::span<char> buf, const char* valueFormat, double v);
+/// The text of a slider's value label: `v` as `format` says.
+[[nodiscard]] std::string sliderLabel(const ValueFormat& format, double v);
 /// slider()'s snapping: `vmin + k * step` for the step nearest to `v` and at most `vmax`, withoutBinaryNoise().
 /// `step` > 0, the range finite and not empty.
 [[nodiscard]] double snapToStep(double v, double vmin, double vmax, double step);
@@ -98,6 +101,14 @@ const char* formatSliderValue(std::span<char> buf, const char* valueFormat, doub
     return buf.data();
 }
 
+std::string sliderLabel(const ValueFormat& format, double v) {
+    if (format.text)
+        if (std::optional<std::string> text = format.text(v)) return std::move(*text);
+    if (*format.printf == '\0') return {};
+    std::array<char, 64> buf{};
+    return formatSliderValue(buf, format.printf, v);
+}
+
 double withoutBinaryNoise(double v, double magnitude) {
     // Counted from the largest number: where the sum is small, its noise is still that one's.
     constexpr int digits = std::numeric_limits<double>::digits10;
@@ -161,6 +172,7 @@ float sliderStopAt(const SliderRange& r, int i) {
 }
 
 bool sliderKeys(double* v, const SliderRange& r) {
+    focus_keys::leaveActivation();
     // The item flag itself, not itemDisabled(): an inert scope (an exiting element) takes no input either. ImGui keeps
     // a disabled item's nav focus, and IsItemFocused() / IsKeyPressed() don't read the flag.
     if (!r.ranged || (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0 || !ImGui::IsItemFocused()) return false;
@@ -172,7 +184,6 @@ bool sliderKeys(double* v, const SliderRange& r) {
         if (focus_keys::take(key) && ImGui::IsKeyPressed(key) && hit == ImGuiKey_None) hit = key;
     if (hit == ImGuiKey_None) return false;
     const double small = r.step > 0 ? r.step : r.range / 100.0;
-    focus_keys::leaveActivation();
     const double large = r.step > 0 ? r.step * std::max(1.0, std::round(r.range / r.step / 10.0)) : r.range / 10.0;
     const double from = std::clamp(*v, r.vmin, r.vmax);
     double nv = from;

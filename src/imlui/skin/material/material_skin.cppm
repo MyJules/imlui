@@ -73,7 +73,7 @@ public:
                    const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
     bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                const char* valueFormat) const override;
+                const ValueFormat& valueFormat) const override;
     [[nodiscard]] ImVec2 sliderSize(float width) const override;
     void progress(float fraction, float width) const override;
     [[nodiscard]] ImVec2 progressSize(float width) const override;
@@ -340,7 +340,7 @@ ImVec2 MaterialSkin::segmentedSize(const std::vector<std::string>& items, float 
 }
 
 bool MaterialSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                          const char* valueFormat) const {
+                          const ValueFormat& valueFormat) const {
     const TokenScope scope{tokens(), look()};
     return md::slider(id, v, vmin, vmax, step, width, valueFormat);
 }

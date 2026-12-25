@@ -117,7 +117,7 @@ public:
 
     // Ranges
     virtual bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                        const char* valueFormat) const = 0;
+                        const ValueFormat& valueFormat) const = 0;
     [[nodiscard]] virtual ImVec2 sliderSize(float width) const = 0;
     virtual void progress(float fraction, float width) const = 0;
     [[nodiscard]] virtual ImVec2 progressSize(float width) const = 0;

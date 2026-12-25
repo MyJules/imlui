@@ -134,7 +134,9 @@ public:
         return false;
     }
     ImVec2 segmentedSize(const std::vector<std::string>&, float) const override { return {}; }
-    bool slider(const char*, double*, double, double, double, float, const char*) const override { return false; }
+    bool slider(const char*, double*, double, double, double, float, const ValueFormat&) const override {
+        return false;
+    }
     ImVec2 sliderSize(float) const override { return {}; }
     void progress(float, float) const override {}
     ImVec2 progressSize(float) const override { return {}; }

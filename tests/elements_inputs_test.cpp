@@ -102,7 +102,8 @@ TEST_F(InputsTest, SliderDefaultsAndNilReset) {
     EXPECT_DOUBLE_EQ(slider->min(), 0.0);
     EXPECT_DOUBLE_EQ(slider->max(), 4.0);
     EXPECT_DOUBLE_EQ(slider->stepSize(), 0.5);
-    EXPECT_EQ(slider->format(), std::optional<std::string>{"%.1f"});
+    ASSERT_TRUE(slider->format().has_value());
+    EXPECT_EQ(std::get<std::string>(*slider->format()), "%.1f");
 
     run("s.v = nil; s.to = nil; slider.stepSize = nil; slider.format = nil");
     frames();
@@ -129,6 +130,44 @@ TEST_F(InputsTest, SliderClickWritesBackAndEmitsValueChangedThenReleased) {
     run(R"(assert(log[1] == "changed 10", tostring(log[1])))");
     run(R"(assert(log[#log] == "released 10", tostring(log[#log])))");
     EXPECT_DOUBLE_EQ(m_h.instance<Slider>("slider")->value(), 10.0);
+}
+
+// `format` as a function: the label's text, asked for while the label shows only; an error is reported and the unset
+// format shows.
+TEST_F(InputsTest, SliderFormatTakesAFunction) {
+    for (const char* design : {"material", "fluent"}) {
+        run(std::format(R"(
+            theme {{ design = "{}" }}
+            root = nil; collectgarbage()
+            s = state {{ v = 65 }}
+            asked = {{}}
+            root = Probe {{ Slider {{ id = "slider", value = bind(s, "v"), max = 100, stepSize = 1, width = 300,
+                                   format = function(v)
+                                       asked[#asked + 1] = ("%d:%02d"):format(v // 60, v % 60)
+                                       return asked[#asked]
+                                   end }} }})",
+                        design));
+        frames(2);
+        run("assert(#asked == 0)"); // no label shows
+        const ImVec2 at{(probe().min().x + probe().max().x) * 0.5f, (probe().min().y + probe().max().y) * 0.5f};
+        const auto labelVertices = [] {
+            return ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size;
+        };
+        pointer("mouse", at.x, at.y, false);
+        EXPECT_EQ(labelVertices(), 0) << design;
+        pointer("mouse", at.x, at.y, true);
+        run("assert(s.v == 50 and #asked > 0 and asked[#asked] == '0:50', asked[#asked])");
+        EXPECT_GT(labelVertices(), 0) << design;
+        run("slider.format = function() error('boom') end"); // reported; the label is still there
+        frames(2);
+        EXPECT_GT(labelVertices(), 0) << design;
+        ASSERT_FALSE(luaui::errors().empty());
+        EXPECT_NE(luaui::errors().front().find("boom"), std::string::npos);
+        luaui::clearErrors();
+        pointer("mouse", at.x, at.y, false);
+    }
+    run(R"(theme { design = "material" })");
+    frames();
 }
 
 // A drag ended by the app (the slider disabled or hidden under the finger) is released too; hidden, once it shows again.

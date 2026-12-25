@@ -148,6 +148,14 @@ TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
     EXPECT_TRUE(shownBy(app).starts_with("100 ━━━━━━━━━━━━━━━●")) << shownBy(app);
 }
 
+TEST(TerminalSlider, ShowsWhatItsFormatReturns) {
+    terminal::App app = appOf("slider_format", R"(Slider { width = 160, max = 100, stepSize = 5, value = 65,
+        format = function(v) return ("%d:%02d"):format(v // 60, v % 60) end })");
+    EXPECT_EQ(shownBy(app).find("1:05"), std::string::npos) << shownBy(app);
+    terminal::play(app, "Tab");
+    EXPECT_NE(shownBy(app).find("1:05"), std::string::npos) << shownBy(app);
+}
+
 // `__showEnd` (the file picker's path): the end of a text too long for the field, all of it while it is edited.
 TEST(TerminalTextField, ShowsTheEndOfALongText) {
     terminal::App app =

@@ -51,7 +51,7 @@ public:
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
 
     bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                const char* valueFormat) const override;
+                const ValueFormat& valueFormat) const override;
     [[nodiscard]] ImVec2 sliderSize(float width) const override;
     void progress(float fraction, float width) const override;
     [[nodiscard]] ImVec2 progressSize(float width) const override;
@@ -384,7 +384,7 @@ bool TerminalSkin::segmented(const char* id, const std::vector<std::string>& ite
 ImVec2 TerminalSkin::sliderSize(float width) const { return {tui::itemWidth(width, tui::cols(24)), tui::cellH}; }
 
 bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                          const char* format) const {
+                          const ValueFormat& format) const {
     const ImVec2 sz = sliderSize(width), a = tui::snap(ImGui::GetCursorScreenPos());
     widgets::navButton(id, sz);
     tui::State st = tui::itemState();
@@ -404,9 +404,8 @@ bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, d
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tui::fill(dl, a, {a.x + sz.x, a.y + sz.y}, ink.bg);
     // The value, while the keyboard or the pointer is on it, in the track's longer side: above, it would cover the label.
-    std::array<char, 64> buf{};
     std::string value;
-    if (showsValue) value = std::format(" {}", widgets::formatSliderValue(buf, format, *v));
+    if (showsValue) value = " " + widgets::sliderLabel(format, *v);
     int left = thumb, right = cols - thumb - 1;
     const int wide = tui::count(tui::textWidth(value));
     const bool atEnd = right >= left;
