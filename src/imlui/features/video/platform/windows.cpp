@@ -1,6 +1,11 @@
 // imlui.features.video.platform on Windows: Media Foundation's source reader, used synchronously on the player's decode
-// thread. It finds the file's parser and the system's decoders, gives pictures as NV12 and converts any sound to the
-// mixer's format.
+// thread. It finds the file's parser and the system's decoders, gives pictures as NV12, or P010 when they have 10 bits,
+// and converts any sound to the mixer's format.
+//
+// It leaves out an MP4's edit lists: both streams start at the times their samples are stored with, a video with
+// B-frames up to two pictures after its sound. imlui.features.video.mp4_edits reads when each is due, and where the
+// first sample comes out at another time, the whole stream is moved (correctTimes()). A URL's bytes are asked for apart
+// from its media source for that, as one connection.
 //
 // mfplat.dll and mfreadwrite.dll are loaded at the first video, not linked: Windows N has neither until its user
 // installs the Media Feature Pack, and an app with videos must start there.
@@ -34,6 +39,7 @@ import std;
 import imlui.features.audio.mixer;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.mp4_edits;
 import imlui.log;
 
 namespace imlui::video {
@@ -189,19 +195,17 @@ private:
     std::size_t m_at = 0;
 };
 
-/// The end of an asynchronous open. MF may call it after everyone stopped waiting: it then shuts the source down.
-class Opened final : public Counted<IMFAsyncCallback> {
+/// The end of something asynchronous. MF may call it after everyone stopped waiting.
+class Finished : public Counted<IMFAsyncCallback> {
 public:
-    Opened(ComPtr<IMFSourceResolver> resolver, bool fromBytes)
-        : m_resolver{std::move(resolver)}, m_fromBytes{fromBytes}, m_done{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
-    ~Opened() override {
-        if (m_source) m_source->Shutdown();
+    Finished() : m_done{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
+    ~Finished() override {
         if (m_done) CloseHandle(m_done);
     }
-    Opened(const Opened&) = delete;
-    Opened& operator=(const Opened&) = delete;
-    Opened(Opened&&) = delete;
-    Opened& operator=(Opened&&) = delete;
+    Finished(const Finished&) = delete;
+    Finished& operator=(const Finished&) = delete;
+    Finished(Finished&&) = delete;
+    Finished& operator=(Finished&&) = delete;
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
         if (iid != IID_IUnknown && iid != IID_IMFAsyncCallback) {
@@ -214,12 +218,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE GetParameters(DWORD*, DWORD*) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE Invoke(IMFAsyncResult* result) override {
-        MF_OBJECT_TYPE type = MF_OBJECT_INVALID;
-        ComPtr<IUnknown> object;
-        m_result = m_fromBytes ? m_resolver->EndCreateObjectFromByteStream(result, &type, &object)
-                               : m_resolver->EndCreateObjectFromURL(result, &type, &object);
-        if (SUCCEEDED(m_result))
-            m_result = object->QueryInterface(IID_IMFMediaSource, reinterpret_cast<void**>(m_source.GetAddressOf()));
+        m_result = finish(result);
         SetEvent(m_done);
         return S_OK;
     }
@@ -227,14 +226,73 @@ public:
     [[nodiscard]] HANDLE done() const { return m_done; }
     /// After done().
     [[nodiscard]] HRESULT result() const { return m_result; }
-    [[nodiscard]] ComPtr<IMFMediaSource> take() { return std::exchange(m_source, nullptr); }
+
+protected:
+    virtual HRESULT finish(IMFAsyncResult* result) = 0;
+
+private:
+    HANDLE m_done;
+    HRESULT m_result = E_PENDING;
+};
+
+/// The end of an open: of a media source, which is shut down when nobody takes it, or of a URL's bytes.
+class Opened final : public Finished {
+public:
+    Opened(ComPtr<IMFSourceResolver> resolver, bool fromBytes)
+        : m_resolver{std::move(resolver)}, m_fromBytes{fromBytes} {}
+    ~Opened() override {
+        if (const auto source = take<IMFMediaSource>(IID_IMFMediaSource)) source->Shutdown();
+    }
+    Opened(const Opened&) = delete;
+    Opened& operator=(const Opened&) = delete;
+    Opened(Opened&&) = delete;
+    Opened& operator=(Opened&&) = delete;
+
+    /// What was opened, as `Interface`: after done(), nullptr when it is something else, or taken.
+    template <class Interface>
+    [[nodiscard]] ComPtr<Interface> take(REFIID iid) {
+        ComPtr<Interface> taken;
+        if (m_object && SUCCEEDED(m_object->QueryInterface(iid, reinterpret_cast<void**>(taken.GetAddressOf()))))
+            m_object.Reset();
+        return taken;
+    }
+
+protected:
+    HRESULT finish(IMFAsyncResult* result) override {
+        MF_OBJECT_TYPE type = MF_OBJECT_INVALID;
+        return m_fromBytes ? m_resolver->EndCreateObjectFromByteStream(result, &type, &m_object)
+                           : m_resolver->EndCreateObjectFromURL(result, &type, &m_object);
+    }
 
 private:
     ComPtr<IMFSourceResolver> m_resolver;
     bool m_fromBytes;
-    HANDLE m_done;
-    HRESULT m_result = E_PENDING;
-    ComPtr<IMFMediaSource> m_source;
+    ComPtr<IUnknown> m_object;
+};
+
+/// The end of a read from a URL, with the bytes: nobody may be waiting for them any more.
+class ReadBytes final : public Finished {
+public:
+    ReadBytes(ComPtr<IMFByteStream> stream, std::size_t size) : m_stream{std::move(stream)}, m_bytes(size) {}
+
+    [[nodiscard]] HRESULT begin() {
+        return m_stream->BeginRead(m_bytes.data(), static_cast<ULONG>(m_bytes.size()), this, nullptr);
+    }
+    /// After done().
+    [[nodiscard]] std::span<const std::uint8_t> bytes() const { return std::span{m_bytes}.first(m_count); }
+
+protected:
+    HRESULT finish(IMFAsyncResult* result) override {
+        ULONG count = 0;
+        const HRESULT hr = m_stream->EndRead(result, &count);
+        m_count = std::min<std::size_t>(count, m_bytes.size());
+        return hr;
+    }
+
+private:
+    ComPtr<IMFByteStream> m_stream;
+    std::vector<std::uint8_t> m_bytes;
+    std::size_t m_count = 0;
 };
 
 /// A decoded picture, its memory locked for as long as a Frame uses it.
@@ -296,7 +354,7 @@ public:
     bool seek(double seconds) override;
     void dropPictures() override {
         m_reader->SetStreamSelection(videoStream, FALSE);
-        m_video = {.over = true, .dropped = true};
+        m_video = {.over = true, .dropped = true, .moved = m_video.moved};
     }
     void cancel() override;
 
@@ -309,12 +367,14 @@ private:
     struct Sample {
         double time = 0;
         ComPtr<IMFSample> data;
+        double before = 0; ///< seconds of it that are before 0: a sound's, left out
     };
     /// One of the two streams: its next sample is read ahead, so the earlier of both can be given first.
     struct Stream {
         std::optional<Sample> waiting{};
         bool over = false;
         bool dropped = false; ///< for good: not there, or not wanted
+        double moved = 0;     ///< seconds from Media Foundation's times to the video's
     };
     /// The pictures' layout, which may change as they go.
     struct PictureType {
@@ -325,15 +385,24 @@ private:
         int top = 0;
         LONG stride = 0;
         ColorSpec color{};
+        bool deep = false; ///< P010
         double interval = MediaInfo{}.frameInterval;
     };
 
     [[nodiscard]] bool cancelled() const { return WaitForSingleObject(m_cancelEvent, 0) == WAIT_OBJECT_0; }
     [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
-    [[nodiscard]] HRESULT chooseVideo();
+    /// Waits for `task`, which was begun with `hr`; nullopt when cancel() ended that.
+    [[nodiscard]] std::optional<HRESULT> wait(HRESULT hr, const Finished& task) const;
+    /// `out` from `offset` of a URL's bytes; false also after cancel().
+    [[nodiscard]] bool readUrl(IMFByteStream& stream, std::uint64_t offset, std::span<std::uint8_t> out) const;
+    [[nodiscard]] HRESULT chooseVideo(IMFMediaType& native);
     [[nodiscard]] HRESULT chooseAudio();
     [[nodiscard]] HRESULT readPictureType();
     [[nodiscard]] HRESULT readAhead(Stream& stream, DWORD index);
+    /// Puts a sample at its place in the video; false for one that is before its start.
+    [[nodiscard]] bool place(const Stream& stream, Sample& sample) const;
+    /// Has each stream start when the file's edit lists say, from its first sample on. Before the first next().
+    void correctTimes(double duration);
     [[nodiscard]] std::expected<MediaItem, std::string> picture(const Sample& sample);
     [[nodiscard]] std::expected<MediaItem, std::string> sound(const Sample& sample);
 
@@ -347,6 +416,7 @@ private:
     Stream m_video;
     Stream m_audio;
     PictureType m_pictures;
+    Mp4Starts m_starts;
     Rotation m_rotation = Rotation::None;
 };
 
@@ -366,45 +436,119 @@ void WindowsDecoder::cancel() {
         queueError(nullptr, m_source.Get(), nullptr);
 }
 
+std::optional<HRESULT> WindowsDecoder::wait(HRESULT hr, const Finished& task) const {
+    if (FAILED(hr)) return hr;
+    const std::array<HANDLE, 2> events{task.done(), m_cancelEvent};
+    if (WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE) != WAIT_OBJECT_0)
+        return std::nullopt;
+    return task.result();
+}
+
+bool WindowsDecoder::readUrl(IMFByteStream& stream, std::uint64_t offset, std::span<std::uint8_t> out) const {
+    if (FAILED(stream.SetCurrentPosition(offset))) return false;
+    while (!out.empty()) {
+        ComPtr<ReadBytes> read;
+        read.Attach(new ReadBytes{&stream, out.size()});
+        const auto done = wait(read->begin(), *read.Get());
+        if (!done || FAILED(*done) || read->bytes().empty()) return false;
+        std::ranges::copy(read->bytes(), out.begin());
+        out = out.subspan(read->bytes().size());
+    }
+    return true;
+}
+
+/// When a file's or a resource's streams are due.
+Mp4Starts startsOf(const MediaSource& source) {
+    if (source.kind == MediaSource::Kind::Memory)
+        return mp4Starts(source.bytes.size(), [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+            if (offset > source.bytes.size() || out.size() > source.bytes.size() - offset) return false;
+            std::memcpy(out.data(), source.bytes.data() + offset, out.size());
+            return true;
+        });
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(source.path, ec);
+    std::ifstream file{source.path, std::ios::binary};
+    if (ec || !file) return {}; // the open says why
+    return mp4Starts(size, [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+        file.seekg(static_cast<std::streamoff>(offset));
+        file.read(reinterpret_cast<char*>(out.data()), std::ssize(out));
+        return file.good();
+    });
+}
+
 std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& source) {
     const std::string what = "can't open '" + source.name + "'";
+    const auto cancelled = [] { return std::unexpected{std::string{"cancelled"}}; };
     ComPtr<IMFSourceResolver> resolver;
     HRESULT hr = mediaFoundation().createSourceResolver(&resolver);
     if (FAILED(hr)) return std::unexpected{because(what, hr)};
 
     // The bytes decide what it is, not the name.
-    constexpr DWORD flags = static_cast<DWORD>(MF_RESOLUTION_MEDIASOURCE) | static_cast<DWORD>(MF_RESOLUTION_READ) |
-                            static_cast<DWORD>(MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE);
-    const bool fromBytes = source.kind == MediaSource::Kind::Memory;
-    ComPtr<Opened> opened;
-    opened.Attach(new Opened{resolver, fromBytes});
+    constexpr DWORD anyName = static_cast<DWORD>(MF_RESOLUTION_READ) |
+                              static_cast<DWORD>(MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE);
+    constexpr DWORD asSource = anyName | static_cast<DWORD>(MF_RESOLUTION_MEDIASOURCE);
+    constexpr DWORD asBytes = anyName | static_cast<DWORD>(MF_RESOLUTION_BYTESTREAM);
+    const std::wstring name = source.kind == MediaSource::Kind::File
+                                  ? std::filesystem::path{source.path}.make_preferred().wstring()
+                                  : wide(source.name);
     ComPtr<IUnknown> cancelCookie;
-    if (fromBytes) {
+    // What was opened; nullptr with an error in `hr`, or after cancel().
+    const auto finish = [&](const ComPtr<Opened>& opened) {
+        const auto done = wait(hr, *opened.Get());
+        if (!done) resolver->CancelObjectCreation(cancelCookie.Get());
+        cancelCookie.Reset();
+        hr = done.value_or(E_ABORT);
+        return done.has_value();
+    };
+    const auto begin = [&](DWORD flags) {
+        ComPtr<Opened> opened;
+        opened.Attach(new Opened{resolver, false});
+        hr = resolver->BeginCreateObjectFromURL(name.c_str(), flags, nullptr, &cancelCookie, opened.Get(), nullptr);
+        return opened;
+    };
+
+    ComPtr<IMFByteStream> stream;
+    if (source.kind == MediaSource::Kind::Memory) {
         ComPtr<BytesStream> bytes;
         bytes.Attach(new BytesStream{source.bytes, source.keepAlive});
-        ComPtr<IMFByteStream> stream;
-        hr = mediaFoundation().createByteStream(bytes.Get(), &stream);
-        if (SUCCEEDED(hr))
-            hr = resolver->BeginCreateObjectFromByteStream(stream.Get(), wide(source.name).c_str(), flags, nullptr,
-                                                           &cancelCookie, opened.Get(), nullptr);
+        if (hr = mediaFoundation().createByteStream(bytes.Get(), &stream); FAILED(hr))
+            return std::unexpected{because(what, hr)};
+        m_starts = startsOf(source);
+    } else if (source.kind == MediaSource::Kind::File) {
+        m_starts = startsOf(source);
     } else {
-        const std::wstring url =
-            source.kind == MediaSource::Kind::Url
-                ? wide(source.name)
-                : std::filesystem::path{source.path}.make_preferred().wstring();
-        hr = resolver->BeginCreateObjectFromURL(url.c_str(), flags, nullptr, &cancelCookie, opened.Get(), nullptr);
+        const ComPtr<Opened> opened = begin(asBytes);
+        if (!finish(opened)) return cancelled();
+        if (SUCCEEDED(hr)) stream = opened->take<IMFByteStream>(IID_IMFByteStream);
+        // An address whose bytes nobody gives alone (a stream of another protocol) is opened whole, below.
+        if (FAILED(hr) && hr != MF_E_UNSUPPORTED_SCHEME && hr != MF_E_UNSUPPORTED_BYTESTREAM_TYPE && hr != E_NOTIMPL)
+            return std::unexpected{because(what, hr)};
+        QWORD size = 0;
+        if (stream && SUCCEEDED(stream->GetLength(&size)) && size > 0) {
+            const auto read = [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+                return readUrl(*stream.Get(), offset, out);
+            };
+            m_starts = mp4Starts(size, read, Mp4Index::BeforeMedia);
+            if (FAILED(stream->SetCurrentPosition(0))) stream.Reset();
+        }
+        if (this->cancelled()) return cancelled();
     }
-    if (FAILED(hr)) return std::unexpected{because(what, hr)};
 
-    const std::array<HANDLE, 2> events{opened->done(), m_cancelEvent};
-    if (WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE) != WAIT_OBJECT_0) {
-        resolver->CancelObjectCreation(cancelCookie.Get());
-        return std::unexpected{std::string{"cancelled"}};
+    ComPtr<Opened> opened;
+    if (stream) {
+        opened.Attach(new Opened{resolver, true});
+        hr = resolver->BeginCreateObjectFromByteStream(stream.Get(), name.c_str(), asSource, nullptr, &cancelCookie,
+                                                       opened.Get(), nullptr);
+    } else {
+        opened = begin(asSource);
     }
-    if (FAILED(opened->result())) return std::unexpected{because(what, opened->result())};
+    if (!finish(opened)) return cancelled();
+    ComPtr<IMFMediaSource> media;
+    if (SUCCEEDED(hr)) media = opened->take<IMFMediaSource>(IID_IMFMediaSource);
+    if (!media) return std::unexpected{because(what, FAILED(hr) ? hr : E_NOINTERFACE)};
     const std::scoped_lock lock{m_sourceMutex};
-    if (m_cancelled) return std::unexpected{std::string{"cancelled"}};
-    m_source = opened->take();
+    m_source = std::move(media);
+    if (m_cancelled) return cancelled();
     return {};
 }
 
@@ -422,7 +566,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
     ComPtr<IMFMediaType> native;
     info.hasVideo = SUCCEEDED(m_reader->GetNativeMediaType(videoStream, 0, &native));
     if (info.hasVideo) {
-        if (hr = chooseVideo(); FAILED(hr)) return std::unexpected{because(what + ", its pictures", hr)};
+        if (hr = chooseVideo(*native.Get()); FAILED(hr)) return std::unexpected{because(what + ", its pictures", hr)};
         // How far the stored picture is to be turned clockwise, whatever the documentation says of it: checked against
         // what ffmpeg makes of the same file (turned.mp4 of the tests).
         switch (MFGetAttributeUINT32(native.Get(), MF_MT_VIDEO_ROTATION, MFVideoRotationFormat_0)) {
@@ -431,8 +575,10 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
         case MFVideoRotationFormat_270: m_rotation = Rotation::Clockwise270; break;
         default: break;
         }
-        info.width = m_pictures.width;
-        info.height = m_pictures.height;
+        UINT32 across = 0;
+        UINT32 down = 0;
+        (void)MFGetAttributeRatio(native.Get(), MF_MT_PIXEL_ASPECT_RATIO, &across, &down);
+        std::tie(info.width, info.height) = displaySize(m_pictures.width, m_pictures.height, across, down);
         info.rotation = m_rotation;
         info.frameInterval = m_pictures.interval;
     }
@@ -452,19 +598,45 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
 
     PROPVARIANT duration;
     PropVariantInit(&duration);
-    if (SUCCEEDED(m_reader->GetPresentationAttribute(wholeSource, MF_PD_DURATION, &duration)) &&
-        duration.vt == VT_UI8)
+    if (SUCCEEDED(m_reader->GetPresentationAttribute(wholeSource, MF_PD_DURATION, &duration)) && duration.vt == VT_UI8)
         info.duration = static_cast<double>(duration.uhVal.QuadPart) / ticksPerSecond;
     PropVariantClear(&duration);
+    correctTimes(info.duration);
     return info;
 }
 
-HRESULT WindowsDecoder::chooseVideo() {
+/// The layouts to ask a decoder for, the first it takes; none for pictures it takes and then fails at. The reader
+/// converts neither of the two.
+std::vector<GUID> pictureLayouts(IMFMediaType& stored) {
+    GUID codec{};
+    if (FAILED(stored.GetGUID(MF_MT_SUBTYPE, &codec))) return {};
+    const UINT32 profile = MFGetAttributeUINT32(&stored, MF_MT_VIDEO_PROFILE, 0);
+    bool deep = false;
+    if (codec == MFVideoFormat_H264) { // 10 bits, 4:2:2, 4:4:4
+        constexpr std::array<UINT32, 4> notTaken{110, 122, 144, 244};
+        if (std::ranges::contains(notTaken, profile)) return {};
+    } else if (codec == MFVideoFormat_AV1) {
+        deep = true; // asked for NV12 it makes 8 bits of 10; for 8 it goes over to NV12 by itself
+    } else if (codec == MFVideoFormat_HEVC) {
+        constexpr UINT32 main10 = 2;
+        deep = profile == main10;
+    }
+    // VP9's goes over to P010 by itself, and never answers when it was asked for that with 8 bits.
+    if (deep) return {MFVideoFormat_P010, MFVideoFormat_NV12};
+    return {MFVideoFormat_NV12, MFVideoFormat_P010};
+}
+
+HRESULT WindowsDecoder::chooseVideo(IMFMediaType& native) {
     ComPtr<IMFMediaType> wanted;
     HRESULT hr = mediaFoundation().createMediaType(&wanted);
     if (SUCCEEDED(hr)) hr = wanted->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    if (SUCCEEDED(hr)) hr = wanted->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
-    if (SUCCEEDED(hr)) hr = m_reader->SetCurrentMediaType(videoStream, nullptr, wanted.Get());
+    if (FAILED(hr)) return hr;
+    hr = MF_E_TOPO_CODEC_NOT_FOUND;
+    for (const GUID& layout : pictureLayouts(native)) {
+        hr = wanted->SetGUID(MF_MT_SUBTYPE, layout);
+        if (SUCCEEDED(hr)) hr = m_reader->SetCurrentMediaType(videoStream, nullptr, wanted.Get());
+        if (SUCCEEDED(hr)) break;
+    }
     if (SUCCEEDED(hr)) hr = m_reader->SetStreamSelection(videoStream, TRUE);
     return SUCCEEDED(hr) ? readPictureType() : hr;
 }
@@ -492,6 +664,31 @@ HRESULT WindowsDecoder::chooseAudio() {
     return hr;
 }
 
+ColorSpec colorOf(IMFMediaType& type, int height) {
+    const auto number = [&](const GUID& key) { return MFGetAttributeUINT32(&type, key, 0); };
+    ColorSpec color;
+    switch (number(MF_MT_YUV_MATRIX)) {
+    case MFVideoTransferMatrix_Unknown:
+        if (number(MF_MT_VIDEO_PRIMARIES) == MFVideoPrimaries_BT2020) // VP9 says no more
+            color.matrix = ColorMatrix::Bt2020;
+        else
+            color.matrix = height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601;
+        break;
+    case MFVideoTransferMatrix_BT601: color.matrix = ColorMatrix::Bt601; break;
+    case MFVideoTransferMatrix_BT2020_10:
+    case MFVideoTransferMatrix_BT2020_12: color.matrix = ColorMatrix::Bt2020; break;
+    default: color.matrix = ColorMatrix::Bt709; break;
+    }
+    switch (number(MF_MT_TRANSFER_FUNCTION)) {
+    case MFVideoTransFunc_2084: color.transfer = Transfer::Pq; break;
+    case MFVideoTransFunc_HLG: color.transfer = Transfer::Hlg; break;
+    default: break;
+    }
+    color.fullRange = number(MF_MT_VIDEO_NOMINAL_RANGE) == MFNominalRange_0_255;
+    color.peak = hdrPeak(number(MF_MT_MAX_LUMINANCE_LEVEL), number(MF_MT_MAX_MASTERING_LUMINANCE));
+    return color;
+}
+
 HRESULT WindowsDecoder::readPictureType() {
     ComPtr<IMFMediaType> type;
     HRESULT hr = m_reader->GetCurrentMediaType(videoStream, &type);
@@ -504,12 +701,15 @@ HRESULT WindowsDecoder::readPictureType() {
     PictureType p;
     p.width = static_cast<int>(width);
     p.height = p.codedHeight = static_cast<int>(height);
-    p.stride = static_cast<LONG>(MFGetAttributeUINT32(type.Get(), MF_MT_DEFAULT_STRIDE, width));
+    GUID layout{};
+    if (hr = type->GetGUID(MF_MT_SUBTYPE, &layout); FAILED(hr)) return hr;
+    p.deep = layout == MFVideoFormat_P010;
+    p.stride = static_cast<LONG>(MFGetAttributeUINT32(type.Get(), MF_MT_DEFAULT_STRIDE, p.deep ? width * 2 : width));
 
     // The part that is picture: 1080 rows come in 1088.
     MFVideoArea area{};
-    if (SUCCEEDED(type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area),
-                                nullptr))) {
+    if (SUCCEEDED(
+            type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area), nullptr))) {
         const int left = area.OffsetX.value;
         const int top = area.OffsetY.value;
         const int right = left + static_cast<int>(area.Area.cx);
@@ -527,14 +727,7 @@ HRESULT WindowsDecoder::readPictureType() {
     if (SUCCEEDED(MFGetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, &rate, &per)) && rate > 0 && per > 0)
         p.interval = static_cast<double>(per) / rate;
 
-    const ColorMatrix usual = p.height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601;
-    switch (MFGetAttributeUINT32(type.Get(), MF_MT_YUV_MATRIX, MFVideoTransferMatrix_Unknown)) {
-    case MFVideoTransferMatrix_Unknown: p.color.matrix = usual; break;
-    case MFVideoTransferMatrix_BT601: p.color.matrix = ColorMatrix::Bt601; break;
-    default: p.color.matrix = ColorMatrix::Bt709; break; // BT.2020 is nearer to it
-    }
-    p.color.fullRange =
-        MFGetAttributeUINT32(type.Get(), MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_Unknown) == MFNominalRange_0_255;
+    p.color = colorOf(*type.Get(), p.height);
     m_pictures = p;
     return S_OK;
 }
@@ -549,11 +742,42 @@ HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
         if (flags & static_cast<DWORD>(MF_SOURCE_READERF_ERROR)) return E_FAIL;
         if (index == videoStream && (flags & static_cast<DWORD>(MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)))
             if (const HRESULT changed = readPictureType(); FAILED(changed)) return changed;
-        if (data) stream.waiting = Sample{.time = static_cast<double>(time) / ticksPerSecond, .data = std::move(data)};
+        if (data) {
+            Sample sample{.time = static_cast<double>(time) / ticksPerSecond, .data = std::move(data)};
+            if (place(stream, sample)) stream.waiting = std::move(sample);
+        }
         if (flags & static_cast<DWORD>(MF_SOURCE_READERF_ENDOFSTREAM)) stream.over = true;
         // Neither: a gap in the stream, which the next sample's time tells as well.
     }
     return S_OK;
+}
+
+bool WindowsDecoder::place(const Stream& stream, Sample& sample) const {
+    sample.time += stream.moved;
+    if (sample.time >= 0 || stream.moved == 0) return true;
+    double length = m_pictures.interval;
+    LONGLONG ticks = 0;
+    if (&stream == &m_audio && SUCCEEDED(sample.data->GetSampleDuration(&ticks)))
+        length = static_cast<double>(ticks) / ticksPerSecond;
+    constexpr double rounding = 0.001;
+    if (sample.time + length <= rounding) return false;
+    sample.before = -std::exchange(sample.time, 0);
+    return true;
+}
+
+void WindowsDecoder::correctTimes(double duration) {
+    const std::array<std::tuple<Stream*, DWORD, std::optional<double>>, 2> streams{
+        {{&m_video, videoStream, m_starts.video}, {&m_audio, audioStream, m_starts.audio}}};
+    for (const auto& [stream, index, start] : streams) {
+        constexpr double longestBefore = 60; // a cut's: back to its key frame
+        if (!start || stream->dropped || *start > duration || *start < -longestBefore) continue; // or the file is wrong
+        if (FAILED(readAhead(*stream, index)) || !stream->waiting) continue;                     // next() says why
+        const double moved = *start - stream->waiting->time;
+        constexpr double exact = 0.0005;
+        if (std::abs(moved) < exact) continue;
+        stream->moved = moved;
+        if (!place(*stream, *stream->waiting)) stream->waiting.reset();
+    }
 }
 
 std::expected<MediaItem, std::string> WindowsDecoder::next() {
@@ -580,12 +804,14 @@ std::expected<MediaItem, std::string> WindowsDecoder::picture(const Sample& samp
     const std::ptrdiff_t stride = locked->stride();
     const std::uint8_t* const luma = locked->data();
     const std::uint8_t* const chroma = luma + stride * p.codedHeight;
+    const std::ptrdiff_t left = p.deep ? p.left * 2 : p.left;
     return Frame{.time = sample.time,
                  .width = p.width,
                  .height = p.height,
                  .layout = PixelLayout::Nv12,
-                 .planes = {{{.data = luma + stride * p.top + p.left, .stride = stride},
-                             {.data = chroma + stride * (p.top / 2) + p.left, .stride = stride}}},
+                 .bits = p.deep ? 16 : 8, // the high 10 of them
+                 .planes = {{{.data = luma + stride * p.top + left, .stride = stride},
+                             {.data = chroma + stride * (p.top / 2) + left, .stride = stride}}},
                  .color = p.color,
                  .rotation = m_rotation,
                  .keepAlive = std::move(locked)};
@@ -599,8 +825,12 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
     if (SUCCEEDED(hr)) hr = buffer->Lock(&data, nullptr, &size);
     if (FAILED(hr)) return std::unexpected{because("its sound can't be read", hr)};
     SoundChunk chunk{.time = sample.time};
-    chunk.samples.resize(size / sizeof(float));
-    std::memcpy(chunk.samples.data(), data, chunk.samples.size() * sizeof(float));
+    constexpr auto channels = static_cast<std::size_t>(audio::mixChannels);
+    const std::size_t count = size / sizeof(float);
+    const std::size_t before =
+        std::min(count, static_cast<std::size_t>(std::lround(sample.before * audio::mixRate)) * channels);
+    chunk.samples.resize(count - before);
+    std::memcpy(chunk.samples.data(), data + before * sizeof(float), chunk.samples.size() * sizeof(float));
     buffer->Unlock();
     return chunk;
 }
@@ -610,10 +840,15 @@ bool WindowsDecoder::seek(double seconds) {
     PROPVARIANT to;
     PropVariantInit(&to);
     to.vt = VT_I8;
-    to.hVal.QuadPart = std::llround(seconds * ticksPerSecond);
+    // For both streams at or before it.
+    const double moved =
+        std::max(m_video.dropped ? m_audio.moved : m_video.moved, m_audio.dropped ? m_video.moved : m_audio.moved);
+    to.hVal.QuadPart = std::llround(std::max(0.0, seconds - moved) * ticksPerSecond);
     if (FAILED(m_reader->SetCurrentPosition(noGuid, to))) return false;
-    m_video = {.over = m_video.dropped, .dropped = m_video.dropped};
-    m_audio = {.over = m_audio.dropped, .dropped = m_audio.dropped};
+    for (Stream* stream : {&m_video, &m_audio}) {
+        stream->waiting.reset();
+        stream->over = stream->dropped;
+    }
     return true;
 }
 
