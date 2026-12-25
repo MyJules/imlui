@@ -213,13 +213,9 @@ Found by using `Video` and the audio feature from an app (2026-12-25), none fixe
   the UI tests' docs don't say so.
 - **Read-only props are `nil` until the first tick** (`status`, `videoWidth`, `playing`; `AudioPlayer`'s too), where
   the docs give defaults.
-- **A clicked `Slider` keeps Left and Right**, ahead of an app's `Shortcut` on them; **a `Shortcut` on Space beats a
-  focused button**, which the docs say Space presses.
-- **A `Slider`'s value label** takes a printf format only, so a seek bar can't show `1:05` while dragged.
 - **`args` has no working directory**, so relative file names from the command line need C++.
-- Smaller: a `Shortcut` doesn't repeat while held; a failed `Video` isn't retried with the same `source` (read in the
-  code, not run); a `ListItem`'s trailing icon can't be clicked; no mouse-idle event or cursor hiding for full screen;
-  no title or artist tags; `--screenshot` can't open a window without activating it.
+- Smaller: a failed `Video` isn't retried with the same `source` (read in the code, not run); no mouse-idle event or
+  cursor hiding for full screen; no title or artist tags; `--screenshot` can't open a window without activating it.
 
 ## Text shaping
 

@@ -57,6 +57,9 @@ Characters that arrive together, typed fast or over a slow connection, are keys 
 `Shortcut { "Slash" }` can focus a search field and `cat` is typed there. A paste is text only and runs no shortcut. A
 terminal that doesn't mark pastes sends one as if it were typed, so more than 16 characters at once count as a paste.
 
+A key held down arrives as presses one after the other, so every `Shortcut` fires again and again while its key is held,
+also one without [`repeats`](elements.md#shortcut).
+
 A few combinations never arrive, as a terminal sends the same bytes for both: Ctrl+I is Tab, Ctrl+M is Enter. Others are
 the terminal's own (Ctrl+Shift+C).
 

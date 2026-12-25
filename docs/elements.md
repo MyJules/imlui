@@ -2271,6 +2271,8 @@ and the arrow keys move the focus to it, Space or Enter activates it (the same s
 focus came from the keyboard it shows its design's focus indicator (Material's `secondary` ring, Fluent's focus
 rectangle). Escape, where it has nothing to close, drops the focus, and Tab goes on from where it was. When the control
 with the focus is gone, hidden or disabled, Tab starts again at the window's first control, Shift+Tab at its last.
+While the indicator shows, Space and Enter press the control even where the app has a [`Shortcut`](#shortcut) on them;
+after a click the `Shortcut` comes first.
 
 ### Button
 
@@ -2458,11 +2460,22 @@ keep their size.
 | `supportingSpans` | (string \| `TextSpan`)[] | `{}` | The second line as parts, in place of `supportingText`; makes the item two-line. |
 | `icon` | icon | `""` | Leading icon. |
 | `trailingText` | string | `""` | Trailing label (`labelSmall`). Cut, then dropped, before the headline is cut below 64dp (above). |
-| `trailingIcon` | icon | `""` | Trailing icon. |
+| `trailingIcon` | icon | `""` | Trailing icon; with an `onTrailingClicked` a button. |
 | `selected` | bool | `false` | Selected look. |
 | `width` | size | `0` (fill) | *Raw.* |
 
-**Signals:** `onClicked(self)`.
+**Signals:** `onClicked(self)`, `onTrailingClicked(self)`.
+
+With an `onTrailingClicked` the trailing icon is a button of its own (remove from the list, more): it has its own hover
+and focus indicator, a click on it doesn't run `onClicked`, and Tab goes from the item to it, where Space or Enter press
+it. The item keeps its size, and the button takes its end: the icon with the padding around it, over the row's height.
+Without a handler the icon is a part of the item. The handler is given with the item; one set later doesn't make a button.
+
+```lua
+ListItem { song.title, trailingIcon = "close",
+           onClicked = function() play(song) end,
+           onTrailingClicked = function() remove(song) end }
+```
 
 The headline and the second line in parts, as a [`Text`](#rich-text)'s:
 
@@ -2480,18 +2493,28 @@ disabled look's too), and a part's own `color` stays. A `link` part looks like a
 
 ### Slider
 
-A slider, 44dp high in Material, 32dp in Fluent, one row in a terminal. A value label appears above the handle while you drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab,
-or a click), Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
+A slider, 44dp high in Material, 32dp in Fluent, one row in a terminal. A value label appears above the handle while you
+drag (in a terminal, in the track, also while it has the keyboard focus). With the keyboard focus (Tab, or a click),
+Left/Right move it by `stepSize` (a hundredth of the range when continuous), PageDown/PageUp by a tenth
 of the range in whole steps, Home/End to `min`/`max`; each key press emits `onValueChanged` like a drag. Up/Down and Tab move
-the focus on; Space or Enter don't change the value.
+the focus on; Space or Enter don't change the value. An app's [`Shortcut`](#shortcut) on one of these keys comes before
+a slider that was clicked, not before one whose focus ring shows; Space and Enter are always the `Shortcut`s'.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `min + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`max = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
 | `min`, `max` | number | `0`, `1` | Range. An empty range (`min >= max`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
 | `stepSize` | number | `0` | `0` (or below, or not finite) means continuous. Tick marks are drawn when there are at most 40 steps. |
-| `format` | printf string | — | Value label. Unset: `"%.0f"` if `stepSize >= 1`, else `"%.2f"`. Exactly one `%f`, `%e` or `%g` conversion (flags, width and precision allowed), plus any `%%`. Anything else is reported once and replaced by `"%.2f"`. |
+| `format` | printf string \| function | — | Value label. A function gets the value and returns the text (below). Unset: `"%.0f"` if `stepSize >= 1`, else `"%.2f"`. Exactly one `%f`, `%e` or `%g` conversion (flags, width and precision allowed), plus any `%%`. Anything else is reported once and replaced by `"%.2f"`. |
 | `width` | size | `0` (fill) | *Raw.* |
+
+A `format` function makes labels printf can't. It runs while the label shows, and is always the format itself, never a
+binding. An error in it, or a result that isn't a string, is reported, and the unset format shows.
+
+```lua
+Slider { value = bind(s, "position"), max = 300,
+         format = function(seconds) return ("%d:%02d"):format(seconds // 60, math.floor(seconds % 60)) end } -- 1:05
+```
 
 **Signals:** `onValueChanged(self, value)` while the user changes the value, `onReleased(self, value)` when the handle is
 released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
@@ -3422,6 +3445,7 @@ picks its own. (It replaced the `shortcut(keys, fn)` function, which was removed
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `keys` | string \| string[] | `""` | The positional value: `Shortcut { "F5" }` or `Shortcut { { "UpArrow", "K" } }`, as `keys = "F5"` or `keys = { "UpArrow", "K" }` (given both ways, `keys` wins). A key chord (`"Ctrl+S"`, `"F5"`, `"Shift+Slash"`, `"Ctrl+Shift+P"`: see **Keys** below), or a list of them, any of which fires it; the first is the one hints show. A chord it can't read is reported as a script error naming it (`Shortcut.keys: 'Ctrl+Nope': unknown key 'Nope'`), and left out; a value that is neither a string nor a list is reported too. |
+| `repeats` | bool | `false` | `true`: fires again and again while its key is held, at the pace of a text field's arrows (a seek, a volume). `false`: once per press. |
 | `scope` | `"layer"` \| `"app"` | `"layer"` | `"layer"`: fires while the layer it renders in is on top (see below). `"app"`: whatever layer is on top, as long as it renders (an app-wide key: full screen, zoom). |
 | `hint` | string | — | A short text for a hint line (a [`KeyHints`](#keyhints)). `nil`, `false` or `""`: not listed in hints; it still works. A function binding is read every frame. |
 | `priority` | number | `0` | For hint lines: higher ones are shown first and kept longest when there is no room. |
@@ -3475,9 +3499,29 @@ nearer the focused control: inside more of its containers), then the first in tr
 typed in, a key that types a character (a letter, a digit, punctuation, Space or the keypad's, alone or with Shift)
 types instead of firing; the others still fire (PageDown, F5, Ctrl+S), unless the field uses them itself (its Home,
 End and arrows), and Escape ends the typing first: the field's [`onCanceled`](#textfield--textarea) tells, and the `Shortcut` fires for the next one. A
-chord fires once per press, on the frame the key goes down, not on key repeat, and its modifiers must match exactly
-(`"Ctrl+S"` doesn't fire for Ctrl+Shift+S). A focused control that claims the chord itself keeps it: a key is routed
-as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a text field keeps its Ctrl+A, Ctrl+C and the like.
+chord's modifiers must match exactly (`"Ctrl+S"` doesn't fire for Ctrl+Shift+S).
+
+**A focused control and a `Shortcut` on the same key.** A control whose focus ring shows (reached with Tab, an arrow
+key or `focus()`) keeps the keys it uses itself; every other key is the `Shortcut`s'. After a mouse click the control
+has the focus without a ring, and a `Shortcut` comes first; without one, a clicked `Slider`, `Chip` or
+`Calendar` still uses its own keys, while Space and Enter press nothing until the ring shows (a `Calendar`'s day aside).
+The keys a control uses:
+
+| Control | Keys |
+|---|---|
+| Every control that can be clicked | Space, Enter: they press it |
+| [`Slider`](#slider) | Left, Right, Home, End, PageUp, PageDown; not Space and Enter |
+| A dismissible [`Chip`](#chip) | also Delete, Backspace |
+| The days of a [`Calendar`](#calendar) | also the arrows, Home, End, PageUp, PageDown |
+| A text field being typed in | what types a character, and its editing keys (Ctrl+A, Ctrl+C, the arrows, ...), ring or not |
+
+So Space plays and pauses wherever the mouse clicked last, and still presses the button Tab went to. The arrows that only
+move the focus from one control to the next are no control's own: a `Shortcut` on them comes first. A
+disabled control keeps none.
+
+**A held key** fires a `Shortcut` once, on the frame it goes down, or with `repeats` again and again until it is let go,
+the modifiers change or another `Shortcut` wins the key. In a [terminal](terminal.md#keys-and-the-mouse) a held key
+can't be told from one pressed again and again, so there every `Shortcut` repeats.
 
 [`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
 that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
@@ -3532,7 +3576,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `ScrollView`, `ListView` | `onRefresh(self)` |
 | `TopAppBar` | `onNavigationClicked(self)` |
 | `Text` | `onLinkClicked(self, link)` |
-| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem`, `MenuItem`, `Menu` (`split`) | `onClicked(self)` |
+| `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem`, `MenuItem`, `Menu` (`split`) | `onClicked(self)`; `ListItem` also `onTrailingClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoveredChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `Timer` | `onTriggered(self)` |
 | `Shortcut` | `onActivated(self)` |
