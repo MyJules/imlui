@@ -247,6 +247,33 @@ TEST_F(DecoderTest, StopsWhenItIsCancelled) {
     EXPECT_FALSE(h.ended && h.pictures.size() == 10U);
 }
 
+// As a player closes: from another thread, whatever the decoder is at.
+TEST_F(DecoderTest, StopsInTheMiddleOfARead) {
+    for (int round = 0; round < 20; ++round) {
+        decoder = platformDecoder().value();
+        if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+        std::atomic<bool> reading = false;
+        std::string end;
+        std::thread reader{[&] {
+            while (end.empty()) {
+                const auto item = decoder->next();
+                reading = true;
+                if (!item)
+                    end = item.error();
+                else if (std::holds_alternative<MediaEnd>(*item) && !decoder->seek(0))
+                    end = "no seek";
+            }
+        }};
+        while (!reading) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::microseconds{round * 50});
+        decoder->cancel();
+        reader.join();
+        EXPECT_FALSE(end.empty());
+        EXPECT_FALSE(decoder->next().has_value());
+        EXPECT_FALSE(decoder->seek(0));
+    }
+}
+
 // The whole way: a script's Video, this platform's decoder, the pixels on screen.
 TEST_F(DecoderTest, AVideoPlays) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;

@@ -9,9 +9,11 @@
 // thread, the apartment took the system's network components with it, and the next URL crashed in
 // Windows.Networking.Connectivity.dll, which mfnetcore.dll still called (seen on Windows 11 26300).
 //
-// A connection may stall any call. The open is asynchronous, so cancel() ends the wait for it; a stalled ReadSample
-// returns when the media source is shut down, which cancel() does on a thread of its own, as that too may take its
-// time.
+// A connection may stall any call. The open is asynchronous, so cancel() ends the wait for it. Every later wait of the
+// reader is for an event of the media source, so cancel() queues it one, an error, on a thread of its own in case the
+// source is busy. Shutting the source down instead is no way out: it drops the events the reader is about to wait for
+// and says nothing, so a ReadSample, or the reader's release after a seek, now and then never returned (seen on Windows
+// 11 26300, on a busy PC). The source is shut down last, by the destructor.
 module;
 
 #define WIN32_LEAN_AND_MEAN
@@ -272,11 +274,11 @@ class WindowsDecoder final : public Decoder {
 public:
     WindowsDecoder() : m_cancelEvent{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
     ~WindowsDecoder() override {
-        if (m_closer.joinable()) m_closer.join();
+        if (m_canceller.joinable()) m_canceller.join();
         m_video.waiting.reset();
         m_audio.waiting.reset();
         m_reader.Reset();
-        if (m_source) m_source->Shutdown(); // twice after a cancel(): the second says so and does nothing
+        if (m_source) m_source->Shutdown();
         m_source.Reset();
         CloseHandle(m_cancelEvent);
     }
@@ -322,6 +324,7 @@ private:
         double interval = MediaInfo{}.frameInterval;
     };
 
+    [[nodiscard]] bool cancelled() const { return WaitForSingleObject(m_cancelEvent, 0) == WAIT_OBJECT_0; }
     [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
     [[nodiscard]] HRESULT chooseVideo();
     [[nodiscard]] HRESULT chooseAudio();
@@ -334,7 +337,7 @@ private:
     std::mutex m_sourceMutex; ///< m_source for cancel(), and m_cancelled with it
     ComPtr<IMFMediaSource> m_source;
     bool m_cancelled = false;
-    std::thread m_closer;
+    std::thread m_canceller;
 
     ComPtr<IMFSourceReader> m_reader;
     Stream m_video;
@@ -348,7 +351,7 @@ void WindowsDecoder::cancel() {
     if (std::exchange(m_cancelled, true)) return;
     SetEvent(m_cancelEvent);
     if (!m_source) return; // connect() sees it
-    m_closer = std::thread{[source = m_source] { source->Shutdown(); }};
+    m_canceller = std::thread{[source = m_source] { source->QueueEvent(MEError, noGuid, E_ABORT, nullptr); }};
 }
 
 std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& source) {
@@ -542,6 +545,7 @@ HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
 }
 
 std::expected<MediaItem, std::string> WindowsDecoder::next() {
+    if (cancelled()) return std::unexpected{std::string{"cancelled"}};
     HRESULT hr = readAhead(m_video, videoStream);
     if (SUCCEEDED(hr)) hr = readAhead(m_audio, audioStream);
     if (FAILED(hr)) return std::unexpected{because("the video broke off", hr)};
@@ -590,6 +594,7 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
 }
 
 bool WindowsDecoder::seek(double seconds) {
+    if (cancelled()) return false;
     PROPVARIANT to;
     PropVariantInit(&to);
     to.vt = VT_I8;
