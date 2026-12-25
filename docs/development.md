@@ -1472,17 +1472,18 @@ runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests'
 removes the image's biggest preinstalled SDKs (Android, .NET, GHC: the LLVM archive, about 8 GB unpacked without
 flang, MLIR and LLDB, and the two debug builds, 8 and 17 GB, wouldn't fit otherwise), installs with apt the dev packages
 SDL's windowed build takes (X11 with XTest, Wayland with libdecor, xkbcommon, GL / EGL / GLES, libdrm and libgbm,
-D-Bus), D-Bus and Python's `dbus` and `gi` modules (so `linux_notifications` runs) and Xvfb with Mesa, and unpacks the
-pinned LLVM, CMake, Ninja and lua-language-server release archives (the image's own clang, CMake and Ninja come after
-them on `PATH`; its PowerShell 7 runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `asan`
-(`clang-linux-asan`: ASan + UBSan + LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), and
-`size` is skipped (`-NoSize`): the runner's SDL has X11, Wayland and KMSDRM, a toolchain the
-[size budget](#size-budget) has no entry for (its Linux entry is WSL2's, X11 only), so the stage would build the
-library for `clang-linux-ship` only to skip. To add the runner's entry, run the workflow once without `-NoSize`
-(`workflow_dispatch` on a branch): the size stage's log prints it. Then a step that doesn't fail the job runs
-the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest --preset clang-linux-debug -L gl
--LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass under llvmpipe
-([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a while.
+D-Bus), D-Bus and Python's `dbus` and `gi` modules (so `linux_notifications` runs), `libavformat60` (FFmpeg 6.1, with
+its libavcodec and libavutil: so `DecoderTest.*` run) and Xvfb with Mesa, and unpacks the pinned LLVM, CMake, Ninja and
+lua-language-server release archives (the image's own clang, CMake and Ninja come after them on `PATH`; its PowerShell 7
+runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `asan` (`clang-linux-asan`: ASan + UBSan +
+LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), and `size` is skipped (`-NoSize`): the
+runner's SDL has X11, Wayland and KMSDRM, a toolchain the [size budget](#size-budget) has no entry for (its Linux entry
+is WSL2's, X11 only), so the stage would build the library for `clang-linux-ship` only to skip. To add the runner's
+entry, run the workflow once without `-NoSize` (`workflow_dispatch` on a branch): the size stage's log prints it. Then a
+step that doesn't fail the job runs the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest
+--preset clang-linux-debug -L gl -LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass
+under llvmpipe ([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a
+while.
 
 `build/` isn't cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The
 repository is public, so GitHub-hosted runs cost nothing.
