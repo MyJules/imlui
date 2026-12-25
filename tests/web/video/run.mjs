@@ -34,6 +34,7 @@ const closed = await serve([clips]);
 const before = `
     window.videos = [];
     window.blobs = new Set();
+    window.blobType = null; // the last one's
     const { createElement } = Document.prototype;
     Document.prototype.createElement = function(name, ...rest) {
         const element = createElement.call(this, name, ...rest);
@@ -41,7 +42,12 @@ const before = `
         return element;
     };
     const { createObjectURL, revokeObjectURL } = URL;
-    URL.createObjectURL = (blob) => { const url = createObjectURL(blob); blobs.add(url); return url; };
+    URL.createObjectURL = (blob) => {
+        const url = createObjectURL(blob);
+        blobs.add(url);
+        blobType = blob.type;
+        return url;
+    };
     URL.revokeObjectURL = (url) => { blobs.delete(url); revokeObjectURL(url); };
     window.uploads = 0;
     const { texImage2D } = WebGL2RenderingContext.prototype;
@@ -189,12 +195,33 @@ const checks = {
         await until('v.position > 0.3');
         assert.equal(await page.run('blobs.size'), 1);
         assert.match(await page.run('videos.at(-1).src'), /^blob:/);
+        assert.equal(await page.run('blobType'), 'video/mp4');
         await until('events.ended == 1');
         await untilGray(gray(9), 120, 70);
         await video(`"${site.url}/plain.mp4"`);
         await until('v.status == "ready"');
         await lua('collectgarbage() collectgarbage()');
         await page.until('its bytes gone', async () => await page.run('blobs.size') === 0);
+    },
+
+    async 'a resource of sound alone plays from memory, its type told from its first bytes'() {
+        for (const [source, type] of [['sounds/tone.wav', 'audio/wav'], ['sounds/tone.ogg', 'audio/ogg'],
+                                      ['clips/tone.ogg', 'audio/ogg'], ['sounds/tone.mp3', 'audio/mpeg'],
+                                      ['sounds/tone.flac', 'audio/flac']]) {
+            await video(`"${source}", playing = true`);
+            await until('events.ended == 1');
+            assert.equal(await page.run('blobType'), type, source);
+            assert.equal(await lua('return v.status .. v.videoWidth .. #events.errors'), 'ready00', source);
+            assert.ok(await number('v.duration') > 0.2, source);
+        }
+    },
+
+    async 'the types of other files'() {
+        for (const [start, type] of [['\\0\\0\\0 ftypM4A ', 'audio/mp4'], ['\\x1aE\\xdf\\xa3', 'video/webm'],
+                                     ['OggS' + '\\0'.repeat(25) + '\\x80theora', 'video/ogg'],
+                                     ['\\xff\\xfb\\x90', 'audio/mpeg'], ['', ''], ['what is this', '']])
+            assert.equal(await page.run(`imluiVideo.mediaType(Uint8Array.from('${start}', (c) => c.charCodeAt(0)))`),
+                         type, start);
     },
 
     async 'a file of the page\'s memory plays'() {
