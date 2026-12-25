@@ -818,9 +818,10 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
 - `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
   and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
   unchanged icon kept, and the icon freed with its window.
-- `window_fullscreen_test.cpp` (Windows, label `gl`) opens windows with and without the title bar that never take the
-  focus (`Window::Config::activate`, as `--screenshot`'s) and turns fullscreen on and off: the display covered without a
-  frame, then the old bounds, style and maximized state back, also when it was minimized, resized or maximized meanwhile.
+- `window_fullscreen_test.cpp` (Windows, label `gl`) opens windows with OpenGL and with Direct3D 12 (skipped without
+  it), with and without the title bar, that never take the focus (`Window::Config::activate`, as `--screenshot`'s) and
+  turns fullscreen on and off: exactly the display's rect without a frame, then the old bounds, style and maximized
+  state back, also when it was minimized, resized or maximized meanwhile.
 - `window_vsync_test.cpp` (label `gl`: it opens a window with SDL_GPU) counts the event polls that paused vsync
   (`Window::vsyncPauses()`): none while the window is hidden and shown four times (each show renders one frame from
   inside the poll), one for a live resize of four steps inside one poll (on Windows, `imlui.test.window_events`'

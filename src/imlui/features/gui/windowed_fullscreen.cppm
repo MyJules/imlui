@@ -1,7 +1,7 @@
-// Fullscreen on Windows as a window: without its frame, over the whole display, and the size and state it had back
-// after. Windows and the graphics drivers see no fullscreen program: the display keeps its mode, and the window is drawn
-// as any other. (SDL_SetWindowFullscreen covers the display exactly, which they take for a fullscreen program's window,
-// with a presentation of its own to switch to and back from.)
+// Fullscreen on Windows as a window: without its frame, exactly the display's rect, and the size and state it had back
+// after. The display keeps its mode, as with games' borderless windows. SDL_GPU's Direct3D 12 swapchain is a flip-model
+// one that never enters exclusive fullscreen: Windows shows its frames directly, with no mode switch. An OpenGL driver
+// may still treat a window that covers the display as exclusive fullscreen (a flash on Alt+Tab).
 //
 // SDL doesn't know of it (SDL_WINDOW_FULLSCREEN isn't set) and sees a window that moved and changed size. While it's on,
 // a window procedure in front of SDL's keeps the frame off (SDL sets the styles again when a maximized window becomes a
@@ -82,17 +82,11 @@ template <class T> void setDwm(HWND hwnd, DWORD attribute, T value) {
     DwmSetWindowAttribute(hwnd, attribute, &value, sizeof value);
 }
 
-/// The rect that covers `monitor`: a row of pixels more than it at the bottom, so that the window isn't exactly the
-/// display's size, by which Windows and the drivers know a fullscreen program. Not where the row would show, on a
-/// display below.
+/// The rect of `monitor`, the taskbar's part too. Empty when it isn't known.
 RECT coveringRect(HMONITOR monitor) {
     MONITORINFO info{};
     info.cbSize = sizeof info;
-    if (!GetMonitorInfoW(monitor, &info)) return {};
-    RECT rect = info.rcMonitor;
-    RECT below{rect.left, rect.bottom, rect.right, rect.bottom + 1};
-    if (!MonitorFromRect(&below, MONITOR_DEFAULTTONULL)) ++rect.bottom;
-    return rect;
+    return GetMonitorInfoW(monitor, &info) ? info.rcMonitor : RECT{};
 }
 
 void place(HWND hwnd, const RECT& rect, HWND after, UINT flags) {

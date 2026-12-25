@@ -115,7 +115,7 @@ set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
 # (window_vsync_test.cpp) and of SDL_GPU's texture uploads
 # (gpu_texture_uploads_test.cpp) and what SDL is told of drops once a window is gone (drop_events_test.cpp) open a
 # window or a GPU device: label `gl`, as the smoke tests below.
-set(window_suite "WindowIconTest.*:TitleBar/WindowFullscreenTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*")
+set(window_suite "WindowIconTest.*:Renderers/WindowFullscreenTest.*:WindowRecoveryTest.*:WindowVsyncTest.*:GpuTextureUploadsTest.*")
 string(APPEND window_suite ":GpuTextureUploadsWindowTest.*:DropEventsWindowTest.*")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
     TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")

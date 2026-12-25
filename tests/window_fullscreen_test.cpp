@@ -14,23 +14,28 @@ import std;
 import imlui.platform.sdl_window;
 
 using imlui::platform::GraphicsApi;
+using imlui::platform::graphicsApiName;
 using Window = imlui::platform::SdlWindow;
 
 namespace {
 
-/// With the OS's title bar (true) and without.
-class WindowFullscreenTest : public ::testing::TestWithParam<bool> {
+/// By the renderer, and with the OS's title bar (true) and without.
+class WindowFullscreenTest : public ::testing::TestWithParam<std::tuple<GraphicsApi, bool>> {
 protected:
     void SetUp() override {
         const std::string title = std::format("imlui window fullscreen test {}", GetCurrentProcessId());
         ASSERT_TRUE(
             m_window.create({.title = title, .width = 300, .height = 200, .visible = false, .activate = false}));
-        m_window.setTitleBar(GetParam());
-        ASSERT_TRUE(m_window.open(GraphicsApi::OpenGL));
+        m_window.setTitleBar(framed());
+        ASSERT_TRUE(m_window.open(renderer()));
+        if (m_window.rendererInfo()->api != renderer()) GTEST_SKIP() << "no " << graphicsApiName(renderer());
         m_hwnd = FindWindowA(nullptr, title.c_str());
         ASSERT_NE(m_hwnd, nullptr);
         m_window.center();
     }
+
+    [[nodiscard]] static GraphicsApi renderer() { return std::get<0>(GetParam()); }
+    [[nodiscard]] static bool framed() { return std::get<1>(GetParam()); }
 
     void show() {
         m_window.show();
@@ -64,9 +69,8 @@ protected:
         const RECT all = display(), window = rect();
         RECT content{};
         GetClientRect(m_hwnd, &content);
-        EXPECT_EQ(std::tuple(window.left, window.top, window.right), std::tuple(all.left, all.top, all.right));
-        EXPECT_GE(window.bottom, all.bottom); // a row past it, unless a display is below
-        EXPECT_LE(window.bottom, all.bottom + 1);
+        EXPECT_EQ(std::tuple(window.left, window.top, window.right, window.bottom),
+                  std::tuple(all.left, all.top, all.right, all.bottom));
         EXPECT_EQ(std::pair(content.right, content.bottom),
                   std::pair(window.right - window.left, window.bottom - window.top)); // no frame
         EXPECT_EQ(m_window.size(), std::pair(static_cast<int>(content.right), static_cast<int>(content.bottom)));
@@ -182,7 +186,7 @@ TEST_P(WindowFullscreenTest, ChangedWhileMinimizedItShowsOnceItIsBack) {
     const RECT after = rect();
     EXPECT_TRUE(EqualRect(&before, &after));
     // Without a title bar SDL sets other styles after any minimize (ImGui's backend turns its borderless style off).
-    if (GetParam()) EXPECT_EQ(frameStyle(), style);
+    if (framed()) EXPECT_EQ(frameStyle(), style);
 
     m_window.maximize();
     frame();
@@ -208,7 +212,12 @@ TEST_P(WindowFullscreenTest, AskedForWhileHiddenItComesWithTheWindow) {
     EXPECT_TRUE(m_window.maximized());
 }
 
-INSTANTIATE_TEST_SUITE_P(TitleBar, WindowFullscreenTest, ::testing::Bool(),
-                         [](const auto& info) { return info.param ? "Framed" : "Frameless"; });
+INSTANTIATE_TEST_SUITE_P(Renderers, WindowFullscreenTest,
+                         ::testing::Combine(::testing::Values(GraphicsApi::OpenGL, GraphicsApi::Direct3D12),
+                                            ::testing::Bool()),
+                         [](const auto& info) {
+                             return std::format("{}{}", graphicsApiName(std::get<0>(info.param)),
+                                                std::get<1>(info.param) ? "Framed" : "Frameless");
+                         });
 
 #endif
