@@ -539,6 +539,7 @@ TEST_F(PlayerTest, WithoutSoundTheAppsClockRunsAtTheRate) {
         EXPECT_NEAR(elapsed, 1 / rate, 0.1);
         EXPECT_EQ(s.red, lumaOf(24));
         s.player.reset();
+        eachTick = nullptr; // it counts into this turn's `elapsed`
     }
 }
 
