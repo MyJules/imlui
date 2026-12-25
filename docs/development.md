@@ -617,6 +617,14 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   context that is gone dropped a long press (`RichText::startPress`), and the leak suite read the private bytes with
   glibc's free pages still resident. To tell, run the test under `setarch -R` (no randomization): if it then always
   passes or always fails, the address decides.
+- **Videos** (`DecoderTest.*`) need FFmpeg's libraries at run time and are skipped without. No root is needed for them
+  either: `apt-get download` `libavformat62`, `libavcodec62` and what they depend on (`apt-get install -s` lists it),
+  `dpkg -x` each into a folder, and run the tests with `LD_LIBRARY_PATH` naming its `usr/lib/x86_64-linux-gnu` and in
+  that `blas`, `lapack` and `pulseaudio`. Another version is a small build from ffmpeg.org's sources (two minutes):
+  `./configure --prefix=<folder> --enable-shared --disable-programs --disable-doc --disable-autodetect
+  --disable-everything --enable-decoder=h264,aac --enable-parser=h264,aac --enable-demuxer=mov
+  --enable-protocol=file,http,tcp`, `make install`, `LD_LIBRARY_PATH=<folder>/lib`. Run so on December 25, 2026 with
+  FFmpeg 4.4, 5.1, 6.1, 7.1, 8.1 and 9.1 and Ubuntu's 8.0.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
@@ -688,8 +696,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     conversion against the standards' formulas, the frame queue with a producer's thread, the presenter's frames on a
     simulated clock, the player and the `Video` element with a made-up video (`fake_video.cppm`: pictures whose
     brightness is their number, sound whose samples are their time) and the audio feature offline, so nothing is heard;
-    the platform's decoder, Windows' and Android's, on three clips of a few KB, how they were made in `data/README.md`,
-    skipped where the system has no H.264; where an Android codec's buffer has its picture, on every machine). A feature
+    the platform's decoder on three clips of a few KB, how they were made in `data/README.md`, skipped where the system
+    has no H.264, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); where an Android codec's buffer has its picture, on every machine). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the

@@ -6,6 +6,8 @@
 // is in use.
 #include <gtest/gtest.h>
 
+import std;
+
 import imgui;
 import imlui.lua.errors;
 import imlui.resources;
