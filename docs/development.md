@@ -700,7 +700,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     conversion against the standards' formulas, the frame queue with a producer's thread, the presenter's frames on a
     simulated clock, the player and the `Video` element with a made-up video (`fake_video.cppm`: pictures whose
     brightness is their number, sound whose samples are their time) and the audio feature offline, so nothing is heard;
-    imlui's own decoder of sound; the platform's decoder on clips of a few KB, HDR and a cut among them, how they were made in `data/README.md`, skipped where the system
+    imlui's own decoder of sound; subtitles, whole, cut short anywhere and with 20,000 random changes; pictures taken; the platform's decoder on clips of a few KB, HDR and a cut among them, how they were made in `data/README.md`, skipped where the system
     has no decoder for one, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); where an Android codec's buffer has its picture, on every machine). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
@@ -965,7 +965,7 @@ ctest --preset web-tests -L web -V
   The app hands its Lua to the script (`imlui_test_run`), and the page's pixels show which picture is seen. It covers
   playing, pausing, seeking, the loop, the end, sources (URLs, another site with and without its leave, resources,
   files), the errors, a refused start, the page hidden, the element hidden, dropped and reloaded, the WebGL context lost,
-  a browser without `requestVideoFrameCallback`, the rate, the poster, the volume through the transport, the wake lock,
+  a browser without `requestVideoFrameCallback`, the rate, the poster, the subtitles, a picture taken, the volume through the transport, the wake lock,
   and full screen, which a headless Chrome refuses: the page has one of the test's that only says so. A file name after the clips' folder saves a screenshot.
 
 ### The skin test kit
@@ -1271,7 +1271,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,

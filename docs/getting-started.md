@@ -1072,6 +1072,7 @@ What works differently:
     without cookies. To seek, its server must answer in ranges.
   - A resource is copied for the browser while its `Video` lives. A path is one in the page's memory, such as
     `pickFile`'s. A video next to `index.html` is a URL: give its full address.
+  - A [picture taken](elements.md#a-picture-taken) is downloaded by `save`.
   - Browsers without `requestVideoFrameCallback` (Firefox before 132, Safari before 15.4) don't say when a picture is
     new, so there the app looks 30 times a second.
   - Checked in Chrome on a desktop; Firefox, Safari and phones aren't yet.

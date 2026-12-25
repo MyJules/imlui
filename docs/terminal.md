@@ -231,6 +231,7 @@ Sine
 - Icons are drawn with the terminal font's own characters, which not every font has.
 - An emoji made of several characters (a family, a skin color) shows as its parts, as terminals don't agree on them.
 - A [Video](elements.md#video) is its sound and its `alt` text; its pictures aren't decoded, and it has no full screen.
+  Its `subtitles` are a line under that text, whose place is kept while there are none.
 - `audio` brings SDL into the program, and so does `video`.
 - Copying uses the terminal's own sequence (OSC 52), which some turn off. Pasting is the terminal's.
 

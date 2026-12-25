@@ -188,7 +188,8 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **GStreamer** as a fallback, if it is asked for.
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).
-7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone.
+7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone: `Video`'s `capture()` has the
+   [`Picture`](elements.md#a-picture-taken) for it.
 8. **Microphone capture** in the audio feature ([below](#smaller-binaries-and-optional-features)), which a recording
    with sound needs.
 9. **Recording**: video with sound to MP4 through the system's encoders.
@@ -209,9 +210,12 @@ checked before the next:
    - The API players expect: done ([changelog](changelog.md)): `playbackRate`, `poster`, `fullscreen`, the transport's
      volume, the screen kept on. Not tried: a phone, a real Linux desktop's screen
      saver, full screen in a browser that isn't headless.
-2. **Tracks, loading and text**: the choice of a sound track, how much of a URL has loaded (for a seek bar),
-   subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
-   same).
+2. **Tracks, loading and text**:
+   - The choice of a sound track, and how much of a URL has loaded (for a seek bar).
+   - Subtitles from `.srt` and `.vtt` files, and the current picture taken as an image: done
+     ([changelog](changelog.md)). Not tried: a phone, scripts that need `textshaping` in a cue. Left, if asked for: `subtitles`
+     as a URL (imlui has no HTTP of its own, so each platform's would be needed), a button for them in the transport,
+     italics (the themes' fonts have none), WebVTT's places and styles.
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
    it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
    today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
