@@ -165,7 +165,6 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    resources, a local HTTP server that stalls, drops connections and never answers, and one https address. Not tried: a
    real phone and its hardware decoders, 4K, sound over Bluetooth, a call or another app taking the sound. Left:
    - **10-bit and HDR** pictures, which a phone may record by default: an error for now.
-   - **The screen stays on** while a video plays: nothing asks for it, here or on Windows.
    - **`content://` addresses** (what a phone's gallery gives an app) as a source.
 4. **`Video` on the web**: done ([changelog](changelog.md),
    [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)): the browser's own
@@ -209,8 +208,9 @@ checked before the next:
 1. **Formats** and **the API players expect**, side by side:
    - 10-bit and HDR pictures shown (mapped to the screen's range) on Windows, Android and Linux; pixels that aren't
      square; the 67 ms of a clip with B-frames on Windows; `content://` addresses on Android.
-   - The screen kept on while a video plays; `playbackRate` with the sound's pitch kept; a `poster` image before the
-     start; the built-in transport with volume, mute and full screen.
+   - The API players expect: done ([changelog](changelog.md)): `playbackRate`, `poster`, `fullscreen`, the transport's
+     volume, the screen kept on. Not tried: a phone, a real Linux desktop's screen
+     saver, full screen in a browser that isn't headless.
 2. **Tracks, loading and text**: the choice of a sound track, how much of a URL has loaded (for a seek bar),
    subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
    same).
@@ -225,7 +225,8 @@ Found by using `Video` and the audio feature from an app (2026-12-25), what is l
 
 - **Ogg Opus on Windows**: neither Media Foundation nor imlui has a decoder for it; `onError` says so.
 - **URLs in `AudioPlayer` and `playSound`**: they take resources and full paths; `Video` plays a sound's URL.
-- Smaller: no mouse-idle event or cursor hiding for full screen; no title or artist tags.
+- Smaller: no mouse-idle event or cursor hiding for an app's own full screen (`Video`'s has both); no title or artist
+  tags.
 
 Seen while fixing the rest of that list (2026-12-25), not changed; where it says "read", it comes from the code and
 wasn't run:

@@ -180,6 +180,10 @@ LRESULT CALLBACK appearanceProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
 }
 #endif
 
+void sdlKeepScreenOn(bool on) {
+    if (!(on ? SDL_DisableScreenSaver() : SDL_EnableScreenSaver())) log::warn("keeping the screen on: {}", SDL_GetError());
+}
+
 } // namespace
 
 OsServices sdlServices() {
@@ -190,7 +194,8 @@ OsServices sdlServices() {
                  .languages = sdlLanguages,
                  .dates = sdlDates,
                  .prefPath = sdlPrefPath,
-                 .keyCharacter = sdlKeyCharacter};
+                 .keyCharacter = sdlKeyCharacter,
+                 .keepScreenOn = sdlKeepScreenOn};
 #if defined(__EMSCRIPTEN__)
     s.useClipboard = imlui_web_listen;
 #endif

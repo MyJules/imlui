@@ -4,7 +4,9 @@
 // the audio feature's decoders play (imlui.features.video.sound_decoder).
 //
 // The clock. With sound that plays, the picture follows it (SoundRing::time()) and never the other way round. Without
-// (no sound track, no output device) the app's clock drives the picture, held while the decoder is late.
+// (no sound track, no output device) the app's clock drives the picture, held while the decoder is late. Both are the
+// video's time and run at its rate: the ring stretches the sound. What is asked for in real time (the next frame, a
+// wait) is divided by it.
 //
 // A place in the video is a generation (the queue's): a seek starts one, with a ring of its own, and what the decoder
 // still makes for the one before goes nowhere. The decoder lands at or before the place, and the thread skips what lies
@@ -25,6 +27,7 @@ import std;
 import imlui.diag.cache_registry;
 import imlui.features.audio.mixer;
 import imlui.features.audio.service;
+import imlui.features.audio.time_stretch;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
@@ -57,6 +60,7 @@ public:
     void setPlaying(bool playing) override;
     void setLoop(bool loop) override;
     void setGain(float gain) override;
+    void setRate(double rate) override;
     void seek(double seconds) override;
 
     void update(double now) override;
@@ -70,7 +74,8 @@ public:
     [[nodiscard]] double duration() const { return m_info.duration; }
     [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] FramePresenter& picture() { return m_presenter; }
-    /// The sound that is decoded and not played yet, seconds: what it can go on with when the decoder stalls.
+    /// The sound that is decoded and not played yet, seconds of the video: what it can go on with when the decoder
+    /// stalls.
     [[nodiscard]] double soundAhead() const;
     [[nodiscard]] bool takeEnded() override { return std::exchange(m_endedNews, false); }
     [[nodiscard]] bool takeStopped() override { return false; } // nobody else does
@@ -123,6 +128,7 @@ private:
     double m_lookAt = 0;       ///< the app time lookAgain() asked for
     int m_updatesUnseen = 0;   ///< since present()
     float m_gain = 1;
+    double m_rate = 1;
     bool m_opened = false;
     bool m_playing = false;
     bool m_loop = false;
@@ -217,6 +223,7 @@ struct Player::Shared {
     bool hidden = false;
     std::uint64_t generation = 0;
     double target = 0;
+    double rate = 1;
     std::shared_ptr<SoundRing> ring;
     double clock = 0; ///< of the last update(), for a thread nothing else holds back
 
@@ -253,6 +260,7 @@ private:
         bool loop = false;
         bool silent = false;
         bool hidden = false;
+        double rate = 1;
         double clock = 0;
     };
 
@@ -353,6 +361,7 @@ bool Feeder::look() {
                 .loop = m_shared->loop,
                 .silent = m_shared->silent,
                 .hidden = m_shared->hidden,
+                .rate = m_shared->rate,
                 .clock = m_shared->clock};
     return true;
 }
@@ -428,7 +437,7 @@ bool Feeder::givesWay(const Frame& frame) const {
     if (!m_wishes.playing || m_wishes.hidden || frame.time <= m_from + FrameQueue::dueTolerance) return false;
     const double ahead =
         soundPaces() ? m_ring->writtenUntil() - m_ring->handedUntil() : frame.time - m_wishes.clock;
-    return pictureGivesWay(ahead, frame.time - m_lastPicture, m_pictureCost);
+    return pictureGivesWay(ahead / m_wishes.rate, (frame.time - m_lastPicture) / m_wishes.rate, m_pictureCost);
 }
 
 bool Feeder::deliverCandidate() {
@@ -507,7 +516,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     if (!soundPaces()) {
         // Without pictures nothing else holds the thread.
         while (!m_info.hasVideo && time > m_wishes.clock + unpacedAhead) {
-            waitForChange(m_wishes.playing ? unpacedAhead / 2 : infinite);
+            waitForChange(m_wishes.playing ? unpacedAhead / 2 / m_wishes.rate : infinite);
             if (!look()) return false;
         }
         if (!m_info.hasVideo) fed(until);
@@ -654,10 +663,11 @@ void shutdownPlayers() {
 
 Player::Player(MediaSource source, const Options& options)
     : m_shared{std::make_shared<Shared>()}, m_presenter{m_shared->queue}, m_lastUpdate{clockTime()},
-      m_clockMovedAt{m_lastUpdate}, m_gain{options.gain}, m_loop{options.loop} {
+      m_clockMovedAt{m_lastUpdate}, m_gain{options.gain}, m_rate{audio::heldRate(options.rate)}, m_loop{options.loop} {
     m_shared->source = std::move(source);
     m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
+    m_shared->rate = m_rate;
     m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : platformDecoder());
     start(std::max(0.0, options.start));
     runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared}, .shared = m_shared});
@@ -691,6 +701,7 @@ void Player::start(double target) {
     m_clockMovedAt = clockTime();
     if (m_hidden) m_movedHidden = true;
     m_ring = std::make_shared<SoundRing>(target, audio::isOffline() ? &clockTime : &steadySeconds);
+    m_ring->setRate(m_rate);
     m_generation = m_shared->queue->newGeneration();
     command([&](Shared& shared) {
         shared.generation = m_generation;
@@ -804,6 +815,15 @@ void Player::setGain(float gain) {
     if (m_voice) audio::fade(m_voice, gain, 0);
 }
 
+void Player::setRate(double rate) {
+    rate = audio::heldRate(rate);
+    if (rate == m_rate) return;
+    m_rate = rate;
+    m_ring->setRate(rate);
+    command([&](Shared& shared) { shared.rate = rate; });
+    requestFrame(); // the next picture is due at another time
+}
+
 void Player::stopVoice() {
     if (m_voice) audio::stop(std::exchange(m_voice, 0), 0);
 }
@@ -842,7 +862,7 @@ void Player::followVoice() {
 /// Without sound: the clock goes on, no further than the pictures that came unless nobody sees them.
 void Player::advance(double seconds) {
     if (!m_playing || soundPaces() || seconds <= 0) return;
-    const double next = m_steadyClock + seconds;
+    const double next = m_steadyClock + seconds * m_rate;
     m_steadyClock = m_hidden ? next : std::clamp(m_fedUntil, m_steadyClock, next);
 }
 
@@ -915,7 +935,7 @@ void Player::update(double now) {
     // One frame, at the end: as soon as it is known, or when the file says.
     double left = end() - clockNow;
     if (!std::isfinite(left) && !m_loop && m_info.duration > 0) left = m_info.duration - position();
-    if (std::isfinite(left)) lookAgain(std::max(left, positionInterval));
+    if (std::isfinite(left)) lookAgain(std::max(left / m_rate, positionInterval));
 }
 
 Playback::Picture Player::present(int maxTextureSize) {
@@ -933,7 +953,7 @@ void Player::present() {
     m_presenter.present(clockNow, false);
     if (m_wantedPlace && settled()) requestFrame();
     if (!m_playing) return;
-    const double next = m_shared->queue->secondsUntilNext(clockNow);
+    const double next = m_shared->queue->secondsUntilNext(clockNow) / m_rate;
     if (m_clockMovedAt != m_lastUpdate)
         lookAgain(heldInterval);
     else if (next < positionInterval)

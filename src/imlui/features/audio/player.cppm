@@ -39,8 +39,8 @@ inline constexpr const char* playerLoaderKey = "imlui.audio.playerLoader";
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, or a
 ///          full path of a file), stream = unset (true: decoded as it plays; false: at load; unset: by its length),
-///          volume = 1, loop = false, autoplay = false, controls = false
-/// Two-way: playing, position (seconds; a write seeks)
+///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false
+/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's)
 /// Read-only: status ("empty", "loading", "ready", "error"), duration (seconds, 0 while unknown)
 /// Raw:     __base (the creating script)
 /// Signals: onEnded(self), onError(self, message)
@@ -64,6 +64,10 @@ public:
     void setStream(std::optional<bool> stream);
     [[nodiscard]] double volume() const;
     void setVolume(double volume);
+    [[nodiscard]] bool muted() const { return m_muted; }
+    void setMuted(bool muted);
+    [[nodiscard]] double playbackRate() const { return m_playbackRate; }
+    void setPlaybackRate(double rate);
     [[nodiscard]] bool loop() const;
     void setLoop(bool loop);
     [[nodiscard]] bool autoplay() const;
@@ -108,12 +112,14 @@ private:
     void setPositionFromHere(double seconds);
     void setDuration(double seconds);
     void setStatus(Status status);
-    /// `volume` as the mixer takes it: not negative, 1 for one that isn't a number.
+    /// `volume` as the mixer takes it: not negative, 1 for one that isn't a number; 0 while muted.
     [[nodiscard]] float gain() const;
 
     std::string m_source;
     std::optional<bool> m_stream;
     double m_volume = 1.0;
+    bool m_muted = false;
+    double m_playbackRate = 1.0;
     bool m_loop = false;
     bool m_autoplay = false;
     bool m_controls = false;
@@ -177,15 +183,21 @@ void AudioPlayer::declare(TypeBuilder<AudioPlayer>& type) {
         .property("stream", &AudioPlayer::stream, &AudioPlayer::setStream)
         .doc("`true` decodes as it plays (long music), `false` all at load; unset: by its length, like `playSound`.")
         .property("volume", &AudioPlayer::volume, &AudioPlayer::setVolume)
-        .doc("The gain, `1` (default) as recorded, `0` silent; more than 1 amplifies. Not negative.")
+        .doc("**Two-way** (the transport's slider sets it). The gain, `1` (default) as recorded, `0` silent; more than 1 "
+             "amplifies. Not negative.")
+        .property("muted", &AudioPlayer::muted, &AudioPlayer::setMuted)
+        .doc("**Two-way** (the transport's button sets it). Silent, keeping `volume` (`false`).")
+        .property("playbackRate", &AudioPlayer::playbackRate, &AudioPlayer::setPlaybackRate)
+        .doc("How fast it plays, `1` (default) as recorded: `2` twice as fast, `0.5` half. The pitch stays. Held to "
+             "`0.25` to `4`. `position` and `duration` stay the sound's own seconds.")
         .property("loop", &AudioPlayer::loop, &AudioPlayer::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping player never sends `onEnded`.")
         .property("autoplay", &AudioPlayer::autoplay, &AudioPlayer::setAutoplay)
         .doc("Starts playing as soon as its sound is loaded (`false`), and again whenever `source` changes.")
         .property("controls", &AudioPlayer::controls, &AudioPlayer::setControls)
-        .doc("Draws a transport: a play / pause button, the time played, a position slider and the length, from the "
-             "skin's own controls (`false`: headless, no space taken). After an error its button tries again. Natural "
-             "width 320dp; `width` sets it.")
+        .doc("Draws a transport: a play / pause button, the time played, a position slider, the length, a mute button "
+             "and, where it is wide enough, a volume slider, from the skin's own controls (`false`: headless, no space "
+             "taken). After an error its button tries again. Natural width 320dp; `width` sets it.")
         .property("playing", &AudioPlayer::playing, &AudioPlayer::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` when the sound ends (with "
              "`onEnded`), when its file can't be played (set it again to try again) or when there is no output "
@@ -313,6 +325,7 @@ bool AudioPlayer::start() {
     Mixer::PlayOptions options;
     options.gain = gain();
     options.loop = m_loop;
+    options.rate = m_playbackRate;
     const auto voice = audio::play(m_sound, options);
     if (!voice) {
         if (voice.error() == "no audio output device")
@@ -452,8 +465,19 @@ void AudioPlayer::render(Frame& frame) {
                            .position = m_position,
                            .duration = m_duration,
                            .enabled = m_status == Status::Ready || m_status == Status::Error,
-                           .seekable = m_status == Status::Ready};
+                           .seekable = m_status == Status::Ready,
+                           .volume = m_volume,
+                           .muted = m_muted,
+                           .characters = frame.characters()};
     const TransportResult r = transport("##transport", s, frame.resolvedWidth(transportNaturalWidth()));
+    if (r.muted && *r.muted != m_muted) {
+        setMuted(*r.muted);
+        notify("muted");
+    }
+    if (r.volume && *r.volume != m_volume) {
+        setVolume(*r.volume);
+        notify("volume");
+    }
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
         m_position = *r.seekTo;
@@ -496,7 +520,19 @@ void AudioPlayer::setVolume(double volume) {
     m_volume = volume;
     if (m_voice) fade(m_voice, gain(), 0.0f);
 }
-float AudioPlayer::gain() const { return std::isfinite(m_volume) ? static_cast<float>(std::max(0.0, m_volume)) : 1.0f; }
+void AudioPlayer::setMuted(bool muted) {
+    m_muted = muted;
+    if (m_voice) fade(m_voice, gain(), 0.0f);
+}
+void AudioPlayer::setPlaybackRate(double rate) {
+    if (rate == m_playbackRate) return;
+    m_playbackRate = rate;
+    if (m_voice) setRate(m_voice, rate);
+}
+float AudioPlayer::gain() const {
+    if (m_muted) return 0.0f;
+    return std::isfinite(m_volume) ? static_cast<float>(std::max(0.0, m_volume)) : 1.0f;
+}
 bool AudioPlayer::loop() const { return m_loop; }
 void AudioPlayer::setLoop(bool loop) {
     m_loop = loop;

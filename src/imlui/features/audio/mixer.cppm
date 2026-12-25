@@ -1,5 +1,5 @@
 // The audio feature's mixer: voices summed into one stereo float stream at 48 kHz, with their gain, pan, loop, fades,
-// pause and seek, and a master gain; the result clamped to [-1, 1]. Pure C++: no device (imlui.features.audio.service
+// pause, seek and rate (their pitch kept: imlui.features.audio.time_stretch), and a master gain; the result clamped to [-1, 1]. Pure C++: no device (imlui.features.audio.service
 // feeds a device from render(), or the tests render offline).
 //
 // Threads: render() runs on the audio thread (miniaudio's data callback); everything else is called from the main thread and only
@@ -12,11 +12,10 @@ export module imlui.features.audio.mixer;
 
 import std;
 
-export namespace imlui::audio {
+export import imlui.features.audio.mix_format;
+import imlui.features.audio.time_stretch;
 
-/// The mixer's format: every source delivers it, the device gets it (miniaudio converts to the device's own).
-inline constexpr int mixRate = 48000;
-inline constexpr int mixChannels = 2;
+export namespace imlui::audio {
 
 /// A voice's samples in the mixer's format (stereo floats, interleaved, at mixRate).
 class Source {
@@ -68,6 +67,7 @@ public:
         bool loop = false;
         bool paused = false;
         float fadeIn = 0;  ///< seconds from silence to `gain`
+        double rate = 1;   ///< heldRate()
     };
 
     Mixer();
@@ -85,6 +85,8 @@ public:
     void fade(VoiceId id, float gain, float seconds);
     void setPan(VoiceId id, float pan);
     void setLoop(VoiceId id, bool loop);
+    /// Plays faster or slower from here on, the pitch kept (heldRate()).
+    void setRate(VoiceId id, double rate);
     /// Goes to `frame` of its source.
     void seek(VoiceId id, std::uint64_t frame);
     /// Drops every voice at once (no ended report).
@@ -153,13 +155,51 @@ struct Mixer::Voice {
     bool loop = false;
     bool paused = false;
     std::uint64_t position = 0;
+    double rate = 1;
+    std::unique_ptr<TimeStretch> stretch; // from its first rate but 1 on; it reads the source ahead, so:
+    std::int64_t fetched = 0;             // the frames it was given, on a count that goes on through a loop
+    std::int64_t roundFrom = 0;           // where in them the source last started over
+    std::int64_t roundLength = 0;
+
+    void takeStretch(std::unique_ptr<TimeStretch> made) {
+        stretch = std::move(made);
+        restart();
+    }
+    /// The source is at `position`.
+    void restart() {
+        if (!stretch) return;
+        fetched = static_cast<std::int64_t>(position);
+        roundFrom = roundLength = 0;
+        stretch->restart(static_cast<double>(position));
+    }
+    /// The source's next frames, on through a loop; none at its end.
+    std::size_t fetch(float* out, std::size_t frames) {
+        std::size_t got = source->read(out, frames);
+        if (got == 0 && loop && source->seek(0)) {
+            roundLength = fetched - roundFrom;
+            roundFrom = fetched;
+            got = source->read(out, frames);
+        }
+        fetched += static_cast<std::int64_t>(got);
+        return got;
+    }
+    std::size_t readStretched(float* out, std::size_t frames) {
+        const auto next = [this](float* to, std::size_t n) { return fetch(to, n); };
+        const std::size_t got = stretch->read(out, frames, rate, next, true);
+        // What is heard may be of the round before the one that is read.
+        double at = stretch->position() - static_cast<double>(roundFrom);
+        while (at < 0 && roundLength > 0) at += static_cast<double>(roundLength);
+        position = static_cast<std::uint64_t>(std::max(at, 0.0));
+        return got;
+    }
 };
 
 struct Mixer::Command {
-    enum class Kind { Play, Stop, Pause, Resume, Fade, Pan, Loop, Seek, StopAll };
+    enum class Kind { Play, Stop, Pause, Resume, Fade, Pan, Loop, Rate, Seek, StopAll };
     Kind kind{};
     VoiceId id = 0;
     std::unique_ptr<Voice> voice; // Play
+    std::unique_ptr<TimeStretch> stretch; // Rate: made on the main thread
     float a = 0;
     float b = 0;
     std::uint64_t frame = 0;
@@ -217,6 +257,8 @@ std::pair<VoiceId, std::shared_ptr<VoiceState>> Mixer::play(std::unique_ptr<Sour
     voice->pan = std::clamp(options.pan, -1.f, 1.f);
     voice->loop = options.loop;
     voice->paused = options.paused;
+    voice->rate = heldRate(options.rate);
+    if (voice->rate != 1) voice->takeStretch(std::make_unique<TimeStretch>());
     auto result = std::pair{voice->id, voice->state};
     Command c = Command::of(Command::Kind::Play, voice->id);
     c.voice = std::move(voice);
@@ -235,6 +277,12 @@ void Mixer::setPan(VoiceId id, float pan) {
 }
 void Mixer::setLoop(VoiceId id, bool loop) {
     push(Command::of(Command::Kind::Loop, id, loop ? 1.f : 0.f));
+}
+void Mixer::setRate(VoiceId id, double rate) {
+    rate = heldRate(rate);
+    Command c = Command::of(Command::Kind::Rate, id, static_cast<float>(rate));
+    if (rate != 1) c.stretch = std::make_unique<TimeStretch>();
+    push(std::move(c));
 }
 void Mixer::seek(VoiceId id, std::uint64_t frame) { push(Command::of(Command::Kind::Seek, id, 0, 0, frame)); }
 void Mixer::stopAll() { push(Command::of(Command::Kind::StopAll, 0)); }
@@ -292,9 +340,14 @@ void Mixer::apply(Command& c) {
         break;
     case K::Pan: v->pan = c.a; break;
     case K::Loop: v->loop = c.a != 0; break;
+    case K::Rate:
+        v->rate = static_cast<double>(c.a);
+        if (c.stretch && !v->stretch) v->takeStretch(std::move(c.stretch));
+        break;
     case K::Seek:
         if (v->source->seek(c.frame)) {
             v->position = v->source->length() ? std::min(c.frame, *v->source->length()) : c.frame;
+            v->restart();
             v->state->position.store(v->position);
         }
         break;
@@ -308,7 +361,7 @@ void Mixer::render(float* out, std::size_t frames) {
         std::swap(m_queue, m_applying);
     }
     for (auto& c : m_applying) apply(c);
-    m_applying.clear(); // the commands' voices were moved out; stops and the like have nothing to free
+    m_applying.clear(); // the commands' voices were moved out; the rest frees at most a stretcher too many
 
     std::fill_n(out, frames * mixChannels, 0.f);
     if (m_held.load()) return;
@@ -325,7 +378,8 @@ void Mixer::render(float* out, std::size_t frames) {
         bool finished = stopped();
         bool emptyPass = false; // the last read after a loop's seek gave nothing: an empty source
         while (done < frames && !finished) {
-            const std::size_t got = v->source->read(m_scratch.data(), frames - done);
+            const std::size_t got = v->stretch ? v->readStretched(m_scratch.data(), frames - done)
+                                               : v->source->read(m_scratch.data(), frames - done);
             for (std::size_t i = 0; i < got; ++i) {
                 if (v->step != 0) {
                     v->gain += v->step;
@@ -339,11 +393,11 @@ void Mixer::render(float* out, std::size_t frames) {
                 o[1] += m_scratch[i * mixChannels + 1] * v->gain * right;
             }
             done += got;
-            v->position += got;
+            if (!v->stretch) v->position += got;
             if (stopped()) {
                 finished = true;
             } else if (done < frames) { // the source ran out
-                if (!v->loop || (got == 0 && emptyPass) || !v->source->seek(0)) {
+                if (v->stretch || !v->loop || (got == 0 && emptyPass) || !v->source->seek(0)) {
                     finished = true;
                 } else {
                     v->position = 0;

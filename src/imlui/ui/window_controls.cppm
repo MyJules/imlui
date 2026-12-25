@@ -62,6 +62,10 @@ void setWindowActionHandler(std::function<void(WindowAction)> handler);
 [[nodiscard]] bool requestedMaximized();
 /// Whether it is to be fullscreen after the frame, the same way.
 [[nodiscard]] bool requestedFullscreen();
+/// The window is full screen for an element that gives it back (a video's full screen): not how the app's window is, so
+/// the host doesn't remember it for the next start.
+void borrowFullscreen(bool on);
+[[nodiscard]] bool fullscreenBorrowed();
 /// The requests made since the last call, cleared: the host applies them after the frame.
 [[nodiscard]] WindowRequests takeWindowRequests();
 
@@ -83,6 +87,7 @@ namespace {
 WindowState state;
 WindowRequests windowRequests;
 std::function<void(WindowAction)> actionHandler;
+bool borrowed = false;
 
 } // namespace
 
@@ -116,6 +121,9 @@ void setWindowActionHandler(std::function<void(WindowAction)> handler) {
 
 bool requestedMaximized() { return windowRequests.maximized.value_or(state.maximized); }
 bool requestedFullscreen() { return windowRequests.fullscreen.value_or(state.fullscreen); }
+
+void borrowFullscreen(bool on) { borrowed = on; }
+bool fullscreenBorrowed() { return borrowed; }
 
 WindowRequests takeWindowRequests() { return std::exchange(windowRequests, {}); }
 

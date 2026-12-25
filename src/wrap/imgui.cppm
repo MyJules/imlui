@@ -365,6 +365,7 @@ export using ::ImGuiKey_F24;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags;
 export using ::ImGuiInputFlags_;
+export using ::ImGuiMouseCursor_None;      // hidden, over a video in full screen
 export using ::ImGuiMouseCursor_TextInput; // selectable text
 export using ::ImGuiMouseCursor_Hand;      // a link in rich text
 export using ::ImGuiInputFlags_RouteFocused; // Shortcut(): of the focused window (selectable text's Ctrl+C)

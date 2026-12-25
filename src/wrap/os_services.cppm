@@ -41,6 +41,8 @@ struct OsServices {
     /// The character the key `imguiKey` (an ImGuiKey) types on the user's keyboard layout, with Shift held or not; ""
     /// when it types none or the backend doesn't know (imlui.input.key_label uses the US layout's then).
     std::string (*keyCharacter)(int imguiKey, bool shift) = nullptr;
+    /// Keeps the screen from dimming, sleeping and its saver (true), or lets the system do as it is set again.
+    void (*keepScreenOn)(bool on) = nullptr;
 };
 
 /// Uses `services` from now on: a backend's when its window is created, {} when it is destroyed. Main thread only.

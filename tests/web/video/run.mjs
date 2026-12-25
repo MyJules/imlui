@@ -49,6 +49,29 @@ const before = `
         return url;
     };
     URL.revokeObjectURL = (url) => { blobs.delete(url); revokeObjectURL(url); };
+    window.locks = []; // the screen's, as they are asked for and let go
+    if (navigator.wakeLock) {
+        const { request } = WakeLock.prototype;
+        WakeLock.prototype.request = async function(kind) {
+            locks.push(kind);
+            const lock = await request.call(this, kind);
+            lock.addEventListener('release', () => locks.push('released'));
+            return lock;
+        };
+    }
+    // A headless Chrome grants no full screen: here is one that only says so. leaveFullscreen(): its user's Escape.
+    window.inFullscreen = null;
+    const fullscreenIs = (element) => new Promise((done) => setTimeout(() => {
+        inFullscreen = element;
+        (element ?? document).dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+        done();
+    }, 50));
+    Object.defineProperty(Document.prototype, 'fullscreenElement', { get: () => inFullscreen });
+    Element.prototype.requestFullscreen = function() {
+        return navigator.userActivation.isActive ? fullscreenIs(this) : Promise.reject(new TypeError('no click'));
+    };
+    window.leaveFullscreen = () => fullscreenIs(null);
+    Document.prototype.exitFullscreen = leaveFullscreen;
     window.uploads = 0;
     const { texImage2D } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.texImage2D = function(...given) {
@@ -188,6 +211,52 @@ const checks = {
         await page.until('muted', async () => await sound() === '0 true');
         await lua('audio.volume = 1 v.muted = false v.volume = 3');
         await page.until('the most', async () => await sound() === '1 false');
+    },
+
+    async 'the rate is the browser\'s, the pitch kept'() {
+        await video(`"${site.url}/bframes.mp4", loop = true, playing = true, playbackRate = 2`);
+        const rate = () => page.run('videos.at(-1).playbackRate + " " + videos.at(-1).preservesPitch');
+        await until('v.position > 0.1');
+        assert.equal(await rate(), '2 true');
+        await lua('v.playbackRate = 0.5');
+        await page.until('half', async () => await rate() === '0.5 true');
+        await lua('v.playbackRate = 100');
+        await page.until('the most', async () => await rate() === '4 true');
+        assert.equal(await lua('return tostring(v.playing) .. #events.errors'), 'true0');
+    },
+
+    async 'its poster is there until it plays, and again after a stop'() {
+        const red = async (x, y) => {
+            const [r, g] = (await page.colors([x, y]))[0];
+            return r > 200 && g < 60;
+        };
+        await video(`"${site.url}/plain.mp4", poster = "poster.png", fillMode = "stretch"`);
+        await until('v.status == "ready"');
+        await page.until('the poster', () => red(120, 70));
+        await lua('v:play()');
+        await until('v.position > 0.2');
+        assert.equal(await red(120, 70), false);
+        await lua('v:stop()');
+        await page.until('the poster again', () => red(120, 70));
+    },
+
+    async 'the screen is kept on while it plays where it is seen'() {
+        await lua('show(nil)');
+        await wait(200);
+        await page.run('locks.length = 0');
+        const locks = () => page.run('locks.join(" ")');
+        await video(`"${site.url}/plain.mp4", loop = true`);
+        await until('v.status == "ready"');
+        assert.equal(await locks(), '');
+        await lua('v:play()');
+        await page.until('a lock', async () => await locks() === 'screen');
+        await lua('v:pause()');
+        await page.until('none', async () => await locks() === 'screen released');
+        await lua('v:play()');
+        await page.until('another', async () => await locks() === 'screen released screen');
+        await lua('setVisible(false)');
+        await page.until('none while hidden', async () => await locks() === 'screen released screen released');
+        await lua('setVisible(true)');
     },
 
     async 'a resource plays from memory'() {
@@ -375,6 +444,31 @@ const checks = {
         if (screenshotFile) writeFileSync(screenshotFile, Buffer.from(await page.screenshot(), 'base64'));
         await page.click(20, 288 + 24);
         await until('not v.playing');
+        // From the right: full screen, the volume's slider (72), mute.
+        await page.click(480 - 40 - 8 - 72 - 20, 288 + 24);
+        await until('v.muted');
+        await page.until('muted', () => page.run('videos.at(-1).muted'));
+        await page.click(480 - 40 - 8 - 36, 288 + 24);
+        await until('not v.muted and v.volume > 0.3 and v.volume < 0.7');
+        near(await page.run('videos.at(-1).volume'), await number('v.volume'), 0.001, 'volume');
+        await lua('v.volume = 1');
+    },
+
+    async 'full screen it covers the page, and leaves with the browser'() {
+        const paper = await grayAt(700, 300);
+        await page.click(480 - 20, 288 + 24);
+        await until('v.fullscreen');
+        await page.until('the browser\'s full screen', () => page.run('!!document.fullscreenElement'));
+        await page.until('the video over the page', async () => await grayAt(700, 300) !== paper);
+        await page.run('leaveFullscreen().then(() => 0)');
+        await until('not v.fullscreen');
+        await page.until('the page', async () => await grayAt(700, 300) === paper);
+        // And the app takes the page out of it.
+        await page.click(480 - 20, 288 + 24);
+        await page.until('it again', () => page.run('!!document.fullscreenElement'));
+        await lua('v.fullscreen = false');
+        await page.until('none', async () => !await page.run('!!document.fullscreenElement'));
+        assert.equal(await lua('return tostring(window.fullscreen)'), 'false');
     },
 
     async 'an app that quits leaves no video playing'() { // the last one: there is no app after it
