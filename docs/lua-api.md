@@ -1448,7 +1448,7 @@ large files, write a C++ method that returns a [future](extending.md).
 | Windows | The Explorer dialog | |
 | macOS | A sheet on the window | All filters apply together, there is no list to choose from. *Untested.* |
 | Linux | The desktop portal's, else `zenity` | Fails when neither is there. *Untested.* |
-| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
+| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, and [`Video`](elements.md#video) as its `source`, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
 | Web | The browser's file picker; none to save | See below. `pickFolder` fails. |
 | iOS | None: the futures fail | |
 | A terminal, on any system | [imlui's own](terminal.md#file-dialogs) | `folder` when it isn't there: the last pick's, the working directory, or the home folder. |

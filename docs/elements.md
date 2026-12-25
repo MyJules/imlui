@@ -3348,7 +3348,8 @@ it takes no space but its `controls`. So one element plays whatever a user opens
 that the system can't open is played by the `audio` feature's own decoders ([sound alone](features.md#video)). For the
 app's own sounds [`AudioPlayer`](#audioplayer) is lighter: it has no thread, and shares what it loaded.
 
-Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
+Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright, one whose
+pixels aren't square as wide as it should be); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
 or none. `controls = true` puts [`AudioPlayer`](#audioplayer)'s transport below the picture, made of the skin's own
 controls; a set `height` counts it in.
@@ -3371,7 +3372,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`) or an `http://` or `https://` URL. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
+| `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`), an `http://` or `https://` URL, or on Android a `content://` address, as [`pickFile`](lua-api.md#file-dialogs-and-the-users-files) gives. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
 | `volume` | number | `1` | Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
@@ -3383,7 +3384,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended or failed video stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
 | `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
-| `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The video's pixels, upright; `0` until known, and for sound alone. |
+| `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The size to show the video at, in pixels, upright: the stored picture's, with one side stretched where its pixels aren't square, as in a browser. `0` until known, and for sound alone. |
 | `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
 
 **Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`). At its end a video keeps its last

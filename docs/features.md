@@ -421,8 +421,19 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **The system's decoders, none bundled:** on Windows Media Foundation, loaded when the first video opens, on Android
   the NDK's media library, on Linux the installed FFmpeg, on the web the browser itself. **H.264 with AAC in an MP4** is
   the one combination to count on.
-  Windows has more (MOV, WMV, and HEVC or AV1 where their Store extension is installed), Android too (WebM with VP9 and
-  Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+  Windows has more (MOV, WMV, and HEVC, VP9 or AV1 where their Store extension is installed), Android too (WebM with VP9
+  and Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+- **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without
+  HDR: HDR10 and HLG are brought into its brightness, BT.2020's colors into its own ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
+  Paper white comes out a little darker than the brightest there is, so highlights still show. A screen's own HDR isn't
+  used. The decoder must take them: Windows has none for H.264 with 10 bits or 4:2:2, and HEVC needs its extension; an
+  Android device has what its maker put in, Android's own HEVC decoder has 8 bits only and none takes H.264 with 4:2:2
+  or 4:4:4; up to Android 12 a codec makes 8 bits of 10, or refuses. FFmpeg gives everything, 4:2:2 and 4:4:4 too. Dolby
+  Vision plays by the HDR10 or HLG picture most of it has; one without is an `onError` on Linux and on an Android device
+  without a decoder of its own. HLG or HDR10 in VP9 is told from other video on Windows in a WebM, not in an MP4. In a
+  browser all this is the browser's.
+- **Pixels that aren't square** (a DVD's, 1440 x 1080 of HDV) are drawn as wide as they should be, and `videoWidth` and
+  `videoHeight` are the size to show, as in a browser.
 - **Sound alone** (a file without pictures) plays as a video does, what the system can open: on Windows MP3, WAV, FLAC,
   M4A and WMA. Behind the system stand [`audio`](#audio)'s own decoders, for a file or a resource it refuses, not a URL:
   WAV, Ogg Vorbis, MP3 and FLAC play everywhere, an Ogg on Windows too, and on a Linux without FFmpeg or a Windows N.
@@ -443,6 +454,12 @@ error, that video isn't supported there yet (sound alone, below, plays).
   also a manifest of the app's own (`MANIFEST`) with `android:usesCleartextTraffic="true"` on its `<application>`:
   Android allows only `https://` otherwise. The `onError` says which is missing ("Operation not permitted", "Cleartext
   HTTP traffic ... not permitted").
+- **A cut's start** is where its edit list says, between two key frames too, and the picture starts with the sound; on
+  Windows not for a URL whose index is behind its pictures, and on Android 10 only roughly.
+- **On Android a `content://` address is a source**, the path [`pickFile`](lua-api.md#file-dialogs-and-the-users-files) gives there: read through the
+  app's `ContentResolver`, as it plays. The app must be allowed to read it, which a file it was given by the picker is
+  for this run; else, and when the file is gone, the `onError` has Android's words. A provider that gives a stream
+  instead of a file (some cloud ones) isn't playable.
 - **An Android app in the background** holds its videos where they are, sound included, and goes on with them when it
   is back, as it does with all its sound.
 - **Windows N** has no Media Foundation until its user installs the Media Feature Pack: the app starts, and a video
@@ -454,15 +471,14 @@ error, that video isn't supported there yet (sound alone, below, plays).
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
 - **Not there:** subtitles, a choice of tracks, a playback rate, full screen by itself (give the `Video` the window's
-  size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
-  and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on
-  while a video plays, and a `content://` address of Android's isn't a source.
+  size), copy-protected videos, streams without an end. Nothing keeps the screen on while a video plays.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
 An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:
 
 - a [`Frame`](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video) in the producer's memory:
-  NV12, I420, YUY2, BGRA or RGBA, BT.601 or BT.709, limited or full range, with its time and rotation;
+  NV12, I420, 4:2:2, 4:4:4, YUY2, BGRA or RGBA, the planar ones also with 10 or 12 bits (P010), BT.601, BT.709 or
+  BT.2020, limited or full range, PQ or HLG, with its time and rotation;
 - its conversion to RGBA;
 - a bounded queue between the producer's thread and the main one, which a seek empties;
 - a presenter that shows each frame at its time in a texture and has the app render at the video's rate, not faster,
