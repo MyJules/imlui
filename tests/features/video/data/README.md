@@ -15,3 +15,24 @@ One second each (`tone.opus` a tenth), made with ffmpeg 7.0.2 (libx264, its own 
   `ffmpeg -f lavfi -i "sine=440:r=44100:d=1" -c:a libvorbis -q:a 0 -ac 2 $C tone.ogg`
 - `tone.opus`: Ogg Opus, which imlui's own decoders don't read.
   `ffmpeg -f lavfi -i "sine=440:r=48000:d=0.1" -c:a libopus -b:a 16k -ac 1 $C tone.opus`
+- `cut.mp4`: `bframes.mp4` from 0.2 s on, not encoded again: it starts at the key frame before, and its edit lists say
+  how much is only decoded.
+  `ffmpeg -ss 0.2 -i bframes.mp4 -c copy $C cut.mp4`
+- `vp9.mp4`: `plain.mp4`'s pictures in VP9, 8 bits.
+  `ffmpeg -i plain.mp4 -an -c:v libvpx-vp9 -crf 30 -b:v 0 -g 5 $C vp9.mp4`
+- `wide.mp4`: gray, stored 120 x 90 with pixels of 4:3, to be shown 160 x 90.
+  `ffmpeg -f lavfi -i "color=s=120x90:r=10:d=0.5:c=gray,setsar=4/3" -c:v libx264 -crf 20 $C wide.mp4`
+
+Half a second of five equal pictures, 160 x 96, a color in each quarter (top left, top right, bottom left, bottom right),
+given by its 10-bit Y, U and V in limited range:
+`Q="color=s=160x96:r=10:d=0.5,format=yuv420p10le,geq=lum='if(lt(Y,H/2),if(lt(X,W/2),$1,$2),if(lt(X,W/2),$3,$4))':cb='if(lt(Y,H/2),512,if(lt(X,W/2),$5,512))':cr='if(lt(Y,H/2),512,if(lt(X,W/2),$6,512))'"`
+
+- `deep.mp4`, `deep422.mp4`, `full444.mp4`: white, half gray, BT.709's red and black (940 502 250 64, red's U and V 409
+  960), in H.264 with 10 bits 4:2:0, 10 bits 4:2:2 and 8 bits 4:4:4.
+  `ffmpeg -f lavfi -i "$Q" [-pix_fmt yuv422p10le | -pix_fmt yuv444p] -c:v libx264 -crf 20 -colorspace bt709 -color_primaries bt709 -color_trc bt709 $C deep.mp4`
+- `hdr10.mp4` (HEVC), `hdr10-av1.mp4`: paper white (203 nits), a gray card (26), a dark red (50, 10, 10 in BT.709's
+  colors) and 1000 nits, in PQ and BT.2020 (573 397 363 723, red's 494 552); the HEVC one with HDR10's metadata.
+  `ffmpeg -f lavfi -i "$Q" -c:v libx265 -tag:v hvc1 -crf 20 -x265-params "info=0:hdr10=1:max-cll=1000,400:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)" -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 -color_range tv $C hdr10.mp4`,
+  the other with `-c:v libaom-av1 -crf 20 -cpu-used 4`.
+- `hlg.mp4` (HEVC), `hlg-av1.mp4`: the same light in HLG (721 396 343 940, red's 479 593), with
+  `-color_trc arib-std-b67` and no metadata.

@@ -3,6 +3,11 @@
 // that plays one. Offline sound. Skipped where the platform has no decoder.
 #include <gtest/gtest.h>
 
+#if defined(__ANDROID__)
+#include <android/api-level.h>
+#include <dlfcn.h>
+#endif
+
 import std;
 
 import imgui;
@@ -77,7 +82,8 @@ Heard readAll(Decoder& decoder, int most = 100000) {
             time = sound->time;
             if (h.soundFrom < 0) h.soundFrom = time;
             h.soundFrames += sound->samples.size() / static_cast<std::size_t>(audio::mixChannels);
-            for (const float s : sound->samples) h.peak = std::max(h.peak, std::abs(s));
+            for (const float s : sound->samples)
+                h.peak = std::max(h.peak, std::abs(s));
         } else {
             h.ended = true;
         }
@@ -90,6 +96,17 @@ Heard readAll(Decoder& decoder, int most = 100000) {
 /// What a gray picture of this luma, in limited range, is on screen.
 int redOf(int luma) { return static_cast<int>(std::lround((luma - 16) * 255.0 / 219.0)); }
 
+/// The middles of a picture's quarters: the top left, the top right, the bottom left, the bottom right.
+void expectQuarters(const Picture& p, const std::array<std::array<int, 3>, 4>& colors, int tolerance) {
+    for (std::size_t q = 0; q < 4; ++q) {
+        const std::size_t x = static_cast<std::size_t>(p.width) * (q % 2 * 2 + 1) / 4;
+        const std::size_t y = static_cast<std::size_t>(p.height) * (q / 2 * 2 + 1) / 4;
+        for (std::size_t c = 0; c < 3; ++c)
+            EXPECT_NEAR(p.rgba[(y * static_cast<std::size_t>(p.width) + x) * 4 + c], colors[q][c], tolerance)
+                << "quarter " << q << ", channel " << c;
+    }
+}
+
 /// Linux looks for FFmpeg when a video opens: what it says without it, empty when it is there.
 std::string missingLibraries() {
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -99,8 +116,25 @@ std::string missingLibraries() {
     return {};
 }
 
+#if defined(__ANDROID__)
+/// Threads that answer the system's calls back into this process, which an app has and a program run in a shell
+/// doesn't: Android 10's extractor service waits for an answer when a file is closed.
+void answerTheSystem() {
+    void* const binder = dlopen("libbinder_ndk.so", RTLD_NOW);
+    if (void* const start = binder ? dlsym(binder, "ABinderProcess_startThreadPool") : nullptr)
+        reinterpret_cast<void (*)()>(start)();
+}
+/// Android 10 enters a cut a picture early and doesn't know VP9 in an MP4.
+bool isAndroid10() { return android_get_device_api_level() < 30; }
+#else
+bool isAndroid10() { return false; }
+#endif
+
 class DecoderTest : public ::testing::Test {
 protected:
+#if defined(__ANDROID__)
+    static void SetUpTestSuite() { answerTheSystem(); }
+#endif
     void SetUp() override {
         auto made = platformDecoder();
         if (!made) GTEST_SKIP() << made.error();
@@ -115,8 +149,20 @@ protected:
             info = *opened;
             return true;
         }
-        if (!opened.error().contains("has no decoder")) ADD_FAILURE() << opened.error();
+        const bool lacks = opened.error().contains("has no decoder") || opened.error().contains("doesn't take it");
+        if (!lacks) ADD_FAILURE() << opened.error();
         why = opened.error();
+        return false;
+    }
+
+    /// Android's decoders say that they don't take a file at its first picture, not when it is opened.
+    static bool refusedLate([[maybe_unused]] const Heard& h) {
+#if defined(__ANDROID__)
+        if (h.pictures.empty() && !h.error.empty()) {
+            std::println("{}", h.error);
+            return true;
+        }
+#endif
         return false;
     }
 
@@ -166,8 +212,8 @@ TEST_F(DecoderTest, GivesEachPictureAndTheSound) {
     EXPECT_LT(h.peak, 0.3F);
 }
 
-// 90 rows, stored as 96: the padding isn't shown, and U and V are found after it. (The pictures' times start at two
-// pictures' length: Media Foundation doesn't apply the file's edit list to B-frames.)
+// 90 rows, stored as 96: the padding isn't shown, and U and V are found after it. The first picture is stored two
+// pictures late, which the file's edit list takes back: it comes with the sound.
 TEST_F(DecoderTest, TakesBFramesAndPaddedRows) {
     if (!open(fileSource("bframes.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(info.width, 160);
@@ -179,14 +225,104 @@ TEST_F(DecoderTest, TakesBFramesAndPaddedRows) {
     for (int i = 0; i < 30; ++i) {
         const Picture& p = h.pictures[static_cast<std::size_t>(i)];
         EXPECT_EQ(p.height, 90);
-        EXPECT_NEAR(p.time - h.pictures[0].time, i / 30.0, 1e-3);
+        EXPECT_NEAR(p.time, i / 30.0, 1e-3);
         for (const int y : {0, 45, 89}) {
             EXPECT_NEAR(p.red(80, y), redOf(16 + 7 * i), 5) << i << " at " << y;
             // Gray: another plane read as U and V would tint it.
             EXPECT_NEAR(p.rgba[static_cast<std::size_t>(y) * 160 * 4 + 1], p.red(0, y), 3);
         }
     }
+    EXPECT_NEAR(h.soundFrom, 0, 0.025);
     EXPECT_NEAR(static_cast<double>(h.soundFrames), audio::mixRate, audio::mixRate * 0.06) << "mono, 44.1 kHz";
+
+    // A seek counts the same times.
+    ASSERT_TRUE(decoder->seek(0.7));
+    const Heard later = readAll(*decoder);
+    ASSERT_FALSE(later.pictures.empty()) << later.error;
+    EXPECT_NEAR(later.pictures.front().time, 19 / 30.0, 1e-3) << "the key frame before";
+    EXPECT_NEAR(later.pictures.front().red(80, 45), redOf(16 + 7 * 19), 5);
+    EXPECT_LE(later.soundFrom, 0.7 + 0.025) << "within a packet of it";
+}
+
+// A cut that starts between two key frames, as phones' and editors' do: what is before it is decoded, not shown.
+TEST_F(DecoderTest, StartsWhereACutDoes) {
+    if (isAndroid10()) GTEST_SKIP() << "Android 10 takes a cut only roughly";
+    if (!open(fileSource("cut.mp4"))) GTEST_SKIP() << why;
+    EXPECT_NEAR(info.duration, 0.8, 0.01);
+    const Heard h = readAll(*decoder);
+    EXPECT_TRUE(h.ended) << h.error;
+    EXPECT_TRUE(h.inOrder);
+    ASSERT_GE(h.pictures.size(), 24U);
+    const auto first = std::ranges::find_if(h.pictures, [](const Picture& p) { return p.time > -1e-3; });
+    ASSERT_NE(first, h.pictures.end());
+#if !defined(__ANDROID__) // gives them, by times before 0
+    EXPECT_EQ(first, h.pictures.begin());
+#endif
+    EXPECT_NEAR(first->time, 0, 1e-3);
+    EXPECT_NEAR(first->red(80, 45), redOf(16 + 7 * 6), 5) << "picture 6 of the whole";
+    EXPECT_NEAR(h.soundFrom, 0, 0.11);
+}
+
+// VP9 in 8 bits: Windows' decoder also takes a wish for 10, and then never answers.
+TEST_F(DecoderTest, TakesVp9) {
+    if (isAndroid10()) GTEST_SKIP() << "Android 10 doesn't find VP9 in an MP4";
+    if (!open(fileSource("vp9.mp4"))) GTEST_SKIP() << why;
+    const Heard h = readAll(*decoder);
+    EXPECT_TRUE(h.ended) << h.error;
+    ASSERT_EQ(h.pictures.size(), 10U);
+    EXPECT_NEAR(h.pictures[5].red(120, 70), redOf(116), 5);
+    EXPECT_NEAR(h.pictures[5].red(40, 24), 255, 5);
+}
+
+// More than 8 bits a color, or colors for each pixel: the quarters white, half gray, dark gray and red.
+TEST_F(DecoderTest, TakesDeepAndFinePictures) {
+    for (const char* const name : {"deep.mp4", "deep422.mp4", "full444.mp4"}) {
+        SCOPED_TRACE(name);
+        decoder = platformDecoder().value();
+#if defined(__linux__) && !defined(__ANDROID__)
+        ASSERT_TRUE(open(fileSource(name))) << why;
+#else
+        if (!open(fileSource(name))) continue; // few devices have a decoder, Windows none
+#endif
+        const Heard h = readAll(*decoder);
+        if (refusedLate(h)) continue;
+        EXPECT_TRUE(h.ended) << h.error;
+        ASSERT_EQ(h.pictures.size(), 5U);
+        expectQuarters(h.pictures[2], {{{255, 255, 255}, {128, 128, 128}, {255, 0, 0}, {0, 0, 0}}}, 4);
+    }
+}
+
+// HDR10 and HLG on a screen without HDR: paper white, a gray card, a dark red and the brightest there is, the same in
+// both. In HEVC and in AV1: a system may have a decoder for one of them.
+TEST_F(DecoderTest, ShowsHdrOnAnyScreen) {
+    int shown = 0;
+    for (const char* const name : {"hdr10.mp4", "hdr10-av1.mp4", "hlg.mp4", "hlg-av1.mp4"}) {
+        SCOPED_TRACE(name);
+        decoder = platformDecoder().value();
+        if (!open(fileSource(name))) {
+            std::println("{}", why);
+            continue;
+        }
+        const Heard h = readAll(*decoder);
+        if (refusedLate(h)) continue;
+        ++shown;
+        EXPECT_EQ(info.width, 160);
+        EXPECT_TRUE(h.ended) << h.error;
+        ASSERT_EQ(h.pictures.size(), 5U);
+        expectQuarters(h.pictures[2], {{{229, 229, 229}, {100, 100, 100}, {135, 65, 65}, {255, 255, 255}}}, 5);
+    }
+    if (shown == 0) GTEST_SKIP() << "no decoder for any of them";
+}
+
+// Pixels a third wider than they are high: stored 120 x 90, shown 160 x 90.
+TEST_F(DecoderTest, TellsTheShapeOfThePixels) {
+    if (!open(fileSource("wide.mp4"))) GTEST_SKIP() << why;
+    EXPECT_EQ(info.width, 160);
+    EXPECT_EQ(info.height, 90);
+    const Heard h = readAll(*decoder, 3);
+    ASSERT_FALSE(h.pictures.empty()) << h.error;
+    EXPECT_EQ(h.pictures[0].width, 120);
+    EXPECT_EQ(h.pictures[0].height, 90);
 }
 
 TEST_F(DecoderTest, SeeksToTheKeyFrameBefore) {
@@ -280,7 +416,8 @@ TEST_F(DecoderTest, StopsInTheMiddleOfARead) {
                     end = "no seek";
             }
         }};
-        while (!reading) std::this_thread::yield();
+        while (!reading)
+            std::this_thread::yield();
         std::this_thread::sleep_for(std::chrono::microseconds{round * 50});
         decoder->cancel();
         reader.join();
@@ -325,8 +462,8 @@ TEST_F(DecoderTest, AVideoPlays) {
         };
         const auto red = [&](float x, float y) {
             const ImVec2 origin = ImGui::GetStyle().WindowPadding;
-            return int{shot.rgba[(static_cast<std::size_t>(y + origin.y) * 300 + static_cast<std::size_t>(x + origin.x)) *
-                                 4]};
+            return int{
+                shot.rgba[(static_cast<std::size_t>(y + origin.y) * 300 + static_cast<std::size_t>(x + origin.x)) * 4]};
         };
         EXPECT_EQ(h.run("ended = 0; v = Video { 'plain.mp4', position = 0.35, "
                         "onEnded = function() ended = ended + 1 end }; root = Column { v }"),
@@ -344,6 +481,12 @@ TEST_F(DecoderTest, AVideoPlays) {
         EXPECT_NEAR(red(24, 120), 255, 4);
         EXPECT_NEAR(red(24, 40), 0, 4);
         EXPECT_NEAR(red(72, 120), 0, 4);
+        // Drawn as wide as its pixels say, gray to the right edge and no further.
+        EXPECT_EQ(h.run("v = Video { 'wide.mp4' }; root = Column { v }"), "");
+        EXPECT_TRUE(until("v.videoWidth == 160 and v.videoHeight == 90"));
+        framesUntil([&] { return red(155, 45) > 100; });
+        EXPECT_NEAR(red(155, 45), 128, 6);
+        EXPECT_LT(red(165, 45), 100);
     }
     EXPECT_TRUE(luaui::errors().empty());
     shutdownPlayers();
