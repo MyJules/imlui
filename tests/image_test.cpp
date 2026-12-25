@@ -1310,6 +1310,14 @@ TEST_F(ImageElement, DrawsAtItsNaturalSizeTimesTheScale) {
     EXPECT_EQ(m_h.images().decodeCount(), 1u);
 }
 
+TEST_F(ImageElement, ItsReadOnlyPropsAreThereBeforeTheFirstRender) {
+    EXPECT_EQ(m_h.run(R"(
+        for _, i in ipairs { Image { source = "rgba_4x2.png" }, Image "rgba_4x2.png", Image {} } do
+            assert(i.status == "loading" and i.implicitWidth == 0 and i.implicitHeight == 0, tostring(i.status))
+        end)"),
+              "");
+}
+
 // With background decoding (the Engine's setting), the image is "loading" until its decode lands: no error, no
 // placeholder, no size; then "ready" at its natural size, with one onStatusChanged.
 TEST_F(ImageElement, IsLoadingWhileItDecodesInTheBackground) {

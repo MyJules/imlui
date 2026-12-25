@@ -356,9 +356,14 @@ ui.resource = resourceApi(callerScript)
 --- Image { source = "logo.png" }: `source` is a resource name; a relative one is resolved (in C++, at every render,
 --- so bindings work too) against the folder of the script that created the Image, stored as `__base`.
 local image = ui.Image
+-- What the element writes back when it changes: these until then, so a script reads them at once.
+local imageDefaults = { status = "loading", implicitWidth = 0, implicitHeight = 0 }
 local function imageIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
+    for k, v in pairs(imageDefaults) do
+        if rawget(props, k) == nil then rawset(props, k, v) end
+    end
     return (image(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)
 end
 function ui.Image(props)

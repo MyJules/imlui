@@ -2176,7 +2176,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
 | `alt` | string | `""` | The line of text a [terminal](terminal.md#what-doesnt-show) shows in place of the image, cut at `width` when that is set; without it the image takes no space there. A window doesn't show it. |
-| `status` | `"loading"` \| `"ready"` \| `"error"` \| `"none"` | — | *Read-only* (`ImageStatus`). `"ready"`, `"error"` (missing or undecodable file), `"none"` (no source), or `"loading"` before the first render and while the file decodes. Decoding starts on the first render that needs it and runs on the background pool, so a large image doesn't stall the UI; the image takes no size until it is ready (set `width`/`height` to reserve its space), and `onStatusChanged` fires when it is. |
+| `status` | `"loading"` \| `"ready"` \| `"error"` \| `"none"` | `"loading"` | *Read-only* (`ImageStatus`). `"ready"`, `"error"` (missing or undecodable file), `"none"` (no source), or `"loading"` before the first render and while the file decodes. Decoding starts on the first render that needs it and runs on the background pool, so a large image doesn't stall the UI; the image takes no size until it is ready (set `width`/`height` to reserve its space), and `onStatusChanged` fires when it is. |
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |
 
 Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 bytes each, 8192 x 8192:
@@ -3296,21 +3296,24 @@ player outside the pages (in the script's top level or a state) rather than in a
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `source` | string | `""` | A sound file (WAV, Ogg Vorbis, MP3, FLAC): a resource, full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player, or the full path of a file (`"C:/music/track.ogg"`), as [`Video`](#video)'s but for URLs, which it doesn't play. The positional value. A change stops the old sound and loads the new one. A resource is loaded once per Lua state and shared with `playSound`; a file is the player's own, in memory until its `source` changes. A missing file or one that isn't a sound is reported once (a script error), and the player has no sound; `play()` tries again. |
+| `source` | string | `""` | A sound file (WAV, Ogg Vorbis, MP3, FLAC): a resource, full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player, or the full path of a file (`"C:/music/track.ogg"`), as [`Video`](#video)'s but for URLs, which it doesn't play. The positional value. A change stops the old sound and loads the new one. A resource is loaded once per Lua state and shared with `playSound`; a file is the player's own, in memory until its `source` changes. A missing file or one that isn't a sound is an `onError`, and the player has no sound; `play()` tries again. |
 | `stream` | bool | unset | `true` decodes as it plays (long music), `false` all at load; unset: by its length (over 20 s streams), like `playSound`. |
 | `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
 | `loop` | bool | `false` | Starts over at the end. A looping player never ends, so it never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as its sound is loaded, and again after each `source` change. |
-| `controls` | bool | `false` | Draws the transport. Natural width 320dp; `width` sets it. |
+| `controls` | bool | `false` | Draws the transport. Natural width 320dp; `width` sets it. After an error its play button tries again, and its slider is disabled. |
 | `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), when its file can't be loaded, and when there is no output device. Under a function binding, which the player can't write, an ended or failed player stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds played, read about 15 times a second while it plays. Setting it seeks, now or when it next plays; it is clamped to the sound and written back. Back to `0` at the end. |
 | `duration` | number | `0` | *Read-only.* The sound's length in seconds; `0` without a sound. |
+| `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"` (until the first frame after its `source` was set: it is loaded there, at once), `"ready"` or `"error"`. |
 
-**Methods:** `play()` (`playing = true`; after a file that couldn't be loaded it tries again, and reports it again when
+**Methods:** `play()` (`playing = true`; after a file that couldn't be loaded it tries again, and tells it again when
 that fails), `pause()` (`playing = false`, the position kept), `stop()` (`playing = false` and `position = 0`, no
 `onEnded`).
-**Signals:** `onEnded(self)` when it played to the end (not after `stop()`, a pause or a `source` change), and
-`on<Prop>Changed(self, value)` for `playing`, `position` and `duration`.
+**Signals:** `onEnded(self)` when it played to the end (not after `stop()`, a pause or a `source` change);
+`onError(self, message)` when the sound can't be played: a missing or damaged file, or one there is no decoder for.
+Without an `onError` the message is reported as a script error. No output device is no error. `on<Prop>Changed(self,
+value)` for `playing`, `position`, `duration` and `status`.
 **Two-way:** `playing`, `position`.
 
 ```lua
@@ -3371,7 +3374,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `muted` | bool | `false` | Silent, `volume` kept. |
 | `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
-| `controls` | bool | `false` | Draws the transport below the picture. |
+| `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |
 | `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
 | `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended or failed video stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
@@ -3599,8 +3602,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
-| `AudioPlayer` | `onEnded(self)` |
-| `Video` | `onEnded(self)`, `onError(self, message)` |
+| `AudioPlayer`, `Video` | `onEnded(self)`, `onError(self, message)` |
 
 ### Non-visual elements
 

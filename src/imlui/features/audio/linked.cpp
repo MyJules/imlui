@@ -27,11 +27,21 @@ namespace {
 TransportState kitTransport(const FeatureControlArgs& a) {
     return {.playing = a.on, .position = 61.0, .duration = 185.0, .enabled = true};
 }
+/// The same after an error: the button works, the slider doesn't.
+TransportState kitFailedTransport(const FeatureControlArgs& a) {
+    TransportState s = kitTransport(a);
+    s.seekable = false;
+    return s;
+}
 float kitWidth(const FeatureControlArgs& a) { return layout::itemWidth(a.width, transportNaturalWidth()); }
 
-constexpr std::array<FeatureControl, 1> kitControls{{
+constexpr std::array<FeatureControl, 2> kitControls{{
     {.name = "transport",
      .draw = [](const FeatureControlArgs& a) { (void)transport("##transport", kitTransport(a), kitWidth(a)); },
+     .size = [](const FeatureControlArgs& a) { return transportSize(kitWidth(a)); },
+     .outset = [] { return transportOutset(); }},
+    {.name = "transport after an error",
+     .draw = [](const FeatureControlArgs& a) { (void)transport("##failed", kitFailedTransport(a), kitWidth(a)); },
      .size = [](const FeatureControlArgs& a) { return transportSize(kitWidth(a)); },
      .outset = [] { return transportOutset(); }},
 }};

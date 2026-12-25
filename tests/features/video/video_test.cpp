@@ -379,6 +379,30 @@ TEST_F(LuaVideoTest, ItsControlsPlayAndSeek) {
     EXPECT_EQ(last->size().x, 320);
 }
 
+TEST_F(LuaVideoTest, ItsPlayButtonTriesAgainAfterAnError) {
+    video->openError = "no decoder for this";
+    run(R"(v = Video { "clip.mp4", controls = true, width = 320, height = 200,
+                       onError = function(self, message) errors[#errors + 1] = message end }
+           root = Column { Last { id = "last", v } })");
+    ASSERT_TRUE(until("#errors == 1"));
+    frames(5);
+    const auto* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    const float barY = last->max().y - 20;
+    m_h.click("root", last->min().x + 220, barY, 2); // the slider is disabled
+    frames(5);
+    check("v.status == 'error' and v.position == 0 and #errors == 1");
+    m_h.click("root", last->min().x + 20, barY, 2);
+    ASSERT_TRUE(until("#errors == 2"));
+    check("v.status == 'error' and not v.playing");
+    frames(5);
+    check("#errors == 2");
+    video->openError.clear();
+    m_h.click("root", last->min().x + 20, barY, 2);
+    ASSERT_TRUE(until("v.status == 'ready' and v.playing and v.position > 0"));
+    check("#errors == 2");
+}
+
 TEST_F(LuaVideoTest, InATerminalItIsSoundAndText) {
     m_h.renderer().setCharacters(true);
     run(R"(ui.inTerminal = true

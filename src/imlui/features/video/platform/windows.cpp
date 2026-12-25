@@ -10,10 +10,11 @@
 // Windows.Networking.Connectivity.dll, which mfnetcore.dll still called (seen on Windows 11 26300).
 //
 // A connection may stall any call. The open is asynchronous, so cancel() ends the wait for it. Every later wait of the
-// reader is for an event of the media source, so cancel() queues it one, an error, on a thread of its own in case the
-// source is busy. Shutting the source down instead is no way out: it drops the events the reader is about to wait for
-// and says nothing, so a ReadSample, or the reader's release after a seek, now and then never returned (seen on Windows
-// 11 26300, on a busy PC). The source is shut down last, by the destructor.
+// reader is for an event of the media source, so cancel() queues it one, an error, from the system's thread pool in
+// case the source is busy. (Not from a thread of its own: Media Foundation keeps a few KB for each that ever called
+// it.) Shutting the source down instead is no way out: it drops the events the reader is about to wait for and says
+// nothing, so a ReadSample, or the reader's release after a seek, now and then never returned (seen on Windows 11
+// 26300, on a busy PC). The source is shut down last, by the destructor.
 module;
 
 #define WIN32_LEAN_AND_MEAN
@@ -274,7 +275,10 @@ class WindowsDecoder final : public Decoder {
 public:
     WindowsDecoder() : m_cancelEvent{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
     ~WindowsDecoder() override {
-        if (m_canceller.joinable()) m_canceller.join();
+        if (m_canceller) {
+            WaitForThreadpoolWorkCallbacks(m_canceller, FALSE);
+            CloseThreadpoolWork(m_canceller);
+        }
         m_video.waiting.reset();
         m_audio.waiting.reset();
         m_reader.Reset();
@@ -337,7 +341,7 @@ private:
     std::mutex m_sourceMutex; ///< m_source for cancel(), and m_cancelled with it
     ComPtr<IMFMediaSource> m_source;
     bool m_cancelled = false;
-    std::thread m_canceller;
+    PTP_WORK m_canceller = nullptr;
 
     ComPtr<IMFSourceReader> m_reader;
     Stream m_video;
@@ -351,7 +355,15 @@ void WindowsDecoder::cancel() {
     if (std::exchange(m_cancelled, true)) return;
     SetEvent(m_cancelEvent);
     if (!m_source) return; // connect() sees it
-    m_canceller = std::thread{[source = m_source] { source->QueueEvent(MEError, noGuid, E_ABORT, nullptr); }};
+    // The destructor waits for it before it lets the source go.
+    const auto queueError = [](PTP_CALLBACK_INSTANCE, void* source, PTP_WORK) {
+        static_cast<IMFMediaSource*>(source)->QueueEvent(MEError, noGuid, E_ABORT, nullptr);
+    };
+    m_canceller = CreateThreadpoolWork(queueError, m_source.Get(), nullptr);
+    if (m_canceller)
+        SubmitThreadpoolWork(m_canceller);
+    else // no memory
+        queueError(nullptr, m_source.Get(), nullptr);
 }
 
 std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& source) {

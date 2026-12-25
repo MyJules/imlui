@@ -1017,6 +1017,64 @@ TEST_F(LuaAudioTest, PlayTriesAFileThatFailedAgain) {
     check("l > 0");
 }
 
+TEST_F(LuaAudioTest, APlayerTellsAnError) {
+    const test::TempDir dir;
+    const std::filesystem::path file = dir.path() / "late.wav";
+    run(std::format("path = [[{}]]", file.generic_string()));
+    run(R"(errors = {}; statuses = {}
+           p = AudioPlayer { path, autoplay = true,
+                             onError = function(self, message) errors[#errors + 1] = message; who = self end,
+                             onStatusChanged = function(_, s) statuses[#statuses + 1] = s end }
+           root = Column { p })");
+    check("p.status == 'loading'"); // at once
+    frames(3);
+    check("#errors == 1 and errors[1]:find('no such file', 1, true) and who == p");
+    check("p.status == 'error' and p.playing == false");
+    run("p:play()");
+    frames(3);
+    check("#errors == 2 and p.status == 'error'");
+    std::filesystem::copy_file(dataDir / "tone.wav", file);
+    run("p:play()");
+    frames(1);
+    check("p.playing and p.status == 'ready' and #errors == 2");
+    run("p.source = ''");
+    frames(1);
+    check("p.status == 'empty'");
+    check("table.concat(statuses, ' ') == 'error ready empty'");
+    // Without a source it is empty from the start, also with a binding to none.
+    run(R"(st = state { file = "" }
+           p = AudioPlayer {}; q = AudioPlayer { source = bind(st, "file") }; root = Column { p, q })");
+    check("p.status == 'empty'");
+    frames(1);
+    check("p.status == 'empty' and q.status == 'empty'");
+}
+
+TEST_F(LuaAudioTest, TheTransportTriesAFileThatFailedAgain) {
+    const test::TempDir dir;
+    const std::filesystem::path file = dir.path() / "late.wav";
+    run(std::format("path = [[{}]]", file.generic_string()));
+    run(R"(errors = 0
+           p = AudioPlayer { path, controls = true, onError = function() errors = errors + 1 end }
+           root = Column { Last { id = "last", p } })");
+    frames(2);
+    check("errors == 1");
+    const test::LastItemProbe* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    const float y = last->center().y;
+    m_h.click("root", last->center().x, y, 2); // the slider is disabled
+    check("errors == 1 and p.position == 0 and p.playing == false");
+    m_h.click("root", last->min().x + 18.0f, y, 2);
+    check("errors == 2 and p.playing == false");
+    std::filesystem::copy_file(dataDir / "tone.wav", file);
+    m_h.click("root", last->min().x + 18.0f, y, 2);
+    check("errors == 2 and p.playing == true and p.status == 'ready'");
+    // Without a source there is nothing to try.
+    run("p.source = ''; p:stop()");
+    frames(2);
+    m_h.click("root", last->min().x + 18.0f, y, 2);
+    check("p.playing == false and errors == 2");
+}
+
 TEST_F(LuaAudioTest, TheTransportPlaysAndPauses) {
     run(R"(p = AudioPlayer { "tone.wav", controls = true, loop = true }
            root = Column { Last { id = "last", p } })");
@@ -1049,7 +1107,7 @@ TEST(AudioPlayerTransport, TheFeatureListsItForTheKit) {
     ASSERT_NE(it, linkedFeatures().end());
     ASSERT_NE(it->registerTypes, nullptr);
     ASSERT_NE(it->controls, nullptr);
-    EXPECT_EQ(it->controls().size(), 1u);
+    EXPECT_EQ(it->controls().size(), 2u);
     EXPECT_TRUE(it->sampleElements.contains("AudioPlayer { id = \"k_AudioPlayer\""));
 }
 

@@ -23,6 +23,7 @@ struct TransportState {
     double position = 0;    ///< seconds
     double duration = 0;    ///< seconds; 0 when unknown (the slider then has nowhere to go)
     bool enabled = true;    ///< false without a sound: drawn disabled
+    bool seekable = true;   ///< false after an error: only the button works, which tries again
 };
 
 /// What the user did with it this frame.
@@ -143,8 +144,10 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
 
     const float sliderH = sk.sliderSize(sliderW).y;
     ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - sliderH) * 0.5f)});
+    if (!s.seekable) ImGui::BeginDisabled();
     double v = std::clamp(s.position, 0.0, std::max(s.duration, 0.0));
     if (sk.slider("##position", &v, 0.0, std::max(s.duration, 1e-6), 0.0, sliderW, "%.0f s")) r.seekTo = v;
+    if (!s.seekable) ImGui::EndDisabled();
     x += sliderW + gap;
 
     if (labels) draw::drawTextV(dl, labelStyle, std::round(x), cy, text, timeLabel(s.duration, longest));

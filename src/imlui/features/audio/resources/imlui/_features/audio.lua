@@ -161,7 +161,7 @@ end
 --- `source` is a resource name or a full path; a relative name resolves (in C++, when it changes, so bindings work too)
 --- against the folder of the script that created the player, stored as `__base`, through the loader below.
 local player = ui.element("AudioPlayer")
--- What the element writes back when it changes: these until then, so a script reads them at once.
+-- What the element writes back when it changes: these (and `status`) until then, so a script reads them at once.
 local playerDefaults = { playing = false, position = 0, duration = 0 }
 local function playerIn(props, script)
     if type(props) ~= "table" then props = { props } end
@@ -169,6 +169,8 @@ local function playerIn(props, script)
     for k, v in pairs(playerDefaults) do
         if rawget(props, k) == nil then rawset(props, k, v) end
     end
+    local source = rawget(props, "source") or rawget(props, 1)
+    rawset(props, "status", (source == nil or source == "") and "empty" or "loading")
     return (player(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)
 end
 function ui.AudioPlayer(props) return (playerIn(props, callerScript(nil))) end

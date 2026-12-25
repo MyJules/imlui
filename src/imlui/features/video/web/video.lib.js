@@ -76,6 +76,22 @@ addToLibrary({
             return number;
         },
 
+        // The type of the file that begins with `bytes`, for its Blob: Safari wants to be told, the others look at the
+        // bytes themselves. '' for one that isn't here: the browser finds out.
+        mediaType(bytes) {
+            const start = String.fromCharCode(...bytes.subarray(0, 512));
+            return [
+                [/^.{4}ftypM4[AB]/s, 'audio/mp4'],
+                [/^.{4}ftyp/s, 'video/mp4'],
+                [/^\x1aE\xdf\xa3/, 'video/webm'],
+                [/^OggS.*\x80theora/s, 'video/ogg'],
+                [/^OggS/, 'audio/ogg'],
+                [/^RIFF.{4}WAVE/s, 'audio/wav'],
+                [/^fLaC/, 'audio/flac'],
+                [/^ID3|^\xff[\xe2\xe3\xf2\xf3\xfa\xfb]/, 'audio/mpeg'],
+            ].find(([begins]) => begins.test(start))?.[1] ?? '';
+        },
+
         play(video) {
             // Rejected too when a pause or an error comes first, which is no news.
             video.element.play()?.catch((error) => {
@@ -177,10 +193,7 @@ addToLibrary({
     imlui_web_video_open: (kind, sourceText, bytes, size) => {
         const source = UTF8ToString(sourceText);
         if (kind === 1) return imluiVideo.open(source);
-        // Safari wants to be told what a Blob is; the others look at the bytes.
-        const extension = source.slice(source.lastIndexOf('.') + 1).toLowerCase();
-        const type = `video/${{ webm: 'webm', ogv: 'ogg', ogg: 'ogg' }[extension] ?? 'mp4'}`;
-        let content = [];
+        let content = new Uint8Array();
         let error = '';
         try {
             // A file: in memory (one the user picked or dropped: imluiFiles).
@@ -188,7 +201,7 @@ addToLibrary({
         } catch {
             error = 'there is no such file, or it can\'t be read';
         }
-        const number = imluiVideo.open(new Blob([content], { type }));
+        const number = imluiVideo.open(new Blob([content], { type: imluiVideo.mediaType(content) }));
         imluiVideo.all[number].error = error;
         return number;
     },
