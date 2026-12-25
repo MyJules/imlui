@@ -37,6 +37,9 @@ ui.setTimeout(function() firstLoad.permission = ui.permission("location") end, 0
 -- IMLUI_UI_APP_VIEWPORTS=1: multi-viewports on (ui_tests.watch_viewports: injected clicks with viewports on).
 local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
 
+-- IMLUI_UI_APP_MINIMIZED=1: the window minimized, as someone may do while the tests run (ui_tests.watch_minimized).
+if os.getenv("IMLUI_UI_APP_MINIMIZED") == "1" then ui.window:minimize() end
+
 -- Picked by platform while the app builds (tests/platform_test.lua: the runner's --platform is set by then). A global,
 -- not an element, so the snapshots don't depend on it.
 saveShortcut = byPlatform { macos = "Cmd+S", default = "Ctrl+S" }

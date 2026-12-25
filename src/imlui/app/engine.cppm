@@ -852,7 +852,7 @@ bool Engine::step() {
                                                      stats.imageEntries, mb(stats.imageBytes), stats.imguiTextures));
     }
     double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
-    if (m_window->minimized()) wait = std::max(wait, minimizedSeconds);
+    if (m_window->minimized() && !m_config.window.drawMinimized) wait = std::max(wait, minimizedSeconds);
     if (!m_config.screenshot.empty() && !m_screenshotTaken) // woken for the screenshot's time
         wait = std::min(
             wait,
@@ -893,7 +893,8 @@ bool Engine::step() {
 
 bool Engine::nothingShown() const {
     // The main viewport is the app window: any other one is an OS window of its own, which may still be on screen.
-    return m_window->minimized() && ImGui::GetCurrentContext() && ImGui::GetPlatformIO().Viewports.Size <= 1;
+    return m_window->minimized() && !m_config.window.drawMinimized && ImGui::GetCurrentContext() &&
+           ImGui::GetPlatformIO().Viewports.Size <= 1;
 }
 
 void Engine::tickWhileMinimized() {

@@ -270,6 +270,8 @@ constexpr std::string_view libraryName = "__uitest";
 /// The watch mode's driver, the Engine's entry script (src/testing/resources/uitest/watch.lua), and the global the
 /// session is registered as for it.
 constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
+/// The shortest time between two frames of a watched run, in seconds: below a 60 Hz display's, which paces them itself.
+constexpr double watchFrameInterval = 0.01;
 constexpr std::string_view sessionName = "__uitest_watch";
 /// The Lua global of t:expectError's side (ExpectedErrors), registered in every test's state.
 constexpr std::string_view expectedErrorsName = "__uitest_errors";
@@ -1125,6 +1127,9 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         // native.injectLifecycle runs the app's part and the frames go on, as headless: a test renders frames
         // between an injected background and foreground (the window going to the background renders none).
         engineConfig.injectedLifecycleKeepsFrames = true;
+        // Nor does the window have to show: minimized by someone meanwhile, the tests still need every frame (without
+        // the app's, no element is on screen and no binding is read).
+        engineConfig.window.drawMinimized = true;
         engineConfig.storageDir = storage.path();
         // As an app's host: IMLUI_RENDERER picks the renderer (what the app's root asks for otherwise).
         if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {
@@ -1145,6 +1150,9 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         window.registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
         window.registerSingleton(std::string{sessionName}, session);
         if (screen) window.registerSingleton(std::string{snapshotsName}, screen);
+        // The display paces the frames, unless it shows none (a locked session, a minimized window) or there is no
+        // vsync (a software renderer): then this does, so a wait's time is over before its frames pass the limit.
+        setMinFrameInterval(watchFrameInterval);
         try {
             windowError = window.run();
         } catch (const std::exception& e) {

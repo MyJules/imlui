@@ -25,6 +25,10 @@ public:
         /// Whether the window, and those opened after it, take the focus when they show, maximize or go fullscreen. Off:
         /// it stays with the program the user is in.
         bool activate = true;
+        /// Whether a minimized window's frames go on, laid out at the size it has when it's back (one set meanwhile
+        /// too). Off (apps): nothing shows, so only timers and onFrame run. On: the UI tests' watch mode, whose window
+        /// someone may minimize while the tests run.
+        bool drawMinimized = false;
     };
 
     Window() = default;
