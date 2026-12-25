@@ -342,13 +342,16 @@ macOS passes to an app started from the Finder), so name a script that starts wi
 command line) and through `option(name)`: `my_app --page lists notes.txt`, or in a dev run `my_app main.lua --page
 lists`. imlui's own options below are taken out first; everything after `--` is the script's alone, imlui's option
 names and `.lua` files included (`my_app -- --screenshot` gives the script `--screenshot`). A shipped app gets them
-the same way. On Android, iOS and in a browser the list is empty. See [Command line](lua-api.md#command-line).
+the same way. A relative file name among them becomes a full path with `absolutePath(name)`. On Android, iOS and in a
+browser the list is empty. See [Command line](lua-api.md#command-line).
 
 `my_app --screenshot <file.png>` saves the window as a PNG once the UI has settled (no frame asked for: the start's
 transitions over, images loaded) and exits, with 1 when it couldn't save it: for docs, a tool or a quick look at a
 page. A UI that never settles (a spinner) is taken 5 seconds after the window opened. `--screenshot-after <seconds>`
 takes it that long after the window opened instead. The image is the window's client area in physical pixels, what
-the GPU drew (any renderer); it needs a desktop with a display (not a headless CI runner). Scripts take one with
+the GPU drew (any renderer); it needs a desktop with a display (not a headless CI runner). The window shows but never
+takes the focus on Windows, maximized or fullscreen neither, so it can run while you type elsewhere (`window.focused` is
+`false` in it); on Linux it asks the window manager not to give it. Scripts take one with
 [`screenshot(path)`](lua-api.md#screenshots).
 
 ```sh

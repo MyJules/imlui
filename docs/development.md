@@ -490,7 +490,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
-`window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
+`window_fullscreen_test.cpp`, `window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
 the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
 desktop session or a GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test
 presets, which also skip the slow package tests (`-LE "gl|package"`; the install and its licenses check, label
@@ -653,7 +653,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
   debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
   `IMLUI_LEAK_TRACE`), and `window_icon_test.cpp` reads the process's GDI and USER objects and a window's icon back
-  through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+  through `windows.h`, `window_fullscreen_test.cpp` a window's rect and styles. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
 - **Skins in the tests.** Every test program names its skins, as every program that links imlui must: `imlui_tests`,
@@ -818,6 +818,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
 - `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
   and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
   unchanged icon kept, and the icon freed with its window.
+- `window_fullscreen_test.cpp` (Windows, label `gl`) opens windows with and without the title bar that never take the
+  focus (`Window::Config::activate`, as `--screenshot`'s) and turns fullscreen on and off: the display covered without a
+  frame, then the old bounds, style and maximized state back, also when it was minimized, resized or maximized meanwhile.
 - `window_vsync_test.cpp` (label `gl`: it opens a window with SDL_GPU) counts the event polls that paused vsync
   (`Window::vsyncPauses()`): none while the window is hidden and shown four times (each show renders one frame from
   inside the poll), one for a live resize of four steps inside one poll (on Windows, `imlui.test.window_events`'
