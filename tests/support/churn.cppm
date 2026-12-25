@@ -328,6 +328,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
         {"source", {R"("imlui:/icon/icon.png")", R"("")"}},
         {"AudioPlayer.source", {R"("")"}}, // an image is no sound (a script error)
         {"Video.source", {R"("")"}},       // nor a video
+        {"poster", {R"("imlui:/icon/icon.png")", R"("")"}},
         {"font", {R"("")", R"("regular")", R"("medium")"}},
         {"Text.format", {R"("plain")", R"("markdown")"}},
         {"Text.spans",

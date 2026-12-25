@@ -1142,7 +1142,9 @@ void SdlWindow::setFullscreen(bool on) {
             m_fullscreen.leave();
         return;
     }
-    SDL_SetWindowFullscreenMode(m_window, nullptr); // borderless desktop fullscreen, not an exclusive mode
+    // Borderless desktop fullscreen, not an exclusive mode. Not before leaving: SDL applies it to a fullscreen window at
+    // once, which in a browser asks for full screen again, and leaving fails while that is under way.
+    if (on) SDL_SetWindowFullscreenMode(m_window, nullptr);
     SDL_SetWindowFullscreen(m_window, on);
 }
 

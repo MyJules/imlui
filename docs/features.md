@@ -409,7 +409,8 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 ## video
 
 The [`Video`](elements.md#video) element: a file, one of the app's resources or a URL, with play and pause, seeking,
-volume, playback rate (the pitch kept), loop, and controls made of the skin's own.
+volume, playback rate (the pitch kept), loop, a poster image, full screen, and controls made of the skin's own. The
+screen stays on while one plays.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true }
@@ -453,10 +454,9 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply (a browser
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
-- **Not there:** subtitles, a choice of tracks, full screen by itself (give the `Video` the window's
-  size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
-  and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on
-  while a video plays, and a `content://` address of Android's isn't a source.
+- **Not there:** subtitles, a choice of tracks, copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
+  and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. A `content://`
+  address of Android's isn't a source.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
 An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:

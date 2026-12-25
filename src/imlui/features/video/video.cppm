@@ -4,6 +4,8 @@
 //
 // It ticks from its creation, rendered or not, as AudioPlayer does: its sound goes on in a hidden page. A container that
 // drops it pauses it. In a terminal it is its sound and its `alt`: the pictures aren't decoded.
+//
+// Full screen (imlui.features.video.full_screen) it is drawn over the window instead, its place in the app kept.
 export module imlui.features.video.video;
 
 import std;
@@ -13,8 +15,10 @@ import lua;
 import imlui.color;
 import imlui.features.audio.files;
 import imlui.features.audio.transport;
+import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.full_screen;
 import imlui.features.video.playback;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
@@ -31,6 +35,7 @@ import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.widgets.surface;
 
 export namespace imlui::video {
 
@@ -38,8 +43,10 @@ export namespace imlui::video {
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
+///          poster = "" (an image resource, until it first plays),
 ///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
-/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's)
+/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's),
+///          fullscreen = false (over the window, and the window over the screen)
 /// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight
 /// Raw:     width, height (dp), __base (the creating script), __terminal
 /// Signals: onEnded(self), onError(self, message)
@@ -63,6 +70,10 @@ public:
     void setFillMode(FillMode fillMode) { m_fillMode = fillMode; }
     [[nodiscard]] float rounding() const { return m_rounding; }
     void setRounding(float rounding) { m_rounding = rounding; }
+    [[nodiscard]] const std::string& poster() const { return m_poster; }
+    void setPoster(std::string poster);
+    [[nodiscard]] bool fullscreen() const { return m_fullscreen; }
+    void setFullscreen(bool fullscreen);
     [[nodiscard]] double volume() const { return m_volume; }
     void setVolume(double volume);
     [[nodiscard]] bool muted() const { return m_muted; }
@@ -101,8 +112,10 @@ private:
     void fail(const std::string& message);
     /// `playing`, unless it ended while it is a function binding that still returns true.
     [[nodiscard]] bool wantsToPlay() const { return m_playing && !m_stoppedUnderBinding; }
-    [[nodiscard]] bool playingIsFunction() const;
+    [[nodiscard]] bool isFunction(const char* property) const;
     void setPlayingFromHere(bool playing);
+    [[nodiscard]] bool wantsFullscreen() const { return m_fullscreen && !m_leftUnderBinding; }
+    void setFullscreenFromHere(bool fullscreen);
     template <class T>
     void set(T Video::* member, const T& value, std::string_view property);
     [[nodiscard]] float gain() const;
@@ -112,14 +125,24 @@ private:
         float width = 0.0f; ///< of the whole
         float bar = 0.0f;   ///< the transport's height; 0 without
     };
-    [[nodiscard]] Layout layout(const imlui::Frame& frame, float width, float height) const;
+    [[nodiscard]] Layout layout(const imlui::Frame& frame, float width, float height);
+    /// The poster while it is in the picture's place (or would be, with one); null when there is none to draw.
+    [[nodiscard]] const ImageCache::Image* posterImage(const imlui::Frame& frame);
+    [[nodiscard]] bool posterShows() const {
+        return !m_poster.empty() && !(m_posterName && m_posterName->empty()) && !(m_started && m_pictureShown);
+    }
     void renderAlt(const imlui::Frame& frame);
-    void renderPicture(imlui::Frame& frame, ImVec2 size, const Playback::Picture& picture);
-    void renderControls(float width);
+    /// The picture or the poster at `pos`, filled into `size`.
+    void drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, FillMode fillMode, float rounding,
+                     const Playback::Picture& picture);
+    void renderFullscreen(imlui::Frame& frame, const Playback::Picture& picture);
+    void renderControls(const imlui::Frame& frame, float width);
 
     std::string m_source;
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
+    std::string m_poster;
+    bool m_fullscreen = false;
     double m_volume = 1.0;
     bool m_muted = false;
     double m_playbackRate = 1.0;
@@ -140,6 +163,15 @@ private:
     bool m_seekPending = false;         ///< `position` was set: seek there
     bool m_stoppedUnderBinding = false; ///< wantsToPlay()
     double m_nextPoll = 0.0;            ///< the app clock time the position is read again
+    bool m_started = false;             ///< it played or was sought since it was opened or stopped: no poster then
+    bool m_pictureShown = false;        ///< at the last render
+    bool m_terminal = false;            ///< no pictures are decoded
+    std::optional<std::string> m_posterName; ///< the poster's full name, once looked for; "": there is none
+    bool m_leftUnderBinding = false; ///< full screen ended while `fullscreen` is a function that still returns true
+    FullScreen m_screen;
+    bool m_barHovered = false; ///< the pointer was on the full screen's controls
+    ScreenHold m_awake;
+    int m_ticksUnseen = 0; ///< since the last render
 };
 
 } // namespace imlui::video
@@ -206,6 +238,9 @@ std::expected<MediaSource, std::string> findMedia(const Resources* resources, st
         .kind = MediaSource::Kind::Memory, .name = *name, .bytes = bytes, .keepAlive = std::move(keep)};
 }
 
+/// The bar of a full screen's controls keeps this much around them (dp).
+constexpr float barPadding = 12.0f;
+
 /// The point of the stored picture seen at `uv` of the upright one.
 ImVec2 inStored(ImVec2 uv, Rotation rotation) {
     switch (rotation) {
@@ -264,6 +299,17 @@ void Video::declare(TypeBuilder<Video>& type) {
              "centered), `\"stretch\"`, `\"crop\"` (covers it, centered and cut off) or `\"tile\"`.")
         .property("rounding", &Video::rounding, &Video::setRounding)
         .doc("The picture's corner radius (dp); not applied to `\"tile\"`.")
+        .property("poster", &Video::poster, &Video::setPoster)
+        .doc("An image shown in the picture's place until the video first plays (or is sought) and has a picture, also "
+             "while it loads, and again after `stop()`: a resource, as `Image`'s `source`. It is filled and rounded as "
+             "the picture, and gives the size until the video's is known. A file of sound alone keeps it. `\"\"`: the "
+             "video's first picture.")
+        .property("fullscreen", &Video::fullscreen, &Video::setFullscreen)
+        .doc("**Two-way** (the transport's button sets it, Escape and Back leave). Shown over the whole window, and the "
+             "window over the whole screen, until it is `false` again; then the window is as it was. The picture fits "
+             "inside, and `controls` lie over it at the bottom while the pointer or a key moves, or it is paused. It ends "
+             "when the window leaves full screen another way and when the `Video` isn't shown any more. Nothing in a "
+             "terminal.")
         .property("volume", &Video::volume, &Video::setVolume)
         .doc("**Two-way** (the transport's slider sets it). The sound's gain, `1` (default) as recorded, `0` silent; "
              "more than 1 amplifies (not in a browser). Not negative.")
@@ -278,8 +324,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)
         .doc("Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
-             "position slider and the length, from the skin's own controls. After an error its button tries again. "
-             "`height` counts it in.")
+             "position slider, the length, mute, a volume slider where it is wide enough, and full screen, from the "
+             "skin's own controls. After an error its button tries again. `height` counts it in.")
         .property("alt", &Video::alt, &Video::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
@@ -324,6 +370,8 @@ void Video::dropped() {
 
 void Video::destroyed() {
     m_playback.reset();
+    m_screen.leave();
+    m_awake.hold(false);
     setTicking(false);
 }
 
@@ -336,7 +384,15 @@ void Video::tick(double now) {
     // The Lua part took a source it was made with for one that loads: it was a binding to none, or is gone.
     if (!std::exchange(m_ticked, true) && m_status == Status::Empty && rawString("status", "") != "empty")
         notify("status");
+    m_screen.follow();
+    if (m_screen.takeEnded()) setFullscreenFromHere(false);
     update(now);
+    // Seen: rendered since the tick before this one. In a minimized window only ticks go on, and only those asked for.
+    ++m_ticksUnseen;
+    const bool watched = m_playback && m_playback->playing() && m_status != Status::Error && m_videoWidth > 0 &&
+                         !m_terminal && m_ticksUnseen <= 2;
+    m_awake.hold(watched);
+    if (watched && m_ticksUnseen > 1) requestFrame();
 }
 
 std::string Video::rawString(const char* name, std::string_view otherwise) const {
@@ -354,7 +410,11 @@ void Video::load() {
     m_nextPoll = 0.0;
     if (m_status == Status::Error) m_stoppedUnderBinding = false; // it stopped for what failed
     // `position` set along with the source: where it starts.
-    if (!std::exchange(m_seekPending, false)) set(&Video::m_position, 0.0, "position");
+    if (!std::exchange(m_seekPending, false)) {
+        set(&Video::m_position, 0.0, "position");
+        m_started = false;
+    }
+    m_pictureShown = false;
     set(&Video::m_duration, 0.0, "duration");
     set(&Video::m_videoWidth, 0, "videoWidth");
     set(&Video::m_videoHeight, 0, "videoHeight");
@@ -363,10 +423,9 @@ void Video::load() {
         set(&Video::m_status, Status::Empty, "status");
         return;
     }
-    bool terminal = false;
     if (pushSelf()) {
         lua::getfield(state, -1, "__terminal");
-        terminal = lua::toboolean(state, -1);
+        m_terminal = lua::toboolean(state, -1);
         lua::pop(state, 2);
     }
     auto media = findMedia(luaui::resourcesOf(state), rawString("__base", videoDefaultBase), m_source);
@@ -379,7 +438,7 @@ void Video::load() {
                                              .loop = m_loop,
                                              .gain = gain(),
                                              .rate = m_playbackRate,
-                                             .pictures = !terminal});
+                                             .pictures = !m_terminal});
     set(&Video::m_status, Status::Loading, "status");
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
 }
@@ -399,6 +458,7 @@ void Video::update(double now) {
     const bool sought = std::exchange(m_seekPending, false);
     if (sought) playback.seek(m_position);
     const bool toggled = playback.playing() != wantsToPlay();
+    if (wantsToPlay()) m_started = true;
     playback.setPlaying(wantsToPlay());
     playback.update(now);
 
@@ -430,17 +490,17 @@ void Video::set(T Video::* member, const T& value, std::string_view property) {
     notify(property);
 }
 
-bool Video::playingIsFunction() const {
+bool Video::isFunction(const char* property) const {
     lua::State* state = luaState();
     if (!state || !pushSelf()) return false;
-    const bool function = lua::getfield(state, -1, "playing") == lua::Type::Function;
+    const bool function = lua::getfield(state, -1, property) == lua::Type::Function;
     lua::pop(state, 2);
     return function;
 }
 
 void Video::setPlayingFromHere(bool playing) {
     if (playing == wantsToPlay()) return;
-    if (!playing && m_playing && playingIsFunction()) {
+    if (!playing && m_playing && isFunction("playing")) {
         // The function returns its own value at every sync: remember the stop until it returns false.
         m_stoppedUnderBinding = true;
         emit("onPlayingChanged", false);
@@ -451,10 +511,25 @@ void Video::setPlayingFromHere(bool playing) {
     notify("playing");
 }
 
+void Video::setFullscreenFromHere(bool fullscreen) {
+    if (fullscreen == wantsFullscreen()) return;
+    requestFrame();
+    if (!fullscreen && isFunction("fullscreen")) { // as `playing`
+        m_leftUnderBinding = true;
+        emit("onFullscreenChanged", false);
+        return;
+    }
+    m_leftUnderBinding = false;
+    m_fullscreen = fullscreen;
+    notify("fullscreen");
+}
+
 void Video::stop() {
     setPlayingFromHere(false);
     m_seekPending = m_playback != nullptr;
     set(&Video::m_position, 0.0, "position");
+    m_started = false;
+    requestFrame();
 }
 
 float Video::gain() const {
@@ -466,6 +541,15 @@ void Video::setSource(std::string source) {
     if (source == m_source) return;
     m_source = std::move(source);
     m_sourceChanged = true;
+}
+void Video::setPoster(std::string poster) {
+    if (poster == m_poster) return;
+    m_poster = std::move(poster);
+    m_posterName.reset();
+}
+void Video::setFullscreen(bool fullscreen) {
+    if (!fullscreen) m_leftUnderBinding = false;
+    m_fullscreen = fullscreen; // render() follows it
 }
 void Video::setVolume(double volume) {
     m_volume = volume;
@@ -489,18 +573,40 @@ void Video::setPlaying(bool playing) {
     m_playing = playing;
 }
 void Video::setPosition(double seconds) {
+    if (seconds != m_position) m_started = true;
     m_position = seconds; // held to the video by update(), which writes it back
     m_seekPending = true;
 }
 
 // ---- drawing
 
-Video::Layout Video::layout(const imlui::Frame& frame, float width, float height) const {
+const ImageCache::Image* Video::posterImage(const imlui::Frame& frame) {
+    if (!posterShows() || frame.characters() || !frame.images()) return nullptr;
+    if (!m_posterName) {
+        const auto name = resolveName(rawString("__base", videoDefaultBase), m_poster);
+        if (!name) luaui::reportError("Video: invalid poster '" + m_poster + "'");
+        m_posterName = name.value_or("");
+    }
+    if (m_posterName->empty()) return nullptr;
+    const ImageCache::Image& image = frame.images()->get(*m_posterName);
+    if (image.ready()) return &image;
+    if (!image.loading()) { // told once: the picture alone from now on
+        luaui::reportError("Video: poster: " + image.error());
+        m_posterName = "";
+    }
+    return nullptr;
+}
+
+Video::Layout Video::layout(const imlui::Frame& frame, float width, float height) {
     Layout l;
     if (m_controls) l.bar = audio::transportSize(width > 0.0f ? width : audio::transportNaturalWidth()).y;
-    if (!frame.characters())
-        l.picture = imageSize({static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)}, frame.dp(1.0f),
-                              width, height > 0.0f ? std::max(height - l.bar, 1.0f) : 0.0f);
+    if (!frame.characters()) {
+        ImVec2 natural{static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)};
+        if (m_videoWidth == 0)
+            if (const ImageCache::Image* poster = posterImage(frame))
+                natural = {static_cast<float>(poster->width()), static_cast<float>(poster->height())};
+        l.picture = imageSize(natural, frame.dp(1.0f), width, height > 0.0f ? std::max(height - l.bar, 1.0f) : 0.0f);
+    }
     l.width = l.picture.x;
     if (m_controls && l.width <= 0.0f) l.width = width > 0.0f ? width : audio::transportNaturalWidth();
     return l;
@@ -520,25 +626,67 @@ std::optional<ImVec2> Video::intrinsicSize(const imlui::Frame& frame, float maxW
 }
 
 void Video::render(imlui::Frame& frame) {
+    m_ticksUnseen = 0;
+    if (m_screen.takeEnded()) setFullscreenFromHere(false); // another took over in this frame
+    if (wantsFullscreen() && !frame.characters())
+        m_screen.enter();
+    else
+        m_screen.leave();
+
     const Layout l = layout(frame, frame.resolvedWidth(0.0f), frame.resolvedHeight(0.0f));
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::BeginGroup();
-    float barTop = pos.y + l.picture.y;
     if (frame.characters()) {
         renderAlt(frame);
-        barTop = pos.y + ImGui::GetItemRectSize().y;
+        const float barTop = pos.y + ImGui::GetItemRectSize().y;
         // Seen by its controls alone, which its position moves; without them nothing asks for a frame.
         if (m_playback && m_controls) (void)m_playback->present(0);
-    } else {
-        Playback::Picture picture;
-        if (m_playback) picture = m_playback->present(frame.images() ? frame.images()->maxTextureSize() : 0);
-        renderPicture(frame, l.picture, picture);
+        if (m_controls) {
+            ImGui::SetCursorScreenPos({pos.x, barTop});
+            renderControls(frame, l.width);
+        }
+        ImGui::EndGroup();
+        return;
     }
-    if (m_controls) {
-        ImGui::SetCursorScreenPos({pos.x, barTop});
-        renderControls(l.width);
+    Playback::Picture picture;
+    if (m_playback) picture = m_playback->present(frame.images() ? frame.images()->maxTextureSize() : 0);
+    m_pictureShown = picture.shown;
+    if (m_screen.on()) {
+        ImGui::Dummy({l.width, l.picture.y + l.bar}); // its place, for when it is back
+        renderFullscreen(frame, picture);
+    } else {
+        m_screen.giveFocusBack();
+        ImGui::Dummy(l.picture);
+        drawPicture(frame, pos, l.picture, m_fillMode, frame.dp(m_rounding), picture);
+        if (m_controls) {
+            ImGui::SetCursorScreenPos({pos.x, pos.y + l.picture.y});
+            renderControls(frame, l.width);
+        }
     }
     ImGui::EndGroup();
+}
+
+void Video::renderFullscreen(imlui::Frame& frame, const Playback::Picture& picture) {
+    const FullScreen::Cover c = m_screen.begin(m_controls && (!wantsToPlay() || m_barHovered));
+    drawPicture(frame, c.min, {c.max.x - c.min.x, c.max.y - c.min.y}, FillMode::Fit, 0.0f, picture);
+    m_barHovered = false;
+    if (m_controls && c.controls) {
+        const float pad = frame.dp(barPadding);
+        const float width = std::max(c.workMax.x - c.workMin.x - 2.0f * pad, 1.0f);
+        const float top = c.workMax.y - audio::transportSize(width).y - 2.0f * pad;
+        const Color surface = frame.scheme().surfaceContainer;
+        // Down to the edge, under a phone's bar.
+        ImGui::GetWindowDrawList()->AddRectFilled({c.min.x, top}, c.max, surface.u32());
+        // A finger leaves the pointer where it was lifted.
+        const ImGuiIO& io = ImGui::GetIO();
+        m_barHovered = io.MouseSource != ImGuiMouseSource_TouchScreen && ImGui::IsMousePosValid() && io.MousePos.y >= top;
+        ImGui::SetCursorScreenPos({c.workMin.x + pad, top + pad});
+        widgets::pushSurface(surface);
+        renderControls(frame, width);
+        widgets::popSurface();
+    }
+    m_screen.end();
+    if (c.dismissed) setFullscreenFromHere(false);
 }
 
 void Video::renderAlt(const imlui::Frame& frame) {
@@ -552,28 +700,49 @@ void Video::renderAlt(const imlui::Frame& frame) {
         text::text(m_alt, videoAltStyle, color);
 }
 
-void Video::renderPicture(imlui::Frame& frame, ImVec2 size, const Playback::Picture& picture) {
-    const ImVec2 pos = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(size);
-    if (!picture.shown || size.x <= 0.0f || size.y <= 0.0f) return;
-
+void Video::drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, FillMode fillMode, float rounding,
+                        const Playback::Picture& picture) {
+    if (size.x <= 0.0f || size.y <= 0.0f) return;
     const Color color{1.0f, 1.0f, 1.0f, ImGui::GetStyle().Alpha}; // as Image's
-    ImDrawList* dl = frame.drawList();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (posterShows()) {
+        const ImageCache::Image* image = posterImage(frame);
+        if (!image) return; // it loads: nothing, rather than the video's picture for a moment
+        placeImage(pos, size, {static_cast<float>(image->width()), static_cast<float>(image->height())}, frame.dp(1.0f),
+                   fillMode, videoQuads);
+        // Its part of an atlas page.
+        const ImVec2 from = image->uvMin(), to = image->uvMax();
+        const auto inTexture = [&](ImVec2 uv) {
+            return ImVec2{from.x + uv.x * (to.x - from.x), from.y + uv.y * (to.y - from.y)};
+        };
+        const float radius = videoQuads.size() == 1 ? rounding : 0.0f;
+        for (const ImageQuad& q : videoQuads)
+            dl->AddImageRounded(image->texture(), q.min, q.max, inTexture(q.uvMin), inTexture(q.uvMax), color.u32(),
+                                radius);
+        return;
+    }
+    if (!picture.shown) return;
     placeImage(pos, size, {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)}, frame.dp(1.0f),
-               m_fillMode, videoQuads);
-    const float radius = videoQuads.size() == 1 ? frame.dp(m_rounding) : 0.0f;
+               fillMode, videoQuads);
+    const float radius = videoQuads.size() == 1 ? rounding : 0.0f;
     for (const ImageQuad& q : videoQuads)
         drawTurned(dl, picture.texture, q, picture.rotation, color.u32(), radius);
 }
 
-void Video::renderControls(float width) {
+void Video::renderControls(const imlui::Frame& frame, float width) {
+    // Of sound alone there is nothing to see.
+    const bool toSee = !m_playback || m_status == Status::Loading || m_videoWidth > 0 || !m_poster.empty();
     const audio::TransportState shown{.playing = wantsToPlay(),
                                       .position = m_position,
                                       .duration = m_duration,
                                       .enabled = m_playback || m_status == Status::Error,
                                       .seekable = m_status != Status::Error,
                                       .volume = m_volume,
-                                      .muted = m_muted};
+                                      .muted = m_muted,
+                                      .fullscreen = !frame.characters() && (toSee || wantsFullscreen())
+                                                        ? std::optional{wantsFullscreen()}
+                                                        : std::nullopt,
+                                      .characters = frame.characters()};
     const audio::TransportResult r = audio::transport("##transport", shown, width);
     if (r.muted && *r.muted != m_muted) {
         setMuted(*r.muted);
@@ -583,9 +752,10 @@ void Video::renderControls(float width) {
         setVolume(*r.volume);
         notify("volume");
     }
+    if (r.fullscreen) setFullscreenFromHere(*r.fullscreen);
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
-        m_seekPending = true;
+        m_seekPending = m_started = true;
         set(&Video::m_position, *r.seekTo, "position");
     }
     if (r.toggled) setPlayingFromHere(!wantsToPlay());

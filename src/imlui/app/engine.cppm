@@ -1148,7 +1148,7 @@ void Engine::renderPass() {
         m_windowMemory.note({.width = m_normalSize.first,
                              .height = m_normalSize.second,
                              .maximized = m_maximizedBeforeFullscreen,
-                             .fullscreen = m_window->fullscreen(),
+                             .fullscreen = m_window->fullscreen() && !fullscreenBorrowed(),
                              .zoom = zoom()});
     // The system bars' and cutout's insets (all 0 on a desktop): the main viewport's work rect keeps out of them.
     const platform::Window::Insets safe = m_window->safeArea();

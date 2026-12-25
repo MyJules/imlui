@@ -467,7 +467,8 @@ void AudioPlayer::render(Frame& frame) {
                            .enabled = m_status == Status::Ready || m_status == Status::Error,
                            .seekable = m_status == Status::Ready,
                            .volume = m_volume,
-                           .muted = m_muted};
+                           .muted = m_muted,
+                           .characters = frame.characters()};
     const TransportResult r = transport("##transport", s, frame.resolvedWidth(transportNaturalWidth()));
     if (r.muted && *r.muted != m_muted) {
         setMuted(*r.muted);

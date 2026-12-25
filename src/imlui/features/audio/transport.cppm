@@ -29,6 +29,7 @@ struct TransportState {
     double volume = 1;
     bool muted = false;
     std::optional<bool> fullscreen{}; ///< without one there is no button
+    bool characters = false; ///< in a terminal: its glyphs are characters
 };
 
 /// What the user did with it this frame.
@@ -73,34 +74,38 @@ struct Glyph {
     ImDrawList* dl;
     ImVec2 c;
     float size;
-    ImU32 color;
+    Color color;
 
     [[nodiscard]] ImVec2 at(float x, float y) const { return {c.x + x * size, c.y + y * size}; }
     [[nodiscard]] float stroke() const { return std::max(1.0f, size * 0.1f); }
 
+    /// In a terminal, whose cells have no room for a drawing.
+    void character(std::string_view text) const {
+        draw::drawTextV(dl, labelStyle, c.x - draw::measure(labelStyle, text).x * 0.5f, c.y, color, text);
+    }
     void play() const {
         // Its weight a little right of the center, as a play icon's is.
-        dl->AddTriangleFilled(at(-0.32f, -0.5f), at(0.48f, 0.0f), at(-0.32f, 0.5f), color);
+        dl->AddTriangleFilled(at(-0.32f, -0.5f), at(0.48f, 0.0f), at(-0.32f, 0.5f), color.u32());
     }
     void pause() const {
         const float h = size * 0.5f;
         const float bar = std::max(1.0f, std::round(size * 0.22f)), gap = std::max(1.0f, std::round(size * 0.2f));
-        dl->AddRectFilled({c.x - gap * 0.5f - bar, c.y - h}, {c.x - gap * 0.5f, c.y + h}, color);
-        dl->AddRectFilled({c.x + gap * 0.5f, c.y - h}, {c.x + gap * 0.5f + bar, c.y + h}, color);
+        dl->AddRectFilled({c.x - gap * 0.5f - bar, c.y - h}, {c.x - gap * 0.5f, c.y + h}, color.u32());
+        dl->AddRectFilled({c.x + gap * 0.5f, c.y - h}, {c.x + gap * 0.5f + bar, c.y + h}, color.u32());
     }
     /// A speaker with two waves, or a cross.
     void speaker(bool silent) const {
-        dl->AddRectFilled(at(-0.55f, -0.18f), at(-0.33f, 0.18f), color);
-        dl->AddQuadFilled(at(-0.33f, -0.18f), at(-0.02f, -0.46f), at(-0.02f, 0.46f), at(-0.33f, 0.18f), color);
+        dl->AddRectFilled(at(-0.55f, -0.18f), at(-0.33f, 0.18f), color.u32());
+        dl->AddQuadFilled(at(-0.33f, -0.18f), at(-0.02f, -0.46f), at(-0.02f, 0.46f), at(-0.33f, 0.18f), color.u32());
         if (silent) {
-            dl->AddLine(at(0.17f, -0.17f), at(0.51f, 0.17f), color, stroke());
-            dl->AddLine(at(0.51f, -0.17f), at(0.17f, 0.17f), color, stroke());
+            dl->AddLine(at(0.17f, -0.17f), at(0.51f, 0.17f), color.u32(), stroke());
+            dl->AddLine(at(0.51f, -0.17f), at(0.17f, 0.17f), color.u32(), stroke());
             return;
         }
         constexpr float half = std::numbers::pi_v<float> * 0.28f;
         for (const float radius : {0.26f, 0.52f}) {
             dl->PathArcTo(at(0.0f, 0.0f), radius * size, -half, half);
-            dl->PathStroke(color, stroke());
+            dl->PathStroke(color.u32(), stroke());
         }
     }
     /// Four corners, pointing out or in.
@@ -112,7 +117,7 @@ struct Glyph {
                 dl->PathLineTo(at(x * ends, y * corner));
                 dl->PathLineTo(at(x * corner, y * corner));
                 dl->PathLineTo(at(x * corner, y * ends));
-                dl->PathStroke(color, stroke());
+                dl->PathStroke(color.u32(), stroke());
             }
     }
 };
@@ -193,7 +198,7 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
                          Glyph{.dl = ImGui::GetWindowDrawList(),
                                .c = {std::round((bMin.x + bMax.x) * 0.5f), std::round((bMin.y + bMax.y) * 0.5f)},
                                .size = std::round(std::min(dp(14.0f), (bMax.y - bMin.y) * 0.5f)),
-                               .color = content.u32()}};
+                               .color = content}};
     };
     const auto slider = [&](const char* name, double* v, double most, float w, const char* format) {
         const float h = sk.sliderSize(w).y;
@@ -204,7 +209,9 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
 
     const auto [toggled, playGlyph] = iconButton("##play");
     r.toggled = toggled;
-    if (s.playing)
+    if (s.characters)
+        playGlyph.character(s.playing ? "║" : "►");
+    else if (s.playing)
         playGlyph.pause();
     else
         playGlyph.play();
@@ -233,7 +240,10 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
     if (mute) {
         x += gap;
         const auto [clicked, glyph] = iconButton("##mute");
-        glyph.speaker(silent);
+        if (s.characters)
+            glyph.character(silent ? "×" : "♪");
+        else
+            glyph.speaker(silent);
         if (clicked) {
             r.muted = !silent;
             if (silent && !(s.volume > 0.0)) r.volume = 1.0; // the app's 0: there is none to go back to

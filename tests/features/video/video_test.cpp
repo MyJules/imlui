@@ -7,10 +7,13 @@ import std;
 
 import imgui;
 import imlui.features.audio.service;
+import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.player;
+import imlui.image.encode;
 import imlui.lua.errors;
+import imlui.platform.os_services;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.embedded_mount;
@@ -22,6 +25,7 @@ import imlui.test.last_item_probe;
 import imlui.test.temp_dir;
 import imlui.testing.rasterizer;
 import imlui.ui.elements.slider;
+import imlui.ui.window_controls;
 
 using namespace imlui;
 using namespace imlui::video;
@@ -84,6 +88,10 @@ protected:
             frame();
         }
         return ::testing::AssertionFailure() << "never: " << condition;
+    }
+    static void press(ImGuiKey key) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        ImGui::GetIO().AddKeyEvent(key, false); // the next frame's: ImGui spreads them
     }
     /// The red at a place of the root's first element.
     [[nodiscard]] int red(float x, float y) const {
@@ -350,6 +358,259 @@ TEST_F(LuaVideoTest, IsSizedAndFilledAsAnImage) {
     EXPECT_EQ(red(77, 27), lumaOf(0));
 }
 
+TEST_F(LuaVideoTest, ShowsItsPosterUntilItPlays) {
+    // White, 40 x 20: no picture of the video is.
+    const std::vector<std::uint8_t> white(40 * 20 * 4, 255);
+    const std::vector<std::byte> png = encodePng(40, 20, white);
+    dir.write("sub/poster.png", std::string_view{reinterpret_cast<const char*>(png.data()), png.size()});
+    dir.write("sub/posted.lua", R"(return function(props) props[1] = "../clip.mp4"; props.poster = "poster.png"
+                                          return Video(props) end)");
+    video->set(&FakeVideo::stallsOpen, true);
+    run(R"(ui.__dir = 'app:/'; posted = require('sub.posted')
+           v = posted {}
+           root = Column { Last { id = "last", v } })");
+    frames(10);
+    const auto* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    // While it loads, at its own size; then at the video's.
+    check("v.status == 'loading' and v.poster == 'poster.png'");
+    EXPECT_EQ(last->size().x, 40);
+    EXPECT_EQ(last->size().y, 20);
+    EXPECT_EQ(red(20, 10), 255);
+    video->set(&FakeVideo::stallsOpen, false);
+    run("v.width = 80; v.height = 60");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    frames(20);
+    EXPECT_EQ(red(40, 30), 255) << "paused at its start: still";
+    const int background = red(300, 250);
+    EXPECT_EQ(red(40, 5), background) << "fit, as the picture's";
+    run("v.fillMode = 'crop'; v.rounding = 20");
+    frames(2);
+    EXPECT_EQ(red(40, 5), 255);
+    EXPECT_EQ(red(0, 0), background);
+    run("v:play()");
+    ASSERT_TRUE(until("v.position > 0.2"));
+    EXPECT_LT(red(40, 30), 200);
+    run("v:pause()");
+    frames(5);
+    EXPECT_LT(red(40, 30), 200);
+    ASSERT_NO_FATAL_FAILURE(run("v:play()"));
+    ASSERT_TRUE(until("not v.playing"));
+    frames(3);
+    EXPECT_EQ(red(40, 30), lumaOf(24)) << "at the end its last picture stays";
+    run("v:stop()");
+    frames(3);
+    EXPECT_EQ(red(40, 30), 255);
+    run("v.position = 0.5"); // to look at a place is to look at the video
+    frames(20);
+    EXPECT_EQ(red(40, 30), lumaOf(12));
+
+    // Another source starts with it; sound alone keeps it, as its cover.
+    video->hasVideo = false;
+    video->width = video->height = 0;
+    run("v.source = 'app:/clip.mp4'; v.width = nil; v.height = nil; v.rounding = 0; v:play()");
+    frame();
+    ASSERT_TRUE(until("v.position > 0.2"));
+    EXPECT_EQ(last->size().x, 40);
+    EXPECT_EQ(red(20, 10), 255);
+
+    // One that isn't there is told once, and the video's picture is shown.
+    video->hasVideo = true;
+    video->width = 8;
+    video->height = 6;
+    run("v = Video { 'clip.mp4', poster = 'none.png' }; root = Column { v }");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    frames(20);
+    EXPECT_EQ(red(4, 3), lumaOf(0));
+    ASSERT_EQ(luaui::errors().size(), 1U);
+    EXPECT_NE(luaui::errors().front().find("Video: poster: "), std::string::npos) << luaui::errors().front();
+    luaui::clearErrors();
+}
+
+TEST_F(LuaVideoTest, FullScreenItCoversTheWindow) {
+    std::vector<WindowAction> asked;
+    setWindowActionHandler([&](WindowAction action) { asked.push_back(action); });
+    // The host: does what was asked after a frame.
+    const auto shown = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            frame();
+            if (const auto r = takeWindowRequests(); r.fullscreen) setWindowState({.fullscreen = *r.fullscreen});
+        }
+    };
+    const auto at = [&](int x, int y, int channel = 0) {
+        return int{shot.rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(shot.width) +
+                              static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(channel)]};
+    };
+    // The pictures are gray, the bar has the scheme's tint.
+    const auto barShows = [&] { return std::abs(at(200, 298) - at(200, 298, 2)) > 2; };
+    run(R"(changes = {}
+           v = Video { "clip.mp4", width = 200, height = 160, controls = true, loop = true,
+                       onFullscreenChanged = function(self, on) changes[#changes + 1] = on end }
+           root = Column { Last { id = "last", v }, Text { "below" } })");
+    check("v.fullscreen == false");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    shown(10);
+    const auto* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    const ImVec2 size = last->size();
+
+    run("v.fullscreen = true");
+    shown(3);
+    EXPECT_EQ(asked, std::vector{WindowAction::EnterFullscreen});
+    EXPECT_TRUE(windowState().fullscreen);
+    EXPECT_TRUE(fullscreenBorrowed());
+    EXPECT_EQ(last->size().x, size.x) << "its place is kept";
+    EXPECT_EQ(last->size().y, size.y);
+    EXPECT_EQ(at(200, 5), lumaOf(0)); // 8 x 6 in 400 x 300: all of it
+    EXPECT_EQ(at(395, 150), lumaOf(0));
+    // Paused, the controls stay.
+    m_h.advanceTime(5);
+    shown(2);
+    EXPECT_TRUE(barShows());
+    // Playing they go after three seconds, the pointer with them, and come with it.
+    run("v:play()");
+    shown(2);
+    m_h.advanceTime(2.5);
+    shown(2);
+    EXPECT_TRUE(barShows());
+    m_h.advanceTime(0.5);
+    shown(3);
+    EXPECT_FALSE(barShows());
+    EXPECT_EQ(ImGui::GetCurrentContext()->MouseCursor, ImGuiMouseCursor_None);
+    ImGui::GetIO().AddMousePosEvent(200, 100);
+    shown(1);
+    ImGui::GetIO().AddMousePosEvent(210, 100);
+    shown(2);
+    EXPECT_TRUE(barShows());
+    EXPECT_NE(ImGui::GetCurrentContext()->MouseCursor, ImGuiMouseCursor_None);
+
+    // Escape leaves, and the window is as it was.
+    press(ImGuiKey_Escape);
+    shown(3);
+    check("v.fullscreen == false and v.playing and #changes == 1 and changes[1] == false");
+    EXPECT_EQ(asked, (std::vector{WindowAction::EnterFullscreen, WindowAction::ExitFullscreen}));
+    EXPECT_FALSE(windowState().fullscreen);
+    EXPECT_FALSE(fullscreenBorrowed());
+
+    // A window that was full screen before stays so.
+    setWindowState({.fullscreen = true});
+    run("v.fullscreen = true");
+    shown(3);
+    EXPECT_FALSE(fullscreenBorrowed());
+    run("v.fullscreen = false");
+    shown(3);
+    EXPECT_EQ(asked.size(), 2U);
+    EXPECT_TRUE(windowState().fullscreen);
+    setWindowState({});
+    setWindowActionHandler({});
+}
+
+TEST_F(LuaVideoTest, FullScreenEndsWithTheWindowsAndWithItsElement) {
+    std::vector<WindowAction> asked;
+    setWindowActionHandler([&](WindowAction action) { asked.push_back(action); });
+    const auto shown = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            frame();
+            if (const auto r = takeWindowRequests(); r.fullscreen) setWindowState({.fullscreen = *r.fullscreen});
+        }
+    };
+    run(R"(st = state { full = false, page = true, always = false }
+           v = Video { "clip.mp4", fullscreen = bind(st, "full"), visible = bind(st, "page") }
+           w = Video { "clip.mp4", fullscreen = function() return st.always end }
+           root = Column { v, w })");
+    shown(5);
+    run("st.full = true");
+    shown(3);
+    EXPECT_TRUE(windowState().fullscreen);
+    // The system, a browser or a script takes the window out of it.
+    setWindowState({});
+    shown(2);
+    check("st.full == false");
+    // Its page goes.
+    run("st.full = true");
+    shown(3);
+    EXPECT_TRUE(windowState().fullscreen);
+    run("st.page = false");
+    shown(4);
+    check("st.full == false");
+    EXPECT_FALSE(windowState().fullscreen);
+    // Another takes over.
+    run("st.page = true; st.full = true");
+    shown(3);
+    run("st.always = true");
+    shown(3);
+    check("st.full == false");
+    EXPECT_TRUE(windowState().fullscreen);
+    // A function that still says so doesn't bring it back.
+    press(ImGuiKey_Escape);
+    shown(5);
+    EXPECT_FALSE(windowState().fullscreen);
+    run("st.always = false");
+    shown(2);
+    run("st.always = true");
+    shown(3);
+    EXPECT_TRUE(windowState().fullscreen);
+    // Collected, or its script reloaded.
+    run("root = Column {}; v = nil; w = nil; collectgarbage(); collectgarbage()");
+    shown(3);
+    EXPECT_FALSE(windowState().fullscreen);
+    EXPECT_FALSE(fullscreenBorrowed());
+    setWindowState({});
+    setWindowActionHandler({});
+}
+
+TEST_F(LuaVideoTest, KeepsTheScreenOnWhileItIsWatched) {
+    static std::vector<bool> asked;
+    asked.clear();
+    platform::setOsServices({.keepScreenOn = [](bool on) { asked.push_back(on); }});
+    video->seconds = video->soundSeconds = video->duration = 4;
+    run(R"(st = state { shown = true }
+           v = Video { "clip.mp4", visible = bind(st, "shown") }
+           w = Video { "clip.mp4", loop = true }
+           root = Column { v, w })");
+    ASSERT_TRUE(until("v.status == 'ready' and w.status == 'ready'"));
+    frames(5);
+    EXPECT_TRUE(asked.empty());
+    run("v:play()");
+    frames(5);
+    EXPECT_EQ(asked, std::vector{true});
+    run("w:play()");
+    frames(5);
+    EXPECT_EQ(screenHolds(), 2);
+    run("v:pause()");
+    frames(3);
+    EXPECT_EQ(screenHolds(), 1);
+    run("w:pause()");
+    frames(3);
+    EXPECT_EQ(asked, (std::vector{true, false}));
+    // Hidden it plays on, unseen.
+    run("v:play()");
+    frames(5);
+    run("st.shown = false");
+    frames(5);
+    check("v.playing");
+    EXPECT_EQ(asked, (std::vector{true, false, true, false}));
+    run("st.shown = true");
+    frames(5);
+    EXPECT_EQ(screenHolds(), 1);
+    ASSERT_TRUE(until("not v.playing"));
+    frames(3);
+    EXPECT_EQ(screenHolds(), 0) << "ended";
+    // Sound alone has nothing to see, nor has a video that goes while it plays.
+    run("w:play()");
+    frames(5);
+    EXPECT_EQ(screenHolds(), 1);
+    run("root = Column {}; v = nil; w = nil; collectgarbage(); collectgarbage()");
+    frames(3);
+    EXPECT_EQ(screenHolds(), 0);
+    video->hasVideo = false;
+    video->width = video->height = 0;
+    run("v = Video { 'clip.mp4', autoplay = true }; root = Column { v }");
+    ASSERT_TRUE(until("v.position > 0.2"));
+    EXPECT_EQ(screenHolds(), 0);
+    platform::setOsServices({});
+}
+
 TEST_F(LuaVideoTest, IsShownUpright) {
     struct Turn {
         Rotation rotation;
@@ -391,6 +652,15 @@ TEST_F(LuaVideoTest, ItsControlsPlayAndSeek) {
     m_h.click("root", last->min().x + 170, barY, 2);
     frames(20);
     check("v.position > 0.5 and v.position < 0.95 and not v.playing");
+    // Full screen, and mute before it.
+    m_h.click("root", last->max().x - 60, barY, 2);
+    check("v.muted and v.volume == 1");
+    m_h.click("root", last->max().x - 60, barY, 2);
+    check("not v.muted");
+    m_h.click("root", last->max().x - 20, barY, 2);
+    check("v.fullscreen");
+    m_h.click("root", 400 - 12 - 20, 300 - 12 - 20, 2);
+    check("not v.fullscreen");
     // Before the first picture, and without a source: the transport alone.
     run("v.source = ''; v.height = nil");
     frames(3);
@@ -434,6 +704,11 @@ TEST_F(LuaVideoTest, InATerminalItIsSoundAndText) {
     EXPECT_GT(last->size().x, 20);
     ASSERT_TRUE(until("ended == 1"));
     EXPECT_EQ(video->pictures, 0);
+    EXPECT_EQ(screenHolds(), 0);
+    run("v.fullscreen = true; v.poster = 'none.png'"); // nothing here
+    frames(3);
+    EXPECT_EQ(ImGui::FindWindowByName("###fullScreen"), nullptr);
+    EXPECT_GT(last->size().x, 20);
     run("v.alt = ''");
     frames(2);
     EXPECT_EQ(last->size().y, 0);

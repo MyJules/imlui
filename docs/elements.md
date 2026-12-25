@@ -3359,7 +3359,26 @@ app's own sounds [`AudioPlayer`](#audioplayer) is lighter: it has no thread, and
 Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
 or none. `controls = true` puts [`AudioPlayer`](#audioplayer)'s transport below the picture, made of the skin's own
-controls; a set `height` counts it in.
+controls, with a button for full screen at its end; a set `height` counts it in.
+
+**`poster`** is an image in the picture's place **until the video first plays** (or its `position` is set) and has a
+picture: while it loads, while it waits for its user, after an error that came before. `stop()` brings it back, a pause
+and the end don't, and a new `source` starts with it. Without one a video that waits shows its own first picture as soon
+as it is there. A file of sound alone keeps it, as its cover. It is filled and rounded as the picture, and gives the
+size until the video's own is known: with a poster of the video's proportions, or a set size, nothing moves. One that
+can't be loaded is a script error, told once.
+
+**`fullscreen = true`** shows the picture over the whole window, on black, and the window over the whole screen; `false`
+puts both back (a window that was full screen before stays so). The transport's button sets it, Escape and Android's Back
+leave. With `controls` the transport lies over the picture at the bottom while the pointer or a key moves and for 3
+seconds after, and stays while the video is paused; the pointer hides with it. It ends when the window leaves full screen
+another way (the system's keys, a browser's Escape, `window.fullscreen = false`) and when the `Video` isn't shown any
+more (its page was left); one video at a time has it. The app's own keys are out of reach meanwhile, as under a dialog. A
+browser lets a page go full screen only on its user's click or key, so there set it from one.
+
+**The screen stays on** while a video plays where it is seen: not a paused one, nor one on a hidden page, in a minimized
+window or of sound alone. In a browser that is the page's wake lock, which browsers give to secure pages (`https://`,
+`localhost`).
 
 The sound goes through the app's mixer, so `audio.volume` and the chosen output apply, and the picture follows the
 sound. Without a sound track or an output device it plays by the app's clock. On a PC too slow for every picture the
@@ -3382,6 +3401,8 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`) or an `http://` or `https://` URL. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
+| `poster` | string | `""` | An image shown until the video first plays (above): a resource, as [`Image`](#image)'s `source`. |
+| `fullscreen` | bool | `false` | **two-way.** Over the whole window, and the window over the whole screen (above). Under a function binding it stays left until the function has returned `false` and then `true` again. Nothing in a terminal. |
 | `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
 | `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
 | `playbackRate` | number | `1` | How fast it plays, the sound's pitch kept, as [`AudioPlayer`](#audioplayer)'s: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds. |
@@ -3402,11 +3423,11 @@ be back, a file there by now. Setting `source` to what it is already does nothin
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
-`videoWidth`, `videoHeight`, `status`, `volume` and `muted`.
-**Two-way:** `playing`, `position`, `volume`, `muted`.
+`videoWidth`, `videoHeight`, `status`, `volume`, `muted` and `fullscreen`.
+**Two-way:** `playing`, `position`, `volume`, `muted`, `fullscreen`.
 
 ```lua
-Video { "intro.mp4", width = "fill", controls = true }
+Video { "intro.mp4", width = "fill", controls = true, poster = "intro.jpg" }
 
 local clip = Video { source = "https://example.com/clip.mp4", autoplay = true, muted = true, rounding = 12,
                      onError = function(self, message) notes.text = message end }

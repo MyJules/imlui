@@ -187,6 +187,38 @@ addToLibrary({
             });
         },
     },
+    // The screen kept on while a video is watched: the page's wake lock, which the browser takes back when nobody sees
+    // the page, and may refuse (a low battery). Without the API, nothing.
+    $imluiAwake: {
+        wanted: false,
+        lock: null,
+        asking: false,
+
+        async follow() {
+            if (!imluiAwake.wanted) {
+                imluiAwake.lock?.release();
+                imluiAwake.lock = null;
+                return;
+            }
+            if (imluiAwake.lock || imluiAwake.asking || document.hidden || !navigator.wakeLock) return;
+            imluiAwake.asking = true;
+            const lock = await navigator.wakeLock.request('screen').catch(() => null);
+            imluiAwake.asking = false;
+            lock?.addEventListener('release', () => {
+                if (imluiAwake.lock === lock) imluiAwake.lock = null;
+            });
+            imluiAwake.lock = lock;
+            if (!imluiAwake.wanted) imluiAwake.follow();
+        },
+    },
+    $imluiAwake__postset: "document.addEventListener('visibilitychange', () => imluiAwake.follow());",
+
+    imlui_web_video_awake__deps: ['$imluiAwake'],
+    imlui_web_video_awake: (on) => {
+        imluiAwake.wanted = !!on;
+        imluiAwake.follow();
+    },
+
     $imluiVideo__deps: ['$GL', 'imlui_web_video_changed'],
 
     imlui_web_video_open__deps: ['$imluiVideo', '$UTF8ToString', '$FS'],
