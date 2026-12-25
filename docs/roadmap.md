@@ -203,7 +203,7 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a
 virtual webcam prove the code path, not the picture, a device's orientation or its hardware encoder.
 
-A better `Video` (asked for 2026-12-25; Safari and iPhones are left out for now), in three rounds, each merged and
+A better `Video` (asked for 2026-12-25; Safari and iPhones are left out for now), in four rounds, each merged and
 checked before the next:
 
 1. **Formats** and **the API players expect**, side by side:
@@ -214,8 +214,12 @@ checked before the next:
 2. **Tracks, loading and text**: the choice of a sound track, how much of a URL has loaded (for a seek bar),
    subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
    same).
-3. **Streaming and the GPU**, looked into first and then decided: what of HLS and DASH the systems already play,
-   and decoding on the GPU per platform (the decoders run in software, which 4K may be too much for).
+3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
+   it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
+   today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
+   itself, the pictures still copied to memory; pictures that stay on the GPU up to the screen are a second step,
+   looked into per renderer before it is built.
+4. **Streaming**, looked into first and then decided: what of HLS and DASH the systems already play.
 
 Found by using `Video` and the audio feature from an app (2026-12-25), what is left:
 
