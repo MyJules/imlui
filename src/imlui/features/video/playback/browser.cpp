@@ -20,6 +20,7 @@ void imlui_web_video_play(int video, bool on);
 void imlui_web_video_seek(int video, double seconds);
 void imlui_web_video_loop(int video, bool on);
 void imlui_web_video_volume(int video, double volume);
+void imlui_web_video_rate(int video, double rate);
 void imlui_web_video_seen(int video, bool on);
 /// Fills `numbers` (Numbers) and returns StateBits. The news among them are told once.
 int imlui_web_video_state(int video, double* numbers);
@@ -35,6 +36,7 @@ import std;
 
 import imgui;
 import imlui.features.audio.service;
+import imlui.features.audio.time_stretch;
 import imlui.log;
 import imlui.runtime.frame_request;
 
@@ -80,6 +82,7 @@ public:
     void setPlaying(bool playing) override;
     void setLoop(bool loop) override { imlui_web_video_loop(m_video, loop); }
     void setGain(float gain) override;
+    void setRate(double rate) override { imlui_web_video_rate(m_video, audio::heldRate(rate)); }
     void seek(double seconds) override;
     void update(double now) override;
     Picture present(int maxTextureSize) override;
@@ -126,6 +129,7 @@ BrowserPlayback::BrowserPlayback(const MediaSource& source, const Options& optio
                                    source.bytes.size());
     applyVolume();
     setLoop(options.loop);
+    setRate(options.rate);
     if (options.start > 0) seek(options.start);
 }
 

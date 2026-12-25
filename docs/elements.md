@@ -3284,10 +3284,16 @@ bound to it. Part of the `audio` [feature](getting-started.md#optional-features)
 (clicks, alerts) [`playSound`](lua-api.md#audio) is simpler.
 
 Headless by default: it takes no space and draws nothing, and plays wherever it is in the tree. With
-`controls = true` it draws a transport: a play / pause button, the time played, a position slider and the length.
+`controls = true` it draws a transport: a play / pause button, the time played, a position slider, the length, a mute
+button and a volume slider. Where it is narrow the volume slider goes first (it needs about 400dp), then the times,
+then the mute button. The volume slider's lowest end mutes and keeps `volume`, so the mute button has one to go back to.
 The transport is made of the skin's own icon button and slider and the theme's text, so it looks like the rest of the
-app under any skin, an app's own included; the feature has no look of its own. Its play and pause glyphs are drawn
+app under any skin, an app's own included; the feature has no look of its own. Its glyphs are drawn
 (no skin lists those icons).
+
+**`playbackRate` keeps the pitch**: the sound is stretched, not slowed down as a tape is, and a change is heard at once
+without a gap. Speech is clear from `0.5` to `2`; beyond that, and in music with sharp beats, the stretching can be
+heard. At `1` the sound is as recorded, sample for sample.
 
 Like a [`Timer`](#timer) it ticks whether or not it is rendered (it keeps playing on a hidden page). While it plays, it
 reads its position about 15 times a second and asks for frames at that rate. Paused, stopped or ended, it asks for
@@ -3302,7 +3308,9 @@ player outside the pages (in the script's top level or a state) rather than in a
 |---|---|---|---|
 | `source` | string | `""` | A sound file (WAV, Ogg Vorbis, MP3, FLAC): a resource, full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player, or the full path of a file (`"C:/music/track.ogg"`), as [`Video`](#video)'s but for URLs, which it doesn't play. The positional value. A change stops the old sound and loads the new one. A resource is loaded once per Lua state and shared with `playSound`; a file is the player's own, in memory until its `source` changes. A missing file or one that isn't a sound is an `onError`, and the player has no sound; `play()` tries again. |
 | `stream` | bool | unset | `true` decodes as it plays (long music), `false` all at load; unset: by its length (over 20 s streams), like `playSound`. |
-| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
+| `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
+| `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
+| `playbackRate` | number | `1` | How fast it plays: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. The pitch stays (below). `position` and `duration` stay the sound's own seconds. |
 | `loop` | bool | `false` | Starts over at the end. A looping player never ends, so it never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as its sound is loaded, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport. Natural width 320dp; `width` sets it. After an error its play button tries again, and its slider is disabled. |
@@ -3317,8 +3325,8 @@ that fails), `pause()` (`playing = false`, the position kept), `stop()` (`playin
 **Signals:** `onEnded(self)` when it played to the end (not after `stop()`, a pause or a `source` change);
 `onError(self, message)` when the sound can't be played: a missing or damaged file, or one there is no decoder for.
 Without an `onError` the message is reported as a script error. No output device is no error. `on<Prop>Changed(self,
-value)` for `playing`, `position`, `duration` and `status`.
-**Two-way:** `playing`, `position`.
+value)` for `playing`, `position`, `duration`, `status`, `volume` and `muted`.
+**Two-way:** `playing`, `position`, `volume`, `muted`.
 
 ```lua
 local player = AudioPlayer { "music/theme.ogg", loop = true }
@@ -3374,8 +3382,9 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`) or an `http://` or `https://` URL. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
-| `volume` | number | `1` | Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
-| `muted` | bool | `false` | Silent, `volume` kept. |
+| `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
+| `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
+| `playbackRate` | number | `1` | How fast it plays, the sound's pitch kept, as [`AudioPlayer`](#audioplayer)'s: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds. |
 | `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |
@@ -3393,8 +3402,8 @@ be back, a file there by now. Setting `source` to what it is already does nothin
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
-`videoWidth`, `videoHeight` and `status`.
-**Two-way:** `playing`, `position`.
+`videoWidth`, `videoHeight`, `status`, `volume` and `muted`.
+**Two-way:** `playing`, `position`, `volume`, `muted`.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true }

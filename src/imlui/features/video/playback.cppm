@@ -25,6 +25,7 @@ public:
         double start = 0; ///< seconds
         bool loop = false;
         float gain = 1;
+        double rate = 1; ///< audio::heldRate()
         bool pictures = true; ///< false: sound alone (a terminal)
     };
     struct Picture {
@@ -44,6 +45,8 @@ public:
     virtual void setPlaying(bool playing) = 0;
     virtual void setLoop(bool loop) = 0;
     virtual void setGain(float gain) = 0;
+    /// Faster or slower from here on, the sound's pitch kept (audio::heldRate()).
+    virtual void setRate(double rate) = 0;
     /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused.
     virtual void seek(double seconds) = 0;
 

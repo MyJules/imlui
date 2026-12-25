@@ -1,8 +1,10 @@
-// The AudioPlayer's transport (`controls = true`): a play / pause icon button, the time played, a position slider and
-// the length, in a row. Composed only of the active skin's core controls (Skin::iconButton, Skin::slider) and the
-// theme's text, so it looks right under every skin, an app's own included, with no look of the feature's: the audio
-// feature has none. The play and pause glyphs are drawn, not icons (as the neutral calendar's arrows): a skin draws only
-// the icons it lists (Skin::iconNames(), which the skin test kit checks), and the feature can't know them.
+// The AudioPlayer's and the Video's transport (`controls = true`): a play / pause icon button, the time played, a
+// position slider, the length, a mute button with a volume slider, and a video's full-screen button, in a row. Where it
+// is narrow the volume slider goes first, then the times, then the mute button. Composed only of the active skin's core
+// controls (Skin::iconButton, Skin::slider) and the theme's text, so it looks right under every skin, an app's own
+// included, with no look of the feature's: the audio feature has none. Its glyphs are drawn, not icons (as the neutral
+// calendar's arrows): a skin draws only the icons it lists (Skin::iconNames(), which the skin test kit checks), and the
+// feature can't know them.
 export module imlui.features.audio.transport;
 
 import std;
@@ -23,13 +25,20 @@ struct TransportState {
     double position = 0;    ///< seconds
     double duration = 0;    ///< seconds; 0 when unknown (the slider then has nowhere to go)
     bool enabled = true;    ///< false without a sound: drawn disabled
-    bool seekable = true;   ///< false after an error: only the button works, which tries again
+    bool seekable = true;   ///< false after an error: the slider is disabled, the button tries again
+    double volume = 1;
+    bool muted = false;
+    std::optional<bool> fullscreen{}; ///< without one there is no button
 };
 
 /// What the user did with it this frame.
 struct TransportResult {
     bool toggled = false;          ///< the play / pause button was clicked
     std::optional<double> seekTo;  ///< the slider moved to this position (seconds)
+    // New values. The volume's lowest end mutes and keeps the volume, so the mute button always has one to go back to.
+    std::optional<double> volume;
+    std::optional<bool> muted;
+    std::optional<bool> fullscreen;
 };
 
 /// The transport, `width` pixels wide (resolved: > 0), at the cursor: one ImGui item of transportSize(width).
@@ -54,19 +63,59 @@ namespace {
 
 constexpr TextStyle labelStyle = TextStyle::LabelMedium;
 
-/// The play (a triangle pointing right) or pause (two bars) glyph, `size` pixels high, centered at `c`.
-void glyph(ImDrawList* dl, ImVec2 c, float size, bool pause, Color color) {
-    const float h = size * 0.5f;
-    if (pause) {
-        const float bar = std::max(1.0f, std::round(size * 0.22f)), gap = std::max(1.0f, std::round(size * 0.2f));
-        dl->AddRectFilled({c.x - gap * 0.5f - bar, c.y - h}, {c.x - gap * 0.5f, c.y + h}, color.u32());
-        dl->AddRectFilled({c.x + gap * 0.5f, c.y - h}, {c.x + gap * 0.5f + bar, c.y + h}, color.u32());
-        return;
+/// The slider of the position is worth its place from this width on (dp), and that of the volume beside it.
+constexpr float leastSeek = 48.0f;
+constexpr float leastSeekWithVolume = 120.0f;
+constexpr float volumeWidth = 72.0f;
+
+/// The glyphs: `size` pixels high, centered at `c`.
+struct Glyph {
+    ImDrawList* dl;
+    ImVec2 c;
+    float size;
+    ImU32 color;
+
+    [[nodiscard]] ImVec2 at(float x, float y) const { return {c.x + x * size, c.y + y * size}; }
+    [[nodiscard]] float stroke() const { return std::max(1.0f, size * 0.1f); }
+
+    void play() const {
+        // Its weight a little right of the center, as a play icon's is.
+        dl->AddTriangleFilled(at(-0.32f, -0.5f), at(0.48f, 0.0f), at(-0.32f, 0.5f), color);
     }
-    // Its weight a little right of the center, as a play icon's is.
-    const float w = size * 0.8f, x = c.x - w * 0.4f;
-    dl->AddTriangleFilled({x, c.y - h}, {x + w, c.y}, {x, c.y + h}, color.u32());
-}
+    void pause() const {
+        const float h = size * 0.5f;
+        const float bar = std::max(1.0f, std::round(size * 0.22f)), gap = std::max(1.0f, std::round(size * 0.2f));
+        dl->AddRectFilled({c.x - gap * 0.5f - bar, c.y - h}, {c.x - gap * 0.5f, c.y + h}, color);
+        dl->AddRectFilled({c.x + gap * 0.5f, c.y - h}, {c.x + gap * 0.5f + bar, c.y + h}, color);
+    }
+    /// A speaker with two waves, or a cross.
+    void speaker(bool silent) const {
+        dl->AddRectFilled(at(-0.55f, -0.18f), at(-0.33f, 0.18f), color);
+        dl->AddQuadFilled(at(-0.33f, -0.18f), at(-0.02f, -0.46f), at(-0.02f, 0.46f), at(-0.33f, 0.18f), color);
+        if (silent) {
+            dl->AddLine(at(0.17f, -0.17f), at(0.51f, 0.17f), color, stroke());
+            dl->AddLine(at(0.51f, -0.17f), at(0.17f, 0.17f), color, stroke());
+            return;
+        }
+        constexpr float half = std::numbers::pi_v<float> * 0.28f;
+        for (const float radius : {0.26f, 0.52f}) {
+            dl->PathArcTo(at(0.0f, 0.0f), radius * size, -half, half);
+            dl->PathStroke(color, stroke());
+        }
+    }
+    /// Four corners, pointing out or in.
+    void corners(bool in) const {
+        constexpr float edge = 0.45f, tip = 0.15f;
+        for (const float x : {-1.0f, 1.0f})
+            for (const float y : {-1.0f, 1.0f}) {
+                const float corner = in ? tip : edge, ends = in ? edge : tip;
+                dl->PathLineTo(at(x * ends, y * corner));
+                dl->PathLineTo(at(x * corner, y * corner));
+                dl->PathLineTo(at(x * corner, y * ends));
+                dl->PathStroke(color, stroke());
+            }
+    }
+};
 
 /// The widest a label of `longest`'s form is: its digits as zeros (digits are about as wide in a UI font).
 float labelWidth(double longest) {
@@ -114,43 +163,97 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
     const float gap = dp(sk.tokens().gap);
     const double longest = std::max(s.duration, s.position);
     const float labelW = labelWidth(longest);
-    // The slider takes what the button and the labels leave; too narrow for the labels, it goes without them.
-    float sliderW = width - button.x - 2.0f * (labelW + gap) - gap;
-    const bool labels = sliderW >= dp(48.0f);
-    if (!labels) sliderW = width - button.x - gap;
+    // The slider takes what the rest leaves.
+    float sliderW = width - button.x - gap - (s.fullscreen ? button.x : 0.0f);
+    const auto fits = [&](float takes, float leaves) {
+        if (sliderW - takes < dp(leaves)) return false;
+        sliderW -= takes;
+        return true;
+    };
+    const bool mute = fits(gap + button.x, leastSeek);
+    if (!mute && s.fullscreen) sliderW -= gap;
+    const bool labels = fits(2.0f * (labelW + gap), leastSeek);
+    const bool volume = mute && labels && fits(dp(volumeWidth) + (s.fullscreen ? gap : 0.0f), leastSeekWithVolume);
     sliderW = std::max(sliderW, 1.0f);
 
     ImGui::PushID(id);
     ImGui::BeginGroup();
     if (!s.enabled) ImGui::BeginDisabled();
 
-    ImGui::SetCursorScreenPos({at.x, std::round(at.y + (size.y - button.y) * 0.5f)});
-    if (sk.iconButton("##play", "", IconButtonVariant::Standard, false, false, std::nullopt)) r.toggled = true;
-    const ImVec2 bMin = ImGui::GetItemRectMin(), bMax = ImGui::GetItemRectMax();
     const Color content = s.enabled ? widgets::scheme().onSurfaceVariant : widgets::disabledContent();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    glyph(dl, {std::round((bMin.x + bMax.x) * 0.5f), std::round((bMin.y + bMax.y) * 0.5f)},
-          std::round(std::min(dp(14.0f), (bMax.y - bMin.y) * 0.5f)), s.playing, content);
-
-    float x = at.x + button.x + gap;
-    const Color text = content;
     const float cy = at.y + size.y * 0.5f;
+    float x = at.x;
+    // Its button at `x`: whether it was clicked, and what to draw its glyph with.
+    const auto iconButton = [&](const char* name) {
+        ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - button.y) * 0.5f)});
+        const bool clicked = sk.iconButton(name, "", IconButtonVariant::Standard, false, false, std::nullopt);
+        const ImVec2 bMin = ImGui::GetItemRectMin(), bMax = ImGui::GetItemRectMax();
+        x += button.x;
+        return std::pair{clicked,
+                         Glyph{.dl = ImGui::GetWindowDrawList(),
+                               .c = {std::round((bMin.x + bMax.x) * 0.5f), std::round((bMin.y + bMax.y) * 0.5f)},
+                               .size = std::round(std::min(dp(14.0f), (bMax.y - bMin.y) * 0.5f)),
+                               .color = content.u32()}};
+    };
+    const auto slider = [&](const char* name, double* v, double most, float w, const char* format) {
+        const float h = sk.sliderSize(w).y;
+        ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - h) * 0.5f)});
+        x += w;
+        return sk.slider(name, v, 0.0, most, 0.0, w, format);
+    };
+
+    const auto [toggled, playGlyph] = iconButton("##play");
+    r.toggled = toggled;
+    if (s.playing)
+        playGlyph.pause();
+    else
+        playGlyph.play();
+    x += gap;
+
     if (labels) {
         const std::string played = timeLabel(s.position, longest);
-        draw::drawTextV(dl, labelStyle, std::round(x + labelW - draw::measure(labelStyle, played).x), cy, text,
-                        played);
+        draw::drawTextV(ImGui::GetWindowDrawList(), labelStyle,
+                        std::round(x + labelW - draw::measure(labelStyle, played).x), cy, content, played);
         x += labelW + gap;
     }
 
-    const float sliderH = sk.sliderSize(sliderW).y;
-    ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - sliderH) * 0.5f)});
     if (!s.seekable) ImGui::BeginDisabled();
-    double v = std::clamp(s.position, 0.0, std::max(s.duration, 0.0));
-    if (sk.slider("##position", &v, 0.0, std::max(s.duration, 1e-6), 0.0, sliderW, "%.0f s")) r.seekTo = v;
+    double place = std::clamp(s.position, 0.0, std::max(s.duration, 0.0));
+    if (slider("##position", &place, std::max(s.duration, 1e-6), sliderW, "%.0f s")) r.seekTo = place;
     if (!s.seekable) ImGui::EndDisabled();
-    x += sliderW + gap;
 
-    if (labels) draw::drawTextV(dl, labelStyle, std::round(x), cy, text, timeLabel(s.duration, longest));
+    if (labels) {
+        x += gap;
+        draw::drawTextV(ImGui::GetWindowDrawList(), labelStyle, std::round(x), cy, content,
+                        timeLabel(s.duration, longest));
+        x += labelW;
+    }
+
+    const bool silent = s.muted || !(s.volume > 0.0);
+    if (mute) {
+        x += gap;
+        const auto [clicked, glyph] = iconButton("##mute");
+        glyph.speaker(silent);
+        if (clicked) {
+            r.muted = !silent;
+            if (silent && !(s.volume > 0.0)) r.volume = 1.0; // the app's 0: there is none to go back to
+        }
+    }
+    if (volume) {
+        constexpr double percent = 100.0;
+        double loud = silent ? 0.0 : std::min(s.volume, 1.0) * percent;
+        if (slider("##volume", &loud, percent, dp(volumeWidth), "%.0f %%")) {
+            r.muted = loud <= 0.0;
+            if (loud > 0.0) r.volume = loud / percent;
+        }
+        x += gap;
+    }
+    if (s.fullscreen) {
+        if (!mute) x += gap;
+        const auto [clicked, glyph] = iconButton("##fullscreen");
+        glyph.corners(*s.fullscreen);
+        if (clicked) r.fullscreen = !*s.fullscreen;
+    }
 
     if (!s.enabled) ImGui::EndDisabled();
     // The group is exactly the transport's rect, whatever its parts' own rects are.

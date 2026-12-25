@@ -208,7 +208,7 @@ program links the `terminal` skin (its chart look, `looks/terminal.cppm`, linked
 ## audio
 
 Sound files: `playSound` for effects and music played and forgotten, and the `AudioPlayer` element for one sound the
-UI controls, with `playing` and `position` that a slider binds to. The output devices (`audio.outputs()`,
+UI controls, with `playing` and `position` that a slider binds to, and a `playbackRate` that keeps the pitch. The output devices (`audio.outputs()`,
 `audio.output`, `audio.volume`) and `onAudioDevicesChanged`. The files are the app's resources, or any by their full
 path. Built on miniaudio, with its own mixer; in a browser,
 sound waits for the user's first click.
@@ -409,7 +409,7 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 ## video
 
 The [`Video`](elements.md#video) element: a file, one of the app's resources or a URL, with play and pause, seeking,
-volume, loop, and controls made of the skin's own.
+volume, playback rate (the pitch kept), loop, and controls made of the skin's own.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true }
@@ -453,7 +453,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply (a browser
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
-- **Not there:** subtitles, a choice of tracks, a playback rate, full screen by itself (give the `Video` the window's
+- **Not there:** subtitles, a choice of tracks, full screen by itself (give the `Video` the window's
   size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
   and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on
   while a video plays, and a `content://` address of Android's isn't a source.

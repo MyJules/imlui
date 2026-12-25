@@ -251,6 +251,13 @@ addToLibrary({
         element.muted = volume === 0; // a page may play this without a click
     },
 
+    imlui_web_video_rate__deps: ['$imluiVideo'],
+    imlui_web_video_rate: (number, rate) => {
+        const { element } = imluiVideo.all[number];
+        element.preservesPitch = true; // as it is unless a browser thinks otherwise
+        element.defaultPlaybackRate = element.playbackRate = rate; // loading takes the first
+    },
+
     imlui_web_video_seen__deps: ['$imluiVideo'],
     imlui_web_video_seen: (number, on) => { imluiVideo.all[number].seen = !!on; },
 

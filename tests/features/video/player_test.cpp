@@ -239,6 +239,29 @@ TEST(VideoSoundRing, GivesTheLittleItHasWhenItsWriterWaits) {
     EXPECT_EQ(out[0], 1);
 }
 
+TEST(VideoSoundRing, TellsTheVideosTimeAtARate) {
+    ringTestNow = 0;
+    SoundRing ring{5.0, &ringTestClock};
+    ring.setRate(2);
+    std::vector<float> out(sampleCount(480));
+    (void)ring.write(ramp(SoundRing::capacity, 1));
+    double before = ring.time();
+    for (int i = 0; i < 12; ++i) {
+        ASSERT_EQ(ring.read(out.data(), 480), 480U);
+        ringTestNow += 0.005;
+        EXPECT_NEAR(ring.time() - before, i == 0 ? 0.01 : 0.02, 1e-6) << i; // half a read further, at twice the pace
+        before = ring.time();
+        EXPECT_NEAR(ring.handedUntil(), 5.0 + (i + 1) * 0.02, 1e-6) << i;
+        ringTestNow += 0.005;
+    }
+    ring.finish();
+    int reads = 0;
+    while (ring.read(out.data(), 480) == 480) ASSERT_LT(++reads, 100);
+    EXPECT_TRUE(ring.drained());
+    ringTestNow += 1;
+    EXPECT_NEAR(ring.time(), 5.0 + static_cast<double>(SoundRing::capacity) / audio::mixRate, 1e-6);
+}
+
 TEST(VideoPictures, GiveWayToTheSoundOnASlowPc) {
     // Fast enough: none is left out, not even while the sound is short.
     EXPECT_FALSE(pictureGivesWay(0.13, 0.033, 0.003));
@@ -407,6 +430,116 @@ TEST_F(PlayerTest, LoopTurnedOnNearTheEnd) {
     ASSERT_TRUE(playUntil([&] { return s.player->position() < 0.5; }));
     EXPECT_FALSE(s.player->takeEnded());
     EXPECT_TRUE(s.player->playing());
+}
+
+// The stretched sound is up to 25 ms of the video beside the time it stands for: how far the stretcher looks for a piece
+// that fits, and the piece it fades out.
+TEST_F(PlayerTest, PicturesFollowTheSoundAtARate) {
+    patient = true;
+    for (const double rate : {0.25, 0.5, 1.5, 2.0, 4.0}) {
+        SCOPED_TRACE(rate);
+        video->seconds = video->soundSeconds = video->duration = 2;
+        Seen& s = openReady({.rate = rate});
+        s.player->setPlaying(true);
+        int checks = 0;
+        int ticks = 0;
+        eachTick = [&] {
+            if (heardTime() < 0 || !s.player->playing()) return;
+            ++ticks;
+            // At the start and the end the sound holds samples of silence.
+            if (heardTime() < 0.1 || heardTime() > 1.9) return;
+            ++checks;
+            EXPECT_NEAR(pictureTime(s) + 0.5 / video->rate, heardTime(), 0.5 / video->rate + 2 * step * rate + 0.025);
+            EXPECT_NEAR(s.player->position(), heardTime(), 0.08 * std::max(1.0, rate));
+        };
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        EXPECT_NEAR(ticks * step, 2 / rate, 0.04 + 0.01 / rate);
+        EXPECT_GT(checks, 40);
+        EXPECT_EQ(s.red, lumaOf(49));
+        EXPECT_EQ(s.player->position(), 2);
+        eachTick = {};
+        s.player.reset();
+    }
+}
+
+TEST_F(PlayerTest, ChangesItsRateWithoutAJump) {
+    patient = true;
+    video->seconds = video->soundSeconds = video->duration = 8;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.2; }));
+    double rate = 1;
+    double before = heardTime();
+    double position = s.player->position();
+    eachTick = [&] {
+        ASSERT_GT(heardTime(), 0) << "no gap";
+        EXPECT_NEAR(heardTime() - before, rate * step, 0.03) << before;
+        EXPECT_NEAR(s.player->position() - position, rate * step, 0.03 * std::max(1.0, rate)) << position;
+        before = heardTime();
+        position = s.player->position();
+    };
+    for (const double next : {2.0, 0.5, 1.0, 1.3, 3.0, 0.25, 1.0}) {
+        rate = next;
+        s.player->setRate(next);
+        play(0.4);
+        EXPECT_NEAR(pictureTime(s), heardTime(), 0.09) << next;
+    }
+    // A seek and a pause keep it.
+    eachTick = {};
+    s.player->setRate(2);
+    s.player->seek(5);
+    ASSERT_TRUE(playUntil([&] { return heardTime() >= 5; }));
+    EXPECT_NEAR(heardTime(), 5.02, 0.03);
+    before = heardTime();
+    play(0.5);
+    EXPECT_NEAR(heardTime(), before + 1, 0.05);
+    s.player->setPlaying(false);
+    play(0.05);
+    position = s.player->position();
+    play(0.3);
+    EXPECT_EQ(s.player->position(), position);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0; }));
+    EXPECT_NEAR(heardTime(), position, 0.06);
+}
+
+TEST_F(PlayerTest, LoopsAtARate) {
+    Seen& s = openReady({.loop = true, .rate = 2});
+    patient = true;
+    s.player->setPlaying(true);
+    int rounds = 0;
+    int gaps = 0;
+    int ticks = 0;
+    double before = 0;
+    eachTick = [&] {
+        const double now = heardTime();
+        if (now < 0) {
+            if (before > 0.05 && before < 0.95) ++gaps;
+            return;
+        }
+        ++ticks;
+        if (now < before - 0.5) ++rounds;
+        before = now;
+        EXPECT_NEAR(std::remainder(pictureTime(s) - now, 1.0), 0, 0.11);
+    };
+    ASSERT_TRUE(playUntil([&] { return rounds == 6; }));
+    EXPECT_EQ(gaps, 0);
+    EXPECT_NEAR(ticks * step, 3, 0.1) << "six rounds of half a second";
+}
+
+TEST_F(PlayerTest, WithoutSoundTheAppsClockRunsAtTheRate) {
+    video->hasAudio = false;
+    for (const double rate : {0.5, 2.0}) {
+        SCOPED_TRACE(rate);
+        Seen& s = openReady({.rate = rate});
+        s.player->setPlaying(true);
+        double elapsed = 0;
+        eachTick = [&] { elapsed += step; };
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        EXPECT_NEAR(elapsed, 1 / rate, 0.1);
+        EXPECT_EQ(s.red, lumaOf(24));
+        s.player.reset();
+    }
 }
 
 TEST_F(PlayerTest, WithoutSoundTheAppsClockLeads) {

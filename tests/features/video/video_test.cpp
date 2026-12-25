@@ -218,6 +218,25 @@ TEST_F(LuaVideoTest, AutoplayLoopVolumeAndMuted) {
     check("v.status == 'empty' and v.duration == 0 and v.videoWidth == 0 and v.position == 0");
 }
 
+TEST_F(LuaVideoTest, PlaysAtARate) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    run(R"(v = Video { "clip.mp4", playbackRate = 2, autoplay = true }
+           w = Video { "clip.mp4" }
+           root = Column { v, w })");
+    check("v.playbackRate == 2 and w.playbackRate == 1 and w.volume == 1 and w.muted == false");
+    const auto framesTo = [&](double seconds) {
+        int n = 0;
+        for (; n < 2000 && !holds(std::format("v.position >= {}", seconds)); ++n) frame();
+        return n;
+    };
+    (void)framesTo(0.3);
+    EXPECT_NEAR(framesTo(1.3), 30, 7); // the position is read every fourth frame, and the machine may be busy
+    run("v.playbackRate = 0.5");
+    EXPECT_NEAR(framesTo(1.8), 60, 12);
+    run("v.playbackRate = 100"); // held to 4
+    EXPECT_NEAR(framesTo(2.8), 15, 7);
+}
+
 TEST_F(LuaVideoTest, OpensResourcesFilesAndUrls) {
     const auto opens = [&](const std::string& source) {
         {
@@ -369,7 +388,7 @@ TEST_F(LuaVideoTest, ItsControlsPlayAndSeek) {
     ASSERT_TRUE(until("v.position > 0.1"));
     m_h.click("root", last->min().x + 20, barY, 2);
     check("not v.playing");
-    m_h.click("root", last->min().x + 220, barY, 2);
+    m_h.click("root", last->min().x + 170, barY, 2);
     frames(20);
     check("v.position > 0.5 and v.position < 0.95 and not v.playing");
     // Before the first picture, and without a source: the transport alone.

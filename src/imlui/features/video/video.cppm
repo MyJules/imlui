@@ -38,8 +38,8 @@ export namespace imlui::video {
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
-///          volume = 1, muted = false, loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
-/// Two-way: playing, position (seconds; a write seeks)
+///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
+/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's)
 /// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight
 /// Raw:     width, height (dp), __base (the creating script), __terminal
 /// Signals: onEnded(self), onError(self, message)
@@ -67,6 +67,8 @@ public:
     void setVolume(double volume);
     [[nodiscard]] bool muted() const { return m_muted; }
     void setMuted(bool muted);
+    [[nodiscard]] double playbackRate() const { return m_playbackRate; }
+    void setPlaybackRate(double rate);
     [[nodiscard]] bool loop() const { return m_loop; }
     void setLoop(bool loop);
     [[nodiscard]] bool autoplay() const { return m_autoplay; }
@@ -120,6 +122,7 @@ private:
     float m_rounding = 0.0f;
     double m_volume = 1.0;
     bool m_muted = false;
+    double m_playbackRate = 1.0;
     bool m_loop = false;
     bool m_autoplay = false;
     bool m_controls = false;
@@ -262,10 +265,13 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("rounding", &Video::rounding, &Video::setRounding)
         .doc("The picture's corner radius (dp); not applied to `\"tile\"`.")
         .property("volume", &Video::volume, &Video::setVolume)
-        .doc("The sound's gain, `1` (default) as recorded, `0` silent; more than 1 amplifies (not in a browser). Not "
-             "negative.")
+        .doc("**Two-way** (the transport's slider sets it). The sound's gain, `1` (default) as recorded, `0` silent; "
+             "more than 1 amplifies (not in a browser). Not negative.")
         .property("muted", &Video::muted, &Video::setMuted)
-        .doc("Silent, keeping `volume` (`false`).")
+        .doc("**Two-way** (the transport's button sets it). Silent, keeping `volume` (`false`).")
+        .property("playbackRate", &Video::playbackRate, &Video::setPlaybackRate)
+        .doc("How fast it plays, `1` (default) as recorded: `2` twice as fast, `0.5` half. The sound keeps its pitch. "
+             "Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds.")
         .property("loop", &Video::loop, &Video::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
@@ -372,6 +378,7 @@ void Video::load() {
         std::move(*media), Playback::Options{.start = std::isfinite(m_position) ? std::max(0.0, m_position) : 0.0,
                                              .loop = m_loop,
                                              .gain = gain(),
+                                             .rate = m_playbackRate,
                                              .pictures = !terminal});
     set(&Video::m_status, Status::Loading, "status");
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
@@ -468,6 +475,11 @@ void Video::setMuted(bool muted) {
     m_muted = muted;
     if (m_playback) m_playback->setGain(gain());
 }
+void Video::setPlaybackRate(double rate) {
+    if (rate == m_playbackRate) return;
+    m_playbackRate = rate;
+    if (m_playback) m_playback->setRate(rate);
+}
 void Video::setLoop(bool loop) {
     m_loop = loop;
     if (m_playback) m_playback->setLoop(loop);
@@ -559,8 +571,18 @@ void Video::renderControls(float width) {
                                       .position = m_position,
                                       .duration = m_duration,
                                       .enabled = m_playback || m_status == Status::Error,
-                                      .seekable = m_status != Status::Error};
+                                      .seekable = m_status != Status::Error,
+                                      .volume = m_volume,
+                                      .muted = m_muted};
     const audio::TransportResult r = audio::transport("##transport", shown, width);
+    if (r.muted && *r.muted != m_muted) {
+        setMuted(*r.muted);
+        notify("muted");
+    }
+    if (r.volume && *r.volume != m_volume) {
+        setVolume(*r.volume);
+        notify("volume");
+    }
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {
         m_seekPending = true;

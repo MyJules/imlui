@@ -1094,6 +1094,79 @@ TEST_F(LuaAudioTest, TheTransportPlaysAndPauses) {
     EXPECT_FLOAT_EQ(last->size().x, 0.0f);
 }
 
+TEST_F(LuaAudioTest, TheTransportSetsTheVolume) {
+    run(R"(heard = {}
+           p = AudioPlayer { "tone.wav", controls = true, loop = true, width = 480,
+                             onMutedChanged = function(self, muted) heard[#heard + 1] = tostring(muted) end }
+           root = Column { Last { id = "last", p } })");
+    frames(2);
+    const test::LastItemProbe* last = m_h.instance<test::LastItemProbe>("last");
+    ASSERT_NE(last, nullptr);
+    const float y = last->center().y;
+    // At the right: the slider of 72, and the mute button before it.
+    const float right = last->max().x;
+    const float mute = right - 72.0f - 20.0f;
+    m_h.click("root", mute, y, 2);
+    check("p.muted == true and p.volume == 1 and #heard == 1 and heard[1] == 'true'");
+    m_h.click("root", mute, y, 2);
+    check("p.muted == false and p.volume == 1");
+    m_h.click("root", right - 36.0f, y, 2);
+    check("p.volume > 0.3 and p.volume < 0.7 and p.muted == false");
+    // Its lowest end mutes and keeps the volume; moved up again it is heard.
+    run("before = p.volume");
+    m_h.click("root", right - 71.5f, y, 2);
+    check("p.muted == true and p.volume == before");
+    m_h.click("root", right - 36.0f, y, 2);
+    check("p.muted == false and p.volume > 0.3");
+    // The app's 0: the button has no volume to go back to but the whole.
+    run("p.volume = 0");
+    frames(2);
+    m_h.click("root", mute, y, 2);
+    check("p.volume == 1 and p.muted == false");
+    // Narrow: the button alone, then none.
+    run("p.width = 200");
+    frames(2);
+    m_h.click("root", last->max().x - 20.0f, y, 2);
+    check("p.muted == true");
+    run("p.width = 100; p.muted = false");
+    frames(2);
+    m_h.click("root", last->max().x - 20.0f, y, 2);
+    check("p.muted == false and p.position > 0");
+}
+
+TEST_F(LuaAudioTest, ThePlayersRateAndMuted) {
+    run(R"(p = AudioPlayer { "tone.wav", playbackRate = 0.5 }
+           q = AudioPlayer { "tone.wav" }
+           ended = 0; p.onEnded = function() ended = ended + 1 end
+           root = Column { p, q })");
+    check("p.playbackRate == 0.5 and q.playbackRate == 1 and q.muted == false and q.volume == 1");
+    frames(1);
+    run("p.playing = true");
+    frames(1);
+    run("l = native.audioRenderOffline(4800)"); // 0.1 s: 0.05 of the sound's
+    check("l > 0.02");
+    frames(6);
+    check("math.abs(p.position - 0.05) < 0.002 and math.abs(p.duration - 0.25) < 0.01");
+    run("p.playbackRate = 2");
+    frames(1);
+    run("l = native.audioRenderOffline(2400)");
+    check("l > 0.02");
+    frames(6);
+    check("math.abs(p.position - 0.15) < 0.002");
+    run("p.muted = true");
+    frames(1);
+    run("l = native.audioRenderOffline(480)");
+    check("l == 0 and p.volume == 1 and p.playing");
+    run("p.muted = false; p.playbackRate = 1000"); // held to 4
+    frames(1);
+    run("native.audioRenderOffline(240)");
+    frames(6);
+    check("p.position < 0.2 and ended == 0");
+    run("native.audioRenderOffline(4800)");
+    frames(2);
+    check("ended == 1 and p.playing == false and p.position == 0");
+}
+
 TEST(AudioPlayerTransport, TimeLabels) {
     EXPECT_EQ(timeLabel(0, 0), "0:00");
     EXPECT_EQ(timeLabel(61.9, 185), "1:01");

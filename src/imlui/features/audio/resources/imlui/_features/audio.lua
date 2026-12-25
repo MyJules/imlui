@@ -162,7 +162,7 @@ end
 --- against the folder of the script that created the player, stored as `__base`, through the loader below.
 local player = ui.element("AudioPlayer")
 -- What the element writes back when it changes: these (and `status`) until then, so a script reads them at once.
-local playerDefaults = { playing = false, position = 0, duration = 0 }
+local playerDefaults = { playing = false, position = 0, duration = 0, volume = 1, muted = false, playbackRate = 1 }
 local function playerIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script

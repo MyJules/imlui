@@ -88,6 +88,8 @@ void resume(VoiceId voice);
 void fade(VoiceId voice, float gain, float seconds);
 void setPan(VoiceId voice, float pan);
 void setLoop(VoiceId voice, bool loop);
+/// Faster or slower from here on, the pitch kept (heldRate()).
+void setRate(VoiceId voice, double rate);
 void seek(VoiceId voice, double seconds);
 /// nullopt for an id that never was, or whose end takeEnded() already gave.
 [[nodiscard]] std::optional<VoiceInfo> voiceInfo(VoiceId voice);
@@ -491,6 +493,7 @@ void resume(VoiceId voice) { state().mixer.resume(voice); }
 void fade(VoiceId voice, float gain, float seconds) { state().mixer.fade(voice, gain, seconds); }
 void setPan(VoiceId voice, float pan) { state().mixer.setPan(voice, pan); }
 void setLoop(VoiceId voice, bool loop) { state().mixer.setLoop(voice, loop); }
+void setRate(VoiceId voice, double rate) { state().mixer.setRate(voice, rate); }
 void seek(VoiceId voice, double seconds) {
     state().mixer.seek(voice, static_cast<std::uint64_t>(std::max(0.0, seconds) * mixRate));
 }
