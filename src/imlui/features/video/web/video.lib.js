@@ -40,8 +40,9 @@ addToLibrary({
                 if (video.start > 0) element.currentTime = video.start;
                 imluiVideo.changed();
             });
-            // Another size, or a length that was a guess, or something to play again, or nothing.
-            for (const type of ['resize', 'durationchange', 'waiting', 'playing']) on(type, imluiVideo.changed);
+            // Another size, or a length that was a guess, or something to play again, or nothing, or more is loaded.
+            for (const type of ['resize', 'durationchange', 'waiting', 'playing', 'progress', 'suspend'])
+                on(type, imluiVideo.changed);
             on('loadeddata', picture);
             on('seeked', picture);
             on('ended', () => {
@@ -74,6 +75,15 @@ addToLibrary({
             const number = ++imluiVideo.count;
             imluiVideo.all[number] = video;
             return number;
+        },
+
+        // Up to where the video is loaded, from its place on.
+        loaded(video) {
+            const { currentTime, buffered, duration } = video.element;
+            if (video.blob) return duration;
+            for (let i = 0; i < buffered.length; ++i)
+                if (buffered.start(i) <= currentTime && buffered.end(i) > currentTime) return buffered.end(i);
+            return currentTime;
         },
 
         // The type of the file that begins with `bytes`, for its Blob: Safari wants to be told, the others look at the
@@ -316,7 +326,9 @@ addToLibrary({
         const { element } = video;
         const { currentTime, duration, videoWidth, videoHeight, readyState } = element;
         // The length of a stream without an end isn't one, nor of what isn't there yet.
-        HEAPF64.set([currentTime, Number.isFinite(duration) ? duration : 0, videoWidth, videoHeight], numbers / 8);
+        const length = Number.isFinite(duration) ? duration : 0;
+        const track = [...element.audioTracks ?? []].findIndex(({ enabled }) => enabled); // Chrome has it behind a flag
+        HEAPF64.set([currentTime, length, videoWidth, videoHeight, imluiVideo.loaded(video), track], numbers / 8);
         const state = [
             video.opened,
             video.opened && video.wants && readyState < 3, // HAVE_FUTURE_DATA
@@ -328,6 +340,17 @@ addToLibrary({
         ].reduce((bits, is, i) => bits | (is ? 1 << i : 0), 0);
         video.ended = video.stopped = false;
         return state;
+    },
+
+    imlui_web_video_tracks__deps: ['$imluiVideo', '$stringToNewUTF8'],
+    imlui_web_video_tracks: (number) => stringToNewUTF8([...imluiVideo.all[number].element.audioTracks ?? []]
+        .map(({ language, label }) => `${language}\n${label.replaceAll('\n', ' ')}\n`).join('')),
+
+    imlui_web_video_choose_track__deps: ['$imluiVideo'],
+    imlui_web_video_choose_track: (number, index) => {
+        const tracks = [...imluiVideo.all[number].element.audioTracks];
+        tracks.forEach((track, i) => { if (i !== index) track.enabled = false; }); // first: one is heard at a time
+        tracks[index].enabled = true;
     },
 
     imlui_web_video_error__deps: ['$imluiVideo', '$stringToNewUTF8'],

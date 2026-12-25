@@ -28,6 +28,7 @@ public:
         float gain = 1;
         double rate = 1; ///< audio::heldRate()
         bool pictures = true; ///< false: sound alone (a terminal)
+        std::optional<std::size_t> soundTrack{}; ///< setSoundTrack()
     };
     struct Picture {
         ImTextureRef texture{}; ///< good for this frame
@@ -48,6 +49,9 @@ public:
     virtual void setGain(float gain) = 0;
     /// Faster or slower from here on, the sound's pitch kept (audio::heldRate()).
     virtual void setRate(double rate) = 0;
+    /// Which of info().soundTracks is heard; nullopt: the file's default. One that isn't there or can't be decoded
+    /// changes nothing.
+    virtual void setSoundTrack(std::optional<std::size_t> track) = 0;
     /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused.
     virtual void seek(double seconds) = 0;
 
@@ -64,6 +68,10 @@ public:
     [[nodiscard]] virtual bool playing() const = 0;
     /// The place asked for until its picture is there, then where it plays. At the end the duration.
     [[nodiscard]] virtual double position() const = 0;
+    /// The one of info().soundTracks that is heard, or about to be.
+    [[nodiscard]] virtual std::size_t soundTrack() const = 0;
+    /// Up to where it is loaded from position() on, seconds; the duration for what is no URL. 0 until it is opened.
+    [[nodiscard]] virtual double loadedUntil() const = 0;
     /// Empty until it is opened.
     [[nodiscard]] virtual const MediaInfo& info() const = 0;
     /// Whether it played to its end since the last call: it is paused there then.

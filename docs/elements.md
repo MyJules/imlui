@@ -3389,6 +3389,44 @@ another way (the system's keys, a browser's Escape, `window.fullscreen = false`)
 more (its page was left); one video at a time has it. The app's own keys are out of reach meanwhile, as under a dialog. A
 browser lets a page go full screen only on its user's click or key, so there set it from one.
 
+**A file may have several sounds**: languages, a commentary. `audioTracks` lists them once the video is known, and
+`audioTrack` is the one that is heard: the file's default, until it is set to another's `index`. Set while the video
+plays, the pictures go on and the other sound follows after what is already waiting of the first (0.3 s at most); from
+a server the place may have to be loaded again first, which can hold the video for a moment, as a seek does. Which
+languages to look for is the app's matter:
+
+```lua
+local movie = Video { "movie.mp4", controls = true }
+local function languages()
+    local names = {}
+    for i, track in ipairs(movie.audioTracks) do
+        names[i] = track.label ~= "" and track.label or track.language ~= "" and track.language or "Track " .. i
+    end
+    return names
+end
+Column {
+    movie,
+    Repeater {
+        model = languages,
+        delegate = function(name, i)
+            return Button { name, onClicked = function() movie.audioTrack = i end }
+        end,
+    },
+}
+```
+
+What a system tells of them differs. **The default** is the file's own choice on Linux and in a browser. On
+Windows and Android it is that of an MP4 or MOV, and of other files the first (on Android also of an MP4 on a server, on
+Windows of one there whose index is behind its pictures). **The `label`** comes on Windows, on Linux of a Matroska file or a WebM,
+in a browser that has the list, and not on Android. **Browsers** have the list (`audioTracks` there too) in Safari, and
+in Chrome and Firefox only behind a flag: without it `audioTracks` stays empty and setting `audioTrack` does nothing.
+
+**`bufferedPosition`** is up to where a URL has loaded from `position` on, for a seek bar; for a file or a resource it is
+the `duration`. It moves on while the video is paused, where the system goes on loading then. A browser says it exactly.
+Windows and Android tell how many bytes have come, and the time is estimated from them. On Linux FFmpeg reads no
+further ahead than the video needs, so there it is about half a second past the `position`, until the end is read. What
+was loaded behind the place a video was sought from isn't told. The transport (`controls`) doesn't show it.
+
 **The screen stays on** while a video plays where it is seen: not a paused one, nor one on a hidden page, in a minimized
 window or of sound alone. In a browser that is the page's wake lock, which browsers give to secure pages (`https://`,
 `localhost`).
@@ -3421,6 +3459,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
 | `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
 | `playbackRate` | number | `1` | How fast it plays, the sound's pitch kept, as [`AudioPlayer`](#audioplayer)'s: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds. |
+| `audioTrack` | `"default"`, integer | `"default"` | **two-way.** The sound that is heard: an `index` of `audioTracks` (above). `"default"`, the file's own choice, becomes that one's `index` as soon as the video is known. A number that isn't there, or a sound the system can't decode, changes nothing: the one that plays is written back. Another `source` starts with its default, unless this is set with it. A function binding is only read. |
 | `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |
@@ -3430,6 +3469,8 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
 | `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The size to show the video at, in pixels, upright: the stored picture's, with one side stretched where its pixels aren't square, as in a browser. `0` until known, and for sound alone. |
 | `subtitleText` | string | `""` | *Read-only.* The text of `subtitles` at `position`, its lines parted by `"\n"`, without markup; also while they aren't shown. |
+| `audioTracks` | table | `{}` | *Read-only.* The sounds in the file, in its order, each `{ index, language, label, channels }`: `index` from 1; `language` a short tag (`"de"`, `"pt-BR"`), `""` when the file doesn't say; `label` its title, `""` without one; `channels` 1 for mono, 2 for stereo, 6 for 5.1, `0` when it isn't known (in a browser). Empty until the video is known, and without sound. |
+| `bufferedPosition` | number | `0` | *Read-only.* Seconds: up to where it has loaded from `position` on (above); never less than `position`. The `duration` for a file or a resource, `0` until it is known. |
 | `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
 
 **Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`), `capture()` (above). At its end a video keeps its last
@@ -3439,8 +3480,9 @@ be back, a file there by now. Setting `source` to what it is already does nothin
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
-`videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `fullscreen` and `subtitleText`.
-**Two-way:** `playing`, `position`, `volume`, `muted`, `fullscreen`.
+`videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `fullscreen`, `subtitleText`, `audioTrack`, `audioTracks`
+and `bufferedPosition`.
+**Two-way:** `playing`, `position`, `volume`, `muted`, `fullscreen`, `audioTrack`.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true, poster = "intro.jpg" }
@@ -3451,6 +3493,8 @@ Column {
     clip,
     CircularProgress { visible = function() return clip.status == "loading" or clip.status == "buffering" end },
     Slider { value = bind(clip, "position"), max = bind(clip, "duration"), width = "fill" },
+    ProgressBar { value = function() return clip.duration > 0 and clip.bufferedPosition / clip.duration or 0 end,
+                  width = "fill" }, -- how much has loaded
 }
 
 local film = Video { "film.mp4", subtitles = function() return "film." .. settings.language .. ".srt" end }
@@ -3656,7 +3700,7 @@ Column {
 | `TimePicker` | `time` |
 | `Table` | `currentRow`, `selectedRows`, `sortColumn`, `sortDescending` |
 | `Timer` | `running` |
-| `AudioPlayer`, `Video` | `playing`, `position` |
+| `AudioPlayer`, `Video` | `playing`, `position`; `Video` also `volume`, `muted`, `fullscreen`, `audioTrack` |
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |
 

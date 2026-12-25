@@ -42,6 +42,7 @@ struct MadeTrack {
     std::vector<std::pair<std::int64_t, std::int64_t>> lengths{{30, 512}}; ///< how many samples, each how long
     std::vector<std::pair<std::int64_t, std::int64_t>> later{};
     bool wide = false; ///< version 1 boxes
+    bool enabled = true;
 };
 
 Mp4Bytes runs(const std::vector<std::pair<std::int64_t, std::int64_t>>& of) {
@@ -64,7 +65,8 @@ Mp4Bytes makeTrack(const MadeTrack& t) {
         box("mdia", joined({box("mdhd", joined({version, dates, n32(t.scale), n64(0), n64(0)})),
                             box("hdlr", joined({n32(0), n32(0), Mp4Bytes{t.kind.begin(), t.kind.end()}, n64(0)})),
                             box("minf", table)}));
-    return box("trak", joined({t.edits.empty() ? Mp4Bytes{} : box("edts", box("elst", list)), media}));
+    const Mp4Bytes header = box("tkhd", joined({n32((t.wide ? 1 << 24 : 0) | (t.enabled ? 3 : 2)), Mp4Bytes(80, 0)}));
+    return box("trak", joined({header, t.edits.empty() ? Mp4Bytes{} : box("edts", box("elst", list)), media}));
 }
 
 Mp4Bytes makeFile(std::initializer_list<MadeTrack> tracks) {
@@ -107,16 +109,21 @@ const MadeTrack aacSound{
 
 TEST(VideoMp4Edits, WhenTheClipsStart) {
     const Mp4Starts b = startsIn(clip("bframes.mp4"));
-    ASSERT_TRUE(b.video && b.audio);
+    ASSERT_TRUE(b.video && b.sounds.size() == 1 && b.sounds[0]);
     EXPECT_NEAR(*b.video, 0, 1e-6);
-    EXPECT_NEAR(*b.audio, -1024.0 / 44100, 1e-6);
+    EXPECT_NEAR(*b.sounds[0], -1024.0 / 44100, 1e-6);
     // Cut between two key frames: the first picture due isn't the first there is.
     const Mp4Starts cut = startsIn(clip("cut.mp4"));
-    ASSERT_TRUE(cut.video && cut.audio);
+    ASSERT_TRUE(cut.video && cut.sounds.size() == 1 && cut.sounds[0]);
     EXPECT_NEAR(*cut.video, -1.0 / 30, 1e-6);
-    EXPECT_NEAR(*cut.audio, -4724.0 / 44100, 1e-3);
+    EXPECT_NEAR(*cut.sounds[0], -4724.0 / 44100, 1e-3);
+    const Mp4Starts tracks = startsIn(clip("tracks.mp4"));
+    ASSERT_TRUE(tracks.sounds.size() == 2 && tracks.sounds[0] && tracks.sounds[1]);
+    EXPECT_NEAR(*tracks.sounds[0], -1024.0 / 48000, 1e-6);
+    EXPECT_NEAR(*tracks.sounds[1], -1024.0 / 44100, 1e-6);
+    EXPECT_EQ(tracks.defaultSound, 1U);
     const Mp4Starts ogg = startsIn(clip("tone.ogg"));
-    EXPECT_FALSE(ogg.video || ogg.audio);
+    EXPECT_FALSE(ogg.video || !ogg.sounds.empty());
 }
 
 TEST(VideoMp4Edits, BothVersionsOfTheBoxes) {
@@ -125,9 +132,9 @@ TEST(VideoMp4Edits, BothVersionsOfTheBoxes) {
         MadeTrack sound = aacSound;
         pictures.wide = sound.wide = wide;
         const Mp4Starts starts = startsIn(makeFile({pictures, sound}));
-        ASSERT_TRUE(starts.video && starts.audio) << wide;
+        ASSERT_TRUE(starts.video && starts.sounds.size() == 1 && starts.sounds[0]) << wide;
         EXPECT_NEAR(*starts.video, 0, 1e-9);
-        EXPECT_NEAR(*starts.audio, -1024.0 / 48000, 1e-9);
+        EXPECT_NEAR(*starts.sounds[0], -1024.0 / 48000, 1e-9);
     }
 }
 
@@ -141,14 +148,26 @@ TEST(VideoMp4Edits, EmptyEditsAndNone) {
     EXPECT_FALSE(startsIn(makeFile({late})).video) << "nothing of it is shown";
     late.edits.clear();
     EXPECT_FALSE(startsIn(makeFile({late})).video);
-    // A second track of a kind isn't the one played.
-    starts = startsIn(makeFile({MadeTrack{}, bPictures, aacSound}));
+    // Of the pictures the first track is played, of the sounds any.
+    MadeTrack unedited = aacSound;
+    unedited.edits.clear();
+    starts = startsIn(makeFile({MadeTrack{}, unedited, bPictures, aacSound}));
     EXPECT_FALSE(starts.video);
-    EXPECT_TRUE(starts.audio);
+    ASSERT_EQ(starts.sounds.size(), 2U);
+    EXPECT_FALSE(starts.sounds[0]);
+    EXPECT_TRUE(starts.sounds[1]);
     // No samples in the index: they are in fragments.
     MadeTrack fragmented = bPictures;
     fragmented.lengths.clear();
     EXPECT_FALSE(startsIn(makeFile({fragmented})).video);
+}
+
+TEST(VideoMp4Edits, TheSoundThatIsSwitchedOn) {
+    MadeTrack off = aacSound;
+    off.enabled = false;
+    EXPECT_EQ(startsIn(makeFile({off, bPictures, off, aacSound, aacSound})).defaultSound, 2U);
+    EXPECT_FALSE(startsIn(makeFile({bPictures, off})).defaultSound);
+    EXPECT_FALSE(startsIn(makeFile({bPictures})).defaultSound);
 }
 
 TEST(VideoMp4Edits, NotBehindTheMediaOnAServer) {

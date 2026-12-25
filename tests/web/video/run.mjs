@@ -225,6 +225,58 @@ const checks = {
         assert.equal(await lua('return tostring(v.playing) .. #events.errors'), 'true0');
     },
 
+    async 'how much has loaded, from where it is'() {
+        await video(`"${site.url}/plain.mp4"`);
+        await until('v.status == "ready" and v.bufferedPosition == v.duration');
+        // The clips are too small for a slow server to leave the browser something to begin with.
+        await page.run(`Object.defineProperty(videos.at(-1), 'buffered', { configurable: true, value:
+            { length: 2, start: (i) => [0, 0.7][i], end: (i) => [0.4, 0.9][i] } }),
+            videos.at(-1).dispatchEvent(new Event('progress'))`);
+        await until('v.bufferedPosition == 0.4');
+        await lua('v.position = 0.75');
+        await until('v.bufferedPosition == 0.9');
+        await lua('v.position = 0.55');
+        await until('v.bufferedPosition == 0.55');
+        await video('"clips/plain.mp4"');
+        await until('v.status == "ready" and v.bufferedPosition == v.duration');
+    },
+
+    async 'its sounds, which a browser as it comes doesn\'t tell'() {
+        await video(`"${site.url}/tracks.mp4", audioTrack = 2`);
+        await until('v.status == "ready"');
+        if (await page.run('"audioTracks" in videos.at(-1)')) return; // it does by now
+        await until('v.audioTrack == "default"');
+        assert.equal(await lua('return #v.audioTracks .. #events.errors'), '00');
+    },
+
+    async 'its sounds where the browser tells'() {
+        const own = await page.run(`'audioTracks' in HTMLMediaElement.prototype`);
+        await page.run(`window.kept = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'audioTracks'),
+            Object.defineProperty(HTMLMediaElement.prototype, 'audioTracks', { configurable: true, get() {
+                return this.sounds ??= [{ language: 'eng', label: 'Commen\\ntary', enabled: false },
+                                        { language: 'de', label: '', enabled: true }];
+            } }), 0`);
+        const enabled = () => page.run('videos.at(-1).sounds.map(({ enabled }) => enabled).join(" ")');
+        await video(`"${site.url}/tracks.mp4", loop = true`);
+        await until('v.audioTrack == 2');
+        assert.equal(await lua(`local texts = {}
+            for _, t in ipairs(v.audioTracks) do
+                texts[#texts + 1] = table.concat({ t.index, t.language, t.label, t.channels }, ",")
+            end
+            return table.concat(texts, ";")`), '1,en,Commen tary,0;2,de,,0');
+        await lua('v:play() v.audioTrack = 1');
+        await page.until('the first', async () => await enabled() === 'true false');
+        await lua('v.audioTrack = 3');
+        await until('v.audioTrack == 1');
+        await lua('v.audioTrack = "default"');
+        await until('v.audioTrack == 2');
+        assert.equal(await enabled(), 'false true');
+        await video(`"${site.url}/tracks.mp4", audioTrack = 1`);
+        await page.until('the first', async () => await enabled() === 'true false');
+        await page.run(own ? 'Object.defineProperty(HTMLMediaElement.prototype, "audioTracks", kept), 0'
+                           : 'delete HTMLMediaElement.prototype.audioTracks, 0');
+    },
+
     async 'its poster is there until it plays, and again after a stop'() {
         const red = async (x, y) => {
             const [r, g] = (await page.colors([x, y]))[0];

@@ -75,7 +75,7 @@ protected:
     Seen& open(const Player::Options& options = {}) {
         auto& s = *seen.emplace_back(std::make_unique<Seen>());
         s.x = static_cast<float>(seen.size() - 1) * 10;
-        s.player = std::make_unique<Player>(MediaSource{.name = "fake"}, options);
+        s.player = std::make_unique<Player>(MediaSource{.kind = kind, .name = "fake"}, options);
         requestFrame();
         return s;
     }
@@ -131,6 +131,11 @@ protected:
         if (heard.empty() || heard.back() == 0) return -1;
         return static_cast<double>(heard.back()) * test::secondsPerSample;
     }
+    /// Which of two tracks was heard last; -1 for silence.
+    [[nodiscard]] int heardTrack() const {
+        if (heardTime() < 0) return -1;
+        return heard[heard.size() - 2] < 0 ? 1 : 0;
+    }
     [[nodiscard]] double pictureTime(const Seen& s) const {
         return video->pictureFrom + (s.red - lumaOf(0)) / video->rate;
     }
@@ -139,6 +144,7 @@ protected:
     std::vector<std::unique_ptr<Seen>> seen;
     std::vector<float> heard;
     std::function<void()> eachTick;
+    MediaSource::Kind kind = MediaSource::Kind::File;
     bool deviceRuns = true;
     bool patient = false; ///< time stands until there is sound to play: this machine may be busy
     int frames = 0;
@@ -421,6 +427,135 @@ TEST_F(PlayerTest, SeeksDontPileUp) {
     video->set(&FakeVideo::stalls, false);
     ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(147); })) << s.red; // 5.9 s
     EXPECT_LE(video->seeksSoFar().size(), 3U);
+}
+
+TEST_F(PlayerTest, SwitchesItsSoundWhileItPlays) {
+    video->seconds = video->soundSeconds = video->duration = 6;
+    video->keyEvery = 50; // two seconds back
+    video->soundTracks.resize(2);
+    Seen& s = openReady();
+    patient = true;
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 1.5; }));
+    EXPECT_EQ(heardTrack(), 0);
+    EXPECT_EQ(s.player->soundTrack(), 0U);
+    double sound = heardTime();
+    double picture = pictureTime(s);
+    int silent = 0;
+    eachTick = [&] {
+        if (heardTime() < 0) {
+            ++silent;
+            return;
+        }
+        EXPECT_NEAR(heardTime() - sound, step * (1 + std::exchange(silent, 0)), 0.005) << "goes on where it was";
+        sound = heardTime();
+        EXPECT_GE(pictureTime(s), picture - 1e-6) << "no picture again";
+        picture = pictureTime(s);
+        EXPECT_NEAR(picture + 0.5 / video->rate, sound, 0.5 / video->rate + 2 * step);
+    };
+    s.player->setSoundTrack(1);
+    EXPECT_EQ(s.player->soundTrack(), 1U) << "at once";
+    EXPECT_TRUE(playUntil([&] { return heardTrack() == 1; }, 0.5)) << "what waits of the old one is 0.3 s";
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 3; }));
+    s.player->setSoundTrack(std::nullopt); // the file's own
+    EXPECT_TRUE(playUntil([&] { return heardTrack() == 0; }, 0.5));
+    EXPECT_EQ(video->seeksSoFar().size(), 2U);
+    eachTick = {};
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(s.red, lumaOf(149));
+}
+
+TEST_F(PlayerTest, SwitchesItsSoundWithoutPictures) {
+    video->hasVideo = false;
+    video->soundSeconds = video->duration = 6;
+    video->soundTracks.resize(2);
+    Seen& s = open();
+    patient = true;
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 2; }));
+    s.player->setSoundTrack(1);
+    EXPECT_TRUE(playUntil([&] { return heardTrack() == 1; }, 0.5));
+    EXPECT_NEAR(heardTime(), s.player->position(), 0.1);
+    ASSERT_EQ(video->seeksSoFar().size(), 1U);
+    EXPECT_GT(video->seeksSoFar().front(), 2) << "where the sound goes on, not the start";
+}
+
+TEST_F(PlayerTest, SwitchesItsSoundWhilePaused) {
+    video->seconds = video->soundSeconds = video->duration = 4;
+    video->soundTracks.resize(2);
+    video->defaultTrack = 1;
+    Seen& s = openReady({.start = 1});
+    EXPECT_EQ(s.player->soundTrack(), 1U);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 1.4; }));
+    EXPECT_EQ(heardTrack(), 1);
+    s.player->setPlaying(false);
+    play(0.05);
+    const double at = s.player->position();
+    const int red = s.red;
+    s.player->setSoundTrack(0);
+    play(0.5);
+    EXPECT_NEAR(s.player->position(), at, 1e-9);
+    EXPECT_EQ(s.red, red);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() >= 0; }));
+    EXPECT_EQ(heardTrack(), 0);
+    EXPECT_NEAR(heardTime(), at + step, 0.01);
+}
+
+TEST_F(PlayerTest, OpensWithASoundAndKeepsItInALoop) {
+    video->soundTracks.resize(3);
+    video->undecodable = 2;
+    Seen& s = openReady({.loop = true, .soundTrack = 1});
+    EXPECT_EQ(s.player->soundTrack(), 1U);
+    s.player->setPlaying(true);
+    int rounds = 0;
+    double before = 0;
+    eachTick = [&] {
+        if (heardTime() < 0.01) return;
+        EXPECT_EQ(heardTrack(), 1);
+        if (heardTime() < before) ++rounds;
+        before = heardTime();
+    };
+    ASSERT_TRUE(playUntil([&] { return rounds == 2; }));
+    // One that has no decoder, one that isn't there.
+    s.player->setSoundTrack(2);
+    ASSERT_TRUE(playUntil([&] { return s.player->soundTrack() == 1; }));
+    s.player->setSoundTrack(7);
+    EXPECT_EQ(s.player->soundTrack(), 1U);
+    ASSERT_TRUE(playUntil([&] { return rounds == 4; }));
+    EXPECT_EQ(s.player->error(), "");
+}
+
+TEST_F(PlayerTest, TellsHowMuchOfAUrlHasLoaded) {
+    video->loadedUntil = 0.4;
+    EXPECT_EQ(openReady().player->loadedUntil(), 1) << "a file is all there";
+    kind = MediaSource::Kind::Url;
+    Seen& s = open();
+    EXPECT_EQ(s.player->loadedUntil(), 0);
+    ASSERT_TRUE(playUntil([&] { return s.red >= 0; }));
+    EXPECT_TRUE(playUntil([&] { return s.player->loadedUntil() == 0.4; }));
+    // Paused, the app renders for what has come, and not when all has.
+    play(1);
+    int before = frames;
+    video->loadedUntil = 0.7;
+    ASSERT_TRUE(eventually([] { return secondsUntilFrame() <= 0; }));
+    play(0.02);
+    EXPECT_EQ(s.player->loadedUntil(), 0.7);
+    EXPECT_LE(frames, before + 2);
+    video->loadedUntil = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(eventually([] { return secondsUntilFrame() <= 0; }));
+    play(0.02);
+    EXPECT_EQ(s.player->loadedUntil(), 1);
+    before = frames;
+    video->loadedUntil = 0.9; // not asked for again
+    std::this_thread::sleep_for(std::chrono::milliseconds{600});
+    play(0.02);
+    EXPECT_EQ(frames, before);
+    // Never before the place it is at.
+    s.player->seek(0.95);
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(23); }));
+    EXPECT_GE(s.player->loadedUntil(), 0.95);
 }
 
 TEST_F(PlayerTest, Loops) {

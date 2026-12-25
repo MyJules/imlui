@@ -24,6 +24,9 @@ void imlui_web_video_rate(int video, double rate);
 void imlui_web_video_seen(int video, bool on);
 /// Fills `numbers` (Numbers) and returns StateBits. The news among them are told once.
 int imlui_web_video_state(int video, double* numbers);
+/// Its sound tracks, once it is opened: a line with the language and one with the label for each, a string to free().
+char* imlui_web_video_tracks(int video);
+void imlui_web_video_choose_track(int video, int index);
 /// Why it can't be played: a string to free().
 char* imlui_web_video_error(int video);
 /// The GL texture with the picture of this moment; 0 without one.
@@ -65,6 +68,8 @@ struct Numbers {
     double duration = 0;
     double width = 0;
     double height = 0;
+    double loaded = 0; ///< up to where it is loaded, from `position` on
+    double track = -1; ///< the sound that is heard; -1: the browser doesn't say
 };
 
 /// It had nothing to play for this long: buffering, as Player.
@@ -89,6 +94,7 @@ public:
     void setLoop(bool loop) override { imlui_web_video_loop(m_video, loop); }
     void setGain(float gain) override;
     void setRate(double rate) override { imlui_web_video_rate(m_video, audio::heldRate(rate)); }
+    void setSoundTrack(std::optional<std::size_t> track) override;
     void seek(double seconds) override;
     void update(double now) override;
     Picture present(int maxTextureSize) override;
@@ -98,12 +104,15 @@ public:
     [[nodiscard]] const std::string& error() const override { return m_error; }
     [[nodiscard]] bool playing() const override { return m_playing; }
     [[nodiscard]] double position() const override { return m_position; }
+    [[nodiscard]] std::size_t soundTrack() const override { return m_soundTrack; }
+    [[nodiscard]] double loadedUntil() const override { return m_opened ? std::max(m_loaded, m_position) : 0.0; }
     [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] bool takeEnded() override { return std::exchange(m_endedNews, false); }
     [[nodiscard]] bool takeStopped() override { return std::exchange(m_stoppedNews, false); }
 
 private:
     void readState();
+    void readTracks(double heard);
     void applyVolume();
 
     int m_video = 0;
@@ -111,6 +120,9 @@ private:
     MediaInfo m_info;
     std::string m_error;
     double m_position = 0;
+    double m_loaded = 0;
+    std::size_t m_soundTrack = 0;
+    std::optional<std::size_t> m_wantedTrack; ///< before it is opened
     double m_starvedFor = 0; ///< seconds
     double m_lastUpdate = 0;
     float m_gain = 1;
@@ -127,7 +139,7 @@ private:
 };
 
 BrowserPlayback::BrowserPlayback(const MediaSource& source, const Options& options)
-    : m_name{source.name}, m_gain{options.gain} {
+    : m_name{source.name}, m_wantedTrack{options.soundTrack}, m_gain{options.gain} {
     const std::u8string path = source.path.generic_u8string();
     const std::string where =
         source.kind == MediaSource::Kind::File ? std::string{path.begin(), path.end()} : source.name;
@@ -173,6 +185,26 @@ void BrowserPlayback::seek(double seconds) {
     imlui_web_video_seek(m_video, place);
 }
 
+void BrowserPlayback::setSoundTrack(std::optional<std::size_t> track) {
+    if (!m_opened) {
+        m_wantedTrack = track;
+        return;
+    }
+    const std::size_t chosen = track.value_or(m_info.soundTrack);
+    if (chosen == m_soundTrack || chosen >= m_info.soundTracks.size()) return;
+    m_soundTrack = chosen;
+    imlui_web_video_choose_track(m_video, static_cast<int>(chosen));
+}
+
+void BrowserPlayback::readTracks(double heard) {
+    if (heard < 0) return;
+    const std::unique_ptr<char, decltype(&std::free)> text{imlui_web_video_tracks(m_video), &std::free};
+    std::istringstream lines{text.get()};
+    for (SoundTrack track; std::getline(lines, track.language) && std::getline(lines, track.label);)
+        m_info.soundTracks.push_back(track);
+    m_info.soundTrack = m_soundTrack = static_cast<std::size_t>(heard);
+}
+
 void BrowserPlayback::readState() {
     Numbers numbers;
     const int state = imlui_web_video_state(m_video, &numbers.position);
@@ -197,12 +229,16 @@ void BrowserPlayback::readState() {
     m_tellsPictures = (state & TellsPictures) != 0;
     m_starved = (state & Starved) != 0;
     if ((state & Opened) == 0) return;
-    m_opened = true;
+    if (!std::exchange(m_opened, true)) {
+        readTracks(numbers.track);
+        setSoundTrack(m_wantedTrack);
+    }
     m_info.hasAudio = true; // it doesn't say
     m_info.hasVideo = numbers.width > 0;
     m_info.width = static_cast<int>(numbers.width); // upright, as its pictures are
     m_info.height = static_cast<int>(numbers.height);
     m_info.duration = numbers.duration;
+    m_loaded = numbers.loaded;
     m_position = m_atEnd                 ? m_info.duration
                  : m_info.duration > 0.0 ? std::min(numbers.position, m_info.duration)
                                          : numbers.position;

@@ -965,7 +965,8 @@ ctest --preset web-tests -L web -V
   The app hands its Lua to the script (`imlui_test_run`), and the page's pixels show which picture is seen. It covers
   playing, pausing, seeking, the loop, the end, sources (URLs, another site with and without its leave, resources,
   files), the errors, a refused start, the page hidden, the element hidden, dropped and reloaded, the WebGL context lost,
-  a browser without `requestVideoFrameCallback`, the rate, the poster, the subtitles, a picture taken, the volume through the transport, the wake lock,
+  a browser without `requestVideoFrameCallback`, the rate, the sound tracks (Chrome has them only behind a flag: the page
+  has some of the test's), what has loaded, the poster, the subtitles, a picture taken, the volume through the transport, the wake lock,
   and full screen, which a headless Chrome refuses: the page has one of the test's that only says so. A file name after the clips' folder saves a screenshot.
 
 ### The skin test kit

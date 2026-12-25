@@ -36,6 +36,7 @@ SAME(AVCodecParameters, codec_id, 4);
 SAME(AVChannelLayout, nb_channels, 4);
 #endif
 SAME(AVFrameSideData, data, 8);
+SAME(AVDictionaryEntry, value, 8);
 SAME(AVMasteringDisplayMetadata, max_luminance, 72);
 SAME(AVMasteringDisplayMetadata, has_luminance, 84);
 SAME(AVContentLightMetadata, MaxCLL, 0);
@@ -53,8 +54,8 @@ _Static_assert(AV_PKT_DATA_DOVI_CONF == 29 && AV_FRAME_DATA_MASTERING_DISPLAY_ME
                    AV_FRAME_DATA_CONTENT_LIGHT_LEVEL == 14,
                "side data");
 _Static_assert(AV_PKT_DATA_DISPLAYMATRIX == 5 && AV_DISPOSITION_ATTACHED_PIC == 0x400 && AVDISCARD_ALL == 48 &&
-                   AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 && AVSEEK_SIZE == 0x10000 &&
-                   AVSEEK_FORCE == 0x20000,
+                   AVDISCARD_DEFAULT == 0 && AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 &&
+                   AVSEEK_SIZE == 0x10000 && AVSEEK_FORCE == 0x20000,
                "flags");
 
 // Next to one another in every version: one of them is in the row.
@@ -64,6 +65,7 @@ AFTER(AVFormatContext, duration, start_time, 8);
 AFTER(AVStream, duration, time_base, 16);
 AFTER(AVStream, disposition, time_base, 32);
 AFTER(AVStream, discard, time_base, 36);
+AFTER(AVStream, metadata, time_base, 48);
 AFTER(AVStream, avg_frame_rate, time_base, 56);
 AFTER(AVCodecParameters, width, format, 28);
 AFTER(AVCodecParameters, height, format, 32);
@@ -79,14 +81,17 @@ SAME(AVPacketSideData, size, 8);
 int main(void) {
 #if LIBAVUTIL_VERSION_MAJOR >= 59
     const size_t channels = offsetof(AVFrame, ch_layout) + offsetof(AVChannelLayout, nb_channels);
+    const size_t storedChannels = offsetof(AVCodecParameters, ch_layout) + offsetof(AVChannelLayout, nb_channels);
 #else
     const size_t channels = offsetof(AVFrame, channels);
+    const size_t storedChannels = offsetof(AVCodecParameters, channels);
 #endif
     printf("{.major = %d, .util = %d, .start = %zu, .interrupt = %zu, .parameters = %zu, .timeBase = %zu, "
-           ".pixelFormat = %zu, .bestTime = %zu, .sampleRate = %zu, .channels = %zu, .colorRange = %zu},\n",
+           ".pixelFormat = %zu, .storedChannels = %zu, .bestTime = %zu, .sampleRate = %zu, .channels = %zu, "
+           ".colorRange = %zu},\n",
            LIBAVFORMAT_VERSION_MAJOR, LIBAVUTIL_VERSION_MAJOR, offsetof(AVFormatContext, start_time),
            offsetof(AVFormatContext, interrupt_callback), offsetof(AVStream, codecpar), offsetof(AVStream, time_base),
-           offsetof(AVCodecParameters, format), offsetof(AVFrame, best_effort_timestamp), offsetof(AVFrame, sample_rate),
-           channels, offsetof(AVFrame, color_range));
+           offsetof(AVCodecParameters, format), storedChannels, offsetof(AVFrame, best_effort_timestamp),
+           offsetof(AVFrame, sample_rate), channels, offsetof(AVFrame, color_range));
     return 0;
 }

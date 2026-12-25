@@ -1,7 +1,8 @@
 // When the first picture and the first sound of an MP4 (or QuickTime) file are due, by the file's edit lists: what
 // Media Foundation leaves out (imlui.features.video.platform on Windows). Encoders write one in most files: a video
 // with B-frames stores its first picture some pictures late, and an AAC track starts with a packet that only primes the
-// codec; the edit list says how much of it comes before 0.
+// codec; the edit list says how much of it comes before 0. And which of its sounds plays unless another is wanted,
+// which Media Foundation doesn't tell either, nor does Android's extractor.
 //
 // It reads a few hundred bytes: the headers of the boxes on the way (moov, trak, mdia, stbl) and the first entries of
 // the tables. The file may be damaged or made to do harm: every size is held to the box around it, the boxes looked at
@@ -15,8 +16,9 @@ export namespace imlui::video {
 /// When a track's first sample is due, seconds; negative when the file starts within the track. nullopt for a track
 /// that isn't there, has no edit list, or whose samples aren't in the file's index (a fragmented file).
 struct Mp4Starts {
-    std::optional<double> video{};
-    std::optional<double> audio{};
+    std::optional<double> video{};               ///< the first track of pictures
+    std::vector<std::optional<double>> sounds{}; ///< every track of sound, in the file's order
+    std::optional<std::size_t> defaultSound{};   ///< the first of them that the file has switched on
 };
 
 /// Fills `out` with the file's bytes from `offset` on; false when it can't.
@@ -27,7 +29,7 @@ enum class Mp4Index {
     BeforeMedia ///< not looked for behind the pictures and sounds: far away on a server
 };
 
-/// Of the first track of each kind. Nothing for what isn't an MP4, or one that is damaged.
+/// Nothing for what isn't an MP4, or one that is damaged.
 [[nodiscard]] Mp4Starts mp4Starts(std::uint64_t fileSize, const Mp4Read& read, Mp4Index index = Mp4Index::Anywhere);
 
 } // namespace imlui::video
@@ -67,6 +69,7 @@ public:
 private:
     struct Track {
         std::uint32_t kind = 0;
+        bool enabled = false;
         std::optional<double> start{};
     };
     /// The box at `at` of what goes to `end`; nullopt at its end, for a size that can't be, or after too many.
@@ -200,6 +203,9 @@ Mp4Walker::Track Mp4Walker::track(const Mp4Box& trak, std::uint32_t movieScale) 
     const auto kind = handler ? bytes<12>(*handler, handler->at) : std::nullopt;
     if (!kind) return found;
     found.kind = number32<8>(*kind);
+    const auto about = child(trak, "tkhd");
+    const auto flags = about ? bytes<4>(*about, about->at) : std::nullopt;
+    found.enabled = flags && ((*flags)[3] & 1) != 0;
 
     const auto header = child(*media, "mdhd");
     const std::uint32_t scale = header ? timeScale(*header) : 0;
@@ -207,8 +213,8 @@ Mp4Walker::Track Mp4Walker::track(const Mp4Box& trak, std::uint32_t movieScale) 
     const auto list = edits ? child(*edits, "elst") : std::nullopt;
     const auto listHead = list ? bytes<8>(*list, list->at) : std::nullopt;
     if (!listHead || scale == 0 || movieScale == 0) return found;
-    const auto about = child(*media, "minf");
-    const auto table = about ? child(*about, "stbl") : std::nullopt;
+    const auto index = child(*media, "minf");
+    const auto table = index ? child(*index, "stbl") : std::nullopt;
     const auto first = table ? firstTime(*table) : std::nullopt;
     if (!first) return found;
 
@@ -258,15 +264,16 @@ Mp4Starts Mp4Walker::starts(Mp4Index index) {
     const auto header = child(*movie, "mvhd");
     const std::uint32_t scale = header ? timeScale(*header) : 0;
     bool video = false;
-    bool audio = false;
-    for (std::uint64_t at = movie->at; at < movie->end && !(video && audio);) {
+    for (std::uint64_t at = movie->at; at < movie->end;) {
         const auto box = boxAt(at, movie->end);
         if (!box) break;
         at = box->end;
         if (box->type != boxType("trak")) continue;
         const Track found = track(*box, scale);
         if (found.kind == boxType("vide") && !std::exchange(video, true)) starts.video = found.start;
-        if (found.kind == boxType("soun") && !std::exchange(audio, true)) starts.audio = found.start;
+        if (found.kind != boxType("soun")) continue;
+        if (found.enabled && !starts.defaultSound) starts.defaultSound = starts.sounds.size();
+        starts.sounds.push_back(found.start);
     }
     return starts;
 }

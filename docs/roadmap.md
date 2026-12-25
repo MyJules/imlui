@@ -211,7 +211,9 @@ checked before the next:
      volume, the screen kept on. Not tried: a phone, a real Linux desktop's screen
      saver, full screen in a browser that isn't headless.
 2. **Tracks, loading and text**:
-   - The choice of a sound track, and how much of a URL has loaded (for a seek bar).
+   - Done ([changelog](changelog.md)): the choice of a sound track (`audioTracks`, `audioTrack`) and how much of a URL has
+     loaded (`bufferedPosition`). Open: the transport doesn't show what has loaded, as a skin's slider has no second
+     range (`Skin::slider` would need one, a change for every skin). Not tried: a phone, Safari and Firefox.
    - Subtitles from `.srt` and `.vtt` files, and the current picture taken as an image: done
      ([changelog](changelog.md)). Not tried: a phone, scripts that need `textshaping` in a cue. Left, if asked for:
      italics (the themes' fonts have none), WebVTT's places and styles. *Decided* 2026-12-26: `subtitles` stays files

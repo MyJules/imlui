@@ -5,7 +5,11 @@
 // It leaves out an MP4's edit lists: both streams start at the times their samples are stored with, a video with
 // B-frames up to two pictures after its sound. imlui.features.video.mp4_edits reads when each is due, and where the
 // first sample comes out at another time, the whole stream is moved (correctTimes()). A URL's bytes are asked for apart
-// from its media source for that, as one connection.
+// from its media source for that, as one connection, which also tells how much of them has come (loadedUntil()).
+//
+// It lists an MP4's sound tracks from the last to the first, a Matroska file's as they are, and selects one whatever
+// the file's default is: an MP4's is read with its edit lists, of another file the first plays. Another track's samples
+// come only after a seek.
 //
 // mfplat.dll and mfreadwrite.dll are loaded at the first video, not linked: Windows N has neither until its user
 // installs the Media Feature Pack, and an app with videos must start there.
@@ -51,6 +55,7 @@ using Microsoft::WRL::ComPtr;
 /// Media Foundation's times are in 100 ns.
 constexpr double ticksPerSecond = 1e7;
 constexpr GUID noGuid{};
+constexpr double never = -std::numeric_limits<double>::infinity();
 
 /// The functions of the two DLLs.
 struct MediaFoundation {
@@ -115,6 +120,22 @@ std::wstring wide(std::string_view text) {
     std::wstring out(static_cast<std::size_t>(std::max(0, length)), L'\0');
     if (length > 0) MultiByteToWideChar(CP_UTF8, 0, text.data(), size, out.data(), length);
     return out;
+}
+
+/// A text Media Foundation has of a stream, "" when it has none.
+std::string streamText(IMFSourceReader& reader, DWORD stream, const GUID& key) {
+    std::string text;
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    if (SUCCEEDED(reader.GetPresentationAttribute(stream, key, &value)) && value.vt == VT_LPWSTR && value.pwszVal) {
+        const std::wstring_view found{value.pwszVal};
+        const int size = static_cast<int>(found.size());
+        const int length = WideCharToMultiByte(CP_UTF8, 0, found.data(), size, nullptr, 0, nullptr, nullptr);
+        text.resize(static_cast<std::size_t>(std::max(0, length)));
+        if (length > 0) WideCharToMultiByte(CP_UTF8, 0, found.data(), size, text.data(), length, nullptr, nullptr);
+    }
+    PropVariantClear(&value);
+    return text;
 }
 
 /// The reference count of the two COM classes below.
@@ -352,6 +373,8 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool chooseSound(std::size_t track) override;
+    double loadedUntil() override;
     void dropPictures() override {
         m_reader->SetStreamSelection(videoStream, FALSE);
         m_video = {.over = true, .dropped = true, .moved = m_video.moved};
@@ -360,7 +383,6 @@ public:
 
 private:
     static constexpr auto videoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
-    static constexpr auto audioStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
     static constexpr auto allStreams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
     static constexpr auto wholeSource = static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE);
 
@@ -396,13 +418,19 @@ private:
     /// `out` from `offset` of a URL's bytes; false also after cancel().
     [[nodiscard]] bool readUrl(IMFByteStream& stream, std::uint64_t offset, std::span<std::uint8_t> out) const;
     [[nodiscard]] HRESULT chooseVideo(IMFMediaType& native);
-    [[nodiscard]] HRESULT chooseAudio();
+    /// Finds the tracks of sound.
+    void listSounds(MediaInfo& info);
+    [[nodiscard]] HRESULT chooseAudio(DWORD index);
     [[nodiscard]] HRESULT readPictureType();
     [[nodiscard]] HRESULT readAhead(Stream& stream, DWORD index);
     /// Puts a sample at its place in the video; false for one that is before its start.
     [[nodiscard]] bool place(const Stream& stream, Sample& sample) const;
     /// Has each stream start when the file's edit lists say, from its first sample on. Before the first next().
     void correctTimes(double duration);
+    /// What the edit lists say of the sound that is chosen.
+    [[nodiscard]] std::optional<double> soundStart() const;
+    /// Whether a stream can start there, or the file is wrong.
+    [[nodiscard]] static bool sensibleStart(double start, double duration);
     [[nodiscard]] std::expected<MediaItem, std::string> picture(const Sample& sample);
     [[nodiscard]] std::expected<MediaItem, std::string> sound(const Sample& sample);
 
@@ -417,6 +445,12 @@ private:
     Stream m_audio;
     PictureType m_pictures;
     Mp4Starts m_starts;
+    std::vector<DWORD> m_sounds; ///< the reader's numbers of MediaInfo::soundTracks
+    std::size_t m_sound = 0;     ///< the one of them that is chosen
+    double m_firstSound = 0;     ///< Media Foundation's time of the sound's first sample, as far as it was looked at
+    double m_duration = 0;
+    ComPtr<IMFByteStream> m_bytes; ///< a URL's
+    double m_readUntil = never;    ///< the last sample's time, since the last seek
     Rotation m_rotation = Rotation::None;
 };
 
@@ -530,6 +564,7 @@ std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& sour
             };
             m_starts = mp4Starts(size, read, Mp4Index::BeforeMedia);
             if (FAILED(stream->SetCurrentPosition(0))) stream.Reset();
+            m_bytes = stream;
         }
         if (this->cancelled()) return cancelled();
     }
@@ -559,10 +594,11 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
 
     const std::string what = "can't play '" + source.name + "'";
     hr = mediaFoundation().createReader(m_source.Get(), nullptr, &m_reader);
-    if (SUCCEEDED(hr)) hr = m_reader->SetStreamSelection(allStreams, FALSE);
     if (FAILED(hr)) return std::unexpected{because(what, hr)};
-
     MediaInfo info;
+    listSounds(info);
+    if (hr = m_reader->SetStreamSelection(allStreams, FALSE); FAILED(hr)) return std::unexpected{because(what, hr)};
+
     ComPtr<IMFMediaType> native;
     info.hasVideo = SUCCEEDED(m_reader->GetNativeMediaType(videoStream, 0, &native));
     if (info.hasVideo) {
@@ -582,14 +618,21 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
         info.rotation = m_rotation;
         info.frameInterval = m_pictures.interval;
     }
-    native.Reset();
-    info.hasAudio = SUCCEEDED(m_reader->GetNativeMediaType(audioStream, 0, &native));
+    info.hasAudio = !m_sounds.empty();
     if (info.hasAudio) {
-        if (hr = chooseAudio(); FAILED(hr)) {
+        hr = chooseAudio(m_sounds[info.soundTrack]);
+        for (std::size_t i = 0; FAILED(hr) && i < m_sounds.size(); ++i)
+            if (SUCCEEDED(chooseAudio(m_sounds[i]))) {
+                info.soundTrack = i;
+                hr = S_OK;
+            }
+        m_sound = info.soundTrack;
+        if (FAILED(hr)) {
             if (!info.hasVideo) return std::unexpected{because(what + ", its sound", hr)};
             log::warn("video: {}", because("'" + source.name + "' plays without its sound", hr));
-            m_reader->SetStreamSelection(audioStream, FALSE);
             info.hasAudio = false;
+            info.soundTracks.clear();
+            m_sounds.clear();
         }
     }
     if (!info.hasVideo && !info.hasAudio) return std::unexpected{what + ": nothing in it to play"};
@@ -601,8 +644,31 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
     if (SUCCEEDED(m_reader->GetPresentationAttribute(wholeSource, MF_PD_DURATION, &duration)) && duration.vt == VT_UI8)
         info.duration = static_cast<double>(duration.uhVal.QuadPart) / ticksPerSecond;
     PropVariantClear(&duration);
+    m_duration = info.duration;
     correctTimes(info.duration);
     return info;
+}
+
+void WindowsDecoder::listSounds(MediaInfo& info) {
+    BOOL selected = FALSE;
+    for (DWORD i = 0; SUCCEEDED(m_reader->GetStreamSelection(i, &selected)); ++i) {
+        ComPtr<IMFMediaType> native;
+        GUID kind{};
+        if (FAILED(m_reader->GetNativeMediaType(i, 0, &native)) || FAILED(native->GetMajorType(&kind)) ||
+            kind != MFMediaType_Audio)
+            continue;
+        m_sounds.push_back(i);
+        info.soundTracks.push_back(
+            {.language = streamText(*m_reader.Get(), i, MF_SD_LANGUAGE),
+             .label = streamText(*m_reader.Get(), i, MF_SD_STREAM_NAME),
+             .channels = static_cast<int>(MFGetAttributeUINT32(native.Get(), MF_MT_AUDIO_NUM_CHANNELS, 0))});
+    }
+    const std::string type = streamText(*m_reader.Get(), wholeSource, MF_PD_MIME_TYPE);
+    if (type == "video/mp4" || type == "video/quicktime" || type == "audio/mp4") {
+        std::ranges::reverse(m_sounds);
+        std::ranges::reverse(info.soundTracks);
+    }
+    if (m_starts.sounds.size() == m_sounds.size()) info.soundTrack = m_starts.defaultSound.value_or(0);
 }
 
 /// The layouts to ask a decoder for, the first it takes; none for pictures it takes and then fails at. The reader
@@ -641,7 +707,7 @@ HRESULT WindowsDecoder::chooseVideo(IMFMediaType& native) {
     return SUCCEEDED(hr) ? readPictureType() : hr;
 }
 
-HRESULT WindowsDecoder::chooseAudio() {
+HRESULT WindowsDecoder::chooseAudio(DWORD index) {
     constexpr UINT32 bytesPerSample = sizeof(float);
     constexpr auto channels = static_cast<UINT32>(audio::mixChannels);
     constexpr auto rate = static_cast<UINT32>(audio::mixRate);
@@ -659,9 +725,44 @@ HRESULT WindowsDecoder::chooseAudio() {
     if (SUCCEEDED(hr)) hr = wanted->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
     for (const auto& [key, value] : numbers)
         if (SUCCEEDED(hr)) hr = wanted->SetUINT32(key, value);
-    if (SUCCEEDED(hr)) hr = m_reader->SetCurrentMediaType(audioStream, nullptr, wanted.Get());
-    if (SUCCEEDED(hr)) hr = m_reader->SetStreamSelection(audioStream, TRUE);
+    if (SUCCEEDED(hr)) hr = m_reader->SetCurrentMediaType(index, nullptr, wanted.Get());
+    if (SUCCEEDED(hr)) hr = m_reader->SetStreamSelection(index, TRUE);
     return hr;
+}
+
+bool WindowsDecoder::chooseSound(std::size_t track) {
+    if (track >= m_sounds.size() || FAILED(chooseAudio(m_sounds[track]))) return false;
+    if (track == m_sound) return true;
+    m_reader->SetStreamSelection(m_sounds[m_sound], FALSE);
+    m_sound = track;
+    m_audio = {};
+    // The first samples of a file's sounds have the same time, unlike their places in the video.
+    if (const auto start = soundStart(); start && sensibleStart(*start, m_duration))
+        m_audio.moved = *start - m_firstSound;
+    return true;
+}
+
+double WindowsDecoder::loadedUntil() {
+    constexpr double all = std::numeric_limits<double>::infinity();
+    if (!m_bytes || (m_video.over && m_audio.over)) return all;
+    // What has come of the bytes from where they are read on, as a part of the whole.
+    QWORD size = 0;
+    QWORD at = 0;
+    ComPtr<IMFByteStreamCacheControl2> cache;
+    if (m_readUntil == never || m_duration <= 0 || FAILED(m_bytes->GetLength(&size)) || size == 0 ||
+        FAILED(m_bytes->GetCurrentPosition(&at)) ||
+        FAILED(m_bytes->QueryInterface(IID_IMFByteStreamCacheControl2, reinterpret_cast<void**>(cache.GetAddressOf()))))
+        return m_readUntil;
+    if (at >= size) return all;
+    DWORD count = 0;
+    MF_BYTE_STREAM_CACHE_RANGE* ranges = nullptr;
+    if (FAILED(cache->GetByteRanges(&count, &ranges))) return m_readUntil;
+    QWORD end = at;
+    for (const MF_BYTE_STREAM_CACHE_RANGE& range : std::span{ranges, count})
+        if (range.qwStartOffset <= at && range.qwEndOffset > at) end = range.qwEndOffset;
+    CoTaskMemFree(ranges);
+    if (end >= size) return all;
+    return m_readUntil + static_cast<double>(end - at) / static_cast<double>(size) * m_duration;
 }
 
 ColorSpec colorOf(IMFMediaType& type, int height) {
@@ -744,6 +845,7 @@ HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
             if (const HRESULT changed = readPictureType(); FAILED(changed)) return changed;
         if (data) {
             Sample sample{.time = static_cast<double>(time) / ticksPerSecond, .data = std::move(data)};
+            m_readUntil = std::max(m_readUntil, sample.time);
             if (place(stream, sample)) stream.waiting = std::move(sample);
         }
         if (flags & static_cast<DWORD>(MF_SOURCE_READERF_ENDOFSTREAM)) stream.over = true;
@@ -765,13 +867,25 @@ bool WindowsDecoder::place(const Stream& stream, Sample& sample) const {
     return true;
 }
 
+std::optional<double> WindowsDecoder::soundStart() const {
+    // The file's list has one that Media Foundation left out: which, nobody says.
+    return m_starts.sounds.size() == m_sounds.size() && m_sound < m_sounds.size() ? m_starts.sounds[m_sound]
+                                                                                  : std::nullopt;
+}
+
+bool WindowsDecoder::sensibleStart(double start, double duration) {
+    constexpr double longestBefore = 60; // a cut's: back to its key frame
+    return start <= duration && start >= -longestBefore;
+}
+
 void WindowsDecoder::correctTimes(double duration) {
     const std::array<std::tuple<Stream*, DWORD, std::optional<double>>, 2> streams{
-        {{&m_video, videoStream, m_starts.video}, {&m_audio, audioStream, m_starts.audio}}};
+        {{&m_video, videoStream, m_starts.video},
+         {&m_audio, m_sounds.empty() ? DWORD{0} : m_sounds[m_sound], soundStart()}}};
     for (const auto& [stream, index, start] : streams) {
-        constexpr double longestBefore = 60; // a cut's: back to its key frame
-        if (!start || stream->dropped || *start > duration || *start < -longestBefore) continue; // or the file is wrong
-        if (FAILED(readAhead(*stream, index)) || !stream->waiting) continue;                     // next() says why
+        if (!start || stream->dropped || !sensibleStart(*start, duration)) continue;
+        if (FAILED(readAhead(*stream, index)) || !stream->waiting) continue; // next() says why
+        if (stream == &m_audio) m_firstSound = stream->waiting->time;
         const double moved = *start - stream->waiting->time;
         constexpr double exact = 0.0005;
         if (std::abs(moved) < exact) continue;
@@ -783,7 +897,7 @@ void WindowsDecoder::correctTimes(double duration) {
 std::expected<MediaItem, std::string> WindowsDecoder::next() {
     if (cancelled()) return std::unexpected{std::string{"cancelled"}};
     HRESULT hr = readAhead(m_video, videoStream);
-    if (SUCCEEDED(hr)) hr = readAhead(m_audio, audioStream);
+    if (SUCCEEDED(hr) && !m_audio.over) hr = readAhead(m_audio, m_sounds[m_sound]);
     if (FAILED(hr)) return std::unexpected{because("it broke off", hr)};
     if (!m_video.waiting && !m_audio.waiting) return MediaEnd{};
     const bool video = m_video.waiting && (!m_audio.waiting || m_video.waiting->time < m_audio.waiting->time);
@@ -849,6 +963,7 @@ bool WindowsDecoder::seek(double seconds) {
         stream->waiting.reset();
         stream->over = stream->dropped;
     }
+    m_readUntil = never;
     return true;
 }
 
