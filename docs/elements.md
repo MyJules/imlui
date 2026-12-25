@@ -1988,9 +1988,10 @@ body type; under a skin with no look of its own the neutral one, from the skin's
 | `width`, `height` | size | horizontal: fill, one line; vertical: natural | *Raw.* Horizontal: the width it is given, and a line as tall as a hint (32dp in Material, 24dp in Fluent, one row in a terminal); a taller `height` has the line in its middle. Vertical: as wide as its widest row and a row per hint. |
 
 **What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
-tree order. Neighbours (after that order) with the same `hint` join their keys: `↑` "move" and `↓` "move" are
-`↑↓ move` (one-character keys side by side, longer ones with a `/` between). A Shortcut with several chords shows its
-first, or its `keyLabel` when it has one. Each key is labelled as the user presses it where the app runs, as
+tree order. A key that a focused control keeps for itself ([the rule](#shortcut): Space on a button Tab went to, what a
+text field being typed in takes) isn't shown meanwhile, as its Shortcut wouldn't fire. Neighbours (after that order)
+with the same `hint` join their keys: `↑` "move" and `↓` "move" are `↑↓ move` (one-character keys side by side, longer ones with a `/` between). A Shortcut with several chords shows the
+first that works, or its `keyLabel` when it has one. Each key is labelled as the user presses it where the app runs, as
 [`keyLabel()` and `keyParts()`](lua-api.md#keylabelkeys---string-keypartskeys---list) label it.
 
 **What fits.** In a line, the hints in that order, each one that still fits the width; one that doesn't is skipped, and
@@ -2470,6 +2471,7 @@ With an `onTrailingClicked` the trailing icon is a button of its own (remove fro
 and focus indicator, a click on it doesn't run `onClicked`, and Tab goes from the item to it, where Space or Enter press
 it. The item keeps its size, and the button takes its end: the icon with the padding around it, over the row's height.
 Without a handler the icon is a part of the item. The handler is given with the item; one set later doesn't make a button.
+A UI test clicks it as the item's [part](ui-tests.md#finding-elements) `"trailing"`: `t:click({ id = "song", part = "trailing" })`.
 
 ```lua
 ListItem { song.title, trailingIcon = "close",
@@ -2953,7 +2955,9 @@ Table { columns = { "Name", "Size" }, rows = function() return files end, curren
 
 **Several rows.** With `selection = "multiple"` a click selects one row, Ctrl + click adds or removes one, Shift + click
 selects the rows from the last one clicked (with Ctrl, in addition to the ones selected), and Ctrl+A selects all while a
-row has the keyboard focus. A finger has no Ctrl, so its tap adds or removes a row. The table doesn't change the selection
+row has the keyboard focus. The focused row's Space and Enter select as a click does, with Ctrl and Shift too. An app's
+[`Shortcut`](#shortcut) on one of these keys comes before a table that was clicked, not before one whose
+focus ring shows. A finger has no Ctrl, so its tap adds or removes a row. The table doesn't change the selection
 when `rows` does: after removing rows, set `selectedRows` too.
 
 #### Table columns
@@ -3521,18 +3525,21 @@ The keys a control uses:
 | [`Slider`](#slider) | Left, Right, Home, End, PageUp, PageDown; not Space and Enter |
 | A dismissible [`Chip`](#chip) | also Delete, Backspace |
 | The days of a [`Calendar`](#calendar) | also the arrows, Home, End, PageUp, PageDown |
+| A row of a [`Table`](#table) with `selection = "multiple"` | also Ctrl+A, and Space and Enter with Ctrl and Shift |
+| What has a [`contextMenu`](#contextmenu) | also the Menu key, Shift+F10 |
+| A selectable [`Text`](#text) with a part selected | Ctrl+C, Ctrl+A, and with Shift the arrows, Home and End, ring or not |
 | A text field being typed in | what types a character, and its editing keys (Ctrl+A, Ctrl+C, the arrows, ...), ring or not |
 
 So Space plays and pauses wherever the mouse clicked last, and still presses the button Tab went to. The arrows that only
-move the focus from one control to the next are no control's own: a `Shortcut` on them comes first. A
-disabled control keeps none.
+move the focus from one control to the next (or one row of a `Table`) are no control's own: a `Shortcut` on them comes
+first. A disabled control keeps none.
 
 **A held key** fires a `Shortcut` once, on the frame it goes down, or with `repeats` again and again until it is let go,
 the modifiers change or another `Shortcut` wins the key. In a [terminal](terminal.md#keys-and-the-mouse) a held key
 can't be told from one pressed again and again, so there every `Shortcut` repeats.
 
-[`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen); when
-that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
+[`ui.shortcuts()`](lua-api.md#shortcutselement---list) lists the active ones (for a hint bar or a help screen), without
+the keys a focused control keeps at the moment; when that list changes (a dialog opened, a hint changed) one more frame is rendered, so what shows it is current. An error
 in `onActivated` is reported like any handler's.
 
 ```lua

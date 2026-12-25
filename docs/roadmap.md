@@ -211,13 +211,7 @@ Found by using `Video` and the audio feature from an app (2026-12-25), what is l
 Seen while fixing the rest of that list (2026-12-25), not changed; where it says "read", it comes from the code and
 wasn't run:
 
-- **A focused multi-select `Table` reads Ctrl+A** whoever owns the key, so an app's `Shortcut` on it and the table's
-  select-all would both run (read).
-- **`ui.shortcuts()` and `KeyHints`** still list a `Shortcut` on Space or Enter while a focused control keeps that key.
 - **`Image`'s `status` and `implicitWidth`** look `nil` until the first render, as `Video`'s read-only props did (read).
-- **A `ListItem`'s trailing button has no `part`** for a UI test to click it by, as a `Snackbar`'s buttons have.
-- **A window without a title bar** loses its caption and system menu styles on Windows after a minimize and restore
-  (ImGui's SDL backend sets `SDL_BORDERLESS_WINDOWED_STYLE=0`), which likely costs it the minimize animation.
 - **`Video`'s own transport** is disabled after an error, so its play button can't retry; `play()` does.
 - **`AudioPlayer` has no `onError`**: a sound that can't be loaded is a script error.
 - **On the web a sound-only file** is given a `video/` Blob type, which Safari may mind (not tried).
@@ -226,8 +220,8 @@ wasn't run:
 - **Fullscreen on Windows** covers the monitor exactly, as SDL's own does: whether SDL's would now do as well as
   imlui's borderless window (which restores the place, size and maximized state itself) wasn't compared, nor was
   Alt+Tab, an overlay or the taskbar tried with the window in front.
-- **`ui_tests.watch_failing` failed once** in a loaded run (a test that should break the app passed) and passed alone;
-  the cause wasn't found.
+- **A focused `Slider`, `Chip` or `Calendar` keeps its keys with modifiers too**: a `Shortcut` on Ctrl+Left doesn't fire
+  and the slider steps, even after a click, where the `Shortcut` should come first.
 
 ## Text shaping
 
@@ -344,8 +338,8 @@ Follow-ups not scheduled yet:
   (clang with libc++, the leak suite and LeakSanitizer included). Left, on Linux: the window tests made blocking once
   they have passed on the runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device
   under Xvfb), the runner's size budget entry ([above](#smaller-binaries-and-optional-features)), and libstdc++'s
-  `std` module. `ui_tests.watch_failing` counts on frames being paced (its 200-frame cap): CI leaves it out under
-  llvmpipe, and it was seen to fail on Windows while the session was locked.
+  `std` module. `ui_tests.watch_failing`, which CI leaves out under llvmpipe, needs no paced frames any more: to be run
+  there again.
 - **Permissions on Linux.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
   ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: Linux (the
   XDG desktop portals for the camera and location in a Flatpak or Snap sandbox).

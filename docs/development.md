@@ -488,7 +488,8 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.maximized`, `smoke.persist`, `smoke.rerun`, `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`,
 `smoke.minimized`,
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
-UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`,
+UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_minimized`,
+`ui_tests.watch_failing_minimized`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
 `window_fullscreen_test.cpp`, `window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
 the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
@@ -609,8 +610,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   test runner's `watch`, `watch_viewports` and `watch_platform`, in 86 s. Not passing there, not looked into further:
   the SDL_GPU ones (`smoke.gpu`, `smoke.vulkan`, `smoke.no_title_bar.gpu`, `smoke.lifecycle.gpu`,
   `smoke.device_lost.gpu`, `smoke.device_gone`, `GpuTextureUploadsTest.ATextureTheDeviceCantMakeFailsTheBatch`: SDL_GPU
-  finds no device, though Mesa's lavapipe is installed) and `ui_tests.watch_failing` (its waits give up after 200 frames
-  before their time runs out: no vsync under llvmpipe, so frames come much faster than at 60 Hz); CI's Xvfb step leaves
+  finds no device, though Mesa's lavapipe is installed) and `ui_tests.watch_failing` (its waits gave up after 200 frames
+  before their time ran out: no vsync under llvmpipe, so frames came much faster than at 60 Hz; the runner paces them
+  itself since, not run there again yet); CI's Xvfb step leaves
   these out.
 - **Linux runs with address randomization**, which Windows' allocator hides more: a test that passes or fails by where
   something was allocated shows up there. Two did, fixed: a selectable `Text` that had the address of a text of a
@@ -2216,7 +2218,8 @@ Overlays aren't laid out, so nothing records them there: an element that draws o
 `FrameContext::recordRect(min, size, part = {})` on each frame it shows (`layout::recordShown`: an entry of its own,
 keyed by the element and the part's hash, `layout::partHash`, with the size as drawn and no settling). `Dialog` records
 its popup window, `ModalNavigationDrawer` its sheet, `Snackbar` the bar and the parts `"action"` and `"close"` from the
-rects the skin's `snackbar()` returns in `SnackbarResult` (`bar`, `action`, `close`; empty where it drew none).
+rects the skin's `snackbar()` returns in `SnackbarResult` (`bar`, `action`, `close`; empty where it drew none). So does
+`ListItem` its button, the part `"trailing"` (`ListItemResult::trailing`, from `widgets::trailingButton()`).
 `rectOf(el, part)` and the query key `part` read a part. Entries age out as every layout entry does, so a closed
 overlay's rect is gone the frame after. `OverlayRectTest` in `tests/rect_of_test.cpp` checks the three under Material
 and Fluent, a click on the snackbar's action through hit testing included.
@@ -2290,7 +2293,13 @@ and requests a frame: the Engine's loop runs the C++ main timers now due, and th
 exactly as headless `advanceTime` and its frame do. ImGui's `DeltaTime` comes from the SDL backend's own counter, so
 it doesn't see the jump. The runner sets `EngineConfig::injectedLifecycleKeepsFrames`: `native.injectLifecycle`
 then posts `handleLifecycle` (`imlui.app.lifecycle`, the app's part, as `HeadlessFrame`'s hook) and a frame request
-instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for.
+instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for. And it sets
+`Window::Config::drawMinimized`: someone may minimize the window meanwhile, and an app's minimized window renders no
+frame while `ui.onFrame` goes on, so the driver stepped tests whose elements weren't on screen and whose bindings
+nothing read (`ui_tests.watch_failing` failed so once: the test that breaks the app on its way out passed). A display
+that shows no frame doesn't pace them either (a minimized window, a locked session, a software renderer without vsync),
+so the runner sets a minimum frame interval of 10 ms (`setMinFrameInterval`): a wait's time is over before its frames
+reach `maxFrames`. `ui_tests.watch_minimized` and `ui_tests.watch_failing_minimized` run both test apps minimized.
 
 In the terminal `imlui.testing.watch_input` filters through a `platform::CharacterWatch` the session gives the backend
 (`CharacterScreen::watch`) instead of SDL's event filter; a hotkey asks for a frame, as input that is kept makes none.
