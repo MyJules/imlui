@@ -445,6 +445,12 @@ rebuilding, ship a `.pak` next to the executable: `imlui_add_pak(patch patch/res
 like the one above), or `imlui_pack patch.pak app:/ <folder>` by hand. Archives override embedded files, and loose
 folders override both (see [Architecture](architecture.md#embedding-and-archives)).
 
+An app with `FEATURES video` plays its videos on Linux with the FFmpeg of the user's system, which not every
+distribution installs by default: a package of the app's names it as a dependency (Debian and Ubuntu: `ffmpeg`, or
+the `libavformat` of the release packaged for; Arch: `ffmpeg`; Fedora: `ffmpeg` from RPM Fusion, as Fedora's own
+`ffmpeg-free` can't decode H.264). Without it the app runs and its videos say what to install
+([video](features.md#video)).
+
 ## Your first script
 
 `src/resources/main.lua` of a new app, or a script anywhere, run with `my_app path/to/hello.lua`:

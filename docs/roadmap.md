@@ -82,8 +82,8 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 4 built: two optional features, `video` (a [`Video`](elements.md#video) element that
-plays files and URLs, on Windows, Android and the web so far) and `camera` (a `Camera` element: preview, photos,
+Planned (2026-12-24), steps 1 to 5 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows, Linux, Android and the web) and `camera` (a `Camera` element: preview, photos,
 recording), the camera on top of the video feature.
 *Decided*:
 
@@ -136,7 +136,8 @@ measured on a real phone):
   and reads every frame back). A fake camera drives the real pipeline in tests.
 - **Sizes**: on Windows the decoder is 28 KB, as estimated (25 to 45 KB a platform), the common part about 125 KB,
   more than the 60 to 90 KB estimated. On Android the decoder is 40 KB, the whole 152 KB over
-  audio (arm64; 44 and 164 KB on x86_64). On the web it is 41 KB over audio, everything included.
+  audio (arm64; 44 and 164 KB on x86_64). On the web it is 41 KB over audio, everything included. On Linux
+  it is 172 KB over audio.
 - **Tests**: a one-second H.264 and AAC clip is 6 KB; most tests need no codec (a fake decoder, audio's offline
   mode); GitHub's Windows runner likely has no Media Foundation codecs, so the real decoder's test skips there.
 
@@ -176,7 +177,21 @@ The steps, each landing alone with tests that need no hardware (a generated clip
      its next frame, so a play button may be refused there. An iPhone has no volume for a page to set, only muted.
    - **A video track the browser can't decode** next to a sound it can (HEVC with AAC) is likely its sound alone, 0 x 0
      pixels and no error: not tried.
-5. **`Video` on Linux.**
+5. **`Video` on Linux**: done ([changelog](changelog.md),
+   [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)), with the system's FFmpeg.
+   Tried in WSL2 with FFmpeg 4.4, 5.1, 6.1, 7.1, 8.0, 8.1 and 9.1: files, resources, a local HTTP server that stalls,
+   drops connections and never answers; MP4, MKV, WebM, MPEG-TS, HEVC, VP9 and AV1. Not tried: a real Linux desktop and its
+   sound output, https to a real server, ARM, Fedora's `ffmpeg-free`. Left:
+   - **Decoding on the GPU** (VA-API), as on Windows.
+   - **10-bit and HDR** pictures, 4:2:2 and 4:4:4: an error for now.
+   - **A row in the table of offsets for each new major of FFmpeg**, about one a year (`tools/ffmpeg/offsets.c` prints
+     it): until then an app refuses that version.
+   - **Looking up a server's name** can't be cancelled: closing such a video doesn't wait, its thread ends when the
+     system gives up.
+   - **A server that doesn't answer in ranges** plays once; a seek or a loop is an error that speaks of a lost
+     connection.
+   - **CI** has no FFmpeg, so the decoder's tests skip there (`ffmpeg` in its list of packages would run them).
+   - **GStreamer** as a fallback, if it is asked for.
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).
 7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone.

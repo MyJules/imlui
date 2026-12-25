@@ -3845,7 +3845,7 @@ queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.m
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
-| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `other.cpp` (not supported yet); none on the web |
+| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; `soundSource(ring)`: it as a mixer's `Source` |
 | `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `status`, `error`, `position`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
@@ -3936,6 +3936,32 @@ nothing.
   (`video: in software`).
 - **In the background** the app's audio device stops, so a video's clock does, its ring fills and the decode thread
   waits.
+
+**Linux' decoder** (`platform/linux.cpp`): the system's FFmpeg, `libavformat` to take the file apart (files, bytes, its
+own http and https) and a `libavcodec` decoder for each stream, in software.
+
+- **Loaded, not linked, and no header of it**: `dlopen` when a video opens, on the decode thread (a distribution's build
+  brings some fifty libraries along, the better part of a second from a cold disk). Without them an open fails with what to
+  install, and the next one looks again.
+- **A table of offsets per major version.** The functions are called by their names; the fields that no function gives
+  are read where `layouts` has them for that major (libavcodec 58 to 63, FFmpeg 4 to 9, 64-bit). FFmpeg promises not to
+  move them within one. The newest installed is taken, a major that isn't in the table is refused, and a library whose
+  version isn't its file name's too. **A new major** needs a row: `tools/ffmpeg/offsets.c`, compiled with its headers,
+  prints it, and doesn't compile when something moved that the decoder has as a constant.
+- **The order of the times** as on Android: the packets the other stream isn't ready for wait in a queue, a stream
+  shorter than the other gets its end once the file is read past it, one with a gap of more than 10 s is silent.
+- **Pictures** aren't copied: a `Frame` holds the decoder's `AVFrame`. YUV 4:2:0 (`yuv420p`, `yuvj420p`, NV12), YUY2,
+  BGRA and RGBA; anything else (10 bits, 4:4:4) is an error at the open. Up to 8 threads decode a video's pictures, one
+  when they last longer than 0.2 s, as each thread holds a picture back.
+- **Sound** is interleaved and goes through `imlui.features.audio.converter`, its time counted, so libswresample isn't
+  needed.
+- **A seek** is `av_seek_frame` by the pictures. A file without an index (MPEG-TS) is entered at the place, not at a key
+  frame, so the first key frame is looked at, and one after the place has it go further back. The start is reached from a
+  second before it: the packet that primes a sound's codec is before 0. The file's own start is the video's 0.
+- **`cancel()`** sets a flag that FFmpeg's interrupt callback reads, about every 100 ms of a stall. Not while the system
+  resolves a server's name, which nothing interrupts. A server that is silent for 30 s is an error; a dropped connection
+  is made again (`reconnect`), for some 4 s.
+- FFmpeg's own log is turned off (it writes to stderr, a terminal app's screen), unless the program has set its level.
 
 **In a browser** (`playback/browser.cpp`, `web/video.lib.js`) nothing of the above runs but the element: the browser
 fetches, decodes, sounds and keeps the time, which is why the seam is `Playback` and not `Decoder` (a page has no

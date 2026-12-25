@@ -3307,9 +3307,10 @@ AudioPlayer { "podcast/episode.mp3", controls = true, width = "fill" }  -- the t
 A video as an element: a file, one of the app's resources or a URL, played by the system's own decoder and drawn like
 an [`Image`](#image). Part of the `video` [feature](features.md#video), which brings `audio`: a program has it when its
 build names `FEATURES video`; elsewhere `Video` raises "the video feature isn't linked". **It plays on Windows, on
-Android and in a browser**; on the other platforms its `status` is `"error"` and `onError` says that video isn't
-supported there. H.264 with AAC in an MP4 is the one combination to count on; what else plays is the system's matter
-([which files](features.md#video), and what a URL needs on Android and on the web).
+Linux, on Android and in a browser**; on the other platforms its `status` is `"error"` and `onError` says that video
+isn't supported there, as it says what to install on a Linux without FFmpeg. H.264 with AAC in an MP4 is the one
+combination to count on; what else plays is the system's matter ([which files](features.md#video), and what a URL needs
+on Android and on the web).
 
 Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,

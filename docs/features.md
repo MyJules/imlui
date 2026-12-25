@@ -22,7 +22,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`keyhints`](#keyhints) | The `KeyHints` element: the keys that work now and what they do, from the `Shortcut`s | 88 KB | all | — |
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
-| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 152 KB over `audio` | Windows, Android, a browser | `audio` |
+| [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 152 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -414,14 +414,20 @@ volume, loop, and controls made of the skin's own.
 Video { "intro.mp4", width = "fill", controls = true }
 ```
 
-**It plays on Windows, on Android and in a browser.** Elsewhere it links and its element says, as an error, that video
-isn't supported there yet; Linux is the [next step](roadmap.md#video-and-camera).
+**It plays on Windows, on Linux, on Android and in a browser.** Elsewhere (macOS) it links and its element says, as an
+error, that video isn't supported there yet.
 
 - **The system's decoders, none bundled:** on Windows Media Foundation, loaded when the first video opens, on Android
-  the NDK's media library, on the web the browser itself. **H.264 with AAC in an MP4** is the one combination to
-  count on, on every platform to come.
+  the NDK's media library, on Linux the installed FFmpeg, on the web the browser itself. **H.264 with AAC in an MP4** is
+  the one combination to count on.
   Windows has more (MOV, WMV, and HEVC or AV1 where their Store extension is installed), Android too (WebM with VP9 and
-  Opus, HEVC, what else the device has), and browsers WebM; a file it has no decoder for is an `onError`.
+  Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+- **Linux needs FFmpeg's libraries** (`libavformat`, `libavcodec` and `libavutil`; any of FFmpeg 4 to 9, 64-bit), which
+  not every desktop has: the package `ffmpeg` brings them. They are loaded when a video opens, so nothing is needed to
+  build an app and it starts without them; a video is then an `onError` that says to install ffmpeg, and plays once it is
+  there, without a restart. An FFmpeg newer than imlui knows is refused, and the `onError` names both versions.
+  Fedora's own `ffmpeg-free` is built without H.264's decoder: "has no decoder for it (h264)" means that.
+  Seeking a video on a server, and its `loop`, need one that answers in ranges, as web servers do.
 - **In a browser** a page may not start a video with sound before its user's first click or key: `playing` then turns
   `false` again (a warning in the console, no `onError`). Start it from a button, or `muted`, which browsers
   allow; one made loud later without a click is paused the same way. A video on another site needs that site's leave
@@ -443,7 +449,7 @@ isn't supported there yet; Linux is the [next step](roadmap.md#video-and-camera)
   video's sound.
 - **Not there:** subtitles, a choice of tracks, a playback rate, full screen by itself (give the `Video` the window's
   size), copy-protected videos, streams without an end. A video marked HDR isn't mapped to the screen's range,
-  and on Android one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on
+  and on Android and Linux one with 10 bits a color (most HDR recordings) is an `onError`. Nothing keeps the screen on
   while a video plays, and a `content://` address of Android's isn't a source.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
