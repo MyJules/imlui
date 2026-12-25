@@ -230,6 +230,7 @@ private:
     SDL_ThreadID m_thread = 0;
     bool m_imguiReady = false; ///< the ImGui context exists
     bool m_visible = true;     ///< Config::visible, for open()
+    bool m_activate = true;    ///< Config::activate, for open()
     /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
     std::pair<int, int> m_size{1, 1};
     std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
@@ -461,6 +462,12 @@ bool SdlWindow::create(const Config& cfg) {
     // An input method's composition is drawn in the field (imlui's text editor), not in a window of the system's; its
     // candidates are the system's.
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+    m_activate = cfg.activate;
+    if (!m_activate) {
+        // For ImGui's windows, whose backend sets the first one for each it shows: overridden. SDL_Quit forgets them.
+        for (const char* hint : {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED})
+            SDL_SetHintWithPriority(hint, "0", SDL_HINT_OVERRIDE);
+    }
     startup::mark("until SdlWindow::create");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         logSdlError("SDL_Init");
@@ -537,6 +544,7 @@ bool SdlWindow::openWith(GraphicsApi api, std::unique_ptr<RenderBackend>& backen
     SDL_WindowFlags flags = (deviceLater ? SDL_WindowFlags{0} : backend->prepareWindow()) | SDL_WINDOW_RESIZABLE |
                             SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
+    if (!m_activate) flags |= SDL_WINDOW_NOT_FOCUSABLE; // maximizing it would activate it too, whatever the hints say
 #if defined(__EMSCRIPTEN__)
     flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas is the page, whatever size the script asks for
 #endif

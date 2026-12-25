@@ -64,7 +64,8 @@ struct EngineConfig {
     /// `--`.
     std::vector<std::string> scriptArguments;
     /// When set, run() saves the window as a PNG here once the UI has settled (or after screenshotAfter seconds) and
-    /// then quits, with 1 when it couldn't: for tools and docs. defaultConfig() takes it from `--screenshot <png>`.
+    /// then quits, with 1 when it couldn't: for tools and docs. The window doesn't take the focus.
+    /// defaultConfig() takes it from `--screenshot <png>`.
     std::filesystem::path screenshot;
     /// With `screenshot`: the seconds after the window opens at which it's taken, instead of once the UI has settled
     /// (no frame asked for; 5 seconds at most: a spinner never settles). defaultConfig() takes it from

@@ -613,6 +613,7 @@ int Engine::run() {
     // The window starts hidden: its title and size come from the script.
     platform::Window::Config wc = m_config.window;
     wc.visible = false;
+    if (!m_config.screenshot.empty()) wc.activate = false; // nobody uses it: the focus stays where the user works
     if (!m_window->create(wc)) {
         log::error("failed to create the window");
         endSetupWork();
