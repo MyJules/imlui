@@ -354,7 +354,7 @@ using Owned = std::unique_ptr<T, FFmpegDeleter>;
 
 std::string describe(int error, bool url) {
     if (error == -ENOENT || error == -ENOTDIR) return "no such file";
-    if (error == invalidData) return "not a video FFmpeg can read";
+    if (error == invalidData) return "not a video or sound FFmpeg can read";
     if (error == noProtocol) return "this system's FFmpeg can't read such an address";
     const int tag = -error;
     const char digit = static_cast<char>(tag >> 8 & 0xFF);
@@ -876,7 +876,7 @@ std::expected<MediaItem, std::string> LinuxDecoder::next() {
         else if (!*advanced)
             done = readPacket();
         if (m_cancelled) break; // that is why
-        if (!done) return std::unexpected{"the video broke off: " + done.error()};
+        if (!done) return std::unexpected{"it broke off: " + done.error()};
     }
     return std::unexpected{std::string{"cancelled"}};
 }

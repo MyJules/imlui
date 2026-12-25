@@ -1,6 +1,6 @@
-// Video: a video as an element: a file, one of the app's resources or a URL, played by a Playback (imlui.features.
-// video.playback) and drawn like an Image. Its properties follow AudioPlayer's (imlui.features.audio.player) where they
-// mean the same, and its controls are the same transport.
+// Video: a video (or sound alone, without a picture) as an element: a file, one of the app's resources or a URL, played
+// by a Playback (imlui.features.video.playback) and drawn like an Image. Its properties follow AudioPlayer's
+// (imlui.features.audio.player) where they mean the same, and its controls are the same transport.
 //
 // It ticks from its creation, rendered or not, as AudioPlayer does: its sound goes on in a hidden page. A container that
 // drops it pauses it. In a terminal it is its sound and its `alt`: the pictures aren't decoded.
@@ -11,6 +11,7 @@ import std;
 import imgui;
 import lua;
 import imlui.color;
+import imlui.features.audio.files;
 import imlui.features.audio.transport;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
@@ -96,8 +97,6 @@ private:
     /// Brings the playback to what the properties say and the properties to what it did.
     void update(double now);
     void fail(const std::string& message);
-    /// Writes the properties a script reads into the element table where it holds none, as AudioPlayer does.
-    void publish();
     /// `playing`, unless it ended while it is a function binding that still returns true.
     [[nodiscard]] bool wantsToPlay() const { return m_playing && !m_stoppedUnderBinding; }
     [[nodiscard]] bool playingIsFunction() const;
@@ -133,7 +132,7 @@ private:
     Status m_status = Status::Empty;
 
     std::unique_ptr<Playback> m_playback;
-    bool m_published = false;
+    bool m_ticked = false;
     bool m_sourceChanged = false;
     bool m_seekPending = false;         ///< `position` was set: seek there
     bool m_stoppedUnderBinding = false; ///< wantsToPlay()
@@ -180,21 +179,15 @@ bool isUrl(std::string_view source) {
     return starts("http://") || starts("https://");
 }
 
-/// A full path of a file (`C:/clips/a.mp4`, `/home/me/a.mp4`, `\\server\a.mp4`), which no resource name looks like.
-bool isFullPath(std::string_view source) {
-    if (source.starts_with('/') || source.starts_with("\\\\")) return true;
-    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-    return source.size() > 2 && letter(source[0]) && source[1] == ':' && (source[2] == '/' || source[2] == '\\');
-}
-
 /// What `source` names, seen from the script `base`. The message when nothing.
 std::expected<MediaSource, std::string> findMedia(const Resources* resources, std::string_view base,
                                                   const std::string& source) {
     if (isUrl(source)) return MediaSource{.kind = MediaSource::Kind::Url, .name = source};
-    if (isFullPath(source))
-        return MediaSource{.kind = MediaSource::Kind::File,
-                           .name = source,
-                           .path = std::filesystem::path{std::u8string{source.begin(), source.end()}}};
+    if (audio::isFullPath(source)) {
+        auto path = audio::filePath(source);
+        if (!path) return std::unexpected{std::string{"a source that isn't valid UTF-8"}};
+        return MediaSource{.kind = MediaSource::Kind::File, .name = source, .path = std::move(*path)};
+    }
     const auto name = resolveName(base, source);
     if (!name) return std::unexpected{"invalid source '" + source + "'"};
     if (!resources) return std::unexpected{std::string{"no resource system (the library runs without an engine)"}};
@@ -255,7 +248,8 @@ void Video::declare(TypeBuilder<Video>& type) {
     type.doc("A video, played by the system's own decoder (H.264 and AAC in an MP4 play wherever videos do) and drawn "
              "like an `Image`: a file, one of the app's resources or a URL. `controls = true` puts a play / pause "
              "button, the time and a position slider below the picture. It plays on where it isn't rendered (a hidden "
-             "page), sound alone, and pauses when it leaves the tree. A terminal has its sound and its `alt`.\n"
+             "page), sound alone, and pauses when it leaves the tree. A terminal has its sound and its `alt`. A file of "
+             "sound alone plays too, without a picture.\n"
              "`Video { \"intro.mp4\" }` sets `source`. Natural size: the video's pixels as dp; with only `width` or "
              "`height` set, the other follows the aspect ratio.")
         .property("source", &Video::source, &Video::setSource)
@@ -285,7 +279,7 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("playing", &Video::playing, &Video::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` at the end (with `onEnded`) and "
              "with an error, and in a browser when that refuses to play it (with sound, before the user's first click or "
-             "key). Played again at the end, it starts over.")
+             "key). Played again at the end, it starts over; after an error, it opens its `source` again.")
         .property("position", &Video::position, &Video::setPosition)
         .animatable(false)
         .doc("**Two-way.** Seconds from the start, read about 15 times a second while playing; setting it seeks (held "
@@ -294,15 +288,15 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("duration", &Video::duration)
         .doc("Read-only: the video's length in seconds, `0` until it is known.")
         .property("videoWidth", &Video::videoWidth)
-        .doc("Read-only: the video's width in pixels, upright; `0` until it is known.")
+        .doc("Read-only: the video's width in pixels, upright; `0` until it is known, and for sound alone.")
         .property("videoHeight", &Video::videoHeight)
-        .doc("Read-only: the video's height in pixels, upright; `0` until it is known.")
+        .doc("Read-only: the video's height in pixels, upright; `0` until it is known, and for sound alone.")
         .property("status", &Video::status)
         .doc("Read-only: `\"empty\"` (no source), `\"loading\"`, `\"ready\"`, `\"buffering\"` (playing, but nothing has "
              "come yet: a slow connection) or `\"error\"`.")
         .defaultProperty("source")
         .method("play", &Video::play)
-        .doc("`playing = true`.")
+        .doc("`playing = true`. After an error it tries again, from where it was.")
         .method("pause", &Video::pause)
         .doc("`playing = false`, keeping the position.")
         .method("stop", &Video::stop)
@@ -327,8 +321,14 @@ void Video::destroyed() {
 }
 
 void Video::tick(double now) {
+    if (m_status == Status::Error && !m_sourceChanged && wantsToPlay()) { // played again: another try, from there
+        m_seekPending = true;
+        m_sourceChanged = true;
+    }
     if (m_sourceChanged) load();
-    if (!m_published) publish(); // after it: `status` doesn't pass by "empty"
+    // The Lua part took a source it was made with for one that loads: it was a binding to none, or is gone.
+    if (!std::exchange(m_ticked, true) && m_status == Status::Empty && rawString("status", "") != "empty")
+        notify("status");
     update(now);
 }
 
@@ -345,6 +345,7 @@ void Video::load() {
     m_sourceChanged = false;
     m_playback.reset();
     m_nextPoll = 0.0;
+    if (m_status == Status::Error) m_stoppedUnderBinding = false; // it stopped for what failed
     // `position` set along with the source: where it starts.
     if (!std::exchange(m_seekPending, false)) set(&Video::m_position, 0.0, "position");
     set(&Video::m_duration, 0.0, "duration");
@@ -419,18 +420,6 @@ void Video::set(T Video::* member, const T& value, std::string_view property) {
     if (this->*member == value) return;
     this->*member = value;
     notify(property);
-}
-
-void Video::publish() {
-    m_published = true;
-    lua::State* state = luaState();
-    if (!state) return;
-    for (const char* name : {"playing", "position", "duration", "videoWidth", "videoHeight", "status"}) {
-        if (!pushSelf()) return;
-        const bool unset = lua::getfield(state, -1, name) == lua::Type::Nil;
-        lua::pop(state, 2);
-        if (unset) notify(name);
-    }
 }
 
 bool Video::playingIsFunction() const {

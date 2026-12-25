@@ -224,7 +224,7 @@ std::string openReading(Opening& opening, Reading& reading) {
     if (abandoned()) return "cancelled";
     if (!reading.source || !reading.extractor ||
         AMediaExtractor_setDataSourceCustom(reading.extractor.get(), reading.source.get()) != AMEDIA_OK)
-        return "not a video Android can read";
+        return "not a video or sound Android can read";
     return {};
 }
 
@@ -404,7 +404,7 @@ std::expected<void, std::string> AndroidDecoder::connectFile(const MediaSource& 
         known ? AMediaExtractor_setDataSourceFd(m_reading->extractor.get(), file, 0, about.st_size)
               : AMEDIA_ERROR_UNSUPPORTED;
     close(file); // the extractor has its own
-    if (status != AMEDIA_OK) return std::unexpected{what + ": not a video Android can read"};
+    if (status != AMEDIA_OK) return std::unexpected{what + ": not a video or sound Android can read"};
     return {};
 }
 
@@ -427,7 +427,7 @@ std::expected<void, std::string> AndroidDecoder::connect(const MediaSource& sour
         AMediaDataSource_setClose(data, &closeBytes);
     }
     if (!data || AMediaExtractor_setDataSourceCustom(m_reading->extractor.get(), data) != AMEDIA_OK)
-        return std::unexpected{"can't open '" + source.name + "': not a video Android can read"};
+        return std::unexpected{"can't open '" + source.name + "': not a video or sound Android can read"};
     return {};
 }
 
@@ -755,7 +755,7 @@ std::expected<MediaItem, std::string> AndroidDecoder::next() {
         }
         if (m_cancelled) break; // that is why
         if (!moved.error().codec || m_restarts == mostRestarts || !restart(m_restarts++ > 0))
-            return std::unexpected{"the video broke off: " + moved.error().message};
+            return std::unexpected{"it broke off: " + moved.error().message};
         waits = 0;
     }
     return std::unexpected{std::string{"cancelled"}};

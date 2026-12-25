@@ -388,13 +388,13 @@ imlui_add_feature_tests(imlui_feature_twemoji_tests FEATURE twemoji SKINS materi
 imlui_add_feature_tests(imlui_feature_textshaping_tests FEATURE textshaping SKINS material fluent
                         SOURCES features/textshaping/textshaping_test.cpp LINKS imlui_test_support)
 # Video: the color conversion against the standards' formulas, the frame queue and the presenter on a simulated clock,
-# the player and the Video element with a made-up video (fake_video.cppm), offline sound; and the platform's decoder on
-# files of a few KB (features/video/data).
+# the player and the Video element with a made-up video (fake_video.cppm), offline sound; the platform's decoder and
+# imlui's own of sound on files of a few KB (features/video/data).
 imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material fluent
                         SOURCES features/video/convert_test.cpp features/video/codec_picture_test.cpp
                                 features/video/playback_test.cpp
                                 features/video/player_test.cpp features/video/video_test.cpp
-                                features/video/decoder_test.cpp
+                                features/video/decoder_test.cpp features/video/sound_decoder_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
                                                  FILES features/video/fake_video.cppm)
