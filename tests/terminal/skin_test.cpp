@@ -849,6 +849,19 @@ TEST(TerminalListItem, TrailingButtonTakesTheFocus) {
     EXPECT_NE(shownBy(app).find("trailing"), std::string::npos) << shownBy(app);
 }
 
+// It is the part "trailing" of the item, for UI tests: three columns of the row's height (8 x 16dp a cell).
+TEST(TerminalListItem, TrailingButtonIsAPart) {
+    terminal::App app = appOf("list_item_part", R"(ListItem { "Song", width = 160, trailingIcon = "close",
+        supportingText = "none", onTrailingClicked = function() end, onClicked = function(self)
+            local r = ui.rectOf(self, "trailing")
+            self.supportingText = ("%d %d %d"):format(r.x // 1, r.width // 1, r.height // 1)
+        end })");
+    EXPECT_NE(shownBy(app).find("none"), std::string::npos) << shownBy(app);
+    terminal::play(app, "Tab");
+    terminal::play(app, "Enter");
+    EXPECT_NE(shownBy(app).find("136 24 32"), std::string::npos) << shownBy(app);
+}
+
 // A ListItem's headline and supporting text in parts, as a Text's: a part's background under its characters.
 TEST(TerminalListItem, TakesSpans) {
     terminal::App app = appOf("list_item_spans", R"(ListItem { width = 160,

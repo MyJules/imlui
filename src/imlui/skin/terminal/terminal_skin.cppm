@@ -669,6 +669,7 @@ ListItemResult TerminalSkin::listItem(const char* id, const ListItemOptions& o) 
         const widgets::TrailingButton t = widgets::trailingButton({p.x + sz.x - buttonW, p.y}, {buttonW, sz.y});
         ImGui::EndGroup();
         res.trailingClicked = t.clicked;
+        res.trailing = t.rect;
         trailing = {t.hovered, t.pressed, st.disabled, t.focused};
         st.hovered = st.hovered || t.hovered;
     }

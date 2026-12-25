@@ -460,6 +460,10 @@ TEST_F(ControlsTest, ListItemTrailingButton) {
         EXPECT_FLOAT_EQ(rect("rowA").second.x - rect("rowA").first.x, 300.0f) << design;
         EXPECT_FLOAT_EQ(rect("rowA").second.y - rect("rowA").first.y, rect("rowB").second.y - rect("rowB").first.y)
             << design;
+        // Its button is the part "trailing", at the row's end; a row without one has none.
+        run("local r, b = ui.rectOf(ui.ids.a), ui.rectOf(ui.ids.a, 'trailing')\n"
+            "assert(b and b.x > r.x + r.width / 2 and math.abs(b.x + b.width - r.x - r.width) < 0.01 and "
+            "b.y == r.y and b.height == r.height and ui.rectOf(ui.ids.b, 'trailing') == nil)");
         const auto clickAt = [&](float dx, const char* row) {
             const auto [min, max] = rect(row);
             m_h.click("root", min.x + dx, (min.y + max.y) * 0.5f);

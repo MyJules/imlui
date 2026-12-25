@@ -82,6 +82,7 @@ ListItemResult listItem(const char* id, const ListItemOptions& o) {
         end = widgets::trailingButton({p.x + w - buttonW, p.y}, {buttonW, h});
         ImGui::EndGroup();
         res.trailingClicked = end.clicked;
+        res.trailing = end.rect;
         hov = hov || end.hovered;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();

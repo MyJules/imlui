@@ -23,7 +23,8 @@ export namespace imlui {
 ///          look of their own, in place of `text` and `supportingText`), icon = "", trailingText = "",
 ///          trailingIcon = "", selected = false
 /// Raw:     width (fills by default)
-/// Signals: onClicked(self); onTrailingClicked(self): with a handler the trailing icon is a button of its own
+/// Signals: onClicked(self); onTrailingClicked(self): with a handler the trailing icon is a button of its own, which
+///          rectOf finds as the part "trailing" (UI tests click it)
 class ListItem final : public Element {
 public:
     static void declare(TypeBuilder<ListItem>& type);
@@ -140,6 +141,8 @@ void ListItem::render(Frame& frame) {
         const key_pane::RowScope row{m_selected};
         return skin().listItem("##li", o);
     }();
+    if (!res.trailing.empty())
+        frame.recordRect({res.trailing.x, res.trailing.y}, {res.trailing.width, res.trailing.height}, "trailing");
     if (res.clicked) emit("onClicked");
     if (res.trailingClicked) emit("onTrailingClicked");
 }

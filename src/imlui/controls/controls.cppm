@@ -317,6 +317,7 @@ struct ListItemOptions {
 struct ListItemResult {
     bool clicked = false;         ///< the item itself (not its trailing button) was clicked or activated
     bool trailingClicked = false; ///< its trailing icon was, with ListItemOptions::trailingButton
+    DrawnRect trailing;           ///< that button, empty without one: UI tests click it (rectOf(item, "trailing"))
 };
 
 /// A menu row (a MenuItem): its texts, its slots, its check mark and whether choosing it closes the menu.
