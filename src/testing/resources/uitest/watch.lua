@@ -37,11 +37,12 @@ local entry = session.entry
 session:begin()
 
 -- As headless, before the app loads (imlui.testing.ui_tests' testDefaults): openAppSettings() recorded, not opened,
--- the file dialogs answered by the test, a clipboard of the test's own, and the wall clock pinned, moving with the real clock here
--- (imlui:/uitest/clock.lua).
+-- the file dialogs answered by the test, a clipboard of the test's own, sounds unheard, and the wall clock pinned,
+-- moving with the real clock here (imlui:/uitest/clock.lua).
 native.injectOpenAppSettings(true)
 if native.injectFileDialogs then native.injectFileDialogs(true) end -- the filedialogs feature, when linked
 native.injectClipboard(true)
+if native.audioFollowClock then native.audioFollowClock() end -- the audio feature, when linked
 require("uitest.clock").install()
 
 -- The platform asked for (--platform), before the app builds its UI, as headless.

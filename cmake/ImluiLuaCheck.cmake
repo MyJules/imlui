@@ -23,8 +23,11 @@ endif()
 if(NOT TARGET imlui_smoke_host_lua_definitions)
     return()
 endif()
+# What the sample app's UI tests are checked with: the editor host links every feature they use, the test host doesn't.
+set(lua_check_uitest_definitions ${PROJECT_BINARY_DIR}/tests/lua-definitions)
 set(lua_check_repo "")
 if(TARGET imlui_editor_host_lua_definitions)
+    set(lua_check_uitest_definitions ${PROJECT_SOURCE_DIR}/.lua-definitions)
     set(lua_check_repo COMMAND ${IMLUI_LUA_LANGUAGE_SERVER} --check=${PROJECT_SOURCE_DIR} --checklevel=Information
                                --trust_all_plugins=true --check_format=pretty
                                --logpath=${PROJECT_BINARY_DIR}/lua-check/repo)
@@ -37,7 +40,7 @@ add_custom_target(lua_check
             -DSRC=${PROJECT_SOURCE_DIR}/tests/lua_check/ids -DWORK=${PROJECT_BINARY_DIR}/lua-check/ids
             -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake
     # The sample app's UI tests with the test files' definitions (uitest.lua): no diagnostic at all.
-    COMMAND ${CMAKE_COMMAND} -DLS=${IMLUI_LUA_LANGUAGE_SERVER} -DDEFS=${PROJECT_BINARY_DIR}/tests/lua-definitions
+    COMMAND ${CMAKE_COMMAND} -DLS=${IMLUI_LUA_LANGUAGE_SERVER} -DDEFS=${lua_check_uitest_definitions}
             -DLIBS=${PROJECT_SOURCE_DIR}/src/testing/definitions -DSRC=${PROJECT_SOURCE_DIR}/tests/ui_app
             -DEXCLUDE=^failing/ -DWORK=${PROJECT_BINARY_DIR}/lua-check/uitest
             -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake

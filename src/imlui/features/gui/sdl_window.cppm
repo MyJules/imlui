@@ -47,6 +47,7 @@ import imlui.platform.web_page;
 export import imlui.platform.window;
 import imlui.platform.window_hit;
 import imlui.platform.window_icon;
+import imlui.platform.windowed_fullscreen;
 
 export namespace imlui::platform {
 
@@ -230,10 +231,13 @@ private:
     SDL_ThreadID m_thread = 0;
     bool m_imguiReady = false; ///< the ImGui context exists
     bool m_visible = true;     ///< Config::visible, for open()
+    bool m_activate = true;    ///< Config::activate, for open()
     /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
     std::pair<int, int> m_size{1, 1};
     std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
     WindowIcon m_windowIcon;                                               ///< the open window's
+    WindowedFullscreen m_fullscreen;                                       ///< the open window's, on Windows
+    bool m_fullscreenOnShow = false; ///< setFullscreen(true) while hidden, on Windows (SDL waits by itself)
     float m_scale = 1.0f;
     Insets m_safeArea;                ///< safeArea(), window coordinates
     std::optional<int> m_refreshRate; ///< refreshRate(), until the window moves or the monitors change
@@ -461,6 +465,12 @@ bool SdlWindow::create(const Config& cfg) {
     // An input method's composition is drawn in the field (imlui's text editor), not in a window of the system's; its
     // candidates are the system's.
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+    m_activate = cfg.activate;
+    if (!m_activate) {
+        // For ImGui's windows, whose backend sets the first one for each it shows: overridden. SDL_Quit forgets them.
+        for (const char* hint : {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED})
+            SDL_SetHintWithPriority(hint, "0", SDL_HINT_OVERRIDE);
+    }
     startup::mark("until SdlWindow::create");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         logSdlError("SDL_Init");
@@ -537,6 +547,7 @@ bool SdlWindow::openWith(GraphicsApi api, std::unique_ptr<RenderBackend>& backen
     SDL_WindowFlags flags = (deviceLater ? SDL_WindowFlags{0} : backend->prepareWindow()) | SDL_WINDOW_RESIZABLE |
                             SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
+    if (!m_activate) flags |= SDL_WINDOW_NOT_FOCUSABLE; // maximizing it would activate it too, whatever the hints say
 #if defined(__EMSCRIPTEN__)
     flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas is the page, whatever size the script asks for
 #endif
@@ -645,6 +656,8 @@ void SdlWindow::destroy() {
     if (m_window) {
         watchPageInsets(nullptr);
         watchPageGraphics(nullptr);
+        m_fullscreen.forget();
+        m_fullscreenOnShow = false;
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
         m_windowIcon.release();
@@ -939,9 +952,6 @@ void SdlWindow::handleEvent(const SDL_Event& event) {
         // A secondary viewport's close (Alt+F4 on a dragged-out window) is the backend's: ImGui closes that window.
         if (isMainWindowEvent(event)) m_shouldClose = true;
         break;
-    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-        if (isMainWindowEvent(event)) m_windowIcon.afterFullscreen(m_window);
-        break;
     case SDL_EVENT_RENDER_DEVICE_LOST:
         // A browser took the WebGL context away (imlui.platform.web_page): it says when it gives it back.
         loseRenderer("the browser took the WebGL context");
@@ -1099,14 +1109,31 @@ void SdlWindow::minimize() {
     if (m_window) SDL_MinimizeWindow(m_window);
 }
 void SdlWindow::maximize() {
-    if (m_window) SDL_MaximizeWindow(m_window);
+    if (!m_window) return;
+    if (m_fullscreen.on())
+        m_fullscreen.leaveMaximized();
+    else
+        SDL_MaximizeWindow(m_window);
 }
 void SdlWindow::restore() {
-    if (m_window) SDL_RestoreWindow(m_window);
+    if (m_window) SDL_RestoreWindow(m_window); // fullscreen on Windows: from minimized alone, it isn't maximized
 }
-bool SdlWindow::fullscreen() const { return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0; }
+bool SdlWindow::fullscreen() const {
+    if constexpr (WindowedFullscreen::available) return m_fullscreen.on() || m_fullscreenOnShow;
+    return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
 void SdlWindow::setFullscreen(bool on) {
     if (!m_window) return;
+    if constexpr (WindowedFullscreen::available) {
+        const bool hidden = (SDL_GetWindowFlags(m_window) & SDL_WINDOW_HIDDEN) != 0;
+        m_fullscreenOnShow = on && hidden && !m_fullscreen.on();
+        if (m_fullscreenOnShow) return;
+        if (on)
+            m_fullscreen.enter(m_window, m_openedTitleBar);
+        else
+            m_fullscreen.leave();
+        return;
+    }
     SDL_SetWindowFullscreenMode(m_window, nullptr); // borderless desktop fullscreen, not an exclusive mode
     SDL_SetWindowFullscreen(m_window, on);
 }
@@ -1308,7 +1335,9 @@ void SdlWindow::setTitleBarColors(std::array<float, 3> background, std::array<fl
 }
 
 void SdlWindow::setSize(int w, int h) {
-    if (m_window)
+    if (m_fullscreen.on())
+        m_fullscreen.setSize(w, h); // once it leaves fullscreen
+    else if (m_window)
         SDL_SetWindowSize(m_window, w, h);
     else
         m_size = {std::max(1, w), std::max(1, h)};
@@ -1326,7 +1355,9 @@ std::pair<int, int> SdlWindow::scaledSize() const {
             static_cast<int>(static_cast<float>(h) / scale + 0.5f)};
 }
 void SdlWindow::show() {
-    if (m_window) SDL_ShowWindow(m_window);
+    if (!m_window) return;
+    SDL_ShowWindow(m_window);
+    if (m_fullscreenOnShow) setFullscreen(true);
 }
 
 void SdlWindow::center() {
@@ -1340,7 +1371,7 @@ void SdlWindow::center() {
 }
 
 void SdlWindow::keepInWorkArea() {
-    if (!m_window) return;
+    if (!m_window || fullscreen()) return;
     int x = 0, y = 0, w = 0, h = 0;
     SDL_GetWindowPosition(m_window, &x, &y);
     SDL_GetWindowSize(m_window, &w, &h);

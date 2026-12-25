@@ -50,7 +50,8 @@ For every test the runner:
    the OS's settings or a dialog), and gives the test an empty clipboard of its own (`native.injectClipboard(true)`:
    the user's is neither read nor changed). A URL (a `Link`, `openUrl()`) is not opened, in `--watch` too. The date pickers
    get no preferences from the OS (`native.injectDatePreferences({})`), so they write English dates, `MM/dd/yyyy` and
-   the 12-hour clock unless the app sets its own ([`dateLocale`](lua-api.md#datelocalet---locale));
+   the 12-hour clock unless the app sets its own ([`dateLocale`](lua-api.md#datelocalet---locale)). Sounds play
+   unheard, on the app's clock (see **Sound** below);
 4. drops the designs an earlier load registered from Lua (`registerDesign`: listing a file's tests loads the app and
    the file too), so every load starts from the designs of a new process, those registered in C++, as a reload does;
    the theme is the default (a test's `theme {}` goes with it);
@@ -87,6 +88,30 @@ that zone, normalized and written back) behave as Lua's do in a zone of that fix
 time. `os.clock()` isn't pinned: it is CPU time, which code measures work with (a loop waiting for it to move would
 never end). Only the test executable pins it (`imlui:/uitest/clock.lua`, installed before the app's entry script
 runs); the app's own build is untouched. In watch mode it starts at the same date and moves with the real clock.
+
+**Sound.** With the [audio feature](features.md#audio) linked, a test makes no sound and opens no sound device, headless
+and in `--watch`. Everything else works as in the app, on the app's clock: a frame or `t:wait(ms)` moves what plays by as
+much, so a position goes on, a sound ends and `onEnded` runs, in no real time:
+
+```lua
+test("the bell stops by itself", function(t)
+    local ended = false
+    local bell = assert(playSound("app:/bell.ogg", { onEnded = function() ended = true end }))
+    t:wait(200)
+    expect(bell.playing):eq(true)
+    t:waitUntil(function() return ended end)
+    expect(bell.playing):eq(false)
+end)
+```
+
+A [`Video`](elements.md#video)'s sound and picture follow the same clock, but a worker thread decodes them in real time:
+wait for them with `t:waitUntil`, not with one long `t:wait`. `audio.outputs()` lists nothing. A test can leave the
+default, for itself alone (the next test starts silent again):
+
+- `native.audioOffline(true)`: the clock moves no sound any more, `native.audioRenderOffline(frames)` does (48 000 a
+  second), and returns the left and right peaks: for a test of what is heard;
+- `native.audioOffline(false)`: the real device, heard, in real time (wait with `t:waitUntil`). Call it at the top of
+  the file or of the test, before the sound starts. A computer without a sound device plays nothing.
 
 ## Setting it up in an app
 

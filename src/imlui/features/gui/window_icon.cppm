@@ -35,8 +35,6 @@ public:
     /// Sets `window`'s icon: `width` x `height` RGBA pixels (as Window::setIcon, which checked the sizes). Nothing to do
     /// for the pixels it has already. False (and logs why) when the OS or SDL rejects it: the last one stays.
     bool set(SDL_Window* window, std::span<const std::uint8_t> rgba, int width, int height);
-    /// Shows the small icon again after `window` left fullscreen, on Windows: SDL does it for the icon it made alone.
-    void afterFullscreen(SDL_Window* window) const;
     /// Frees the icon and forgets its pixels: after the window was destroyed.
     void release();
 
@@ -146,16 +144,6 @@ bool WindowIcon::set(SDL_Window* window, std::span<const std::uint8_t> rgba, int
 #endif
     m_image = image;
     return true;
-}
-
-void WindowIcon::afterFullscreen([[maybe_unused]] SDL_Window* window) const {
-#if defined(_WIN32)
-    HWND hwnd = m_handle ? hwndOf(window) : nullptr;
-    if (!hwnd) return;
-    // Taken away first, as SDL does: Windows draws the same icon again only so.
-    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, 0);
-    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(m_handle));
-#endif
 }
 
 void WindowIcon::release() {

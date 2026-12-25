@@ -22,6 +22,9 @@ public:
         int height = 800;
         bool vsync = true;
         bool visible = true; ///< create hidden and call show() later
+        /// Whether the window, and those opened after it, take the focus when they show, maximize or go fullscreen. Off:
+        /// it stays with the program the user is in.
+        bool activate = true;
     };
 
     Window() = default;

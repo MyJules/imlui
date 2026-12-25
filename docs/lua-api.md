@@ -948,7 +948,7 @@ its properties like a table's fields, and call its methods with `:`.
 | `width`, `height` | The window's size in dp, as the layout measures it: pixels / `dpiScale()`, so zooming in makes it smaller. The last rendered frame's size (0 while the script first loads, before the window opens; read it in a function prop or a handler). Writing resizes the native window. A value that isn't a finite positive number is ignored; one above 100000 is clamped to it. Writing one leaves the other as it is. |
 | `zoom` | The user zoom, 1 = 100 % (see [Scaling and zoom](#scaling-and-zoom)). Clamped to 0.5..3; `nil` sets 1. |
 | `maximized` | Whether the window is maximized (to the monitor's work area). While fullscreen: whether it was maximized before, which leaving fullscreen returns to. `true` maximizes it, `false` restores it to its normal size. |
-| `fullscreen` | Whether the window fills its monitor (borderless, at the desktop's resolution: no mode change). `false` puts it back as it was (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
+| `fullscreen` | Whether the window fills its monitor (borderless, at the desktop's resolution: no mode change: an ordinary window over the whole monitor, the taskbar included, so going in and out only resizes it). The monitor is the one the window is on. `false` puts it back as it was (its place, its size, maximized or not). On Windows it is one pixel row taller than the monitor, below its edge: at exactly the monitor's size Windows and graphics drivers treat a window as a fullscreen program's. In fullscreen a window without a title bar has no drag areas and no resize edges. |
 | `focused` | Read-only. Whether the window has the keyboard focus (it is the active window). |
 | `normalWidth`, `normalHeight` | Read-only. The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). To open at the same size next time, use [`ApplicationWindow { persist = true }`](elements.md#applicationwindow). |
 
@@ -1111,13 +1111,21 @@ first (the script's path, `--lua-defs`, `--screenshot`, `--screenshot-after`, `-
 |---|---|
 | `args` | The arguments, a list of strings in UTF-8 (Windows' UTF-16 command line converted), in order. Empty when the app was started without any, on Android, iOS and in a browser (no URL query). A plain field, like `platform`: a test sets it. |
 | `option(name, default?) -> value` | Option `name` (without the dashes) in `args`: `"value"` for `--name=value`, or for `--name value` when the next argument doesn't start with `-`; `true` for `--name` alone; `default` (`nil`) when it isn't there. The first one given wins. Raises for a missing or empty `name`. |
+| `absolutePath(path) -> string` | `path` made absolute, from the folder the program was started in, with `.` and `..` resolved and the system's separators; an absolute path only gets the latter two. The file needn't exist. Raises for something that isn't a string and, on Windows, for text that isn't UTF-8 (elsewhere file names are bytes). |
 
 ```lua
 -- my_app --page lists --dark notes.txt     (a dev run: my_app.exe main.lua --page lists ...)
 local page = option("page", "home")          -- "lists"
 if option("dark") then theme { dark = true } end
 local file = args[#args]                     -- "notes.txt"
+if file then file = absolutePath(file) end   -- "C:\\Users\\me\\notes.txt"
 ```
+
+A file named on the command line is mostly relative to the folder the user is in, while
+[`readFile`](#file-dialogs-and-the-users-files) and [`Video`](elements.md#video) take absolute paths:
+`absolutePath` makes one of the other. The folder is the one at the start, whatever changes the process's later (a file
+dialog may). A URL is no path: look for `://` first when an argument may be one. On Android and in a browser there are
+no arguments and the folder is `/`.
 
 ## Screenshots
 
@@ -1347,9 +1355,11 @@ Notes:
   read every two seconds, so plugging in or removing a device calls it; so does the default output changing while a
   sound plays. On Android and in a browser there is one output, the system's: a handler is called when what plays
   moves to another device (Android), and never in a browser.
-- Tests: `native.audioOffline(true)` opens no device; `native.audioRenderOffline(frames)` mixes that many frames
-  (48 kHz) on the spot and returns the left and right peaks; `native.audioNullBackend(true)` plays on miniaudio's
-  null backend (real time, silent).
+- Tests: [UI tests](ui-tests.md#how-it-runs) are silent and move the sound with the app's clock
+  (`native.audioFollowClock()`, which the runner calls). `native.audioOffline(true)` opens no device either;
+  `native.audioRenderOffline(frames)` mixes that many frames (48 kHz) on the spot and returns the left and right peaks;
+  `native.audioOffline(false)` is the real device again; `native.audioNullBackend(true)` plays on miniaudio's null
+  backend (real time, silent).
 
 ## Clipboard
 
@@ -2180,6 +2190,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
 | `native.args` | Backs `args`: the program's arguments for scripts (a field, not a function). |
+| `native.absolutePath(path) -> string \| nil` | Backs `absolutePath()`: `nil` for a path that isn't UTF-8 (Windows). |
 | `native.screenshot(path) -> id` | Backs `screenshot()`: asks for the next presented frame as a PNG at `path`. Raises without a window (the test harness). |
 | `native.screenshotResult(id) -> ok?, error?` | `nil` while request `id` is pending, then `true`, or `false` and why; forgotten once read. |
 | `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |

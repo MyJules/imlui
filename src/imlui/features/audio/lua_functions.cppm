@@ -18,7 +18,7 @@ export namespace imlui::audio {
 
 /// audioLoad, audioIsPath, audioLoadFile, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo,
 /// audioTakeEnded, audioMasterGain, audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices,
-/// audioPlayerLoader, and for tests audioOffline, audioRenderOffline, audioNullBackend.
+/// audioPlayerLoader, and for tests audioOffline, audioRenderOffline, audioFollowClock, audioNullBackend.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::audio
@@ -287,6 +287,12 @@ int renderOfflineFn(lua::State* state) {
     return 2;
 }
 
+// audioFollowClock(): tests: no device, and the app's clock moves the sounds (the UI tests' runner).
+int followClockFn(lua::State*) {
+    followClock();
+    return 0;
+}
+
 constexpr std::array functions{
     FeatureFunction{.name = "audioLoad", .fn = &loadFn},
     FeatureFunction{.name = "audioIsPath", .fn = &isPathFn},
@@ -307,6 +313,7 @@ constexpr std::array functions{
     FeatureFunction{.name = "audioNullBackend", .fn = &nullBackendFn},
     FeatureFunction{.name = "audioOffline", .fn = &offlineFn},
     FeatureFunction{.name = "audioRenderOffline", .fn = &renderOfflineFn},
+    FeatureFunction{.name = "audioFollowClock", .fn = &followClockFn},
 };
 
 } // namespace

@@ -206,11 +206,7 @@ Found by using `Video` and the audio feature from an app (2026-12-25), what is l
 
 - **Ogg Opus on Windows**: neither Media Foundation nor imlui has a decoder for it; `onError` says so.
 - **URLs in `AudioPlayer` and `playSound`**: they take resources and full paths; `Video` plays a sound's URL.
-- **UI tests aren't silent by default**: a test that plays something has to turn audio's offline mode on itself, and
-  the UI tests' docs don't say so.
-- **`args` has no working directory**, so relative file names from the command line need C++.
-- Smaller: no mouse-idle event or
-  cursor hiding for full screen; no title or artist tags; `--screenshot` can't open a window without activating it.
+- Smaller: no mouse-idle event or cursor hiding for full screen; no title or artist tags.
 
 ## Text shaping
 

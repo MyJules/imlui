@@ -18,7 +18,7 @@
 // resumes it (the autoplay rule).
 //
 // Offline mode (tests): no device is opened; renderOffline() runs the mixer for a number of frames on the calling
-// thread and hands back what it would have played.
+// thread and hands back what it would have played. Or the app's clock runs it (followClock(), the UI tests' runner).
 //
 // A sound of another feature's (a video's) comes as a Source of its own (play(source)), mixed like the rest.
 module;
@@ -35,6 +35,7 @@ import std;
 import imlui.features.audio.decoders;
 import imlui.features.audio.mixer;
 import imlui.log;
+import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 
@@ -120,6 +121,9 @@ void shutdown();
 
 /// Tests: no device from now on (true), or a real one again (false). Turning it on closes an open device.
 void setOffline(bool offline);
+/// Tests: offline from now on, at full volume, the sound's time the app's clock (clockTime()): each frame's takeEnded()
+/// first mixes, unheard, what the clock moved since the last. Until setOffline().
+void followClock();
 [[nodiscard]] bool isOffline();
 /// Tests, offline: mixes `frames` frames on this thread; the interleaved stereo samples.
 [[nodiscard]] std::vector<float> renderOffline(std::size_t frames);
@@ -192,6 +196,7 @@ struct State {
     std::vector<KnownDevice> known;
     std::uint32_t nextKey = 1;
     bool offline = false;
+    std::optional<double> mixedUntil; // followClock(): the time of the app's clock the mix is at
     bool nullBackend = false;
     bool deviceFailedLogged = false;
     bool eventWatch = false;
@@ -349,7 +354,24 @@ bool openDevice(State& s) {
     return true;
 }
 
+/// followClock(): plays, for nobody, what the app's clock moved since the last time.
+void mixToClock(State& s) {
+    const double now = clockTime();
+    double& until = *s.mixedUntil;
+    std::array<float, 4096 * static_cast<std::size_t>(mixChannels)> unheard;
+    for (;;) {
+        const double due = std::floor((now - until) * mixRate);
+        if (s.voices.empty() || due < 1) break;
+        const std::size_t frames = std::min(unheard.size() / static_cast<std::size_t>(mixChannels),
+                                            static_cast<std::size_t>(due));
+        s.mixer.render(unheard.data(), frames);
+        until += static_cast<double>(frames) / mixRate;
+    }
+    if (s.voices.empty()) until = now;
+}
+
 VoiceId startVoice(State& s, std::unique_ptr<Source> source, const Mixer::PlayOptions& options) {
+    if (s.mixedUntil) mixToClock(s); // it starts now, not at the last frame's time
     auto [id, voiceState] = s.mixer.play(std::move(source), options);
     s.voices.emplace(id, Voice{std::move(voiceState)});
     return id;
@@ -488,6 +510,7 @@ std::optional<VoiceInfo> voiceInfo(VoiceId voice) {
 
 std::vector<VoiceId> takeEnded() {
     State& s = state();
+    if (s.mixedUntil) mixToClock(s);
     std::vector<VoiceId> out;
     {
         const std::lock_guard lock{s.endedLock};
@@ -597,6 +620,13 @@ void setOffline(bool offline) {
         closeDevice(s);
     }
     s.offline = offline;
+    s.mixedUntil.reset();
+}
+
+void followClock() {
+    setOffline(true);
+    setMasterGain(1.0F);
+    state().mixedUntil = clockTime();
 }
 
 bool isOffline() { return state().offline; }

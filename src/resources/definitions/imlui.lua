@@ -542,6 +542,12 @@ args = {}
 ---@return string|boolean|any
 function option(name, default) end
 
+---The full path of `path`, taken from the folder the program was started in: what a file name among `args` means. An
+---absolute one stays; `.` and `..` are resolved. The file needn't exist.
+---@param path string
+---@return string
+function absolutePath(path) end
+
 ---Whether `platform` is one of `names`, or in one of the groups among them (`desktop`, `mobile`).
 ---@param ... PlatformName
 ---@return boolean
@@ -1234,6 +1240,7 @@ function culling() end
 ---@field reload fun()
 ---@field imguiVersion fun(): string
 ---@field renderer fun(): RendererInfo?
+---@field absolutePath fun(path: string): string? Backs `ui.absolutePath`; nil when it isn't UTF-8 (Windows).
 ---@field screenshot fun(path: string): integer Starts a capture of the next presented frame (backs `ui.screenshot`).
 ---@field screenshotResult fun(id: integer): boolean?, string? nil while pending, then true, or false and why.
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
@@ -1297,6 +1304,7 @@ ui.platform = platform
 ui.inTerminal = inTerminal
 ui.args = args
 ui.option = option
+ui.absolutePath = absolutePath
 ui.isPlatform = isPlatform
 ui.byPlatform = byPlatform
 ui.permission = permission
