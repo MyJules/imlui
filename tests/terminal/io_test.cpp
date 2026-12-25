@@ -776,6 +776,23 @@ TEST_F(SendToImGui, ShortcutElementsTakeTheKeys) {
     EXPECT_EQ(m_frame.run("expect('jjJ', keys); expect('j', s.name)"), "");
 }
 
+// A terminal sends a held key as presses one after the other: a Shortcut without `repeats` can't tell, and one with it
+// fires once for each as well.
+TEST_F(SendToImGui, AHeldKeyIsPressesToAShortcut) {
+    ASSERT_EQ(m_frame.run(R"(once, again = 0, 0
+        root = Column { root, Shortcut { "J", onActivated = function() once = once + 1 end },
+                        Shortcut { "K", repeats = true, onActivated = function() again = again + 1 end } })"),
+              "");
+    settle();
+    for (int i = 0; i < 4; ++i) {
+        send("j");
+        settle();
+        send("k");
+        settle();
+    }
+    EXPECT_EQ(m_frame.run("expect(4, once); expect(4, again)"), "");
+}
+
 TEST_F(SendToImGui, APasteIsNoKeys) {
     ASSERT_EQ(m_frame.run(R"(keys = 0
         root = Column { root, Shortcut { "J", onActivated = function() keys = keys + 1 end } })"),

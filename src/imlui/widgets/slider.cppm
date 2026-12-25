@@ -10,6 +10,7 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.lua.errors;
 import imlui.runtime.touch_scroll;
+import imlui.runtime.focus_keys;
 import imlui.widgets.common;
 import imlui.widgets.value_format;
 import imlui.diag.cache_registry;
@@ -55,8 +56,10 @@ bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float
 /// The keyboard of the last item, a slider, while it has the nav focus (after Tab, the arrows, or a click) and isn't
 /// disabled or inert (beginInert: an exiting element): Left/Right step `*v` down/up by the step (a hundredth of the
 /// range when continuous), PageDown/PageUp by a tenth of the range (whole steps, at least one), Home/End go to the
-/// ends. The slider owns those keys meanwhile, so they don't move the nav focus; Up/Down and Tab still do. A key press
-/// shows the focus indicator. Writes `*v` (snapped and clamped like sliderDragTo()) and returns true only when it
+/// ends. The slider owns those keys meanwhile, so they don't move the nav focus; Up/Down and Tab still do. After a
+/// click, before a key showed its focus ring, a Shortcut element on one of them comes first
+/// (imlui.runtime.focus_keys); Space and Enter, which do nothing here, are always the Shortcuts'. A key press shows the
+/// focus indicator. Writes `*v` (snapped and clamped like sliderDragTo()) and returns true only when it
 /// changed; nothing happens without a range.
 bool sliderKeys(double* v, const SliderRange& r);
 
@@ -161,31 +164,30 @@ bool sliderKeys(double* v, const SliderRange& r) {
     // The item flag itself, not itemDisabled(): an inert scope (an exiting element) takes no input either. ImGui keeps
     // a disabled item's nav focus, and IsItemFocused() / IsKeyPressed() don't read the flag.
     if (!r.ranged || (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0 || !ImGui::IsItemFocused()) return false;
-    const ImGuiID id = ImGui::GetItemID();
     constexpr std::array keys{ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_Home,
                               ImGuiKey_End,       ImGuiKey_PageUp,     ImGuiKey_PageDown};
-    // Owned from this frame on, so the nav (in the next NewFrame) leaves them to the slider.
+    // Every key each frame: taken now, the nav (in the next NewFrame) leaves it to the slider.
+    ImGuiKey hit = ImGuiKey_None;
     for (const ImGuiKey key : keys)
-        ImGui::SetKeyOwner(key, id);
-    const auto pressed = [id](ImGuiKey key) { return ImGui::IsKeyPressed(key, ImGuiInputFlags_Repeat, id); };
+        if (focus_keys::take(key) && ImGui::IsKeyPressed(key) && hit == ImGuiKey_None) hit = key;
+    if (hit == ImGuiKey_None) return false;
     const double small = r.step > 0 ? r.step : r.range / 100.0;
+    focus_keys::leaveActivation();
     const double large = r.step > 0 ? r.step * std::max(1.0, std::round(r.range / r.step / 10.0)) : r.range / 10.0;
     const double from = std::clamp(*v, r.vmin, r.vmax);
     double nv = from;
-    if (pressed(ImGuiKey_LeftArrow))
+    if (hit == ImGuiKey_LeftArrow)
         nv = from - small;
-    else if (pressed(ImGuiKey_RightArrow))
+    else if (hit == ImGuiKey_RightArrow)
         nv = from + small;
-    else if (pressed(ImGuiKey_PageDown))
+    else if (hit == ImGuiKey_PageDown)
         nv = from - large;
-    else if (pressed(ImGuiKey_PageUp))
+    else if (hit == ImGuiKey_PageUp)
         nv = from + large;
-    else if (pressed(ImGuiKey_Home))
+    else if (hit == ImGuiKey_Home)
         nv = r.vmin;
-    else if (pressed(ImGuiKey_End))
+    else // End
         nv = r.vmax;
-    else
-        return false;
     ImGui::SetNavCursorVisible(true);
     if (r.step > 0) nv = snapToStep(nv, r.vmin, r.vmax, r.step);
     nv = std::clamp(nv, r.vmin, r.vmax);

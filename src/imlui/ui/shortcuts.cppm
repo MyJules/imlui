@@ -14,19 +14,20 @@
 //  * in the top layer, or with `scope = "app"` (from any layer that rendered);
 //  * a top-layer one beats an app-scope one; then the one inside more of the elements that held the keyboard focus
 //    (the focused control's ancestors: the Renderer's focus path, of the frame before); then the first in tree order;
-//  * but an app-scope Escape under an open menu, list or flyout is left to it: ImGui's nav closes it with Escape, and
-//    reads only an Escape nobody owns, so that route isn't asked for meanwhile (leftToTop()), and the frame right
-//    after one opened, whose Escape the route asked for before it showed still held, closes it as the nav would
-//    (closeMenuOnEscape()).
+//  * but an app-scope Escape under an open menu, list or flyout is left to it, and Space and Enter to the control
+//    whose focus ring shows: ImGui's nav closes the one and presses the other with them, and reads only a key nobody
+//    owns, so their routes aren't asked for meanwhile (leftToNav()). The other keys a focused control uses it owns
+//    itself (imlui.runtime.focus_keys).
 //
-// A key chord is pressed as ImGui::Shortcut() with a global route says (once per press, not on key repeat, the
-// modifiers exactly), so a focused route or an active item that claims the chord keeps it; and a plain key (without
-// Ctrl, Alt or Super, F-keys aside) is never pressed for a Shortcut while a text field is typed in (Escape then ends the
-// typing first). The route of every chord that may fire on the next frame is asked for at the end of each frame
-// (finishFrame()), as ImGui grants a route from the frame after the one that asked. A wheel chord ("Ctrl+WheelUp")
-// fires once per notch the wheel turned on the frame before, unless a zoomable view under the mouse took it
-// (touch::wheelNotches). A Shortcut on AppBack that fires takes the press (back::take()), before imlui's own Back
-// handling, which runs as the tree renders.
+// A key chord is pressed as ImGui::Shortcut() with a global route says (the modifiers exactly), so a focused route or
+// an active item that claims the chord keeps it; and a plain key (without Ctrl, Alt or Super, F-keys aside) is never
+// pressed for a Shortcut while a text field is typed in (Escape then ends the typing first). Once per press; a Shortcut
+// that `repeats` goes on with ImGui's key repeat while it is the winner still, and the last one that took a press. The
+// route of every chord that may fire on the next frame is asked for at the end of each frame (finishFrame()) and
+// nowhere else, as ImGui grants a route from the frame after the one that asked: what the frame ended with decides. A
+// wheel chord ("Ctrl+WheelUp") fires once per notch the wheel turned on the frame before, unless a zoomable view under
+// the mouse took it (touch::wheelNotches). A Shortcut on AppBack that fires takes the press (back::take()), before
+// imlui's own Back handling, which runs as the tree renders.
 //
 // The list of the last frame is what ui.shortcuts() reads (active(), ofLayerOf()). When it changes from the frame
 // before (a dialog opened, a hint changed), another frame is asked for, so what shows the list is current.
@@ -41,6 +42,7 @@ import imlui.input.key_chord;
 import imlui.platform.leak_report;
 import imlui.runtime.back_press;
 import imlui.runtime.context_key;
+import imlui.runtime.focus_keys;
 import imlui.runtime.frame_request;
 import imlui.runtime.key_layers;
 import imlui.runtime.touch_scroll;
@@ -62,6 +64,7 @@ struct Data {
     std::string description;
     double priority = 0.0;
     Scope scope = Scope::Layer;
+    bool repeats = false; ///< fires again while its key is held
 };
 
 /// A Shortcut as it rendered on a frame: what changes from frame to frame, and its Data (`data`, which `chords` to
@@ -133,6 +136,12 @@ struct ShortcutFrame {
     bool topCloses = false;    ///< `top` is a menu, a list or a flyout, which ImGui's nav closes on Escape
 };
 
+/// The Shortcut that took the last key press, for its repeats.
+struct HeldShortcut {
+    std::uint64_t element = 0;
+    ImGuiKeyChord chord = 0;
+};
+
 /// An element ofLayerOf() was asked about: the layer it rendered in.
 struct LayerWatch {
     std::uint64_t element = 0;
@@ -152,6 +161,7 @@ struct ShortcutState {
     /// The paths of the entries of a frame that was emptied, for the next frame's (their memory kept): at most as many
     /// as that frame had entries.
     std::vector<std::vector<std::uint64_t>> sparePaths;
+    HeldShortcut held;
     std::vector<ShortcutInput> asked; ///< beginFrame()'s, its memory kept
     std::unordered_map<std::uint64_t, ScriptObject*> live;
     std::vector<LayerWatch> watches;
@@ -219,12 +229,6 @@ bool hasInput(const Entry& e, const ShortcutInput& input) {
     return std::ranges::any_of(e.chords, [&](const ShortcutInput& c) { return sameInput(c, input); });
 }
 
-/// Who the Shortcuts' routes are asked for: one owner, whatever window is current where they are asked.
-ImGuiID routeOwner() {
-    static const ImGuiID owner = ImHashStr("##imlui.shortcuts");
-    return owner;
-}
-
 /// Whether `e` may fire while `top` is the top layer.
 bool mayFire(const Entry& e, key_layers::Layer top) { return !e.hintOnly && (e.layer == top || e.scope == Scope::App); }
 
@@ -233,11 +237,13 @@ bool isEscape(const ShortcutInput& input) {
     return input.wheel == 0 && (input.chord & ~ImGuiMod_Mask_) == ImGuiKey_Escape;
 }
 
-/// Whether `input` of `e`, which may fire (mayFire()), is left to the top layer of frame `f`: an Escape of an app-scope
-/// Shortcut under a menu, a list or a flyout, which ImGui's nav closes with it. Its route isn't asked for meanwhile
-/// (a route makes its holder Escape's owner, and the nav reads an Escape nobody owns), and it doesn't fire.
-bool leftToTop(const Entry& e, const ShortcutInput& input, const ShortcutFrame& f) {
-    return f.topCloses && e.layer != f.top && isEscape(input);
+/// Whether `input` of `e`, which may fire (mayFire()), is left to ImGui's nav as frame `f` ends: an Escape of an
+/// app-scope Shortcut under a menu, a list or a flyout, which the nav closes with it, and what presses the focused
+/// control. Its route isn't asked for (a route makes its holder the key's owner, and the nav reads a key nobody owns),
+/// so it doesn't fire on the next frame.
+bool leftToNav(const Entry& e, const ShortcutInput& input, const ShortcutFrame& f) {
+    return (f.topCloses && e.layer != f.top && isEscape(input)) ||
+           (input.wheel == 0 && focus_keys::activates(input.chord));
 }
 
 /// Whether the top-most popup is open, begun on this frame and not modal (a menu, a list, a flyout): the top layer
@@ -250,28 +256,24 @@ bool topPopupCloses() {
     return false;
 }
 
-/// The top-most open popup, when it isn't modal and its window is `layer`: still open at the start of a frame whose
-/// Escape a route of the frame before kept from ImGui's nav (the frame the menu opened on asked for it, before the menu
-/// was there). Closed as the nav closes it.
-void closeMenuOnEscape(key_layers::Layer layer) {
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
-    if (g.OpenPopupStack.Size == 0 || !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return;
-    const ImGuiWindow* w = g.OpenPopupStack.back().Window;
-    if (w == nullptr || w->ID != layer || (w->Flags & ImGuiWindowFlags_Modal) != 0) return;
-    if (ImGui::GetKeyOwner(ImGuiKey_Escape) != routeOwner()) return; // the nav saw it: it closed nothing on purpose
-    ImGui::ClosePopupToLevel(g.OpenPopupStack.Size - 1, true);
-}
+/// What `input` did on this frame for a Shortcut.
+struct Presses {
+    int times = 0;       ///< 0 or 1 for a key chord, the notches for the wheel
+    bool repeat = false; ///< the key is held since an earlier frame: its repeat
+};
 
-/// How many times `input` was pressed on this frame for a Shortcut: 0 or 1 for a key chord, the notches for the wheel.
-int timesPressed(const ShortcutInput& input) {
-    if (input.wheel != 0) return std::max(0, touch::wheelNotches(input.chord) * input.wheel);
-    // Asked every frame for every chord that may fire, so ImGui keeps its route (a route asked for on a frame holds
-    // from the next one on; finishFrame() asks for those of a layer that just showed).
-    const bool pressed = ImGui::Shortcut(input.chord, ImGuiInputFlags_RouteGlobal, routeOwner());
-    if (!pressed) return 0;
-    const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput && typesCharacter(input.chord)) return 0; // typed into the text field
-    return 1;
+Presses pressesOf(const ShortcutInput& input) {
+    if (input.wheel != 0) return {.times = std::max(0, touch::wheelNotches(input.chord) * input.wheel)};
+    const ImGuiID owner = focus_keys::shortcutOwner();
+    // The route finishFrame() asked for. (ImGui::Shortcut() would ask for the next frame's too, before the frame says
+    // whether the key is still a Shortcut's.)
+    if (!ImGui::TestShortcutRouting(input.chord, owner)) return {};
+    constexpr ImGuiInputFlags repeat =
+        ImGuiInputFlags{ImGuiInputFlags_Repeat} | ImGuiInputFlags{ImGuiInputFlags_RepeatUntilKeyModsChange};
+    if (!ImGui::IsKeyChordPressed(input.chord, repeat, owner)) return {};
+    if (ImGui::GetIO().WantTextInput && typesCharacter(input.chord)) return {}; // typed into the text field
+    ImGui::SetKeyOwnersForKeyChord(input.chord & ImGuiMod_Mask_, owner);        // as Shortcut(): an Alt opens no menu
+    return {.times = 1, .repeat = !ImGui::IsKeyChordPressed(input.chord, ImGuiInputFlags_None, owner)};
 }
 
 std::uint64_t mix(std::uint64_t h, std::uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
@@ -338,31 +340,27 @@ void beginFrame(std::span<const std::uint64_t> focusPath) {
     // The wheel's notches are counted from frame to frame, also while no Shortcut asks (touch::wheelNotches).
     static_cast<void>(touch::wheelNotches(0));
     ShortcutState& s = shortcutState();
+    if (s.held.element != 0 && !ImGui::IsKeyDown(static_cast<ImGuiKey>(s.held.chord & ~ImGuiMod_Mask_))) s.held = {};
     const ShortcutFrame& last = s.last;
     // What was on screen when the keys went down: the frame before's list, of this context.
     if (last.entries.empty() || last.context != contextKey() || last.frame != ImGui::GetFrameCount() - 1) return;
     const key_layers::Layer top = last.top;
-    if (last.topCloses) closeMenuOnEscape(top);
 
     std::vector<ShortcutInput>& asked = s.asked;
     asked.clear();
     std::vector<Fire> fires;
     for (const Entry& e : last.entries) {
-        // Only the chords that may fire are asked of ImGui: a route makes its holder the key's owner on the next
-        // frame, and a window's Escape under a menu would keep ImGui's nav from closing the menu with it (an app-scope
-        // Escape under one is left to it: leftToTop()).
         if (!mayFire(e, top)) continue;
         for (const ShortcutInput& input : e.chords) {
-            if (leftToTop(e, input, last)) continue;
             if (std::ranges::any_of(asked, [&](const ShortcutInput& a) { return sameInput(a, input); })) continue;
             asked.push_back(input);
-            const int times = timesPressed(input);
-            if (times == 0) continue;
+            const Presses presses = pressesOf(input);
+            if (presses.times == 0) continue;
             // The winner: in the top layer before app scope, then nearer the focus, then first in tree order.
             const Entry* winner = nullptr;
             std::pair<int, std::size_t> best{-1, 0};
             for (const Entry& c : last.entries) {
-                if (!mayFire(c, top) || !hasInput(c, input) || leftToTop(c, input, last)) continue;
+                if (!mayFire(c, top) || !hasInput(c, input)) continue;
                 const std::pair<int, std::size_t> rank{c.layer == top ? 1 : 0, focusDepth(c.path, focusPath)};
                 if (rank > best) {
                     best = rank;
@@ -370,8 +368,15 @@ void beginFrame(std::span<const std::uint64_t> focusPath) {
                 }
             }
             if (winner == nullptr) continue;
+            // A held key goes on for the Shortcut that took its press, not for one that has the chord meanwhile.
+            if (presses.repeat) {
+                if (!winner->data->repeats || s.held.element != winner->element || s.held.chord != input.chord)
+                    continue;
+            } else if (input.wheel == 0) {
+                s.held = {winner->element, input.chord};
+            }
             if (input.wheel == 0 && input.chord == ImGuiKey_AppBack) static_cast<void>(back::take());
-            fires.push_back({winner->element, times});
+            fires.push_back({winner->element, presses.times});
         }
     }
 
@@ -402,8 +407,8 @@ void finishFrame() {
     for (const Entry& e : s.last.entries) {
         if (!mayFire(e, top)) continue;
         for (const ShortcutInput& input : e.chords)
-            if (input.wheel == 0 && !leftToTop(e, input, s.last))
-                ImGui::SetShortcutRouting(input.chord, ImGuiInputFlags_RouteGlobal, routeOwner());
+            if (input.wheel == 0 && !leftToNav(e, input, s.last))
+                ImGui::SetShortcutRouting(input.chord, ImGuiInputFlags_RouteGlobal, focus_keys::shortcutOwner());
     }
 
     // The watches not asked about for a while.
