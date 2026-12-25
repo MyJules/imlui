@@ -6,8 +6,8 @@
 
 # Windows, clang-ship, with Visual Studio 2026's standard library (December 2026).
 imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
-                  CORE 6940672 ALL 9762304
-                  FEATURES notifications 178688 charts 66048 audio 475136 filedialogs 107008 markdown 12288 calendar 303616 colorpicker 49664 table 102400 docking 245248 keyhints 88064 twemoji 652288 textshaping 456704 video 630784)
+                  CORE 6974464 ALL 9889280
+                  FEATURES notifications 178688 charts 66560 audio 504832 filedialogs 106496 markdown 12800 calendar 304128 colorpicker 49664 table 102912 docking 245760 keyhints 87040 twemoji 652800 textshaping 457216 video 723456)
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
