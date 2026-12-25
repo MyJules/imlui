@@ -18,7 +18,7 @@ module;
 #if defined(_WIN32)
 // The native window handle, for the title bar colors (DwmSetWindowAttribute).
 #include <windows.h>
-#include <commctrl.h> // SetWindowSubclass: a maximized borderless window's client area (maximizedFrameProc)
+#include <commctrl.h> // SetWindowSubclass: a maximized borderless window's client area (borderlessProc)
 #include <dwmapi.h>
 #include <shellapi.h> // SHAppBarMessage: an auto-hiding taskbar's edge
 #endif
@@ -232,6 +232,8 @@ private:
     bool m_imguiReady = false; ///< the ImGui context exists
     bool m_visible = true;     ///< Config::visible, for open()
     bool m_activate = true;    ///< Config::activate, for open()
+    bool m_drawMinimized = false;                       ///< Config::drawMinimized
+    std::optional<std::pair<int, int>> m_minimizedSize; ///< with it: a size set while minimized, for when it's back
     /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
     std::pair<int, int> m_size{1, 1};
     std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
@@ -408,15 +410,19 @@ bool maximizedRect(HWND hwnd, RECT& rc, RECT& monitorRect) {
     return true;
 }
 
-/// Both messages are answered after SDL's. WM_WINDOWPOSCHANGING: a maximized window is the rect itself, not that rect
+/// The messages are answered after SDL's. WM_WINDOWPOSCHANGING: a maximized window is the rect itself, not that rect
 /// grown by the frame. After a restore, Windows maximized it again over the whole monitor grown by the frame (-7, -7 to
 /// 1927, 1087 on a 1920 x 1080 monitor), so the second maximize covered the taskbar, which took no clicks where the
 /// window lay. (The first one keeps Windows' own rect, the work area grown by the frame as for any maximized window:
 /// what shows ends at the taskbar.) WM_NCCALCSIZE: the client area of a maximized window is that rect, whatever the
-/// window's size.
-LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, maximizedFrameProc, id);
+/// window's size. WM_STYLECHANGING, which any change of the window's state sends: ImGui's backend turns SDL's
+/// borderless windowed style off for the windows it makes (the hint SDL_BORDERLESS_WINDOWED_STYLE, read for every
+/// window), and this one keeps it. A fullscreen one's styles go after this (imlui.platform.windowed_fullscreen).
+LRESULT CALLBACK borderlessProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, borderlessProc, id);
     const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    if (msg == WM_STYLECHANGING && static_cast<int>(wparam) == GWL_STYLE)
+        reinterpret_cast<STYLESTRUCT*>(lparam)->styleNew |= WS_CAPTION | WS_SYSMENU;
     RECT rc{}, monitor{};
     if (msg == WM_WINDOWPOSCHANGING) {
         // The maximized rect, whatever computed it (Windows from SDL's WM_GETMINMAXINFO answer: the whole screen).
@@ -441,7 +447,7 @@ void styleBorderless([[maybe_unused]] SDL_Window* window) {
     auto* hwnd = static_cast<HWND>(
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     if (!hwnd) return;
-    SetWindowSubclass(hwnd, maximizedFrameProc, 1, 0); // removed with the window (WM_NCDESTROY)
+    SetWindowSubclass(hwnd, borderlessProc, 1, 0); // removed with the window (WM_NCDESTROY)
 
     constexpr DWORD cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE; the SDK may lack it
     constexpr int round = 2;               // DWMWCP_ROUND
@@ -466,6 +472,7 @@ bool SdlWindow::create(const Config& cfg) {
     // candidates are the system's.
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     m_activate = cfg.activate;
+    m_drawMinimized = cfg.drawMinimized;
     if (!m_activate) {
         // For ImGui's windows, whose backend sets the first one for each it shows: overridden. SDL_Quit forgets them.
         for (const char* hint : {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED})
@@ -684,6 +691,7 @@ void SdlWindow::destroy() {
     m_titleBarColors.reset();
     m_titleBarDark.reset();
     m_title.clear();
+    m_minimizedSize.reset();
     m_icon.reset();
     m_openedTitleBar = true;
 }
@@ -1139,6 +1147,7 @@ void SdlWindow::setFullscreen(bool on) {
 }
 
 std::pair<int, int> SdlWindow::size() const {
+    if (m_minimizedSize && minimized()) return *m_minimizedSize;
     int w = 0, h = 0;
     if (m_window) SDL_GetWindowSize(m_window, &w, &h);
     return {w, h};
@@ -1195,8 +1204,16 @@ void SdlWindow::beginFrame() {
         // Before the backend's NewFrame, which may start or stop the text input: the keyboard the field asks for.
         syncTextInput();
         m_backend->newFrame();
+        if (m_minimizedSize && !minimized()) { // back: it takes the size set meanwhile
+            const auto [w, h] = *std::exchange(m_minimizedSize, std::nullopt);
+            setSize(w, h);
+        }
         const int queued = imguiQueuedEvents();
         ImGui_ImplSDL3_NewFrame();
+        if (m_drawMinimized && minimized()) { // which the backend gives no size
+            const auto [w, h] = size();
+            io.DisplaySize = {static_cast<float>(w), static_cast<float>(h)};
+        }
         // While injected input owns the mouse, what the backend just read of the OS pointer doesn't apply
         // (imlui.platform.pointer_events).
         dropOsPointerReadings(queued);
@@ -1337,6 +1354,8 @@ void SdlWindow::setTitleBarColors(std::array<float, 3> background, std::array<fl
 void SdlWindow::setSize(int w, int h) {
     if (m_fullscreen.on())
         m_fullscreen.setSize(w, h); // once it leaves fullscreen
+    else if (m_drawMinimized && minimized())
+        m_minimizedSize = {w, h};
     else if (m_window)
         SDL_SetWindowSize(m_window, w, h);
     else

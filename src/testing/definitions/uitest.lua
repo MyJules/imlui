@@ -27,7 +27,7 @@
 ---@field where? fun(el: table): boolean only elements for which this returns true
 ---@field index? integer the `index`th match (1-based) in tree order, instead of the only one
 ---@field hidden? boolean also elements not on screen (an If's other branch, a hidden page, a ListView's cached rows)
----@field part? string a named piece of the element, its rect instead of the element's: the snackbar's `"action"`, `"close"`
+---@field part? string a named piece of the element, its rect instead of the element's: the snackbar's `"action"`, `"close"`, a list item's `"trailing"`
 
 ---Where an element is: dp from the window's top-left.
 ---@class uitest.Rect

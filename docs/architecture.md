@@ -775,14 +775,17 @@ Maximized, Windows sizes a window with a resizable frame to the work area plus i
 (about 8px), and SDL's answer gave all of it to the client area: the app drew past the screen's edges and over the
 taskbar, which then took no clicks where the window covered it. And after a restore, Windows maximized it again over
 the whole monitor grown by the frame (SDL answers `WM_GETMINMAXINFO` with the screen's size): -7, -7 to 1927, 1087,
-the taskbar covered. So `styleBorderless` also subclasses the window (`SetWindowSubclass`, `maximizedFrameProc`),
-answering two messages after SDL: `WM_WINDOWPOSCHANGING` places a maximized window on its monitor's work area (the
+the taskbar covered. So `styleBorderless` also subclasses the window (`SetWindowSubclass`, `borderlessProc`),
+answering these messages after SDL: `WM_WINDOWPOSCHANGING` places a maximized window on its monitor's work area (the
 screen less the taskbar), and `WM_NCCALCSIZE` makes that its client area, as a framed window's is (measured over four
 maximizes and restores: the client area 1920 x 1032 at 0, 0 on a 1920 x 1080 monitor with a 48px taskbar each time;
 the first maximize keeps Windows' own rect around it, the work area grown by the invisible frame, as for any maximized
 window). With an auto-hiding taskbar the work area is the whole monitor, so a pixel
 is left free on the taskbar's edge (`SHAppBarMessage(ABM_GETAUTOHIDEBAREX)`), where the mouse brings it out.
-Neither touches the renderer, so OpenGL and SDL_GPU (Direct3D 12) both work.
+SDL sets the styles again whenever the window's state changes, and by then ImGui's backend has turned the borderless
+windowed style off (the hint `SDL_BORDERLESS_WINDOWED_STYLE`, read for every window; ImGui wants its own viewports'
+windows without it): after a minimize the window had no `WS_CAPTION` and `WS_SYSMENU`. `WM_STYLECHANGING` keeps both.
+None touches the renderer, so OpenGL and SDL_GPU (Direct3D 12) both work.
 
 **The hit test.** What moves and resizes the window is `SDL_SetWindowHitTest`: on every pointer move over the window
 Windows asks `WM_NCHITTEST`, SDL calls the callback, and its answer (`HTCAPTION`, `HTLEFT`, ..., `HTCLIENT`) makes the
@@ -2467,7 +2470,12 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
   PageUp/PageDown, while Up/Down and Tab still move the focus; `dismissKeyPressed`; the calendar's days), which makes it
   the key's owner in ImGui while the ring shows, or while no Shortcut has the key. Space and Enter ImGui's nav reads, and
   only while nobody owns them: `imlui.ui.shortcuts` doesn't ask for their routes while the ring shows on a control
-  (`focus_keys::activates()`). A slider does nothing with them and says so (`focus_keys::leaveActivation()`).
+  (`focus_keys::activates()`). A slider does nothing with them and says so (`focus_keys::leaveActivation()`); a row of a
+  multi-select `Table` takes them with Ctrl and Shift too (`activateWith()`). A key with modifiers (the table's Ctrl+A, a
+  `contextMenu`'s Shift+F10) is asked for with `focus_keys::takeChord()`: a route of ImGui's before the Shortcuts' while
+  the ring shows, so the key alone stays free. After the tree `takenFromShortcuts()` tells what the Shortcuts won't get,
+  which `ui.shortcuts()` leaves out (`Entry::taken`; the same while a mouse button is held, so a hint pressed stays under
+  the mouse as the press hides the ring).
 - A `ListItem`'s trailing button is `widgets::trailingButton()`, an item after the row's in the same group; each skin
   draws it.
 - `element:focus()` (`imlui.runtime.focus_request`, `Element::focus`): the registry's element metatable has the method
@@ -3551,7 +3559,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 |---|---|
 | `imlui.runtime.context_key` | The ImGui context's key: `contextKey()` (a number no other context of the process has, before or after it; 0 without a context), `forgetContext(ctx)` (before destroying a context that may not have run a frame; one that did forgets its key in its ImGui shutdown hook). What every store kept outside the context compares (the layout cache, the animated values, `enter`/`exit` states, transitions, memos, Back, the keyboard's reveal, the safe area's keyboard part, docking): a new context is often allocated where a destroyed one was, so its address doesn't tell them apart |
 | `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
-| `imlui.runtime.focus_keys` | Who a key goes to, the focused control or a `Shortcut` (namespace `imlui::focus_keys`, see *Keyboard navigation*): `take`, `leaveActivation` for controls; `activates`, `shortcutOwner`, `shortcutHas` |
+| `imlui.runtime.focus_keys` | Who a key goes to, the focused control or a `Shortcut` (namespace `imlui::focus_keys`, see *Keyboard navigation*): `take`, `takeChord`, `leaveActivation`, `activateWith` for controls; `activates`, `takenFromShortcuts`, `shortcutOwner`, `shortcutHas` |
 | `imlui.runtime.focus_request` | The keyboard focus a script asked for (namespace `imlui::focus`, see *Keyboard navigation*): `request`, `forget`, `pending`; `begin`, `inner`, `end` around a render; `take` for a control that takes it itself; `searching` (no culling meanwhile) |
 | `imlui.runtime.tab_focus` | Tab without a focused control (see *Keyboard navigation*): `beginFrame`, `finishFrame`, around the tree |
 | `imlui.runtime.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `requestFrames` (the next n frames), `requestInputFrames` (`InputKind::Hover`: `hoverSettleFrames` frames and one at `hoverFeedbackSeconds`; `InputKind::Other`: `inputSettleSeconds` of frames), `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler; the pending timed requests are the cache registry's `frame.requests` (a cap of 64) |

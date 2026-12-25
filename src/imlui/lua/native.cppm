@@ -300,9 +300,11 @@ void pushShortcuts(lua::State* state, const std::vector<const shortcuts::Entry*>
         }
         lua::setfield(state, -2, "element");
         lua::createtable(state, static_cast<int>(e->keys.size()), 0);
+        lua::Integer keys = 0;
         for (std::size_t i = 0; i < e->keys.size(); ++i) {
+            if (!e->fires(i)) continue; // a focused control's now
             lua::pushstring(state, e->keys[i]);
-            lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+            lua::rawseti(state, -2, ++keys);
         }
         lua::setfield(state, -2, "keys");
         if (!e->hint.empty()) setString(state, "hint", e->hint);

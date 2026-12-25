@@ -177,16 +177,21 @@ std::vector<HintEntry> shortcutEntries(const std::vector<const shortcuts::Entry*
     std::vector<HintEntry> out;
     for (const shortcuts::Entry* s : list) {
         if (s->hint.empty() || s->chords.empty()) continue;
+        // Its first key, less those a focused control keeps for itself now.
+        std::size_t first = 0;
+        while (first + 1 < s->chords.size() && !s->fires(first))
+            ++first;
+        const ShortcutInput& chord = s->chords[first];
         HintEntry entry;
         entry.hint.text = s->hint;
-        entry.hint.keys.push_back(s->keyLabel.empty() ? labelOf(s->chords.front(), options)
+        entry.hint.keys.push_back(s->keyLabel.empty() ? labelOf(chord, options)
                                                       : writtenLabel(std::string{s->keyLabel}));
         entry.description = s->description;
         entry.priority = s->priority;
         if (!s->hintOnly)
             entry.shortcut = s->element;
-        else if (s->chords.front().wheel == 0)
-            entry.press = s->chords.front();
+        else if (chord.wheel == 0)
+            entry.press = chord;
         out.push_back(std::move(entry));
     }
     return out;
@@ -225,6 +230,7 @@ std::uint64_t hintsSourceOf(const std::vector<const shortcuts::Entry*>& list, bo
         h = hintsMix(h, e->element);
         h = hintsMix(h, e->data->revision);
         h = hintsMix(h, e->hintOnly ? 1u : 0u);
+        h = hintsMix(h, e->taken);
     }
     return h != 0 ? h : 1;
 }

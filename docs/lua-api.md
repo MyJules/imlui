@@ -1672,17 +1672,19 @@ For a timer declared as an element, see the [`Timer` element](elements.md#timer)
 The [`Shortcut`](elements.md#shortcut) elements of the last frame rendered, in tree order, for a hint bar or a help
 screen (a ready-made hint line is the [`KeyHints`](elements.md#keyhints) element, `FEATURES keyhints`):
 
-- **`shortcuts()`**: those that would fire now: enabled, in the top layer of keys or with `scope = "app"`. Hint-only
-  ones (without `onActivated`) are listed too, marked.
+- **`shortcuts()`**: those that would fire now: enabled, in the top layer of keys or with `scope = "app"`, and not on
+  a key that something else keeps at the moment ([a focused control](elements.md#shortcut), a text field being typed in,
+  an open menu its Escape). Hint-only ones (without `onActivated`) are listed too, marked.
 - **`shortcuts(element)`**: the enabled ones of the layer `element` renders in (a hint bar in a dialog lists the
-  dialog's). The layer is known once the element rendered after the first call: until then (one frame, which is asked
+  dialog's), while that layer is on top also without the kept keys.
+  The layer is known once the element rendered after the first call: until then (one frame, which is asked
   for) the list is empty.
 
 Each entry is a table:
 
 | Field | What |
 |---|---|
-| `keys` | the chords as written, a list; the first is the one to show |
+| `keys` | the chords as written, a list, without those kept by something else; the first is the one to show |
 | `hint`, `keyLabel`, `description` | the props, `nil` when unset (or `""`, or `hint = false`) |
 | `priority` | the prop (a number) |
 | `scope` | `"layer"` or `"app"` |

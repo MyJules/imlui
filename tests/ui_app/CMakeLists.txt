@@ -74,6 +74,19 @@ add_test(NAME ui_tests.watch_viewports
                  "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch_viewports PROPERTIES ENVIRONMENT IMLUI_UI_APP_VIEWPORTS=1)
+# The window minimized while the tests run, as someone may do meanwhile (IMLUI_UI_APP_MINIMIZED=1, read by main.lua):
+# the frames go on without a display to pace them, so the tests pass and fail as in a window that shows. (Without the
+# app's frames the elements weren't on screen, and a test that breaks the app on its way out passed.)
+add_test(NAME ui_tests.watch_minimized
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 135 tests." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+add_test(NAME ui_tests.watch_failing_minimized
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
+                 -DEXPECT=1 "-DLINES=${failing_lines}"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.watch_minimized ui_tests.watch_failing_minimized
+                     PROPERTIES ENVIRONMENT IMLUI_UI_APP_MINIMIZED=1)
 # --platform: the app loaded as another platform than the build's (macos), headless and in watch mode;
 # tests/platform_test.lua reads the platform asked for from IMLUI_UI_APP_PLATFORM. watch_run.cmake checks the output.
 add_test(NAME ui_tests.platform
@@ -115,6 +128,6 @@ add_test(NAME ui_tests.watch_long_wait
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
-                     ui_tests.watch_language
+                     ui_tests.watch_language ui_tests.watch_minimized ui_tests.watch_failing_minimized
                      PROPERTIES LABELS "gl;uitest" TIMEOUT 300 RUN_SERIAL ON)
 set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS "gl;uitest" TIMEOUT 60 RUN_SERIAL ON)

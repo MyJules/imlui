@@ -118,6 +118,7 @@ ListItemResult listItem(const Look& look, const char* id, const ListItemOptions&
         const widgets::TrailingButton t = widgets::trailingButton({p.x + l.w - buttonW, p.y}, {buttonW, l.h});
         ImGui::EndGroup();
         res.trailingClicked = t.clicked;
+        res.trailing = t.rect;
         trailing = {t.id, t.hovered, t.pressed, item.disabled, t.focused};
         item.hovered = item.hovered || t.hovered;
     }

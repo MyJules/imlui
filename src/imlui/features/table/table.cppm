@@ -29,6 +29,7 @@ import imlui.controls;
 import imlui.skin;
 import imlui.lua.errors;
 import imlui.lua.node;
+import imlui.runtime.focus_keys;
 import imlui.runtime.layout_box;
 import imlui.types.element;
 import imlui.types.frame;
@@ -41,6 +42,7 @@ import imlui.ui.culling;
 import imlui.ui.delegates;
 import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_region;
+import imlui.widgets.theme_access;
 import imlui.features.table.look;
 import imlui.features.table.neutral;
 import imlui.features.table.sort_key;
@@ -656,7 +658,7 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
     const bool elements = std::ranges::any_of(m_columns, &Column::cell) && delegates::count(n, cacheSize).has_value();
     const std::vector<std::size_t> heldBefore = std::exchange(m_held, {});
     m_editing = false;
-    bool focused = false; // a row has the keyboard focus
+    ImGuiID focused = 0;  // the row with the keyboard focus
     bool shrank = false;  // a cell's handler removed rows: the places of those gone stay empty until the next frame
     // Only the rows in view are submitted (and their cells read): every row is rowH tall, so the clipper measures the
     // first and skips the others' space.
@@ -710,7 +712,12 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
                         input.at = static_cast<std::size_t>(at);
                     }
                     if (focusShown) ImGui::PopStyleColor(3);
-                    focused = focused || ImGui::IsItemFocused();
+                    if (ImGui::IsItemFocused() && !widgets::itemDisabled()) {
+                        focused = ImGui::GetItemID();
+                        // As a click with them: they add rows to the selection.
+                        if (m_selection == Selection::Multiple)
+                            focus_keys::activateWith(ImGuiMod_Ctrl | ImGuiMod_Shift);
+                    }
                     ImGui::SetCursorScreenPos(p);
                     ImGui::PopID();
                 }
@@ -729,8 +736,9 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
         }
     }
     if (shrank) frame.requestFrame(); // to show the rows there are now
-    input.selectAll =
-        m_selection == Selection::Multiple && focused && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A);
+    constexpr ImGuiKeyChord selectAll = ImGuiMod_Ctrl | ImGuiKey_A;
+    input.selectAll = m_selection == Selection::Multiple && focused != 0 && focus_keys::takeChord(selectAll, focused) &&
+                      ImGui::IsKeyChordPressed(selectAll, ImGuiInputFlags_None, focused);
 }
 
 void Table::renderText(lua::State* state, std::size_t c, int row, int columnsIndex, float rowH,

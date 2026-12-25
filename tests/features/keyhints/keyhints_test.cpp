@@ -282,6 +282,26 @@ TEST_F(KeyHintsTest, HintsFollowEnabledAndHint) {
     EXPECT_EQ(shown("kh"), (Lines{"F1 help"}));
 }
 
+// A hint whose key the focused control keeps goes while it does; one with another key shows that.
+TEST_F(KeyHintsTest, HintsOfKeysTheFocusedControlKeepsGo) {
+    run(R"(
+        root = Column {
+            Shortcut { "Space", hint = "play", onActivated = function() end },
+            Shortcut { keys = { "Enter", "O" }, hint = "open", onActivated = function() end },
+            Shortcut { "F1", hint = "help", onActivated = function() end },
+            Button { "Go", id = "go" },
+            KeyHints { id = "kh", width = 2000 },
+        })");
+    frames(3);
+    EXPECT_EQ(shown("kh"), (Lines{"Space play", "Enter open", "F1 help"}));
+    run("go:focus()");
+    frames(4);
+    EXPECT_EQ(shown("kh"), (Lines{"O open", "F1 help"}));
+    ImGui::SetNavCursorVisible(false); // as after a click
+    frames(2);
+    EXPECT_EQ(shown("kh"), (Lines{"Space play", "Enter open", "F1 help"}));
+}
+
 // The hints follow every prop of a Shortcut (bindings) from the frame after a change: none is kept from before.
 TEST_F(KeyHintsTest, HintsFollowKeysPriorityLabelAndScope) {
     run(R"(

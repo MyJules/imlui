@@ -379,7 +379,7 @@ among those); an unknown key fails the test.
 | `where = fn` | for which `fn(element)` is truthy. |
 | `index = n` | Picks the `n`th match (1-based) in tree order, instead of the only one. |
 | `hidden = true` | Elements not on screen match too (see below). |
-| `part = "action"` | The rect of a named part of the element instead of its own: the snackbar's `"action"` and `"close"` buttons (`t:click({ type = "Snackbar", part = "action" })`), a date picker's days and buttons ([`"open"`, `"2026-12-24"`, `"ok"`](elements.md#datepicker)). An element whose part isn't on screen counts as not on screen. |
+| `part = "action"` | The rect of a named part of the element instead of its own: the snackbar's `"action"` and `"close"` buttons (`t:click({ type = "Snackbar", part = "action" })`), a list item's button on its [`trailingIcon`](elements.md#listitem) (`"trailing"`), a hint of a [`KeyHints`](elements.md#keyhints) (its text), a date picker's days and buttons ([`"open"`, `"2026-12-24"`, `"ok"`](elements.md#datepicker)). An element whose part isn't on screen counts as not on screen. |
 
 **Which element.** Where a target is taken (every action, `t:rect`, `t:prop`, `t:text`, `t:find`,
 `expect(...):visible()`) a query must pick one element: the action waits, as for an id, until exactly one element

@@ -373,6 +373,7 @@ export using ::ImGuiInputFlags_LockUntilRelease; // internal: only the owner rea
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
 export using ::ImGuiInputFlags_RepeatUntilKeyModsChange; // internal: what Shortcut() repeats with
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
+export using ::ImGuiInputFlags_RouteOverFocused; // before a focused window's (a focused table's Ctrl+A)
 export using ::ImGuiKey_NamedKey_BEGIN;
 export using ::ImGuiKey_NamedKey_END;
 export using ::ImGuiKey_MouseLeft;
@@ -384,6 +385,7 @@ export using ::ImGuiMod_Mask_; // a chord's modifier bits (imlui.input.key_chord
 export using ::ImGuiKeyChord; // the memory overlay's hotkey (imlui.diag.memory_overlay)
 export using ::ImGuiKey_M;
 export using ::ImGuiKey_F9;
+export using ::ImGuiKey_F10;
 export using ::ImGuiKey_F12;
 
 export using ::ImGuiTabBarFlags_;
@@ -695,6 +697,8 @@ using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
 using ImGui::SetKeyOwnersForKeyChord; // internal: the modifiers of a chord that fired (imlui.ui.shortcuts)
 using ImGui::GetKeyOwner; // internal: whether a Shortcut's route has a key (imlui.runtime.focus_keys)
+using ImGui::GetKeyOwnerData;       // internal: who has a key on the next frame
+using ImGui::GetShortcutRoutingData; // internal: and who a chord's route goes to
 using ImGui::RenderTextClipped;
 using ImGui::SetNavCursorVisible;
 using ImGui::GetKeyName;

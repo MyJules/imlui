@@ -5,6 +5,7 @@ export module imlui.widgets.focus;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.draw.primitives;
 import imlui.widgets.theme_access;
 
@@ -21,6 +22,7 @@ bool navButton(const char* id, ImVec2 size);
 struct TrailingButton {
     ImGuiID id = 0;
     bool clicked = false, hovered = false, pressed = false, focused = false;
+    DrawnRect rect; ///< where it is
 };
 /// Submits it at `at`, right after the row's item and in a group with it. The focus a row shows for its list
 /// (setFocusShown()) isn't its own.
@@ -55,6 +57,7 @@ TrailingButton trailingButton(ImVec2 at, ImVec2 size) {
     b.hovered = ImGui::IsItemHovered();
     b.pressed = ImGui::IsItemActive();
     b.focused = focusVisible();
+    b.rect = {at.x, at.y, size.x, size.y};
     focusShown = shown;
     return b;
 }
