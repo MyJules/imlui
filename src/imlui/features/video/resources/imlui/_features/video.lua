@@ -14,7 +14,8 @@ local callerScript = dsl.callerScript
 local video = ui.element("Video")
 -- What the element writes back when it changes: these (and `status`) until then, so a script reads them at once.
 local defaults = { playing = false, position = 0, duration = 0, videoWidth = 0, videoHeight = 0, volume = 1,
-                   muted = false, playbackRate = 1, fullscreen = false }
+                   muted = false, playbackRate = 1, fullscreen = false,
+                   audioTrack = "default", bufferedPosition = 0 }
 local function videoIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
@@ -22,6 +23,7 @@ local function videoIn(props, script)
     for k, v in pairs(defaults) do
         if rawget(props, k) == nil then rawset(props, k, v) end
     end
+    rawset(props, "audioTracks", {})
     local source = rawget(props, "source") or rawget(props, 1)
     rawset(props, "status", (source == nil or source == "") and "empty" or "loading")
     return (video(props)) -- (not tail calls: a dev build's check of the props looks for the caller's frame)

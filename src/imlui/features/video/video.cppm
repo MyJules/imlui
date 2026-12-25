@@ -19,6 +19,7 @@ import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.full_screen;
+import imlui.features.video.language;
 import imlui.features.video.playback;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
@@ -39,6 +40,18 @@ import imlui.widgets.surface;
 
 export namespace imlui::video {
 
+/// One of a video's sounds, as Lua sees it.
+struct AudioTrack {
+    int index = 0; ///< from 1
+    std::string language{};
+    std::string label{};
+    int channels = 0;
+    bool operator==(const AudioTrack&) const = default;
+};
+/// `audioTrack`: the file's own choice, or an AudioTrack's index.
+enum class DefaultTrack { Default };
+using AudioTrackChoice = std::variant<DefaultTrack, int>;
+
 /// A video as an element.
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
@@ -46,8 +59,10 @@ export namespace imlui::video {
 ///          poster = "" (an image resource, until it first plays),
 ///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
 /// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's),
-///          fullscreen = false (over the window, and the window over the screen)
-/// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight
+///          fullscreen = false (over the window, and the window over the screen),
+///          audioTrack = "default" (or an index in `audioTracks`: written as soon as they are known)
+/// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight,
+///          audioTracks, bufferedPosition
 /// Raw:     width, height (dp), __base (the creating script), __terminal
 /// Signals: onEnded(self), onError(self, message)
 class Video final : public Element {
@@ -80,6 +95,8 @@ public:
     void setMuted(bool muted);
     [[nodiscard]] double playbackRate() const { return m_playbackRate; }
     void setPlaybackRate(double rate);
+    [[nodiscard]] AudioTrackChoice audioTrack() const { return m_audioTrack; }
+    void setAudioTrack(AudioTrackChoice track);
     [[nodiscard]] bool loop() const { return m_loop; }
     void setLoop(bool loop);
     [[nodiscard]] bool autoplay() const { return m_autoplay; }
@@ -98,6 +115,8 @@ public:
     [[nodiscard]] int videoWidth() const { return m_videoWidth; }
     [[nodiscard]] int videoHeight() const { return m_videoHeight; }
     [[nodiscard]] Status status() const { return m_status; }
+    [[nodiscard]] const std::vector<AudioTrack>& audioTracks() const { return m_audioTracks; }
+    [[nodiscard]] double bufferedPosition() const { return m_bufferedPosition; }
 
     void play() { setPlayingFromHere(true); }
     void pause() { setPlayingFromHere(false); }
@@ -109,6 +128,10 @@ private:
     void load();
     /// Brings the playback to what the properties say and the properties to what it did.
     void update(double now);
+    /// The sound tracks, once they are known, and which one it is.
+    void updateTracks();
+    /// `audioTrack` for the playback: nullopt is the file's own.
+    [[nodiscard]] std::optional<std::size_t> wantedTrack() const;
     void fail(const std::string& message);
     /// `playing`, unless it ended while it is a function binding that still returns true.
     [[nodiscard]] bool wantsToPlay() const { return m_playing && !m_stoppedUnderBinding; }
@@ -156,11 +179,15 @@ private:
     int m_videoWidth = 0;
     int m_videoHeight = 0;
     Status m_status = Status::Empty;
+    AudioTrackChoice m_audioTrack = DefaultTrack::Default;
+    std::vector<AudioTrack> m_audioTracks;
+    double m_bufferedPosition = 0.0;
 
     std::unique_ptr<Playback> m_playback;
     bool m_ticked = false;
     bool m_sourceChanged = false;
     bool m_seekPending = false;         ///< `position` was set: seek there
+    bool m_trackPending = false;        ///< `audioTrack` was set: choose it
     bool m_stoppedUnderBinding = false; ///< wantsToPlay()
     double m_nextPoll = 0.0;            ///< the app clock time the position is read again
     bool m_started = false;             ///< it played or was sought since it was opened or stopped: no poster then
@@ -187,6 +214,27 @@ struct imlui::EnumNames<imlui::video::Video::Status> {
         {imlui::video::Video::Status::Ready, "ready"},
         {imlui::video::Video::Status::Buffering, "buffering"},
         {imlui::video::Video::Status::Error, "error"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::video::DefaultTrack> {
+    static constexpr std::pair<imlui::video::DefaultTrack, std::string_view> values[] = {
+        {imlui::video::DefaultTrack::Default, "default"},
+    };
+};
+
+template <>
+struct imlui::LuaFields<imlui::video::AudioTrack> {
+    using T = imlui::video::AudioTrack;
+    static constexpr std::string_view name = "VideoAudioTrack";
+    static constexpr std::string_view doc = "One of the sounds a video's file has: a language's, a commentary.";
+    static constexpr std::tuple fields{
+        field("index", &T::index).doc("Its place in the list, from 1: what `audioTrack` takes."),
+        field("language", &T::language)
+            .doc("Its language as a short tag (`\"de\"`, `\"pt-BR\"`), `\"\"` when the file doesn't say."),
+        field("label", &T::label).doc("Its title in the file, `\"\"` when there is none, or the system doesn't tell."),
+        field("channels", &T::channels).doc("1 for mono, 2 for stereo, 6 for 5.1; `0` when it isn't known."),
     };
 };
 
@@ -318,6 +366,11 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("playbackRate", &Video::playbackRate, &Video::setPlaybackRate)
         .doc("How fast it plays, `1` (default) as recorded: `2` twice as fast, `0.5` half. The sound keeps its pitch. "
              "Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds.")
+        .property("audioTrack", &Video::audioTrack, &Video::setAudioTrack)
+        .doc("**Two-way.** Which of `audioTracks` is heard: its `index`, or `\"default\"` (default), the file's own "
+             "choice, which becomes that one's `index` once the video is known. Changed while it plays, the pictures go "
+             "on and the sound follows after a moment. One that isn't there, or that the system can't decode, changes "
+             "nothing. Another `source` starts with its default, unless this is set with it.")
         .property("loop", &Video::loop, &Video::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
@@ -344,6 +397,12 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("Read-only: the video's width in pixels, upright; `0` until it is known, and for sound alone.")
         .property("videoHeight", &Video::videoHeight)
         .doc("Read-only: the video's height in pixels, upright; `0` until it is known, and for sound alone.")
+        .property("audioTracks", &Video::audioTracks)
+        .doc("Read-only: the sounds the file has, in its order: `{ index, language, label, channels }` each. Empty until "
+             "they are known, without sound, and in a browser that doesn't tell (Chrome and Firefox don't).")
+        .property("bufferedPosition", &Video::bufferedPosition)
+        .doc("Read-only: up to where the video is loaded from `position` on, in seconds, for a seek bar: a URL's as it "
+             "comes, also while paused; the `duration` of a file or a resource. `0` until it is known.")
         .property("status", &Video::status)
         .doc("Read-only: `\"empty\"` (no source), `\"loading\"`, `\"ready\"`, `\"buffering\"` (playing, but nothing has "
              "come yet: a slow connection) or `\"error\"`.")
@@ -377,7 +436,7 @@ void Video::destroyed() {
 
 void Video::tick(double now) {
     if (m_status == Status::Error && !m_sourceChanged && wantsToPlay()) { // played again: another try, from there
-        m_seekPending = true;
+        m_seekPending = m_trackPending = true;
         m_sourceChanged = true;
     }
     if (m_sourceChanged) load();
@@ -418,6 +477,10 @@ void Video::load() {
     set(&Video::m_duration, 0.0, "duration");
     set(&Video::m_videoWidth, 0, "videoWidth");
     set(&Video::m_videoHeight, 0, "videoHeight");
+    set(&Video::m_audioTracks, {}, "audioTracks");
+    set(&Video::m_bufferedPosition, 0.0, "bufferedPosition");
+    if (!std::exchange(m_trackPending, false) && !isFunction("audioTrack"))
+        set(&Video::m_audioTrack, AudioTrackChoice{DefaultTrack::Default}, "audioTrack");
     lua::State* state = luaState();
     if (m_source.empty() || !state) {
         set(&Video::m_status, Status::Empty, "status");
@@ -438,7 +501,8 @@ void Video::load() {
                                              .loop = m_loop,
                                              .gain = gain(),
                                              .rate = m_playbackRate,
-                                             .pictures = !m_terminal});
+                                             .pictures = !m_terminal,
+                                             .soundTrack = wantedTrack()});
     set(&Video::m_status, Status::Loading, "status");
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
 }
@@ -460,6 +524,7 @@ void Video::update(double now) {
     const bool toggled = playback.playing() != wantsToPlay();
     if (wantsToPlay()) m_started = true;
     playback.setPlaying(wantsToPlay());
+    if (std::exchange(m_trackPending, false)) playback.setSoundTrack(wantedTrack());
     playback.update(now);
 
     const MediaInfo& info = playback.info();
@@ -472,15 +537,42 @@ void Video::update(double now) {
         return;
     }
     set(&Video::m_status, statusOf(playback.status()), "status");
+    updateTracks();
     const bool ended = playback.takeEnded();
     if (sought || toggled || ended || !playback.playing() || now >= m_nextPoll) {
         m_nextPoll = now + positionPoll;
         set(&Video::m_position, playback.position(), "position");
+        set(&Video::m_bufferedPosition, playback.loadedUntil(), "bufferedPosition");
     }
     if (playback.takeStopped()) setPlayingFromHere(false);
     if (!ended) return;
     setPlayingFromHere(false);
     emit("onEnded");
+}
+
+void Video::updateTracks() {
+    if (m_status == Status::Loading) return;
+    const std::vector<SoundTrack>& tracks = m_playback->info().soundTracks;
+    if (m_audioTracks.size() != tracks.size()) {
+        std::vector<AudioTrack> list;
+        for (const SoundTrack& track : tracks)
+            list.push_back({.index = static_cast<int>(list.size()) + 1,
+                            .language = languageTag(track.language),
+                            .label = track.label,
+                            .channels = track.channels});
+        set(&Video::m_audioTracks, list, "audioTracks");
+    }
+    // A function says the same again at every sync: that isn't another wish.
+    const AudioTrackChoice heard = tracks.empty()
+                                       ? AudioTrackChoice{DefaultTrack::Default}
+                                       : AudioTrackChoice{static_cast<int>(m_playback->soundTrack()) + 1};
+    if (heard != m_audioTrack && !isFunction("audioTrack")) set(&Video::m_audioTrack, heard, "audioTrack");
+}
+
+std::optional<std::size_t> Video::wantedTrack() const {
+    const int* const index = std::get_if<int>(&m_audioTrack);
+    if (!index) return std::nullopt;
+    return static_cast<std::size_t>(std::max(*index, 0)) - 1; // 0: none has such a number
 }
 
 template <class T>
@@ -563,6 +655,10 @@ void Video::setPlaybackRate(double rate) {
     if (rate == m_playbackRate) return;
     m_playbackRate = rate;
     if (m_playback) m_playback->setRate(rate);
+}
+void Video::setAudioTrack(AudioTrackChoice track) {
+    m_audioTrack = track;
+    m_trackPending = true;
 }
 void Video::setLoop(bool loop) {
     m_loop = loop;

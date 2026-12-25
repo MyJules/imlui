@@ -11,6 +11,10 @@
 // A picture is copied out of its codec's buffer (imlui.features.video.codec_picture), which goes back at once: a
 // device has few of them, and a seek takes them all, also those a Frame would still point into.
 //
+// Another track of sound gets a codec of its own; its packets come from the extractor's next seek on. The extractor
+// doesn't tell which is the default: an MP4's is read here (imlui.features.video.mp4_edits), but not from a server; of
+// other files the first plays.
+//
 // No Java of imlui's. The system reads URLs through its own, so a thread that opens, reads or closes one is attached to
 // the Java VM (SDL does that, and detaches it at the thread's end). The system tries an address that doesn't answer
 // for half a minute and then doesn't say why, so it is asked for once before, with Java's HttpURLConnection. All that
@@ -41,6 +45,7 @@ import imlui.features.audio.mixer;
 import imlui.features.video.codec_picture;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.mp4_edits;
 import imlui.log;
 
 namespace imlui::video {
@@ -100,6 +105,11 @@ using MediaExtractor = std::unique_ptr<AMediaExtractor, MediaDeleter>;
 std::int32_t number(const MediaFormat& format, const char* key, std::int32_t otherwise = 0) {
     std::int32_t value = 0;
     return format && AMediaFormat_getInt32(format.get(), key, &value) ? value : otherwise;
+}
+
+std::string text(const MediaFormat& format, const char* key) {
+    const char* value = nullptr;
+    return format && AMediaFormat_getString(format.get(), key, &value) && value ? std::string{value} : std::string{};
 }
 
 /// The stream's pictures have more than 8 bits, by what its file says.
@@ -306,21 +316,28 @@ std::expected<int, std::string> openContent(JNIEnv* env, const std::string& uri)
     return file;
 }
 
-/// Has the extractor read `file`, of which it keeps its own number. The message when it can't.
-std::string readFile(AMediaExtractor* extractor, const OpenFile& file) {
-    struct stat about{};
-    const bool known = fstat(file.number(), &about) == 0 && S_ISREG(about.st_mode);
-    if (known && AMediaExtractor_setDataSourceFd(extractor, file.number(), 0, about.st_size) == AMEDIA_OK) return {};
-    return "not a video or sound Android can read";
-}
-
 /// Where the extractor reads: the data source of a URL or of bytes, or nothing for a file.
 struct Reading {
     std::shared_ptr<AMediaDataSource> source{};
     MediaExtractor extractor{}; ///< goes before its source
     std::span<const std::byte> bytes{};
     std::shared_ptr<const void> keepAlive{};
+    Mp4Starts mp4{}; ///< for the default sound
 };
+
+/// Has the extractor read `file`, of which it keeps its own number. The message when it can't.
+std::string readFile(Reading& reading, const OpenFile& file) {
+    struct stat about{};
+    const bool known = fstat(file.number(), &about) == 0 && S_ISREG(about.st_mode);
+    if (!known ||
+        AMediaExtractor_setDataSourceFd(reading.extractor.get(), file.number(), 0, about.st_size) != AMEDIA_OK)
+        return "not a video or sound Android can read";
+    reading.mp4 =
+        mp4Starts(static_cast<std::uint64_t>(about.st_size), [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+            return pread64(file.number(), out.data(), out.size(), static_cast<off64_t>(offset)) == std::ssize(out);
+        });
+    return {};
+}
 
 /// AMediaDataSource's callbacks, on any thread of the system's.
 ssize_t readBytes(void* reading, off64_t offset, void* out, size_t size) {
@@ -358,7 +375,7 @@ std::string openReading(Opening& opening, Reading& reading) {
         if (!file) return file.error();
         const OpenFile open{*file};
         reading.extractor.reset(AMediaExtractor_new());
-        return reading.extractor ? readFile(reading.extractor.get(), open) : "there is no media extractor";
+        return reading.extractor ? readFile(reading, open) : "there is no media extractor";
     }
     if (std::string why = whyNoAnswer(env, opening.url); !why.empty()) return why;
     const auto abandoned = [&] {
@@ -414,6 +431,8 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool chooseSound(std::size_t track) override;
+    double loadedUntil() override;
     void dropPictures() override;
     void cancel() override;
 
@@ -450,9 +469,13 @@ private:
     [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
     [[nodiscard]] std::expected<void, std::string> connectUrl(const std::string& url);
     [[nodiscard]] std::expected<void, std::string> connectFile(const MediaSource& source);
+    /// A stream for one of the file's tracks of sound, with its codec started, or why there is none.
+    [[nodiscard]] std::expected<Stream, std::string> startSound(std::size_t track) const;
+    /// Whether the stream is read, and how long it is.
+    [[nodiscard]] bool select(Stream& stream);
     /// The message when there is no codec for the stream, or none that takes it. A device has a few hardware decoders
     /// for all its apps: with none left, its software one.
-    [[nodiscard]] std::expected<void, std::string> startCodec(Stream& stream);
+    [[nodiscard]] static std::expected<void, std::string> startCodec(Stream& stream);
     [[nodiscard]] static std::expected<void, std::string> startCodec(Stream& stream, MediaCodec codec);
     /// Moves both streams on without waiting; false when there was nothing to do.
     [[nodiscard]] std::expected<bool, Failure> advance();
@@ -482,8 +505,9 @@ private:
     std::unique_ptr<Reading> m_reading;
     Stream m_video;
     Stream m_audio;
-    double m_place = 0;         ///< the last seek's
-    double m_readUntil = never; ///< the last packet's time
+    std::vector<std::size_t> m_sounds; ///< the extractor's numbers of MediaInfo::soundTracks
+    double m_place = 0;                ///< the last seek's
+    double m_readUntil = never;        ///< the last packet's time
     double m_length = 0;
     bool m_isUrl = false;
     bool m_allRead = false;
@@ -550,8 +574,7 @@ std::expected<void, std::string> AndroidDecoder::connectFile(const MediaSource& 
         if (reason == ENOENT || reason == ENOTDIR) return std::unexpected{what + ": no such file"};
         return std::unexpected{what + ": " + std::generic_category().message(reason)};
     }
-    if (std::string why = readFile(m_reading->extractor.get(), file); !why.empty())
-        return std::unexpected{what + ": " + why};
+    if (std::string why = readFile(*m_reading, file); !why.empty()) return std::unexpected{what + ": " + why};
     return {};
 }
 
@@ -563,6 +586,9 @@ std::expected<void, std::string> AndroidDecoder::connect(const MediaSource& sour
     if (source.kind == MediaSource::Kind::File) return connectFile(source);
     m_reading->bytes = source.bytes;
     m_reading->keepAlive = source.keepAlive;
+    m_reading->mp4 = mp4Starts(source.bytes.size(), [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+        return readBytes(m_reading.get(), static_cast<off64_t>(offset), out.data(), out.size()) == std::ssize(out);
+    });
     m_reading->source = std::shared_ptr<AMediaDataSource>{AMediaDataSource_new(), [](AMediaDataSource* data) {
                                                               if (data) AMediaDataSource_delete(data);
                                                           }};
@@ -609,6 +635,7 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
     if (auto connected = connect(source); !connected) return std::unexpected{std::move(connected.error())};
 
     const std::string what = "can't play '" + source.name + "'";
+    MediaInfo info;
     AMediaExtractor* const extractor = m_reading->extractor.get();
     const std::size_t tracks = AMediaExtractor_getTrackCount(extractor);
     for (std::size_t i = 0; i < tracks; ++i) {
@@ -616,14 +643,19 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
         const char* mime = nullptr;
         if (!format || !AMediaFormat_getString(format.get(), AMEDIAFORMAT_KEY_MIME, &mime) || !mime) continue;
         const std::string_view type{mime};
-        Stream& stream = type.starts_with("video/") ? m_video : m_audio;
-        if (stream.format || (&stream == &m_audio && !type.starts_with("audio/"))) continue; // the first of each
-        stream.track = i;
-        stream.mime = type;
-        stream.format = std::move(format);
+        if (type.starts_with("audio/")) {
+            m_sounds.push_back(i);
+            info.soundTracks.push_back({.language = text(format, AMEDIAFORMAT_KEY_LANGUAGE),
+                                        .channels = number(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT)});
+        } else if (type.starts_with("video/") && !m_video.format) { // the first
+            m_video.track = i;
+            m_video.mime = type;
+            m_video.format = std::move(format);
+        }
     }
+    if (const Mp4Starts& mp4 = m_reading->mp4; mp4.sounds.size() == m_sounds.size())
+        info.soundTrack = mp4.defaultSound.value_or(0);
 
-    MediaInfo info;
     if (m_video.format) {
         info.hasVideo = true;
         const MediaFormat& format = m_video.format;
@@ -659,29 +691,65 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
         }
         if (!started) return std::unexpected{what + ", its pictures: " + started.error()};
     }
-    if (m_audio.format) {
-        info.hasAudio = true;
-        AMediaFormat_setInt32(m_audio.format.get(), AMEDIAFORMAT_KEY_AAC_MAX_OUTPUT_CHANNEL_COUNT, audio::mixChannels);
-        if (auto started = startCodec(m_audio); !started) {
+    if (!m_sounds.empty()) {
+        auto started = startSound(m_sounds[info.soundTrack]);
+        for (std::size_t i = 0; !started && i < m_sounds.size(); ++i)
+            if (auto other = startSound(m_sounds[i])) {
+                info.soundTrack = i;
+                started = std::move(other);
+            }
+        info.hasAudio = started.has_value();
+        if (started) {
+            m_audio = std::move(*started);
+        } else {
             if (!info.hasVideo) return std::unexpected{what + ", its sound: " + started.error()};
             log::warn("video: '{}' plays without its sound: {}", source.name, started.error());
-            m_audio.format.reset();
-            info.hasAudio = false;
+            info.soundTracks.clear();
+            m_sounds.clear();
         }
     }
     if (!info.hasVideo && !info.hasAudio) return std::unexpected{what + ": nothing in it to play"};
     for (Stream* stream : {&m_video, &m_audio}) {
         if (!stream->format) continue;
-        stream->over = false;
-        std::int64_t duration = 0;
-        if (AMediaFormat_getInt64(stream->format.get(), AMEDIAFORMAT_KEY_DURATION, &duration))
-            stream->length = static_cast<double>(duration) / microseconds;
+        if (!select(*stream)) return std::unexpected{what + ": its streams can't be read"};
         info.duration = std::max(info.duration, stream->length);
-        if (AMediaExtractor_selectTrack(extractor, stream->track) != AMEDIA_OK)
-            return std::unexpected{what + ": its streams can't be read"};
     }
     m_length = info.duration;
     return info;
+}
+
+std::expected<AndroidDecoder::Stream, std::string> AndroidDecoder::startSound(std::size_t track) const {
+    Stream stream{.track = track,
+                  .format = MediaFormat{AMediaExtractor_getTrackFormat(m_reading->extractor.get(), track)}};
+    stream.mime = text(stream.format, AMEDIAFORMAT_KEY_MIME);
+    if (stream.mime.empty()) return std::unexpected{std::string{"it can't be read"}};
+    AMediaFormat_setInt32(stream.format.get(), AMEDIAFORMAT_KEY_AAC_MAX_OUTPUT_CHANNEL_COUNT, audio::mixChannels);
+    if (auto started = startCodec(stream); !started) return std::unexpected{std::move(started.error())};
+    return stream;
+}
+
+bool AndroidDecoder::select(Stream& stream) {
+    stream.over = false;
+    std::int64_t duration = 0;
+    if (AMediaFormat_getInt64(stream.format.get(), AMEDIAFORMAT_KEY_DURATION, &duration))
+        stream.length = static_cast<double>(duration) / microseconds;
+    return AMediaExtractor_selectTrack(m_reading->extractor.get(), stream.track) == AMEDIA_OK;
+}
+
+bool AndroidDecoder::chooseSound(std::size_t track) {
+    if (track >= m_sounds.size()) return false;
+    if (m_sounds[track] == m_audio.track) return true;
+    auto started = startSound(m_sounds[track]);
+    if (!started || !select(*started)) return false;
+    AMediaExtractor_unselectTrack(m_reading->extractor.get(), m_audio.track);
+    m_audio = std::move(*started);
+    return true;
+}
+
+double AndroidDecoder::loadedUntil() {
+    if (!m_isUrl || m_allRead) return std::numeric_limits<double>::infinity();
+    const std::int64_t cached = AMediaExtractor_getCachedDuration(m_reading->extractor.get());
+    return m_readUntil + static_cast<double>(std::max(std::int64_t{0}, cached)) / microseconds;
 }
 
 std::expected<void, Failure> AndroidDecoder::readPacket() {

@@ -32,6 +32,8 @@ public:
     }
     std::expected<MediaItem, std::string> next() override { return std::unexpected{std::string{"not opened"}}; }
     bool seek(double) override { return false; }
+    bool chooseSound(std::size_t) override { return false; }
+    double loadedUntil() override { return 0; }
     void dropPictures() override {}
     void cancel() override {}
 };

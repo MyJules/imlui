@@ -409,7 +409,8 @@ Text { "مرحبا بالعالم · שלום · नमस्ते · 👨‍�
 ## video
 
 The [`Video`](elements.md#video) element: a file, one of the app's resources or a URL, with play and pause, seeking,
-volume, playback rate (the pitch kept), loop, a poster image, full screen, and controls made of the skin's own. The
+volume, playback rate (the pitch kept), loop, the choice of a sound track, how much of a URL has loaded, a poster image,
+full screen, and controls made of the skin's own. The
 screen stays on while one plays.
 
 ```lua
@@ -440,6 +441,11 @@ error, that video isn't supported there yet (sound alone, below, plays).
   WAV, Ogg Vorbis, MP3 and FLAC play everywhere, an Ogg on Windows too, and on a Linux without FFmpeg or a Windows N.
   Such a file is in memory while it plays. In a browser there is only the browser's. Ogg Opus has no decoder of
   imlui's: it plays where the system has one (Android, FFmpeg, most browsers), and elsewhere the `onError` says so.
+- **Several sounds in a file** (languages, a commentary) are listed with what the file says of them, and another one is
+  taken while the video plays ([`audioTracks`, `audioTrack`](elements.md#video)). In Chrome and Firefox only where a flag
+  turns that on.
+- **How much of a URL has loaded** (`bufferedPosition`) is exact in a browser, an estimate on Windows and Android, and on
+  Linux no more than the moment FFmpeg reads ahead.
 - **Linux needs FFmpeg's libraries** (`libavformat`, `libavcodec` and `libavutil`; any of FFmpeg 4 to 9, 64-bit), which
   not every desktop has: the package `ffmpeg` brings them. They are loaded when a video opens, so nothing is needed to
   build an app and it starts without them; a video is then an `onError` that says to install ffmpeg, and plays once it is
@@ -471,7 +477,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **It needs [`audio`](#audio)**, whose mixer its sound goes through: the app's volume, mute and output apply (a browser
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
-- **Not there:** subtitles, a choice of tracks, copy-protected videos, streams without an end.
+- **Not there:** subtitles, a choice among several pictures (angles), copy-protected videos, streams without an end.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
 An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:

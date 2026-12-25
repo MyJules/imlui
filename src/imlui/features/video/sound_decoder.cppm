@@ -35,6 +35,8 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool chooseSound(std::size_t track) override { return track == 0; }
+    double loadedUntil() override { return std::numeric_limits<double>::infinity(); }
     void dropPictures() override {}
     void cancel() override { m_cancelled = true; }
 
@@ -64,7 +66,8 @@ std::expected<MediaInfo, std::string> SoundDecoder::open(const MediaSource& sour
     if (!opened) return std::unexpected{std::move(opened.error())};
     m_decoder = std::move(*opened);
     return MediaInfo{.duration = static_cast<double>(m_decoder->frames().value_or(0)) / audio::mixRate,
-                     .hasAudio = true};
+                     .hasAudio = true,
+                     .soundTracks = std::vector<SoundTrack>(1)};
 }
 
 std::expected<MediaItem, std::string> SoundDecoder::next() {
@@ -108,6 +111,8 @@ public:
     }
     std::expected<MediaItem, std::string> next() override { return m_opened->next(); }
     bool seek(double seconds) override { return m_opened->seek(seconds); }
+    bool chooseSound(std::size_t track) override { return m_opened->chooseSound(track); }
+    double loadedUntil() override { return m_opened->loadedUntil(); }
     void dropPictures() override { m_opened->dropPictures(); }
     /// Both, whichever open() is at.
     void cancel() override {

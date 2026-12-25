@@ -25,6 +25,11 @@ struct FakeVideo {
     bool hasVideo = true;
     bool hasAudio = true;
     std::string openError{};
+    /// Left, the second track's sound is the first's upside down; right, they are the same.
+    std::vector<video::SoundTrack> soundTracks{video::SoundTrack{}};
+    std::size_t defaultTrack = 0;
+    std::optional<std::size_t> undecodable{}; ///< the track that has no decoder
+    std::atomic<double> loadedUntil = std::numeric_limits<double>::infinity();
     double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
 
     std::mutex mutex{};
@@ -77,17 +82,21 @@ public:
         }
         if (!goOn(&FakeVideo::stallsOpen)) return std::unexpected{std::string{"cancelled"}};
         if (!v.openError.empty()) return std::unexpected{v.openError};
+        m_track = m_wantedTrack = v.defaultTrack;
         return video::MediaInfo{.width = v.width,
                                 .height = v.height,
                                 .rotation = v.rotation,
                                 .duration = v.duration,
                                 .frameInterval = 1 / v.rate,
                                 .hasVideo = v.hasVideo,
-                                .hasAudio = v.hasAudio};
+                                .hasAudio = v.hasAudio,
+                                .soundTracks = v.hasAudio ? v.soundTracks : std::vector<video::SoundTrack>{},
+                                .soundTrack = v.defaultTrack};
     }
     std::expected<video::MediaItem, std::string> next() override {
         FakeVideo& v = *m_video;
         if (!goOn(&FakeVideo::stalls)) return std::unexpected{std::string{"cancelled"}};
+        if (m_track != m_wantedTrack) return std::unexpected{std::string{"another sound, and no seek"}};
         const double end = std::numeric_limits<double>::infinity();
         const double picture = v.hasVideo && m_pictures && m_picture < pictureCount()
                                    ? v.pictureFrom + m_picture / v.rate
@@ -107,8 +116,15 @@ public:
         const int at = static_cast<int>(std::floor((seconds - v.pictureFrom) * v.rate + 1e-6));
         m_picture = std::max(0, std::min(at, pictureCount() - 1) / v.keyEvery * v.keyEvery);
         m_sound = std::min(static_cast<int>(seconds * audio::mixRate) / chunk * chunk, soundFrames());
+        m_track = m_wantedTrack;
         return true;
     }
+    bool chooseSound(std::size_t track) override {
+        if (track >= m_video->soundTracks.size() || track == m_video->undecodable) return false;
+        m_wantedTrack = track;
+        return true;
+    }
+    double loadedUntil() override { return m_video->loadedUntil; }
     void dropPictures() override { m_pictures = false; }
     void cancel() override {
         {
@@ -156,7 +172,7 @@ private:
         for (int i = 0; i < frames; ++i) {
             const auto value =
                 static_cast<float>(static_cast<double>(m_sound + i) / audio::mixRate / secondsPerSample);
-            made.samples.push_back(value);
+            made.samples.push_back(m_track == 0 ? value : -value);
             made.samples.push_back(value);
         }
         m_sound += frames;
@@ -166,6 +182,8 @@ private:
     std::shared_ptr<FakeVideo> m_video;
     int m_picture = 0;
     int m_sound = 0;
+    std::size_t m_track = 0;
+    std::size_t m_wantedTrack = 0; ///< from the next seek on
     bool m_pictures = true;
     bool m_cancelled = false; ///< under the video's mutex
 };

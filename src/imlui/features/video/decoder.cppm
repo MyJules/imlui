@@ -23,6 +23,13 @@ struct MediaSource {
     std::shared_ptr<const void> keepAlive{};
 };
 
+/// One of a file's sounds: a language's, a commentary.
+struct SoundTrack {
+    std::string language{}; ///< as the file or the system names it (languageTag()); "" when neither does
+    std::string label{};    ///< its title
+    int channels = 0;       ///< 0 when it isn't known
+};
+
 struct MediaInfo {
     /// The size to show it at, before the rotation: the stored picture's, one side stretched where its pixels aren't
     /// square (displaySize()). A Frame has the stored one.
@@ -33,6 +40,9 @@ struct MediaInfo {
     double frameInterval = 1.0 / 30; ///< seconds a frame lasts, about: the last one has no next to end it
     bool hasVideo = false;
     bool hasAudio = false;
+    std::vector<SoundTrack> soundTracks{}; ///< in the file's order; none without hasAudio
+    /// The one that plays unless chooseSound() says otherwise: the file's default, or the first that can be decoded.
+    std::size_t soundTrack = 0;
 };
 
 /// Sound in the mixer's format: stereo floats, interleaved, 48 kHz.
@@ -65,6 +75,12 @@ public:
     /// Goes to `seconds` or before it, each stream where it can (a picture's key frame, a sound's packet): the player
     /// skips up to it. False when the source can't.
     [[nodiscard]] virtual bool seek(double seconds) = 0;
+    /// Has another of MediaInfo::soundTracks be the sound, from the next seek() on, which comes before the next next().
+    /// False when there is no decoder for it: the one before stays, and nothing else changed.
+    [[nodiscard]] virtual bool chooseSound(std::size_t track) = 0;
+    /// Up to where next() can go on without waiting for a connection, seconds, as well as it is known; infinite when
+    /// that is the end. It never waits.
+    [[nodiscard]] virtual double loadedUntil() = 0;
     /// No pictures from here on, sound alone (a terminal).
     virtual void dropPictures() = 0;
     /// Any thread, never waiting: a call that stalls (a connection) returns an error soon, as every later one does.

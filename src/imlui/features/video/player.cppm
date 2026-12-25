@@ -15,6 +15,10 @@
 // dragged shows as many pictures as the decoder manages). A loop needs none: the thread goes back to the start by itself
 // and the times rise on, `rounds` telling where in the video they are.
 //
+// Another sound track goes on in the same ring: the decoder is sent back to where the sound written ends, or to the last
+// picture it gave if that is before, and what came already is skipped. The pictures that wait are shown meanwhile, so
+// only one far behind its key frame, or a slow server, is noticed. Paused, it is a seek to where it stands.
+//
 // Not rendered (a hidden page, culled), a video goes on with its sound as an AudioPlayer does, without a picture
 // converted or a frame of the app's asked for, but one at its end. Its silent like has nothing to decode for: the clock
 // runs, and it seeks there when it is rendered again.
@@ -62,6 +66,7 @@ public:
     void setLoop(bool loop) override;
     void setGain(float gain) override;
     void setRate(double rate) override;
+    void setSoundTrack(std::optional<std::size_t> track) override;
     void seek(double seconds) override;
 
     void update(double now) override;
@@ -72,6 +77,8 @@ public:
     [[nodiscard]] const std::string& error() const override { return m_error; }
     [[nodiscard]] bool playing() const override { return m_playing; }
     [[nodiscard]] double position() const override;
+    [[nodiscard]] std::size_t soundTrack() const override { return m_wantedTrack.value_or(m_soundTrack); }
+    [[nodiscard]] double loadedUntil() const override;
     [[nodiscard]] double duration() const { return m_info.duration; }
     [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] FramePresenter& picture() { return m_presenter; }
@@ -118,6 +125,9 @@ private:
     double m_fedUntil = 0;
     std::optional<double> m_feedEnd;
     std::vector<Round> m_rounds;
+    std::size_t m_soundTrack = 0;
+    std::optional<std::size_t> m_wantedTrack; ///< until the thread did it, or can't
+    double m_loaded = 0;
 
     std::uint64_t m_generation = 0;
     double m_target = 0;                 ///< where the generation starts
@@ -190,6 +200,10 @@ constexpr double shortestRound = 0.01;
 /// How many rounds are kept: more than the ring holds of the shortest video worth looping.
 constexpr std::size_t keptRounds = 32;
 constexpr double closeWait = 1.0;
+/// How often the thread asks the decoder how much of a URL has loaded, and what of it a paused video has the app
+/// render for, seconds.
+constexpr double loadedInterval = 0.25;
+constexpr double loadedStep = 0.1;
 
 double steadySeconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -228,6 +242,7 @@ struct Player::Shared {
     double rate = 1;
     std::shared_ptr<SoundRing> ring;
     double clock = 0; ///< of the last update(), for a thread nothing else holds back
+    std::optional<std::size_t> wantedTrack; ///< another sound, until the thread did it
 
     // What the decode thread did.
     std::optional<MediaInfo> info;
@@ -235,6 +250,8 @@ struct Player::Shared {
     double fedUntil = 0;
     std::optional<double> end;
     std::vector<Round> rounds;
+    std::size_t soundTrack = 0;
+    double loaded = 0; ///< Decoder::loadedUntil(), of a URL
 
     std::atomic<bool> finished = false; ///< the thread is about to return
 };
@@ -264,6 +281,7 @@ private:
         bool hidden = false;
         double rate = 1;
         double clock = 0;
+        std::optional<std::size_t> track{};
     };
 
     bool open();
@@ -286,6 +304,16 @@ private:
     bool writeSound(std::span<const float> samples);
     bool writeSilenceUntil(double time);
     void fed(double until);
+    /// Has the decoder take the sound track that is wanted; false when it goes on as it is. It is to seek then.
+    bool changeTrack();
+    /// The same while the generation goes on: from where the sound written ends. False: over, after an error.
+    bool switchTrack();
+    /// Asks the decoder how far a URL has loaded, now and then.
+    void lookAtLoaded();
+    /// Has the decoder go to a place in the video, held to it.
+    bool seekTo(double place);
+    /// How long a wait lasts that nothing but the main thread ends.
+    [[nodiscard]] double idle() const { return m_loading ? loadedInterval : infinite; }
     [[nodiscard]] bool soundPaces() const { return m_info.hasAudio && !m_wishes.silent; }
 
     std::shared_ptr<Shared> m_shared;
@@ -306,6 +334,9 @@ private:
     std::optional<Frame> m_leftOut;
     double m_pictureCost = 0; ///< seconds the last one's conversion took
     double m_lastPicture = -infinite; ///< its time
+    double m_seenPicture = -infinite; ///< the time of the last one the decoder gave: none before it is taken again
+    bool m_loading = false;           ///< a URL, not there to its end as far as is known
+    double m_nextLook = 0;            ///< lookAtLoaded()'s
 };
 
 bool Feeder::open() {
@@ -318,12 +349,14 @@ bool Feeder::open() {
         m_decoder.dropPictures();
         opened->hasVideo = false;
     }
+    m_loading = m_shared->source.kind == MediaSource::Kind::Url;
     m_info = *opened;
     m_info.duration = std::max(0.0, m_info.duration);
     if (!(m_info.frameInterval > 0) || m_info.frameInterval > 1) m_info.frameInterval = MediaInfo{}.frameInterval;
     {
         const std::scoped_lock lock{m_shared->mutex};
         m_shared->info = m_info;
+        m_shared->soundTrack = m_info.soundTrack;
     }
     post(&askFrameForPlayer);
     return true;
@@ -342,7 +375,7 @@ void Feeder::fail(std::string message) {
 bool Feeder::nextGeneration() {
     m_candidate.reset();
     m_leftOut.reset();
-    m_lastPicture = -infinite;
+    m_lastPicture = m_seenPicture = -infinite;
     std::unique_lock lock{m_shared->mutex};
     m_shared->changed.wait(lock, [&] { return m_shared->closed || m_shared->generation != m_generation; });
     if (m_shared->closed) return false;
@@ -356,6 +389,7 @@ bool Feeder::nextGeneration() {
 }
 
 bool Feeder::look() {
+    if (m_shared->source.kind == MediaSource::Kind::Url) lookAtLoaded();
     const std::scoped_lock lock{m_shared->mutex};
     if (m_shared->closed || m_shared->generation != m_generation) return false;
     m_wishes = {.revision = m_shared->revision,
@@ -364,8 +398,57 @@ bool Feeder::look() {
                 .silent = m_shared->silent,
                 .hidden = m_shared->hidden,
                 .rate = m_shared->rate,
-                .clock = m_shared->clock};
+                .clock = m_shared->clock,
+                .track = m_shared->wantedTrack};
     return true;
+}
+
+void Feeder::lookAtLoaded() {
+    if (steadySeconds() < m_nextLook) return;
+    m_nextLook = steadySeconds() + loadedInterval;
+    const double loaded = m_decoder.loadedUntil();
+    m_loading = loaded != infinite;
+    bool tell = false;
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        if (m_shared->generation != m_generation) return; // of another place
+        const bool news = loaded != m_shared->loaded && !(std::abs(loaded - m_shared->loaded) < loadedStep);
+        const bool unasked = m_shared->playing || m_shared->hidden; // renders anyway, or nobody sees it
+        if (news || unasked) m_shared->loaded = loaded;
+        tell = news && !unasked;
+    }
+    if (tell) post(&askFrameForPlayer);
+}
+
+bool Feeder::seekTo(double place) {
+    if (m_info.duration > 0) place = std::min(place, m_info.duration - beforeEnd);
+    m_nextLook = 0;
+    if (m_decoder.seek(std::max(0.0, place))) return true;
+    fail("can't go to another place in it");
+    return false;
+}
+
+bool Feeder::changeTrack() {
+    std::optional<std::size_t> wanted;
+    std::size_t track = 0;
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        wanted = m_shared->wantedTrack;
+        track = m_shared->soundTrack;
+    }
+    if (!wanted) return false;
+    const bool changed = *wanted != track && *wanted < m_info.soundTracks.size() && m_decoder.chooseSound(*wanted);
+    const std::scoped_lock lock{m_shared->mutex};
+    if (changed) m_shared->soundTrack = *wanted;
+    if (m_shared->wantedTrack == wanted) m_shared->wantedTrack.reset();
+    return changed;
+}
+
+bool Feeder::switchTrack() {
+    if (!changeTrack()) return true;
+    double from = soundPaces() ? m_ring->writtenUntil() : m_lastEnd;
+    if (m_info.hasVideo) from = std::min(from, std::max(m_seenPicture, m_from));
+    return seekTo(from - m_offset);
 }
 
 void Feeder::waitForChange(double seconds) {
@@ -383,15 +466,10 @@ void Feeder::fed(double until) {
 }
 
 bool Feeder::feed() {
-    if (!(std::exchange(m_untouched, false) && m_from <= 0)) {
-        double place = m_from;
-        if (m_info.duration > 0) place = std::min(place, m_info.duration - beforeEnd);
-        if (!m_decoder.seek(std::max(0.0, place))) {
-            fail("can't go to another place in it");
-            return false;
-        }
-    }
+    const bool changed = changeTrack();
+    if (!(std::exchange(m_untouched, false) && m_from <= 0 && !changed) && !seekTo(m_from)) return false;
     while (!m_over && look()) {
+        if (m_wishes.track && !switchTrack()) return false;
         auto item = m_decoder.next();
         if (!look()) break; // it may have taken long
         if (!item) {
@@ -415,6 +493,8 @@ bool Feeder::feed() {
 
 bool Feeder::takeFrame(Frame frame) {
     frame.time += m_offset;
+    if (frame.time <= m_seenPicture) return true; // again, after switchTrack()
+    m_seenPicture = frame.time;
     m_lastEnd = std::max(m_lastEnd, frame.time + m_info.frameInterval);
     if (frame.time < m_from - FrameQueue::dueTolerance) {
         m_candidate = std::move(frame);
@@ -470,7 +550,7 @@ bool Feeder::deliver(const Frame& frame) {
             // The sound goes on when the main thread doesn't (a long frame): late pictures make room then.
             const bool paced = m_wishes.playing && soundPaces();
             if (m_ring) m_ring->setWriterWaits(true);
-            (void)m_shared->queue->waitWhileFull(m_generation, paced ? queuePoll : infinite);
+            (void)m_shared->queue->waitWhileFull(m_generation, paced ? queuePoll : idle());
             if (paced && m_ring) m_shared->queue->dropLate(m_ring->handedUntil());
             break;
         }
@@ -487,7 +567,7 @@ bool Feeder::waitForRing() {
         if (!deliverCandidate()) return false;
         if (!look() || !soundPaces()) return false;
         if (m_ring->room() > 0) break;
-        waitForChange(m_wishes.playing ? ringPoll : infinite);
+        waitForChange(m_wishes.playing ? ringPoll : idle());
     }
     return look() && soundPaces();
 }
@@ -518,7 +598,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     if (!soundPaces()) {
         // Without pictures nothing else holds the thread.
         while (!m_info.hasVideo && time > m_wishes.clock + unpacedAhead) {
-            waitForChange(m_wishes.playing ? unpacedAhead / 2 / m_wishes.rate : infinite);
+            waitForChange(m_wishes.playing ? unpacedAhead / 2 / m_wishes.rate : idle());
             if (!look()) return false;
         }
         if (!m_info.hasVideo) fed(until);
@@ -563,6 +643,7 @@ bool Feeder::takeEnd() {
         const std::scoped_lock lock{m_shared->mutex};
         if (m_shared->generation != m_generation) return true;
         m_shared->end = m_lastEnd;
+        m_shared->loaded = infinite; // all of it was read
     }
     post(&askFrameForPlayer);
     return true;
@@ -670,6 +751,7 @@ Player::Player(MediaSource source, const Options& options)
     m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
     m_shared->rate = m_rate;
+    m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
     m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : platformDecoder());
     start(std::max(0.0, options.start));
     runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared}, .shared = m_shared});
@@ -713,6 +795,7 @@ void Player::start(double target) {
         shared.silent = m_silent;
         shared.clock = target;
         shared.fedUntil = target;
+        shared.loaded = target;
         shared.end.reset();
         shared.rounds.assign(1, {.at = target, .place = target});
     });
@@ -735,6 +818,9 @@ void Player::takeFeed() {
     m_fedUntil = m_shared->fedUntil;
     m_feedEnd = m_shared->end;
     m_rounds = m_shared->rounds;
+    m_soundTrack = m_shared->soundTrack;
+    m_wantedTrack = m_shared->wantedTrack;
+    m_loaded = m_shared->loaded;
     if (m_feedEnd && m_info.duration <= 0) m_info.duration = placeAt(*m_feedEnd);
     m_shared->clock = clock();
 }
@@ -760,6 +846,14 @@ double Player::position() const {
     // A silent one that isn't seen runs on past the round the decoder waits in.
     if (m_hidden && m_loop && place > m_info.duration) return std::fmod(place, m_info.duration);
     return std::min(place, m_info.duration);
+}
+
+double Player::loadedUntil() const {
+    if (!m_opened) return 0;
+    const double place = position();
+    if (m_info.duration <= 0) return std::isfinite(m_loaded) ? std::max(m_loaded, place) : place;
+    if (m_shared->source.kind != MediaSource::Kind::Url) return m_info.duration;
+    return std::clamp(m_loaded, place, m_info.duration);
 }
 
 Player::Status Player::status() const {
@@ -833,6 +927,18 @@ void Player::setRate(double rate) {
     m_ring->setRate(rate);
     command([&](Shared& shared) { shared.rate = rate; });
     requestFrame(); // the next picture is due at another time
+}
+
+void Player::setSoundTrack(std::optional<std::size_t> track) {
+    if (!m_error.empty()) return;
+    if (m_opened) { // else the thread sees what there is
+        if (!track) track = m_info.soundTrack;
+        if (*track == soundTrack() || *track >= m_info.soundTracks.size()) return;
+    }
+    m_wantedTrack = track;
+    command([&](Shared& shared) { shared.wantedTrack = track; });
+    // What waits in the ring is the other's: heard to its end while it plays, but there may come nothing more.
+    if (m_opened && !m_atEnd && (!m_playing || m_feedEnd)) start(position());
 }
 
 void Player::stopVoice() {

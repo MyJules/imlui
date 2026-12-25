@@ -12,6 +12,8 @@
 // in a queue. A stream that is shorter than the other gets its end as soon as the file is read past it; one with a long
 // gap is read ahead for no further than mostAhead, after which it is taken for silent.
 //
+// Another track of sound gets a decoder of its own; its packets come from the next seek on.
+//
 // A connection may stall any call: FFmpeg asks `interrupted` every 100 ms whether to give up. It doesn't while the
 // system looks for a server's address, which cancel() can't cut short either.
 module;
@@ -87,7 +89,7 @@ struct Layout {
     int util;                                               ///< libavutil's
     std::size_t start, interrupt;                           ///< AVFormatContext's start_time, interrupt_callback
     std::size_t parameters, timeBase;                       ///< AVStream's codecpar, time_base
-    std::size_t pixelFormat;                                ///< AVCodecParameters' format
+    std::size_t pixelFormat, storedChannels;                ///< AVCodecParameters' format, count of channels
     std::size_t bestTime, sampleRate, channels, colorRange; ///< AVFrame's
 };
 // clang-format off
@@ -95,22 +97,22 @@ struct Layout {
 constexpr std::array<Layout, 6> layouts{{
     // FFmpeg 9
     {.major = 63, .util = 61, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
+     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
     // FFmpeg 8
     {.major = 62, .util = 60, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
+     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
     // FFmpeg 7
     {.major = 61, .util = 59, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .bestTime = 320, .sampleRate = 192, .channels = 412, .colorRange = 296},
+     .storedChannels = 132, .bestTime = 320, .sampleRate = 192, .channels = 412, .colorRange = 296},
     // FFmpeg 6
     {.major = 60, .util = 58, .start = 64, .interrupt = 200, .parameters = 16, .timeBase = 32, .pixelFormat = 28,
-     .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
+     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
     // FFmpeg 5
     {.major = 59, .util = 57, .start = 64, .interrupt = 200, .parameters = 208, .timeBase = 16, .pixelFormat = 28,
-     .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
+     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
     // FFmpeg 4
     {.major = 58, .util = 56, .start = 1088, .interrupt = 1224, .parameters = 208, .timeBase = 24, .pixelFormat = 28,
-     .bestTime = 408, .sampleRate = 272, .channels = 444, .colorRange = 384},
+     .storedChannels = 112, .bestTime = 408, .sampleRate = 272, .channels = 444, .colorRange = 384},
 }};
 // clang-format on
 /// The majors after the table's that are looked for, to say that one is there.
@@ -127,10 +129,10 @@ namespace io_context {
 constexpr std::size_t buffer = 8;
 }
 namespace av_stream { // from its time base on
-constexpr std::size_t duration = 16, disposition = 32, discard = 36, frameRate = 56;
+constexpr std::size_t duration = 16, disposition = 32, discard = 36, metadata = 48, frameRate = 56;
 }
 namespace codec_parameters {
-constexpr std::size_t codec = 4, sideData = 32, sideDataCount = 40;
+constexpr std::size_t kind = 0, codec = 4, sideData = 32, sideDataCount = 40;
 constexpr std::size_t widthAfterFormat = 28, heightAfterFormat = 32;
 } // namespace codec_parameters
 namespace av_packet {
@@ -158,6 +160,7 @@ constexpr int dolbyVision = 29;
 constexpr int frameMasteringDisplay = 11;
 constexpr int frameLightLevel = 14;
 constexpr int attachedPicture = 0x400;
+constexpr int discardNothing = 0;
 constexpr int discardAll = 48;
 constexpr int keyFrame = 1;
 constexpr int seekBackward = 1;
@@ -227,6 +230,7 @@ struct FFmpeg {
     int (*setInteger)(void*, const char*, std::int64_t, int) = nullptr;
     int (*setRational)(void*, const char*, Rational, int) = nullptr;
     int (*setEntry)(Dictionary**, const char*, const char*, int) = nullptr;
+    const void* (*findEntry)(const Dictionary*, const char*, const void*, int) = nullptr;
     void (*freeDictionary)(Dictionary**) = nullptr;
     int (*errorText)(int, char*, std::size_t) = nullptr;
     const char* (*pixelFormatName)(int) = nullptr;
@@ -298,6 +302,7 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(util, "av_opt_set_int", f.setInteger);
     find(util, "av_opt_set_q", f.setRational);
     find(util, "av_dict_set", f.setEntry);
+    find(util, "av_dict_get", f.findEntry);
     find(util, "av_dict_free", f.freeDictionary);
     find(util, "av_strerror", f.errorText);
     find(util, "av_get_pix_fmt_name", f.pixelFormatName);
@@ -467,6 +472,14 @@ std::span<const std::uint8_t> sideDataOf(const AvStream* stream, int type) {
     return found.data ? std::span{found.data, found.size} : std::span<const std::uint8_t>{};
 }
 
+/// What the file says of a stream in words (AVDictionaryEntry's `value`), "" when it doesn't.
+std::string textOf(const AvStream* stream, const char* key) {
+    constexpr std::size_t value = 8;
+    const void* const entry =
+        av.findEntry(field<const Dictionary*>(stream, av.at.timeBase + av_stream::metadata), key, nullptr, 0);
+    return entry ? field<const char*>(entry, value) : "";
+}
+
 /// AVFrameSideData's `data`; nullptr when the frame has none of it.
 const void* sideDataOf(const AvFrame* frame, int type) {
     constexpr std::size_t data = 8;
@@ -492,6 +505,8 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool chooseSound(std::size_t track) override;
+    double loadedUntil() override;
     void dropPictures() override;
     void cancel() override { m_cancelled = true; }
 
@@ -520,8 +535,14 @@ private:
     static int interrupted(void* decoder) { return static_cast<const LinuxDecoder*>(decoder)->m_cancelled ? 1 : 0; }
 
     [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
-    /// False when the file has no such stream.
-    [[nodiscard]] bool choose(Stream& stream, int type);
+    [[nodiscard]] AvStream* streamAt(int index) const {
+        return field<AvStream**>(m_format.get(), format_context::streams)[index];
+    }
+    /// The file's best stream of a kind; nullopt when it has none.
+    [[nodiscard]] std::optional<int> best(int type) const;
+    [[nodiscard]] Stream streamOf(int index) const;
+    /// The file's tracks of sound; nothing when it has none.
+    void listSounds(MediaInfo& info);
     [[nodiscard]] std::expected<void, std::string> startCodec(Stream& stream, unsigned threads) const;
     [[nodiscard]] static std::expected<void, std::string> checkPictures(const Stream& stream);
     [[nodiscard]] static Rotation rotationOf(const Stream& stream);
@@ -552,6 +573,7 @@ private:
     Owned<FormatContext> m_format;
     Stream m_video;
     Stream m_audio;
+    std::vector<int> m_sounds;  ///< the file's numbers of MediaInfo::soundTracks
     double m_start = 0;         ///< the file's time that is the video's 0
     double m_readUntil = never; ///< the last packet's time
     double m_length = 0;
@@ -614,20 +636,38 @@ std::expected<void, std::string> LinuxDecoder::connect(const MediaSource& source
     return {};
 }
 
-bool LinuxDecoder::choose(Stream& stream, int type) {
-    FormatContext* const format = m_format.get();
-    const int index = av.findBestStream(format, type, -1, m_video.index, nullptr, 0);
-    if (index < 0) return false;
-    auto* const found = field<AvStream**>(format, format_context::streams)[index];
+std::optional<int> LinuxDecoder::best(int type) const {
+    const int index = av.findBestStream(m_format.get(), type, -1, m_video.index, nullptr, 0);
+    if (index < 0) return std::nullopt;
+    const int disposition = field<int>(streamAt(index), av.at.timeBase + av_stream::disposition);
+    if ((disposition & attachedPicture) != 0) return std::nullopt; // an album's cover
+    return index;
+}
+
+LinuxDecoder::Stream LinuxDecoder::streamOf(int index) const {
     const std::size_t from = av.at.timeBase;
-    if ((field<int>(found, from + av_stream::disposition) & attachedPicture) != 0) return false; // an album's cover
-    stream.stream = found;
-    stream.index = index;
-    stream.timeBase = field<Rational>(found, from);
+    Stream stream{.stream = streamAt(index), .index = index};
+    stream.timeBase = field<Rational>(stream.stream, from);
     if (stream.timeBase.denominator <= 0) stream.timeBase = {.numerator = 0, .denominator = 1};
-    if (const auto length = field<std::int64_t>(found, from + av_stream::duration); length > 0)
+    if (const auto length = field<std::int64_t>(stream.stream, from + av_stream::duration); length > 0)
         stream.length = static_cast<double>(length) * stream.timeBase.numerator / stream.timeBase.denominator;
-    return true;
+    return stream;
+}
+
+void LinuxDecoder::listSounds(MediaInfo& info) {
+    const std::optional<int> preferred = best(audioStream);
+    if (!preferred) return;
+    const auto count = static_cast<int>(field<unsigned>(m_format.get(), format_context::streamCount));
+    for (int i = 0; i < count; ++i) {
+        const AvStream* const stream = streamAt(i);
+        const auto* const parameters = field<const void*>(stream, av.at.parameters);
+        if (field<int>(parameters, codec_parameters::kind) != audioStream) continue;
+        if (i == *preferred) info.soundTrack = m_sounds.size();
+        m_sounds.push_back(i);
+        info.soundTracks.push_back({.language = textOf(stream, "language"),
+                                    .label = textOf(stream, "title"),
+                                    .channels = field<int>(parameters, av.at.storedChannels)});
+    }
 }
 
 std::expected<void, std::string> LinuxDecoder::startCodec(Stream& stream, unsigned threads) const {
@@ -687,8 +727,12 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
 
     const std::string what = "can't play '" + source.name + "'";
     MediaInfo info;
-    info.hasVideo = choose(m_video, videoStream);
-    info.hasAudio = choose(m_audio, audioStream);
+    if (const auto index = best(videoStream)) {
+        m_video = streamOf(*index);
+        info.hasVideo = true;
+    }
+    listSounds(info);
+    info.hasAudio = !m_sounds.empty();
     if (!info.hasVideo && !info.hasAudio) return std::unexpected{what + ": nothing in it to play"};
     if (info.hasVideo) {
         const auto* const parameters = field<const void*>(m_video.stream, av.at.parameters);
@@ -708,11 +752,21 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
         if (!started) return std::unexpected{what + ", its pictures: " + started.error()};
     }
     if (info.hasAudio) {
-        if (auto started = startCodec(m_audio, 1); !started) {
+        m_audio = streamOf(m_sounds[info.soundTrack]);
+        auto started = startCodec(m_audio, 1);
+        for (std::size_t i = 0; !started && i < m_sounds.size(); ++i)
+            if (Stream other = streamOf(m_sounds[i]); startCodec(other, 1)) {
+                info.soundTrack = i;
+                m_audio = std::move(other);
+                started = {};
+            }
+        if (!started) {
             if (!info.hasVideo) return std::unexpected{what + ", its sound: " + started.error()};
             log::warn("video: '{}' plays without its sound: {}", source.name, started.error());
             m_audio = Stream{};
             info.hasAudio = false;
+            info.soundTracks.clear();
+            m_sounds.clear();
         }
     }
 
@@ -720,8 +774,7 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
     const auto count = static_cast<int>(field<unsigned>(format, format_context::streamCount));
     for (int i = 0; i < count; ++i)
         if (i != m_video.index && i != m_audio.index)
-            setField(field<AvStream**>(format, format_context::streams)[i], av.at.timeBase + av_stream::discard,
-                     discardAll);
+            setField(streamAt(i), av.at.timeBase + av_stream::discard, discardAll);
     // A recording cut from a broadcast starts at any time.
     if (const auto start = field<std::int64_t>(format, av.at.start); start > 0)
         m_start = static_cast<double>(start) / ticksPerSecond;
@@ -730,6 +783,22 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
         duration > 0 ? static_cast<double>(duration) / ticksPerSecond : std::max(m_video.length, m_audio.length);
     m_length = info.duration;
     return info;
+}
+
+bool LinuxDecoder::chooseSound(std::size_t track) {
+    if (track >= m_sounds.size()) return false;
+    if (m_sounds[track] == m_audio.index) return true;
+    Stream other = streamOf(m_sounds[track]);
+    if (!startCodec(other, 1)) return false;
+    setField(m_audio.stream, av.at.timeBase + av_stream::discard, discardAll);
+    setField(other.stream, av.at.timeBase + av_stream::discard, discardNothing);
+    m_audio = std::move(other);
+    return true;
+}
+
+double LinuxDecoder::loadedUntil() {
+    // FFmpeg keeps no more of a connection than what it reads next.
+    return m_isUrl && !m_allRead ? m_readUntil : std::numeric_limits<double>::infinity();
 }
 
 double LinuxDecoder::secondsOf(const Stream& stream, std::int64_t time) const {

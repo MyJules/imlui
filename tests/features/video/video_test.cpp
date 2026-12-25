@@ -10,6 +10,7 @@ import imlui.features.audio.service;
 import imlui.features.video.awake;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.language;
 import imlui.features.video.player;
 import imlui.image.encode;
 import imlui.lua.errors;
@@ -263,6 +264,92 @@ TEST_F(LuaVideoTest, PlaysAtARate) {
     EXPECT_NEAR(framesTo(1.8), 60, 12);
     run("v.playbackRate = 100"); // held to 4
     EXPECT_NEAR(framesTo(2.8), 15, 7);
+}
+
+TEST_F(LuaVideoTest, ListsItsSoundsAndTakesAnother) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    video->soundTracks = {{.language = "eng", .label = "Commentary", .channels = 1},
+                          {.language = "ger", .channels = 2},
+                          {.language = "und"}};
+    video->defaultTrack = 1;
+    video->undecodable = 2;
+    run(R"(changes = {}
+           v = Video { "clip.mp4", onAudioTrackChanged = function(self, t) changes[#changes + 1] = t end }
+           w = Video { "clip.mp4", audioTrack = 1 }
+           root = Column { v, w })");
+    check("v.audioTrack == 'default' and #v.audioTracks == 0 and v.bufferedPosition == 0 and w.audioTrack == 1");
+    check("v.audioTracks ~= w.audioTracks"); // a list each
+    ASSERT_TRUE(until("v.status == 'ready' and w.status == 'ready'"));
+    check("v.audioTrack == 2 and w.audioTrack == 1 and #changes == 1 and #v.audioTracks == 3");
+    run("a, b, c = table.unpack(v.audioTracks)");
+    check("a.index == 1 and a.language == 'en' and a.label == 'Commentary' and a.channels == 1");
+    check("b.index == 2 and b.language == 'de' and b.label == '' and b.channels == 2");
+    check("c.index == 3 and c.language == '' and c.channels == 0");
+    check("v.bufferedPosition == 3");
+    run("v.audioTrack = 1; v:play()");
+    ASSERT_TRUE(until("v.position > 0.3"));
+    check("v.audioTrack == 1");
+    // None that can be heard: the one that is stays.
+    for (const std::string_view none : {"3", "4", "0", "-1"}) {
+        run(std::format("v.audioTrack = {}", none));
+        ASSERT_TRUE(until("v.audioTrack == 1")) << none;
+    }
+    run("v.audioTrack = 'default'");
+    ASSERT_TRUE(until("v.audioTrack == 2"));
+    // Another source has its own choice, or the one set with it.
+    run("v.audioTrack = 1");
+    frames(3);
+    run("v.source = 'app:/clip.mp4'");
+    ASSERT_TRUE(until("v.status == 'ready' and v.audioTrack == 2"));
+    run("v.source = 'packed.mp4'; v.audioTrack = 1");
+    frames(3);
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    check("v.audioTrack == 1 and #v.audioTracks == 3");
+    run("v.source = ''");
+    frame();
+    check("v.audioTrack == 'default' and #v.audioTracks == 0 and v.bufferedPosition == 0");
+    video->hasAudio = false;
+    run("v.source = 'clip.mp4'; v.audioTrack = 1");
+    ASSERT_TRUE(until("v.status == 'ready' and v.audioTrack == 'default'"));
+    check("#v.audioTracks == 0");
+}
+
+TEST_F(LuaVideoTest, ItsSoundFollowsABinding) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    video->soundTracks.resize(2);
+    run(R"(st = state { track = "default" }; changes = 0; wanted = "default"
+           v = Video { "clip.mp4", audioTrack = bind(st, "track") }
+           w = Video { "clip.mp4", audioTrack = function() return wanted end,
+                       onAudioTrackChanged = function() changes = changes + 1 end }
+           root = Column { v, w })");
+    ASSERT_TRUE(until("v.status == 'ready' and w.status == 'ready'"));
+    check("st.track == 1");
+    run("st.track = 2; wanted = 2");
+    frames(20);
+    check("st.track == 2 and changes == 0"); // what the function says isn't news to it
+    // An error, and another try: the same sound.
+    video->failsAt = 0.5;
+    run("v.onError = function() end; w = nil; root = Column { v }; v:play()");
+    ASSERT_TRUE(until("v.status == 'error'"));
+    video->failsAt = 100;
+    run("v:play()");
+    ASSERT_TRUE(until("v.status == 'ready' and v.position > 0.6"));
+    check("st.track == 2");
+}
+
+TEST_F(LuaVideoTest, TellsHowMuchHasLoaded) {
+    video->loadedUntil = 0.5;
+    run(R"(v = Video { "https://example.org/a.mp4" }; root = Column { v })");
+    ASSERT_TRUE(until("v.status == 'ready' and v.bufferedPosition == 0.5"));
+    video->loadedUntil = std::numeric_limits<double>::infinity();
+    ASSERT_TRUE(until("v.bufferedPosition == v.duration"));
+}
+
+TEST(VideoLanguage, IsAShortTag) {
+    for (const auto& [stored, tag] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+             {"deu", "de"}, {"ger", "de"}, {"de", "de"}, {"ENG", "en"}, {"eng-US", "en-US"}, {"pt_BR", "pt-BR"},
+             {"aar", "aa"}, {"zza", "zza"}, {"zul", "zu"}, {"ast", "ast"}, {"und", ""}, {"", ""}})
+        EXPECT_EQ(languageTag(stored), tag) << stored;
 }
 
 TEST_F(LuaVideoTest, OpensResourcesFilesAndUrls) {

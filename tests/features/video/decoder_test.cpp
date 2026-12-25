@@ -16,6 +16,7 @@ import imlui.features.audio.service;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.language;
 import imlui.features.video.platform;
 import imlui.features.video.player;
 import imlui.lua.errors;
@@ -341,6 +342,60 @@ TEST_F(DecoderTest, SeeksToTheKeyFrameBefore) {
     h = readAll(*decoder);
     EXPECT_EQ(h.pictures.size(), 10U);
     EXPECT_NEAR(h.pictures.front().time, 0, 1e-3);
+}
+
+TEST_F(DecoderTest, ListsTheSoundsAndTakesAnother) {
+    if (!open(fileSource("tracks.mp4"))) GTEST_SKIP() << why;
+    ASSERT_EQ(info.soundTracks.size(), 2U);
+    EXPECT_EQ(languageTag(info.soundTracks[0].language), "en");
+    EXPECT_EQ(languageTag(info.soundTracks[1].language), "de");
+    EXPECT_EQ(info.soundTracks[0].channels, 1);
+    EXPECT_EQ(info.soundTracks[1].channels, 2);
+#if defined(_WIN32) // the others don't tell an MP4's
+    EXPECT_EQ(info.soundTracks[0].label, "Commentary");
+#endif
+    EXPECT_EQ(info.soundTracks[1].label, "");
+    ASSERT_EQ(info.soundTrack, 1U) << "the file's default";
+    constexpr float between = 0.3F; // the first is quiet, the second loud
+    const auto whole = [](const Heard& h) {
+        EXPECT_TRUE(h.ended) << h.error;
+        EXPECT_TRUE(h.inOrder);
+        EXPECT_EQ(h.pictures.size(), 30U);
+        EXPECT_NEAR(h.soundFrom, 0, 0.025);
+        EXPECT_NEAR(static_cast<double>(h.soundFrames) / audio::mixRate, 3, 0.06);
+    };
+    Heard h = readAll(*decoder);
+    whole(h);
+    EXPECT_GT(h.peak, between);
+
+    EXPECT_FALSE(decoder->chooseSound(2));
+    ASSERT_TRUE(decoder->chooseSound(0));
+    ASSERT_TRUE(decoder->seek(0));
+    h = readAll(*decoder);
+    whole(h);
+    EXPECT_LT(h.peak, between);
+    EXPECT_GT(h.peak, 0.05F);
+
+    // In the middle, as a player does: back to the key frame for the pictures, both sounds from the place on.
+    ASSERT_TRUE(decoder->seek(0));
+    (void)readAll(*decoder, 40);
+    ASSERT_TRUE(decoder->chooseSound(1));
+    ASSERT_TRUE(decoder->seek(1.8));
+    h = readAll(*decoder);
+    EXPECT_TRUE(h.ended) << h.error;
+    ASSERT_EQ(h.pictures.size(), 15U);
+    EXPECT_NEAR(h.pictures.front().time, 1.5, 1e-3);
+    EXPECT_NEAR(h.pictures.back().red(120, 70), redOf(16 + 7 * 29), 5);
+    EXPECT_LE(h.soundFrom, 1.8);
+    EXPECT_GT(h.peak, between);
+    ASSERT_TRUE(decoder->chooseSound(1)) << "the same again";
+    ASSERT_TRUE(decoder->seek(2.5));
+    EXPECT_GT(readAll(*decoder).peak, between);
+}
+
+TEST_F(DecoderTest, AFileIsLoaded) {
+    if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+    EXPECT_EQ(decoder->loadedUntil(), std::numeric_limits<double>::infinity());
 }
 
 TEST_F(DecoderTest, TellsAPhonesRotation) {

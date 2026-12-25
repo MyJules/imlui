@@ -209,9 +209,12 @@ checked before the next:
    - The API players expect: done ([changelog](changelog.md)): `playbackRate`, `poster`, `fullscreen`, the transport's
      volume, the screen kept on. Not tried: a phone, a real Linux desktop's screen
      saver, full screen in a browser that isn't headless.
-2. **Tracks, loading and text**: the choice of a sound track, how much of a URL has loaded (for a seek bar),
-   subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
-   same).
+2. **Tracks, loading and text**:
+   - Done ([changelog](changelog.md)): the choice of a sound track (`audioTracks`, `audioTrack`) and how much of a URL has
+     loaded (`bufferedPosition`). Open: the transport doesn't show what has loaded, as a skin's slider has no second
+     range (`Skin::slider` would need one, a change for every skin). Not tried: a phone, Safari and Firefox.
+   - Subtitles from `.srt` and `.vtt` files, and the current picture taken as an image (the camera's photos need the
+     same).
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
    it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
    today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
