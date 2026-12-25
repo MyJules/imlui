@@ -17,6 +17,14 @@ bool navButton(const char* id, ImVec2 size);
 /// Whether the last item has the keyboard nav focus and ImGui shows the nav cursor (after a key press, not after a
 /// click), and isn't disabled: a focus indicator shows for keyboard focus only.
 [[nodiscard]] bool focusVisible();
+/// A button of its own at the end of a row (a list item's trailing icon), beside the row's item, and its state.
+struct TrailingButton {
+    ImGuiID id = 0;
+    bool clicked = false, hovered = false, pressed = false, focused = false;
+};
+/// Submits it at `at`, right after the row's item and in a group with it. The focus a row shows for its list
+/// (setFocusShown()) isn't its own.
+[[nodiscard]] TrailingButton trailingButton(ImVec2 at, ImVec2 size);
 /// The controls rendered from now on count as focused for focusVisible() (true), or as ImGui says again: the current
 /// row of a list that takes the keys itself (imlui.ui.key_pane).
 void setFocusShown(bool shown);
@@ -36,6 +44,19 @@ bool navButton(const char* id, ImVec2 size) {
     const bool clicked = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
     return clicked;
+}
+
+TrailingButton trailingButton(ImVec2 at, ImVec2 size) {
+    const bool shown = std::exchange(focusShown, false);
+    ImGui::SetCursorScreenPos(at);
+    TrailingButton b;
+    b.clicked = navButton("##trailing", size);
+    b.id = ImGui::GetItemID();
+    b.hovered = ImGui::IsItemHovered();
+    b.pressed = ImGui::IsItemActive();
+    b.focused = focusVisible();
+    focusShown = shown;
+    return b;
 }
 
 void setFocusShown(bool shown) { focusShown = shown; }

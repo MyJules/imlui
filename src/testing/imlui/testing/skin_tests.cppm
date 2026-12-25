@@ -608,6 +608,13 @@ std::vector<Control> controls() {
                        }});
     out.push_back({"listItem", [](const Skin& s, Args& a) { s.listItem("##li", listItemOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.listItemSize(listItemOptions(a)); }});
+    out.push_back({"listItem trailing button",
+                   [](const Skin& s, Args& a) {
+                       ListItemOptions o = listItemOptions(a);
+                       o.trailingButton = true;
+                       s.listItem("##li", o);
+                   },
+                   [](const Skin& s, const Args& a) { return s.listItemSize(listItemOptions(a)); }});
     out.push_back(
         {"expander",
          [](const Skin& s, Args& a) {

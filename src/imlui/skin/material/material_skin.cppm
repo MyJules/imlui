@@ -90,7 +90,7 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool listItem(const char* id, const ListItemOptions& o) const override;
+    ListItemResult listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                   float width) const override;
@@ -402,7 +402,7 @@ ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::dropdownSize(o);
 }
-bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
+ListItemResult MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::listItem(id, o);
 }

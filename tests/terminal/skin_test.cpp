@@ -828,6 +828,27 @@ TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
     EXPECT_NE(g.at(4, 0).bg, red);
 }
 
+// Its trailing icon as a button: the next Tab stop, three columns in the accent, pressed with Enter.
+TEST(TerminalListItem, TrailingButtonTakesTheFocus) {
+    terminal::App app = appOf("list_item_trailing", R"(ListItem { "Song", width = 160, trailingIcon = "close",
+        supportingText = "none", onClicked = function(self) self.supportingText = "item" end,
+        onTrailingClicked = function(self) self.supportingText = "trailing" end })");
+    EXPECT_NE(shownBy(app).find("none"), std::string::npos) << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    terminal::play(app, "Tab");
+    EXPECT_EQ(g.at(0, 0).bg, g.at(10, 0).bg);
+    const terminal::Rgb focused = g.at(10, 0).bg;
+    terminal::play(app, "Enter");
+    EXPECT_NE(shownBy(app).find("item"), std::string::npos) << shownBy(app);
+    terminal::play(app, "Tab");
+    EXPECT_NE(g.at(10, 0).bg, focused);
+    for (const int x : {17, 18, 19})
+        EXPECT_EQ(g.at(x, 0).bg, focused) << x;
+    EXPECT_NE(g.at(18, 0).fg, focused); // the icon shows on it
+    terminal::play(app, "Enter");
+    EXPECT_NE(shownBy(app).find("trailing"), std::string::npos) << shownBy(app);
+}
+
 // A ListItem's headline and supporting text in parts, as a Text's: a part's background under its characters.
 TEST(TerminalListItem, TakesSpans) {
     terminal::App app = appOf("list_item_spans", R"(ListItem { width = 160,

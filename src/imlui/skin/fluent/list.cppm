@@ -7,7 +7,8 @@
 // with a supporting line controlHeight + 24dp (56dp), the extras scaled by the density. Natural width 320dp, md's
 // (the ListItem element measures a row by its supporting text and width alone). The headline and the supporting line
 // end the gap token before the trailing text, cut with an ellipsis; when tight the trailing text yields first
-// (text::fitRowText).
+// (text::fitRowText). A trailing icon that is a button (Fluent 2's secondary action of a list item) is a subtle icon
+// button, controlHeight square at most, around the icon where it is without one.
 //
 // An expander header is Fluent 2's AccordionHeader (size medium, its expand icon at the start, v9's default): no fill
 // (transparentBackground; v9's header shows no hover), controlHeight + 12dp high (44dp, the header's minHeight; with a
@@ -23,6 +24,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.skin.fluent.button;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
@@ -31,8 +33,8 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a list row (Skin::listItem's parameters); returns whether it was clicked.
-bool listItem(const Look& look, const char* id, const ListItemOptions& o);
+/// Draws a list row (Skin::listItem's parameters).
+ListItemResult listItem(const Look& look, const char* id, const ListItemOptions& o);
 /// The size listItem() takes with the same options.
 [[nodiscard]] ImVec2 listItemSize(const Look& look, const ListItemOptions& o);
 
@@ -99,11 +101,26 @@ ImVec2 listItemSize(const Look& look, const ListItemOptions& o) {
     return {l.w, l.h};
 }
 
-bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
+ListItemResult listItem(const Look& look, const char* id, const ListItemOptions& o) {
     const RowLayout l = rowLayout(look, o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const bool clicked = invisibleButton(id, {l.w, l.h});
-    const ItemState item = itemState();
+    const bool button = o.trailingButton && l.trail.iconPx > 0;
+    // The icon button's side, and the row's end it is pressed in.
+    const float side = std::min(controlHeight(look), l.h - 2.0f * dp(plateInsetY));
+    const float buttonW =
+        button ? std::min(dp(plateInsetX) + paddingX(look) + (l.trail.iconPx + side) * 0.5f, l.w * 0.5f) : 0.0f;
+    ListItemResult res;
+    if (button) ImGui::BeginGroup();
+    res.clicked = invisibleButton(id, {l.w - buttonW, l.h});
+    ItemState item = itemState();
+    ItemState trailing;
+    if (button) {
+        const widgets::TrailingButton t = widgets::trailingButton({p.x + l.w - buttonW, p.y}, {buttonW, l.h});
+        ImGui::EndGroup();
+        res.trailingClicked = t.clicked;
+        trailing = {t.id, t.hovered, t.pressed, item.disabled, t.focused};
+        item.hovered = item.hovered || t.hovered;
+    }
     const State state = stateOf(item);
     const float sel = imlui::motion::animate(item.id + 3, o.selected ? 1.0f : 0.0f, 18.0f);
     const ControlColors c = rowColors(look, state, sel);
@@ -128,7 +145,19 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     }
     float right = b.x - paddingX(look);
     if (l.trail.iconPx > 0) {
-        drawContent(dl, l.trail, right - l.trail.iconPx, cy, secondary);
+        Color icon = secondary;
+        if (button) {
+            const State ts = stateOf(trailing);
+            const auto colorsOf = [&](State s) { return controlColors(look, Fill::Subtle, s); };
+            const ControlColors tc = fadedColors(trailing.id, ts, colorsOf);
+            const ImVec2 mid{right - l.trail.iconPx * 0.5f, cy};
+            const ImVec2 ta{std::round(mid.x - side * 0.5f), std::round(mid.y - side * 0.5f)};
+            const ImVec2 tb{ta.x + side, ta.y + side};
+            drawControl(dl, ta, tb, radius, tc, strokeWidth(look));
+            if (!trailing.disabled) icon = subtleIconColor(look, ts, secondary);
+            if (trailing.focused) drawFocusRect(dl, ta, tb, radius, look);
+        }
+        drawContent(dl, l.trail, right - l.trail.iconPx, cy, icon);
         right -= l.trail.iconPx + gap(look);
     }
     // The headline and supporting line share what is left with the trailing text, the gap token apart; each is cut
@@ -138,10 +167,9 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
                  o.supporting.empty() ? 0.0f : text::rowLineWidth(captionStyle, o.supporting, o.supportingSpans));
     const text::RowTextFit fit = text::fitRowText(right - x, textW, l.trailingTextW, gap(look));
     if (fit.trailing > 0) {
-        const std::string trailing = draw::fitText(captionStyle, o.trailingText, fit.trailing);
-        draw::drawText(dl, captionStyle,
-                       {right - draw::measure(captionStyle, trailing).x, draw::textTop(captionStyle, cy)}, secondary,
-                       trailing);
+        const std::string end = draw::fitText(captionStyle, o.trailingText, fit.trailing);
+        draw::drawText(dl, captionStyle, {right - draw::measure(captionStyle, end).x, draw::textTop(captionStyle, cy)},
+                       secondary, end);
     }
     if (o.supporting.empty()) {
         text::drawRowLine(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline,
@@ -153,7 +181,7 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
                           o.supportingSpans);
     }
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
-    return clicked;
+    return res;
 }
 
 ImVec2 expanderSize(const Look& look, std::string_view supporting, float width) {

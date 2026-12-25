@@ -308,8 +308,15 @@ struct ListItemOptions {
     /// plain text.
     const StyledLine* headlineSpans = nullptr;
     const StyledLine* supportingSpans = nullptr;
+    bool trailingButton = false; ///< the trailing icon is a button of its own (ListItemResult::trailingClicked)
     bool selected = false;
     float width = -1.0f;
+};
+
+/// What a list item did this frame.
+struct ListItemResult {
+    bool clicked = false;         ///< the item itself (not its trailing button) was clicked or activated
+    bool trailingClicked = false; ///< its trailing icon was, with ListItemOptions::trailingButton
 };
 
 /// A menu row (a MenuItem): its texts, its slots, its check mark and whether choosing it closes the menu.

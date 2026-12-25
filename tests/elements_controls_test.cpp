@@ -3,6 +3,7 @@
 // clicks injected with native.injectMouse, two-way write-back through bind() and the signals' arguments.
 #include <gtest/gtest.h>
 
+import imgui;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.types.props;
@@ -17,6 +18,7 @@ import imlui.ui.elements.segmented_button;
 import imlui.ui.elements.list_item;
 import imlui.skin.material.selection;
 import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
 import imlui.skin.material;
 
 using namespace imlui;
@@ -428,6 +430,69 @@ TEST_F(ControlsTest, ListItemPropsAndClick) {
     run("assert(s.clicks == 1, s.clicks)");
     run("root.selected = nil");
     EXPECT_FALSE(m_h.instance<ListItem>("root")->selected());
+    expectNoErrors();
+}
+
+// With an onTrailingClicked the trailing icon is a button of its own: its click isn't the item's, and it is the Tab
+// stop after the item. Without one a click there is the item's. The item is as large either way.
+TEST_F(ControlsTest, ListItemTrailingButton) {
+    m_h.registerType<test::LastItemProbe>("Probe");
+    for (const char* design : {"material", "fluent"}) {
+        run(std::format(R"(
+            theme {{ design = "{}" }}
+            root = nil; collectgarbage()
+            s = state {{ clicks = 0, trailing = 0 }}
+            root = Column {{ spacing = 0,
+                Probe {{ id = "rowA", ListItem {{ "Song", id = "a", trailingIcon = "close", width = 300,
+                           onClicked = function() s.clicks = s.clicks + 1 end,
+                           onTrailingClicked = function(self) assert(self == a); s.trailing = s.trailing + 1 end }} }},
+                Probe {{ id = "rowB", ListItem {{ "Song", id = "b", trailingIcon = "close", width = 300,
+                           onClicked = function() s.clicks = s.clicks + 10 end }} }},
+                Probe {{ id = "rowC", ListItem {{ "Song", id = "c", trailingIcon = "close", width = 300, enabled = false,
+                           onTrailingClicked = function() s.trailing = s.trailing + 100 end }} }},
+            }})",
+                        design));
+        m_h.renderFrames("root", 3);
+        const auto rect = [&](const char* row) {
+            const test::LastItemProbe& item = *m_h.instance<test::LastItemProbe>(row);
+            return std::pair{item.min(), item.max()};
+        };
+        EXPECT_FLOAT_EQ(rect("rowA").second.x - rect("rowA").first.x, 300.0f) << design;
+        EXPECT_FLOAT_EQ(rect("rowA").second.y - rect("rowA").first.y, rect("rowB").second.y - rect("rowB").first.y)
+            << design;
+        const auto clickAt = [&](float dx, const char* row) {
+            const auto [min, max] = rect(row);
+            m_h.click("root", min.x + dx, (min.y + max.y) * 0.5f);
+            m_h.renderFrame("root");
+        };
+        clickAt(275.0f, "rowA");
+        run("assert(s.trailing == 1 and s.clicks == 0, s.trailing .. ' ' .. s.clicks)");
+        clickAt(100.0f, "rowA");
+        run("assert(s.trailing == 1 and s.clicks == 1)");
+        clickAt(275.0f, "rowB");
+        run("assert(s.trailing == 1 and s.clicks == 11)");
+        clickAt(275.0f, "rowC");
+        run("assert(s.trailing == 1 and s.clicks == 11)");
+        // By the keyboard: the item, then its button, then the next item.
+        run("a:focus()");
+        m_h.renderFrames("root", 3);
+        const auto key = [&](ImGuiKey k) {
+            ImGui::GetIO().AddKeyEvent(k, true);
+            m_h.renderFrame("root");
+            ImGui::GetIO().AddKeyEvent(k, false);
+            m_h.renderFrames("root", 2);
+        };
+        key(ImGuiKey_Enter);
+        run("assert(s.trailing == 1 and s.clicks == 12)");
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Space);
+        run("assert(s.trailing == 2 and s.clicks == 12)");
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Enter);
+        run("assert(s.trailing == 2 and s.clicks == 22)");
+    }
+    run(R"(theme { design = "material" })");
+    m_h.renderFrame("root");
     expectNoErrors();
 }
 

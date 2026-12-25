@@ -23,7 +23,7 @@ export namespace imlui {
 ///          look of their own, in place of `text` and `supportingText`), icon = "", trailingText = "",
 ///          trailingIcon = "", selected = false
 /// Raw:     width (fills by default)
-/// Signals: onClicked(self)
+/// Signals: onClicked(self); onTrailingClicked(self): with a handler the trailing icon is a button of its own
 class ListItem final : public Element {
 public:
     static void declare(TypeBuilder<ListItem>& type);
@@ -99,12 +99,16 @@ void ListItem::declare(TypeBuilder<ListItem>& type) {
         .doc("A trailing label (`labelSmall`). The headline is cut with an ellipsis before it; below 64dp of "
              "headline the trailing text is cut too, then dropped.")
         .property("trailingIcon", &ListItem::trailingIcon, &ListItem::setTrailingIcon)
-        .doc("A trailing icon's name; `\"\"` for none.")
+        .doc("A trailing icon's name; `\"\"` for none. With an `onTrailingClicked` it is a button of its own.")
         .property("selected", &ListItem::selected, &ListItem::setSelected)
         .doc("The selected look.")
         .defaultProperty("text")
         .signal<>("onClicked")
-        .doc("Called when the item is clicked.");
+        .doc("Called when the item is clicked (not its trailing button).")
+        .signal<>("onTrailingClicked")
+        .doc("Called when the `trailingIcon` is clicked. A handler in the table makes the icon a button of its own, "
+             "with its hover, its focus ring and its Tab stop after the item's; without one it is a part of the "
+             "item.");
 }
 
 ListItemOptions ListItem::options(const Frame& frame) const {
@@ -129,13 +133,15 @@ void ListItem::render(Frame& frame) {
     o.leadingIcon = appIcon(m_icon);
     o.trailingText = m_trailingText;
     o.trailingIcon = appIcon(m_trailingIcon);
+    o.trailingButton = frame.node().has("onTrailingClicked");
     o.selected = m_selected;
     o.width = frame.size("width");
-    const bool clicked = [&] {
+    const ListItemResult res = [&] {
         const key_pane::RowScope row{m_selected};
         return skin().listItem("##li", o);
     }();
-    if (clicked) emit("onClicked");
+    if (res.clicked) emit("onClicked");
+    if (res.trailingClicked) emit("onTrailingClicked");
 }
 
 const std::string& ListItem::text() const { return m_text; }

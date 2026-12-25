@@ -143,7 +143,7 @@ public:
     [[nodiscard]] virtual ImVec2 dropdownSize(const DropdownOptions& o) const = 0;
 
     // Lists and menus
-    virtual bool listItem(const char* id, const ListItemOptions& o) const = 0;
+    virtual ListItemResult listItem(const char* id, const ListItemOptions& o) const = 0;
     [[nodiscard]] virtual ImVec2 listItemSize(const ListItemOptions& o) const = 0;
     virtual bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                           float width) const = 0;

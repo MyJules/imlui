@@ -156,7 +156,7 @@ public:
         return false;
     }
     ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
-    bool listItem(const char*, const ListItemOptions&) const override { return false; }
+    ListItemResult listItem(const char*, const ListItemOptions&) const override { return {}; }
     ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
     bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
     ImVec2 expanderSize(std::string_view, float) const override { return {}; }
