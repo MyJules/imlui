@@ -15,10 +15,10 @@ imlui_add_resources(imlui_ui_app_tests resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_tests tests/resources.lua NAME ui_app_tests)
 # SNAPSHOTS: the golden images of t:snapshot, also where a build without source folders (clang-ship) runs them.
 # SKINS material fluent: imlui's tests link every skin imlui ships, Material the default (the tests draw with Fluent too).
-# FEATURES: the features its tests use (file_dialogs_test.lua; a Text's `format = "markdown"`; the pickers main.lua
-# shows).
+# FEATURES: the features its tests use (file_dialogs_test.lua; sound_test.lua; a Text's `format = "markdown"`; the
+# pickers main.lua shows).
 imlui_add_ui_tests(imlui_ui_app_tests SNAPSHOTS tests/__snapshots__ SKINS material fluent
-                   FEATURES filedialogs markdown calendar colorpicker)
+                   FEATURES filedialogs audio markdown calendar colorpicker)
 # The folder main.cpp's setUp mounts at extra:/ (a mount of the host's own, as an app's host adds one).
 target_compile_definitions(imlui_ui_app_tests PRIVATE IMLUI_UI_APP_EXTRA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/extra")
 
@@ -41,7 +41,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 128 UI tests.;[  PASSED  ] 128 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 132 UI tests.;[  PASSED  ] 132 tests." "-DNOT_LINES=FAILED"
                  "-DERR_LINES=watch mode: setUp mounted late:/ <- directory"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set(failing_lines

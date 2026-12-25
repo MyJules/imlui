@@ -101,5 +101,6 @@ ui.audio = audio
 ---@field audioWatchDevices fun(on: boolean) Reads the device list every two seconds while on. Internal.
 ---@field audioPlayerLoader fun(load: fun(base: string, name: string, stream: boolean?): integer?, string?) The loader AudioPlayer loads its source with. Internal: the feature's Lua part sets it.
 ---@field audioNullBackend fun(on: boolean) Tests: miniaudio's null backend (a device that consumes in real time, silent).
+---@field audioFollowClock fun() Tests: no output device; the app's clock moves the sounds. A UI test starts so.
 ---@field audioOffline fun(on: boolean) Tests: no output device; audioRenderOffline mixes instead.
 ---@field audioRenderOffline fun(frames: integer): number, number Tests: mixes `frames` frames (48 kHz) offline; the peaks of the left and right channels.
