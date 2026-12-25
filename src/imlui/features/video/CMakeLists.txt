@@ -3,7 +3,7 @@
 # definitions) and linked.cpp, linked by a program that names `video` in its FEATURES. DEPENDS audio: a video's sound
 # goes through its mixer, and the controls are its transport, which audio's own tests draw under every skin.
 imlui_feature(video DEPENDS audio
-              DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android, a browser's)"
+              DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android, Linux with FFmpeg, a browser's)"
               NAMES Video)
 
 # What plays a video (playback.cppm), with the modules: imlui's player with the platform's decoder (platform.cppm), or in
@@ -15,6 +15,8 @@ elseif(WIN32)
     set(platform playback/player.cpp platform/windows.cpp)
 elseif(ANDROID)
     set(platform playback/player.cpp platform/android.cpp)
+elseif(LINUX)
+    set(platform playback/player.cpp platform/linux.cpp)
 else()
     set(platform playback/player.cpp platform/other.cpp)
 endif()
@@ -26,6 +28,10 @@ endif()
 # Android's extractor and codecs (in every device from API 21 on), and SDL for the Java VM a URL is read through.
 if(ANDROID)
     target_link_libraries(imlui_feature_video_core PRIVATE mediandk ext::sdl3)
+endif()
+# FFmpeg is loaded when a video opens (a system may lack it): nothing of it is linked.
+if(LINUX)
+    target_link_libraries(imlui_feature_video_core PRIVATE ${CMAKE_DL_LIBS})
 endif()
 # The browser's side (web/video.lib.js), linked into a page whose program links the feature.
 if(EMSCRIPTEN)

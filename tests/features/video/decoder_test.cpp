@@ -90,12 +90,22 @@ Heard readAll(Decoder& decoder, int most = 100000) {
 /// What a gray picture of this luma, in limited range, is on screen.
 int redOf(int luma) { return static_cast<int>(std::lround((luma - 16) * 255.0 / 219.0)); }
 
+/// Linux looks for FFmpeg when a video opens: what it says without it, empty when it is there.
+std::string missingLibraries() {
+#if defined(__linux__) && !defined(__ANDROID__)
+    const auto opened = platformDecoder().value()->open(fileSource("plain.mp4"));
+    if (!opened && opened.error().starts_with("video needs FFmpeg's libraries")) return opened.error();
+#endif
+    return {};
+}
+
 class DecoderTest : public ::testing::Test {
 protected:
     void SetUp() override {
         auto made = platformDecoder();
         if (!made) GTEST_SKIP() << made.error();
         decoder = std::move(*made);
+        if (const std::string missing = missingLibraries(); !missing.empty()) GTEST_SKIP() << missing;
     }
     void TearDown() override { decoder.reset(); }
     /// False when the test is to be skipped: a system without an H.264 decoder.
@@ -117,7 +127,13 @@ protected:
 
 } // namespace
 
-#if !defined(_WIN32) && !defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__)
+TEST(PlatformDecoder, SaysWhatToInstall) {
+    const std::string why = missingLibraries();
+    if (why.empty()) GTEST_SKIP() << "FFmpeg is here";
+    EXPECT_TRUE(why.contains("install ffmpeg") || why.contains("has a newer one")) << why;
+}
+#elif !defined(_WIN32) && !defined(__ANDROID__)
 TEST(PlatformDecoder, SaysThatThereIsNone) {
     const auto made = platformDecoder();
     ASSERT_FALSE(made.has_value());
