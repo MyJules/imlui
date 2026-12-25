@@ -279,6 +279,15 @@ function ui.option(name, default)
     return default
 end
 
+--- absolutePath(path) -> the full path of `path`, taken from the folder the program was started in: what a file name
+--- among ui.args means. An absolute one stays; `.` and `..` are resolved. The file needn't exist.
+function ui.absolutePath(path)
+    if type(path) ~= "string" or path == "" or path:find("\0", 1, true) then
+        error("absolutePath: a path expected", 2)
+    end
+    return native.absolutePath(path) or error("absolutePath: the path isn't UTF-8", 2)
+end
+
 --- screenshot(path) -> future: saves the window's next presented frame as a PNG at `path`, in physical pixels. The
 --- future is done once the file is written, and fails with why it couldn't be. Like onFrame, inside a component
 --- instance it waits only as long as the instance lives.

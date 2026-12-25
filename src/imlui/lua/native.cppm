@@ -128,6 +128,16 @@ namespace {
 
 constexpr const char* hooksKey = "imlui.native.hooks";
 
+/// The program's current folder at the first call: registerNative()'s, before any script runs, as a file dialog may
+/// change it later.
+const std::filesystem::path& startFolder() {
+    static const std::filesystem::path folder = [] {
+        std::error_code ec;
+        return std::filesystem::current_path(ec);
+    }();
+    return folder;
+}
+
 NativeHooks& hostHooks(lua::State* state) {
     lua::getfield(state, lua::registryIndex, hooksKey);
     auto* h = static_cast<NativeHooks*>(lua::touserdata(state, -1));
@@ -1224,6 +1234,24 @@ constexpr NativeFn nativeFns[] = {
          pushRendererInfo(state, *info);
          return 1;
      }},
+    // absolutePath(path) -> path: from the folder the program was started in (startFolder()).
+    {"absolutePath",
+     [](lua::State* state) -> int {
+         const std::string_view text = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
+         if (text.empty() || text.contains('\0')) lua::error(state, "absolutePath: a path expected");
+         try {
+             namespace fs = std::filesystem;
+             std::error_code ec;
+             const fs::path asked{std::u8string{text.begin(), text.end()}};
+             fs::path path = startFolder() / asked;
+             if (!path.is_absolute()) path = fs::absolute(asked, ec); // Windows' "D:name": from that drive's folder
+             const std::u8string found = path.lexically_normal().make_preferred().u8string();
+             lua::pushstring(state, std::string{found.begin(), found.end()});
+         } catch (const std::system_error&) {
+             lua::pushnil(state); // Windows: text that isn't UTF-8
+         }
+         return 1;
+     }},
     // screenshot(path) -> id: saves the window's next presented frame as a PNG at `path` (screenshotResult).
     {"screenshot",
      [](lua::State* state) -> int {
@@ -1583,6 +1611,7 @@ int openNative(lua::State* state) {
 } // namespace
 
 void registerNative(lua::State* state, NativeHooks* hooks) {
+    (void)startFolder();
     cull::setEnabled(true); // a new state (a reload) starts with the default
     setDefaultScrollbars(Scrollbars::Bars); // and bars, until its ApplicationWindow sets its own
     // And with no injected finger or pen held (a test's state doesn't reach the next one). What they pressed is let go:
