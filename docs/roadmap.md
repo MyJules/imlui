@@ -213,9 +213,12 @@ checked before the next:
 2. **Tracks, loading and text**:
    - The choice of a sound track, and how much of a URL has loaded (for a seek bar).
    - Subtitles from `.srt` and `.vtt` files, and the current picture taken as an image: done
-     ([changelog](changelog.md)). Not tried: a phone, scripts that need `textshaping` in a cue. Left, if asked for: `subtitles`
-     as a URL (imlui has no HTTP of its own, so each platform's would be needed), a button for them in the transport,
-     italics (the themes' fonts have none), WebVTT's places and styles.
+     ([changelog](changelog.md)). Not tried: a phone, scripts that need `textshaping` in a cue. Left, if asked for:
+     italics (the themes' fonts have none), WebVTT's places and styles. *Decided* 2026-12-26: `subtitles` stays files
+     only (imlui has no HTTP of its own), not a URL for now.
+   - **A subtitles button in the transport** (*decided* 2026-12-26): on and off, shown only when `subtitles` is set.
+   - In a terminal a video without a sound track and with `loop = true` stops at its end (seen 2026-12-26, not
+     looked into).
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
    it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
    today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
