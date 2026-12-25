@@ -1,0 +1,82 @@
+// Prints FFmpeg's row of the offset table in src/imlui/features/video/platform/linux.cpp, for a new major version:
+//   curl -fsSLO https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz && tar xf ffmpeg-9.0.tar.xz && cd ffmpeg-9.0
+//   printf '#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n' > libavutil/avconfig.h
+//   clang -w -I. <imlui>/tools/ffmpeg/offsets.c -o offsets && ./offsets
+// Not part of any build. What no version has moved yet, the decoder has as constants; the assertions here say when one
+// did.
+#include <stddef.h>
+#include <stdio.h>
+
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/display.h>
+
+#define SAME(type, field, offset) _Static_assert(offsetof(type, field) == (offset), #type "." #field " has moved")
+SAME(AVFormatContext, pb, 32);
+SAME(AVFormatContext, nb_streams, 44);
+SAME(AVFormatContext, streams, 48);
+SAME(AVIOContext, buffer, 8);
+SAME(AVPacket, pts, 8);
+SAME(AVPacket, dts, 16);
+SAME(AVPacket, stream_index, 36);
+SAME(AVPacket, flags, 40);
+SAME(AVFrame, data, 0);
+SAME(AVFrame, linesize, 64);
+SAME(AVFrame, extended_data, 96);
+SAME(AVFrame, width, 104);
+SAME(AVFrame, height, 108);
+SAME(AVFrame, nb_samples, 112);
+SAME(AVFrame, format, 116);
+SAME(AVFrame, pts, 136);
+SAME(AVCodecParameters, codec_type, 0);
+SAME(AVCodecParameters, codec_id, 4);
+#if LIBAVUTIL_VERSION_MAJOR >= 59
+SAME(AVChannelLayout, nb_channels, 4);
+#endif
+
+_Static_assert(AVMEDIA_TYPE_VIDEO == 0 && AVMEDIA_TYPE_AUDIO == 1, "media types");
+_Static_assert(AV_PIX_FMT_YUV420P == 0 && AV_PIX_FMT_YUYV422 == 1 && AV_PIX_FMT_YUVJ420P == 12 &&
+                   AV_PIX_FMT_NV12 == 23 && AV_PIX_FMT_RGBA == 26 && AV_PIX_FMT_BGRA == 28,
+               "pixel formats");
+_Static_assert(AV_SAMPLE_FMT_U8 == 0 && AV_SAMPLE_FMT_DBL == 4 && AV_SAMPLE_FMT_U8P == 5 && AV_SAMPLE_FMT_DBLP == 9,
+               "sample formats");
+_Static_assert(AVCOL_SPC_UNSPECIFIED == 2 && AVCOL_SPC_FCC == 4 && AVCOL_SPC_BT470BG == 5 &&
+                   AVCOL_SPC_SMPTE170M == 6 && AVCOL_RANGE_JPEG == 2,
+               "colors");
+_Static_assert(AV_PKT_DATA_DISPLAYMATRIX == 5 && AV_DISPOSITION_ATTACHED_PIC == 0x400 && AVDISCARD_ALL == 48 &&
+                   AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 && AVSEEK_SIZE == 0x10000 &&
+                   AVSEEK_FORCE == 0x20000,
+               "flags");
+
+// Next to one another in every version: one of them is in the row.
+#define AFTER(type, field, other, bytes)                                                                               \
+    _Static_assert(offsetof(type, field) == offsetof(type, other) + (bytes), #type "." #field " has moved")
+AFTER(AVFormatContext, duration, start_time, 8);
+AFTER(AVStream, duration, time_base, 16);
+AFTER(AVStream, disposition, time_base, 32);
+AFTER(AVStream, discard, time_base, 36);
+AFTER(AVStream, avg_frame_rate, time_base, 56);
+AFTER(AVCodecParameters, width, format, 28);
+AFTER(AVCodecParameters, height, format, 32);
+AFTER(AVFrame, colorspace, color_range, 12);
+#if LIBAVFORMAT_VERSION_MAJOR >= 61 // before, av_stream_get_side_data()
+SAME(AVCodecParameters, coded_side_data, 32);
+SAME(AVCodecParameters, nb_coded_side_data, 40);
+SAME(AVPacketSideData, data, 0);
+SAME(AVPacketSideData, size, 8);
+#endif
+
+int main(void) {
+#if LIBAVUTIL_VERSION_MAJOR >= 59
+    const size_t channels = offsetof(AVFrame, ch_layout) + offsetof(AVChannelLayout, nb_channels);
+#else
+    const size_t channels = offsetof(AVFrame, channels);
+#endif
+    printf("{.major = %d, .util = %d, .start = %zu, .interrupt = %zu, .parameters = %zu, .timeBase = %zu, "
+           ".pixelFormat = %zu, .bestTime = %zu, .sampleRate = %zu, .channels = %zu, .colorRange = %zu},\n",
+           LIBAVFORMAT_VERSION_MAJOR, LIBAVUTIL_VERSION_MAJOR, offsetof(AVFormatContext, start_time),
+           offsetof(AVFormatContext, interrupt_callback), offsetof(AVStream, codecpar), offsetof(AVStream, time_base),
+           offsetof(AVCodecParameters, format), offsetof(AVFrame, best_effort_timestamp), offsetof(AVFrame, sample_rate),
+           channels, offsetof(AVFrame, color_range));
+    return 0;
+}
