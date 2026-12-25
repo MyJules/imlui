@@ -100,7 +100,7 @@ public:
                    const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
     bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                const char* valueFormat) const override;
+                const ValueFormat& valueFormat) const override;
     [[nodiscard]] ImVec2 sliderSize(float width) const override;
     void progress(float fraction, float width) const override;
     [[nodiscard]] ImVec2 progressSize(float width) const override;
@@ -140,7 +140,7 @@ public:
     /// Fluent shifts the content (the Windows touch rubber band).
     [[nodiscard]] Overscroll overscroll() const override;
     // -- (C1) lists, menus, navigation
-    bool listItem(const char* id, const ListItemOptions& o) const override;
+    ListItemResult listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                   float width) const override;
@@ -255,7 +255,7 @@ ImVec2 FluentSkin::segmentedSize(const std::vector<std::string>& items, float wi
     return fluent::segmentedSize(look(), items, width);
 }
 bool FluentSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                        const char* valueFormat) const {
+                        const ValueFormat& valueFormat) const {
     return fluent::slider(look(), id, v, vmin, vmax, step, width, valueFormat);
 }
 ImVec2 FluentSkin::sliderSize(float width) const { return fluent::sliderSize(look(), width); }
@@ -304,7 +304,9 @@ Skin::DialogActionsChrome FluentSkin::dialogActionsChrome() const {
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
 Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }
 // -- (C1) lists, menus, navigation
-bool FluentSkin::listItem(const char* id, const ListItemOptions& o) const { return fluent::listItem(look(), id, o); }
+ListItemResult FluentSkin::listItem(const char* id, const ListItemOptions& o) const {
+    return fluent::listItem(look(), id, o);
+}
 ImVec2 FluentSkin::listItemSize(const ListItemOptions& o) const { return fluent::listItemSize(look(), o); }
 bool FluentSkin::expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                           float width) const {

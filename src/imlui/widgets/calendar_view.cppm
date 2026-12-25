@@ -13,6 +13,7 @@ import std;
 import imgui;
 import imlui.calendar;
 import imlui.controls;
+import imlui.runtime.focus_keys;
 import imlui.runtime.frame_request;
 import imlui.widgets.focus;
 import imlui.runtime.placement;
@@ -194,7 +195,6 @@ DayGrid dayGrid(CalendarState& st, const CalendarOptions& o, ImVec2 size) {
     if (o.inPopup && ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
     if (itemDisabled()) return grid;
     if (ImGui::IsItemFocused()) {
-        const ImGuiID id = ImGui::GetItemID();
         const int column =
             (calendar::weekdayOf(st.focus) - o.locale->firstDayOfWeek + calendar::weekDays) % calendar::weekDays;
         const int page = ImGui::GetIO().KeyShift ? 12 : 1;
@@ -211,17 +211,16 @@ DayGrid dayGrid(CalendarState& st, const CalendarOptions& o, ImVec2 size) {
                                          {ImGuiKey_Home, -column, 0},
                                          {ImGuiKey_End, calendar::weekDays - 1 - column, 0}}};
         for (const Move& m : moves) {
-            ImGui::SetKeyOwner(m.key, id); // from the next frame on it isn't keyboard navigation's
-            if (!ImGui::IsKeyPressed(m.key)) continue;
+            if (!focus_keys::take(m.key) || !ImGui::IsKeyPressed(m.key)) continue;
             focusDay(st, o, calendar::addMonths(calendar::addDays(st.focus, m.days), m.months));
             ImGui::SetNavCursorVisible(true);
             requestFrame();
         }
-        // ImGui presses the focused item only while the focus shows: not after a click on a day.
-        const bool key =
-            !ImGui::GetCurrentContext()->NavCursorVisible &&
-            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-             ImGui::IsKeyPressed(ImGuiKey_Space, false));
+        // ImGui presses the focused item only while the focus shows: not after a click on a day. A key a Shortcut has
+        // is that one's then.
+        const auto hit = [](ImGuiKey key) { return !focus_keys::shortcutHas(key) && ImGui::IsKeyPressed(key, false); };
+        const bool key = !ImGui::GetCurrentContext()->NavCursorVisible &&
+                         (hit(ImGuiKey_Enter) || hit(ImGuiKey_KeypadEnter) || hit(ImGuiKey_Space));
         if ((key || (pressed && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))) && dayAllowed(o, st.focus))
             grid.picked = st.focus;
     }

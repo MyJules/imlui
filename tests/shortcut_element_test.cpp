@@ -808,3 +808,200 @@ TEST_F(ShortcutElementTest, ADialogTakesKeysOnceItShowed) {
     check("table.concat(seen, ',') == 'window,dialog'");
 }
 
+// The keys a focused control uses itself are its own while its focus ring shows (reached with Tab, focus()): Space and
+// Enter press it, and no Shortcut on them fires. After a click there is no ring: they are the Shortcuts' again.
+TEST_F(ShortcutElementTest, AFocusedControlKeepsSpaceAndEnter) {
+    for (const char* control :
+         {"Button { 'Go', id = 'c', onClicked = press }", "IconButton { 'home', id = 'c', onClicked = press }",
+          "Checkbox { 'On', id = 'c', onCheckedChanged = press }",
+          "Switch { 'On', id = 'c', onCheckedChanged = press }", "RadioButton { 'One', id = 'c', onClicked = press }",
+          "Chip { 'Tag', id = 'c', onClicked = press }", "ListItem { 'Row', id = 'c', onClicked = press }",
+          "Card { id = 'c', width = 100, height = 60, onClicked = press }"}) {
+        run(std::format(R"(
+            root = nil; collectgarbage()
+            fired, pressed, ctrl = 0, 0, 0
+            function press() pressed = pressed + 1 end
+            root = Column {{
+                Shortcut {{ {{ "Space", "Enter", "KeypadEnter" }}, scope = "app",
+                            onActivated = function() fired = fired + 1 end }},
+                Shortcut {{ "Ctrl+Enter", onActivated = function() ctrl = ctrl + 1 end }},
+                Last {{ id = "last", {} }},
+            }})",
+                        control));
+        frames(3);
+        press({ImGuiKey_Space});
+        EXPECT_EQ(m_h.run("assert(fired == 1 and pressed == 0, fired .. ' ' .. pressed)"), "") << control;
+        run("c:focus()");
+        frames(3);
+        press({ImGuiKey_Space});
+        press({ImGuiKey_Enter});
+        press({ImGuiKey_KeypadEnter});
+        EXPECT_EQ(m_h.run("assert(fired == 1 and pressed == 3, fired .. ' ' .. pressed)"), "") << control;
+        press({ImGuiMod_Ctrl, ImGuiKey_Enter}); // not a key of the control's
+        EXPECT_EQ(m_h.run("assert(ctrl == 1 and pressed == 3, ctrl .. ' ' .. pressed)"), "") << control;
+        clickLast("last");
+        run("fired, pressed = 0, 0");
+        press({ImGuiKey_Space});
+        press({ImGuiKey_Enter});
+        EXPECT_EQ(m_h.run("assert(fired == 2 and pressed == 0, fired .. ' ' .. pressed)"), "") << control;
+    }
+}
+
+// On the very frames the ring comes and goes, a press goes to one of the two, never to both or to none.
+TEST_F(ShortcutElementTest, APressAsTheFocusComesGoesToOne) {
+    for (int wait = 0; wait < 4; ++wait) {
+        run(R"(
+            root = nil; collectgarbage()
+            fired, pressed = 0, 0
+            root = Column {
+                Shortcut { "Space", onActivated = function() fired = fired + 1 end },
+                Button { "Go", id = "c", onClicked = function() pressed = pressed + 1 end },
+            })");
+        frames(3);
+        run("c:focus()");
+        frames(wait);
+        press({ImGuiKey_Space});
+        EXPECT_EQ(m_h.run("assert(fired + pressed == 1, fired .. ' ' .. pressed)"), "") << wait;
+        ImGui::SetNavCursorVisible(false);
+        frames(2);
+    }
+}
+
+// A disabled control with the focus, and one that is gone, keep nothing.
+TEST_F(ShortcutElementTest, ADisabledControlKeepsNoKey) {
+    run(R"(
+        s = state { on = true, shown = true }
+        n = 0
+        root = Column {
+            Shortcut { "Space", onActivated = function() n = n + 1 end },
+            Button { "Go", id = "c", enabled = function() return s.on end, visible = function() return s.shown end },
+        })");
+    frames(2);
+    run("c:focus()");
+    frames(3);
+    press({ImGuiKey_Space});
+    check("n == 0");
+    run("s.on = false");
+    frames(2);
+    press({ImGuiKey_Space});
+    check("n == 1");
+    run("s.on = true; s.shown = false");
+    frames(2);
+    press({ImGuiKey_Space});
+    check("n == 2");
+}
+
+// A Slider uses the keys that step it, not Space and Enter. After a click it leaves the ones a Shortcut has to it.
+TEST_F(ShortcutElementTest, ASliderKeepsItsKeysWhileItsRingShows) {
+    for (const char* design : {"material", "fluent"}) {
+        run(std::format(R"(
+            theme {{ design = "{}" }}
+            root = nil; collectgarbage()
+            s = state {{ v = 5 }}
+            seen = {{}}
+            local function on(name) return function() seen[#seen + 1] = name end end
+            root = Column {{
+                Shortcut {{ "LeftArrow", onActivated = on("left") }},
+                Shortcut {{ "RightArrow", onActivated = on("right") }},
+                Shortcut {{ "Space", onActivated = on("space") }},
+                Last {{ id = "last", Slider {{ id = "slider", value = bind(s, "v"), max = 10, stepSize = 1, width = 300 }} }},
+            }})",
+                        design));
+        frames(3);
+        clickLast("last");
+        run("s.v = 5");
+        frames(2);
+        press({ImGuiKey_RightArrow});
+        press({ImGuiKey_LeftArrow});
+        press({ImGuiKey_Space});
+        check("table.concat(seen, ',') == 'right,left,space' and s.v == 5");
+        press({ImGuiKey_End}); // no Shortcut has it: the slider's, and its ring shows
+        check("s.v == 10 and #seen == 3");
+        press({ImGuiKey_LeftArrow});
+        check("s.v == 9 and #seen == 3");
+        clickLast("last");
+        run("s.v = 5; slider:focus()");
+        frames(3);
+        press({ImGuiKey_RightArrow});
+        check("s.v == 6 and #seen == 3");
+        press({ImGuiKey_Space}); // it does nothing with Space
+        check("s.v == 6 and table.concat(seen, ',') == 'right,left,space,space'");
+        clickLast("last"); // the ring is gone again
+    }
+    run(R"(theme { design = "material" })");
+    frames(1);
+}
+
+// Delete on a dismissible Chip: the same rule, and never both.
+TEST_F(ShortcutElementTest, AChipKeepsDeleteWhileItsRingShows) {
+    run(R"(
+        fired, dismissed = 0, 0
+        root = Column {
+            Shortcut { "Delete", onActivated = function() fired = fired + 1 end },
+            Chip { "Tag", id = "c", dismissible = true, onDismissed = function() dismissed = dismissed + 1 end },
+        })");
+    frames(2);
+    run("c:focus()");
+    frames(3);
+    press({ImGuiKey_Delete});
+    check("fired == 0 and dismissed == 1");
+    ImGui::SetNavCursorVisible(false); // as after a click
+    frames(2);
+    press({ImGuiKey_Delete});
+    check("fired == 1 and dismissed == 1");
+    press({ImGuiKey_Backspace}); // no Shortcut has it
+    check("fired == 1 and dismissed == 2");
+}
+
+// `repeats`: again while the key is held, for the Shortcut that took the press only.
+TEST_F(ShortcutElementTest, ARepeatingOneFiresWhileHeld) {
+    run(R"(
+        s = state { on = true }
+        once, again, other = 0, 0, 0
+        root = Column {
+            Shortcut { "F5", onActivated = function() once = once + 1 end },
+            Shortcut { "F6", repeats = true, enabled = function() return s.on end,
+                       onActivated = function() again = again + 1 end },
+            Shortcut { "F6", repeats = true, onActivated = function() other = other + 1 end },
+            Text { "app" },
+        })");
+    frames(2);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_F5, true);
+    io.AddKeyEvent(ImGuiKey_F6, true);
+    frames(2);
+    check("once == 1 and again == 1"); // not before the delay
+    frames(60);
+    check("once == 1 and again > 3 and other == 0");
+    // The one that took the press goes: the other doesn't take over in the middle of it.
+    run("s.on = false");
+    frames(2);
+    run("before = again");
+    frames(60);
+    check("again == before and other == 0");
+    io.AddKeyEvent(ImGuiKey_F5, false);
+    io.AddKeyEvent(ImGuiKey_F6, false);
+    frames(2);
+    press({ImGuiKey_F6});
+    check("again == before and other == 1");
+}
+
+// A modifier let go or added ends the repeats.
+TEST_F(ShortcutElementTest, RepeatsEndWithTheModifiers) {
+    run(R"(
+        n = 0
+        root = Column { Shortcut { "Ctrl+J", repeats = true, onActivated = function() n = n + 1 end }, Text { "app" } })");
+    frames(2);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    io.AddKeyEvent(ImGuiKey_J, true);
+    frames(60);
+    check("n > 3");
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    frames(2);
+    run("before = n");
+    frames(60);
+    check("n == before");
+    io.AddKeyEvent(ImGuiKey_J, false);
+    frames(1);
+}

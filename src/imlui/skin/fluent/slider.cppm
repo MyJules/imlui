@@ -20,6 +20,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
@@ -33,7 +34,7 @@ export namespace imlui::fluent {
 /// leaves `*v` alone, `*v` is written only when the user changed it, stepped values carry no binary noise); returns
 /// whether the user changed the value.
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,
-            const char* valueFormat);
+            const ValueFormat& valueFormat);
 /// The size slider() takes with `width` (0: the natural 200dp).
 [[nodiscard]] ImVec2 sliderSize(const Look& look, float width);
 
@@ -52,19 +53,17 @@ namespace {
 
 constexpr float sliderNaturalWidthDp = 200.0f;
 
-/// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the formatted value.
-void drawValueTip(const Look& look, float x, float top, double value, const char* valueFormat) {
-    char buf[64] = {};
-    widgets::formatSliderValue(buf, valueFormat, value);
+/// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the value's `label`.
+void drawValueTip(const Look& look, float x, float top, const std::string& label) {
     constexpr TextStyle style = TextStyle::BodySmall;
-    const ImVec2 ts = draw::measure(style, buf);
+    const ImVec2 ts = draw::measure(style, label);
     const float bw = ts.x + 2.0f * dp(8), bh = ts.y + dp(12);
     const ImVec2 a{std::round(x - bw * 0.5f), std::round(top - dp(8) - bh)}, b{a.x + bw, a.y + bh};
     // The window's own viewport: a window dragged out of the main one draws there.
     ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
     drawFlyout(fg, a, b, controlRadius(look), look);
     draw::drawText(fg, style, {x - ts.x * 0.5f, draw::textTop(style, (a.y + b.y) * 0.5f)},
-                   look.colors.neutralForeground1, buf);
+                   look.colors.neutralForeground1, label);
 }
 
 } // namespace
@@ -77,7 +76,7 @@ ImVec2 sliderSize(const Look& look, float width) {
 }
 
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,
-            const char* valueFormat) {
+            const ValueFormat& valueFormat) {
     const ImVec2 size = sliderSize(look, width);
     const float w = size.x, h = size.y;
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -135,7 +134,8 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
         drawFocusRect(dl, {p.x + fx, p.y + fy}, {p.x + w - fx, p.y + h - fy}, controlRadius(look), look);
     }
 
-    if (dragging && valueFormat && *valueFormat) drawValueTip(look, tx, cy - r, *v, valueFormat);
+    if (const std::string label = dragging ? widgets::sliderLabel(valueFormat, *v) : std::string{}; !label.empty())
+        drawValueTip(look, tx, cy - r, label);
     return changed;
 }
 

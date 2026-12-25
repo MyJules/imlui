@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.diag.cache_registry;
 import imlui.lua.errors;
 import imlui.runtime.touch_scroll;
@@ -17,8 +18,8 @@ import imlui.widgets.value_format;
 
 export namespace imlui::md {
 
-/// Material slider. `step` <= 0 means continuous. `valueFormat` is checked with isValidFloatFormat(); an invalid
-/// one is reported once and replaced by defaultValueFormat. Returns true when the user changed the value; `*v`
+/// Material slider. `step` <= 0 means continuous. A printf `valueFormat` is checked with isValidFloatFormat(); an
+/// invalid one is reported once and replaced by defaultValueFormat. Returns true when the user changed the value; `*v`
 /// is written only then, so a value the user didn't touch keeps its exact double (0.1 stays 0.1). A stepped value
 /// is `vmin + k * step` without binary noise (0.1 * 3 gives 0.3, not 0.30000000000000004), and no more than the
 /// last whole step in the range (range 1, step 0.4: at most 0.8). A range that isn't finite (an infinite or NaN
@@ -26,7 +27,7 @@ export namespace imlui::md {
 /// isn't finite is continuous. `width` follows resolveSize (itemWidth): 0 is the natural 200dp, -1 fills (the
 /// Slider element passes -1 when unset).
 bool slider(const char* id, double* v, double vmin, double vmax, double step = 0.0, float width = 0.0f,
-            const char* valueFormat = "%.2f");
+            const ValueFormat& valueFormat = "%.2f");
 /// The size of slider() with `width` (resolved like itemWidth(): 0 is the natural 200dp).
 [[nodiscard]] ImVec2 sliderSize(float width);
 
@@ -38,7 +39,8 @@ namespace imlui::md {
 
 ImVec2 sliderSize(float width) { return {layout::itemWidth(width, dp(200)), dp(44)}; }
 
-bool slider(const char* id, double* v, double vmin, double vmax, double step, float width, const char* valueFormat) {
+bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
+            const ValueFormat& valueFormat) {
     const Scheme& s = widgets::scheme();
     const ImVec2 size = sliderSize(width);
     const float w = size.x, h = size.y;
@@ -77,10 +79,8 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     draw::fillCircle(dl, {hx, cy}, r * (dragging ? 1.1f : 1.0f), active);
     if (focused) focusRing(dl, {hx - r, cy - r}, {hx + r, cy + r}, r);
 
-    if (dragging && valueFormat && *valueFormat) {
-        char buf[64] = {};
-        widgets::formatSliderValue(buf, valueFormat, *v);
-        ImVec2 ts = draw::measure(TextStyle::LabelMedium, buf);
+    if (const std::string label = dragging ? widgets::sliderLabel(valueFormat, *v) : std::string{}; !label.empty()) {
+        ImVec2 ts = draw::measure(TextStyle::LabelMedium, label);
         // The window's own viewport: a window dragged out of the main one draws there.
         ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
         float bw = std::max(ts.x + dp(16), dp(28)), bh = dp(28);
@@ -88,7 +88,7 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
         draw::fillRoundRect(fg, ba, {ba.x + bw, ba.y + bh}, bh * 0.5f, s.inverseSurface);
         draw::drawText(fg, TextStyle::LabelMedium,
                        {hx - ts.x * 0.5f, draw::textTop(TextStyle::LabelMedium, ba.y + bh * 0.5f)}, s.inverseOnSurface,
-                       buf);
+                       label);
     }
     return changed;
 }

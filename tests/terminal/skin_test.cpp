@@ -148,6 +148,14 @@ TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
     EXPECT_TRUE(shownBy(app).starts_with("100 ━━━━━━━━━━━━━━━●")) << shownBy(app);
 }
 
+TEST(TerminalSlider, ShowsWhatItsFormatReturns) {
+    terminal::App app = appOf("slider_format", R"(Slider { width = 160, max = 100, stepSize = 5, value = 65,
+        format = function(v) return ("%d:%02d"):format(v // 60, v % 60) end })");
+    EXPECT_EQ(shownBy(app).find("1:05"), std::string::npos) << shownBy(app);
+    terminal::play(app, "Tab");
+    EXPECT_NE(shownBy(app).find("1:05"), std::string::npos) << shownBy(app);
+}
+
 // `__showEnd` (the file picker's path): the end of a text too long for the field, all of it while it is edited.
 TEST(TerminalTextField, ShowsTheEndOfALongText) {
     terminal::App app =
@@ -818,6 +826,27 @@ TEST(TerminalText, APartsBackgroundIsUnderItsCharactersAlone) {
     EXPECT_EQ(g.at(2, 0).bg, red);
     EXPECT_EQ(g.at(3, 0).bg, red);
     EXPECT_NE(g.at(4, 0).bg, red);
+}
+
+// Its trailing icon as a button: the next Tab stop, three columns in the accent, pressed with Enter.
+TEST(TerminalListItem, TrailingButtonTakesTheFocus) {
+    terminal::App app = appOf("list_item_trailing", R"(ListItem { "Song", width = 160, trailingIcon = "close",
+        supportingText = "none", onClicked = function(self) self.supportingText = "item" end,
+        onTrailingClicked = function(self) self.supportingText = "trailing" end })");
+    EXPECT_NE(shownBy(app).find("none"), std::string::npos) << shownBy(app);
+    const terminal::Grid& g = app.grid();
+    terminal::play(app, "Tab");
+    EXPECT_EQ(g.at(0, 0).bg, g.at(10, 0).bg);
+    const terminal::Rgb focused = g.at(10, 0).bg;
+    terminal::play(app, "Enter");
+    EXPECT_NE(shownBy(app).find("item"), std::string::npos) << shownBy(app);
+    terminal::play(app, "Tab");
+    EXPECT_NE(g.at(10, 0).bg, focused);
+    for (const int x : {17, 18, 19})
+        EXPECT_EQ(g.at(x, 0).bg, focused) << x;
+    EXPECT_NE(g.at(18, 0).fg, focused); // the icon shows on it
+    terminal::play(app, "Enter");
+    EXPECT_NE(shownBy(app).find("trailing"), std::string::npos) << shownBy(app);
 }
 
 // A ListItem's headline and supporting text in parts, as a Text's: a part's background under its characters.

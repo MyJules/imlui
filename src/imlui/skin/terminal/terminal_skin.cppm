@@ -51,7 +51,7 @@ public:
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
 
     bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                const char* valueFormat) const override;
+                const ValueFormat& valueFormat) const override;
     [[nodiscard]] ImVec2 sliderSize(float width) const override;
     void progress(float fraction, float width) const override;
     [[nodiscard]] ImVec2 progressSize(float width) const override;
@@ -69,7 +69,7 @@ public:
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const imlui::DropdownOptions& o) const override;
 
-    bool listItem(const char* id, const imlui::ListItemOptions& o) const override;
+    ListItemResult listItem(const char* id, const imlui::ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const imlui::ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                   float width) const override;
@@ -384,7 +384,7 @@ bool TerminalSkin::segmented(const char* id, const std::vector<std::string>& ite
 ImVec2 TerminalSkin::sliderSize(float width) const { return {tui::itemWidth(width, tui::cols(24)), tui::cellH}; }
 
 bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                          const char* format) const {
+                          const ValueFormat& format) const {
     const ImVec2 sz = sliderSize(width), a = tui::snap(ImGui::GetCursorScreenPos());
     widgets::navButton(id, sz);
     tui::State st = tui::itemState();
@@ -404,9 +404,8 @@ bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, d
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tui::fill(dl, a, {a.x + sz.x, a.y + sz.y}, ink.bg);
     // The value, while the keyboard or the pointer is on it, in the track's longer side: above, it would cover the label.
-    std::array<char, 64> buf{};
     std::string value;
-    if (showsValue) value = std::format(" {}", widgets::formatSliderValue(buf, format, *v));
+    if (showsValue) value = " " + widgets::sliderLabel(format, *v);
     int left = thumb, right = cols - thumb - 1;
     const int wide = tui::count(tui::textWidth(value));
     const bool atEnd = right >= left;
@@ -657,10 +656,23 @@ ImVec2 TerminalSkin::listItemSize(const ListItemOptions& o) const {
     return {tui::itemWidth(o.width, tui::cols(40)), o.supporting.empty() ? tui::cellH : 2.0f * tui::cellH};
 }
 
-bool TerminalSkin::listItem(const char* id, const ListItemOptions& o) const {
-    const ImVec2 sz = listItemSize(o), a = tui::snap(ImGui::GetCursorScreenPos());
-    const bool clicked = widgets::navButton(id, sz);
-    tui::drawRow(ImGui::GetWindowDrawList(), a, sz, tui::itemState(),
+ListItemResult TerminalSkin::listItem(const char* id, const ListItemOptions& o) const {
+    const ImVec2 sz = listItemSize(o), p = ImGui::GetCursorScreenPos(), a = tui::snap(p);
+    const bool button = o.trailingButton && showsIcon(o.trailingIcon);
+    const float buttonW = button ? std::min(tui::cols(tui::trailingCols), sz.x * 0.5f) : 0.0f;
+    ListItemResult res;
+    if (button) ImGui::BeginGroup();
+    res.clicked = widgets::navButton(id, {sz.x - buttonW, sz.y});
+    tui::State st = tui::itemState();
+    tui::State trailing;
+    if (button) {
+        const widgets::TrailingButton t = widgets::trailingButton({p.x + sz.x - buttonW, p.y}, {buttonW, sz.y});
+        ImGui::EndGroup();
+        res.trailingClicked = t.clicked;
+        trailing = {t.hovered, t.pressed, st.disabled, t.focused};
+        st.hovered = st.hovered || t.hovered;
+    }
+    tui::drawRow(ImGui::GetWindowDrawList(), a, sz, st,
                  {.icon = o.leadingIcon,
                   .label = o.headline,
                   .supporting = o.supporting,
@@ -668,8 +680,9 @@ bool TerminalSkin::listItem(const char* id, const ListItemOptions& o) const {
                   .trailingIcon = o.trailingIcon,
                   .labelSpans = o.headlineSpans,
                   .supportingSpans = o.supportingSpans,
+                  .trailingState = button ? &trailing : nullptr,
                   .selected = o.selected});
-    return clicked;
+    return res;
 }
 
 ImVec2 TerminalSkin::expanderSize(std::string_view supporting, float width) const {

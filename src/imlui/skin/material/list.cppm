@@ -14,8 +14,8 @@ import imlui.skin.material.common;
 
 export namespace imlui::md {
 
-/// One- or two-line list item. Returns true when clicked.
-bool listItem(const char* id, const ListItemOptions& o);
+/// One- or two-line list item. Its trailing icon is an icon button with `o.trailingButton`.
+ListItemResult listItem(const char* id, const ListItemOptions& o);
 /// The size of listItem() with the same options (`o.width` resolved like itemWidth(): 0 is the natural 320dp).
 [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o);
 
@@ -59,17 +59,31 @@ ImVec2 expanderSize(std::string_view supporting, float width) {
     return {layout::itemWidth(width, dp(320)), controlHeight(supporting.empty() ? 8 : 24)};
 }
 
-bool listItem(const char* id, const ListItemOptions& o) {
+ListItemResult listItem(const char* id, const ListItemOptions& o) {
     const Scheme& s = widgets::scheme();
     const bool two = !o.supporting.empty();
     const ImVec2 size = listItemSize(o);
     const float w = size.x, h = size.y;
     ImVec2 p = ImGui::GetCursorScreenPos();
-    bool clicked = widgets::navButton(id, size);
+    const float pad = controlPadding(16);
+    // The trailing icon as a button: a 40dp circle around it, pressed in the rest of the row's end too.
+    const bool button = o.trailingButton && showsIcon(o.trailingIcon);
+    const float buttonW = button ? std::min(pad + dp(12) + dp(20), w * 0.5f) : 0.0f;
+    ListItemResult res;
+    if (button) ImGui::BeginGroup();
+    res.clicked = widgets::navButton(id, {w - buttonW, h});
     const bool dis = widgets::itemDisabled();
     const ImGuiID iid = ImGui::GetItemID();
-    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    bool hov = ImGui::IsItemHovered();
+    const bool act = ImGui::IsItemActive();
     const bool focused = widgets::focusVisible();
+    widgets::TrailingButton end;
+    if (button) {
+        end = widgets::trailingButton({p.x + w - buttonW, p.y}, {buttonW, h});
+        ImGui::EndGroup();
+        res.trailingClicked = end.clicked;
+        hov = hov || end.hovered;
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rnd = dp(widgets::shape().medium);
     float st = motion::animate(iid + 3, o.selected ? 1.0f : 0.0f, 18.0f);
@@ -81,7 +95,6 @@ bool listItem(const char* id, const ListItemOptions& o) {
     if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
 
     const float cy = p.y + h * 0.5f;
-    const float pad = controlPadding(16);
     float x = p.x + pad;
     Color fg = dis ? md::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
     Color sub = dis ? md::disabledContent() : s.onSurfaceVariant;
@@ -91,7 +104,15 @@ bool listItem(const char* id, const ListItemOptions& o) {
     }
     float right = p.x + w - pad;
     if (showsIcon(o.trailingIcon)) {
-        draw::drawIcon(dl, o.trailingIcon, {right - dp(12), cy}, 24.0f, sub);
+        const ImVec2 c{right - dp(12), cy};
+        if (button) {
+            const float r = std::min(dp(20), h * 0.5f);
+            if (!dis)
+                drawStateLayer(dl, {{c.x - r, c.y - r}, {c.x + r, c.y + r}, r}, sub,
+                               {end.id, end.hovered, end.pressed, end.focused});
+            if (end.focused) focusRing(dl, {c.x - r, c.y - r}, {c.x + r, c.y + r}, r);
+        }
+        draw::drawIcon(dl, o.trailingIcon, c, 24.0f, sub);
         right -= dp(24) + dp(16);
     }
     // The headline and supporting text share what is left with the trailing text, 16dp apart; each is cut with an
@@ -112,7 +133,7 @@ bool listItem(const char* id, const ListItemOptions& o) {
         text::drawRowLine(dl, TextStyle::BodyMedium, {x, lines.supporting}, fit.text, sub, o.supporting,
                           o.supportingSpans);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
-    return clicked;
+    return res;
 }
 
 bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open, float width) {

@@ -82,8 +82,11 @@ struct Row {
     std::string_view icon{}, label{}, supporting{}, trailing{}, trailingIcon{};
     const StyledLine* labelSpans = nullptr;
     const StyledLine* supportingSpans = nullptr;
+    const State* trailingState = nullptr; ///< the trailing icon is a button of its own, `trailingCols` wide
     bool iconSlot = false, selected = false, bold = false;
 };
+/// A row's trailing icon as a button: the icon and a column on each side.
+inline constexpr int trailingCols = 3;
 void drawRow(ImDrawList* dl, ImVec2 a, ImVec2 size, const State& st, const Row& r);
 
 // ---------------------------------------------------------------- fields
@@ -258,7 +261,14 @@ void drawRow(ImDrawList* dl, ImVec2 a, ImVec2 size, const State& st, const Row& 
     if (showsIcon(r.icon)) putIcon(dl, x, a.y, ink.mark, r.icon);
     if (showsIcon(r.icon) || r.iconSlot) x += cols(2);
     if (showsIcon(r.trailingIcon)) {
-        putIcon(dl, right - cellW, a.y, ink.quiet, r.trailingIcon);
+        Color color = ink.quiet;
+        if (const State* t = r.trailingState; t && (t->hovered || t->pressed || t->focused) && !t->disabled) {
+            const Ink button = inkIn(*t, rest);
+            const float x0 = a.x + size.x - cols(trailingCols);
+            fill(dl, {x0, a.y}, {a.x + size.x, a.y + cellH}, button.bg);
+            color = button.fg;
+        }
+        putIcon(dl, right - cellW, a.y, color, r.trailingIcon);
         right -= cols(2);
     }
     const TextStyle style = r.bold ? bold : plain;

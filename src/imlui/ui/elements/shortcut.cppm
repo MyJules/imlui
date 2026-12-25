@@ -23,7 +23,8 @@ export namespace imlui {
 
 /// A keyboard shortcut, active while it renders. Non-visual.
 ///
-/// Props:   keys = "" (positional), scope = "layer", hint = unset, priority = 0, keyLabel = "", description = ""
+/// Props:   keys = "" (positional), repeats = false, scope = "layer", hint = unset, priority = 0, keyLabel = "",
+///          description = ""
 /// Signals: onActivated(self)
 ///
 /// `keys` is a chord ("Ctrl+S", "F5", "Shift+Slash", "Ctrl+WheelUp", "AppBack") or a list of them, the first the one
@@ -53,6 +54,9 @@ public:
     [[nodiscard]] const Keys& keys() const;
     /// Reads the chords; one it can't read is reported and left out.
     void setKeys(Keys keys);
+    /// Whether it fires again while its key is held.
+    [[nodiscard]] bool repeats() const;
+    void setRepeats(bool repeats);
     [[nodiscard]] shortcuts::Scope scope() const;
     void setScope(shortcuts::Scope scope);
     [[nodiscard]] const Hint& hint() const;
@@ -68,6 +72,7 @@ private:
     Keys m_keys;
     std::vector<std::string> m_keyTexts;       ///< the chords read, as written
     std::vector<ShortcutInput> m_chords;       ///< and read
+    bool m_repeats = false;
     shortcuts::Scope m_scope = shortcuts::Scope::Layer;
     Hint m_hint;
     double m_priority = 0.0;
@@ -106,11 +111,16 @@ void Shortcut::declare(TypeBuilder<Shortcut>& type) {
              "renders (not on a closed dialog, a hidden page or a culled row), in the layer of keys it renders in: the "
              "window's content, or an open Dialog, BottomSheet, ModalNavigationDrawer or menu over it. Only the top "
              "layer's Shortcuts fire, and those with `scope = \"app\"`. One press runs one Shortcut: the top layer's "
-             "before an app-wide one, then the one nearer the keyboard focus, then the first in tree order.")
+             "before an app-wide one, then the one nearer the keyboard focus, then the first in tree order. A control "
+             "whose focus ring shows keeps the keys it uses itself: Space and Enter press it, a Slider has its "
+             "arrows.")
         .property("keys", &Shortcut::keys, &Shortcut::setKeys)
         .doc("The key chord (`\"Ctrl+S\"`, `\"F5\"`, `\"Shift+Slash\"`, `\"Ctrl+WheelUp\"`, `\"AppBack\"`), or a list "
              "of them; the first is the one hints show. The positional value, either one: `Shortcut { { \"UpArrow\", "
              "\"K\" } }`. A chord it can't read is reported.")
+        .property("repeats", &Shortcut::repeats, &Shortcut::setRepeats)
+        .doc("Also fires again and again while its key is held, as a text field's arrows do (a seek, a volume). "
+             "Default `false`: once per press.")
         .property("scope", &Shortcut::scope, &Shortcut::setScope)
         .doc("`\"layer\"` (default): fires while its layer is on top. `\"app\"`: whatever layer is on top, while it "
              "renders.")
@@ -148,6 +158,7 @@ void Shortcut::render(Frame& frame) {
         d.description = m_description;
         d.priority = m_priority;
         d.scope = m_scope;
+        d.repeats = m_repeats;
         m_data = std::make_shared<const shortcuts::Data>(std::move(d));
     }
     // The elements around it: the path ends with this one.
@@ -178,6 +189,12 @@ void Shortcut::setKeys(Keys keys) {
         for (const std::string& text : std::get<std::vector<std::string>>(m_keys))
             read(text);
     }
+}
+
+bool Shortcut::repeats() const { return m_repeats; }
+void Shortcut::setRepeats(bool repeats) {
+    m_repeats = repeats;
+    m_data.reset();
 }
 
 shortcuts::Scope Shortcut::scope() const { return m_scope; }

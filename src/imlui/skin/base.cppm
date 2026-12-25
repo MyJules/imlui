@@ -117,7 +117,7 @@ public:
 
     // Ranges
     virtual bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                        const char* valueFormat) const = 0;
+                        const ValueFormat& valueFormat) const = 0;
     [[nodiscard]] virtual ImVec2 sliderSize(float width) const = 0;
     virtual void progress(float fraction, float width) const = 0;
     [[nodiscard]] virtual ImVec2 progressSize(float width) const = 0;
@@ -143,7 +143,7 @@ public:
     [[nodiscard]] virtual ImVec2 dropdownSize(const DropdownOptions& o) const = 0;
 
     // Lists and menus
-    virtual bool listItem(const char* id, const ListItemOptions& o) const = 0;
+    virtual ListItemResult listItem(const char* id, const ListItemOptions& o) const = 0;
     [[nodiscard]] virtual ImVec2 listItemSize(const ListItemOptions& o) const = 0;
     virtual bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                           float width) const = 0;

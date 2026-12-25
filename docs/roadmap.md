@@ -208,11 +208,8 @@ Found by using `Video` and the audio feature from an app (2026-12-25), what is l
 - **URLs in `AudioPlayer` and `playSound`**: they take resources and full paths; `Video` plays a sound's URL.
 - **UI tests aren't silent by default**: a test that plays something has to turn audio's offline mode on itself, and
   the UI tests' docs don't say so.
-- **A clicked `Slider` keeps Left and Right**, ahead of an app's `Shortcut` on them; **a `Shortcut` on Space beats a
-  focused button**, which the docs say Space presses.
-- **A `Slider`'s value label** takes a printf format only, so a seek bar can't show `1:05` while dragged.
 - **`args` has no working directory**, so relative file names from the command line need C++.
-- Smaller: a `Shortcut` doesn't repeat while held; a `ListItem`'s trailing icon can't be clicked; no mouse-idle event or
+- Smaller: no mouse-idle event or
   cursor hiding for full screen; no title or artist tags; `--screenshot` can't open a window without activating it.
 
 ## Text shaping

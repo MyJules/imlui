@@ -73,7 +73,7 @@ public:
                    const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
     bool slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                const char* valueFormat) const override;
+                const ValueFormat& valueFormat) const override;
     [[nodiscard]] ImVec2 sliderSize(float width) const override;
     void progress(float fraction, float width) const override;
     [[nodiscard]] ImVec2 progressSize(float width) const override;
@@ -90,7 +90,7 @@ public:
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool listItem(const char* id, const ListItemOptions& o) const override;
+    ListItemResult listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                   float width) const override;
@@ -340,7 +340,7 @@ ImVec2 MaterialSkin::segmentedSize(const std::vector<std::string>& items, float 
 }
 
 bool MaterialSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                          const char* valueFormat) const {
+                          const ValueFormat& valueFormat) const {
     const TokenScope scope{tokens(), look()};
     return md::slider(id, v, vmin, vmax, step, width, valueFormat);
 }
@@ -402,7 +402,7 @@ ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::dropdownSize(o);
 }
-bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
+ListItemResult MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens(), look()};
     return md::listItem(id, o);
 }

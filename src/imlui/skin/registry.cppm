@@ -134,7 +134,9 @@ public:
         return false;
     }
     ImVec2 segmentedSize(const std::vector<std::string>&, float) const override { return {}; }
-    bool slider(const char*, double*, double, double, double, float, const char*) const override { return false; }
+    bool slider(const char*, double*, double, double, double, float, const ValueFormat&) const override {
+        return false;
+    }
     ImVec2 sliderSize(float) const override { return {}; }
     void progress(float, float) const override {}
     ImVec2 progressSize(float) const override { return {}; }
@@ -154,7 +156,7 @@ public:
         return false;
     }
     ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
-    bool listItem(const char*, const ListItemOptions&) const override { return false; }
+    ListItemResult listItem(const char*, const ListItemOptions&) const override { return {}; }
     ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
     bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
     ImVec2 expanderSize(std::string_view, float) const override { return {}; }

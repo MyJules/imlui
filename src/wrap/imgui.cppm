@@ -363,6 +363,7 @@ export using ::ImGuiKey_Insert;
 export using ::ImGuiKey_F1;
 export using ::ImGuiKey_F24;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
+export using ::ImGuiInputFlags;
 export using ::ImGuiInputFlags_;
 export using ::ImGuiMouseCursor_TextInput; // selectable text
 export using ::ImGuiMouseCursor_Hand;      // a link in rich text
@@ -370,6 +371,7 @@ export using ::ImGuiInputFlags_RouteFocused; // Shortcut(): of the focused windo
 export using ::ImGuiInputFlags_None;
 export using ::ImGuiInputFlags_LockUntilRelease; // internal: only the owner reads the key (Escape during a drag)
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
+export using ::ImGuiInputFlags_RepeatUntilKeyModsChange; // internal: what Shortcut() repeats with
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
 export using ::ImGuiKey_NamedKey_BEGIN;
 export using ::ImGuiKey_NamedKey_END;
@@ -688,9 +690,11 @@ using ImGui::IsKeyPressed;
 using ImGui::IsKeyChordPressed;
 using ImGui::Shortcut;
 using ImGui::SetShortcutRouting;
+using ImGui::TestShortcutRouting; // internal: whether a route is held, without asking for it
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
-using ImGui::GetKeyOwner; // internal: whether a Shortcut's route kept Escape from ImGui's nav (imlui.ui.shortcuts)
+using ImGui::SetKeyOwnersForKeyChord; // internal: the modifiers of a chord that fired (imlui.ui.shortcuts)
+using ImGui::GetKeyOwner; // internal: whether a Shortcut's route has a key (imlui.runtime.focus_keys)
 using ImGui::RenderTextClipped;
 using ImGui::SetNavCursorVisible;
 using ImGui::GetKeyName;
@@ -754,6 +758,8 @@ inline constexpr float fillWidth = -1.175494351e-38f;
 
 /// ImTextureID_Invalid: the TexID of a texture the backend hasn't created (or has destroyed).
 inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
+/// ImGuiKeyOwner_NoOwner: what GetKeyOwner() gives for a key nobody owns.
+inline constexpr ImGuiID noKeyOwner = ImGuiKeyOwner_NoOwner;
 /// ImFontAtlasRectId_Invalid: ImFontAtlasPackAddRect() found no room.
 inline constexpr ImFontAtlasRectId invalidAtlasRect = ImFontAtlasRectId_Invalid;
 
